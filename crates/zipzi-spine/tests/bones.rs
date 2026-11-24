@@ -241,3 +241,49 @@ fn legacy_constraint_names_are_scoped_by_type_in_skins_and_animation() {
         0.5
     );
 }
+
+#[test]
+fn black_dark_tint_preserves_light_curve_and_rejects_colored_handles() {
+    use serde_json::json;
+    use zipzi_spine::import_animation;
+
+    let mut source = json!({
+        "skeleton":{"spine":"4.2.43"}, "bones":[{"name":"root"}],
+        "slots":[{"bone":"root","name":"s","dark":"000000"}],
+        "animations":{"fade":{"slots":{"s":{}}}}
+    });
+    let mut handles = [0.25, 0., 0.75, 1.].repeat(4);
+    handles.extend([0.25, 0., 0.75, 0.].repeat(3));
+    let keys = json!([
+        {"light":"00000000","dark":"000000","curve":handles},
+        {"time":1,"light":"ffffffff","dark":"000000"}
+    ]);
+    let import = |source: &serde_json::Value| {
+        import_animation(
+            &mut document().builder(),
+            PART.into(),
+            source.to_string(),
+            &Default::default(),
+        )
+    };
+    source["animations"]["fade"]["slots"]["s"]["rgba2"] = keys.clone();
+    let clip = &import(&source).unwrap()["fade"];
+    let color = |clip: &zipzi_animation::skeletal::SkeletalClip, time| {
+        clip.sample(time).unwrap().channels.colors[&clip.document().rig().unwrap().slots[0].id]
+    };
+    assert_eq!(color(clip, 0.5), [0.5; 4]);
+
+    source["animations"]["fade"]["slots"]["s"]["rgba2"][0]["curve"][17] = json!(0.5);
+    let error = import(&source).unwrap_err();
+    assert_eq!(error.code, "UNSUPPORTED_SPINE_FEATURE");
+    assert!(error.message.ends_with("non-black dark tint between keys"));
+
+    source["skeleton"]["spine"] = json!("3.8.99");
+    source["animations"]["fade"]["slots"]["s"] = json!({"twoColor":keys});
+    source["animations"]["fade"]["slots"]["s"]["twoColor"][0]["curve"] =
+        json!([0.25, 0., 0.75, 1.]);
+    let legacy = &import(&source).unwrap()["fade"];
+    for time in [0., 0.25, 0.5, 0.875, 1.] {
+        assert_eq!(color(legacy, time), color(clip, time));
+    }
+}

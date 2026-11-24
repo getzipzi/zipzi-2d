@@ -6,23 +6,23 @@ fn number(key: &Value, name: &str, default: f64) -> Result<f64, Status> {
     })
 }
 fn component(key: &Value, field: &str, default: f64) -> Result<f64, Status> {
+    if let Some((property, channel)) = field.split_once('.') {
+        let offset = match channel {
+            "r" => 0,
+            "g" => 2,
+            "b" => 4,
+            "a" => 6,
+            _ => unreachable!("unknown color component"),
+        };
+        let byte = key[property]
+            .as_str()
+            .and_then(|hex| hex.get(offset..offset + 2))
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .ok_or_else(|| invalid(property, "invalid hex color"))?;
+        return Ok(f64::from(byte) / 255.);
+    }
     match field {
         "progress" => Ok(default),
-        "r" | "g" | "b" | "a" => {
-            let hex = key["color"]
-                .as_str()
-                .ok_or_else(|| invalid("color", "expected RGBA"))?;
-            let i = match field {
-                "r" => 0,
-                "g" => 2,
-                "b" => 4,
-                _ => 6,
-            };
-            hex.get(i..i + 2)
-                .and_then(|v| u8::from_str_radix(v, 16).ok())
-                .map(|x| f64::from(x) / 255.)
-                .ok_or_else(|| invalid("color", "invalid RGBA"))
-        }
         "mixY" => number(key, "mixY", number(key, "mixX", default)?),
         "mixScaleY" => number(key, "mixScaleY", number(key, "mixScaleX", default)?),
         _ => number(key, field, default),
@@ -153,7 +153,26 @@ pub(super) fn animation(a: &mut Obj, v: u8) -> Result<(), Status> {
         if let Some(keys) = o.get_mut("rgba") {
             handles(
                 array(keys, "rgba")?,
-                &[("r", 1.), ("g", 1.), ("b", 1.), ("a", 1.)],
+                &[
+                    ("color.r", 1.),
+                    ("color.g", 1.),
+                    ("color.b", 1.),
+                    ("color.a", 1.),
+                ],
+            )?;
+        }
+        if let Some(keys) = o.get_mut("rgba2") {
+            handles(
+                array(keys, "rgba2")?,
+                &[
+                    ("light.r", 1.),
+                    ("light.g", 1.),
+                    ("light.b", 1.),
+                    ("light.a", 1.),
+                    ("dark.r", 0.),
+                    ("dark.g", 0.),
+                    ("dark.b", 0.),
+                ],
             )?;
         }
         Ok(())

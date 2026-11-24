@@ -116,7 +116,8 @@ impl BoneTree {
             {
                 return Err(Status::error("INVALID_BONE_ID", &bone.id));
             }
-            if !bone.length.is_finite() || bone.length < 0. || !bone.setup.is_finite() {
+            // Some exported rigs place the tip on the negative local X axis.
+            if !bone.length.is_finite() || !bone.setup.is_finite() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
         }

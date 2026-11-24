@@ -75,6 +75,8 @@ struct ColorKey {
     #[serde(default)]
     time: f32,
     color: Option<String>,
+    light: Option<String>,
+    dark: Option<String>,
     value: Option<f32>,
     curve: Option<Curve>,
 }
@@ -296,7 +298,7 @@ pub fn import_animation(
     let json = normalized.as_ref();
     import_normalized_setup(&mut draft, part_id, json, regions)?;
     let document = draft.preview()?;
-    let rig = document.rig().expect("imported setup");
+    let mut rig = document.rig().expect("imported setup").clone();
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
     let fps = source
@@ -391,15 +393,15 @@ pub fn import_animation(
         for (id, groups) in clip.path {
             for (kind, keys) in groups {
                 constraint_tracks(
-                    rig,
+                    &rig,
                     &format!("path.{kind}"),
                     BTreeMap::from([(id.clone(), keys)]),
                     &mut tracks,
                 )?;
             }
         }
-        constraint_tracks(rig, "ik", clip.ik, &mut tracks)?;
-        constraint_tracks(rig, "transform", clip.transform, &mut tracks)?;
+        constraint_tracks(&rig, "ik", clip.ik, &mut tracks)?;
+        constraint_tracks(&rig, "transform", clip.transform, &mut tracks)?;
         for (bone, timelines) in clip.bones {
             let index = rig
                 .bones
@@ -422,7 +424,7 @@ pub fn import_animation(
         for (slot, timelines) in clip.slots {
             let slot = rig
                 .slots
-                .iter()
+                .iter_mut()
                 .find(|s| s.name == slot)
                 .ok_or_else(|| invalid(&path, &format!("unknown slot {slot}")))?;
             for (kind, keys) in timelines {
@@ -437,18 +439,14 @@ pub fn import_animation(
                 for key in keys {
                     let key: SlotKey =
                         serde_json::from_value(key).map_err(|e| invalid(&path, &e.to_string()))?;
-                    let id = key
-                        .name
-                        .map(|name| {
-                            slot.placeholders
-                                .iter()
-                                .find(|p| p.name == name)
-                                .map(|p| p.id.clone())
-                                .ok_or_else(|| {
-                                    invalid(&path, &format!("unknown attachment key {name}"))
-                                })
-                        })
-                        .transpose()?;
+                    let id = key.name.filter(|name| !name.is_empty()).map(|name| {
+                        if let Some(placeholder) = slot.placeholders.iter().find(|p| p.name == name)
+                        {
+                            return placeholder.id.clone();
+                        }
+                        // An unbound placeholder clears this slot until a skin supplies an attachment.
+                        super::regions::add_placeholder(slot, name)
+                    });
                     timeline.push(AttachmentKey {
                         time: key.time,
                         placeholder_id: id,
@@ -463,7 +461,7 @@ pub fn import_animation(
         tracks.draw_order = clip
             .draw_order
             .into_iter()
-            .map(|k| order_key(rig, k))
+            .map(|k| order_key(&rig, k))
             .collect::<Result<_, _>>()?;
         for (skin, slots) in clip.attachments {
             let skin = rig
@@ -611,7 +609,6 @@ pub fn import_animation(
         })?;
         definitions.insert(name, tracks);
     }
-    let mut rig = rig.clone();
     rig.clips = definitions;
     draft.set_rig(Some(rig))?;
     let document = draft.preview()?;
@@ -639,16 +636,42 @@ fn color_tracks(
         Channel::SlotAlpha,
     ];
     let channels = match kind {
-        "rgba" => &all[..],
-        "rgb" => &all[..3],
+        "rgba" | "rgba2" => &all[..],
+        "rgb" | "rgb2" => &all[..3],
         "alpha" => &all[3..],
         _ => return Err(unsupported(path)),
     };
-    let keys = keys
+    let mut keys = keys
         .into_iter()
         .map(serde_json::from_value::<ColorKey>)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| invalid(path, &e.to_string()))?;
+    if matches!(kind, "rgb2" | "rgba2") {
+        for key in &mut keys {
+            if key.dark.as_deref() != Some("000000") {
+                return Err(unsupported(&format!("{path}: non-black dark tint")));
+            }
+            if let Some(Curve::Handles(handles)) = &mut key.curve {
+                let light_len = channels.len() * 4;
+                if handles.len() != light_len + 12 {
+                    return Err(invalid(path, "invalid two-color curve length"));
+                }
+                // A Bézier can leave black between two black keys.
+                if handles[light_len..]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|[_, y1, _, y2]| *y1 != 0. || *y2 != 0.)
+                {
+                    return Err(unsupported(&format!(
+                        "{path}: non-black dark tint between keys"
+                    )));
+                }
+                handles.truncate(light_len);
+            }
+            key.color = key.light.take();
+        }
+    }
     channels
         .iter()
         .enumerate()

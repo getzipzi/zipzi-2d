@@ -22,7 +22,7 @@ fn document() -> DocumentState {
 fn failed_import_and_native_save_preserve_existing_content() {
     let original = document();
     let mut edit = original.builder();
-    let valid = r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}]}"#;
+    let valid = r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root","length":-122.18}]}"#;
     assert!(import_setup_bones(&mut edit, PART.into(), &valid.replace("4.3.26", "4.4.0")).is_err());
     assert!(edit.rig().is_none());
     let id = import_setup_bones(&mut edit, PART.into(), valid).unwrap();
@@ -34,6 +34,7 @@ fn failed_import_and_native_save_preserve_existing_content() {
     );
     let doc = edit.freeze().unwrap().state;
     assert_eq!(doc.rig().unwrap().id, id);
+    assert_eq!(doc.rig().unwrap().bones[0].length, -122.18);
 
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("original.zipzi");

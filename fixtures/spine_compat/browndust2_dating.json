@@ -1,0 +1,127 @@
+[
+  {
+    "file": "illust_dating1/illust_dating1.skel",
+    "sha256": "b50b157c18a6c1cf271d68cfe922da6da23c1b5437b9be7ffbbb0a998bff0b87",
+    "clips": 92
+  },
+  {
+    "file": "illust_dating2/illust_dating2.skel",
+    "sha256": "997d97cd85aea803105f18032bf75ae018f8e0304954dc0421d1c5af5694a1d5",
+    "clips": 84
+  },
+  {
+    "file": "illust_dating3/illust_dating3.skel",
+    "sha256": "245badd36fa2bcbe98e1e2c703c01184f34cbbc810c84739e1340453b04bba87",
+    "unsupported": "animations.mix2_10_1.slots.501_chest_sweat9.rgba2: non-black dark tint"
+  },
+  {
+    "file": "illust_dating4/illust_dating4.skel",
+    "sha256": "e671261acae3fce46a06e19d17f4aa07c5e3f98bd9b28b6e1fa7ae8ca67806a9",
+    "clips": 84
+  },
+  {
+    "file": "illust_dating5/illust_dating5.skel",
+    "sha256": "cae43d5de886ed1f152cbce596185e131eb48341b9d21a6553cd2d910b9a9fa2",
+    "clips": 75
+  },
+  {
+    "file": "illust_dating6/illust_dating6.skel",
+    "sha256": "f0edeb70e2b7bd2568bc8e86a5c475fedfd5fa15b9fc4d97b1bc85420e37fd47",
+    "clips": 71
+  },
+  {
+    "file": "illust_dating7/illust_dating7.skel",
+    "sha256": "7ddeeb0ba9f1a4aad737343dfd555654e9cc1a691e520580d30cd9bdaa0080ef",
+    "clips": 78
+  },
+  {
+    "file": "illust_dating8/illust_dating8.skel",
+    "sha256": "e02b1bd9d6e2f45c044396b5d51428e90cf120fd82baf43344f35b9216059dad",
+    "clips": 67
+  },
+  {
+    "file": "illust_dating9/illust_dating9.skel",
+    "sha256": "fd7da724dbdba008713044a7a1c630e4aa1c81c2a268575459a8868ab1f7074b",
+    "clips": 131
+  },
+  {
+    "file": "illust_dating10/illust_dating10.skel",
+    "sha256": "8b704163c203f0dfd3a2f6e44b77ee92954ee23a232434e2550a0015755bd8e5",
+    "clips": 118
+  },
+  {
+    "file": "illust_dating11/illust_dating11.skel",
+    "sha256": "924abf988bbb545dfa5fb678c8ae458b04e5e29fc8edbd1650599395152bd4dc",
+    "clips": 71
+  },
+  {
+    "file": "illust_dating12/illust_dating12.skel",
+    "sha256": "d69bcbed5c43296fdc8b7031277cc7449e5a7df2b7f79c931a529ae4df549f06",
+    "clips": 134
+  },
+  {
+    "file": "illust_dating13/illust_dating13.skel",
+    "sha256": "46e1d19323d20027b741c4ab2de6fdcc3b7ed49a3e07af59c0bdd536315574bb",
+    "clips": 83
+  },
+  {
+    "file": "illust_dating14/illust_dating14.skel",
+    "sha256": "6e83e61695908e0100628eed1d64a81e24a890e43178b23e71204c558086d826",
+    "clips": 71
+  },
+  {
+    "file": "illust_dating15/illust_dating15.skel",
+    "sha256": "81ce4bbcf569c99d1a5b4e09a42a5e16b4321def1062c71018b59d080995161f",
+    "clips": 76
+  },
+  {
+    "file": "illust_dating16/illust_dating16.skel",
+    "sha256": "dce696d52eaab48c9f8b1a6c7ace9326e79597821f08f34090a9918462130da7",
+    "clips": 80
+  },
+  {
+    "file": "illust_dating16_c/illust_dating16_c.skel",
+    "sha256": "32185a9be486469c33f4f28395ba0ae35beb4bd178d22151ddab499822cf99fa",
+    "clips": 80
+  },
+  {
+    "file": "illust_dating17/illust_dating17.skel",
+    "sha256": "ee5b5438177b5de99e944157ab84a206cf01599e2f2932f26b0ca78a79dee61e",
+    "unsupported": "slots[631]: non-black dark tint on slot BG2"
+  },
+  {
+    "file": "illust_dating18/illust_dating18.skel",
+    "sha256": "5cf141070fcf0505e0e8a62ac3ffd7cf48664e822d9e4ddad0ee65e46d9264cd",
+    "clips": 171
+  },
+  {
+    "file": "illust_dating19/illust_dating19.skel",
+    "sha256": "13a2b24bed3a7a12081043b087af896eaf33eaabb7f3d949f3c708ef845700a5",
+    "clips": 58
+  },
+  {
+    "file": "illust_dating20/illust_dating20.skel",
+    "sha256": "c93ba624b795799f38230705b389ea4bece1ee05e59e33422c3dbeeb8c1deccb",
+    "clips": 100
+  },
+  {
+    "file": "illust_dating21/illust_dating21.skel",
+    "sha256": "90575fb4b7a3e18e25cf40bce47e44a780f4273b7060514541bf0e3beaa09b5e",
+    "clips": 102
+  },
+  {
+    "file": "illust_dating22_1/illust_dating22_1.skel",
+    "sha256": "ad35327942669d16ef61d1ca7f02bbf2cf69ff0e67656dd83d93c4975fc63123",
+    "clips": 24
+  },
+  {
+    "file": "illust_dating22_2/illust_dating22_2.skel",
+    "sha256": "de7a8474c924915f19c090bef910860cd4a31baa7b1cb3df21e35196094ad025",
+    "clips": 30
+  },
+  {
+    "file": "interaction/Interaction.skel",
+    "sha256": "6e0a3601770007e8b521e45581c988a0bb4323e0a986961e284a24961a4678c7",
+    "clips": 3
+  }
+]

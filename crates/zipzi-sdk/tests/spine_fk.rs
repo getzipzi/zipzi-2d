@@ -184,7 +184,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     let source = json!({"skeleton":{"spine":"4.3.9"},"bones":[{"name":"root"}],
         "slots":[{"name":"z","bone":"root","attachment":"tile"},{"name":"empty","bone":"root"},{"name":"a","bone":"root","attachment":"tile"}],
         "skins":[{"name":"default","attachments":{"a":{"tile":{"width":8,"height":8}},"z":{"tile":{"width":8,"height":8}}}}],
-        "animations":{"blink":{"slots":{"z":{"attachment":[{"time":0.5},{"time":1,"name":"tile"}]}}}}});
+        "animations":{"blink":{"slots":{"z":{"attachment":[{"time":0.5},{"time":0.75,"name":"unbound"},{"time":1,"name":"tile"}]}}}}});
     let atlas = "page.png\nsize: 8,8\ntile\nbounds: 0,0,2,4\noffsets: 2,1,8,8\nrotate: 90";
     let mut s = session();
     let mut draft = s.begin_draft();
@@ -216,7 +216,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     };
     let mut frame = DrawableFrame::default();
     let mut eval = FrameEvaluator::default();
-    for (time, shown) in [(1., true), (0.5, false), (0.499, true)] {
+    for (time, shown) in [(1., true), (0.75, false), (0.5, false), (0.499, true)] {
         clip.evaluate_on(
             doc.document(),
             time,

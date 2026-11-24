@@ -188,17 +188,18 @@ impl SourceAttachment {
     }
 }
 
+pub(super) fn add_placeholder(slot: &mut Slot, name: String) -> String {
+    let id = uid();
+    slot.placeholders.push(Placeholder {
+        id: id.clone(),
+        name,
+    });
+    id
+}
+
 fn placeholder(slot: &mut Slot, ids: &mut HashMap<String, String>, name: &str) -> String {
     ids.entry(name.to_owned())
-        .or_insert_with(|| {
-            let p = Placeholder {
-                id: uid(),
-                name: name.to_owned(),
-            };
-            let id = p.id.clone();
-            slot.placeholders.push(p);
-            id
-        })
+        .or_insert_with(|| add_placeholder(slot, name.to_owned()))
         .clone()
 }
 
@@ -269,8 +270,11 @@ pub(super) fn import_normalized_setup(
         if s.name.is_empty() || slot_indices.insert(s.name.clone(), i).is_some() {
             return Err(invalid(&path, "empty or duplicate slot name"));
         }
-        if s.dark.is_some() {
-            return Err(unsupported(&path, "two-color slot"));
+        if s.dark.as_deref().is_some_and(|dark| dark != "000000") {
+            return Err(unsupported(
+                &path,
+                &format!("non-black dark tint on slot {}", s.name),
+            ));
         }
         let blend = match s.blend.as_deref().unwrap_or("normal") {
             "normal" => BlendMode::Normal,

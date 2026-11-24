@@ -75,7 +75,18 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 
 自动测试使用 `fixtures/spine_compat/source-3.7.json` 的自制小骨架。各 `reach-X.Y.skel` 由 SpineSkeletonDataConverter 的 `-v X.Y.0` 选项生成，`reach-editor-4.3.skel` 按官方 4.3 的布局构造。测试通过 SDK 校验半程姿势、换图和事件。官方样例 goblins、stretchyman、vine 另做 4.3 JSON 与二进制逐顶点对照。可选本机测试把 11 个原始导出导入后保存、重开并与**源版本**参考轨迹比对。region 的四角按版本对应。原始样本的最大顶点距离为 character 0.00211、sequence 0.00402、physics 0.02395，其余均小于 0.001 个模型单位。三者的回归上限分别为 0.003、0.005、0.025。stress 的矩阵分量门限为 `0.001 + 2.1e-6 × abs(reference)`。这些门限与上面的归一化 4.3 对照分别维护。
 
-Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。剪裁附件、双色槽和 slider 约束会返回明确的导入错误。
+Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。剪裁附件、使用非黑暗色的双色槽和 slider 约束会返回明确的导入错误。双色槽的暗色在 setup、动画键及其 Bézier 控制点上始终为黑时，导入器保留亮色曲线。
+
+### Brown Dust 2 文件导入回归
+
+从本机 `spine_dating` 目录选取全部 25 个 Spine 4.2.43 二进制骨架。[样本清单](../../fixtures/spine_compat/browndust2_dating.json) 记录相对路径、骨架 SHA-256 和预期动作数或错误。素材保存在本机。文件入口连同 atlas 和纹理页一起读取，每个成功导入的动作在起点和半程生成 DrawableFrame，检查顶点坐标有限。按骨架 SHA-256 去重，`illust_dating20` 与原有 11 个参考样本中的 `stress` 是同一骨架。其余 24 个是新样本，尚未建立独立的参考姿势。两组合计覆盖 35 个不同骨架，其中 33 个可以导入。
+
+首轮导入成功 16 个。支持中性暗色后恢复 5 个，保留未绑定的换图键后恢复 `illust_dating10`，保留负骨长后恢复 `illust_dating21`。目前 23 个成功，共 1883 个动作。另两个样本保留为预期失败：
+
+| 样本 | 导入停止的位置 |
+| --- | --- |
+| `illust_dating3` | 动作 `mix2_10_1` 的槽 `501_chest_sweat9` 有非黑暗色动画 |
+| `illust_dating17` | 槽 `BG2` 在 setup 中已使用白色暗色通道 |
 
 ### 复现
 
@@ -87,6 +98,8 @@ cargo test --locked -p zipzi-sdk --test authoring spine_fk::
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration skeletal_motion_import_edit_skin_and_undo
 # 本机整角色基线
 cargo test --locked -p zipzi-sdk --test authoring spine_fk:: -- --include-ignored --nocapture
+# Brown Dust 2 文件回归，默认读取 ~/Downloads/browndust2-art/spine_dating，可用 ZIPZI_SPINE_DATING_DIR 覆盖
+cargo test --locked -p zipzi-project --test spine_dating -- --ignored --nocapture
 # 逐网格运行参考实现，另需 Node 24+ 与本机参考源码
 cargo test --locked -p zipzi-spine -- --ignored --nocapture
 ```
