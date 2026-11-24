@@ -65,6 +65,49 @@ struct ReferenceFrame {
 }
 
 #[test]
+fn pma_page_import_keeps_the_shared_source_asset_and_straight_page_intact() {
+    let mut session = session();
+    let mut draft = session.begin_draft();
+    let raw = ResourceStore::default()
+        .prepare_rgba(1, 1, vec![128, 32, 0, 128].into())
+        .unwrap();
+    let json = json!({"skeleton":{"spine":"4.3"},"bones":[{"name":"root"}],
+        "slots":[{"name":"body","bone":"root","attachment":"red"}],
+        "skins":[{"name":"default","attachments":{"body":{"red":{"width":1,"height":1},"blue":{"width":1,"height":1}}}}]});
+    let atlas = "a.png\npma:true\nred\nbounds:0,0,1,1\n\nb.png\npma:false\nblue\nbounds:0,0,1,1";
+    draft
+        .batch(draft.source(), |c| {
+            c.replace_image(&id(4), raw)?;
+            c.import_spine(
+                id(2).into(),
+                json.to_string(),
+                atlas,
+                &HashMap::from([("a.png".into(), id(4)), ("b.png".into(), id(4))]),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Import mixed atlas").unwrap())
+        .unwrap();
+    let snapshot = session.snapshot();
+    let doc = snapshot.document();
+    assert_eq!(doc.asset_order().len(), 2);
+    for a in &doc.rig().unwrap().attachments {
+        let mesh = doc.mesh(&a.mesh_id).unwrap();
+        let asset = doc.asset(mesh.texture_asset_id.as_str()).unwrap();
+        let pixels = snapshot.resources().read_texture(asset).unwrap().rgba;
+        if a.name == "red" {
+            assert_ne!(asset.id, id(4));
+            assert_eq!(*pixels, [255, 64, 0, 128]);
+        } else {
+            assert_eq!(asset.id, id(4));
+            assert_eq!(*pixels, [128, 32, 0, 128]);
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires models/local/spine-evaluation/fk"]
 fn fengfan_attack_left_matches_converted_reference() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/spine-evaluation/fk");

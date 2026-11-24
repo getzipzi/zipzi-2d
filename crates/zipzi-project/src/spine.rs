@@ -31,6 +31,11 @@ impl ProjectImporter {
         let mut pages = HashMap::new();
         for (name, path) in source.pages {
             let image = self.resources.import_image(&path)?;
+            let image = if source.premultiplied_pages.contains(&name) {
+                image.unpremultiply()?
+            } else {
+                image
+            };
             let id = uid();
             pages.insert(name.clone(), id.clone());
             input.assets.push(AssetRecord {

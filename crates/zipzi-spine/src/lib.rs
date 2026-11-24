@@ -4,7 +4,7 @@ mod binary;
 mod compat;
 mod constraints;
 mod source;
-pub use atlas::resolve_atlas_regions;
+pub use atlas::{atlas_pages, resolve_atlas_regions};
 pub use source::SpineSource;
 mod clips;
 pub use clips::{import_animation, import_animation as import_fk_animation};

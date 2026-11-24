@@ -9,6 +9,33 @@ use zipzi_core::{
 
 type Fields<'a> = HashMap<&'a str, &'a str>;
 
+/// Page names and the alpha encoding of their source pixels, in atlas order.
+pub fn atlas_pages(atlas: &str) -> Result<Vec<(&str, bool)>, Status> {
+    let mut pages = Vec::new();
+    let mut lines = atlas.lines().map(str::trim);
+    while let Some(name) = lines.find(|line| !line.is_empty()) {
+        let mut section = lines.by_ref().take_while(|line| !line.is_empty());
+        let mut pma = None;
+        for (key, value) in section.by_ref().map_while(|line| line.split_once(':')) {
+            if key.trim() == "pma" {
+                if pma.is_some() {
+                    return Err(invalid(name, "duplicate atlas pma field"));
+                }
+                pma = Some(
+                    value
+                        .trim()
+                        .parse::<bool>()
+                        .map_err(|_| invalid(name, "expected true or false for atlas pma"))?,
+                );
+            }
+        }
+        // Consume the region entries up to the next page separator.
+        section.for_each(drop);
+        pages.push((name, pma.unwrap_or(false)));
+    }
+    Ok(pages)
+}
+
 fn numbers<const N: usize>(path: &str, text: &str) -> Result<[u32; N], Status> {
     let values = text
         .split(',')

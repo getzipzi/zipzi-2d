@@ -13,6 +13,7 @@ pub struct SpineSource {
     pub data: Vec<u8>,
     pub atlas: String,
     pub pages: Vec<(String, PathBuf)>,
+    pub premultiplied_pages: HashSet<String>,
 }
 
 impl SpineSource {
@@ -67,16 +68,8 @@ impl SpineSource {
         let atlas = fs::read_to_string(&atlas_path).map_err(io)?;
         let mut names = HashSet::new();
         let mut pages = Vec::new();
-        let mut page = true;
-        for line in atlas.lines().map(str::trim) {
-            if line.is_empty() {
-                page = true;
-                continue;
-            }
-            if !page {
-                continue;
-            }
-            page = false;
+        let mut premultiplied_pages = HashSet::new();
+        for (line, pma) in super::atlas_pages(&atlas)? {
             let relative = Path::new(line);
             if !relative
                 .components()
@@ -93,6 +86,9 @@ impl SpineSource {
                 return Err(Status::error("INVALID_ATLAS_PAGE", line));
             }
             pages.push((line.to_owned(), path));
+            if pma {
+                premultiplied_pages.insert(line.to_owned());
+            }
         }
         Ok(Self {
             name: name.to_owned(),
@@ -101,6 +97,7 @@ impl SpineSource {
             data,
             atlas,
             pages,
+            premultiplied_pages,
         })
     }
 }

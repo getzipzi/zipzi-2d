@@ -148,6 +148,15 @@ pub struct AttachmentSequence {
 }
 
 impl RigClip {
+    pub fn has_pose_channels(&self) -> bool {
+        !self.scalars.is_empty()
+            || !self.attachments.is_empty()
+            || !self.physics_resets.is_empty()
+            || !self.draw_order.is_empty()
+            || !self.sequences.is_empty()
+            || !self.deforms.is_empty()
+    }
+
     pub fn duration(&self) -> f32 {
         self.scalars
             .iter()

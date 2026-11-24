@@ -650,13 +650,12 @@ impl MotionPreview {
         }
         if self.skeletal_physics && dt > 1. / 60. {
             let steps = crate::replay::ReplaySteps::new(dt)?;
-            if self.snapshot.time == 0. {
-                self.advance_frame(0., false)?;
-            }
-            let origin = self.snapshot.time;
-            for offset in steps {
-                let target = origin + offset;
-                self.advance_frame((target - self.snapshot.time).max(0.), false)?;
+            let canonical_step = self.canonical_step;
+            let before = self.checkpoint(canonical_step.unwrap_or_default());
+            if let Err(error) = self.advance_skeletal_steps(steps) {
+                self.restore_checkpoint(before);
+                self.canonical_step = canonical_step;
+                return Err(error);
             }
         } else {
             self.advance_frame(dt, false)?;
@@ -665,11 +664,32 @@ impl MotionPreview {
         Ok(&self.snapshot)
     }
 
+    fn advance_skeletal_steps(
+        &mut self,
+        steps: crate::replay::ReplaySteps,
+    ) -> Result<(), AnimationError> {
+        let origin = self.snapshot.time;
+        let initial = (origin == 0.).then_some(0.);
+        let mut events = Vec::new();
+        for offset in initial.into_iter().chain(steps) {
+            let target = origin + offset;
+            self.advance_frame((target - self.snapshot.time).max(0.), false)?;
+            if self.snapshot.fired_events.len()
+                > crate::motion_runtime::MAX_FIRED_EVENTS - events.len()
+            {
+                return Err(AnimationError::EventLimit);
+            }
+            events.append(&mut self.snapshot.fired_events);
+        }
+        self.snapshot.fired_events = events;
+        Ok(())
+    }
+
     fn advance_frame(&mut self, dt: f32, reapply_physics: bool) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
         self.motion
             .evaluate(&self.document, &self.curves, time, &mut self.snapshot)?;
-        if self.skeletal_physics {
+        if self.physics_enabled && self.skeletal_physics {
             let library = &mut self
                 .geometry
                 .get_mut()
@@ -677,11 +697,7 @@ impl MotionPreview {
                 .skeletal;
             let rig = self.document.rig().expect("physics rig");
             for pos in &self.snapshot.motion_positions {
-                if let Some(clip) = rig
-                    .clips
-                    .values()
-                    .find(|c| c.motion_id.as_ref() == Some(&pos.motion_id))
-                {
+                if let Some((_, clip)) = rig.clip_for_motion(&pos.motion_id) {
                     for (id, keys) in &clip.physics_resets {
                         let start = if pos.local_time < dt || time == 0. {
                             0
@@ -879,7 +895,8 @@ impl MotionPreview {
             if next > 0.0 && next != step as f32 / 60.0 {
                 fractional_base = Some(candidate.checkpoint(step - 1));
             }
-            candidate.advance((next - candidate.snapshot.time).max(0.0))?;
+            // ReplaySteps already supplies the 60 Hz grid, including its fractional tail.
+            candidate.advance_frame((next - candidate.snapshot.time).max(0.0), false)?;
             // Never retain partial tail steps, seek(0), or arbitrary advance state.
             if step.is_multiple_of(60) && next == step as f32 / 60.0 {
                 cache.insert(candidate.checkpoint_bytes(), || Checkpoint {
@@ -937,7 +954,9 @@ impl MotionPreview {
         for (index, next) in steps.enumerate() {
             let step = start + index as u32 + 1;
             let fractional_base = (next != step as f32 / 60.0).then(|| self.checkpoint(step - 1));
-            self.advance((next - self.snapshot.time).max(0.0))?;
+            let dt = (next - self.snapshot.time).max(0.0);
+            self.advance_frame(dt, false)?;
+            self.commit_operation(MotionOperationKind::Advance { dt });
             self.canonical_step = (next == step as f32 / 60.0).then_some(step);
             if self.canonical_step.is_some() && step.is_multiple_of(60) {
                 self.remember_checkpoint(step);
@@ -1045,7 +1064,7 @@ impl MotionPreview {
                 false,
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        if self.skeletal_physics {
+        if self.physics_enabled && self.skeletal_physics {
             let rig = self.document.rig().expect("physics rig");
             sampled
                 .get_or_insert_with(|| crate::skeletal::SkeletalSample::setup(rig))

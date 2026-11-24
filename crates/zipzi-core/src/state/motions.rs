@@ -249,6 +249,19 @@ impl DocumentBuilder {
                 }
                 _ => {}
             }
+            let skeletal_copy = match &edit {
+                MotionEdit::DuplicateClip {
+                    source, id, name, ..
+                } => this
+                    .rig()
+                    .and_then(|rig| rig.clip_for_motion(source))
+                    .map(|(_, clip)| {
+                        let mut copy = clip.clone();
+                        copy.motion_id = Some(id.clone());
+                        (name.clone(), copy)
+                    }),
+                _ => None,
+            };
             let changes = this.content.model().motion_changes(edit)?;
             // A domain operation knows its affected records; publication never
             // reconstructs a global document diff to discover these writes.
@@ -264,13 +277,28 @@ impl DocumentBuilder {
                     );
                 }
                 match (this.motion(id), changes.clips.get(id)) {
-                    (Some(_), None) => this.remove_motion(id)?,
+                    (Some(_), None) => {
+                        this.remove_motion(id)?;
+                        this.remove_skeletal_motion(id);
+                    }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
                     (Some(old), Some(clip)) if old != clip.as_ref() => {
                         this.replace_motion(clip.as_ref().clone())?
                     }
                     _ => {}
                 }
+            }
+            if let Some((name, clip)) = skeletal_copy {
+                let rig = Arc::make_mut(this.content.rig.as_mut().expect("copied skeletal clip"));
+                // Binding names can outlive a rename of the corresponding motion.
+                let mut key = name.clone();
+                let mut suffix = 2;
+                while rig.clips.contains_key(&key) {
+                    key = format!("{name} ({suffix})");
+                    suffix += 1;
+                }
+                rig.clips.insert(key, clip);
+                this.roots_touched.insert(RootDomain::Rig);
             }
             let retained: std::collections::HashSet<_> = changes
                 .groups
@@ -309,6 +337,20 @@ impl DocumentBuilder {
             }
             Ok(())
         })
+    }
+
+    pub(super) fn remove_skeletal_motion(&mut self, motion_id: &str) {
+        if let Some(rig) = self
+            .content
+            .rig
+            .as_mut()
+            .filter(|rig| rig.clip_for_motion(motion_id).is_some())
+        {
+            Arc::make_mut(rig)
+                .clips
+                .retain(|_, clip| clip.motion_id.as_deref() != Some(motion_id));
+            self.roots_touched.insert(RootDomain::Rig);
+        }
     }
 
     fn all_motions_registered(&self) -> bool {

@@ -11,6 +11,15 @@ pub(super) fn validate_preflight(
     doc: &DocumentState,
     target_version: Moc3ExportVersion,
 ) -> Result<(u8, DrawableFrame), Status> {
+    if doc
+        .rig()
+        .is_some_and(|rig| rig.attachments.iter().any(|a| !a.mesh_id.is_empty()))
+    {
+        return Err(Status::error(
+            "SKELETAL_MODEL_NOT_REPRESENTABLE",
+            "This model uses a skeleton to pose its meshes. Cubism MOC3 cannot represent skeletal rigs.",
+        ));
+    }
     if let Some(omission) = doc.scene_export_omissions().first() {
         return Err(Status::error(
             "SCENE_NEEDS_CONFIGURATION",

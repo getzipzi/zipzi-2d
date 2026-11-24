@@ -518,6 +518,21 @@ fn prepare(
         BTreeMap::new()
     };
     for clip in clips {
+        if doc
+            .rig()
+            .and_then(|rig| rig.clip_for_motion(&clip.id))
+            .is_some_and(|(_, skeletal)| skeletal.has_pose_channels())
+        {
+            loss(
+                &mut report,
+                &clip.id,
+                "SKELETAL_MOTION_NOT_REPRESENTABLE",
+                &format!(
+                    "Cubism cannot store the skeletal animation channels in motion '{}'",
+                    clip.name
+                ),
+            );
+        }
         let inferred = grids.contains_key(&clip.fps.to_bits());
         let fps = grids.get(&clip.fps.to_bits()).copied().unwrap_or(clip.fps);
         let frame_steps = frame_step::native_schedule(clip, fps);

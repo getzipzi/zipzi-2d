@@ -520,6 +520,17 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
+    if document
+        .rig()
+        .and_then(|rig| rig.clip_for_motion(&clip.id))
+        .is_some_and(|(_, skeletal)| skeletal.has_pose_channels())
+    {
+        return Err(error(
+            "SKELETAL_MOTION_NOT_REPRESENTABLE",
+            "$.Curves",
+            format!("Motion '{}' contains skeletal animation channels that Cubism motion3 cannot represent", clip.name),
+        ));
+    }
     let mut estimate = bake::estimate(clip, limits)?;
     for track in &clip.tracks {
         let length = match &track.target {

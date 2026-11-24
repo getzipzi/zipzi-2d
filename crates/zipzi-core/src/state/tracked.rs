@@ -196,6 +196,7 @@ impl DocumentBuilder {
                 .or_default()
                 .insert(id.clone());
             self.content.motions.remove(&id);
+            self.remove_skeletal_motion(&id);
         }
     }
     pub(super) fn draw_order_groups_mut(&mut self) -> &mut Option<Vec<DrawOrderGroup>> {

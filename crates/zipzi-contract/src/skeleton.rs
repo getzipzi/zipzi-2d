@@ -62,6 +62,12 @@ impl Rig {
         }
     }
 
+    pub fn clip_for_motion(&self, motion_id: &str) -> Option<(&str, &RigClip)> {
+        self.clips.iter().find_map(|(name, clip)| {
+            (clip.motion_id.as_deref() == Some(motion_id)).then_some((name.as_str(), clip))
+        })
+    }
+
     pub fn entity_ids(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.id.as_str())
             .chain(self.constraints.iter().map(|c| c.id.as_str()))

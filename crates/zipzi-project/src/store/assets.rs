@@ -181,6 +181,25 @@ impl PreparedImageContent {
     pub fn texture(&self) -> TextureData {
         self.memory.texture.clone()
     }
+    pub(crate) fn unpremultiply(&self) -> Result<Self, Status> {
+        let texture = &self.memory.texture;
+        let budget = &self.memory.budget;
+        let reservation = budget.reserve(texture.rgba.len())?;
+        let mut rgba: Arc<[u8]> = Arc::from(texture.rgba.as_ref());
+        for pixel in Arc::get_mut(&mut rgba).unwrap().chunks_exact_mut(4) {
+            let alpha = u32::from(pixel[3]);
+            if alpha == 0 {
+                pixel[..3].fill(0);
+            } else if alpha < 255 {
+                for c in &mut pixel[..3] {
+                    *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+        reservation.commit(&rgba, crate::ImageBufferKind::Rgba)?;
+        // Saving must encode the normalized pixels, including after a native reopen.
+        Self::from_rgba(texture.width, texture.height, rgba, budget)
+    }
     pub fn with_budget(&self, budget: &crate::ImageMemoryBudget) -> Result<Self, Status> {
         Ok(Self::with_budget_many(std::slice::from_ref(self), budget)?
             .pop()

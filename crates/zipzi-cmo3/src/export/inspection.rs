@@ -32,6 +32,13 @@ pub(crate) fn inspect_with_animation(
             message: message.into(),
         })
     };
+    if let Some(rig) = doc.rig() {
+        loss(
+            &rig.id,
+            "SKELETAL_MODEL_NOT_REPRESENTABLE",
+            "Cubism cannot store the native skeleton or its mesh bindings",
+        );
+    }
     for (id, binding) in doc.editor_state().cursor_preview_bindings.iter().flatten() {
         let weight = crate::cursor_preview::weight(binding.influence_percent, binding.reversed);
         if crate::cursor_preview::percent(weight) != binding.influence_percent {

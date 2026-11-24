@@ -65,6 +65,8 @@ impl Commands<'_> {
 
 impl Commands<'_> {
     /// Import a Spine JSON or binary skeleton, atlas, registered motions and their native channels.
+    /// Supply each page's original pixels. PMA pages get a separate straight-alpha asset
+    /// so other meshes using the supplied asset retain their original texture.
     pub fn import_spine(
         &mut self,
         part: zipzi_core::PartId,
@@ -75,8 +77,55 @@ impl Commands<'_> {
     {
         self.run(|this| {
             this.unlocked(part.as_str())?;
-            let regions = zipzi_spine::resolve_atlas_regions(this.builder, atlas, pages)?;
-            zipzi_spine::import_animation(this.builder, part, data, &regions)
+            let mut resolved = std::borrow::Cow::Borrowed(pages);
+            let mut converted = HashMap::new();
+            for (name, pma) in zipzi_spine::atlas_pages(atlas)? {
+                if !pma {
+                    continue;
+                }
+                let asset = pages
+                    .get(name)
+                    .and_then(|id| this.builder.asset(id))
+                    .ok_or_else(|| {
+                        Status::error("INVALID_SPINE", format!("Unresolved atlas page {name}"))
+                    })?;
+                let AssetContent::Image { resource, .. } = asset.content else {
+                    return Err(Status::error(
+                        "INVALID_SPINE",
+                        format!("Atlas page {name} requires an image"),
+                    ));
+                };
+                let (id, _) = match converted.entry(resource) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let image = this
+                            .resources
+                            .image(resource)
+                            .ok_or_else(|| Status::error("MISSING_RESOURCE", name))?
+                            .unpremultiply()?;
+                        let id = uuid::Uuid::new_v4().to_string();
+                        this.builder.create_asset(AssetRecord {
+                            id: id.clone(),
+                            name: name.to_owned(),
+                            content: AssetContent::Image {
+                                resource: image.key(),
+                                width: image.width(),
+                                height: image.height(),
+                            },
+                        })?;
+                        entry.insert((id, image))
+                    }
+                };
+                resolved.to_mut().insert(name.to_owned(), id.clone());
+            }
+            let regions = zipzi_spine::resolve_atlas_regions(this.builder, atlas, &resolved)?;
+            let clips = zipzi_spine::import_animation(this.builder, part, data, &regions)?;
+            if !converted.is_empty() {
+                *this.resources = this
+                    .resources
+                    .with_images(converted.into_values().map(|(_, image)| image));
+            }
+            Ok(clips)
         })
     }
     /// Compatibility entry point for callers that previously imported only FK clips.

@@ -7,6 +7,7 @@ use crate::{
     MotionSnapshot,
 };
 use std::collections::BTreeMap;
+pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::{
     document::{MotionClip, MotionSegment, MotionTrack},
@@ -246,7 +247,7 @@ impl MotionRuntime {
                     * clip.events.len() as f64;
             }
         }
-        if event_bound > 1_000_000.0 {
+        if event_bound > MAX_FIRED_EVENTS as f64 {
             return Err(AnimationError::EventLimit);
         }
         while self.next_parameter_input < self.parameter_inputs.len()

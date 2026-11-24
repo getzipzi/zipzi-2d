@@ -32,6 +32,13 @@ impl ImageResource {
     pub fn texture(&self) -> TextureData {
         self.0.image.texture()
     }
+    /// Create a straight-alpha resource from pixels supplied by a premultiplied atlas page.
+    pub fn unpremultiply(&self) -> Result<Self, Status> {
+        Ok(Self(Arc::new(Resource {
+            key: ResourceKey::new(),
+            image: self.0.image.unpremultiply()?,
+        })))
+    }
     /// Read verified captured pixels without revisiting a source file or encoding PNG.
     pub fn verified_texture_with_control(
         &self,

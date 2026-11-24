@@ -520,11 +520,7 @@ impl SkeletalLibrary {
         for (i, p) in positions.iter().enumerate() {
             let id = &p.motion_id;
             if !self.clips.contains_key(id) {
-                let Some((name, _)) = rig
-                    .clips
-                    .iter()
-                    .find(|(_, clip)| clip.motion_id.as_ref() == Some(id))
-                else {
+                let Some((name, _)) = rig.clip_for_motion(id) else {
                     continue;
                 };
                 self.clips
