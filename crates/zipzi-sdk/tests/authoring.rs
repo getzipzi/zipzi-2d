@@ -552,3 +552,5 @@ mod scene_content;
 mod deletion;
 
 mod manual_mesh;
+
+mod spine_fk;

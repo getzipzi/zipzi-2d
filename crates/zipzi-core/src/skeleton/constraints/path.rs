@@ -1,0 +1,170 @@
+//! Sample cubic paths by arc length in model coordinates.
+use super::*;
+
+struct Cubic([V; 4]);
+impl Cubic {
+    fn at(&self, t: f64) -> (V, f64) {
+        let lerp = |a: V, b: V| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        let [a, b, c, d] = self.0;
+        let left = lerp(lerp(a, b), lerp(b, c));
+        let right = lerp(lerp(b, c), lerp(c, d));
+        (lerp(left, right), angle(sub(right, left)))
+    }
+    fn distances<const N: usize>(&self) -> [f64; N] {
+        let mut total = 0.;
+        let mut prev = self.0[0];
+        std::array::from_fn(|i| {
+            let p = self.at((i + 1) as f64 / N as f64).0;
+            total += len(sub(p, prev));
+            prev = p;
+            total
+        })
+    }
+}
+fn interval(distance: f64, ends: &[f64]) -> (usize, f64) {
+    let i = ends.partition_point(|&v| v < distance).min(ends.len() - 1);
+    let start = if i == 0 { 0. } else { ends[i - 1] };
+    let width = ends[i] - start;
+    (
+        i,
+        if width > 0. {
+            (distance - start) / width
+        } else {
+            0.
+        },
+    )
+}
+pub(super) fn apply(
+    s: &mut Pose<'_>,
+    bones: &[usize],
+    points: &[V],
+    closed: bool,
+    speed: bool,
+    lengths: &[f32],
+    percent: bool,
+    spacing: PathSpacing,
+    rotation: PathRotation,
+    offset: f32,
+    slot: BoneWorld,
+    v: &Values<'_>,
+) {
+    use ConstraintChannel as C;
+    let mr = v.get(C::MixRotate, 1.);
+    let mx = v.get(C::MixX, 1.);
+    let my = v.get(C::MixY, 1.);
+    if mr == 0. && mx == 0. && my == 0. {
+        return;
+    }
+    let count = points.len() / 3 - usize::from(!closed);
+    let curves: Vec<_> = (0..count)
+        .map(|i| {
+            Cubic(std::array::from_fn(|k| {
+                points[(3 * i + 1 + k) % points.len()]
+            }))
+        })
+        .collect();
+    let mut total = 0.;
+    let ends: Vec<_> = curves
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            total = if speed {
+                total + c.distances::<4>()[3]
+            } else {
+                f64::from(lengths[i])
+            };
+            total
+        })
+        .collect();
+    if total < 1e-9 {
+        return;
+    }
+    let at = |mut d: f64| {
+        if closed {
+            d = d.rem_euclid(total);
+        }
+        if d < 0. || d > total {
+            let (p, r) = if d < 0. {
+                curves[0].at(0.)
+            } else {
+                curves[count - 1].at(1.)
+            };
+            let delta = scaled(unit(r), if d < 0. { d } else { d - total });
+            return ([p[0] + delta[0], p[1] + delta[1]], r);
+        }
+        let (i, mut t) = interval(d, &ends);
+        let c = &curves[i];
+        if speed {
+            let fine = c.distances::<10>();
+            let (j, f) = interval(t * fine[9], &fine);
+            t = (j as f64 + f) / 10.;
+        }
+        c.at(t)
+    };
+    let space = v.get(C::Spacing, 0.);
+    let mut d = v.get(C::Position, 0.) * if percent { total } else { 1. };
+    let n = bones.len() + usize::from(rotation != PathRotation::Tangent);
+    let lengths: Vec<_> = bones
+        .iter()
+        .map(|&b| f64::from(s.lengths[b]) * len(s.worlds[b].x_axis))
+        .collect();
+    let sum: f64 = lengths[..n - 1].iter().sum();
+    let mut poses = vec![at(d)];
+    for (i, &b) in bones.iter().take(n - 1).enumerate() {
+        let setup = f64::from(s.lengths[b]);
+        d += match spacing {
+            PathSpacing::Percent => space * total,
+            PathSpacing::Proportional => {
+                if sum > 0. {
+                    total * space * (if setup < 1e-5 { space } else { lengths[i] }) / sum
+                } else {
+                    0.
+                }
+            }
+            _ if setup < 1e-5 => space,
+            PathSpacing::Length => (setup + space).max(0.) * lengths[i] / setup,
+            PathSpacing::Fixed => space * lengths[i] / setup,
+        };
+        poses.push(at(d));
+    }
+    let offset = f64::from(offset)
+        * if cross(slot.x_axis, slot.y_axis) > 0. {
+            1.
+        } else {
+            -1.
+        };
+    let mut pos = poses[0].0;
+    for (i, &b) in bones.iter().enumerate() {
+        let w = &mut s.worlds[b];
+        w.origin[0] += (pos[0] - w.origin[0]) * mx;
+        w.origin[1] += (pos[1] - w.origin[1]) * my;
+        let next = poses.get(i + 1).copied().unwrap_or(poses[i]);
+        let delta = sub(next.0, pos);
+        let distance = len(delta);
+        pos = next.0;
+        if rotation == PathRotation::ChainScale && lengths[i] > 0. {
+            w.x_axis = scaled(w.x_axis, 1. + mr * (distance / lengths[i] - 1.));
+        }
+        if mr > 0. {
+            let orientation = if rotation == PathRotation::Tangent {
+                poses[i].1
+            } else if distance < 1e-9 {
+                next.1
+            } else {
+                angle(delta)
+            };
+            let r = orientation - angle(w.x_axis);
+            if rotation == PathRotation::Chain && offset == 0. {
+                let tip = scaled(turn(w.x_axis, r), s.lengths[b].into());
+                for j in 0..2 {
+                    pos[j] += (tip[j] - delta[j]) * mr;
+                }
+            }
+            let r = wrap(r + offset) * mr;
+            w.x_axis = turn(w.x_axis, r);
+            w.y_axis = turn(w.y_axis, r);
+        }
+        s.recover_local(b);
+        s.descendants(b);
+    }
+}

@@ -18,6 +18,7 @@ fn native_save_path(mut path: PathBuf) -> Result<PathBuf, ()> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ImportKind {
+    Spine,
     Model3,
     Psd,
     Cubism,
@@ -27,6 +28,7 @@ impl ImportKind {
     fn request(self, path: PathBuf) -> LoadRequest {
         match self {
             Self::Model3 => LoadRequest::Model3(path),
+            Self::Spine => LoadRequest::Spine(path),
             Self::Psd => LoadRequest::Psd(path),
             Self::Cubism => LoadRequest::Cubism(path),
         }
@@ -685,9 +687,10 @@ impl EditorView {
     fn execute_load(&mut self, request: LoadRequest, window: &mut Window, cx: &mut Context<Self>) {
         let (source, importing) = match &request {
             LoadRequest::Open(path) => (path.clone(), false),
-            LoadRequest::Model3(path) | LoadRequest::Psd(path) | LoadRequest::Cubism(path) => {
-                (path.clone(), true)
-            }
+            LoadRequest::Spine(path)
+            | LoadRequest::Model3(path)
+            | LoadRequest::Psd(path)
+            | LoadRequest::Cubism(path) => (path.clone(), true),
         };
         let task = match self.editor.prepare_load(request) {
             Ok(None) => {

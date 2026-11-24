@@ -109,6 +109,7 @@ zoom_window = "ウインドウを拡大"
 english = "English"
 simplified_chinese = "简体中文"
 japanese = "日本語"
+import_spine = "Spine JSON…"
 import_psd = "PSD…"
 
 [editor]
@@ -1532,3 +1533,9 @@ hint_box_select = "矩形選択"
 show = "ようこそ"
 open_project = "プロジェクトを開く…"
 recent_projects = "最近のプロジェクト"
+
+[skeletal]
+bone = "ボーン"
+skins = "スキン"
+setup = "セットアップポーズの編集"
+apply = "適用"

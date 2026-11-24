@@ -62,3 +62,77 @@ impl Commands<'_> {
         self.run(|this| this.builder.patch_property(patch))
     }
 }
+
+impl Commands<'_> {
+    /// Import a normalized skeleton, atlas, registered motions and their native channels.
+    pub fn import_spine(
+        &mut self,
+        part: zipzi_core::PartId,
+        json: &str,
+        atlas: &str,
+        pages: &HashMap<String, String>,
+    ) -> Result<std::collections::BTreeMap<String, zipzi_animation::skeletal::SkeletalClip>, Status>
+    {
+        self.run(|this| {
+            this.unlocked(part.as_str())?;
+            let regions = zipzi_project::spine::resolve_atlas_regions(this.builder, atlas, pages)?;
+            zipzi_project::spine::import_animation(this.builder, part, json, &regions)
+        })
+    }
+    /// Compatibility entry point for callers that previously imported only FK clips.
+    pub fn import_spine_fk(
+        &mut self,
+        part: zipzi_core::PartId,
+        json: &str,
+        atlas: &str,
+        pages: &HashMap<String, String>,
+    ) -> Result<std::collections::BTreeMap<String, zipzi_animation::skeletal::SkeletalClip>, Status>
+    {
+        self.import_spine(part, json, atlas, pages)
+    }
+}
+
+impl Commands<'_> {
+    /// Edit a bone's setup pose as a native, undoable document mutation.
+    pub fn set_bone_setup(
+        &mut self,
+        id: &str,
+        local: zipzi_core::skeleton::BoneLocal,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            let mut rig = this
+                .builder
+                .rig()
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_RIG", id))?;
+            this.unlocked(rig.part_id.as_str())?;
+            if !local.is_finite() {
+                return Err(Status::error("INVALID_BONE_SETUP", id));
+            }
+            let bone = rig
+                .bones
+                .iter_mut()
+                .find(|b| b.id == id)
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+            bone.setup = local;
+            this.builder.set_rig(Some(rig))
+        })
+    }
+    pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {
+        self.run(|this| {
+            let mut rig = this
+                .builder
+                .rig()
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
+            this.unlocked(rig.part_id.as_str())?;
+            for id in &skins {
+                if !rig.skins.iter().any(|s| s.id == *id) {
+                    return Err(Status::error("MISSING_RIG_SKIN", id));
+                }
+            }
+            rig.setup_skins = skins;
+            this.builder.set_rig(Some(rig))
+        })
+    }
+}

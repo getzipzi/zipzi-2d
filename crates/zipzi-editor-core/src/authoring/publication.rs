@@ -57,6 +57,7 @@ impl Document {
             || ALL_RECORD_DOMAINS
                 .iter()
                 .any(|d| scene_record(*d) && writes.order_changed(*d))
+            || writes.root_changed(RootDomain::Rig)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.root_changed(RootDomain::HierarchyOrder);
         if scene {
@@ -380,6 +381,7 @@ const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
     RecordDomain::Motion,
 ];
 const ALL_CONTENT_ROOTS: &[RootDomain] = &[
+    RootDomain::Rig,
     RootDomain::DrawOrderGroups,
     RootDomain::DisplayInfo,
     RootDomain::HierarchyOrder,

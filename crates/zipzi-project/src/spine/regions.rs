@@ -1,0 +1,565 @@
+//! Import setup attachments with resolved image assets.
+use super::mesh::{Geometry, MeshData};
+use super::{decode_bones, one, Header, Source, SourceBone};
+use serde::Deserialize;
+use std::collections::{BTreeMap, HashMap};
+use zipzi_core::skeleton::{Attachment, Placeholder, Rig, Skin, SkinEntry, Slot};
+use zipzi_core::state::DocumentBuilder;
+use zipzi_core::{Appearance, BlendMode, Mesh, PartId, Status, Vec2};
+
+/// An image region in a document texture. Corners are bottom left, bottom right,
+/// top right and top left. UVs are in native texture coordinates (V up).
+#[derive(Debug, Clone)]
+pub struct ResolvedRegion {
+    pub asset_id: String,
+    /// Visible [left, bottom, right, top] fractions of the untrimmed source image.
+    pub trim_bounds: [f32; 4],
+    pub uvs: [Vec2; 4],
+}
+
+impl ResolvedRegion {
+    pub fn whole_image(asset_id: String) -> Self {
+        Self {
+            asset_id,
+            trim_bounds: [0., 0., 1., 1.],
+            uvs: [
+                Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(1., 1.),
+                Vec2::new(0., 1.),
+            ],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    skeleton: Header,
+    bones: Vec<SourceBone>,
+    #[serde(default)]
+    slots: Vec<SourceSlot>,
+    #[serde(default)]
+    skins: Vec<SourceSkin>,
+    #[serde(default)]
+    constraints: Vec<super::constraints::SourceConstraint>,
+}
+#[derive(Deserialize)]
+struct SourceSlot {
+    name: String,
+    bone: String,
+    attachment: Option<String>,
+    color: Option<String>,
+    dark: Option<String>,
+    blend: Option<String>,
+}
+#[derive(Deserialize)]
+struct SourceSkin {
+    name: String,
+    #[serde(default)]
+    bones: Vec<String>,
+    #[serde(default)]
+    ik: Vec<String>,
+    #[serde(default)]
+    transform: Vec<String>,
+    #[serde(default)]
+    path: Vec<String>,
+    #[serde(default)]
+    physics: Vec<String>,
+    #[serde(default)]
+    slider: Vec<String>,
+    #[serde(default)]
+    attachments: BTreeMap<String, BTreeMap<String, SourceAttachment>>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SourceAttachment {
+    skin: Option<String>,
+    slot: Option<String>,
+    timelines: Option<bool>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    name: Option<String>,
+    path: Option<String>,
+    color: Option<String>,
+    width: Option<f32>,
+    height: Option<f32>,
+    #[serde(default)]
+    x: f32,
+    #[serde(default)]
+    y: f32,
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default = "one")]
+    scale_x: f32,
+    #[serde(default = "one")]
+    scale_y: f32,
+    vertex_count: Option<usize>,
+    closed: Option<bool>,
+    constant_speed: Option<bool>,
+    lengths: Option<Vec<f32>>,
+    sequence: Option<SourceSequence>,
+    #[serde(flatten)]
+    mesh: MeshData,
+}
+#[derive(Deserialize)]
+struct SourceSequence {
+    count: usize,
+    start: Option<usize>,
+    digits: Option<usize>,
+    setup: Option<usize>,
+}
+fn uid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+pub(super) fn invalid(path: &str, why: &str) -> Status {
+    Status::error("INVALID_SPINE", format!("{path}: {why}"))
+}
+fn unsupported(path: &str, feature: &str) -> Status {
+    Status::error("UNSUPPORTED_SPINE_FEATURE", format!("{path}: {feature}"))
+}
+fn rgba(value: Option<&str>, path: &str) -> Result<[f32; 4], Status> {
+    let Some(hex) = value else { return Ok([1.; 4]) };
+    let encoded = u32::from_str_radix(hex, 16)
+        .ok()
+        .filter(|_| hex.len() == 8 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or_else(|| invalid(path, "expected RRGGBBAA color"))?;
+    Ok(encoded.to_be_bytes().map(|c| f32::from(c) / 255.))
+}
+
+impl SourceAttachment {
+    fn region_geometry(&self, location: &str, region: &ResolvedRegion) -> Result<Geometry, Status> {
+        let width = self
+            .width
+            .ok_or_else(|| invalid(location, "missing region width"))?;
+        let height = self
+            .height
+            .ok_or_else(|| invalid(location, "missing region height"))?;
+        let [l, b, r, t] = region.trim_bounds;
+        if ![
+            width,
+            height,
+            self.scale_x,
+            self.scale_y,
+            self.rotation,
+            self.x,
+            self.y,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+            || width < 0.
+            || height < 0.
+            || !region.trim_bounds.iter().all(|x| (0.0..=1.0).contains(x))
+            || l > r
+            || b > t
+        {
+            return Err(invalid(location, "invalid region transform or trim bounds"));
+        }
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        let positions = [[l, b], [r, b], [r, t], [l, t]].map(|[u, v]| {
+            let x = (u - 0.5) * width * self.scale_x;
+            let y = (v - 0.5) * height * self.scale_y;
+            Vec2::new(self.x + cos * x - sin * y, self.y + sin * x + cos * y)
+        });
+        Ok(Geometry {
+            uvs: region.uvs.to_vec(),
+            positions: positions.to_vec(),
+            triangles: vec![[1, 2, 3], [1, 3, 4]],
+            weights: None,
+        })
+    }
+}
+
+fn placeholder(slot: &mut Slot, ids: &mut HashMap<String, String>, name: &str) -> String {
+    ids.entry(name.to_owned())
+        .or_insert_with(|| {
+            let p = Placeholder {
+                id: uid(),
+                name: name.to_owned(),
+            };
+            let id = p.id.clone();
+            slot.placeholders.push(p);
+            id
+        })
+        .clone()
+}
+
+/// Import the regions, unweighted meshes and weighted meshes of a Spine 4.3 setup. The caller resolves
+/// image paths to existing document assets (whole PNG or pre-resolved atlas region).
+/// Missing images and unsupported setup semantics leave the supplied draft untouched.
+pub fn import_mesh_setup(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    json: &str,
+    regions: &HashMap<String, ResolvedRegion>,
+) -> Result<String, Status> {
+    if builder.rig().is_some() {
+        return Err(Status::error(
+            "RIG_ALREADY_EXISTS",
+            "Document already has a skeletal rig",
+        ));
+    }
+    if builder.part(part_id.as_str()).is_none() {
+        return Err(Status::error("MISSING_PART", part_id.as_str()));
+    }
+    crate::codec::validate_json_syntax(json)?;
+    let setup: Setup =
+        serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
+    let reference_scale = setup.skeleton.reference_scale.unwrap_or(100.);
+    let required: Vec<_> = setup
+        .bones
+        .iter()
+        .filter(|b| b.skin)
+        .map(|b| b.name.clone())
+        .collect();
+    let (bones, tree) = decode_bones(Source {
+        skeleton: setup.skeleton,
+        bones: setup.bones,
+    })?;
+
+    let id = uid();
+    let mut rig = Rig::new(id.clone(), part_id, bones);
+
+    let bind_worlds = tree.evaluate(tree.setup())?;
+    let bone_ids: HashMap<_, _> = rig
+        .bones
+        .iter()
+        .map(|b| (b.name.as_str(), b.id.as_str()))
+        .collect();
+    rig.skin_required = required
+        .iter()
+        .map(|n| bone_ids[n.as_str()].to_owned())
+        .collect();
+    let mut slot_indices = HashMap::new();
+    let mut keys = Vec::new();
+    let mut blend_modes = Vec::new();
+    for (i, s) in setup.slots.into_iter().enumerate() {
+        let path = format!("slots[{i}]");
+        let bone_id = bone_ids
+            .get(s.bone.as_str())
+            .ok_or_else(|| invalid(&path, "unknown bone"))?;
+        if s.name.is_empty() || slot_indices.insert(s.name.clone(), i).is_some() {
+            return Err(invalid(&path, "empty or duplicate slot name"));
+        }
+        if s.dark.is_some() {
+            return Err(unsupported(&path, "two-color slot"));
+        }
+        let blend = match s.blend.as_deref().unwrap_or("normal") {
+            "normal" => BlendMode::Normal,
+            "additive" => BlendMode::Additive,
+            "multiply" => BlendMode::Multiplicative,
+            other => return Err(unsupported(&path, other)),
+        };
+        let mut slot = Slot {
+            id: uid(),
+            name: s.name.clone(),
+            bone_id: (*bone_id).to_owned(),
+            placeholders: vec![],
+            setup_placeholder_id: None,
+            color: rgba(s.color.as_deref(), &path)?,
+        };
+        let mut names = HashMap::new();
+        if let Some(key) = s.attachment {
+            slot.setup_placeholder_id = Some(placeholder(&mut slot, &mut names, &key));
+        }
+        rig.slots.push(slot);
+        keys.push(names);
+        blend_modes.push(blend);
+    }
+    rig.constraints = setup
+        .constraints
+        .into_iter()
+        .map(|c| c.decode(&rig, reference_scale))
+        .collect::<Result<_, _>>()?;
+    let mut staged = builder.clone();
+    let mut skin_names = std::collections::HashSet::new();
+    // Resolve linked geometry independently of serialization order, including cross-skin links.
+    let mut sources = HashMap::new();
+    let mut addresses = HashMap::new();
+    for s in &setup.skins {
+        for (slot, entries) in &s.attachments {
+            for (key, a) in entries {
+                let address = (s.name.clone(), slot.clone(), key.clone());
+                sources.insert(address.clone(), a);
+                addresses.insert(address, uid());
+            }
+        }
+    }
+    for s in &setup.skins {
+        if s.name.is_empty() || !skin_names.insert(s.name.clone()) {
+            return Err(invalid("skins", "empty or duplicate skin name"));
+        }
+        let mut skin = Skin {
+            id: uid(),
+            name: s.name.clone(),
+            entries: vec![],
+        };
+        for n in
+            s.ik.iter()
+                .chain(&s.transform)
+                .chain(&s.path)
+                .chain(&s.physics)
+                .chain(&s.slider)
+        {
+            let c = rig
+                .constraints
+                .iter()
+                .find(|c| c.name == *n)
+                .ok_or_else(|| invalid(&s.name, n))?;
+            rig.skin_constraints
+                .entry(skin.id.clone())
+                .or_default()
+                .push(c.id.clone());
+        }
+        let active = s
+            .bones
+            .iter()
+            .map(|name| {
+                bone_ids
+                    .get(name.as_str())
+                    .map(|&s| s.to_owned())
+                    .ok_or_else(|| invalid(&s.name, name))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if !active.is_empty() {
+            rig.skin_bones.insert(skin.id.clone(), active);
+        }
+        if skin.name == "default" {
+            rig.default_skin_id = Some(skin.id.clone());
+        }
+        for (slot_name, entries) in &s.attachments {
+            let &i = slot_indices
+                .get(slot_name)
+                .ok_or_else(|| invalid(&slot_name, "unknown skin slot"))?;
+            let slot = &mut rig.slots[i];
+            for (key, a) in entries {
+                let path = format!("skins.{}.attachments.{slot_name}.{key}", skin.name);
+                let kind = a.kind.as_deref().unwrap_or("region");
+                let name = a.name.as_deref().unwrap_or(&key);
+                let image = a.path.as_deref().unwrap_or(name);
+                let address = (s.name.clone(), slot_name.clone(), key.clone());
+                let attachment_id = addresses[&address].clone();
+                if matches!(kind, "point" | "path" | "boundingbox") {
+                    use zipzi_core::skeleton::{ControlKind, ControlShape};
+                    let (vertices, weights) = if kind == "point" {
+                        (vec![Vec2::new(a.x, a.y)], None)
+                    } else {
+                        a.mesh.vertices(
+                            &path,
+                            a.vertex_count
+                                .ok_or_else(|| invalid(&path, "missing vertexCount"))?,
+                            &rig.bones,
+                            &bind_worlds,
+                        )?
+                    };
+                    let shape = match kind {
+                        "path" => ControlKind::Path {
+                            closed: a.closed.unwrap_or(false),
+                            constant_speed: a.constant_speed.unwrap_or(true),
+                            lengths: a.lengths.clone().unwrap_or_default(),
+                        },
+                        "point" => ControlKind::Point {
+                            rotation: a.rotation,
+                        },
+                        _ => ControlKind::BoundingBox,
+                    };
+                    rig.controls.insert(
+                        attachment_id.clone(),
+                        ControlShape {
+                            vertices,
+                            kind: shape,
+                        },
+                    );
+                    skin.entries.push(SkinEntry {
+                        slot_id: slot.id.clone(),
+                        placeholder_id: placeholder(slot, &mut keys[i], key),
+                        attachment_id: attachment_id.clone(),
+                    });
+                    rig.attachments.push(Attachment {
+                        id: attachment_id,
+                        name: name.to_owned(),
+                        slot_id: slot.id.clone(),
+                        mesh_id: String::new(),
+                        weights,
+                    });
+                    continue;
+                }
+                if !matches!(kind, "region" | "mesh" | "linkedmesh") {
+                    return Err(unsupported(&path, kind));
+                }
+                let mut base = a;
+                let mut base_slot = slot_name.clone();
+                let mut seen = std::collections::HashSet::new();
+                while let Some(target) = &base.mesh.source {
+                    let src = (
+                        base.skin.as_deref().unwrap_or("default").to_owned(),
+                        base.slot.as_deref().unwrap_or(&base_slot).to_owned(),
+                        target.clone(),
+                    );
+                    if !seen.insert(src.clone()) {
+                        return Err(invalid(&path, "cyclic linked mesh"));
+                    }
+                    if std::ptr::eq(base, a) && a.timelines.unwrap_or(true) {
+                        let id = addresses
+                            .get(&src)
+                            .ok_or_else(|| invalid(&path, "missing linked mesh source"))?;
+                        rig.timeline_sources
+                            .insert(attachment_id.clone(), id.clone());
+                    }
+                    base = sources
+                        .get(&src)
+                        .copied()
+                        .ok_or_else(|| invalid(&path, "missing linked mesh source"))?;
+                    base_slot = src.1;
+                }
+                let mut sequence = Vec::new();
+                let mut setup_frame = 0;
+                if let Some(seq) = &a.sequence {
+                    setup_frame = seq.setup.unwrap_or(0);
+                    if seq.count == 0
+                        || seq.count > regions.len()
+                        || setup_frame >= seq.count
+                        || seq.digits.unwrap_or(0) > 20
+                    {
+                        return Err(invalid(&path, "invalid sequence bounds"));
+                    }
+                    for i in 0..seq.count {
+                        let n = seq
+                            .start
+                            .unwrap_or(1)
+                            .checked_add(i)
+                            .ok_or_else(|| invalid(&path, "sequence index overflow"))?;
+                        let key = format!("{image}{n:0width$}", width = seq.digits.unwrap_or(0));
+                        let reg = regions.get(&key).ok_or_else(|| {
+                            invalid(&path, &format!("missing sequence region {key}"))
+                        })?;
+                        let g = if kind == "region" {
+                            a.region_geometry(&path, reg)?
+                        } else {
+                            base.mesh.geometry(&path, reg, &rig.bones, &bind_worlds)?
+                        };
+                        sequence.push((
+                            key,
+                            zipzi_core::skeleton::SequenceFrame {
+                                asset: reg.asset_id.clone(),
+                                uvs: g.uvs,
+                                positions: (kind == "region").then_some(g.positions),
+                            },
+                        ));
+                    }
+                }
+                let image = sequence.get(setup_frame).map_or(image, |f| f.0.as_str());
+                let region = regions
+                    .get(image)
+                    .ok_or_else(|| invalid(&path, &format!("missing image region {image}")))?;
+                if staged.asset(&region.asset_id).is_none() {
+                    return Err(invalid(
+                        &path,
+                        &format!("missing asset {}", region.asset_id),
+                    ));
+                }
+                let geometry = if kind != "region" {
+                    base.mesh
+                        .geometry(&path, region, &rig.bones, &bind_worlds)?
+                } else {
+                    a.region_geometry(&path, region)?
+                };
+                let [red, green, blue, opacity] = rgba(a.color.as_deref(), &path)?;
+                let mesh_id = uid();
+                let mesh = Mesh {
+                    runtime_id: mesh_id.clone(),
+                    id: mesh_id.clone(),
+                    name: name.to_owned(),
+                    part_id: rig.part_id.as_str().to_owned(),
+                    texture_asset_id: region.asset_id.clone().into(),
+                    vertex_ids: (1..=geometry.positions.len() as u32).collect(),
+                    uvs: geometry.uvs,
+                    base_positions: geometry.positions,
+                    triangles: geometry.triangles,
+                    blend_mode: blend_modes[i],
+                    texture_repeat: Some(false),
+                    appearance: Appearance {
+                        opacity,
+                        multiply: [red, green, blue],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let attachment = Attachment {
+                    id: attachment_id.clone(),
+                    name: name.to_owned(),
+                    slot_id: slot.id.clone(),
+                    mesh_id,
+                    weights: geometry.weights,
+                };
+                if !sequence.is_empty() {
+                    rig.sequences.insert(
+                        attachment_id,
+                        zipzi_core::skeleton::AttachmentSequence {
+                            setup: setup_frame,
+                            frames: sequence.into_iter().map(|s| s.1).collect(),
+                        },
+                    );
+                }
+                staged.create_mesh(mesh)?;
+                let key = placeholder(slot, &mut keys[i], &key);
+                skin.entries.push(SkinEntry {
+                    slot_id: slot.id.clone(),
+                    placeholder_id: key,
+                    attachment_id: attachment.id.clone(),
+                });
+                rig.attachments.push(attachment);
+            }
+        }
+        rig.skins.push(skin);
+    }
+    add_to_drawing_group(&mut staged, &rig)?;
+    staged.set_rig(Some(rig))?;
+    staged.validate_candidate()?;
+    *builder = staged;
+    Ok(id)
+}
+
+fn add_to_drawing_group(builder: &mut DocumentBuilder, rig: &Rig) -> Result<(), Status> {
+    use zipzi_core::draw_order::DrawOrderGroup;
+    let Some(mut groups) = builder.draw_order_groups().clone() else {
+        return Ok(());
+    };
+    let owner = rig.part_id.as_str();
+    let mesh_ids = rig
+        .attachments
+        .iter()
+        .filter(|a| !a.mesh_id.is_empty())
+        .map(|a| a.mesh_id.clone());
+    if let Some(group) = groups.iter_mut().find(|g| g.owner == owner) {
+        group.items.extend(mesh_ids);
+    } else {
+        // Explicit drawing groups can omit organizational Parts. Attach the new group
+        // under its nearest ancestor that participates in the existing drawing layout.
+        let mut parent = builder
+            .part(owner)
+            .ok_or_else(|| Status::error("MISSING_PART", owner))?
+            .parent_id
+            .as_str();
+        let mut seen = std::collections::HashSet::new();
+        while !groups.iter().any(|g| g.owner == parent) {
+            if !seen.insert(parent) {
+                return Err(Status::error("INVALID_DRAW_GROUP", parent));
+            }
+            parent = builder
+                .part(parent)
+                .ok_or_else(|| Status::error("MISSING_PART", parent))?
+                .parent_id
+                .as_str();
+        }
+        if let Some(group) = groups.iter_mut().find(|g| g.owner == parent) {
+            group.items.push(owner.to_owned());
+        }
+        groups.push(DrawOrderGroup {
+            owner: owner.to_owned(),
+            min_order: 0,
+            max_order: 0,
+            items: mesh_ids.collect(),
+        });
+    }
+    builder.set_draw_order_groups(Some(groups))
+}

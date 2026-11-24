@@ -15,6 +15,7 @@ mod model_validation;
 pub mod physics;
 pub mod preview;
 mod scene_reference;
+pub mod skeleton;
 pub mod state;
 pub use scene_reference::SceneReference;
 pub mod types;

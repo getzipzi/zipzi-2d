@@ -39,6 +39,10 @@ struct Playing {
 
 #[derive(Clone)]
 pub(crate) struct MotionRuntime {
+    pub(crate) springs: zipzi_core::skeleton::SkeletalPhysics,
+    pub(crate) spring_pose: std::collections::HashMap<String, zipzi_core::skeleton::BoneWorld>,
+    pub(crate) spring_clock: f64,
+    pub(crate) pose_weights: Vec<f32>,
     motion_parameters: BTreeMap<String, f32>,
     activations: Vec<Activation>,
     parameter_inputs: Vec<ParameterInput>,
@@ -94,7 +98,12 @@ impl MotionRuntime {
 
     pub(crate) fn heap_bytes(&self) -> usize {
         use crate::seek_cache::{map_bytes, vec_bytes};
-        map_bytes(&self.motion_parameters)
+        self.springs.heap_bytes()
+            + self.spring_pose.capacity()
+                * std::mem::size_of::<(String, zipzi_core::skeleton::BoneWorld)>()
+            + self.spring_pose.keys().map(String::capacity).sum::<usize>()
+            + vec_bytes(&self.pose_weights)
+            + map_bytes(&self.motion_parameters)
             + vec_bytes(&self.activations)
             + self
                 .activations
@@ -116,6 +125,10 @@ impl MotionRuntime {
     }
     pub(crate) fn new(parameters: BTreeMap<String, f32>) -> Self {
         Self {
+            springs: Default::default(),
+            spring_pose: Default::default(),
+            spring_clock: 0.,
+            pose_weights: vec![],
             motion_parameters: parameters,
             activations: Vec::new(),
             parameter_inputs: Vec::new(),
@@ -138,6 +151,10 @@ impl MotionRuntime {
         }
     }
     pub(crate) fn reset(&mut self, parameters: BTreeMap<String, f32>) {
+        self.springs = Default::default();
+        self.spring_pose.clear();
+        self.spring_clock = 0.;
+        self.pose_weights.clear();
         self.motion_parameters = parameters;
         self.next_parameter_input = 0;
         self.next_activation = 0;
@@ -252,6 +269,7 @@ impl MotionRuntime {
         snapshot.fired_events.clear();
         snapshot.coverage.clear();
         snapshot.motion_positions.clear();
+        self.pose_weights.clear();
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
         {
@@ -315,6 +333,7 @@ impl MotionRuntime {
                 _ => 1.0,
             };
             let weight = in_weight * out_weight;
+            self.pose_weights.push(weight);
             apply_motion_tracks(
                 document,
                 clip,

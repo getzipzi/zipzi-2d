@@ -78,11 +78,11 @@ impl<T: Retained> Retained for HashMap<String, T> {
         }
     }
 }
-impl<T: Retained> Retained for BTreeMap<String, T> {
+impl<K: Retained, T: Retained> Retained for BTreeMap<K, T> {
     fn retained(&self, cost: &mut Footprint) {
         cost.add(
             self.len()
-                .saturating_mul(11 * size_of::<(String, T)>() + 12 * size_of::<usize>() + 64),
+                .saturating_mul(11 * size_of::<(K, T)>() + 12 * size_of::<usize>() + 64),
         );
         for (key, value) in self {
             key.retained(cost);
@@ -117,6 +117,9 @@ no_extra!(
     u8,
     [u32; 3],
     Vec2,
+    crate::skeleton::ConstraintChannel,
+    crate::skeleton::TransformMapping,
+    crate::skeleton::SequenceKey,
     OffscreenKeyform,
     MotionPoint,
     ObjectEditorState,
@@ -127,6 +130,28 @@ no_extra!(
 macro_rules! fields {($($ty:ty=>[$($($field:ident).+),*$(,)?];)*)=>{$(impl Retained for $ty{fn retained(&self,cost:&mut Footprint){$(self.$($field).+.retained(cost);)*}})*};}
 fields! {
 
+    crate::skeleton::Rig => [id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
+    crate::skeleton::ControlShape=>[vertices,kind];
+    crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
+    crate::skeleton::SequenceFrame => [asset,uvs,positions];
+    crate::skeleton::AttachmentSequence => [frames];
+    crate::skeleton::RigClip => [physics_resets,motion_id,scalars, attachments, events, draw_order, deforms,sequences];
+    crate::skeleton::ScalarTrack => [target, curve];
+    crate::skeleton::ScalarSegment => [interior];
+    crate::skeleton::ScalarCurve => [segments];
+    crate::skeleton::AttachmentTrack => [slot, keys];
+    crate::skeleton::AttachmentKey => [placeholder_id];
+    crate::skeleton::SkeletalEvent => [name, string];
+    crate::skeleton::DrawOrderKey => [slots];
+    crate::skeleton::DeformKey => [values, interpolation];
+    crate::skeleton::Bone => [id, name, parent_id];
+    crate::skeleton::Slot => [id, name, bone_id, placeholders, setup_placeholder_id];
+    crate::skeleton::Placeholder => [id, name];
+    crate::skeleton::Skin => [id, name, entries];
+    crate::skeleton::SkinEntry => [slot_id, placeholder_id, attachment_id];
+    crate::skeleton::Attachment => [id, name, slot_id, mesh_id, weights];
+    crate::skeleton::WeightedVertex => [influences];
+    crate::skeleton::BoneInfluence => [bone_id];
     MotionKey => [id];
     Part => [id, runtime_id, name, parent_id];
     Parameter => [id, runtime_id, name];
@@ -241,12 +266,19 @@ fields! {
  OwnedDocument=>[
      id, assets, parameters, parts, transforms, meshes, bindings, scene_bindings,
      blend_key_tables, blend_constraints, blend_bindings, glues, offscreens,
-     expressions, motions, draw_order_groups, display_info, hierarchy_order,
+     rig, expressions, motions, draw_order_groups, display_info, hierarchy_order,
      editor_state, motion_groups, motion_roots, pose, physics, missing_attachments,
      model3_settings, package_attachments,
  ];
 }
 
+impl Retained for crate::skeleton::ConstraintKind {
+    fn retained(&self, c: &mut Footprint) {
+        if let Self::Transform { mappings, .. } = self {
+            mappings.retained(c);
+        }
+    }
+}
 impl OwnedDocument {
     /// Approximate storage of the decoded records, including shared payloads once.
     pub fn estimated_bytes(&self) -> usize {
@@ -711,6 +743,10 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
         base.motions.order_vec().retained(&mut before);
         after.motions.order_vec().retained(&mut next);
     }
+    if writes.root_changed(RootDomain::Rig) {
+        base.rig.retained(&mut before);
+        after.rig.retained(&mut next);
+    }
     if writes.root_changed(RootDomain::DrawOrderGroups) {
         base.draw_order_groups.retained(&mut before);
         after.draw_order_groups.retained(&mut next);
@@ -962,4 +998,12 @@ pub(crate) fn expression_entries_bytes(entries: &Vec<ExpressionEntry>) -> usize 
     cost.shared
         .values()
         .fold(cost.owned, |n, b| n.saturating_add(*b))
+}
+
+impl Retained for crate::skeleton::ControlKind {
+    fn retained(&self, c: &mut Footprint) {
+        if let Self::Path { lengths, .. } = self {
+            lengths.retained(c);
+        }
+    }
 }

@@ -20,6 +20,7 @@ pub mod protocol;
 pub mod scene_reference;
 pub mod serde_maps;
 mod shared_vec;
+pub mod skeleton;
 pub mod spatial;
 pub use shared_vec::SharedVec;
 

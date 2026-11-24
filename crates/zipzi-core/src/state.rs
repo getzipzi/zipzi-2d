@@ -77,6 +77,7 @@ struct Content {
     offscreens: Records<Offscreen>,
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip>,
+    rig: Option<Arc<crate::skeleton::Rig>>,
     draw_order_groups: Arc<Option<Vec<DrawOrderGroup>>>,
     display_info: Arc<DisplayInfo>,
     hierarchy_order: Arc<HierarchyOrder>,
@@ -141,6 +142,7 @@ impl DocumentState {
                 offscreens: Records::default(),
                 expressions: Records::default(),
                 motions: Records::default(),
+                rig: None,
                 draw_order_groups: Arc::default(),
                 display_info: Arc::default(),
                 hierarchy_order: Arc::default(),
@@ -498,6 +500,7 @@ impl DocumentBuilder {
                 .orders
                 .iter()
                 .any(|domain| !matches!(domain, Expression | Motion))
+            || writes.root_changed(RootDomain::Rig)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.records.iter().any(|record| match record.domain {
                 Expression | Motion => false,

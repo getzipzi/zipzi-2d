@@ -103,6 +103,7 @@ impl WriteSet {
 /// Independently shared persistent singleton/metadata roots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum RootDomain {
+    Rig,
     DrawOrderGroups,
     DisplayInfo,
     HierarchyOrder,

@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ba78b988f02dac2f76aa168bf56912d26f0c0a6d064fda96f7579376551ae064"
+      "sha256": "2792da82e7f9247842d7e2911d0722bfaf5cccd55944045aabe429b36fdf2367"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -74,7 +74,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "77856758377916577d33e275b61b7afcdf87a545ed0b35768de3fe0fadb14472"
+      "sha256": "b8e86dbaac8c12117be9acb839c9522453ad2d9dee351bc372d1ceb14dc08221"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-organization.md",
@@ -174,7 +174,7 @@
     {
       "path": "client/python/zipzi/values/operations.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "57b7656c22dae51e5ca87d2028b4bd9434a6565ebf99b846fbb21913acc0c129"
+      "sha256": "091337a7cfcb0d7c6d28ca81d3d4fcef5fb8a5d798d62c50e6f4c7a1cb43fb5f"
     },
     {
       "path": "client/python/zipzi/values/organization.py",
@@ -229,7 +229,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "38e1800253303ddec4731bef4a6c2386deef3a2a1165ebc68beb4ea0abde11b7"
+      "sha256": "78d779fff4419068fffb8e1f4accf181dc6f60919fc20d4d2e7388ed89b0d12d"
     }
   ]
 }

@@ -3,6 +3,7 @@ pub(crate) use crate::properties::expression_info;
 mod physics_list;
 mod pose;
 mod resources;
+mod skeleton;
 use crate::{EditorView, t};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
@@ -24,6 +25,7 @@ pub struct AnimationPanel {
     business_collapsed: std::collections::HashSet<String>,
     business_focus: Option<zipzi_editor_core::ObjectRef>,
     business_scroll: UniformListScrollHandle,
+    selected_bone: Option<String>,
     location: Option<(zipzi_editor_core::DocumentId, zipzi_editor_core::ObjectRef)>,
 }
 impl AnimationPanel {
@@ -52,6 +54,7 @@ impl AnimationPanel {
                 business_focus: None,
                 business_scroll: UniformListScrollHandle::new(),
                 resources: resources::ResourceList::default(),
+                selected_bone: None,
                 location: None,
                 _observe: cx.observe(&owner.upgrade().unwrap(), |_, _, cx| cx.notify()),
                 owner,
@@ -121,7 +124,19 @@ impl AnimationPanel {
             self.kind,
             PanelKind::AnimationMotions | PanelKind::AnimationExpressions
         ) {
-            return self.render_resources(window, cx);
+            let resources = self.render_resources(window, cx);
+            if self.kind == PanelKind::AnimationMotions {
+                if let Some(controls) = self.skeletal_controls(window, cx) {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .size_full()
+                        .child(controls)
+                        .child(div().flex_1().min_h_0().child(resources))
+                        .into_any_element();
+                }
+            }
+            return resources;
         }
         unreachable!("invalid animation panel kind")
     }

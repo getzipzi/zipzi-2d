@@ -95,7 +95,10 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
         let disabled = disable(&legacy, &second.id);
         let saved = native_bytes(&disabled);
         let saved_json = project_json(&saved);
-        assert_eq!(saved_json["format_version"], 24);
+        assert_eq!(
+            saved_json["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
         assert_eq!(
             saved_json.pointer(&format!("{group_path}/enabled")),
             Some(&serde_json::Value::Bool(false))

@@ -4,6 +4,7 @@
 mod eye_blink;
 mod motion;
 mod motion_authoring;
+pub mod skeletal;
 pub use motion::canonical_motion_seek_time;
 pub use motion_authoring::{
     compile_motion_auto_smooth, motion_easing_controls, motion_frame_step_boundary,

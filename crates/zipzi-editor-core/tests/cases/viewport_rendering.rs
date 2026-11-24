@@ -339,3 +339,70 @@ fn hiding_or_destroying_a_domain_input_owner_cancels_its_candidate_without_a_ui_
     }
     Ok(())
 }
+
+#[test]
+fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    std::fs::write(
+        tmp.path().join("page.png"),
+        include_bytes!("../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        tmp.path().join("rig.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    let json = tmp.path().join("rig.json");
+    std::fs::write(
+        &json,
+        r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],"slots":[{"name":"face","bone":"root","attachment":"tile"}],"skins":[{"name":"default","attachments":{"face":{"tile":{"width":2,"height":2}}}},{"name":"wide","attachments":{"face":{"tile":{"width":8,"height":2}}}}],"animations":{"wave":{"bones":{"root":{"translatex":[{},{"time":1,"value":10}]}}}}}"#,
+    )?;
+    let (doc, _) = Document::import_spine(&json)?;
+    let mut editor = Editor::from_document(doc);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let [viewport, _] = pair(&mut editor, ViewportKind::Animation);
+    let id = viewport.document;
+    let motion = editor.document().unwrap().motion_resources()[0]
+        .selection
+        .clone();
+    editor.select_motion(id, motion)?;
+    let mut eval = AnimationEvaluator::default();
+    let sample = |editor: &mut Editor, evaluator: &mut AnimationEvaluator| -> anyhow::Result<f32> {
+        editor.seek_timeline(id, 0.5)?;
+        let request = editor.animation_request().unwrap();
+        let frame = evaluator.evaluate(&request, |_, _| true)?.scene;
+        let active = frame
+            .viewport_frame
+            .drawables
+            .iter()
+            .find(|d| d.visible)
+            .unwrap();
+        Ok(active.positions[0].x)
+    };
+    assert!((sample(&mut editor, &mut eval)? - 4.).abs() < 1e-5);
+    let doc = editor.document().unwrap();
+    let state = doc.skeletal_document();
+    let rig = state.rig().unwrap();
+    let bone = &rig.bones[0];
+    let mut local = bone.setup;
+    local.x = 2.;
+    editor.execute_for(
+        id,
+        EditorCommand::SetBoneSetup {
+            bone: bone.id.clone(),
+            local,
+            expected_revision: doc.model_generation(),
+        },
+    )?;
+    assert!((sample(&mut editor, &mut eval)? - 6.).abs() < 1e-5);
+    editor.execute_for(
+        id,
+        EditorCommand::SetSetupSkins {
+            skins: vec![rig.skins[1].id.clone()],
+            expected_revision: editor.document().unwrap().model_generation(),
+        },
+    )?;
+    assert!((sample(&mut editor, &mut eval)? - 3.).abs() < 1e-5);
+    editor.execute_for(id, EditorCommand::Undo)?;
+    assert!((sample(&mut editor, &mut eval)? - 6.).abs() < 1e-5);
+    Ok(())
+}

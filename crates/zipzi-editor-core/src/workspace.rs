@@ -341,6 +341,8 @@ impl Editor {
                     command,
                     EditorCommand::Undo
                         | EditorCommand::ReplacePhysics { .. }
+                        | EditorCommand::SetBoneSetup { .. }
+                        | EditorCommand::SetSetupSkins { .. }
                         | EditorCommand::Redo
                         | EditorCommand::FinishEdit
                         | EditorCommand::CancelEdit
@@ -354,6 +356,8 @@ impl Editor {
             &command,
             EditorCommand::CreateParameter(_)
                 | EditorCommand::ReplacePhysics { .. }
+                | EditorCommand::SetBoneSetup { .. }
+                | EditorCommand::SetSetupSkins { .. }
                 | EditorCommand::GenerateMeshGrid { .. }
                 | EditorCommand::ApplyMeshGeneration(_)
                 | EditorCommand::CreateParameterChecked { .. }

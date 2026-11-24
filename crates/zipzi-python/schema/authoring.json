@@ -6261,6 +6261,12 @@
           "form": "unit",
           "name": "psd_editable_masks",
           "rust_name": "PsdEditableMasks"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "spine",
+          "rust_name": "Spine"
         }
       ]
     },

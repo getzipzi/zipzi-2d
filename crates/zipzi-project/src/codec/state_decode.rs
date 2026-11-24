@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+        23 | 24 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -34,9 +34,16 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
 ) -> Result<DecodedState, Status> {
     let wire: ProjectWire<M> =
         serde_json::from_str(text).map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?;
+    if wire.format_version < 25 && wire.document.rig.is_some() {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Skeletal data requires document v25",
+        ));
+    }
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
+        rig: doc.rig,
         setup: zipzi_core::ModelSetup {
             export: doc.export_settings,
             source_canvas: doc.source_canvas,

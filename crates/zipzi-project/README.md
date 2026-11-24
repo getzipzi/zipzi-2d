@@ -58,10 +58,10 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 24. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 25. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v24, which supports per-mesh texture addressing.
+Save As atomically write document v25, which can store a native skeletal rig and its motion channels. Per-mesh texture addressing was introduced in v24.
 Meshes without an override retain the legacy sampler behavior. The compatibility gate is
 `cargo test --locked -p zipzi-project --test native_compatibility`.
 An optional `preview.png` and `format.json.preview` descriptor carry a static

@@ -113,6 +113,7 @@ class ImportFormat(StrEnum):
     PSD = 'psd'
     CUBISM = 'cubism'
     PSD_EDITABLE_MASKS = 'psd_editable_masks'
+    SPINE = 'spine'
 
 class Operation(Value):
     """Operation variants; inspect subclasses for constructors.

@@ -5,6 +5,9 @@ use crate::*;
 use std::sync::Arc;
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
+    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        None
+    }
     fn get_parameter(&self, id: &str) -> Option<&Parameter>;
     fn get_part(&self, id: &str) -> Option<&Part>;
     fn get_transform(&self, id: &str) -> Option<&Transform>;
@@ -120,6 +123,9 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
+    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.content.rig
+    }
     fn get_parameter(&self, id: &str) -> Option<&Parameter> {
         self.get_parameter(id)
     }
@@ -212,6 +218,9 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.rig()
+    }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,
         id: &'a str,
@@ -314,6 +323,9 @@ impl EvaluationModel for crate::state::DocumentState {
 }
 
 impl<T: EvaluationModel> EvaluationModel for Arc<T> {
+    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.as_ref().rig()
+    }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,
         id: &'a str,
@@ -422,6 +434,9 @@ impl<T: EvaluationModel> EvaluationModel for Arc<T> {
 }
 
 impl<T: EvaluationModel + Clone> EvaluationModel for std::borrow::Cow<'_, T> {
+    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.as_ref().rig()
+    }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,
         id: &'a str,

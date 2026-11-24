@@ -1,0 +1,236 @@
+//! CPU forward kinematics in model space. The compiled tree is immutable and poses are per caller.
+use std::collections::HashMap;
+
+use crate::Status;
+pub use zipzi_contract::skeleton::*;
+mod animation;
+mod constraints;
+pub use constraints::SkeletalPhysics;
+mod rig;
+mod skinning;
+pub use rig::{PreparedRig, RigPoseChannels, RigPoseInput, SlotSelection};
+pub use skinning::skin_vertex;
+
+/// A column-vector affine transform. Model point = origin + x_axis * x + y_axis * y.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoneWorld {
+    pub origin: [f64; 2],
+    pub x_axis: [f64; 2],
+    pub y_axis: [f64; 2],
+}
+
+impl BoneWorld {
+    pub fn point(&self, local: [f64; 2]) -> [f64; 2] {
+        let d = self.vector(local);
+        [self.origin[0] + d[0], self.origin[1] + d[1]]
+    }
+
+    fn vector(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [
+            self.x_axis[0] * x + self.y_axis[0] * y,
+            self.x_axis[1] * x + self.y_axis[1] * y,
+        ]
+    }
+}
+
+fn unit(degrees: f64) -> [f64; 2] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [c, s]
+}
+
+fn scaled([x, y]: [f64; 2], factor: f64) -> [f64; 2] {
+    [x * factor, y * factor]
+}
+
+fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneWorld {
+    let mut rotation = f64::from(local.rotation);
+    let position = [f64::from(local.x), f64::from(local.y)];
+    let origin = parent.map_or(position, |p| p.point(position));
+    let basis = parent.and_then(|mut p| {
+        let [a, c] = p.x_axis;
+        let [b, d] = p.y_axis;
+        let det = a * d - b * c;
+        match inherit {
+            Inherit::OnlyTranslation => return None,
+            Inherit::Normal => {}
+            Inherit::NoRotationOrReflection => {
+                // Remove the orientation of the parent's X axis and the sign of its area.
+                // The perpendicular stretch is its parallelogram height, area / base.
+                let length_sq = a * a + c * c;
+                if length_sq > 1e-10 {
+                    p.y_axis = scaled([-c, a], det.abs() / length_sq);
+                    rotation -= c.atan2(a).to_degrees();
+                } else {
+                    p.x_axis = [0., 0.];
+                    p.y_axis = [-b, d];
+                    rotation -= 90. - d.atan2(b).to_degrees();
+                }
+            }
+            Inherit::NoScale | Inherit::NoScaleOrReflection => {
+                let direction = p.vector(unit(rotation));
+                let length = direction[0].hypot(direction[1]);
+                let x = if length > 0. {
+                    [direction[0] / length, direction[1] / length]
+                } else {
+                    [0., 0.]
+                };
+                let sign = if inherit == Inherit::NoScale && det < 0. {
+                    -1.
+                } else {
+                    1.
+                };
+                p.x_axis = x;
+                p.y_axis = scaled([-x[1], x[0]], sign);
+                rotation = 0.;
+            }
+        }
+        Some(p)
+    });
+    let axis = |angle, scale: f32| {
+        let direction = scaled(unit(angle), f64::from(scale));
+        basis.map_or(direction, |p| p.vector(direction))
+    };
+    BoneWorld {
+        origin,
+        x_axis: axis(rotation + f64::from(local.shear_x), local.scale_x),
+        y_axis: axis(rotation + 90. + f64::from(local.shear_y), local.scale_y),
+    }
+}
+
+/// Parent indices and FK traversal compiled once from stable IDs.
+#[derive(Clone, Debug)]
+pub struct BoneTree {
+    parents: Vec<Option<usize>>,
+    traversal: Vec<usize>,
+    subtrees: Vec<std::ops::Range<usize>>,
+    inherit: Vec<Inherit>,
+    setup: Vec<BoneLocal>,
+}
+
+impl BoneTree {
+    pub fn prepare(bones: &[Bone]) -> Result<Self, Status> {
+        let mut indices = HashMap::with_capacity(bones.len());
+        for (i, bone) in bones.iter().enumerate() {
+            if !crate::document::valid_uuid(&bone.id)
+                || indices.insert(bone.id.as_str(), i).is_some()
+            {
+                return Err(Status::error("INVALID_BONE_ID", &bone.id));
+            }
+            if !bone.length.is_finite() || bone.length < 0. || !bone.setup.is_finite() {
+                return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
+            }
+        }
+        let mut parents = Vec::with_capacity(bones.len());
+        let mut children = vec![Vec::new(); bones.len()];
+        let mut traversal = Vec::with_capacity(bones.len());
+        for (i, bone) in bones.iter().enumerate() {
+            let parent = if let Some(id) = &bone.parent_id {
+                let &p = indices.get(id.as_str()).ok_or_else(|| {
+                    Status::error("MISSING_PARENT_BONE", format!("{}: {id}", bone.id))
+                })?;
+                children[p].push(i);
+                Some(p)
+            } else {
+                traversal.push(i);
+                None
+            };
+            parents.push(parent);
+        }
+        if traversal.len() != 1 {
+            return Err(Status::error(
+                "INVALID_BONE_ROOT",
+                "A skeleton requires exactly one root bone",
+            ));
+        }
+        // Iterative to accommodate long chains and source files in arbitrary author order.
+        let mut stack = std::mem::take(&mut traversal);
+        while let Some(i) = stack.pop() {
+            traversal.push(i);
+            stack.extend(children[i].iter().rev());
+        }
+        if traversal.len() != bones.len() {
+            return Err(Status::error(
+                "BONE_CYCLE",
+                "Bone hierarchy contains a parent cycle",
+            ));
+        }
+        let mut sizes = vec![1; bones.len()];
+        for &i in traversal.iter().rev() {
+            if let Some(p) = parents[i] {
+                sizes[p] += sizes[i];
+            }
+        }
+        let mut subtrees = vec![0..0; bones.len()];
+        for (start, &i) in traversal.iter().enumerate() {
+            subtrees[i] = start + 1..start + sizes[i];
+        }
+        Ok(Self {
+            subtrees,
+            parents,
+            traversal,
+            inherit: bones.iter().map(|b| b.inherit).collect(),
+            setup: bones.iter().map(|b| b.setup).collect(),
+        })
+    }
+
+    /// Author-order input for evaluating an unanimated pose or copying to an animation workspace.
+    pub fn setup(&self) -> &[BoneLocal] {
+        &self.setup
+    }
+
+    /// Returns author-order matrices. All temporary pose data belongs to this call.
+    pub fn evaluate(&self, locals: &[BoneLocal]) -> Result<Vec<BoneWorld>, Status> {
+        let mut worlds = Vec::new();
+        self.evaluate_into(locals, &mut worlds)?;
+        Ok(worlds)
+    }
+
+    pub(crate) fn evaluate_into(
+        &self,
+        locals: &[BoneLocal],
+        worlds: &mut Vec<BoneWorld>,
+    ) -> Result<(), Status> {
+        if locals.len() != self.parents.len() {
+            return Err(Status::error(
+                "INVALID_BONE_POSE",
+                "Expected one local pose per bone",
+            ));
+        }
+        worlds.resize(
+            locals.len(),
+            BoneWorld {
+                origin: [0.; 2],
+                x_axis: [1., 0.],
+                y_axis: [0., 1.],
+            },
+        );
+        for &i in &self.traversal {
+            if !locals[i].is_finite() {
+                return Err(Status::error(
+                    "INVALID_BONE_POSE",
+                    format!("bone index {i}"),
+                ));
+            }
+            let pose = world(
+                locals[i],
+                self.parents[i].map(|p| worlds[p]),
+                self.inherit[i],
+            );
+            if !pose
+                .origin
+                .iter()
+                .chain(&pose.x_axis)
+                .chain(&pose.y_axis)
+                .all(|x| x.is_finite())
+            {
+                return Err(Status::error(
+                    "INVALID_BONE_POSE",
+                    format!("Non-finite world transform at bone index {i}"),
+                ));
+            }
+            worlds[i] = pose;
+        }
+        Ok(())
+    }
+}
+pub(crate) use rig::RigWorkspace;

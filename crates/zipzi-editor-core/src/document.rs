@@ -317,6 +317,28 @@ impl Document {
         self.animation_input_revision
     }
 
+    /// Immutable native document for rig inspection. Cloning this handle shares its data.
+    pub fn skeletal_document(&self) -> zipzi_core::state::DocumentState {
+        self.model().0.document().clone()
+    }
+    pub(crate) fn edit_skeleton(
+        &mut self,
+        revision: u64,
+        label: &str,
+        apply: impl FnOnce(&mut zipzi_sdk::Commands<'_>) -> std::result::Result<(), zipzi_core::Status>,
+    ) -> Result<()> {
+        ensure!(self.model_generation() == revision, "Skeleton changed");
+        self.finish_edit()?;
+        let before = self.session.document();
+        let (_, receipt) = self
+            .session
+            .edit(label, Some(self.session.version()), apply)?;
+        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
+            self.pristine_blank = None;
+        }
+        self.consume_authoring_receipt(&receipt, Some(&before));
+        Ok(())
+    }
     pub fn model_generation(&self) -> u64 {
         // SDK generation identifies project replacement; revision advances on
         // every committed content change, including checkpoint Undo / Redo.
@@ -376,6 +398,13 @@ impl Document {
         )?;
         document.import_name = model_name_from_path(&entry);
         Ok((document, notices))
+    }
+
+    pub fn import_spine(path: &Path) -> Result<(Self, Vec<String>)> {
+        let (mut doc, notices) =
+            Self::load_document(path, Some(zipzi_contract::kernel_wire::ImportFormat::Spine))?;
+        doc.import_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        Ok((doc, notices))
     }
 
     pub fn import_psd(path: &Path) -> Result<(Self, Vec<String>)> {

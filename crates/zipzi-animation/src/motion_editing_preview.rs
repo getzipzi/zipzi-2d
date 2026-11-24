@@ -22,7 +22,11 @@ pub struct MotionEditingPreview {
     #[cfg(test)]
     curve_compilations: usize,
     snapshot: MotionSnapshot,
-    geometry: Mutex<(PreviewValues, FrameEvaluator)>,
+    geometry: Mutex<(
+        PreviewValues,
+        FrameEvaluator,
+        crate::skeletal::SkeletalLibrary,
+    )>,
     base_parameters: BTreeMap<String, f32>,
     base_controls: BTreeMap<String, f32>,
     base_opacities: BTreeMap<String, f32>,
@@ -61,7 +65,11 @@ impl MotionEditingPreview {
                 coverage: vec![],
                 motion_positions: vec![],
             },
-            geometry: Mutex::new((PreviewValues::new(), FrameEvaluator::default())),
+            geometry: Mutex::new((
+                PreviewValues::new(),
+                FrameEvaluator::default(),
+                Default::default(),
+            )),
         }
     }
 
@@ -174,7 +182,7 @@ impl MotionEditingPreview {
             .geometry
             .lock()
             .map_err(|_| AnimationError::Evaluation("Geometry lock poisoned".into()))?;
-        let (values, evaluator) = &mut *workspace;
+        let (values, evaluator, skeletal) = &mut *workspace;
         for (id, value) in &self.snapshot.parameters {
             if let Some(slot) = values.get_mut(id) {
                 *slot = *value;
@@ -183,7 +191,15 @@ impl MotionEditingPreview {
             }
         }
         let mut frame = DrawableFrame::default();
-        let status = evaluator.evaluate(&self.document, values, &mut frame);
+        let pose = skeletal
+            .sample(&self.document, &self.snapshot.motion_positions, &[], true)
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+        let status = evaluator.evaluate_rig(
+            &self.document,
+            values,
+            pose.as_ref().map(|p| p.pose(None)).unwrap_or_default(),
+            &mut frame,
+        );
         if !status.is_ok() {
             return Err(AnimationError::Evaluation(status.message));
         }

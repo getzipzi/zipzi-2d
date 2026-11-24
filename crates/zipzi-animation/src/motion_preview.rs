@@ -87,6 +87,7 @@ pub enum MotionOperationKind {
 
 #[derive(Default)]
 struct GeometryWorkspace {
+    skeletal: crate::skeletal::SkeletalLibrary,
     values: PreviewValues,
     evaluator: FrameEvaluator,
 }
@@ -110,6 +111,7 @@ pub struct MotionPreview {
     pose: PoseRuntime,
     physics: PhysicsRuntime,
     physics_enabled: bool,
+    skeletal_physics: bool,
     physics_stabilized_start: bool,
     expressions: ExpressionRuntime,
     motion: MotionRuntime,
@@ -188,6 +190,11 @@ impl MotionPreview {
             },
             motion: MotionRuntime::new(parameters.clone()),
             physics: PhysicsRuntime::new(&document),
+            skeletal_physics: document.rig().is_some_and(|r| {
+                r.constraints
+                    .iter()
+                    .any(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)))
+            }),
             physics_enabled: true,
             physics_stabilized_start: false,
             expressions: ExpressionRuntime::default(),
@@ -641,7 +648,19 @@ impl MotionPreview {
         if !dt.is_finite() || dt < 0.0 || !(self.snapshot.time + dt).is_finite() {
             return Err(AnimationError::InvalidTime);
         }
-        self.advance_frame(dt, false)?;
+        if self.skeletal_physics && dt > 1. / 60. {
+            let steps = crate::replay::ReplaySteps::new(dt)?;
+            if self.snapshot.time == 0. {
+                self.advance_frame(0., false)?;
+            }
+            let origin = self.snapshot.time;
+            for offset in steps {
+                let target = origin + offset;
+                self.advance_frame((target - self.snapshot.time).max(0.), false)?;
+            }
+        } else {
+            self.advance_frame(dt, false)?;
+        }
         self.commit_operation(MotionOperationKind::Advance { dt });
         Ok(&self.snapshot)
     }
@@ -650,6 +669,53 @@ impl MotionPreview {
         let time = self.snapshot.time + dt;
         self.motion
             .evaluate(&self.document, &self.curves, time, &mut self.snapshot)?;
+        if self.skeletal_physics {
+            let library = &mut self
+                .geometry
+                .get_mut()
+                .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
+                .skeletal;
+            let rig = self.document.rig().expect("physics rig");
+            for pos in &self.snapshot.motion_positions {
+                if let Some(clip) = rig
+                    .clips
+                    .values()
+                    .find(|c| c.motion_id.as_ref() == Some(&pos.motion_id))
+                {
+                    for (id, keys) in &clip.physics_resets {
+                        let start = if pos.local_time < dt || time == 0. {
+                            0
+                        } else {
+                            keys.partition_point(|&k| k <= pos.local_time - dt)
+                        };
+                        if keys.get(start).is_some_and(|&k| k <= pos.local_time) {
+                            self.motion.springs.reset_constraint(id);
+                        }
+                    }
+                }
+            }
+            let sample = library
+                .sample(
+                    &self.document,
+                    &self.snapshot.motion_positions,
+                    &self.motion.pose_weights,
+                    false,
+                )
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            let prepared = self
+                .document
+                .prepared_rig()
+                .map_err(|s| AnimationError::Evaluation(s.message.clone()))?
+                .expect("physics rig");
+            self.motion.spring_clock += f64::from(dt);
+            self.motion.spring_pose = prepared
+                .advance_physics(
+                    sample.as_ref().map(|p| p.pose(None)).unwrap_or_default(),
+                    self.motion.spring_clock,
+                    &mut self.motion.springs,
+                )
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+        }
         self.expressions
             .evaluate(&self.document, time, &mut self.snapshot.parameters);
         self.snapshot.active_expressions = self.expressions.active_ids();
@@ -953,7 +1019,11 @@ impl MotionPreview {
             .geometry
             .lock()
             .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?;
-        let GeometryWorkspace { values, evaluator } = &mut *workspace;
+        let GeometryWorkspace {
+            values,
+            evaluator,
+            skeletal,
+        } = &mut *workspace;
         // The captured document has an immutable parameter set. Reuse the
         // UUID keys instead of allocating a HashMap and strings on every call.
         for (id, value) in &self.snapshot.parameters {
@@ -967,7 +1037,32 @@ impl MotionPreview {
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
-        let status = if include_hidden {
+        let mut sampled = skeletal
+            .sample(
+                &self.document,
+                &self.snapshot.motion_positions,
+                &self.motion.pose_weights,
+                false,
+            )
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+        if self.skeletal_physics {
+            let rig = self.document.rig().expect("physics rig");
+            sampled
+                .get_or_insert_with(|| crate::skeletal::SkeletalSample::setup(rig))
+                .channels
+                .physics
+                .clone_from(&self.motion.spring_pose);
+        }
+        let status = if let Some(sample) = sampled {
+            evaluator.evaluate_with_hidden_geometry(
+                &self.document,
+                values,
+                &mut frame,
+                include_hidden,
+                sample.pose(None),
+                timings.as_deref_mut().map(|t| &mut t.core),
+            )
+        } else if include_hidden {
             evaluate_frame_including_hidden(&self.document, values, &mut frame)
         } else if let Some(timings) = timings.as_deref_mut() {
             evaluator.evaluate_timed(&self.document, values, &mut frame, &mut timings.core)

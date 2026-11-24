@@ -389,6 +389,7 @@ impl EditorView {
                 MenuItem::submenu(Menu::new(t!("menu.import")).items([
                     item(CommandId::ImportModel3),
                     item(CommandId::ImportPsd),
+                    item(CommandId::ImportSpine),
                     item(CommandId::ImportCubism),
                 ])),
                 MenuItem::separator(),

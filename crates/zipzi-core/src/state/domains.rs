@@ -20,6 +20,7 @@ pub struct OwnedDocument {
     pub offscreens: Vec<Offscreen>,
     pub expressions: Vec<ExpressionAsset>,
     pub motions: Vec<MotionClip>,
+    pub rig: Option<crate::skeleton::Rig>,
     pub draw_order_groups: Option<Vec<DrawOrderGroup>>,
     pub display_info: DisplayInfo,
     pub hierarchy_order: HierarchyOrder,
@@ -77,6 +78,7 @@ impl DocumentState {
         for value in input.motions {
             builder.create_motion(value)?;
         }
+        builder.set_rig(input.rig)?;
         builder.set_draw_order_groups(input.draw_order_groups)?;
         builder.set_display_info(input.display_info)?;
         builder.set_hierarchy_order(input.hierarchy_order)?;
@@ -161,6 +163,9 @@ impl DocumentState {
     }
     pub fn motion_order(&self) -> &[String] {
         self.content.motions.order()
+    }
+    pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.content.rig.as_deref()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
         &self.content.draw_order_groups
@@ -300,8 +305,18 @@ impl DocumentBuilder {
         self.content.motions.order()
     }
 
+    pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
+        self.content.rig.as_deref()
+    }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
         &self.content.draw_order_groups
+    }
+    pub fn set_rig(&mut self, value: Option<crate::skeleton::Rig>) -> Result<(), Status> {
+        self.write(|this| {
+            this.roots_touched.insert(RootDomain::Rig);
+            this.content.rig = value.map(Arc::new);
+            Ok(())
+        })
     }
     pub fn set_draw_order_groups(
         &mut self,
@@ -628,6 +643,13 @@ impl DocumentBuilder {
             &mut writes.records,
         ) {
             writes.orders.insert(RecordDomain::Motion);
+        }
+        if self.roots_touched.contains(&RootDomain::Rig) {
+            if self.content.rig != self.base.content.rig {
+                writes.roots.insert(RootDomain::Rig);
+            } else {
+                self.content.rig = self.base.content.rig.clone();
+            }
         }
         if self.roots_touched.contains(&RootDomain::DrawOrderGroups) {
             if self.content.draw_order_groups != self.base.content.draw_order_groups {

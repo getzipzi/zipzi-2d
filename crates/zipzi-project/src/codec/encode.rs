@@ -302,6 +302,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         format: "zipzi-project".into(),
         format_version: super::CURRENT_DOCUMENT_VERSION,
         document: DocumentWire {
+            rig: document.rig().cloned(),
             id: document.id().to_string(),
             export_settings: document.export_settings(),
             source_canvas: document.source_canvas(),

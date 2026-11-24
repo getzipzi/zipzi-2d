@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::evaluation::EvaluationModel;
 
+use crate::skeleton::{RigPoseInput, RigWorkspace};
 use crate::types::Status;
 
 use super::selection::{BlendSelection, Selection};
@@ -26,6 +27,7 @@ pub(super) struct EvalContext<'a> {
 
 #[derive(Debug, Default)]
 pub struct FrameEvaluator {
+    rig_workspace: RigWorkspace,
     scratch: DrawableFrame,
     blend_selections: Vec<BlendSelection>,
     enabled_parts: Vec<bool>,
@@ -61,7 +63,17 @@ impl FrameEvaluator {
         preview: &PreviewValues,
         out: &mut DrawableFrame,
     ) -> Status {
-        self.evaluate_with_hidden_geometry(doc, preview, out, false, None)
+        self.evaluate_with_hidden_geometry(doc, preview, out, false, Default::default(), None)
+    }
+
+    pub fn evaluate_rig(
+        &mut self,
+        doc: &impl EvaluationModel,
+        preview: &PreviewValues,
+        pose: RigPoseInput<'_>,
+        out: &mut DrawableFrame,
+    ) -> Status {
+        self.evaluate_with_hidden_geometry(doc, preview, out, false, pose, None)
     }
 
     pub fn evaluate_timed(
@@ -72,18 +84,26 @@ impl FrameEvaluator {
         timings: &mut EvaluationTimings,
     ) -> Status {
         *timings = EvaluationTimings::default();
-        self.evaluate_with_hidden_geometry(doc, preview, out, false, Some(timings))
+        self.evaluate_with_hidden_geometry(
+            doc,
+            preview,
+            out,
+            false,
+            Default::default(),
+            Some(timings),
+        )
     }
 
-    fn evaluate_with_hidden_geometry(
+    pub fn evaluate_with_hidden_geometry(
         &mut self,
         doc: &impl EvaluationModel,
         preview: &PreviewValues,
         out: &mut DrawableFrame,
         include_hidden_geometry: bool,
+        pose: RigPoseInput<'_>,
         timings: Option<&mut EvaluationTimings>,
     ) -> Status {
-        let status = evaluate_into(doc, preview, self, include_hidden_geometry, timings);
+        let status = evaluate_into(doc, preview, self, include_hidden_geometry, pose, timings);
         if status.is_ok() {
             std::mem::swap(out, &mut self.scratch);
         }
@@ -110,7 +130,14 @@ pub fn evaluate_frame_including_hidden(
 ) -> Status {
     let mut evaluator = FrameEvaluator::default();
     let mut captured = DrawableFrame::default();
-    let status = evaluator.evaluate_with_hidden_geometry(doc, preview, &mut captured, true, None);
+    let status = evaluator.evaluate_with_hidden_geometry(
+        doc,
+        preview,
+        &mut captured,
+        true,
+        Default::default(),
+        None,
+    );
     if !status.is_ok() {
         return status;
     }
@@ -138,6 +165,7 @@ fn evaluate_into(
     preview: &PreviewValues,
     workspace: &mut FrameEvaluator,
     include_hidden_geometry: bool,
+    pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
@@ -152,6 +180,7 @@ fn evaluate_into(
         };
     }
     let FrameEvaluator {
+        rig_workspace,
         scratch: frame,
         blend_selections,
         enabled_parts,
@@ -232,8 +261,24 @@ fn evaluate_into(
     if !status.is_ok() {
         return status;
     }
+    if let Some(rig) = &prepared.rig {
+        if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
+            return error;
+        }
+    } else if pose.locals.is_some() || pose.skin_id.is_some() || !pose.slots.is_empty() {
+        return Status::error("MISSING_RIG", "Skeletal pose requires a rig");
+    }
     record_stage!(meshes);
-    let status = super::glue::evaluate(doc, prepared, &mut state);
+    let status = super::glue::evaluate(
+        doc,
+        prepared,
+        &mut state,
+        if prepared.rig.is_some() {
+            &rig_workspace.inactive_meshes
+        } else {
+            &[]
+        },
+    );
     if !status.is_ok() {
         return status;
     }

@@ -124,6 +124,11 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
     for group in &mut groups {
         let mut lo = group.min_order as f32;
         let mut hi = group.max_order as f32;
+        if let Some(rig) = doc.rig().filter(|rig| rig.part_id.as_str() == group.owner) {
+            // Empty slots still occupy a draw-order position in the skeleton.
+            lo = lo.min(0.);
+            hi = hi.max(rig.slots.len().saturating_sub(1) as f32);
+        }
         for id in &group.items {
             let mut add = |value: f32| {
                 lo = lo.min(value);

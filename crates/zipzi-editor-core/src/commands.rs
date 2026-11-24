@@ -47,6 +47,7 @@ pub enum CommandId {
     ImportModel3,
     #[serde(rename = "file.import-psd")]
     ImportPsd,
+    ImportSpine,
     #[serde(rename = "file.import-cubism")]
     ImportCubism,
     #[serde(rename = "file.export-runtime")]
@@ -355,6 +356,7 @@ specs![
     (New, "menu.new", Window, false, ["secondary-n"]),
     (Open, "menu.open", Window, false, ["secondary-o"]),
     (ImportModel3, "menu.import_model3", Window, false, []),
+    (ImportSpine, "menu.import_spine", Window, false, []),
     (ImportPsd, "menu.import_psd", Window, false, []),
     (ImportCubism, "menu.import_cubism", Window, false, []),
     (ExportRuntime, "menu.export_runtime", Document, false, []),
@@ -1087,7 +1089,7 @@ impl Editor {
                     })
             }
 
-            New | Open | ImportModel3 | ImportPsd | ImportCubism => !self.exiting(),
+            New | Open | ImportModel3 | ImportSpine | ImportPsd | ImportCubism => !self.exiting(),
             Quit => true,
             Previous | Next => self.document_count() > 1,
             ResetLayout | ResetShortcuts | ShowShortcuts => true,

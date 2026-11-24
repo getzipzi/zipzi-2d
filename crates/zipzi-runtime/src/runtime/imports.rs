@@ -46,6 +46,7 @@ pub(crate) fn prepare(
                 .import_psd_with_masks(&path, matches!(format, ImportFormat::PsdEditableMasks))?;
             (imported, report.warnings, vec![])
         }
+        ImportFormat::Spine => (importer.import_spine(&path)?, vec![], vec![]),
         ImportFormat::Cubism => (importer.import_cubism_authoring(&path)?, vec![], vec![]),
     };
     let mut protected_paths = imported.protected_paths;

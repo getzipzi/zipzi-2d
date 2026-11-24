@@ -18,7 +18,10 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
     let saved = native_bytes(&document);
     let upgraded = project_json(&saved);
     assert_eq!(original["format_version"], 22);
-    assert_eq!(upgraded["format_version"], 24);
+    assert_eq!(
+        upgraded["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     let before = original.pointer(TRACK).unwrap();
     let after = upgraded.pointer(TRACK).unwrap();
     assert_eq!(before["id"], after["id"]);
@@ -105,7 +108,7 @@ fn historical_v22_projects_upgrade_in_place_with_identical_resources() {
         .unwrap();
         let mut expected = project_json(&original);
         assert_eq!(expected["format_version"], 22);
-        expected["format_version"] = 24.into();
+        expected["format_version"] = zipzi_project::codec::CURRENT_DOCUMENT_VERSION.into();
         let saved = fs::read(&path).unwrap();
         let actual = project_json(&saved);
         assert_eq!(actual, expected, "{name}");
@@ -146,7 +149,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
             "INVALID_PROJECT"
         );
     }
-    for version in [21, 25] {
+    for version in [21, 26] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();
         assert_eq!(
@@ -220,11 +223,37 @@ fn v23_meshes_retain_legacy_sampling_and_v24_preserves_explicit_addressing() {
     .unwrap();
     assert_eq!(
         project_json(&fs::read(&file).unwrap())["format_version"],
-        24
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     let reopened = io.load(&file, || true).unwrap();
     assert_eq!(
         reopened.document.mesh(&id).unwrap().texture_repeat,
         Some(false)
     );
+}
+
+#[test]
+fn v24_document_opens_saves_as_current_and_reopens() {
+    let archive = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/observe_inspection/projects/pixel-binding.zipzi"),
+    )
+    .unwrap();
+    let mut wire = project_json(&archive);
+    wire["format_version"] = 24.into();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("old.zipzi");
+    std::fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let old = io.load(&path, || true).unwrap();
+    let bytes = native_bytes_with_resources(&old.document, &old.resources);
+    assert_eq!(
+        project_json(&bytes)["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    let reopened = load_native(&bytes).unwrap();
+    assert_eq!(old.document.mesh_order(), reopened.mesh_order());
+    for id in reopened.mesh_order() {
+        assert_eq!(old.document.mesh(id), reopened.mesh(id));
+    }
 }

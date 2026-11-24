@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use zipzi_core::{document::*, draw_order::DrawOrderGroup, *};
 pub(super) trait EncodeModel {
+    fn rig(&self) -> Option<&zipzi_core::skeleton::Rig>;
     fn get_asset(&self, id: &str) -> Option<&ImageAsset>;
     fn asset_order(&self) -> &[String];
     fn get_mesh(&self, id: &str) -> Option<&Mesh>;
@@ -49,6 +50,9 @@ pub(super) struct StateProjection<'a> {
     pub images: HashMap<String, ImageAsset>,
 }
 impl EncodeModel for StateProjection<'_> {
+    fn rig(&self) -> Option<&zipzi_core::skeleton::Rig> {
+        self.state.rig()
+    }
     fn get_asset(&self, id: &str) -> Option<&ImageAsset> {
         self.images.get(id)
     }

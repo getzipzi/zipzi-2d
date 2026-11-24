@@ -1,0 +1,626 @@
+use super::{id, session};
+use flate2::read::GzDecoder;
+use serde::Deserialize;
+use serde_json::json;
+use std::{collections::HashMap, fs, path::Path};
+use zipzi_core::{DrawableFrame, FrameEvaluator};
+use zipzi_project::ResourceStore;
+
+#[test]
+fn samples_setup_offsets_key_boundaries_events_and_rollback() {
+    let source = json!({"skeleton":{"spine":"4.3.26"}, "bones":[{"name":"root","rotation":20,"x":3,"scaleX":-2,"iconSize":2,"iconRotation":30}],
+    "events":{"beat":{"int":2,"float":1.5}}, "animations":{"walk":{
+        "bones":{"root":{
+            "translatex":[{"time":0.5,"value":2},{"time":1.5,"value":6}],
+            "scalex":[{"value":2,"curve":"stepped"},{"time":1,"value":3}],
+            "rotate":[{"value":10}]}},
+        "events":[{"name":"beat","string":"start"},{"time":1,"name":"beat","int":7}]
+    }}});
+    let mut s = session();
+    let mut draft = s.begin_draft();
+    let clips = draft
+        .batch(draft.source(), |c| {
+            c.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())
+        })
+        .unwrap();
+    s.publish(draft.prepare("import FK").unwrap()).unwrap();
+    let clip = &clips["walk"];
+    for (time, x, sx) in [
+        (0., 3., -4.),
+        (1.5, 9., -6.),
+        (1., 7., -6.),
+        (0.5, 5., -4.),
+        (3., 9., -6.),
+    ] {
+        let local = clip.sample(time).unwrap().locals[0];
+        assert_eq!((local.x, local.scale_x, local.rotation), (x, sx, 30.));
+    }
+    let start = &clip.events_between(None, 0.).unwrap()[0];
+    assert_eq!(
+        (start.int, start.float, start.string.as_str()),
+        (2, 1.5, "start")
+    );
+    assert_eq!(clip.events_between(Some(0.), 1.).unwrap()[0].int, 7);
+    assert!(clip.events_between(Some(1.), 1.).unwrap().is_empty());
+    assert!(clip.sample(f32::NAN).is_err());
+    assert_eq!(clip.duration(), 1.5);
+    let s = session();
+    let mut failed = s.begin_draft();
+    let mut bad = source;
+    bad["animations"]["walk"]["unrecognized"] = json!([]);
+    let err = failed
+        .batch(failed.source(), |c| {
+            c.import_spine_fk(id(2).into(), &bad.to_string(), "", &HashMap::new())
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "UNSUPPORTED_SPINE_FEATURE");
+    assert!(s.snapshot().document().rig().is_none());
+}
+
+#[derive(Deserialize)]
+struct ReferenceFrame {
+    time: f32,
+    bones: HashMap<String, [f64; 6]>,
+    slots: Vec<(String, Option<String>, Vec<f64>, i32, String)>,
+}
+
+#[test]
+#[ignore = "requires models/local/spine-evaluation/fk"]
+fn fengfan_attack_left_matches_converted_reference() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/spine-evaluation/fk");
+    let atlas = fs::read_to_string(dir.join("fengfan_S.atlas")).unwrap();
+    let json = fs::read_to_string(dir.join("fengfan_S.4.3.json")).unwrap();
+    let frames: Vec<ReferenceFrame> = serde_json::from_reader(GzDecoder::new(
+        fs::File::open(dir.join("converted-poses.json.gz")).unwrap(),
+    ))
+    .unwrap();
+    let mut s = session();
+    let mut draft = s.begin_draft();
+    let image = ResourceStore::default()
+        .import_image(&dir.join("fengfan_S.png"))
+        .unwrap();
+    let pages = HashMap::from([("fengfan_S.png".into(), id(4))]);
+    let clips = draft
+        .batch(draft.source(), |c| {
+            c.replace_image(&id(4), image)?;
+            c.import_spine_fk(id(2).into(), &json, &atlas, &pages)
+        })
+        .unwrap();
+    s.publish(draft.prepare("import fengfan").unwrap()).unwrap();
+    assert_eq!(clips.len(), 4);
+    let clip = &clips["attack_left"];
+    let doc = clip.document();
+    let rig = doc.rig().unwrap();
+    let prepared = doc.prepared_rig().unwrap().unwrap();
+    let mut evaluator = FrameEvaluator::default();
+    let mut frame = DrawableFrame::default();
+    let (mut matrix_error, mut vertex_error) = (0.0_f64, 0.0_f64);
+    assert_eq!(frames.len(), 4);
+    for reference in frames.iter().rev() {
+        clip.evaluate(
+            reference.time,
+            None,
+            &Default::default(),
+            &mut evaluator,
+            &mut frame,
+        )
+        .unwrap();
+        let sample = clip.sample(reference.time).unwrap();
+        let worlds = prepared.bone_tree().evaluate(&sample.locals).unwrap();
+        assert_eq!(worlds.len(), reference.bones.len());
+        for (b, w) in rig.bones.iter().zip(worlds) {
+            let [a, c] = w.x_axis;
+            let [b1, d] = w.y_axis;
+            for (actual, expected) in [a, b1, c, d, w.origin[0], w.origin[1]]
+                .into_iter()
+                .zip(reference.bones[&b.name])
+            {
+                matrix_error = matrix_error.max((actual - expected).abs());
+            }
+        }
+        let active = prepared.slot_attachments(None, &sample.slots).unwrap();
+        assert_eq!(active.len(), reference.slots.len());
+        let mut last_order = None;
+        for ((slot, index), (name, attachment, xy, _, kind)) in
+            rig.slots.iter().zip(&active).zip(&reference.slots)
+        {
+            assert_eq!(&slot.name, name);
+            let a = &rig.attachments[index.unwrap()];
+            assert_eq!(Some(&a.name), attachment.as_ref());
+            assert_eq!(kind, "region");
+            let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
+            assert!(d.visible && !d.indices.is_empty());
+            assert!(last_order.is_none_or(|prior| prior < d.render_order));
+            last_order = Some(d.render_order);
+            // Trace region order is BL, TL, TR, BR. Native mesh order is BL, BR, TR, TL.
+            assert_eq!((d.positions.len(), xy.len()), (4, 8));
+            for (i, j) in [0, 3, 2, 1].into_iter().enumerate() {
+                vertex_error = vertex_error.max(
+                    (f64::from(d.positions[j].x) - xy[2 * i])
+                        .hypot(f64::from(d.positions[j].y) - xy[2 * i + 1]),
+                );
+            }
+            if a.name == "qz01" {
+                assert_eq!(
+                    d.uvs[0],
+                    zipzi_core::Vec2::new(454. / 512., 1. - 439. / 512.)
+                );
+            }
+        }
+        for (i, a) in rig.attachments.iter().enumerate() {
+            if !active.contains(&Some(i)) {
+                let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
+                assert!(!d.visible && d.indices.is_empty());
+            }
+        }
+    }
+    assert!(
+        matrix_error < 2e-5 && vertex_error < 0.001,
+        "matrix {matrix_error}, vertices {vertex_error}"
+    );
+    eprintln!("fengfan attack_left: max matrix component {matrix_error:.8}, max corner distance {vertex_error:.8}");
+    for (time, want) in [
+        (0.09999, "qz01"),
+        (0.1, "qz02"),
+        (0.23333, "qz03"),
+        (0.33333, "qz01"),
+    ] {
+        let pose = clip.sample(time).unwrap();
+        let slots = prepared.slot_attachments(None, &pose.slots).unwrap();
+        assert_eq!(rig.attachments[slots[1].unwrap()].name, want);
+    }
+    assert_eq!(
+        clip.events_between(None, clip.duration())
+            .unwrap()
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["action", "finish"]
+    );
+}
+
+#[test]
+fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
+    let source = json!({"skeleton":{"spine":"4.3.9"},"bones":[{"name":"root"}],
+        "slots":[{"name":"z","bone":"root","attachment":"tile"},{"name":"empty","bone":"root"},{"name":"a","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"a":{"tile":{"width":8,"height":8}},"z":{"tile":{"width":8,"height":8}}}}],
+        "animations":{"blink":{"slots":{"z":{"attachment":[{"time":0.5},{"time":1,"name":"tile"}]}}}}});
+    let atlas = "page.png\nsize: 8,8\ntile\nbounds: 0,0,2,4\noffsets: 2,1,8,8\nrotate: 90";
+    let mut s = session();
+    let mut draft = s.begin_draft();
+    let pixels = vec![255; 8 * 8 * 4];
+    let image = ResourceStore::default()
+        .prepare_rgba(8, 8, pixels.into())
+        .unwrap();
+    let clips = draft
+        .batch(draft.source(), |c| {
+            c.replace_image(&id(4), image)?;
+            c.import_spine_fk(
+                id(2).into(),
+                &source.to_string(),
+                atlas,
+                &HashMap::from([("page.png".into(), id(4))]),
+            )
+        })
+        .unwrap();
+    s.publish(draft.prepare("import").unwrap()).unwrap();
+    let clip = &clips["blink"];
+    let doc = s.snapshot();
+    let rig = doc.document().rig().unwrap();
+    let mesh = |slot| {
+        &rig.attachments
+            .iter()
+            .find(|a| a.slot_id == rig.slots[slot as usize].id)
+            .unwrap()
+            .mesh_id
+    };
+    let mut frame = DrawableFrame::default();
+    let mut eval = FrameEvaluator::default();
+    for (time, shown) in [(1., true), (0.5, false), (0.499, true)] {
+        clip.evaluate_on(
+            doc.document(),
+            time,
+            None,
+            &Default::default(),
+            &mut eval,
+            &mut frame,
+        )
+        .unwrap();
+        let first = frame.drawables.iter().find(|d| &d.id == mesh(0)).unwrap();
+        let last = frame.drawables.iter().find(|d| &d.id == mesh(2)).unwrap();
+        assert_eq!(first.visible, shown);
+        assert_eq!(first.indices.is_empty(), !shown);
+        assert!(last.visible && first.render_order < last.render_order);
+        assert_eq!(last.positions[0], zipzi_core::Vec2::new(-2., -3.));
+        assert_eq!(last.uvs[0], zipzi_core::Vec2::new(0.5, 0.75));
+    }
+    let mut edit = doc.document().builder();
+    let mut value = doc.document().mesh(mesh(2)).unwrap().clone();
+    value.enabled = false;
+    edit.replace_mesh(value).unwrap();
+    let hidden = edit.freeze().unwrap().state;
+    clip.evaluate_on(
+        &hidden,
+        0.,
+        None,
+        &Default::default(),
+        &mut eval,
+        &mut frame,
+    )
+    .unwrap();
+    assert!(
+        !frame
+            .drawables
+            .iter()
+            .find(|d| &d.id == mesh(2))
+            .unwrap()
+            .visible
+    );
+}
+
+fn compare_spine_sample(case: &str, tolerance: f64) {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/spine-evaluation");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(base.join("manifest.json")).unwrap()).unwrap();
+    let sample = manifest["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == case)
+        .unwrap();
+    let dir = base.join(case);
+    let source = dir.join(sample["converted"].as_str().unwrap());
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&source)
+        .unwrap();
+    let name = sample["clip"].as_str().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let io = zipzi_project::ProjectIo::new(tmp.path(), ResourceStore::default());
+    let file = tmp.path().join("roundtrip.zipzi");
+    io.save(&imported.document, &imported.resources, &file, None, || {
+        true
+    })
+    .unwrap();
+    let reopened = io.load(&file, || true).unwrap();
+    assert_eq!(imported.document.rig(), reopened.document.rig());
+    let doc = &reopened.document;
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind(doc, name).unwrap();
+    let rig = doc.rig().unwrap();
+    let prepared = doc.prepared_rig().unwrap().unwrap();
+    let mut evaluator = FrameEvaluator::default();
+    let mut frame = DrawableFrame::default();
+    let mut max_bone_ratio = 0.0_f64;
+    let mut max_bone = 0.0_f64;
+    let mut worst = String::new();
+    let mut max_vertex = 0.0_f64;
+    for scenario in sample["scenarios"].as_array().unwrap() {
+        let frames: Vec<ReferenceFrame> = serde_json::from_reader(GzDecoder::new(
+            fs::File::open(dir.join(scenario["converted_trace"].as_str().unwrap())).unwrap(),
+        ))
+        .unwrap();
+        let mut player = clip.player();
+        let playback: Box<dyn Iterator<Item = &ReferenceFrame>> = if case == "physics" {
+            Box::new(frames.iter())
+        } else {
+            Box::new(frames.iter().rev())
+        };
+        for r in playback {
+            let mut pose = player.advance_to(r.time, None).unwrap();
+            for layer in scenario["skin_layers"].as_array().unwrap() {
+                pose.channels.skins.push(
+                    rig.skins
+                        .iter()
+                        .find(|s| s.name == layer.as_str().unwrap())
+                        .unwrap()
+                        .id
+                        .clone(),
+                );
+            }
+            for (name, key) in scenario["setup_attachment_override"].as_object().unwrap() {
+                let slot = rig.slots.iter().find(|s| &s.name == name).unwrap();
+                if !pose.slots.iter().any(|s| s.slot_id == slot.id) {
+                    pose.slots.push(zipzi_core::skeleton::SlotSelection {
+                        slot_id: &slot.id,
+                        placeholder_id: Some(
+                            &slot
+                                .placeholders
+                                .iter()
+                                .find(|p| p.name == key.as_str().unwrap())
+                                .unwrap()
+                                .id,
+                        ),
+                    });
+                }
+            }
+            let status =
+                evaluator.evaluate_rig(doc, &Default::default(), pose.pose(None), &mut frame);
+            assert!(status.is_ok(), "{status:?}");
+            let activation = prepared.active_bones(pose.pose(None)).unwrap();
+            for (b, active) in rig.bones.iter().zip(activation) {
+                assert_eq!(
+                    active,
+                    r.bones.contains_key(&b.name),
+                    "{case}: active {}",
+                    b.name
+                );
+            }
+            let matrices = prepared.pose_worlds(pose.pose(None)).unwrap();
+            for (b, m) in rig.bones.iter().zip(matrices) {
+                let Some(expected) = r.bones.get(&b.name) else {
+                    continue;
+                };
+                let v = [
+                    m.x_axis[0],
+                    m.y_axis[0],
+                    m.x_axis[1],
+                    m.y_axis[1],
+                    m.origin[0],
+                    m.origin[1],
+                ];
+                for (a, e) in v.into_iter().zip(expected) {
+                    let relative = if case == "stress" { 0.000002 } else { 0. };
+                    max_bone_ratio =
+                        max_bone_ratio.max((a - e).abs() / (tolerance + relative * e.abs()));
+                    if (a - e).abs() > max_bone {
+                        max_bone = (a - e).abs();
+                        worst = format!("{} at {}: {} vs {}", b.name, r.time, a, e);
+                    }
+                }
+            }
+            let active = prepared.pose_attachments(pose.pose(None)).unwrap();
+            let mut order = None;
+            assert_eq!(rig.slots.len(), r.slots.len());
+            for (name, attachment, xy, sequence, kind) in &r.slots {
+                let i = rig.slots.iter().position(|s| &s.name == name).unwrap();
+                let a = active[i].map(|i| &rig.attachments[i]);
+                assert_eq!(
+                    a.map(|a| &a.name),
+                    attachment.as_ref(),
+                    "{case} {name} t={}",
+                    r.time
+                );
+                let Some(a) = a else {
+                    continue;
+                };
+                if kind == "other" {
+                    assert!(rig.controls.contains_key(&a.id));
+                    continue;
+                }
+                let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
+                if let Some(seq) = rig.sequences.get(&a.id).filter(|s| s.frames.len() > 1) {
+                    let target = rig.timeline_sources.get(&a.id).unwrap_or(&a.id);
+                    let index = pose
+                        .channels
+                        .sequences
+                        .get(target)
+                        .copied()
+                        .unwrap_or(seq.setup);
+                    assert_eq!(
+                        index,
+                        usize::try_from(*sequence).unwrap_or(seq.setup),
+                        "{case} {name} sequence"
+                    );
+                    assert_eq!(&*d.uvs, seq.frames[index].uvs.as_slice());
+                    assert_eq!(d.texture_asset_id, seq.frames[index].asset);
+                }
+                assert!(
+                    order.is_none_or(|rank| d.render_order > rank),
+                    "{case} order {name}"
+                );
+                order = Some(d.render_order);
+                assert_eq!(d.positions.len() * 2, xy.len());
+                for (i, p) in d.positions.iter().enumerate() {
+                    let j = if kind == "region" { [0, 3, 2, 1][i] } else { i };
+                    let delta = (f64::from(p.x) - xy[2 * j]).hypot(f64::from(p.y) - xy[2 * j + 1]);
+                    max_vertex = max_vertex.max(delta);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "{case}: max matrix delta {max_bone:.8} ({worst}), max vertex distance {max_vertex:.8}"
+    );
+    assert!(
+        max_bone_ratio <= 1. && max_vertex <= tolerance,
+        "{case}: {max_bone}, {max_vertex}, normalized {max_bone_ratio}"
+    );
+}
+
+#[test]
+#[ignore = "local screened Spine weights sample"]
+fn weighted_deform_and_draw_order_reference() {
+    compare_spine_sample("weights", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine IK and deform fixtures"]
+fn ik_and_order_reference() {
+    for case in ["two-bone-ik", "draw-order"] {
+        compare_spine_sample(case, 0.001);
+    }
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn path_reference() {
+    compare_spine_sample("path", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn deform_40_reference() {
+    compare_spine_sample("deform-40", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn sequence_reference() {
+    compare_spine_sample("sequence", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn skin_reference() {
+    compare_spine_sample("skin", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn character_reference() {
+    compare_spine_sample("character", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized Spine fixture"]
+fn stress_reference() {
+    compare_spine_sample("stress", 0.001);
+}
+
+#[test]
+#[ignore = "local normalized physics fixture"]
+fn physics_reference() {
+    compare_spine_sample("physics", 0.001);
+}
+
+#[test]
+fn native_motion_queue_blends_before_solving_and_rewinds() {
+    let mut session = session();
+    let mut draft = session.begin_draft();
+    let img = ResourceStore::default()
+        .prepare_rgba(1, 1, vec![255; 4].into())
+        .unwrap();
+    let source = json!({"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],"slots":[{"name":"body","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"body":{"tile":{"width":2,"height":2}}}}],
+        "animations":{"left":{"bones":{"root":{"translatex":[{"value":-10},{"time":2,"value":-10}]}}},
+        "right":{"bones":{"root":{"translatex":[{"value":10},{"time":2,"value":10}]}}}}});
+    draft
+        .batch(draft.source(), |c| {
+            c.replace_image(&id(4), img)?;
+            c.import_spine_fk(
+                id(2).into(),
+                &source.to_string(),
+                "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+                &HashMap::from([("p.png".into(), id(4))]),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    session.publish(draft.prepare("rig").unwrap()).unwrap();
+    let snap = session.snapshot();
+    let state = snap.document();
+    let rig = state.rig().unwrap();
+    let mut doc = state.builder();
+    let clip_id = |name: &str| rig.clips[name].motion_id.as_ref().unwrap();
+    for name in ["left", "right"] {
+        let mut motion = state.motion(clip_id(name)).unwrap().clone();
+        motion.fade_in = Some(if name == "right" { 1. } else { 0. });
+        motion.fade_out = Some(if name == "left" { 1. } else { 0. });
+        doc.replace_motion(motion).unwrap();
+    }
+    let state = doc.freeze().unwrap().state;
+    let mut preview = zipzi_animation::MotionPreview::new(&state);
+    preview.schedule_motion(clip_id("left"), 0.).unwrap();
+    preview.schedule_motion(clip_id("right"), 0.5).unwrap();
+    let mut samples = vec![];
+    for t in [0.25, 1.0, 1.6, 1.0] {
+        preview.seek(t).unwrap();
+        let frame = preview.evaluate_drawables().unwrap();
+        samples.push(
+            frame
+                .drawables
+                .iter()
+                .find(|d| d.id == rig.attachments[0].mesh_id)
+                .unwrap()
+                .positions[0]
+                .x,
+        );
+    }
+    assert!((samples[0] + 11.).abs() < 0.001);
+    // Half of the outgoing displacement remains; the incoming pose is applied over it at half weight.
+    assert!((samples[1] - 1.5).abs() < 0.01, "{samples:?}");
+    assert!((samples[2] - 9.).abs() < 0.001);
+    assert_eq!(samples[1], samples[3]);
+}
+
+#[test]
+fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
+    let json = json!({
+        "skeleton":{"spine":"4.3.26","referenceScale":100},
+        "bones":[{"name":"root"},{"name":"curve","parent":"root"},{"name":"tip","parent":"root","length":2},{"name":"copy","parent":"root"},{"name":"spring","parent":"copy"},{"name":"aim","parent":"root","length":5}],
+        "slots":[{"name":"guide","bone":"root","attachment":"line"},{"name":"sprite","bone":"spring","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"guide":{"line":{"type":"path","vertexCount":6,"constantSpeed":false,"lengths":[12,12],
+            "vertices":[1,1,-4,0,1, 1,1,0,0,1, 1,1,4,0,1, 1,1,8,0,1, 1,1,12,0,1, 1,1,16,0,1]}},"sprite":{"tile":{"width":2,"height":2}}}}],
+        "constraints":[{"type":"path","name":"follow","slot":"guide","bones":["tip"],"position":0.5},
+            {"type":"transform","name":"copytip","source":"tip","bones":["copy"],"properties":{"x":{"to":{"x":{}}},"y":{"to":{"y":{}}}}},
+            {"type":"ik","name":"point","target":"copy","bones":["aim"]},
+            {"type":"physics","name":"lag","bone":"spring","x":1,"y":1}],
+        "animations":{"move":{"bones":{"curve":{"translatey":[{},{"time":1,"value":10}]}},
+            "physics":{"lag":{"reset":[{"time":0.75}]}}}}
+    });
+    let mut s = session();
+    let mut draft = s.begin_draft();
+    let image = ResourceStore::default()
+        .prepare_rgba(1, 1, vec![255; 4].into())
+        .unwrap();
+    let clips = draft
+        .batch(draft.source(), |c| {
+            c.replace_image(&id(4), image)?;
+            c.import_spine(
+                id(2).into(),
+                &json.to_string(),
+                "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+                &HashMap::from([("p.png".into(), id(4))]),
+            )
+        })
+        .unwrap();
+    s.publish(draft.prepare("constraint fixture").unwrap())
+        .unwrap();
+    let doc = s.snapshot();
+    let prepared = doc.document().prepared_rig().unwrap().unwrap();
+    let clip = &clips["move"];
+    let solve = |p: &zipzi_animation::skeletal::SkeletalSample<'_>| {
+        prepared.pose_worlds(p.pose(None)).unwrap()
+    };
+    let mut player = clip.player();
+    let sample = player.advance_to(0.5, None).unwrap();
+    let w = solve(&sample);
+    for n in [2, 3] {
+        assert!((w[n].origin[0] - 6.).abs() < 1e-6);
+        assert!((w[n].origin[1] - 5.).abs() < 1e-6);
+    }
+    assert!((w[5].x_axis[1] / w[5].x_axis[0] - 5. / 6.).abs() < 1e-6);
+    assert!(w[4].origin[1] < w[3].origin[1]);
+    let reset = solve(&player.advance_to(0.75, None).unwrap());
+    assert_eq!(reset[4].origin, reset[3].origin);
+    player.advance_to(1., None).unwrap();
+    assert_eq!(w, solve(&player.advance_to(0.5, None).unwrap()));
+    let rig = doc.document().rig().unwrap();
+    let mesh = &rig
+        .attachments
+        .iter()
+        .find(|a| a.name == "tile")
+        .unwrap()
+        .mesh_id;
+    let mut preview = zipzi_animation::MotionPreview::new(doc.document());
+    preview
+        .schedule_motion(rig.clips["move"].motion_id.as_ref().unwrap(), 0.)
+        .unwrap();
+    let mut result = vec![];
+    for time in [0.5, 0.9, 0.5] {
+        preview.seek(time).unwrap();
+        result.push(
+            preview
+                .evaluate_drawables()
+                .unwrap()
+                .drawables
+                .iter()
+                .find(|d| d.id == *mesh)
+                .unwrap()
+                .positions[0]
+                .y,
+        );
+    }
+    assert_eq!(result[0], result[2]);
+    assert!(result[1] > result[0]);
+    assert!(result[0] < 4.);
+}

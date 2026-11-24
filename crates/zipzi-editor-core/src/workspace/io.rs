@@ -194,6 +194,13 @@ impl Editor {
                 zipzi_contract::kernel_wire::ImportFormat::Model3,
                 Default::default(),
             ),
+            LoadRequest::Spine(path) => host.write().start_import(
+                host.client_id(),
+                version,
+                &path,
+                zipzi_contract::kernel_wire::ImportFormat::Spine,
+                Default::default(),
+            ),
             LoadRequest::Psd(path) => host.write().start_import(
                 host.client_id(),
                 version,

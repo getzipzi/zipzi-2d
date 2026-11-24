@@ -9717,6 +9717,7 @@ dependencies = [
 name = "zipzi-sdk"
 version = "0.7.0-alpha.1"
 dependencies = [
+ "flate2",
  "geo",
  "png 0.17.16",
  "rstar",

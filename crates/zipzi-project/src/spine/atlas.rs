@@ -1,0 +1,148 @@
+//! Resolve atlas geometry against image assets already imported into the document.
+use std::collections::HashMap;
+
+use super::{regions::invalid, ResolvedRegion};
+use zipzi_core::{
+    state::{AssetContent, DocumentBuilder},
+    Status, Vec2,
+};
+
+type Fields<'a> = HashMap<&'a str, &'a str>;
+
+fn numbers<const N: usize>(path: &str, text: &str) -> Result<[u32; N], Status> {
+    let values = text
+        .split(',')
+        .map(|v| v.trim().parse::<u32>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| invalid(path, "expected unsigned atlas coordinates"))?;
+    values
+        .try_into()
+        .map_err(|_| invalid(path, "wrong atlas coordinate count"))
+}
+
+fn region(
+    name: &str,
+    fields: &Fields<'_>,
+    asset: &str,
+    page: [u32; 2],
+) -> Result<ResolvedRegion, Status> {
+    let get = |key| {
+        fields
+            .get(key)
+            .ok_or_else(|| invalid(name, &format!("missing atlas {key}")))
+    };
+    let [x, y, w, h] = if let Some(bounds) = fields.get("bounds") {
+        numbers(name, bounds)?
+    } else {
+        let [x, y] = numbers(name, get("xy")?)?;
+        let [w, h] = numbers(name, get("size")?)?;
+        [x, y, w, h]
+    };
+    let [ox, oy, ow, oh] = if let Some(offsets) = fields.get("offsets") {
+        numbers(name, offsets)?
+    } else {
+        let [ox, oy] = fields
+            .get("offset")
+            .map(|s| numbers(name, s))
+            .transpose()?
+            .unwrap_or([0, 0]);
+        let [ow, oh] = fields
+            .get("orig")
+            .map(|s| numbers(name, s))
+            .transpose()?
+            .unwrap_or([w, h]);
+        [ox, oy, ow, oh]
+    };
+    let turn = match fields.get("rotate").copied().unwrap_or("false") {
+        "false" | "0" => 0,
+        "true" | "90" => 1,
+        "180" => 2,
+        "270" => 3,
+        _ => return Err(invalid(name, "unsupported atlas rotation")),
+    };
+    let [pw, ph] = page;
+    let (rw, rh) = if turn % 2 == 0 { (w, h) } else { (h, w) };
+    let inside = |offset: u32, size: u32, limit| {
+        size != 0 && offset.checked_add(size).is_some_and(|v| v <= limit)
+    };
+    if !inside(x, rw, pw) || !inside(y, rh, ph) || !inside(ox, w, ow) || !inside(oy, h, oh) {
+        return Err(invalid(
+            name,
+            "region exceeds atlas page or original image bounds",
+        ));
+    }
+    let l = x as f32 / pw as f32;
+    let r = (x + rw) as f32 / pw as f32;
+    let t = 1. - y as f32 / ph as f32;
+    let b = 1. - (y + rh) as f32 / ph as f32;
+    let mut uvs = [
+        Vec2::new(l, b),
+        Vec2::new(r, b),
+        Vec2::new(r, t),
+        Vec2::new(l, t),
+    ];
+    uvs.rotate_left(turn);
+    Ok(ResolvedRegion {
+        asset_id: asset.to_owned(),
+        uvs,
+        trim_bounds: [
+            ox as f32 / ow as f32,
+            oy as f32 / oh as f32,
+            (ox + w) as f32 / ow as f32,
+            (oy + h) as f32 / oh as f32,
+        ],
+    })
+}
+
+/// Return named regions for one or more texture pages. Page names map to existing
+/// native asset IDs. Declared packing dimensions take precedence over the image
+/// dimensions. Handles both xy/size and bounds/offsets layouts.
+pub fn resolve_atlas_regions(
+    draft: &DocumentBuilder,
+    atlas: &str,
+    pages: &HashMap<String, String>,
+) -> Result<HashMap<String, ResolvedRegion>, Status> {
+    let mut result = HashMap::new();
+    let mut page = None;
+    let mut lines = atlas.lines().map(str::trim).peekable();
+    while let Some(name) = lines.next() {
+        if name.is_empty() {
+            page = None;
+            continue;
+        }
+        let mut fields = Fields::new();
+        while let Some((key, value)) = lines.peek().and_then(|s| s.split_once(':')) {
+            if fields.insert(key.trim(), value.trim()).is_some() {
+                return Err(invalid(name, "duplicate atlas field"));
+            }
+            lines.next();
+        }
+        if let Some((asset, size)) = page {
+            let r = region(name, &fields, asset, size)?;
+            if result.insert(name.to_owned(), r).is_some() {
+                return Err(invalid(name, "ambiguous atlas region name"));
+            }
+        } else {
+            let id = pages
+                .get(name)
+                .ok_or_else(|| invalid(name, "unresolved atlas page"))?;
+            let Some(AssetContent::Image { width, height, .. }) =
+                draft.asset(id).map(|a| &a.content)
+            else {
+                return Err(invalid(name, "atlas page requires an image asset"));
+            };
+            // Some game packages downsample pages after packing. Region coordinates
+            // still refer to the atlas's declared dimensions on each axis.
+            let size = fields
+                .get("size")
+                .map(|v| numbers(name, v))
+                .transpose()?
+                .unwrap_or([*width, *height]);
+            if size.contains(&0) {
+                return Err(invalid(name, "zero atlas dimension"));
+            }
+            page = Some((id.as_str(), size));
+        }
+    }
+    Ok(result)
+}

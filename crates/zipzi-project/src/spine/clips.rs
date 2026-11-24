@@ -1,0 +1,769 @@
+//! Compile normalized 4.3 skeletal timelines against the imported setup.
+use std::collections::{BTreeMap, HashMap};
+
+use serde::Deserialize;
+use zipzi_animation::skeletal::{AttachmentKey, BoneChannel, SkeletalClip, SkeletalEvent};
+use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
+
+use super::{import_mesh_setup, regions::invalid, ResolvedRegion};
+use zipzi_core::skeleton::{
+    AttachmentTrack, Channel, DeformKey, DrawOrderKey, Rig, RigClip, ScalarCurve, ScalarSegment,
+    ScalarTrack,
+};
+
+#[derive(Deserialize)]
+struct Source {
+    skeleton: serde_json::Value,
+    #[serde(default)]
+    animations: BTreeMap<String, Clip>,
+    #[serde(default)]
+    events: HashMap<String, EventValues>,
+}
+
+#[derive(Default, Deserialize)]
+struct Clip {
+    #[serde(default)]
+    bones: BTreeMap<String, BTreeMap<String, Vec<NumericKey>>>,
+    #[serde(default)]
+    slots: BTreeMap<String, BTreeMap<String, Vec<serde_json::Value>>>,
+    #[serde(default)]
+    events: Vec<EventKey>,
+    #[serde(default)]
+    physics: BTreeMap<String, BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>>,
+    #[serde(default)]
+    path: BTreeMap<String, BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>>,
+    #[serde(default)]
+    ik: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
+    #[serde(default)]
+    transform: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
+    #[serde(default, rename = "drawOrder")]
+    draw_order: Vec<OrderKey>,
+    #[serde(default)]
+    attachments: BTreeMap<
+        String,
+        BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<serde_json::Value>>>>,
+    >,
+    #[serde(flatten)]
+    other: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct OrderKey {
+    #[serde(default)]
+    time: f32,
+    #[serde(default)]
+    offsets: Vec<OrderOffset>,
+}
+#[derive(Deserialize)]
+struct OrderOffset {
+    slot: String,
+    offset: i64,
+}
+#[derive(Deserialize)]
+struct DeformSource {
+    #[serde(default)]
+    time: f32,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    vertices: Vec<f32>,
+    curve: Option<Curve>,
+}
+#[derive(Deserialize)]
+struct ColorKey {
+    #[serde(default)]
+    time: f32,
+    color: Option<String>,
+    value: Option<f32>,
+    curve: Option<Curve>,
+}
+fn order_key(rig: &Rig, k: OrderKey) -> Result<DrawOrderKey, Status> {
+    if k.offsets.is_empty() {
+        return Ok(DrawOrderKey {
+            time: k.time,
+            slots: vec![],
+        });
+    }
+    let mut moved = vec![false; rig.slots.len()];
+    let mut ranks = vec![None; rig.slots.len()];
+    for o in k.offsets {
+        let i = rig
+            .slots
+            .iter()
+            .position(|s| s.name == o.slot)
+            .ok_or_else(|| invalid("drawOrder", &o.slot))?;
+        let j = i
+            .checked_add_signed(
+                o.offset
+                    .try_into()
+                    .map_err(|_| invalid("drawOrder", "invalid offset"))?,
+            )
+            .filter(|j| *j < ranks.len())
+            .ok_or_else(|| invalid("drawOrder", "offset out of range"))?;
+        if moved[i] || ranks[j].is_some() {
+            return Err(invalid("drawOrder", "duplicate source or destination"));
+        }
+        moved[i] = true;
+        ranks[j] = Some(i);
+    }
+    let mut others = (0..rig.slots.len()).filter(|i| !moved[*i]);
+    Ok(DrawOrderKey {
+        time: k.time,
+        slots: ranks
+            .into_iter()
+            .map(|i| {
+                rig.slots[i.unwrap_or_else(|| others.next().expect("complete permutation"))]
+                    .id
+                    .clone()
+            })
+            .collect(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NumericKey {
+    #[serde(default)]
+    time: f32,
+    value: Option<f32>,
+    x: Option<f32>,
+    y: Option<f32>,
+    curve: Option<Curve>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Curve {
+    Mode(String),
+    Handles(Vec<f32>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlotKey {
+    #[serde(default)]
+    time: f32,
+    name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventValues {
+    int: Option<i32>,
+    float: Option<f32>,
+    string: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EventKey {
+    name: String,
+    #[serde(default)]
+    time: f32,
+    #[serde(flatten)]
+    values: EventValues,
+}
+
+fn unsupported(path: &str) -> Status {
+    Status::error("UNSUPPORTED_SPINE_FEATURE", path)
+}
+
+fn channels(name: &str) -> Option<&'static [BoneChannel]> {
+    use BoneChannel::*;
+    Some(match name {
+        "rotate" => &[Rotation],
+        "translate" => &[X, Y],
+        "translatex" => &[X],
+        "translatey" => &[Y],
+        "scale" => &[ScaleX, ScaleY],
+        "scalex" => &[ScaleX],
+        "scaley" => &[ScaleY],
+        "shear" => &[ShearX, ShearY],
+        "shearx" => &[ShearX],
+        "sheary" => &[ShearY],
+        _ => return None,
+    })
+}
+
+fn numeric_curve(
+    path: &str,
+    keys: &[NumericKey],
+    channels: &[BoneChannel],
+    axis: usize,
+) -> Result<ScalarCurve, Status> {
+    let point = |key: &NumericKey| {
+        let value = if channels.len() == 1 {
+            if key.x.is_some() || key.y.is_some() {
+                return Err(invalid(path, "expected a value key"));
+            }
+            key.value
+        } else {
+            if key.value.is_some() {
+                return Err(invalid(path, "expected x/y key values"));
+            }
+            if axis == 0 {
+                key.x
+            } else {
+                key.y
+            }
+        };
+        let default = if matches!(channels[axis], BoneChannel::ScaleX | BoneChannel::ScaleY) {
+            1.
+        } else {
+            0.
+        };
+        Ok(MotionPoint {
+            time: key.time,
+            value: value.unwrap_or(default),
+        })
+    };
+    let keys = keys
+        .iter()
+        .map(|k| Ok((point(k)?, k.curve.as_ref())))
+        .collect::<Result<Vec<_>, Status>>()?;
+    compile_points(path, &keys, channels.len(), axis)
+}
+
+fn compile_points(
+    path: &str,
+    keys: &[(MotionPoint, Option<&Curve>)],
+    axes: usize,
+    axis: usize,
+) -> Result<ScalarCurve, Status> {
+    let initial = keys
+        .first()
+        .ok_or_else(|| invalid(path, "empty timeline"))?
+        .0;
+    let mut start = initial;
+    let mut segments = Vec::new();
+    for pair in keys.windows(2) {
+        let end = pair[1].0;
+        let mut segment = ScalarSegment {
+            end,
+            stepped: false,
+            interior: vec![],
+        };
+        match pair[0].1 {
+            None => {}
+            Some(Curve::Mode(mode)) if mode == "stepped" => segment.stepped = true,
+            Some(Curve::Mode(_)) => return Err(unsupported(path)),
+            Some(Curve::Handles(h)) => {
+                if h.len() != 4 * axes {
+                    return Err(invalid(
+                        path,
+                        "expected two time/value controls per channel",
+                    ));
+                }
+                let h = &h[axis * 4..];
+                // Spine samples nine interior points in parameter space and interpolates in time.
+                // Preserve that sampled curve using native linear segments, once at import.
+                for i in 1..10 {
+                    let t = f64::from(i) / 10.;
+                    let u = 1. - t;
+                    let cubic = |a, b, c, d| {
+                        (u * u * u * f64::from(a)
+                            + 3. * u * u * t * f64::from(b)
+                            + 3. * u * t * t * f64::from(c)
+                            + t * t * t * f64::from(d)) as f32
+                    };
+                    let knot = MotionPoint {
+                        time: cubic(start.time, h[0], h[2], end.time),
+                        value: cubic(start.value, h[1], h[3], end.value),
+                    };
+                    segment.interior.push(knot);
+                }
+            }
+        }
+        segments.push(segment);
+        start = end;
+    }
+    Ok(ScalarCurve {
+        initial,
+        segments: segments.into(),
+    })
+}
+
+/// Atomically import a setup and its FK clips. Each clip retains the frozen setup
+/// used for binding. Region paths must resolve to assets already in the draft.
+pub fn import_animation(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    json: &str,
+    regions: &HashMap<String, ResolvedRegion>,
+) -> Result<BTreeMap<String, SkeletalClip>, Status> {
+    let mut draft = builder.clone();
+    import_mesh_setup(&mut draft, part_id, json, regions)?;
+    let document = draft.preview()?;
+    let rig = document.rig().expect("imported setup");
+    let source: Source =
+        serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
+    let fps = source
+        .skeleton
+        .get("fps")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(30.) as f32;
+    if !fps.is_finite() || fps <= 0. {
+        return Err(invalid("skeleton.fps", "expected positive fps"));
+    }
+    let mut definitions = BTreeMap::new();
+    for (name, clip) in source.animations {
+        let path = format!("animations.{name}");
+        if let Some(key) = clip.other.keys().next() {
+            return Err(unsupported(&format!("{path}.{key}")));
+        }
+        let mut tracks = RigClip::default();
+        for (id, groups) in clip.physics {
+            for (kind, keys) in groups {
+                let channel = if kind == "reset" {
+                    None
+                } else {
+                    Some(
+                        serde_json::from_value::<zipzi_core::skeleton::ConstraintChannel>(
+                            serde_json::Value::String(kind.clone()),
+                        )
+                        .map_err(|_| unsupported(&kind))?,
+                    )
+                };
+                let targets = rig.constraints.iter().filter(|c| {
+                    matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_))
+                        && if id.is_empty() {
+                            channel.is_none_or(|k| c.globals.contains(&k))
+                        } else {
+                            c.name == id
+                        }
+                });
+                if !id.is_empty() && targets.clone().next().is_none() {
+                    return Err(invalid("physics", &id));
+                }
+                for c in targets {
+                    if let Some(ch) = channel {
+                        let curves = keys
+                            .iter()
+                            .map(|k| {
+                                k.get("curve")
+                                    .map(|v| serde_json::from_value::<Curve>(v.clone()))
+                                    .transpose()
+                            })
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|e| invalid(&id, &e.to_string()))?;
+                        let points = keys
+                            .iter()
+                            .zip(&curves)
+                            .map(|(k, curve)| {
+                                Ok((
+                                    MotionPoint {
+                                        time: super::constraints::number(k, "time", 0.)?,
+                                        value: super::constraints::number(
+                                            k,
+                                            "value",
+                                            if kind == "mix" { 1. } else { 0. },
+                                        )?,
+                                    },
+                                    curve.as_ref(),
+                                ))
+                            })
+                            .collect::<Result<Vec<_>, Status>>()?;
+                        tracks.scalars.push(ScalarTrack {
+                            target: c.id.clone(),
+                            channel: Channel::Constraint(ch),
+                            curve: compile_points(&id, &points, 1, 0)?,
+                        });
+                    } else {
+                        let times = keys
+                            .iter()
+                            .map(|k| super::constraints::number(k, "time", 0.))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        tracks
+                            .physics_resets
+                            .entry(c.id.clone())
+                            .or_default()
+                            .extend(times);
+                    }
+                }
+            }
+        }
+        for times in tracks.physics_resets.values_mut() {
+            times.sort_by(f32::total_cmp);
+            times.dedup();
+        }
+        for (id, groups) in clip.path {
+            for (kind, keys) in groups {
+                constraint_tracks(
+                    rig,
+                    &format!("path.{kind}"),
+                    BTreeMap::from([(id.clone(), keys)]),
+                    &mut tracks,
+                )?;
+            }
+        }
+        constraint_tracks(rig, "ik", clip.ik, &mut tracks)?;
+        constraint_tracks(rig, "transform", clip.transform, &mut tracks)?;
+        for (bone, timelines) in clip.bones {
+            let index = rig
+                .bones
+                .iter()
+                .position(|b| b.name == bone)
+                .ok_or_else(|| invalid(&path, &format!("unknown bone {bone}")))?;
+            for (kind, keys) in timelines {
+                let path = format!("{path}.bones.{bone}.{kind}");
+                let targets = channels(&kind).ok_or_else(|| unsupported(&path))?;
+                for (axis, &channel) in targets.iter().enumerate() {
+                    tracks.scalars.push(ScalarTrack {
+                        target: rig.bones[index].id.clone(),
+                        channel: Channel::Bone(channel),
+                        curve: numeric_curve(&path, &keys, targets, axis)?,
+                    });
+                }
+            }
+        }
+
+        for (slot, timelines) in clip.slots {
+            let slot = rig
+                .slots
+                .iter()
+                .find(|s| s.name == slot)
+                .ok_or_else(|| invalid(&path, &format!("unknown slot {slot}")))?;
+            for (kind, keys) in timelines {
+                let path = format!("{path}.slots.{}.{kind}", slot.name);
+                if kind != "attachment" {
+                    tracks
+                        .scalars
+                        .extend(color_tracks(&path, &kind, &slot.id, keys)?);
+                    continue;
+                }
+                let mut timeline = Vec::with_capacity(keys.len());
+                for key in keys {
+                    let key: SlotKey =
+                        serde_json::from_value(key).map_err(|e| invalid(&path, &e.to_string()))?;
+                    let id = key
+                        .name
+                        .map(|name| {
+                            slot.placeholders
+                                .iter()
+                                .find(|p| p.name == name)
+                                .map(|p| p.id.clone())
+                                .ok_or_else(|| {
+                                    invalid(&path, &format!("unknown attachment key {name}"))
+                                })
+                        })
+                        .transpose()?;
+                    timeline.push(AttachmentKey {
+                        time: key.time,
+                        placeholder_id: id,
+                    });
+                }
+                tracks.attachments.push(AttachmentTrack {
+                    slot: slot.id.clone(),
+                    keys: timeline,
+                });
+            }
+        }
+        tracks.draw_order = clip
+            .draw_order
+            .into_iter()
+            .map(|k| order_key(rig, k))
+            .collect::<Result<_, _>>()?;
+        for (skin, slots) in clip.attachments {
+            let skin = rig
+                .skins
+                .iter()
+                .find(|s| s.name == skin)
+                .ok_or_else(|| invalid(&path, &skin))?;
+            for (s, entries) in slots {
+                let slot = rig
+                    .slots
+                    .iter()
+                    .find(|sl| sl.name == s)
+                    .ok_or_else(|| invalid(&path, &s))?;
+                for (key, timelines) in entries {
+                    let p = slot
+                        .placeholders
+                        .iter()
+                        .find(|p| p.name == key)
+                        .ok_or_else(|| invalid(&path, &key))?;
+                    let entry = skin
+                        .entries
+                        .iter()
+                        .find(|e| e.placeholder_id == p.id && e.slot_id == slot.id)
+                        .ok_or_else(|| invalid(&path, "missing skin attachment"))?;
+                    for (kind, keys) in timelines {
+                        if kind == "sequence" {
+                            #[derive(Deserialize)]
+                            struct Frame {
+                                #[serde(default)]
+                                time: f32,
+                                #[serde(default)]
+                                mode: zipzi_core::skeleton::SequenceMode,
+                                #[serde(default)]
+                                index: usize,
+                                delay: Option<f32>,
+                            }
+                            let mut delay = 0.;
+                            let mut frames = Vec::new();
+                            for k in keys {
+                                let k: Frame = serde_json::from_value(k)
+                                    .map_err(|e| invalid(&path, &e.to_string()))?;
+                                delay = k.delay.unwrap_or(delay);
+                                frames.push(zipzi_core::skeleton::SequenceKey {
+                                    time: k.time,
+                                    mode: k.mode,
+                                    index: k.index,
+                                    delay,
+                                });
+                            }
+                            tracks.sequences.insert(entry.attachment_id.clone(), frames);
+                            continue;
+                        }
+                        if kind != "deform" {
+                            return Err(unsupported(&format!("{path}.attachments.{kind}")));
+                        }
+                        let keys = keys
+                            .into_iter()
+                            .map(serde_json::from_value::<DeformSource>)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|e| invalid(&path, &e.to_string()))?;
+                        let mut frames = Vec::with_capacity(keys.len());
+                        let mut keys = keys.into_iter().peekable();
+                        while let Some(k) = keys.next() {
+                            let interpolation = match (k.curve.as_ref(), keys.peek()) {
+                                (Some(c), Some(next)) => Some(compile_points(
+                                    &path,
+                                    &[
+                                        (
+                                            MotionPoint {
+                                                time: k.time,
+                                                value: 0.,
+                                            },
+                                            Some(c),
+                                        ),
+                                        (
+                                            MotionPoint {
+                                                time: next.time,
+                                                value: 1.,
+                                            },
+                                            None,
+                                        ),
+                                    ],
+                                    1,
+                                    0,
+                                )?),
+                                _ => None,
+                            };
+                            frames.push(DeformKey {
+                                time: k.time,
+                                offset: k.offset,
+                                values: k.vertices,
+                                interpolation,
+                            });
+                        }
+                        tracks.deforms.insert(entry.attachment_id.clone(), frames);
+                    }
+                }
+            }
+        }
+        for key in clip.events {
+            let base = source
+                .events
+                .get(&key.name)
+                .ok_or_else(|| invalid(&path, &format!("unknown event {}", key.name)))?;
+            tracks.events.push(SkeletalEvent {
+                time: key.time,
+                name: key.name,
+                int: key.values.int.or(base.int).unwrap_or_default(),
+                float: key.values.float.or(base.float).unwrap_or_default(),
+                string: key
+                    .values
+                    .string
+                    .or_else(|| base.string.clone())
+                    .unwrap_or_default(),
+            });
+        }
+        let motion_id = uuid::Uuid::new_v4().to_string();
+        tracks.motion_id = Some(motion_id.clone());
+        let events = tracks
+            .events
+            .iter()
+            .map(|e| zipzi_core::document::MotionEvent {
+                id: uuid::Uuid::new_v4().to_string(),
+                time: e.time,
+                value: e.name.clone(),
+                extensions: Default::default(),
+            })
+            .collect::<Vec<_>>();
+        draft.create_authored_motion(zipzi_core::document::MotionClip {
+            id: motion_id,
+            name: name.clone(),
+            duration: tracks.duration().max(1. / fps),
+            fps,
+            looping: false,
+            restricted_beziers: false,
+            fade_in: Some(0.),
+            fade_out: Some(0.),
+            track_order: vec![],
+            tracks: Default::default(),
+            events: events.into(),
+            extensions: Default::default(),
+            meta_extensions: Default::default(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })?;
+        definitions.insert(name, tracks);
+    }
+    let mut rig = rig.clone();
+    rig.clips = definitions;
+    draft.set_rig(Some(rig))?;
+    let document = draft.preview()?;
+    let result = document
+        .rig()
+        .unwrap()
+        .clips
+        .keys()
+        .map(|name| Ok((name.clone(), SkeletalClip::bind(&document, name)?)))
+        .collect::<Result<_, Status>>()?;
+    *builder = draft;
+    Ok(result)
+}
+
+fn color_tracks(
+    path: &str,
+    kind: &str,
+    id: &str,
+    keys: Vec<serde_json::Value>,
+) -> Result<Vec<ScalarTrack>, Status> {
+    let all = [
+        Channel::SlotRed,
+        Channel::SlotGreen,
+        Channel::SlotBlue,
+        Channel::SlotAlpha,
+    ];
+    let channels = match kind {
+        "rgba" => &all[..],
+        "rgb" => &all[..3],
+        "alpha" => &all[3..],
+        _ => return Err(unsupported(path)),
+    };
+    let keys = keys
+        .into_iter()
+        .map(serde_json::from_value::<ColorKey>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| invalid(path, &e.to_string()))?;
+    channels
+        .iter()
+        .enumerate()
+        .map(|(axis, &channel)| {
+            let points = keys
+                .iter()
+                .map(|k| {
+                    let v = if kind == "alpha" {
+                        k.value.unwrap_or(0.)
+                    } else {
+                        let color = k
+                            .color
+                            .as_deref()
+                            .ok_or_else(|| invalid(path, "missing color"))?;
+                        if !color.is_ascii() || color.len() != 2 * channels.len() {
+                            return Err(invalid(path, "invalid color length"));
+                        }
+                        u8::from_str_radix(&color[axis * 2..axis * 2 + 2], 16)
+                            .map_err(|_| invalid(path, "invalid hex color"))?
+                            as f32
+                            / 255.
+                    };
+                    Ok((
+                        MotionPoint {
+                            time: k.time,
+                            value: v,
+                        },
+                        k.curve.as_ref(),
+                    ))
+                })
+                .collect::<Result<Vec<_>, Status>>()?;
+            Ok(ScalarTrack {
+                target: id.to_owned(),
+                channel,
+                curve: compile_points(path, &points, channels.len(), axis)?,
+            })
+        })
+        .collect()
+}
+
+fn constraint_tracks(
+    rig: &Rig,
+    kind: &str,
+    timelines: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
+    out: &mut RigClip,
+) -> Result<(), Status> {
+    use zipzi_core::skeleton::ConstraintChannel as C;
+    for (name, keys) in timelines {
+        let c = rig
+            .constraints
+            .iter()
+            .find(|c| c.name == name)
+            .ok_or_else(|| invalid(kind, &name))?;
+        let channels: &[(C, &str, f32)] = match kind {
+            "path.position" => &[(C::Position, "value", 0.)],
+            "path.spacing" => &[(C::Spacing, "value", 0.)],
+            "path.mix" => &[
+                (C::MixRotate, "mixRotate", 1.),
+                (C::MixX, "mixX", 1.),
+                (C::MixY, "mixY", 1.),
+            ],
+            "ik" => &[
+                (C::Mix, "mix", 1.),
+                (C::Softness, "softness", 0.),
+                (C::BendPositive, "bendPositive", 1.),
+                (C::Compress, "compress", 0.),
+                (C::Stretch, "stretch", 0.),
+            ],
+            "transform" => &[
+                (C::MixRotate, "mixRotate", 1.),
+                (C::MixX, "mixX", 1.),
+                (C::MixY, "mixY", 1.),
+                (C::MixScaleX, "mixScaleX", 1.),
+                (C::MixScaleY, "mixScaleY", 1.),
+                (C::MixShearY, "mixShearY", 1.),
+            ],
+            _ => return Err(unsupported(kind)),
+        };
+        let axes = if kind == "ik" { 2 } else { channels.len() };
+        let stepped = Curve::Mode("stepped".into());
+        let curves = keys
+            .iter()
+            .map(|k| {
+                k.get("curve")
+                    .map(|v| serde_json::from_value::<Curve>(v.clone()))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| invalid(&name, &e.to_string()))?;
+        for (i, &(ch, key, default)) in channels.iter().enumerate() {
+            let points = keys
+                .iter()
+                .zip(&curves)
+                .map(|(k, curve)| {
+                    let fallback = match ch {
+                        C::MixY => super::constraints::number(k, "mixX", default)?,
+                        C::MixScaleY => super::constraints::number(k, "mixScaleX", default)?,
+                        _ => default,
+                    };
+                    Ok((
+                        MotionPoint {
+                            time: super::constraints::number(k, "time", 0.)?,
+                            value: super::constraints::number(k, key, fallback)?,
+                        },
+                        if i >= axes {
+                            Some(&stepped)
+                        } else {
+                            curve.as_ref()
+                        },
+                    ))
+                })
+                .collect::<Result<Vec<_>, Status>>()?;
+            out.scalars.push(ScalarTrack {
+                target: c.id.clone(),
+                channel: Channel::Constraint(ch),
+                curve: compile_points(&name, &points, axes, i)?,
+            });
+        }
+    }
+    Ok(())
+}

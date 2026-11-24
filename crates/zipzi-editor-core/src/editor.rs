@@ -4,6 +4,15 @@ use std::path::PathBuf;
 
 /// UI-independent editing intent. Model changes always go through Document and the SDK.
 pub enum EditorCommand {
+    SetBoneSetup {
+        bone: String,
+        local: zipzi_core::skeleton::BoneLocal,
+        expected_revision: u64,
+    },
+    SetSetupSkins {
+        skins: Vec<String>,
+        expected_revision: u64,
+    },
     ReplacePhysics {
         asset: zipzi_core::document::PhysicsAsset,
         expected_revision: u64,
@@ -152,6 +161,7 @@ impl EditorCommand {
 pub enum LoadRequest {
     Open(PathBuf),
     Model3(PathBuf),
+    Spine(PathBuf),
     Psd(PathBuf),
     Cubism(PathBuf),
 }
@@ -161,6 +171,7 @@ impl LoadRequest {
         match self {
             Self::Open(path) => Ok((Document::open(&path)?, Vec::new())),
             Self::Model3(path) => Document::import_model3(&path),
+            Self::Spine(path) => Document::import_spine(&path),
             Self::Psd(source) => Document::import_psd(&source),
             Self::Cubism(source) => Document::import_cubism(&source),
         }

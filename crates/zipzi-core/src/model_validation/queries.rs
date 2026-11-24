@@ -262,6 +262,9 @@ impl Model<'_> {
         let c = &self.content;
         let mut ids = std::collections::HashSet::new();
         ids.insert(c.id.clone());
+        if let Some(rig) = c.rig {
+            ids.extend(rig.entity_ids().map(str::to_owned));
+        }
         ids.extend(c.assets.0.iter().cloned());
         ids.extend(c.parts.keys().cloned());
         ids.extend(c.transforms.keys().cloned());

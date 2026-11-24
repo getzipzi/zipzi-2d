@@ -1,0 +1,179 @@
+use super::*;
+#[derive(Debug, Clone, Default)]
+pub struct SkeletalPhysics {
+    pub(super) history: HashMap<String, Spring>,
+}
+impl SkeletalPhysics {
+    pub fn heap_bytes(&self) -> usize {
+        self.history.capacity() * std::mem::size_of::<(String, Spring)>()
+            + self.history.keys().map(String::capacity).sum::<usize>()
+    }
+    pub fn reset_constraint(&mut self, id: &str) {
+        self.history.remove(id);
+    }
+}
+pub(in crate::skeleton) struct PhysicsStep<'a> {
+    pub state: &'a mut SkeletalPhysics,
+    pub time: f64,
+    pub output: &'a mut HashMap<String, BoneWorld>,
+}
+#[derive(Debug, Clone, Default)]
+pub(super) struct Spring {
+    time: Option<f64>,
+    remainder: f64,
+    anchor: V,
+    center: V,
+    tip: V,
+    // XY translation, angular displacement (radians), and longitudinal strain.
+    offset: [f64; 4],
+    velocity: [f64; 4],
+    lag: [f64; 4],
+}
+impl Spring {
+    pub(super) fn advance(
+        &mut self,
+        bone: &mut BoneWorld,
+        length: f64,
+        c: &PhysicsConfig,
+        v: &Values<'_>,
+        time: f64,
+    ) -> Result<(), Status> {
+        use ConstraintChannel as C;
+        let mix = v.get(C::Mix, 1.);
+        if mix == 0. {
+            return Ok(());
+        }
+        let Some(previous) = self.time else {
+            self.time = Some(time);
+            self.center = bone.origin;
+            self.anchor = bone.origin;
+            self.tip = scaled(bone.x_axis, length);
+            return Ok(());
+        };
+        let dt = time - previous;
+        let h = 1. / f64::from(c.fps);
+        if !dt.is_finite() || !(0. ..=1.).contains(&dt) {
+            return Err(Status::error(
+                "INVALID_PHYSICS_STEP",
+                "Expected a forward step of at most one second",
+            ));
+        }
+        self.time = Some(time);
+        let total = self.remainder + dt;
+        let mut rest = total;
+        let mut steps = 0;
+        while rest >= h {
+            rest -= h;
+            steps += 1;
+        }
+        let old_lag = 1. - self.remainder / h;
+        self.remainder = rest;
+        let fraction = 1. - rest / h;
+        let inertia = v.get(C::Inertia, 0.5);
+        let limit = f64::from(c.limit) * dt;
+        let displacement = |delta: f64| (delta * inertia).clamp(-limit, limit);
+        let mass = v.get(C::Mass, 1.);
+        let damping = v.get(C::Damping, 0.85);
+        if mass <= 0. || damping < 0. {
+            return Err(Status::error(
+                "INVALID_PHYSICS_POSE",
+                "Invalid mass or damping",
+            ));
+        }
+        let damping = damping.powf(60. * h);
+        let spring = v.get(C::Strength, 100.);
+        let wind = v.get(C::Wind, 0.);
+        let gravity = v.get(C::Gravity, 0.);
+        let integrate =
+            |index: usize, force: f64, offset: &mut [f64; 4], velocity: &mut [f64; 4]| {
+                velocity[index] += (force - spring * offset[index]) * h / mass;
+                offset[index] += velocity[index] * h;
+                velocity[index] *= damping;
+            };
+        for j in 0..2 {
+            if c.translation[j] <= 0. {
+                continue;
+            }
+            self.offset[j] += displacement(self.anchor[j] - bone.origin[j]);
+            self.anchor[j] = bone.origin[j];
+            let base = self.offset[j];
+            let force = if j == 0 { wind } else { -gravity } * f64::from(c.reference_scale);
+            for _ in 0..steps {
+                integrate(j, force, &mut self.offset, &mut self.velocity);
+            }
+            if steps > 0 {
+                self.lag[j] = self.offset[j] - base;
+            }
+            bone.origin[j] +=
+                (self.offset[j] - self.lag[j] * fraction) * mix * f64::from(c.translation[j]);
+        }
+        let rotational = c.rotate > 0. || c.shear > 0.;
+        let scale = c.scale > 0.;
+        let dx = sub(self.center, bone.origin).map(|v| v.clamp(-limit, limit));
+        self.center = bone.origin;
+        let base_angle = angle(bone.x_axis).to_radians();
+        let weight = f64::from(c.rotate + c.shear) * mix;
+        let mut direction = base_angle;
+        if rotational {
+            let previous_angle = (self.offset[2] - self.lag[2] * old_lag) * weight;
+            let target = (dx[1] + self.tip[1]).atan2(dx[0] + self.tip[0]);
+            self.offset[2] +=
+                wrap((target - base_angle - previous_angle).to_degrees()).to_radians() * inertia;
+            direction += (self.offset[2] - self.lag[2] * old_lag) * weight;
+        }
+        if scale {
+            let extent = length * len(bone.x_axis)
+                - if rotational {
+                    0.
+                } else {
+                    self.lag[3] * old_lag
+                };
+            if extent > 0. {
+                self.offset[3] +=
+                    (dx[0] * direction.cos() + dx[1] * direction.sin()) * inertia / extent;
+            }
+        }
+        let start = self.offset;
+        for _ in 0..steps {
+            let (sin, cos) = direction.sin_cos();
+            if scale {
+                integrate(
+                    3,
+                    wind * cos - gravity * sin,
+                    &mut self.offset,
+                    &mut self.velocity,
+                );
+            }
+            if rotational {
+                integrate(
+                    2,
+                    -(wind * sin + gravity * cos) * length / f64::from(c.reference_scale),
+                    &mut self.offset,
+                    &mut self.velocity,
+                );
+                direction = base_angle + self.offset[2] * weight;
+            }
+        }
+        if steps > 0 {
+            for j in 2..4 {
+                self.lag[j] = self.offset[j] - start[j];
+            }
+        }
+        let rotation = ((self.offset[2] - self.lag[2] * fraction) * mix).to_degrees();
+        bone.x_axis = turn(bone.x_axis, rotation * f64::from(c.rotate + c.shear));
+        bone.y_axis = turn(bone.y_axis, rotation * f64::from(c.rotate));
+        if scale {
+            let factor = 1. + (self.offset[3] - self.lag[3] * fraction) * mix * f64::from(c.scale);
+            bone.x_axis = scaled(bone.x_axis, factor);
+            let f = match c.scale_y {
+                ScaleYMode::None => 1.,
+                ScaleYMode::Uniform => factor,
+                ScaleYMode::Volume if factor.abs() < 0.7 => 4. - 3.67347 * factor.abs(),
+                ScaleYMode::Volume => 1. / factor.abs(),
+            };
+            bone.y_axis = scaled(bone.y_axis, f);
+        }
+        self.tip = scaled(bone.x_axis, length);
+        Ok(())
+    }
+}

@@ -86,6 +86,9 @@ impl DocumentState {
     pub fn sorted_transforms(&self) -> Vec<String> {
         self.content.model().sorted_transforms()
     }
+    pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
+        self.prepared_evaluation().map(|p| p.rig.as_ref())
+    }
     pub(crate) fn prepared_evaluation(
         &self,
     ) -> Result<&crate::evaluation::PreparedEvaluation, &Status> {

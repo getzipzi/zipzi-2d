@@ -198,6 +198,17 @@ impl DocumentSession {
         // Keep the checked candidate through owner cancellation and publication.
         let mut prepared_properties = None;
         match &command {
+            EditorCommand::SetBoneSetup {
+                expected_revision, ..
+            }
+            | EditorCommand::SetSetupSkins {
+                expected_revision, ..
+            } => {
+                anyhow::ensure!(
+                    self.document.model_generation() == *expected_revision,
+                    "Skeleton changed"
+                );
+            }
             EditorCommand::ReplacePhysics {
                 asset,
                 expected_revision,
@@ -516,6 +527,23 @@ impl DocumentSession {
                 self.document
                     .set_prepared_properties(&object, &patch, prepared)
             }
+            EditorCommand::SetBoneSetup {
+                bone,
+                local,
+                expected_revision,
+            } => self
+                .document
+                .edit_skeleton(expected_revision, "Edit bone setup", |c| {
+                    c.set_bone_setup(&bone, local)
+                }),
+            EditorCommand::SetSetupSkins {
+                skins,
+                expected_revision,
+            } => self
+                .document
+                .edit_skeleton(expected_revision, "Change setup skins", |c| {
+                    c.set_setup_skins(skins)
+                }),
             EditorCommand::ReplacePhysics {
                 asset,
                 expected_revision,

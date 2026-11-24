@@ -292,6 +292,7 @@ ImportFormat choices.
 | `PSD` | `'psd'` |  |
 | `CUBISM` | `'cubism'` |  |
 | `PSD_EDITABLE_MASKS` | `'psd_editable_masks'` | PSD artwork with editable bitmap-mask meshes and original layer pixels. |
+| `SPINE` | `'spine'` |  |
 
 <a id="zipzi-values-operation"></a>
 

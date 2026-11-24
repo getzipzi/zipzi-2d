@@ -22,6 +22,7 @@ pub enum ImportFormat {
     Cubism,
     /// PSD artwork with editable bitmap-mask meshes and original layer pixels.
     PsdEditableMasks,
+    Spine,
 }
 
 /// Stable collection selector, interpreted only within its accompanying QuerySource.

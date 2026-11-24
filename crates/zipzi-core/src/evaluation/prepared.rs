@@ -57,6 +57,7 @@ pub(super) struct GlueVertexSlots {
 /// Immutable evaluation inputs, owned by the document and invalidated by structural edits.
 #[derive(Debug, Clone)]
 pub struct PreparedEvaluation {
+    pub(crate) rig: Option<crate::skeleton::PreparedRig>,
     pub(super) scene: Arc<crate::document::SceneProjection>,
     pub(super) parts: Vec<String>,
     pub(super) part_slots: HashMap<String, usize>,
@@ -282,6 +283,10 @@ impl PreparedEvaluation {
             blend_binding_selections.insert(id.clone(), slot);
         }
         Ok(Self {
+            rig: doc
+                .rig()
+                .map(|rig| crate::skeleton::PreparedRig::new(doc, rig, &meshes))
+                .transpose()?,
             scene: doc.scene_projection(),
             glue_vertices: doc
                 .glue_order()
