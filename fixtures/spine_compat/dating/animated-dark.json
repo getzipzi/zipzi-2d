@@ -1,0 +1,10 @@
+{
+  "skeleton": {"spine": "4.2.43"},
+  "bones": [{"name": "root"}],
+  "slots": [{"name": "sprite", "bone": "root", "attachment": "tile", "dark": "000000"}],
+  "skins": [{"name": "default", "attachments": {"sprite": {"tile": {"width": 2, "height": 2}}}}],
+  "animations": {"tint": {"slots": {"sprite": {"rgba2": [
+    {"light": "ffffffff", "dark": "6a4949", "curve": "stepped"},
+    {"time": 1, "light": "ffffffff", "dark": "000000"}
+  ]}}}}
+}

@@ -1,0 +1,6 @@
+{
+  "skeleton": {"spine": "4.2.43"},
+  "bones": [{"name": "root"}],
+  "slots": [{"name": "BG2", "bone": "root", "attachment": "tile", "color": "ffffff00", "dark": "ffffff"}],
+  "skins": [{"name": "default", "attachments": {"BG2": {"tile": {"width": 2, "height": 2}}}}]
+}

@@ -79,14 +79,17 @@ Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。
 
 ### Brown Dust 2 文件导入回归
 
-从本机 `spine_dating` 目录选取全部 25 个 Spine 4.2.43 二进制骨架。[样本清单](../../fixtures/spine_compat/browndust2_dating.json) 记录相对路径、骨架 SHA-256 和预期动作数或错误。素材保存在本机。文件入口连同 atlas 和纹理页一起读取，每个成功导入的动作在起点和半程生成 DrawableFrame，检查顶点坐标有限。按骨架 SHA-256 去重，`illust_dating20` 与原有 11 个参考样本中的 `stress` 是同一骨架。其余 24 个是新样本，尚未建立独立的参考姿势。两组合计覆盖 35 个不同骨架，其中 33 个可以导入。
+首次排查使用 25 个 Spine 4.2.43 骨架。修复后，导入成功数从 16 增至 23，这 23 个骨架的 1883 个动作均在起点和半程生成了帧。两个失败样本分别在动画和设置姿势中使用了非黑暗色。
 
-首轮导入成功 16 个。支持中性暗色后恢复 5 个，保留未绑定的换图键后恢复 `illust_dating10`，保留负骨长后恢复 `illust_dating21`。目前 23 个成功，共 1883 个动作。另两个样本保留为预期失败：
+日常回归使用[仓库内的三个精简样本](../../fixtures/spine_compat/dating)。每个样本都有可读的 JSON 和对应的 4.2.43 二进制，共用一份 atlas 和一张 2×2 测试纹理。两种格式都通过 `ProjectImporter::import_spine` 读取。
 
-| 样本 | 导入停止的位置 |
-| --- | --- |
-| `illust_dating3` | 动作 `mix2_10_1` 的槽 `501_chest_sweat9` 有非黑暗色动画 |
-| `illust_dating17` | 槽 `BG2` 在 setup 中已使用白色暗色通道 |
+| 样本 | 取自原始案例的特征 | 测试断言 |
+| --- | --- | --- |
+| `neutral-tint` | `illust_dating6` 的中性暗色和亮色透明度曲线、`illust_dating10` 的未绑定换图键、`illust_dating21` 的负骨长 | 保留 −122.18 的骨长，曲线中点透明度约 0.625，换到未绑定附件时隐藏，切回时恢复 |
+| `animated-dark` | `illust_dating3` 的动画键使用暗色 `6a4949` | 导入错误指出动作、槽和 `rgba2` 轨道 |
+| `setup-dark` | `illust_dating17` 的槽 `BG2` 在设置姿势中使用白色暗色 | 导入错误指出槽 `BG2` |
+
+样本的二进制由相邻 JSON 通过 SpineSkeletonDataConverter 的 `-v 4.2.43` 生成。`setup-dark.skel` 的槽暗色字段按 4.2 布局写为 `00 ff ff ff`（白色），转换器输出的 `ff ff ff ff` 在该格式中表示无暗色。
 
 ### 复现
 
@@ -98,8 +101,8 @@ cargo test --locked -p zipzi-sdk --test authoring spine_fk::
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration skeletal_motion_import_edit_skin_and_undo
 # 本机整角色基线
 cargo test --locked -p zipzi-sdk --test authoring spine_fk:: -- --include-ignored --nocapture
-# Brown Dust 2 文件回归，默认读取 ~/Downloads/browndust2-art/spine_dating，可用 ZIPZI_SPINE_DATING_DIR 覆盖
-cargo test --locked -p zipzi-project --test spine_dating -- --ignored --nocapture
+# 仓库内的 Spine 4.2.43 文件导入回归
+cargo test --locked -p zipzi-project --test spine_dating
 # 逐网格运行参考实现，另需 Node 24+ 与本机参考源码
 cargo test --locked -p zipzi-spine -- --ignored --nocapture
 ```

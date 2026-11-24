@@ -1,0 +1,27 @@
+{
+  "skeleton": {"spine": "4.2.43"},
+  "bones": [
+    {"name": "root"},
+    {"name": "tip", "parent": "root", "length": -122.18, "x": 82.23}
+  ],
+  "slots": [{"name": "sprite", "bone": "tip", "attachment": "tile", "dark": "000000"}],
+  "skins": [{"name": "default", "attachments": {"sprite": {"tile": {"width": 2, "height": 2}}}}],
+  "animations": {
+    "fade": {"slots": {"sprite": {"rgba2": [
+      {"light": "ffffff00", "dark": "000000", "curve": [
+        0.05556, 1, 0.11111, 1,
+        0.05556, 1, 0.11111, 1,
+        0.05556, 1, 0.11111, 1,
+        0.05556, 0.33333, 0.11111, 1,
+        0.05556, 0, 0.11111, 0,
+        0.05556, 0, 0.11111, 0,
+        0.05556, 0, 0.11111, 0
+      ]},
+      {"time": 0.16667, "light": "ffffffff", "dark": "000000"}
+    ]}}},
+    "swap": {"slots": {"sprite": {"attachment": [
+      {"time": 0.25, "name": "idle1_1"},
+      {"time": 0.5, "name": "tile"}
+    ]}}}
+  }
+}
