@@ -75,6 +75,7 @@ struct SourceSkin {
 struct SourceAttachment {
     skin: Option<String>,
     slot: Option<String>,
+    #[serde(default, alias = "deform", deserialize_with = "timeline_flag")]
     timelines: Option<bool>,
     #[serde(rename = "type")]
     kind: Option<String>,
@@ -100,6 +101,24 @@ struct SourceAttachment {
     sequence: Option<SourceSequence>,
     #[serde(flatten)]
     mesh: MeshData,
+}
+// Some converter versions encode the linked mesh flag as 0 or 1.
+fn timeline_flag<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<bool>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Flag {
+        Boolean(bool),
+        Integer(u8),
+    }
+    use serde::de::Error;
+    match Option::<Flag>::deserialize(de)? {
+        None => Ok(None),
+        Some(Flag::Boolean(value)) => Ok(Some(value)),
+        Some(Flag::Integer(value @ 0..=1)) => Ok(Some(value == 1)),
+        _ => Err(D::Error::custom(
+            "expected boolean or 0/1 for linked mesh timelines",
+        )),
+    }
 }
 #[derive(Deserialize)]
 struct SourceSequence {
@@ -192,6 +211,16 @@ pub fn import_mesh_setup(
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<String, Status> {
+    let json = super::compat::normalize(json)?;
+    import_normalized_setup(builder, part_id, &json, regions)
+}
+
+pub(super) fn import_normalized_setup(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    json: &str,
+    regions: &HashMap<String, ResolvedRegion>,
+) -> Result<String, Status> {
     if builder.rig().is_some() {
         return Err(Status::error(
             "RIG_ALREADY_EXISTS",
@@ -201,7 +230,7 @@ pub fn import_mesh_setup(
     if builder.part(part_id.as_str()).is_none() {
         return Err(Status::error("MISSING_PART", part_id.as_str()));
     }
-    crate::codec::validate_json_syntax(json)?;
+
     let setup: Setup =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
     let reference_scale = setup.skeleton.reference_scale.unwrap_or(100.);
@@ -293,22 +322,23 @@ pub fn import_mesh_setup(
             name: s.name.clone(),
             entries: vec![],
         };
-        for n in
-            s.ik.iter()
-                .chain(&s.transform)
-                .chain(&s.path)
-                .chain(&s.physics)
-                .chain(&s.slider)
-        {
-            let c = rig
-                .constraints
-                .iter()
-                .find(|c| c.name == *n)
-                .ok_or_else(|| invalid(&s.name, n))?;
-            rig.skin_constraints
-                .entry(skin.id.clone())
-                .or_default()
-                .push(c.id.clone());
+        for (kind, names) in [
+            ("ik", &s.ik),
+            ("transform", &s.transform),
+            ("path", &s.path),
+            ("physics", &s.physics),
+            ("slider", &s.slider),
+        ] {
+            for name in names {
+                let target = super::constraints::find_named(&rig, kind, name).ok_or_else(|| {
+                    invalid(&s.name, &format!("unknown {kind} constraint {name}"))
+                })?;
+                let target_id = target.id.clone();
+                rig.skin_constraints
+                    .entry(skin.id.clone())
+                    .or_default()
+                    .push(target_id);
+            }
         }
         let active = s
             .bones

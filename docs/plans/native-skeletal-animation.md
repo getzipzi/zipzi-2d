@@ -1,6 +1,6 @@
 # Zipzi 原生骨骼动画与 Spine 数据导入
 
-Zipzi 通过 Rust SDK 和 Editor 读取经过版本归一的 Spine 4.3 JSON 和 atlas，能按时间查询世界姿势，并把结果交给 Zipzi 原有的帧求值和绘制流程。正确性的判据是同一动作在同一时刻的骨骼矩阵、当前附件、绘制顺序和世界顶点。约束、网格变形和有状态物理分别验收，避免几种误差在整角色画面里相互抵消。
+Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JSON 或 .skel，以及配套 atlas，能按时间查询世界姿势，并把结果交给 Zipzi 原有的帧求值和绘制流程。正确性的判据是同一动作在同一时刻的骨骼矩阵、当前附件、绘制顺序和世界顶点。约束、网格变形和有状态物理分别验收，避免几种误差在整角色画面里相互抵消。
 
 ## 数据关系
 
@@ -17,7 +17,7 @@ Zipzi 通过 Rust SDK 和 Editor 读取经过版本归一的 Spine 4.3 JSON 和 
 
 ## 求值与导入
 
-1. Project 层读取明确的 4.3 格式，把名字和源顶点编号解析成原生 ID。旧版本在导入前通过 SpineSkeletonConverter 转换。对照转换前后的姿势可区分转换误差和 Zipzi 的求值误差。
+1. Project 层识别源版本，读取 JSON 或带版本头的二进制，把约束、皮肤、曲线和变形通道归一化，再将名字和源顶点编号解析成原生 ID。导入和播放都由 Rust 实现。SpineSkeletonConverter 用于生成对照样本。
 2. Atlas 页名解析到已有图像资产，并核对尺寸。区域旋转影响页 UV，裁边影响未裁切矩形中的位置。一个附件的图像路径、占位键和显示名允许不同。
 3. 每次采样从 setup 出发。平移、旋转、剪切应用偏移，缩放应用因子并保留符号。连续通道支持线性、阶梯、逐分量 Bézier。导入时按十段线性折线编译 Spine 的 Bézier 采样，再交给 Zipzi 数值曲线求值。
 4. Core 更新骨骼世界矩阵。FK 要覆盖镜像父骨、非均匀缩放、剪切以及五种继承模式。局部坐标、世界基向量和模型原点分别断言。每个加权顶点计算所有 influence 的加权世界点之和，保留源权重和每项绑定点。
@@ -38,9 +38,9 @@ Zipzi 通过 Rust SDK 和 Editor 读取经过版本归一的 Spine 4.3 JSON 和 
 
 ## 使用与求值规则
 
-- Editor 从文件菜单的 **Spine JSON…** 选择归一化的 JSON。导入器匹配同名 atlas，目录中只有一个 atlas 时也能识别。多页纹理随文档保存。被整体缩放的游戏纹理使用 atlas 声明的打包尺寸计算归一化 UV。
+- Editor 从文件菜单的 **Spine (.json, .skel)…** 选择原始 JSON 或二进制文件，也支持将 .skel 拖入窗口。导入器匹配同名 atlas，目录中只有一个 atlas 时也能识别。多页纹理随文档保存。被整体缩放的游戏纹理使用 atlas 声明的打包尺寸计算归一化 UV。
 - 在 Animation 工作区的动作库选中动作，可播放、拖动时间或切换编辑和结果预览。面板支持选骨、编辑 setup TRS 和剪切，以及增删皮肤层。后加入的皮肤优先。骨骼设置和皮肤层通过原生 Draft 提交，可撤销、重做和保存。Mesh 和 Part 的模型启用状态影响动画输出，Modeling 的编辑器眼睛沿用工作区自己的显示规则。
-- 文件级 Rust 入口是 `ProjectImporter::import_spine(path)`。向现有文档的 Part 导入时，在 SDK Draft 内调用 `Commands::import_spine(part, json, atlas, pages)`。源版本归一由 SpineSkeletonConverter 完成。首版每个原生文档支持一个 rig。
+- 文件级 Rust 入口是 `ProjectImporter::import_spine(path)`。向现有文档的 Part 导入时，在 SDK Draft 内调用 `Commands::import_spine(part, data, atlas, pages)`。参数 data 接受 JSON 文本或原始字节。首版每个原生文档支持一个 rig。
 - `SkeletalClip::bind(document, name)` 可直接绑定重开的文档。`sample(t)` 返回局部骨姿势、槽选择和动画通道。`prepared_rig.pose_worlds(sample.pose(skin))` 查询约束后的矩阵。`evaluate_on` 在当前快照上生成 DrawableFrame。`events_between(previous, current)` 使用左开右闭区间，传入 None 时包含零时刻。
 - Rust 的 `clip.player().advance_to(t, skin)` 保存弹簧历史。每步最多 1/60 秒，各物理约束按自己的 fps 积分。连续调用会落在指定检查点，换皮或向后跳转从头重放。单次查询从零开始。Editor 结果预览通过原生 MotionPreview 队列及其检查点播放，先按淡入淡出的权重混合局部姿势和连续通道，再做有序约束、物理和蒙皮。旋转按最短弧混合，离散附件、序列帧和绘制顺序在权重 0.5 切换。
 - v25 把骨、皮肤、约束和动画通道写入可选的 rig，每个导入动作注册到原生 Motion 库。v22、v23、v24 均可打开并保存成 v25。SDK 和 Editor 的产物只依赖 Zipzi 自身实现。
@@ -69,7 +69,13 @@ Zipzi 通过 Rust SDK 和 Editor 读取经过版本归一的 Spine 4.3 JSON 和 
 
 在本机归一化 4.3 参考轨迹上，`character/char000202` 最大顶点距离约 0.000383，`physics` 约 0.000523，`stress` 约 0.000362，单位均为模型单位。顶点绝对误差门限为 0.001。压力样本有世界坐标约 9563 万的控制骨；其最大矩阵分量绝对差为 115.603，约为该坐标的 1.21 ppm。该样本逐分量使用 `0.001 + 2e-6 × abs(reference)` 的矩阵门限，其余样本使用 0.001 的绝对门限。测试比较 CPU 几何和帧状态，未做 GPU 逐像素比较。
 
-当前导入协议覆盖归一化 4.3 JSON 与 atlas；Spine 编辑器工程、原始二进制和多个 rig 共用一份文档属于其他交付范围。剪裁附件、双色槽和 slider 约束会返回明确的导入错误。
+### 原始导出兼容性
+
+3.5–3.7 的皮肤字典、3.x 的单条归一化 Bézier 和最短路径旋转、旧版分组约束、linked mesh 和 deform 都在导入时转换。二进制读取器按版本处理字符串表、权重、序列帧、约束索引和紧凑标志，保留文件里的浮点精度。4.3 同时识别官方编辑器的统一约束布局和转换器写出的分组布局。原生 4.3 JSON 保留变换约束中属性的书写顺序。
+
+自动测试使用 `fixtures/spine_compat/source-3.7.json` 的自制小骨架。各 `reach-X.Y.skel` 由 SpineSkeletonDataConverter 的 `-v X.Y.0` 选项生成，`reach-editor-4.3.skel` 按官方 4.3 的布局构造。测试通过 SDK 校验半程姿势、换图和事件。官方样例 goblins、stretchyman、vine 另做 4.3 JSON 与二进制逐顶点对照。可选本机测试把 11 个原始导出导入后保存、重开并与**源版本**参考轨迹比对。region 的四角按版本对应。原始样本的最大顶点距离为 character 0.00211、sequence 0.00402、physics 0.02395，其余均小于 0.001 个模型单位。三者的回归上限分别为 0.003、0.005、0.025。stress 的矩阵分量门限为 `0.001 + 2.1e-6 × abs(reference)`。这些门限与上面的归一化 4.3 对照分别维护。
+
+Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。剪裁附件、双色槽和 slider 约束会返回明确的导入错误。
 
 ### 复现
 

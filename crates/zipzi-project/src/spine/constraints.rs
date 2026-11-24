@@ -54,6 +54,18 @@ pub(super) fn number(m: &Map<String, Value>, key: &str, default: f32) -> Result<
             .ok_or_else(|| invalid(key, "invalid numeric value")),
     }
 }
+pub(super) fn find_named<'a>(rig: &'a Rig, group: &str, name: &str) -> Option<&'a RigConstraint> {
+    rig.constraints.iter().find(|constraint| {
+        constraint.name == name
+            && matches!(
+                (group, &constraint.kind),
+                ("ik", ConstraintKind::Ik { .. })
+                    | ("transform", ConstraintKind::Transform { .. })
+                    | ("path", ConstraintKind::Path { .. })
+                    | ("physics", ConstraintKind::Physics(_))
+            )
+    })
+}
 fn property(s: &str) -> Result<TransformProperty, Status> {
     serde_json::from_value(Value::String(s.into()))
         .map_err(|_| invalid(s, "unknown transform property"))

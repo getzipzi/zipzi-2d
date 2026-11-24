@@ -64,11 +64,11 @@ impl Commands<'_> {
 }
 
 impl Commands<'_> {
-    /// Import a normalized skeleton, atlas, registered motions and their native channels.
+    /// Import a Spine JSON or binary skeleton, atlas, registered motions and their native channels.
     pub fn import_spine(
         &mut self,
         part: zipzi_core::PartId,
-        json: &str,
+        data: impl AsRef<[u8]>,
         atlas: &str,
         pages: &HashMap<String, String>,
     ) -> Result<std::collections::BTreeMap<String, zipzi_animation::skeletal::SkeletalClip>, Status>
@@ -76,7 +76,7 @@ impl Commands<'_> {
         self.run(|this| {
             this.unlocked(part.as_str())?;
             let regions = zipzi_project::spine::resolve_atlas_regions(this.builder, atlas, pages)?;
-            zipzi_project::spine::import_animation(this.builder, part, json, &regions)
+            zipzi_project::spine::import_animation(this.builder, part, data, &regions)
         })
     }
     /// Compatibility entry point for callers that previously imported only FK clips.

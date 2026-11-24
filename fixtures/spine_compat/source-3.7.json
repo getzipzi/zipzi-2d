@@ -1,0 +1,15 @@
+{
+  "skeleton": {"spine": "3.7.94", "width": 16, "height": 16, "fps": 30},
+  "bones": [{"name": "root"}, {"name": "tip", "parent": "root", "x": 4, "length": 2}],
+  "slots": [{"name": "hand", "bone": "tip", "attachment": "tile"}],
+  "skins": {"default": {"hand": {"tile": {"width": 16, "height": 16}}}},
+  "events": {"tap": {"int": 7, "string": "base"}},
+  "animations": {"reach": {
+    "bones": {"root": {"translate": [
+      {"time": 0, "x": 2, "y": 6, "curve": [0.25, 0.25, 0.75, 0.75]},
+      {"time": 1, "x": 10, "y": -2}
+    ]}},
+    "slots": {"hand": {"attachment": [{"time": 0, "name": "tile"}, {"time": 1, "name": null}]}},
+    "events": [{"time": 0.5, "name": "tap", "int": -3, "string": "override"}]
+  }}
+}

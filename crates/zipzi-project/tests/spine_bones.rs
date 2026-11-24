@@ -87,7 +87,7 @@ fn failed_import_and_native_save_preserve_existing_content() {
     let original = document();
     let mut edit = original.builder();
     let valid = r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}]}"#;
-    assert!(import_setup_bones(&mut edit, PART.into(), &valid.replace("4.3.26", "4.2.0")).is_err());
+    assert!(import_setup_bones(&mut edit, PART.into(), &valid.replace("4.3.26", "4.4.0")).is_err());
     assert!(edit.rig().is_none());
     let id = import_setup_bones(&mut edit, PART.into(), valid).unwrap();
     assert_eq!(
@@ -239,4 +239,39 @@ fn region_import_resolves_trim_uv_skin_keys_and_preserves_draft_on_failure() {
         .is_ok());
     let mouth = frame.drawables.iter().find(|d| d.visible).unwrap();
     assert_eq!(mouth.positions[0], Vec2::new(8., -2.));
+}
+
+#[test]
+fn legacy_constraint_names_are_scoped_by_type_in_skins_and_animation() {
+    use serde_json::json;
+    use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind};
+    let data = json!({"skeleton":{"spine":"4.2.0"},"bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"target","parent":"root","x":3}],
+        "ik":[{"name":"follow","bones":["arm"],"target":"target"}],
+        "transform":[{"name":"follow","order":1,"bones":["arm"],"target":"target","skin":true}],
+        "skins":[{"name":"coat","transform":["follow"]}],
+        "animations":{"move":{"transform":{"follow":[{"mixRotate":0.5}]}}}});
+    let mut edit = document().builder();
+    let clips = zipzi_project::spine::import_animation(
+        &mut edit,
+        PART.into(),
+        data.to_string(),
+        &Default::default(),
+    )
+    .unwrap();
+    let doc = edit.preview().unwrap();
+    let rig = doc.rig().unwrap();
+    let transform = &rig.constraints[1];
+    let ConstraintKind::Transform { mappings, .. } = &transform.kind else {
+        panic!("expected transform")
+    };
+    assert_eq!(mappings.len(), 6);
+    assert_eq!(
+        rig.skin_constraints[&rig.skins[0].id],
+        vec![transform.id.clone()]
+    );
+    let sample = clips["move"].sample(0.).unwrap();
+    assert_eq!(
+        sample.channels.constraints[&transform.id][&ConstraintChannel::MixRotate],
+        0.5
+    );
 }

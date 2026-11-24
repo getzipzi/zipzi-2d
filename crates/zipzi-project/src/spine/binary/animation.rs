@@ -1,0 +1,388 @@
+use super::{
+    setup::{OLD_MIX, TRANSFORM_MIX},
+    *,
+};
+const MODERN_BONES: [&str; 11] = [
+    "rotate",
+    "translate",
+    "translatex",
+    "translatey",
+    "scale",
+    "scalex",
+    "scaley",
+    "shear",
+    "shearx",
+    "sheary",
+    "inherit",
+];
+impl Decoder<'_> {
+    fn curve(&mut self, key: &mut Value, axes: usize) -> Result<()> {
+        match self.input.byte()? {
+            0 => {}
+            1 => key["curve"] = json!("stepped"),
+            2 => key["curve"] = json!(self.input.floats(4 * axes)?),
+            _ => return Err(self.input.err("invalid curve type")),
+        }
+        Ok(())
+    }
+    fn frames(
+        &mut self,
+        count: usize,
+        axes: usize,
+        mut values: impl FnMut(&mut Self, &mut Value) -> Result<()>,
+    ) -> Result<Value> {
+        if count == 0 {
+            return Err(self.input.err("empty timeline"));
+        }
+        if self.version >= 40 && axes > 0 {
+            self.input.varint()?;
+        }
+        let mut keys = Vec::new();
+        for idx in 0..count {
+            let mut key = json!({"time":self.input.float()?});
+            values(self, &mut key)?;
+            if axes > 0 {
+                if self.version >= 40 {
+                    if let Some(prev) = keys.last_mut() {
+                        self.curve(prev, axes)?;
+                    }
+                } else if idx + 1 < count {
+                    self.curve(&mut key, 1)?;
+                }
+            }
+            keys.push(key);
+        }
+        Ok(Value::Array(keys))
+    }
+    fn numeric(&mut self, count: usize, fields: &[&str]) -> Result<Value> {
+        self.frames(count, fields.len(), |decoder, key| {
+            decoder.input.fields(key, fields)
+        })
+    }
+    fn slot_track(&mut self, id: u32, count: usize) -> Result<(&'static str, Value)> {
+        let kind = self.input.choice(
+            id,
+            if self.version < 40 {
+                &["attachment", "color", "twoColor"][..]
+            } else {
+                &["attachment", "rgba", "rgb", "rgba2", "rgb2", "alpha"]
+            },
+        )?;
+        let axes = match kind {
+            "attachment" => 0,
+            "color" | "rgba" => 4,
+            "rgb" => 3,
+            "alpha" => 1,
+            "twoColor" | "rgba2" => 7,
+            _ => 6,
+        };
+        let frames = self.frames(count, axes, |decoder, key| {
+            match kind {
+                "attachment" => key["name"] = json!(decoder.reference()?),
+                "alpha" => key["value"] = json!(f32::from(decoder.input.byte()?) / 255.),
+                "color" | "rgba" | "rgb" => key["color"] = json!(decoder.input.color(axes)?),
+                _ => {
+                    key["light"] = json!(decoder.input.color(axes - 3)?);
+                    if decoder.version < 40 {
+                        decoder.input.byte()?;
+                    }
+                    key["dark"] = json!(decoder.input.color(3)?);
+                }
+            }
+            Ok(())
+        })?;
+        Ok((kind, frames))
+    }
+    fn ik_keys(&mut self, count: usize) -> Result<Value> {
+        if self.version >= 40 {
+            self.input.varint()?;
+        }
+        let mut keys = Vec::new();
+        for index in 0..count {
+            let mut key = json!({});
+            if self.version >= 42 {
+                let flags = self.input.byte()?;
+                key["time"] = json!(self.input.float()?);
+                key["mix"] = json!(if flags & 1 == 0 {
+                    0.
+                } else if flags & 2 == 0 {
+                    1.
+                } else {
+                    self.input.float()?
+                });
+                if flags & 4 != 0 {
+                    key["softness"] = json!(self.input.float()?);
+                }
+                for (j, field) in ["bendPositive", "compress", "stretch"].iter().enumerate() {
+                    key[*field] = json!(flags & (8 << j) != 0);
+                }
+                if let Some(prev) = keys.last_mut() {
+                    let prev: &mut Value = prev;
+                    if flags & 64 != 0 {
+                        prev["curve"] = json!("stepped");
+                    } else if flags & 128 != 0 {
+                        prev["curve"] = json!(self.input.floats(8)?);
+                    }
+                }
+            } else {
+                self.input.fields(&mut key, &["time", "mix"])?;
+                if self.version >= 38 {
+                    key["softness"] = json!(self.input.float()?);
+                }
+                if self.version >= 40 {
+                    if let Some(prev) = keys.last_mut() {
+                        self.curve(prev, 2)?;
+                    }
+                }
+                key["bendPositive"] = json!((self.input.byte()? as i8) > 0);
+                if self.version >= 37 {
+                    key["compress"] = json!(self.input.flag()?);
+                    key["stretch"] = json!(self.input.flag()?);
+                }
+                if self.version < 40 && index + 1 < count {
+                    self.curve(&mut key, 1)?;
+                }
+            }
+            keys.push(key);
+        }
+        Ok(Value::Array(keys))
+    }
+    pub(super) fn animation(&mut self) -> Result<Value> {
+        let mut animation = json!({});
+        if self.version >= 40 {
+            self.input.varint()?;
+        }
+        for group in [SLOTS, BONES, IK, TRANSFORM, PATH, PHYSICS] {
+            if group == PHYSICS && self.version < 42 {
+                break;
+            }
+            if group == BONES {
+                self.bone_tracks(&mut animation)?;
+                continue;
+            }
+            for _ in 0..self.input.count()? {
+                let name = if group == PHYSICS {
+                    match self.input.varint()? {
+                        0 => String::new(),
+                        x => self.track_target(group, (x - 1) as usize)?,
+                    }
+                } else {
+                    let index = self.input.varint()? as usize;
+                    self.track_target(group, index)?
+                };
+                let dest = &mut animation[GROUPS[group]];
+                if group == IK || group == TRANSFORM {
+                    let count = self.input.count()?;
+                    let keys = if group == IK {
+                        self.ik_keys(count)?
+                    } else {
+                        self.numeric(
+                            count,
+                            if self.version < 40 {
+                                &OLD_MIX[..]
+                            } else {
+                                &TRANSFORM_MIX
+                            },
+                        )?
+                    };
+                    put(dest, &name, keys)?;
+                    continue;
+                }
+                let mut tracks = json!({});
+                for _ in 0..self.input.count()? {
+                    let id = u32::from(self.input.byte()?);
+                    let count = self.input.count()?;
+                    let (kind, keys) = match group {
+                        SLOTS => self.slot_track(id, count)?,
+                        PATH => {
+                            let kind = self.input.choice(id, &["position", "spacing", "mix"])?;
+                            let keys = if id == 2 {
+                                self.numeric(
+                                    count,
+                                    if self.version < 40 {
+                                        &OLD_MIX[..2]
+                                    } else {
+                                        &TRANSFORM_MIX[..3]
+                                    },
+                                )?
+                            } else {
+                                self.numeric(
+                                    count,
+                                    &[if self.version < 40 { kind } else { "value" }],
+                                )?
+                            };
+                            (kind, keys)
+                        }
+                        PHYSICS => {
+                            let kind = self.input.choice(
+                                id,
+                                &[
+                                    "inertia", "strength", "damping", "", "mass", "wind",
+                                    "gravity", "mix", "reset",
+                                ],
+                            )?;
+                            if kind.is_empty() {
+                                return Err(self.input.err("unknown physics timeline"));
+                            }
+                            let keys = if kind == "reset" {
+                                self.frames(count, 0, |_, _| Ok(()))?
+                            } else {
+                                self.numeric(count, &["value"])?
+                            };
+                            (kind, keys)
+                        }
+                        _ => unreachable!(),
+                    };
+                    put(&mut tracks, kind, keys)?;
+                }
+                put(dest, &name, tracks)?;
+            }
+        }
+        if self.editor_43 && self.input.count()? != 0 {
+            return Err(feature("slider timeline"));
+        }
+        self.attachment_tracks(&mut animation)?;
+        let mut draw = Vec::new();
+        for _ in 0..self.input.count()? {
+            let time = self.input.float()?;
+            let mut offsets = Vec::new();
+            for _ in 0..self.input.count()? {
+                offsets
+                    .push(json!({"slot":self.index(SLOTS)?,"offset":self.input.varint()? as i32}));
+            }
+            draw.push(json!({"time":time,"offsets":offsets}));
+        }
+        if !draw.is_empty() {
+            animation["drawOrder"] = Value::Array(draw);
+        }
+        if self.editor_43 && self.input.count()? != 0 {
+            return Err(feature("drawOrderFolder timeline"));
+        }
+        let mut events = Vec::new();
+        for _ in 0..self.input.count()? {
+            let time = self.input.float()?;
+            let count = self.input.varint()? as usize;
+            let name = self.lookup(EVENTS, count)?;
+            let mut key = json!({"name":name,"time":time,"int":self.input.signed()?,"float":self.input.float()?});
+            if self.version >= 42 || self.input.flag()? {
+                if let Some(s) = self.input.string()? {
+                    key["string"] = json!(s);
+                }
+            }
+            if self.events[count].get("audio").is_some() {
+                self.input.fields(&mut key, &["volume", "balance"])?;
+            }
+            events.push(key);
+        }
+        if !events.is_empty() {
+            animation["events"] = Value::Array(events);
+        }
+        if self.editor_43 && self.nonessential {
+            self.input.take(4)?;
+        }
+        Ok(animation)
+    }
+    fn bone_tracks(&mut self, animation: &mut Value) -> Result<()> {
+        for _ in 0..self.input.count()? {
+            let name = self.index(BONES)?;
+            let mut tracks = json!({});
+            for _ in 0..self.input.count()? {
+                let id = u32::from(self.input.byte()?);
+                let kind = self.input.choice(
+                    id,
+                    if self.version < 40 {
+                        &["rotate", "translate", "scale", "shear"][..]
+                    } else {
+                        &MODERN_BONES
+                    },
+                )?;
+                let count = self.input.count()?;
+                let keys = match kind {
+                    "inherit" => self.frames(count, 0, |decoder, key| {
+                        key["inherit"] = json!(decoder.input.enumeration(&INHERIT)?);
+                        Ok(())
+                    })?,
+                    "translate" | "scale" | "shear" => self.numeric(count, &["x", "y"])?,
+                    "rotate" if self.version < 40 => self.numeric(count, &["angle"])?,
+                    _ => self.numeric(count, &["value"])?,
+                };
+                put(&mut tracks, kind, keys)?;
+            }
+            put(&mut animation["bones"], &name, tracks)?;
+        }
+        Ok(())
+    }
+    fn attachment_tracks(&mut self, animation: &mut Value) -> Result<()> {
+        for _ in 0..self.input.count()? {
+            let skin = self.index(SKINS)?;
+            for _ in 0..self.input.count()? {
+                let slot = self.index(SLOTS)?;
+                for _ in 0..self.input.count()? {
+                    let name = self.name_ref()?;
+                    let id = if self.version >= 41 {
+                        self.input.byte()?
+                    } else {
+                        0
+                    };
+                    let count = self.input.count()?;
+                    let keys = match id {
+                        0 => {
+                            if self.version >= 40 {
+                                self.input.varint()?;
+                            }
+                            let mut keys = Vec::new();
+                            for index in 0..count {
+                                let mut key = json!({"time":self.input.float()?});
+                                if self.version >= 40 {
+                                    if let Some(prev) = keys.last_mut() {
+                                        self.curve(prev, 1)?;
+                                    }
+                                }
+                                let length = self.input.count()?;
+                                if length > 0 {
+                                    key["offset"] = json!(self.input.varint()?);
+                                    key["vertices"] = json!(self.input.floats(length)?);
+                                }
+                                if self.version < 40 && index + 1 < count {
+                                    self.curve(&mut key, 1)?;
+                                }
+                                keys.push(key);
+                            }
+                            Value::Array(keys)
+                        }
+                        1 => self.frames(count, 0, |decoder, key| {
+                            let packed =
+                                i32::from_be_bytes(decoder.input.take(4)?.try_into().unwrap());
+                            key["mode"] = json!(decoder.input.choice(
+                                (packed & 15) as u32,
+                                &[
+                                    "hold",
+                                    "once",
+                                    "loop",
+                                    "pingpong",
+                                    "onceReverse",
+                                    "loopReverse",
+                                    "pingpongReverse"
+                                ]
+                            )?);
+                            key["index"] = json!(packed >> 4);
+                            key["delay"] = json!(decoder.input.float()?);
+                            Ok(())
+                        })?,
+                        _ => return Err(self.input.err("unknown attachment timeline")),
+                    };
+                    if self.version < 40 {
+                        put(&mut animation["deform"][&skin][&slot], &name, keys)?;
+                    } else {
+                        put(
+                            &mut animation["attachments"][&skin][&slot][&name],
+                            if id == 0 { "deform" } else { "sequence" },
+                            keys,
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

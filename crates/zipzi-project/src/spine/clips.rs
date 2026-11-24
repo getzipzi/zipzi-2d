@@ -5,7 +5,7 @@ use serde::Deserialize;
 use zipzi_animation::skeletal::{AttachmentKey, BoneChannel, SkeletalClip, SkeletalEvent};
 use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
-use super::{import_mesh_setup, regions::invalid, ResolvedRegion};
+use super::{regions::import_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
     AttachmentTrack, Channel, DeformKey, DrawOrderKey, Rig, RigClip, ScalarCurve, ScalarSegment,
     ScalarTrack,
@@ -287,11 +287,13 @@ fn compile_points(
 pub fn import_animation(
     builder: &mut DocumentBuilder,
     part_id: PartId,
-    json: &str,
+    data: impl AsRef<[u8]>,
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let mut draft = builder.clone();
-    import_mesh_setup(&mut draft, part_id, json, regions)?;
+    let normalized = super::compat::normalize_data(data.as_ref())?;
+    let json = normalized.as_ref();
+    import_normalized_setup(&mut draft, part_id, json, regions)?;
     let document = draft.preview()?;
     let rig = document.rig().expect("imported setup");
     let source: Source =
@@ -694,10 +696,8 @@ fn constraint_tracks(
 ) -> Result<(), Status> {
     use zipzi_core::skeleton::ConstraintChannel as C;
     for (name, keys) in timelines {
-        let c = rig
-            .constraints
-            .iter()
-            .find(|c| c.name == name)
+        let group = kind.split('.').next().unwrap_or(kind);
+        let c = super::constraints::find_named(rig, group, &name)
             .ok_or_else(|| invalid(kind, &name))?;
         let channels: &[(C, &str, f32)] = match kind {
             "path.position" => &[(C::Position, "value", 0.)],

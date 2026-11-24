@@ -259,6 +259,9 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
 }
 
 fn compare_spine_sample(case: &str, tolerance: f64) {
+    compare_spine_input(case, tolerance, false);
+}
+fn compare_spine_input(case: &str, tolerance: f64, native: bool) {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/spine-evaluation");
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(base.join("manifest.json")).unwrap()).unwrap();
@@ -269,7 +272,11 @@ fn compare_spine_sample(case: &str, tolerance: f64) {
         .find(|s| s["id"] == case)
         .unwrap();
     let dir = base.join(case);
-    let source = dir.join(sample["converted"].as_str().unwrap());
+    let source = dir.join(
+        sample[if native { "native" } else { "converted" }]
+            .as_str()
+            .unwrap(),
+    );
     let imported = zipzi_project::ProjectImporter::default()
         .import_spine(&source)
         .unwrap();
@@ -289,13 +296,26 @@ fn compare_spine_sample(case: &str, tolerance: f64) {
     let prepared = doc.prepared_rig().unwrap().unwrap();
     let mut evaluator = FrameEvaluator::default();
     let mut frame = DrawableFrame::default();
+    let mut worst_ratio = String::new();
     let mut max_bone_ratio = 0.0_f64;
     let mut max_bone = 0.0_f64;
     let mut worst = String::new();
+    let mut worst_vertex = String::new();
     let mut max_vertex = 0.0_f64;
     for scenario in sample["scenarios"].as_array().unwrap() {
         let frames: Vec<ReferenceFrame> = serde_json::from_reader(GzDecoder::new(
-            fs::File::open(dir.join(scenario["converted_trace"].as_str().unwrap())).unwrap(),
+            fs::File::open(
+                dir.join(
+                    scenario[if native {
+                        "native_trace"
+                    } else {
+                        "converted_trace"
+                    }]
+                    .as_str()
+                    .unwrap(),
+                ),
+            )
+            .unwrap(),
         ))
         .unwrap();
         let mut player = clip.player();
@@ -358,9 +378,16 @@ fn compare_spine_sample(case: &str, tolerance: f64) {
                     m.origin[1],
                 ];
                 for (a, e) in v.into_iter().zip(expected) {
-                    let relative = if case == "stress" { 0.000002 } else { 0. };
-                    max_bone_ratio =
-                        max_bone_ratio.max((a - e).abs() / (tolerance + relative * e.abs()));
+                    let relative = match (case, native) {
+                        ("stress", true) => 0.0000021,
+                        ("stress", false) => 0.000002,
+                        _ => 0.,
+                    };
+                    let ratio = (a - e).abs() / (tolerance + relative * e.abs());
+                    if ratio > max_bone_ratio {
+                        worst_ratio = format!("{} at {}: {} vs {}", b.name, r.time, a, e);
+                        max_bone_ratio = ratio;
+                    }
                     if (a - e).abs() > max_bone {
                         max_bone = (a - e).abs();
                         worst = format!("{} at {}: {} vs {}", b.name, r.time, a, e);
@@ -410,19 +437,30 @@ fn compare_spine_sample(case: &str, tolerance: f64) {
                 order = Some(d.render_order);
                 assert_eq!(d.positions.len() * 2, xy.len());
                 for (i, p) in d.positions.iter().enumerate() {
-                    let j = if kind == "region" { [0, 3, 2, 1][i] } else { i };
+                    let j = if kind == "region" {
+                        if native {
+                            [1, 0, 3, 2][i]
+                        } else {
+                            [0, 3, 2, 1][i]
+                        }
+                    } else {
+                        i
+                    };
                     let delta = (f64::from(p.x) - xy[2 * j]).hypot(f64::from(p.y) - xy[2 * j + 1]);
-                    max_vertex = max_vertex.max(delta);
+                    if delta > max_vertex {
+                        worst_vertex = format!("{name} at {}, vertex {i} ({kind})", r.time);
+                        max_vertex = delta;
+                    }
                 }
             }
         }
     }
     eprintln!(
-        "{case}: max matrix delta {max_bone:.8} ({worst}), max vertex distance {max_vertex:.8}"
+        "{case}: max matrix delta {max_bone:.8} ({worst}), max vertex distance {max_vertex:.8} ({worst_vertex})"
     );
     assert!(
         max_bone_ratio <= 1. && max_vertex <= tolerance,
-        "{case}: {max_bone}, {max_vertex}, normalized {max_bone_ratio}"
+        "{case}: {max_bone}, {max_vertex}, normalized {max_bone_ratio} ({worst_ratio})"
     );
 }
 
@@ -623,4 +661,144 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     assert_eq!(result[0], result[2]);
     assert!(result[1] > result[0]);
     assert!(result[0] < 4.);
+}
+
+#[cfg(test)]
+mod original_exports {
+    use super::*;
+    macro_rules! original {
+        ($test:ident, $case:literal) => {
+            #[test]
+            #[ignore = "requires local screened Spine source and reference trace"]
+            fn $test() {
+                let tolerance = match $case {
+                    "physics" => 0.025,
+                    "sequence" => 0.005,
+                    "character" => 0.003,
+                    _ => 0.001,
+                };
+                compare_spine_input($case, tolerance, true);
+            }
+        };
+    }
+    original!(fk, "fk");
+    original!(weights, "weights");
+    original!(two_bone_ik, "two-bone-ik");
+    original!(path, "path");
+    original!(deform_40, "deform-40");
+    original!(draw_order, "draw-order");
+    original!(sequence, "sequence");
+    original!(skin, "skin");
+    original!(physics, "physics");
+    original!(character, "character");
+    original!(stress, "stress");
+}
+
+#[test]
+fn imports_converter_binary_matrix_and_legacy_json_through_sdk() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat");
+    let binaries = [
+        "3.5",
+        "3.6",
+        "3.7",
+        "3.8",
+        "4.0",
+        "4.1",
+        "4.2",
+        "4.3",
+        "editor-4.3",
+    ]
+    .map(|v| format!("reach-{v}.skel"));
+    for name in binaries.iter().map(String::as_str).chain([
+        "source-3.7.json",
+        "reach-3.8.json",
+        "reach-4.2.json",
+    ]) {
+        let path = fixtures.join(name);
+        let mut s = session();
+        let mut draft = s.begin_draft();
+        let image = ResourceStore::default()
+            .prepare_rgba(16, 16, vec![255; 16 * 16 * 4].into())
+            .unwrap();
+        let data = fs::read(&path).unwrap();
+        let atlas = "page.png\nsize: 16,16\ntile\nbounds: 0,0,16,16";
+        let clips = draft
+            .batch(draft.source(), |c| {
+                c.replace_image(&id(4), image)?;
+                c.import_spine(
+                    id(2).into(),
+                    &data,
+                    atlas,
+                    &HashMap::from([("page.png".into(), id(4))]),
+                )
+            })
+            .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+        s.publish(draft.prepare("import").unwrap()).unwrap();
+        let clip = &clips["reach"];
+        let pose = clip.sample(0.5).unwrap();
+        assert!((pose.locals[0].x - 6.).abs() < 0.0001, "{}", path.display());
+        assert!((pose.locals[0].y - 2.).abs() < 0.0001);
+        let events = clip.events_between(None, 1.).unwrap();
+        assert_eq!((events[0].int, events[0].string.as_str()), (-3, "override"));
+        assert!(clip.sample(1.).unwrap().slots[0].placeholder_id.is_none());
+    }
+}
+
+#[test]
+#[ignore = "requires the optional Spine 4.3 examples checkout"]
+fn editor_43_binary_matches_paired_json_exports() {
+    let base =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/spine-runtimes/examples");
+    for (example, clip_name) in [
+        ("goblins", "walk"),
+        ("stretchyman", "sneak"),
+        ("vine", "grow"),
+    ] {
+        let file = base
+            .join(example)
+            .join("export")
+            .join(format!("{example}-pro"));
+        let snapshots = ["json", "skel"].map(|ext| {
+            let source = file.with_extension(ext);
+            let project = zipzi_project::ProjectImporter::default()
+                .import_spine(&source)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", source.display()));
+            let doc = &project.document;
+            let clip = zipzi_animation::skeletal::SkeletalClip::bind(doc, clip_name).unwrap();
+            let mut snapshots = vec![];
+            for t in [0., 0.375, 0.8] {
+                let mut frame = DrawableFrame::default();
+                clip.evaluate_on(
+                    doc,
+                    t,
+                    None,
+                    &Default::default(),
+                    &mut FrameEvaluator::default(),
+                    &mut frame,
+                )
+                .unwrap();
+                snapshots.push(
+                    frame
+                        .drawables
+                        .into_iter()
+                        .map(|d| (d.visible, d.render_order, d.positions.to_vec()))
+                        .collect::<Vec<_>>(),
+                );
+            }
+            snapshots
+        });
+        for (json, skel) in snapshots[0].iter().zip(&snapshots[1]) {
+            assert_eq!(json.len(), skel.len());
+            for ((vis, order, points), (v, o, p)) in json.iter().zip(skel) {
+                assert_eq!((vis, order), (v, o));
+                assert_eq!(points.len(), p.len());
+                for (a, b) in points.iter().zip(p) {
+                    assert!(
+                        (a.x - b.x).hypot(a.y - b.y) < 0.1,
+                        "{example}: {a:?} vs {b:?}"
+                    );
+                }
+            }
+        }
+    }
 }

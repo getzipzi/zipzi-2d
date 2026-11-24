@@ -39,6 +39,8 @@ fn dropped_file_request(path: &Path) -> Option<LoadRequest> {
     let extension = path.extension()?;
     let kind = if extension.eq_ignore_ascii_case("zipzi") {
         return Some(LoadRequest::Open(path.to_path_buf()));
+    } else if extension.eq_ignore_ascii_case("skel") {
+        ImportKind::Spine
     } else if extension.eq_ignore_ascii_case("psd") {
         ImportKind::Psd
     } else if extension.eq_ignore_ascii_case("cmo3") || extension.eq_ignore_ascii_case("can3") {

@@ -11,7 +11,7 @@ use zipzi_core::{
 };
 
 impl ProjectImporter {
-    /// Import normalized JSON, its adjacent atlas and the pages referenced by that atlas.
+    /// Import a JSON or binary skeleton, its adjacent atlas and the pages referenced by that atlas.
     pub fn import_spine(&self, source: &Path) -> Result<ImportedProject, Status> {
         let io = |e: std::io::Error| Status::error("SPINE_IO", e.to_string());
         let source = source.canonicalize().map_err(io)?;
@@ -23,13 +23,22 @@ impl ProjectImporter {
             .and_then(|s| s.to_str())
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing file stem"))?;
         let name = stem.strip_suffix(".4.3").unwrap_or(stem);
-        let atlas_path = if source.with_extension("atlas").is_file() {
-            source.with_extension("atlas")
-        } else {
-            parent.join(format!("{name}.atlas"))
-        };
-        let atlas_path = if atlas_path.is_file() {
-            atlas_path
+        let atlas_path = parent.join(format!("{name}.atlas"));
+        let atlas_names = [
+            Some(stem),
+            Some(name),
+            name.strip_suffix("-ui"),
+            name.strip_suffix("-pro"),
+            name.strip_suffix("-ess"),
+            parent.file_name().and_then(|n| n.to_str()),
+        ];
+        let atlas_path = if let Some(path) = atlas_names
+            .into_iter()
+            .flatten()
+            .map(|n| parent.join(format!("{n}.atlas")))
+            .find(|p| p.is_file())
+        {
+            path
         } else {
             let mut candidates = fs::read_dir(parent)
                 .map_err(io)?
@@ -50,7 +59,7 @@ impl ProjectImporter {
             }
             found
         };
-        let json = fs::read_to_string(&source).map_err(io)?;
+        let data = fs::read(&source).map_err(io)?;
         let atlas = fs::read_to_string(&atlas_path).map_err(io)?;
         let uid = || uuid::Uuid::new_v4().to_string();
         let part = uid();
@@ -108,7 +117,7 @@ impl ProjectImporter {
         }
         let mut draft = DocumentState::from_owned(input)?.builder();
         let regions = resolve_atlas_regions(&draft, &atlas, &pages)?;
-        import_animation(&mut draft, part.into(), &json, &regions)?;
+        import_animation(&mut draft, part.into(), &data, &regions)?;
         let document = draft.freeze()?.state;
         Ok(ImportedProject {
             resources: ResourceView::default()

@@ -15,6 +15,7 @@ pub(super) struct MeshData {
     uvs: Option<Vec<f32>>,
     triangles: Option<Vec<u32>>,
     vertices: Option<Vec<f64>>,
+    #[serde(alias = "parent")]
     pub(super) source: Option<String>,
 }
 

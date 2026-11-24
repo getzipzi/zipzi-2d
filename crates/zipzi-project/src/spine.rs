@@ -1,11 +1,14 @@
-//! Import normalized Spine 4.3 JSON as native geometry, constraints, skins and skeletal motion channels.
+//! Import versioned Spine skeleton data as native geometry, constraints, skins and skeletal motion channels.
 mod atlas;
+mod binary;
+mod compat;
 mod constraints;
 mod file;
 pub use atlas::resolve_atlas_regions;
 mod clips;
 pub use clips::{import_animation, import_animation as import_fk_animation};
 mod mesh;
+mod properties;
 mod regions;
 pub use regions::{import_mesh_setup, import_mesh_setup as import_region_setup, ResolvedRegion};
 
@@ -94,7 +97,8 @@ impl From<SourceInherit> for Inherit {
 
 /// Read the setup bones in source order, resolving parent names to stable bone IDs.
 pub fn read_bone_tree(json: &str) -> Result<Vec<Bone>, Status> {
-    crate::codec::validate_json_syntax(json)?;
+    let normalized = compat::normalize(json)?;
+    let json = normalized.as_ref();
     let source: Source =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
     decode_bones(source).map(|(bones, _)| bones)
@@ -166,7 +170,8 @@ pub fn import_setup_bones(
     if builder.part(part_id.as_str()).is_none() {
         return Err(Status::error("MISSING_PART", part_id.as_str()));
     }
-    crate::codec::validate_json_syntax(json)?;
+    let normalized = compat::normalize(json)?;
+    let json = normalized.as_ref();
     let source: Source =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
     let required: Vec<_> = source.bones.iter().map(|b| b.skin).collect();
