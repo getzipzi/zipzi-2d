@@ -60,7 +60,7 @@ struct EditorView {
     host: Option<host::DesktopHost>,
     _runtime_events: Option<Task<()>>,
     project_queue: std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
-    dropped_files: std::collections::VecDeque<LoadRequest>,
+    dropped_files: std::collections::VecDeque<project::DroppedFile>,
     _project_requests: Task<()>,
     input_router: input_routing::InputRouter,
     focus: FocusHandle,

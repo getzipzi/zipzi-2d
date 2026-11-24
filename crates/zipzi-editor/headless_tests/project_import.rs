@@ -129,6 +129,12 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
         window.render_frame(cx);
         drop_files(window, position, [directory.join("notes.json")], cx);
         assert!(window.has_active_dialog(cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, window, cx| {
+        assert!(window.has_active_dialog(cx));
+        let position = window.find("welcome-panel").bounds().center();
         drop_files(window, position, [source], cx);
         assert!(!window.has_active_dialog(cx));
     })
@@ -138,6 +144,95 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
         assert_eq!(view.editor.document_count(), 1);
         assert_eq!(view.editor.document().unwrap().import_name(), Some("model"));
         assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+    });
+}
+
+#[gpui_kit::test]
+fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
+    use std::fs;
+    let harness = setup(cx);
+    let dir = harness._config_dir.path();
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let cubism = fixtures.join("external_v50");
+    for name in ["model.moc3", "texture_00.png"] {
+        fs::copy(cubism.join(name), dir.join(name)).unwrap();
+    }
+    for name in ["actor.model3.JSON", "renamed.json"] {
+        fs::copy(cubism.join("model.model3.json"), dir.join(name)).unwrap();
+    }
+    let spine = fixtures.join("spine_compat");
+    let mut source = vec![0xef, 0xbb, 0xbf];
+    source.extend(fs::read(spine.join("source-3.7.json")).unwrap());
+    fs::write(dir.join("skeleton.JSON"), source).unwrap();
+    fs::copy(spine.join("reach-4.2.skel"), dir.join("binary.skel")).unwrap();
+    fs::copy(
+        fixtures.join("external_v50/texture_00.png"),
+        dir.join("page.png"),
+    )
+    .unwrap();
+    for stem in ["binary", "skeleton"] {
+        fs::write(
+            dir.join(format!("{stem}.atlas")),
+            "page.png\nsize: 16,16\ntile\nbounds: 0,0,16,16",
+        )
+        .unwrap();
+    }
+    for (name, text) in [
+        ("other.json", r#"{"skeleton":{},"bones":[]}"#),
+        (
+            "ambiguous.json",
+            r#"{"skeleton":{"spine":"4.3"},"bones":[],"FileReferences":{"Moc":"model.moc3"}}"#,
+        ),
+        (
+            "wave.motion3.json",
+            r#"{"Version":3,"Meta":{},"Curves":[]}"#,
+        ),
+        ("broken.json", "{"),
+    ] {
+        fs::write(dir.join(name), text).unwrap();
+    }
+    cx.update_window(harness.window, |_, window, cx| {
+        let position = window.find("canvas-body").bounds().center();
+        drop_files(
+            window,
+            position,
+            [
+                "actor.model3.JSON",
+                "other.json",
+                "skeleton.JSON",
+                "ambiguous.json",
+                "wave.motion3.json",
+                "broken.json",
+                "renamed.json",
+                "binary.skel",
+            ]
+            .map(|name| dir.join(name)),
+            cx,
+        );
+    })
+    .unwrap();
+    for _ in 0..12 {
+        cx.run_until_parked();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(100));
+    }
+    cx.run_until_parked();
+    harness.view.read_with(cx, |view, cx| {
+        let docs = view.editor.documents();
+        let titles: Vec<_> = docs
+            .iter()
+            .skip(1)
+            .map(|d| d.title.as_deref().unwrap())
+            .collect();
+        assert_eq!(titles, ["actor", "skeleton", "renamed", "binary"]);
+        let reports = view.status_bar.read(cx).problems.read(cx).reports();
+        assert!(
+            !reports
+                .iter()
+                .any(|r| matches!(r.origin, ProblemOrigin::Load { document: None, .. })),
+            "{reports:?}"
+        );
+        assert!(!view.has_queued_files());
     });
 }
 

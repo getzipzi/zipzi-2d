@@ -38,7 +38,7 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 
 ## 使用与求值规则
 
-- Editor 从文件菜单的 **Spine (.json, .skel)…** 选择原始 JSON 或二进制文件，也支持将 .skel 拖入窗口。导入器匹配同名 atlas，目录中只有一个 atlas 时也能识别。多页纹理随文档保存。被整体缩放的游戏纹理使用 atlas 声明的打包尺寸计算归一化 UV。
+- Editor 从文件菜单的 **Spine (.json, .skel)…** 选择原始 JSON 或二进制文件，也支持将骨架 JSON 或 .skel 拖入窗口。拖入 JSON 时通过顶层 skeleton.spine 和 bones 识别 Spine，通过 FileReferences.Moc 识别 Cubism 模型。导入器匹配同名 atlas，目录中只有一个 atlas 时也能识别。多页纹理随文档保存。被整体缩放的游戏纹理使用 atlas 声明的打包尺寸计算归一化 UV。
 - 在 Animation 工作区的动作库选中动作，可播放、拖动时间或切换编辑和结果预览。面板支持选骨、编辑 setup TRS 和剪切，以及增删皮肤层。后加入的皮肤优先。骨骼设置和皮肤层通过原生 Draft 提交，可撤销、重做和保存。Mesh 和 Part 的模型启用状态影响动画输出，Modeling 的编辑器眼睛沿用工作区自己的显示规则。
 - 文件级 Rust 入口是 `ProjectImporter::import_spine(path)`。向现有文档的 Part 导入时，在 SDK Draft 内调用 `Commands::import_spine(part, data, atlas, pages)`。参数 data 接受 JSON 文本或原始字节。首版每个原生文档支持一个 rig。
 - `SkeletalClip::bind(document, name)` 可直接绑定重开的文档。`sample(t)` 返回局部骨姿势、槽选择和动画通道。`prepared_rig.pose_worlds(sample.pose(skin))` 查询约束后的矩阵。`evaluate_on` 在当前快照上生成 DrawableFrame。`events_between(previous, current)` 使用左开右闭区间，传入 None 时包含零时刻。

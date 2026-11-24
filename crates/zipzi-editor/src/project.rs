@@ -35,29 +35,84 @@ impl ImportKind {
     }
 }
 
-fn dropped_file_request(path: &Path) -> Option<LoadRequest> {
+pub(super) enum DroppedFile {
+    Ready(LoadRequest),
+    // The background probe takes the path while this queue position stays reserved.
+    Json(Option<PathBuf>),
+}
+
+fn dropped_file_request(path: &Path) -> Option<DroppedFile> {
     let extension = path.extension()?;
     let kind = if extension.eq_ignore_ascii_case("zipzi") {
-        return Some(LoadRequest::Open(path.to_path_buf()));
+        return Some(DroppedFile::Ready(LoadRequest::Open(path.to_owned())));
+    } else if extension.eq_ignore_ascii_case("json") {
+        return Some(DroppedFile::Json(Some(path.to_owned())));
     } else if extension.eq_ignore_ascii_case("skel") {
         ImportKind::Spine
     } else if extension.eq_ignore_ascii_case("psd") {
         ImportKind::Psd
     } else if extension.eq_ignore_ascii_case("cmo3") || extension.eq_ignore_ascii_case("can3") {
         ImportKind::Cubism
-    } else if extension.eq_ignore_ascii_case("moc3")
-        || (extension.eq_ignore_ascii_case("json")
-            && path
-                .file_name()?
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .ends_with(".model3.json"))
-    {
+    } else if extension.eq_ignore_ascii_case("moc3") {
         ImportKind::Model3
     } else {
         return None;
     };
-    Some(kind.request(path.to_path_buf()))
+    Some(DroppedFile::Ready(kind.request(path.to_owned())))
+}
+
+fn identify_dropped_json(path: PathBuf) -> Option<LoadRequest> {
+    use serde::{Deserialize, de::IgnoredAny};
+    use std::io::{BufRead, BufReader};
+    #[derive(Deserialize)]
+    struct Header {
+        skeleton: Option<Skeleton>,
+        bones: Option<Vec<IgnoredAny>>,
+        #[serde(rename = "FileReferences")]
+        references: Option<References>,
+    }
+    #[derive(Deserialize)]
+    struct Skeleton {
+        spine: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct References {
+        #[serde(rename = "Moc")]
+        moc: Option<String>,
+    }
+    fn header(path: &Path) -> Option<Header> {
+        if !path.is_file() {
+            return None;
+        }
+        let mut reader = BufReader::new(std::fs::File::open(path).ok()?);
+        if reader.fill_buf().ok()?.starts_with(&[0xef, 0xbb, 0xbf]) {
+            reader.consume(3);
+        }
+        serde_json::from_reader(reader).ok()
+    }
+    if let Some(data) = header(&path) {
+        let spine = data.bones.is_some()
+            && data
+                .skeleton
+                .and_then(|s| s.spine)
+                .is_some_and(|v| !v.is_empty());
+        let model3 = data
+            .references
+            .and_then(|r| r.moc)
+            .is_some_and(|v| !v.is_empty());
+        match (spine, model3) {
+            (true, false) => return Some(LoadRequest::Spine(path)),
+            (false, true) => return Some(LoadRequest::Model3(path)),
+            (true, true) => return None,
+            (false, false) => {}
+        }
+    }
+    // Preserve Model3's import diagnostics for a missing or damaged named entry.
+    path.file_name()?
+        .to_ascii_lowercase()
+        .to_string_lossy()
+        .ends_with(".model3.json")
+        .then_some(LoadRequest::Model3(path))
 }
 
 impl EditorView {
@@ -507,16 +562,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.modal
-            || self.editor.exiting()
-            || (window.has_active_dialog(cx)
-                && !self.welcome.as_ref().is_some_and(|welcome| {
-                    welcome
-                        .read(cx)
-                        .focus_handle(cx)
-                        .contains_focused(window, cx)
-                }))
-        {
+        if self.project_queue_blocked(window, cx) {
             return;
         }
         const MAX_PENDING_DROPPED_FILES: usize = 128;
@@ -538,6 +584,17 @@ impl EditorView {
         }
     }
 
+    fn project_queue_blocked(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.modal
+            || self.editor.exiting()
+            || (window.has_active_dialog(cx)
+                && !self.welcome.as_ref().is_some_and(|welcome| {
+                    welcome
+                        .read(cx)
+                        .focus_handle(cx)
+                        .contains_focused(window, cx)
+                }))
+    }
     pub(super) fn has_queued_files(&self) -> bool {
         !self.dropped_files.is_empty() || !self.project_queue.lock().unwrap().is_empty()
     }
@@ -555,15 +612,34 @@ impl EditorView {
         self.drain_project_queue(window, cx);
     }
     pub(super) fn drain_project_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.has_queued_files() {
+        if !self.has_queued_files() || self.project_queue_blocked(window, cx) {
+            return;
+        }
+        // Keep the item at the head while the worker identifies it. Later drops
+        // retain their order even when the first skeleton is a large export.
+        if self.project_queue.lock().unwrap().is_empty()
+            && let Some(DroppedFile::Json(path)) = self.dropped_files.front_mut()
+        {
+            if let Some(path) = path.take() {
+                let probe = cx
+                    .background_executor()
+                    .spawn(async move { identify_dropped_json(path) });
+                cx.spawn_in(window, async move |this, cx| {
+                    let request = probe.await;
+                    let _ = this.update_in(cx, |view, window, cx| {
+                        view.dropped_files.pop_front();
+                        if let Some(request) = request {
+                            view.dropped_files.push_front(DroppedFile::Ready(request));
+                        }
+                        view.drain_project_queue(window, cx);
+                    });
+                })
+                .detach();
+            }
             return;
         }
         self.dismiss_welcome(window, cx);
-        if self.modal
-            || self.editor.exiting()
-            || window.has_active_dialog(cx)
-            || self.editor.pending_io_count() != 0
-        {
+        if self.editor.pending_io_count() != 0 {
             return;
         }
         if let Some(id) = self.editor.active_id().filter(|_| !self.editor.is_busy()) {
@@ -572,9 +648,13 @@ impl EditorView {
             }
         }
         let project = self.project_queue.lock().unwrap().pop();
-        let request = project
-            .map(LoadRequest::Open)
-            .or_else(|| self.dropped_files.pop_front());
+        let request =
+            project
+                .map(LoadRequest::Open)
+                .or_else(|| match self.dropped_files.pop_front()? {
+                    DroppedFile::Ready(request) => Some(request),
+                    _ => unreachable!("front was checked before loading"),
+                });
         if let Some(request) = request {
             if let LoadRequest::Open(path) = &request
                 && !path.exists()

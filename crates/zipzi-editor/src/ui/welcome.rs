@@ -65,7 +65,8 @@ impl EditorView {
             .welcome
             .as_ref()
             .is_some_and(|panel| panel.read(cx).document != self.editor.active_id());
-        if document_changed || queued {
+        // The queue dismisses this panel once a dropped file is recognized.
+        if document_changed {
             self.dismiss_welcome(window, cx);
         }
         if !self.welcome_pending || queued || self.editor.pending_io_count() != 0 {
