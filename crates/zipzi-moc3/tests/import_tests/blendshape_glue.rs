@@ -73,10 +73,10 @@ fn blend_colors_and_fractional_orders_match_core_and_roundtrip() {
     let DeltaKeyforms::Mesh(forms) = forms else {
         panic!("wrong target");
     };
-    assert!(forms[1].screen.is_none());
-    assert!(forms[2].multiply.is_none());
+    assert_eq!(forms[1].screen, Some([0.0; 3]));
+    assert_eq!(forms[2].multiply, Some([0.0; 3]));
     let mut runtime = PurismModelInstance::new(&encoded.bytes);
-    for value in [0.0, 1.0, 1.5, 2.0, 1.5, 0.0] {
+    for value in [0.0, 0.5, 1.0, 1.5, 2.0, 1.5, 0.0] {
         runtime.set_parameter("ReviewBlend", value);
         runtime.update();
         let expected = runtime.get_drawable(&mesh.runtime_id).unwrap();

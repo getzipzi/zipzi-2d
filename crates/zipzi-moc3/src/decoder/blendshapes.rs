@@ -543,7 +543,7 @@ impl<'a> Moc3DecoderContext<'a> {
                         forms.push(DeltaOffscreenKeyform {
                             sample_id: Default::default(),
                             opacity: op,
-                            multiply: mul,
+                            multiply: mul.map(|rgb| rgb.map(|channel| channel + 1.0)),
                             screen: scr,
                         });
                     }

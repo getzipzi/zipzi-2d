@@ -183,6 +183,8 @@ pub(super) fn estimate(
         {
             count = count_add(count, 1)?;
         }
+        // A constant curve still needs one motion3 segment.
+        let count = count.max(1);
         summary.estimated_output_segments = count_add(summary.estimated_output_segments, count)?;
         if summary.estimated_output_segments > limits.max_output_segments {
             return Err(limit(format!(
@@ -558,6 +560,17 @@ pub(super) fn track(
     }
     if clip.looping && crop.is_some() {
         finish_cropped_loop(clip, &source, initial, &mut output)?;
+    }
+    // Cubism's loader expects a segment after the initial point, even for a
+    // constant track. Hold the sampled value over the full clip duration.
+    if output.is_empty() {
+        initial.time = 0.0;
+        output.push(CompiledSegment::Stepped {
+            end: MotionPoint {
+                time: clip.duration,
+                value: initial.value,
+            },
+        });
     }
     summary.output_segments = count_add(summary.output_segments, output.len())?;
     Ok((initial, output))

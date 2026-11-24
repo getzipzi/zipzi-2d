@@ -4,7 +4,7 @@ use zipzi_core::OffscreenLookup;
 use crate::layout::checked;
 
 use super::context::Moc3EncoderContext;
-use super::helpers::{index_of, write_bs_colors};
+use super::helpers::{index_of, write_color_values};
 
 impl<'a> Moc3EncoderContext<'a> {
     pub(super) fn encode_initial_offscreens(&mut self) -> Result<(), Status> {
@@ -26,11 +26,11 @@ impl<'a> Moc3EncoderContext<'a> {
                         .scalar("offscreen_key_src.opacity", key.map_or(1.0, |k| k.opacity))?;
                     // Ordinary colors are absolute values, unlike blendshape deltas.
                     // Both color pools must have a contiguous entry for every slot.
-                    write_bs_colors(
+                    write_color_values(
                         &mut self.l,
                         "offscreen_key_src",
-                        Some(key.and_then(|k| k.multiply).unwrap_or([1.0; 3])),
-                        Some(key.and_then(|k| k.screen).unwrap_or([0.0; 3])),
+                        key.and_then(|k| k.multiply).unwrap_or([1.0; 3]),
+                        key.and_then(|k| k.screen).unwrap_or([0.0; 3]),
                     )?;
                     self.l.counts[36] += 1;
                 }

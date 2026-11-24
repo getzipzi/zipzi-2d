@@ -64,18 +64,7 @@ pub(super) fn write_colors(
     prefix: &str,
     appearance: &Appearance,
 ) -> Result<(), Status> {
-    let offset = checked(l.field("keyform_mul_color_src.r")?.len() / 4, "colors")?;
-    l.integer(&format!("{prefix}.key_mul_color_off"), offset)?;
-    l.integer(&format!("{prefix}.key_scr_color_off"), offset)?;
-    let channels = ["r", "g", "b"];
-    for (c, &ch) in channels.iter().enumerate() {
-        l.scalar(
-            &format!("keyform_mul_color_src.{ch}"),
-            appearance.multiply[c],
-        )?;
-        l.scalar(&format!("keyform_scr_color_src.{ch}"), appearance.screen[c])?;
-    }
-    Ok(())
+    write_color_values(l, prefix, appearance.multiply, appearance.screen)
 }
 
 pub(super) fn write_bs_colors(
@@ -84,21 +73,28 @@ pub(super) fn write_bs_colors(
     multiply: Option<[f32; 3]>,
     screen: Option<[f32; 3]>,
 ) -> Result<(), Status> {
-    let mul = multiply.unwrap_or([0.0, 0.0, 0.0]);
-    let scr = screen.unwrap_or([0.0, 0.0, 0.0]);
+    // Cubism Core requires a valid color index for every keyform. A missing
+    // BlendShape color is encoded as a zero delta in the corresponding pool.
+    write_color_values(
+        l,
+        prefix,
+        multiply.unwrap_or([0.0; 3]),
+        screen.unwrap_or([0.0; 3]),
+    )
+}
+
+pub(super) fn write_color_values(
+    l: &mut Layout,
+    prefix: &str,
+    multiply: [f32; 3],
+    screen: [f32; 3],
+) -> Result<(), Status> {
     let offset = checked(l.field("keyform_mul_color_src.r")?.len() / 4, "colors")?;
-    l.integer(
-        &format!("{prefix}.key_mul_color_off"),
-        if multiply.is_some() { offset } else { -1 },
-    )?;
-    l.integer(
-        &format!("{prefix}.key_scr_color_off"),
-        if screen.is_some() { offset } else { -1 },
-    )?;
-    let channels = ["r", "g", "b"];
-    for c in 0..3 {
-        l.scalar(&format!("keyform_mul_color_src.{}", channels[c]), mul[c])?;
-        l.scalar(&format!("keyform_scr_color_src.{}", channels[c]), scr[c])?;
+    l.integer(&format!("{prefix}.key_mul_color_off"), offset)?;
+    l.integer(&format!("{prefix}.key_scr_color_off"), offset)?;
+    for (c, ch) in ["r", "g", "b"].into_iter().enumerate() {
+        l.scalar(&format!("keyform_mul_color_src.{ch}"), multiply[c])?;
+        l.scalar(&format!("keyform_scr_color_src.{ch}"), screen[c])?;
     }
     Ok(())
 }

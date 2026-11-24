@@ -99,6 +99,20 @@ fn assert_samples(source: &DocumentState, result: &DocumentState, mut times: Vec
 }
 
 #[test]
+fn constant_track_exports_a_full_duration_segment() {
+    let source = state(clip([1.0, 0.25], &[], 30.0));
+    let (reopened, summary) = roundtrip_motion(&source);
+    let track = &reopened.motion(MOTION).unwrap().tracks[0];
+    assert_eq!(summary.source_segments, 0);
+    assert_eq!(summary.estimated_output_segments, 1);
+    assert_eq!(summary.output_segments, 1);
+    assert_eq!(track.initial.time, 0.0);
+    assert_eq!(track.segments[0].curve, MotionCurve::Stepped {});
+    assert_eq!(track.segments[0].end.time, 1.0);
+    assert_samples(&source, &reopened, vec![]);
+}
+
+#[test]
 fn package_admission_aggregates_clips_before_encoding() {
     let definition = clip([0., 0.], &[(1., 1., MotionCurve::AutoSmooth {}, 2)], 30.);
     let first = state(definition.clone());

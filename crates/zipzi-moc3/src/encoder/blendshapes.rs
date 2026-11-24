@@ -402,10 +402,11 @@ impl<'a> Moc3EncoderContext<'a> {
                         self.l.counts[26] += 1;
                         for f in forms {
                             self.l.scalar("offscreen_key_src.opacity", f.opacity)?;
+                            // Offscreen authoring multiply factors use 1 as neutral.
                             write_bs_colors(
                                 &mut self.l,
                                 "offscreen_key_src",
-                                f.multiply,
+                                f.multiply.map(|rgb| rgb.map(|channel| channel - 1.0)),
                                 f.screen,
                             )?;
                             self.l.counts[36] += 1;

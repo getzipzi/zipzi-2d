@@ -97,9 +97,6 @@ pub(super) fn evaluate(
                         let selection = state.blend_selections
                             [prepared.blend_binding_selections[&bs.id]]
                             .as_slice();
-                        let has_multiply =
-                            selection.iter().all(|(i, _)| forms[*i].multiply.is_some());
-                        let has_screen = selection.iter().all(|(i, _)| forms[*i].screen.is_some());
                         for &(kf_idx, eff_w) in selection {
                             if kf_idx < forms.len() {
                                 let f = &forms[kf_idx];
@@ -113,14 +110,14 @@ pub(super) fn evaluate(
                                 if let Some(d_op) = f.opacity {
                                     appearance.opacity += d_op * eff_w;
                                 }
-                                if let Some(d_mul) = f.multiply.filter(|_| has_multiply) {
+                                if let Some(d_mul) = f.multiply {
                                     for (channel, delta) in
                                         appearance.multiply.iter_mut().zip(d_mul)
                                     {
                                         *channel += delta * eff_w;
                                     }
                                 }
-                                if let Some(d_scr) = f.screen.filter(|_| has_screen) {
+                                if let Some(d_scr) = f.screen {
                                     for (channel, delta) in appearance.screen.iter_mut().zip(d_scr)
                                     {
                                         *channel += delta * eff_w;
