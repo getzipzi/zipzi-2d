@@ -23,6 +23,7 @@ path = "tests/alpha_mesh.rs"
 bench-instrumentation = ["zipzi-core/bench-instrumentation"]
 
 [dependencies]
+zipzi-spine.workspace = true
 zipzi-contract.workspace = true
 zipzi-api-derive = { version = "=0.7.0-alpha.1", path = "../zipzi-api-derive" }
 zipzi-core = { version = "=0.7.0-alpha.1", path = "../zipzi-core" }

@@ -20,18 +20,22 @@ struct Source {
     events: HashMap<String, EventValues>,
 }
 
+type Timelines<K> = BTreeMap<String, Vec<K>>;
+// Skin → slot → attachment → timeline name → keyframes.
+type SkinAttachmentTimelines = BTreeMap<String, BTreeMap<String, Timelines<serde_json::Value>>>;
+
 #[derive(Default, Deserialize)]
 struct Clip {
     #[serde(default)]
-    bones: BTreeMap<String, BTreeMap<String, Vec<NumericKey>>>,
+    bones: BTreeMap<String, Timelines<NumericKey>>,
     #[serde(default)]
-    slots: BTreeMap<String, BTreeMap<String, Vec<serde_json::Value>>>,
+    slots: BTreeMap<String, Timelines<serde_json::Value>>,
     #[serde(default)]
     events: Vec<EventKey>,
     #[serde(default)]
-    physics: BTreeMap<String, BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>>,
+    physics: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
-    path: BTreeMap<String, BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>>,
+    path: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
     ik: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
@@ -39,10 +43,7 @@ struct Clip {
     #[serde(default, rename = "drawOrder")]
     draw_order: Vec<OrderKey>,
     #[serde(default)]
-    attachments: BTreeMap<
-        String,
-        BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<serde_json::Value>>>>,
-    >,
+    attachments: BTreeMap<String, SkinAttachmentTimelines>,
     #[serde(flatten)]
     other: BTreeMap<String, serde::de::IgnoredAny>,
 }

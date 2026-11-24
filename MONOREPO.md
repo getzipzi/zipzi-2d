@@ -18,6 +18,7 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-moc3` | MOC3 import/export and safety validation |
 | `zipzi-cmo3` | Cubism editor document import/export |
 | `zipzi-psd` | PSD import |
+| `zipzi-spine` | Spine JSON, binary skeleton and atlas import |
 | `zipzi-moc3-psd` | MOC3-to-PSD export |
 | `zipzi-render` | Backend-independent render planning |
 | `zipzi-render-wgpu` | WGPU rendering |

@@ -7,6 +7,7 @@ pub mod authoring;
 pub mod binary_wire;
 pub mod document;
 pub mod evaluation;
+pub mod json;
 pub mod kernel;
 pub mod kernel_commands;
 pub mod kernel_wire;

@@ -9608,6 +9608,7 @@ dependencies = [
  "zipzi-moc3-psd",
  "zipzi-project-preview",
  "zipzi-psd",
+ "zipzi-spine",
 ]
 
 [[package]]
@@ -9734,6 +9735,20 @@ dependencies = [
  "zipzi-contract",
  "zipzi-core",
  "zipzi-project",
+ "zipzi-spine",
+]
+
+[[package]]
+name = "zipzi-spine"
+version = "0.7.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "zipzi-animation",
+ "zipzi-contract",
+ "zipzi-core",
 ]
 
 [[package]]

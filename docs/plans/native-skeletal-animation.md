@@ -17,7 +17,7 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 
 ## 求值与导入
 
-1. Project 层识别源版本，读取 JSON 或带版本头的二进制，把约束、皮肤、曲线和变形通道归一化，再将名字和源顶点编号解析成原生 ID。导入和播放都由 Rust 实现。SpineSkeletonConverter 用于生成对照样本。
+1. `zipzi-spine` 识别源版本，读取 JSON 或带版本头的二进制，把约束、皮肤、曲线和变形通道归一化，再将名字和源顶点编号解析成原生 ID。导入和播放都由 Rust 实现。SpineSkeletonConverter 用于生成对照样本。
 2. Atlas 页名解析到已有图像资产，并核对尺寸。区域旋转影响页 UV，裁边影响未裁切矩形中的位置。一个附件的图像路径、占位键和显示名允许不同。
 3. 每次采样从 setup 出发。平移、旋转、剪切应用偏移，缩放应用因子并保留符号。连续通道支持线性、阶梯、逐分量 Bézier。导入时按十段线性折线编译 Spine 的 Bézier 采样，再交给 Zipzi 数值曲线求值。
 4. Core 更新骨骼世界矩阵。FK 要覆盖镜像父骨、非均匀缩放、剪切以及五种继承模式。局部坐标、世界基向量和模型原点分别断言。每个加权顶点计算所有 influence 的加权世界点之和，保留源权重和每项绑定点。
@@ -52,7 +52,7 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 | 对照内容 | 源码 |
 | --- | --- |
 | 原生 rig、slot、skin、attachment 关系 | [骨架数据](../../crates/zipzi-contract/src/skeleton.rs) |
-| Spine setup 与轨道的名字如何变成 ID | [附件导入](../../crates/zipzi-project/src/spine/regions.rs)、[动画导入](../../crates/zipzi-project/src/spine/clips.rs) |
+| Spine setup 与轨道的名字如何变成 ID | [附件导入](../../crates/zipzi-spine/src/regions.rs)、[动画导入](../../crates/zipzi-spine/src/clips.rs) |
 | 时间、曲线、皮肤切换与混合 | [原生采样器](../../crates/zipzi-animation/src/skeletal.rs) |
 | 世界矩阵、约束执行、蒙皮 | [FK](../../crates/zipzi-core/src/skeleton.rs)、[约束](../../crates/zipzi-core/src/skeleton/constraints.rs)、[帧求值](../../crates/zipzi-core/src/skeleton/rig.rs) |
 | 如何读参考轨迹与定位第一处偏差 | [动作对照测试](../../crates/zipzi-sdk/tests/spine_fk.rs) |
@@ -81,11 +81,12 @@ Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。
 
 ```sh
 cargo test --locked -p zipzi-core --test skeletal_rig
-cargo test --locked -p zipzi-project --test native_compatibility --test spine_bones --test spine_skinning
+cargo test --locked -p zipzi-project --test native_compatibility --test spine_bones
+cargo test --locked -p zipzi-spine
 cargo test --locked -p zipzi-sdk --test authoring spine_fk::
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration skeletal_motion_import_edit_skin_and_undo
 # 本机整角色基线
 cargo test --locked -p zipzi-sdk --test authoring spine_fk:: -- --include-ignored --nocapture
 # 逐网格运行参考实现，另需 Node 24+ 与本机参考源码
-cargo test --locked -p zipzi-project --test spine_bones --test spine_skinning -- --ignored --nocapture
+cargo test --locked -p zipzi-spine -- --ignored --nocapture
 ```

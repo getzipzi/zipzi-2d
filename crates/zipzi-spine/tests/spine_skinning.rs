@@ -8,7 +8,7 @@ use zipzi_core::{
     },
     DrawableFrame, FrameEvaluator, Part, Vec2,
 };
-use zipzi_project::spine::{import_mesh_setup, ResolvedRegion};
+use zipzi_spine::{import_mesh_setup, ResolvedRegion};
 
 const PART: &str = "00000000-0000-4000-8000-000000000002";
 const ASSET: &str = "00000000-0000-4000-8000-000000000003";
@@ -199,7 +199,7 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
     fs::write(&input, &source).unwrap();
     let status = Command::new("node")
         .current_dir(&root)
-        .arg("crates/zipzi-project/tests/support/spine_skinning_oracle.mjs")
+        .arg("crates/zipzi-spine/tests/support/spine_skinning_oracle.mjs")
         .arg(&input)
         .arg(dir.join(row["atlas"].as_str().unwrap()))
         .arg(row["clip"].as_str().unwrap())

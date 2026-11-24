@@ -71,8 +71,8 @@ fn handles(keys: &mut [Value], fields: &[(&str, f64)]) -> Result<(), Status> {
         for &(field, default) in fields {
             let a = component(start, field, default)?;
             let b = component(end, field, if field == "progress" { 1. } else { default })?;
-            for pair in controls.chunks_exact(2) {
-                absolute.extend([t + pair[0] * dt, a + pair[1] * (b - a)]);
+            for [time, value] in controls.as_chunks::<2>().0 {
+                absolute.extend([t + time * dt, a + value * (b - a)]);
             }
         }
         keys[i]["curve"] = json!(absolute);

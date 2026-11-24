@@ -1,0 +1,191 @@
+//! Import versioned Spine skeleton data as native geometry, constraints, skins and skeletal motion channels.
+mod atlas;
+mod binary;
+mod compat;
+mod constraints;
+mod source;
+pub use atlas::resolve_atlas_regions;
+pub use source::SpineSource;
+mod clips;
+pub use clips::{import_animation, import_animation as import_fk_animation};
+mod mesh;
+mod properties;
+mod regions;
+pub use regions::{import_mesh_setup, import_mesh_setup as import_region_setup, ResolvedRegion};
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+use zipzi_core::skeleton::{Bone, BoneLocal, BoneTree, Inherit};
+use zipzi_core::Status;
+
+#[derive(Deserialize)]
+struct Source {
+    skeleton: Header,
+    bones: Vec<SourceBone>,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    #[serde(rename = "referenceScale")]
+    reference_scale: Option<f32>,
+    spine: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SourceBone {
+    name: String,
+    parent: Option<String>,
+    #[serde(default)]
+    length: f32,
+    #[serde(default)]
+    x: f32,
+    #[serde(default)]
+    y: f32,
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default = "one")]
+    scale_x: f32,
+    #[serde(default = "one")]
+    scale_y: f32,
+    #[serde(default)]
+    shear_x: f32,
+    #[serde(default)]
+    shear_y: f32,
+    #[serde(default)]
+    inherit: SourceInherit,
+    #[serde(default)]
+    skin: bool,
+    #[serde(rename = "iconSize")]
+    _icon_size: Option<f32>,
+    #[serde(rename = "iconRotation")]
+    _icon_rotation: Option<f32>,
+    #[serde(rename = "icon")]
+    _icon: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "color")]
+    _color: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "visible")]
+    _visible: Option<serde::de::IgnoredAny>,
+}
+
+fn one() -> f32 {
+    1.
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SourceInherit {
+    #[default]
+    Normal,
+    OnlyTranslation,
+    NoRotationOrReflection,
+    NoScale,
+    NoScaleOrReflection,
+}
+
+impl From<SourceInherit> for Inherit {
+    fn from(source: SourceInherit) -> Self {
+        match source {
+            SourceInherit::Normal => Self::Normal,
+            SourceInherit::OnlyTranslation => Self::OnlyTranslation,
+            SourceInherit::NoRotationOrReflection => Self::NoRotationOrReflection,
+            SourceInherit::NoScale => Self::NoScale,
+            SourceInherit::NoScaleOrReflection => Self::NoScaleOrReflection,
+        }
+    }
+}
+
+/// Read the setup bones in source order, resolving parent names to stable bone IDs.
+pub fn read_bone_tree(json: &str) -> Result<Vec<Bone>, Status> {
+    let normalized = compat::normalize(json)?;
+    let json = normalized.as_ref();
+    let source: Source =
+        serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
+    decode_bones(source).map(|(bones, _)| bones)
+}
+
+fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree), Status> {
+    let mut version = source.skeleton.spine.split('.');
+    if version.next() != Some("4") || version.next() != Some("3") {
+        return Err(Status::error(
+            "UNSUPPORTED_SPINE_VERSION",
+            source.skeleton.spine,
+        ));
+    }
+    let new_id = || uuid::Uuid::new_v4().to_string();
+    let mut names = HashMap::with_capacity(source.bones.len());
+    for (i, b) in source.bones.iter().enumerate() {
+        if b.name.is_empty() || names.insert(b.name.clone(), new_id()).is_some() {
+            return Err(Status::error(
+                "INVALID_SPINE",
+                format!("bones[{i}].name: empty or duplicate name {:?}", b.name),
+            ));
+        }
+    }
+    let mut bones = Vec::with_capacity(source.bones.len());
+    for (i, b) in source.bones.into_iter().enumerate() {
+        let parent_id = b
+            .parent
+            .map(|p| {
+                names.get(&p).cloned().ok_or_else(|| {
+                    Status::error("MISSING_PARENT_BONE", format!("bones[{i}].parent: {p}"))
+                })
+            })
+            .transpose()?;
+        bones.push(Bone {
+            id: names[&b.name].clone(),
+            name: b.name,
+            parent_id,
+            length: b.length,
+            inherit: b.inherit.into(),
+            setup: BoneLocal {
+                x: b.x,
+                y: b.y,
+                rotation: b.rotation,
+                scale_x: b.scale_x,
+                scale_y: b.scale_y,
+                shear_x: b.shear_x,
+                shear_y: b.shear_y,
+            },
+        });
+    }
+    let tree = BoneTree::prepare(&bones)?;
+    Ok((bones, tree))
+}
+
+/// Attach the source's setup bones to an existing Part of an in-memory draft.
+/// For a setup with mesh attachments and skins, use [`import_mesh_setup`].
+/// An existing rig is replaced only by an explicit builder edit.
+pub fn import_setup_bones(
+    builder: &mut zipzi_core::state::DocumentBuilder,
+    part_id: zipzi_core::PartId,
+    json: &str,
+) -> Result<String, Status> {
+    if builder.rig().is_some() {
+        return Err(Status::error(
+            "RIG_ALREADY_EXISTS",
+            "Document already has a skeletal rig",
+        ));
+    }
+    if builder.part(part_id.as_str()).is_none() {
+        return Err(Status::error("MISSING_PART", part_id.as_str()));
+    }
+    let normalized = compat::normalize(json)?;
+    let json = normalized.as_ref();
+    let source: Source =
+        serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
+    let required: Vec<_> = source.bones.iter().map(|b| b.skin).collect();
+    let bones = decode_bones(source)?.0;
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut rig = zipzi_core::skeleton::Rig::new(id.clone(), part_id, bones);
+    rig.skin_required = rig
+        .bones
+        .iter()
+        .zip(required)
+        .filter(|(_, required)| *required)
+        .map(|(b, _)| b.id.clone())
+        .collect();
+    builder.set_rig(Some(rig))?;
+    Ok(id)
+}

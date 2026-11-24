@@ -1,18 +1,22 @@
-use super::{import_animation, resolve_atlas_regions};
-use crate::{ImportedProject, ProjectImporter, ResourceView};
 use std::{
-    collections::HashMap,
+    collections::HashSet,
     fs,
     path::{Component, Path, PathBuf},
 };
-use zipzi_core::{
-    state::{AssetContent, AssetRecord, DocumentState, OwnedDocument},
-    Part, Status,
-};
+use zipzi_core::Status;
 
-impl ProjectImporter {
-    /// Import a JSON or binary skeleton, its adjacent atlas and the pages referenced by that atlas.
-    pub fn import_spine(&self, source: &Path) -> Result<ImportedProject, Status> {
+/// Skeleton, adjacent atlas and validated texture page paths in atlas order.
+pub struct SpineSource {
+    pub name: String,
+    pub skeleton_path: PathBuf,
+    pub atlas_path: PathBuf,
+    pub data: Vec<u8>,
+    pub atlas: String,
+    pub pages: Vec<(String, PathBuf)>,
+}
+
+impl SpineSource {
+    pub fn open(source: &Path) -> Result<Self, Status> {
         let io = |e: std::io::Error| Status::error("SPINE_IO", e.to_string());
         let source = source.canonicalize().map_err(io)?;
         let parent = source
@@ -61,21 +65,8 @@ impl ProjectImporter {
         };
         let data = fs::read(&source).map_err(io)?;
         let atlas = fs::read_to_string(&atlas_path).map_err(io)?;
-        let uid = || uuid::Uuid::new_v4().to_string();
-        let part = uid();
-        let mut input = OwnedDocument {
-            id: uid(),
-            parts: vec![Part {
-                id: part.clone(),
-                runtime_id: "Skeleton".into(),
-                name: name.to_owned(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let mut images = Vec::new();
-        let mut paths: Vec<PathBuf> = vec![source.clone(), atlas_path];
-        let mut pages = HashMap::new();
+        let mut names = HashSet::new();
+        let mut pages = Vec::new();
         let mut page = true;
         for line in atlas.lines().map(str::trim) {
             if line.is_empty() {
@@ -98,33 +89,18 @@ impl ProjectImporter {
             if !path.starts_with(parent) {
                 return Err(Status::error("INVALID_ATLAS_PAGE", line));
             }
-            let image = self.resources.import_image(&path)?;
-            let id = uid();
-            if pages.insert(line.to_owned(), id.clone()).is_some() {
+            if !names.insert(line) {
                 return Err(Status::error("INVALID_ATLAS_PAGE", line));
             }
-            input.assets.push(AssetRecord {
-                id,
-                name: line.into(),
-                content: AssetContent::Image {
-                    resource: image.key(),
-                    width: image.width(),
-                    height: image.height(),
-                },
-            });
-            images.push(image);
-            paths.push(path);
+            pages.push((line.to_owned(), path));
         }
-        let mut draft = DocumentState::from_owned(input)?.builder();
-        let regions = resolve_atlas_regions(&draft, &atlas, &pages)?;
-        import_animation(&mut draft, part.into(), &data, &regions)?;
-        let document = draft.freeze()?.state;
-        Ok(ImportedProject {
-            resources: ResourceView::default()
-                .with_images(images)
-                .for_state(&document)?,
-            document,
-            protected_paths: paths,
+        Ok(Self {
+            name: name.to_owned(),
+            skeleton_path: source,
+            atlas_path,
+            data,
+            atlas,
+            pages,
         })
     }
 }

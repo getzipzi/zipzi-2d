@@ -33,7 +33,8 @@ pub(super) fn normalize_data(data: &[u8]) -> Result<Cow<'_, str>, Status> {
 }
 
 pub(super) fn normalize(text: &str) -> Result<Cow<'_, str>, Status> {
-    crate::codec::validate_json_syntax(text).map_err(|e| invalid("skeleton", &e.message))?;
+    zipzi_contract::json::validate_json_syntax(text)
+        .map_err(|e| invalid("skeleton", &e.to_string()))?;
     #[derive(Deserialize)]
     struct Probe {
         skeleton: super::Header,

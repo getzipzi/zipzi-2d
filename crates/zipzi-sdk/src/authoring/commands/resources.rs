@@ -75,8 +75,8 @@ impl Commands<'_> {
     {
         self.run(|this| {
             this.unlocked(part.as_str())?;
-            let regions = zipzi_project::spine::resolve_atlas_regions(this.builder, atlas, pages)?;
-            zipzi_project::spine::import_animation(this.builder, part, data, &regions)
+            let regions = zipzi_spine::resolve_atlas_regions(this.builder, atlas, pages)?;
+            zipzi_spine::import_animation(this.builder, part, data, &regions)
         })
     }
     /// Compatibility entry point for callers that previously imported only FK clips.

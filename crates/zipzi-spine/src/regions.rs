@@ -359,12 +359,12 @@ pub(super) fn import_normalized_setup(
         for (slot_name, entries) in &s.attachments {
             let &i = slot_indices
                 .get(slot_name)
-                .ok_or_else(|| invalid(&slot_name, "unknown skin slot"))?;
+                .ok_or_else(|| invalid(slot_name, "unknown skin slot"))?;
             let slot = &mut rig.slots[i];
             for (key, a) in entries {
                 let path = format!("skins.{}.attachments.{slot_name}.{key}", skin.name);
                 let kind = a.kind.as_deref().unwrap_or("region");
-                let name = a.name.as_deref().unwrap_or(&key);
+                let name = a.name.as_deref().unwrap_or(key);
                 let image = a.path.as_deref().unwrap_or(name);
                 let address = (s.name.clone(), slot_name.clone(), key.clone());
                 let attachment_id = addresses[&address].clone();
@@ -531,7 +531,7 @@ pub(super) fn import_normalized_setup(
                     );
                 }
                 staged.create_mesh(mesh)?;
-                let key = placeholder(slot, &mut keys[i], &key);
+                let key = placeholder(slot, &mut keys[i], key);
                 skin.entries.push(SkinEntry {
                     slot_id: slot.id.clone(),
                     placeholder_id: key,

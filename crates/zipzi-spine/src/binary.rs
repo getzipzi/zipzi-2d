@@ -261,8 +261,8 @@ fn put(map: &mut Value, name: &str, value: Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const LEGACY: &[u8] = include_bytes!("../../../../fixtures/spine_compat/reach-3.5.skel");
-    const PACKED: &[u8] = include_bytes!("../../../../fixtures/spine_compat/reach-4.2.skel");
+    const LEGACY: &[u8] = include_bytes!("../../../fixtures/spine_compat/reach-3.5.skel");
+    const PACKED: &[u8] = include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel");
     #[test]
     fn malformed_streams_are_rejected_without_partial_success() {
         for data in [LEGACY, PACKED] {
