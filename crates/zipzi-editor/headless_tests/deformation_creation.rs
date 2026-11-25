@@ -123,28 +123,28 @@ fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppCont
                     .and_then(|e| e.label().map(str::to_owned))
             })
             .collect();
-        assert_eq!(labels, ["New Mesh", "New Warp", "New Rotation"]);
+        assert_eq!(labels, ["New Mesh", "New Warp"]);
     })
     .unwrap();
-    choose(&h, "New Rotation", cx);
+    choose(&h, "New Warp", cx);
     let new = inspected(&h, cx);
     assert_eq!(children(&h, &new.id, cx), [parent.id.clone()]);
     cx.update_window(h.window, |_, window, cx| {
         assert!(
             window
-                .find(format!("deformer-item-RotationDeformer:{}", new.id))
+                .find(format!("deformer-item-WarpDeformer:{}", new.id))
                 .visible()
         );
         window.click("property-input-name", cx);
         super::properties::select_all(window, cx);
-        window.input("Nested rotation", cx);
+        window.input("Nested warp", cx);
         window.press("enter", cx);
     })
     .unwrap();
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.document().unwrap().object_index().name(&new),
-            "Nested rotation"
+            "Nested warp"
         )
     });
 }
@@ -335,7 +335,7 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
     for (command, source) in [
         (C::CreateDeformationMesh, CommandSource::Direct),
         (C::CreateDeformationWarp, CommandSource::NativeMenu),
-        (C::CreateDeformationRotation, CommandSource::Shortcut),
+        (C::CreateDeformationWarp, CommandSource::Shortcut),
     ] {
         cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| {
@@ -452,7 +452,7 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(deform.items.len(), 3);
+            assert_eq!(deform.items.len(), 2);
             deform
                 .items
                 .iter()

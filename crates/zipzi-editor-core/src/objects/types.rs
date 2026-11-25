@@ -46,9 +46,28 @@ pub enum ObjectKind {
     PoseLink,
     Texture,
     Attachment,
+    Rig,
+    Bone,
+    Slot,
+    Placeholder,
+    Skin,
+    RigAttachment,
+    RigConstraint,
     Unresolved,
 }
 impl ObjectKind {
+    pub fn is_skeletal(self) -> bool {
+        matches!(
+            self,
+            Self::Rig
+                | Self::Bone
+                | Self::Slot
+                | Self::Placeholder
+                | Self::Skin
+                | Self::RigAttachment
+                | Self::RigConstraint
+        )
+    }
     pub fn is_edit_target(self) -> bool {
         matches!(
             self,
@@ -87,6 +106,7 @@ pub struct ObjectInfo {
 pub enum RelationKind {
     ReferenceTarget,
     PartOwner,
+    RigParent,
     DeformParent,
     ParameterAxis,
     BindingTarget,
@@ -125,6 +145,8 @@ impl RelationKind {
             (ReferenceTarget, true) => "referenced by",
             (DrawMember, false) => "drawing member",
             (DrawMember, true) => "drawn in",
+            (RigParent, false) => "parent",
+            (RigParent, true) => "children",
             (PartOwner, false) => "belongs to Part",
             (PartOwner, true) => "owns",
             (DeformParent, false) => "deformed by",

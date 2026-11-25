@@ -783,7 +783,7 @@ impl Document {
             self.open_binding(object)
         } else if object.kind == crate::ObjectKind::Parameter {
             self.focus_parameter(&object.id)
-        } else if object.kind.is_edit_target() {
+        } else if object.kind.is_edit_target() || object.kind.is_skeletal() {
             self.select_object(object)
         } else {
             self.finish_context_edit()?;

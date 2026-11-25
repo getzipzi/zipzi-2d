@@ -388,8 +388,10 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
     editor.execute_for(
         id,
         EditorCommand::SetBoneSetup {
-            bone: bone.id.clone(),
-            local,
+            bone: zipzi_core::skeleton::Bone {
+                setup: local,
+                ..bone.clone()
+            },
             expected_revision: doc.model_generation(),
         },
     )?;
@@ -404,5 +406,88 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
     assert!((sample(&mut editor, &mut eval)? - 3.).abs() < 1e-5);
     editor.execute_for(id, EditorCommand::Undo)?;
     assert!((sample(&mut editor, &mut eval)? - 6.).abs() < 1e-5);
+    Ok(())
+}
+
+#[test]
+fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    let rig = model.rig().unwrap();
+    let tip = rig.bones.iter().find(|b| b.length < 0.).unwrap();
+    let root = rig.bones.iter().find(|b| b.parent_id.is_none()).unwrap();
+    let r = |kind, id: &str| ObjectRef::new(kind, id);
+    let slot = &rig.slots[0];
+    let tree = doc.part_tree();
+    fn node<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+        tree.iter().find_map(|n| {
+            if n.id == id {
+                Some(n)
+            } else {
+                node(&n.children, id)
+            }
+        })
+    }
+    let skin = &rig.skins[0];
+    let mapped = &node(&tree, &skin.id).unwrap().children[0];
+    assert_eq!(
+        mapped.reference(),
+        Some(r(ObjectKind::RigAttachment, &skin.entries[0].attachment_id))
+    );
+    let bone_node = node(&tree, &tip.id).unwrap();
+    assert!(bone_node.children.iter().any(|n| n.id == slot.id));
+    assert!(node(&tree, &slot.placeholders[0].id).is_some());
+
+    let mut editor = Editor::from_document(doc);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.set_viewport_zoom(view, 1., None)?;
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    let t = frame.transform;
+    let tool = ToolId::Select;
+    let hit = |x: f32| {
+        frame.geometry.hit(
+            t.to_viewport(ModelPoint { x, y: 0. }),
+            t,
+            &[],
+            tool,
+            Default::default(),
+        )
+    };
+    assert_eq!(
+        hit(root.setup.x),
+        Some(HitTarget::Object(r(ObjectKind::Bone, &root.id)))
+    );
+    assert_eq!(
+        hit(tip.setup.x + tip.length * 0.5),
+        Some(HitTarget::Object(r(ObjectKind::Bone, &tip.id)))
+    );
+    assert!(editor.present_frame(frame));
+    let point = t.to_viewport(ModelPoint {
+        x: tip.setup.x + tip.length * 0.5,
+        y: 0.,
+    });
+    let token = editor
+        .begin_canvas_gesture(view, point, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+    assert_eq!(
+        editor.document().unwrap().context().inspected,
+        Some(r(ObjectKind::Bone, &tip.id))
+    );
+    editor.execute(EditorCommand::SelectObject(r(ObjectKind::Slot, &slot.id)))?;
+    let overlay = editor.overlay_for_viewport(view);
+    assert!(
+        overlay
+            .bones
+            .iter()
+            .any(|b| b.selected && b.tip.x < b.origin.x)
+    );
+    assert!(!overlay.accent_lines.is_empty());
+    editor.execute(EditorCommand::ToggleBones)?;
+    assert!(editor.overlay_for_viewport(view).bones.is_empty());
+    assert!(editor.document().unwrap().history_lengths().0 == 0);
     Ok(())
 }

@@ -178,7 +178,22 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         if DEFORMER {
             &[Mesh, WarpDeformer, RotationDeformer]
         } else {
-            &[Part, Mesh, WarpDeformer, RotationDeformer]
+            {
+                use zipzi_editor_core::ObjectKind as K;
+                &[
+                    Part,
+                    Mesh,
+                    WarpDeformer,
+                    RotationDeformer,
+                    Skeletal(K::Rig),
+                    Skeletal(K::Bone),
+                    Skeletal(K::Slot),
+                    Skeletal(K::Placeholder),
+                    Skeletal(K::Skin),
+                    Skeletal(K::RigAttachment),
+                    Skeletal(K::RigConstraint),
+                ]
+            }
         }
     }
 
@@ -418,6 +433,10 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                                     t!("editor.tree_type_rotation")
                                 }
                                 TreeNodeKind::Offscreen => t!("editor.tree_type_offscreen"),
+                                TreeNodeKind::Skeletal(kind) => {
+                                    let key = format!("properties.type_{kind:?}");
+                                    t!(&key).into_owned().into()
+                                }
                                 TreeNodeKind::Group => unreachable!(),
                             };
                             Checkbox::new(SharedString::from(format!("tree-kind-{kind:?}")))
@@ -682,8 +701,9 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                         && reference.as_ref().is_some_and(|object| {
                                             this.view.filter.revealed.as_ref() == Some(object)
                                         });
-                                    let visibility_object = reference.clone();
-                                    let lock_object = reference.clone();
+                                    let scene_object = reference.clone().filter(|r| !r.kind.is_skeletal());
+                                    let visibility_object = scene_object.clone();
+                                    let lock_object = scene_object.clone();
                                     let lock_owner = this.owner.clone();
                                     let locked =
                                         reference.as_ref().is_some_and(|r| {
@@ -692,7 +712,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                             })
                                         });
                                     let sort_item =
-                                        reference.clone().map(|object| SortItem::Tree {
+                                        scene_object.map(|object| SortItem::Tree {
                                             deformer: DEFORMER,
                                             object,
                                         });
@@ -722,6 +742,18 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                         TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),
                                         TreeNodeKind::Group | TreeNodeKind::Part => {
                                             Icon::new(IconName::Folder)
+                                        }
+                                        TreeNodeKind::Skeletal(kind) => {
+                                            use zipzi_editor_core::ObjectKind as K;
+                                            Icon::new(match kind {
+                                                K::Rig => IconName::Network,
+                                                K::Bone => IconName::Bone,
+                                                K::Slot => IconName::Square,
+                                                K::Placeholder => IconName::SquareDashed,
+                                                K::RigAttachment => IconName::Image,
+                                                K::RigConstraint => IconName::Link,
+                                                _ => IconName::Layers,
+                                            })
                                         }
                                         TreeNodeKind::Offscreen => Icon::new(IconName::Layers),
                                         TreeNodeKind::Mesh => Icon::new(IconName::Grid2x2),

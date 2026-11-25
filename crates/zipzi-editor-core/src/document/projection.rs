@@ -434,6 +434,7 @@ impl Document {
         for x in &index.objects {
             let kind = match x.reference.kind {
                 K::Part if !deformer => TreeNodeKind::Part,
+                kind if !deformer && kind.is_skeletal() => TreeNodeKind::Skeletal(kind),
                 K::Mesh => TreeNodeKind::Mesh,
                 K::Deformer => match self.model().transform(&x.reference.id).map(|t| t.kind()) {
                     Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
@@ -445,13 +446,13 @@ impl Document {
             node.offscreen =
                 kind == TreeNodeKind::Part && self.model().offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
-            node.visible = Some(
+            node.visible = (!x.reference.kind.is_skeletal()).then(|| {
                 !self
                     .model()
                     .editor_state()
                     .get(&x.reference.id)
-                    .hidden_in_editor,
-            );
+                    .hidden_in_editor
+            });
             if kind == TreeNodeKind::Mesh {
                 node.triangles = self.model().mesh(&node.id).map(|m| m.triangles.len());
             }
@@ -468,7 +469,12 @@ impl Document {
         let mut unowned = Vec::new();
         let mut broken = Vec::new();
         for (i, r) in references.iter().enumerate() {
-            let edge = index.outgoing(r).find(|e| e.kind == relation);
+            let parent_relation = if r.kind.is_skeletal() && r.kind != K::Rig {
+                R::RigParent
+            } else {
+                relation
+            };
+            let edge = index.outgoing(r).find(|e| e.kind == parent_relation);
             let parent = edge.and_then(|e| slots.get(&e.target)).copied();
             if let Some(e) = edge.filter(|_| parent.is_none()) {
                 nodes[i].diagnostic = Some(format!("Missing parent: {}", e.target.id));
@@ -520,6 +526,59 @@ impl Document {
             &broken,
             &mut nodes,
         );
+        if !deformer && let Some(rig_row) = references.iter().position(|r| r.kind == K::Rig) {
+            for (kind, key, label) in [
+                (K::Skin, "skins", "Skins"),
+                (K::RigConstraint, "constraints", "Constraints"),
+            ] {
+                let children: Vec<_> = references
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| (r.kind == kind).then_some(i))
+                    .collect();
+                if children.is_empty() {
+                    continue;
+                }
+                let group = nodes.len();
+                nodes.push(TreeNode::new(
+                    format!("{}/{key}", references[rig_row].id),
+                    label.into(),
+                    TreeNodeKind::Group,
+                ));
+                parents.push(Some(rig_row));
+                for child in children {
+                    parents[child] = Some(group);
+                }
+            }
+            for (i, skin) in references
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.kind == K::Skin)
+            {
+                for edge in index
+                    .outgoing(skin)
+                    .filter(|e| e.target.kind == K::RigAttachment)
+                {
+                    let placeholder = crate::ObjectRef::new(K::Placeholder, &edge.detail);
+                    let slot = index
+                        .outgoing(&placeholder)
+                        .find(|e| e.kind == R::RigParent);
+                    let slot_name = slot.map(|e| index.name(&e.target)).unwrap_or("");
+                    let mut node = TreeNode::new(
+                        format!("{}/{}", skin.id, placeholder.id),
+                        format!(
+                            "{slot_name} / {} → {}",
+                            index.name(&placeholder),
+                            index.name(&edge.target)
+                        ),
+                        TreeNodeKind::Skeletal(K::RigAttachment),
+                    );
+                    node.mapped_attachment = Some(edge.target.clone());
+                    nodes.push(node);
+                    parents.push(Some(i));
+                }
+            }
+        }
         let mut tree = nest_nodes(nodes, parents);
         let model_read_guard_54 = self.model();
         let order = model_read_guard_54.hierarchy_order();

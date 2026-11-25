@@ -54,7 +54,15 @@ impl ObjectKind {
             Self::Deformer => K::Transform,
             Self::ParameterGroup => K::CdiParameterGroup,
             Self::GlueBinding => K::Glue,
-            Self::Document | Self::Unresolved => return None,
+            Self::Rig
+            | Self::Bone
+            | Self::Slot
+            | Self::Placeholder
+            | Self::Skin
+            | Self::RigAttachment
+            | Self::RigConstraint
+            | Self::Document
+            | Self::Unresolved => return None,
             Self::Part => K::Part,
             Self::Mesh => K::Mesh,
             Self::Offscreen => K::Offscreen,
@@ -277,7 +285,15 @@ impl Document {
                 states!(self.model().reference_capabilities(kind, &object.id); Inspect=>inspect, Patch=>patch, CreateChild=>create_child, Move=>move_object, Reorder=>move_object,
                     Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
             }
-            ObjectKind::Document | ObjectKind::Unresolved => unreachable!(),
+            ObjectKind::Rig
+            | ObjectKind::Bone
+            | ObjectKind::Slot
+            | ObjectKind::Placeholder
+            | ObjectKind::Skin
+            | ObjectKind::RigAttachment
+            | ObjectKind::RigConstraint
+            | ObjectKind::Document
+            | ObjectKind::Unresolved => unreachable!(),
         }
         Ok(result)
     }

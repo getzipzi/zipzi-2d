@@ -15,7 +15,7 @@ fn scene_creation_commands_share_native_owner_availability_and_reject_stale_targ
         CommandId::CreatePart,
         CommandId::CreateMesh,
         CommandId::CreateWarp,
-        CommandId::CreateRotation,
+        CommandId::CreateBone,
         CommandId::CreateOffscreen,
     ];
     for id in commands {
@@ -108,7 +108,7 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
         CommandId::CreatePart,
         CommandId::CreateMesh,
         CommandId::CreateWarp,
-        CommandId::CreateRotation,
+        CommandId::CreateBone,
         CommandId::CreateOffscreen,
     ] {
         assert!(!editor.command_available(editor.command(id)));

@@ -154,6 +154,7 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
             item(CommandId::ManualPadSource),
         ])),
         MenuItem::submenu(Menu::new(t!("menu.deformer_visibility")).items([
+            item(CommandId::ToggleBones),
             item(CommandId::ToggleAncestorDeformers),
             item(CommandId::ToggleDeformers),
         ])),

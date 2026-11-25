@@ -32,9 +32,10 @@ use std::sync::Arc;
 use zipzi_core::state::DocumentState;
 
 pub use overlay::{
-    CanvasGestureKind, CanvasSelectionOperation, GluePointState, OverlayDeformer, OverlayGlue,
-    OverlayGluePoint, OverlayHandle, OverlayMeshStyle, OverlayRotationBone, OverlaySelectionBrush,
-    OverlaySelectionWeights, OverlaySnapshot, OverlayVertex, OverlayVertexKind,
+    CanvasGestureKind, CanvasSelectionOperation, GluePointState, OverlayBone, OverlayDeformer,
+    OverlayGlue, OverlayGluePoint, OverlayHandle, OverlayMeshStyle, OverlayRotationBone,
+    OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot, OverlayVertex,
+    OverlayVertexKind,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub enum ToolId {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeformerVisibility {
+    pub hide_bones: bool,
     pub hide_unselected_warps: bool,
     pub hide_unselected_rotations: bool,
     pub ancestors: bool,

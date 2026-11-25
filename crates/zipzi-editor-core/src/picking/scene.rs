@@ -7,6 +7,55 @@ use std::{
 };
 use zipzi_core::evaluation::{GlueOperation, RenderCommand};
 
+#[derive(Default, Debug)]
+pub(crate) struct CanvasSkeleton {
+    pub(crate) bones: Vec<(ObjectRef, ModelPoint, ModelPoint)>,
+    /// Setup selection resolved by the same rig evaluator as the artwork.
+    pub(crate) slots: HashMap<String, (ObjectRef, Option<String>)>,
+}
+impl CanvasSkeleton {
+    fn capture(model: &zipzi_core::state::DocumentState) -> Self {
+        let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
+            return Self::default();
+        };
+        let point = |[x, y]: [f64; 2]| ModelPoint {
+            x: x as f32,
+            y: y as f32,
+        };
+        let bones = rig
+            .bones
+            .iter()
+            .zip(prepared.setup_worlds())
+            .map(|(bone, world)| {
+                (
+                    ObjectRef::new(K::Bone, &bone.id),
+                    point(world.origin),
+                    point(world.point([f64::from(bone.length), 0.])),
+                )
+            })
+            .collect();
+        let selected = prepared
+            .pose_attachments(Default::default())
+            .unwrap_or_default();
+        let slots = rig
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let mesh = selected
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .and_then(|a| rig.attachments.get(a))
+                    .filter(|a| !a.mesh_id.is_empty())
+                    .map(|a| a.mesh_id.clone());
+                (s.id.clone(), (ObjectRef::new(K::Bone, &s.bone_id), mesh))
+            })
+            .collect();
+        Self { bones, slots }
+    }
+}
+
 impl CanvasScene {
     fn capture_parameter_values(
         source: &SceneSnapshot,
@@ -368,6 +417,7 @@ impl CanvasScene {
             (glue_operations.into(), map)
         };
         let mut scene = Self {
+            skeleton: Arc::new(CanvasSkeleton::capture(&model)),
             parameter_values,
             beziers: HashMap::new(),
             meshes,
@@ -437,6 +487,7 @@ impl CanvasScene {
         Self {
             parameter_values,
             beziers: self.beziers.clone(),
+            skeleton: self.skeleton.clone(),
             glue_operations: self.glue_operations.clone(),
             glue_map: self.glue_map.clone(),
             meshes: self.meshes.clone(),

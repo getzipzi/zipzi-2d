@@ -27,6 +27,18 @@ fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
+pub(super) fn find_node<'a>(
+    nodes: &'a [zipzi_editor_core::TreeNode],
+    object: &ObjectRef,
+) -> Option<&'a zipzi_editor_core::TreeNode> {
+    nodes.iter().find_map(|node| {
+        if node.reference().as_ref() == Some(object) {
+            Some(node)
+        } else {
+            find_node(&node.children, object)
+        }
+    })
+}
 fn inspected(h: &Harness, cx: &TestAppContext) -> ObjectRef {
     h.view.read_with(cx, |view, _| {
         view.editor
@@ -409,7 +421,7 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
     for (offset, (label, kind)) in [
         ("New Mesh", K::Mesh),
         ("New Warp", K::WarpDeformer),
-        ("New Rotation", K::RotationDeformer),
+        ("New Bone", K::Skeletal(zipzi_editor_core::ObjectKind::Bone)),
     ]
     .into_iter()
     .enumerate()
@@ -428,12 +440,7 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
             let doc = view.editor.document().unwrap();
             let tree = doc.part_tree();
             let owner = tree.iter().find(|node| node.id == part.id).unwrap();
-            assert!(
-                owner
-                    .children
-                    .iter()
-                    .any(|node| node.id == created.id && node.kind == kind)
-            );
+            assert_eq!(find_node(&owner.children, &created).unwrap().kind, kind);
             assert_eq!(doc.history_lengths(), (offset + 2, 0));
             assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
         });

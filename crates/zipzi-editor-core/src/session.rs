@@ -446,6 +446,12 @@ impl DocumentSession {
                     !self.modeling.tools.deformer_visibility.all;
                 return Ok(());
             }
+            EditorCommand::ToggleBones => {
+                let visibility = &mut self.modeling.tools.deformer_visibility;
+                visibility.hide_bones = !visibility.hide_bones;
+                self.modeling.tools.clear_hover();
+                return Ok(());
+            }
             EditorCommand::ToggleAncestorDeformers => {
                 self.modeling.tools.deformer_visibility.ancestors =
                     !self.modeling.tools.deformer_visibility.ancestors;
@@ -529,12 +535,11 @@ impl DocumentSession {
             }
             EditorCommand::SetBoneSetup {
                 bone,
-                local,
                 expected_revision,
             } => self
                 .document
                 .edit_skeleton(expected_revision, "Edit bone setup", |c| {
-                    c.set_bone_setup(&bone, local)
+                    c.set_bone_definition(bone)
                 }),
             EditorCommand::SetSetupSkins {
                 skins,

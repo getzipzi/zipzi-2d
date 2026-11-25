@@ -9,6 +9,29 @@ use crate::{
 use std::collections::HashSet;
 
 impl CanvasScene {
+    fn bone_hits<'a>(
+        &'a self,
+        point: ViewportPoint,
+        transform: ViewportTransform,
+        locks: &'a crate::ObjectStateIndex,
+    ) -> impl Iterator<Item = (&'a ObjectRef, f32, f32)> {
+        self.skeleton
+            .bones
+            .iter()
+            .filter_map(move |(object, origin, tip)| {
+                let state = locks.state(object);
+                if !self.in_isolation_scope(object) || !state.visible() || state.locked() {
+                    return None;
+                }
+                let a = transform.to_viewport(*origin);
+                let b = transform.to_viewport(*tip);
+                let joint = distance2(point, a);
+                let shaft = segment_distance2(point, a, b);
+                (joint <= POINT_HIT_RADIUS.powi(2) || shaft <= LINE_HIT_RADIUS.powi(2))
+                    .then_some((object, joint, shaft))
+            })
+    }
+
     fn warp_outline_hits(
         &self,
         point: ViewportPoint,
@@ -89,6 +112,12 @@ impl CanvasScene {
                 hits.push((selection.contains(target.object()), class, distance, target));
             }
         };
+        if tool == ToolId::Select && !visibility.hide_bones {
+            for (object, joint, shaft) in self.bone_hits(point, t, locks) {
+                add(0, HitTarget::Object(object.clone()), joint);
+                add(1, HitTarget::Object(object.clone()), shaft);
+            }
+        }
         for object in selection
             .iter()
             .filter(|o| o.kind == K::Mesh && !locks.is_locked(o))
@@ -322,6 +351,12 @@ impl CanvasScene {
         let mut objects = Vec::new();
         if let Some(hit) = self.hit_with_state(point, t, selection, tool, visibility, locks, None) {
             objects.push(hit.object().clone());
+        }
+        if tool == ToolId::Select && !visibility.hide_bones {
+            objects.extend(
+                self.bone_hits(point, t, locks)
+                    .map(|(object, _, _)| object.clone()),
+            );
         }
         // Include every overlapping bone, even with no drawable beneath it.
         if tool != ToolId::Hand {

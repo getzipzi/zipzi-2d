@@ -57,6 +57,11 @@ impl ObjectStateIndex {
                 (!part.is_empty()).then(|| ObjectRef::new(K::Part, part)),
             );
         };
+        if let Some(rig) = model.rig() {
+            for bone in &rig.bones {
+                add(K::Bone, &bone.id, rig.part_id.as_str());
+            }
+        }
         for id in model.part_order() {
             if let Some(p) = model.part(id) {
                 add(K::Part, id, &p.parent_id);

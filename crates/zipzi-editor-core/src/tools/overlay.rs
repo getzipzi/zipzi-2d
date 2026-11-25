@@ -33,6 +33,13 @@ pub struct OverlayDeformer {
     pub hovered: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct OverlayBone {
+    pub origin: ViewportPoint,
+    pub tip: ViewportPoint,
+    pub selected: bool,
+    pub hovered: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct OverlayRotationBone {
     pub points: [ViewportPoint; 4],
     pub scale: f32,
@@ -120,6 +127,7 @@ pub struct OverlaySnapshot {
     pub warp_frame_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Selected bone outlines use a stronger stroke.
     pub rotation_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    pub bones: Vec<OverlayBone>,
     pub rotation_bones: Vec<OverlayRotationBone>,
     pub rotation_length_adjusting: bool,
     pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
@@ -324,6 +332,42 @@ impl ToolController {
                 .map(super::gesture::Gesture::kind),
             ..Default::default()
         };
+        if self.active == super::ToolId::Select
+            && !self.deformer_visibility.hide_bones
+            && !scene.skeleton.bones.is_empty()
+        {
+            let states = document.object_state_index();
+            let mut selected_bones: HashSet<_> = selection
+                .iter()
+                .filter(|o| o.kind == ObjectKind::Bone)
+                .collect();
+            for slot in selection.iter().filter(|o| o.kind == ObjectKind::Slot) {
+                if let Some((bone, mesh)) = scene.skeleton.slots.get(&slot.id) {
+                    selected_bones.insert(bone);
+                    if let Some(mesh) = mesh
+                        .as_ref()
+                        .filter(|id| scene.mesh_visible(id))
+                        .and_then(|id| scene.mesh(id))
+                    {
+                        out.accent_lines.extend(
+                            mesh.boundary
+                                .iter()
+                                .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                        );
+                    }
+                }
+            }
+            for (object, origin, tip) in &scene.skeleton.bones {
+                if scene.in_isolation_scope(object) && states.state(object).visible() {
+                    out.bones.push(OverlayBone {
+                        origin: t.to_viewport(*origin),
+                        tip: t.to_viewport(*tip),
+                        selected: selected_bones.contains(object),
+                        hovered: hovered_target.as_ref().map(HitTarget::object) == Some(object),
+                    });
+                }
+            }
+        }
         out.glue_labels = self.glue_labels(document, frame);
         if self.active == super::ToolId::Glue {
             let model = document.model();

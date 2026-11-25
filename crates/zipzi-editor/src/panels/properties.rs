@@ -11,6 +11,7 @@ pub(crate) mod physics;
 mod rich_controls;
 mod rows;
 mod selection;
+mod skeleton;
 mod table;
 mod texture;
 use crate::properties;
@@ -357,6 +358,7 @@ impl PropertiesPanel {
             Row::AnimationActions(object) => {
                 Some(SharedString::from(format!("expression-action-new-{}", object.id)).into())
             }
+            Row::BoneSetup(_) => Some("skeletal-setup".into()),
             Row::GlueActions(_) => Some("glue-paint-weights".into()),
             Row::GlueFollow(_) => Some("property-glue-follow".into()),
             Row::Value { field, .. } => {
@@ -461,6 +463,7 @@ impl PropertiesPanel {
             Row::DeformerOriginal => self.deformer_original_actions(cx),
             Row::AnimationActions(object) => self.animation_actions(object, cx),
             Row::BusinessActions(object) => self.business_actions(object, cx),
+            Row::BoneSetup(object) => self.bone_setup(object, window, cx),
             Row::GlueActions(object) => self.glue_actions(object, cx),
             Row::GlueFollow(object) => self.glue_follow(object, cx),
             Row::Field(id) => self.render_field(*id, window, cx),

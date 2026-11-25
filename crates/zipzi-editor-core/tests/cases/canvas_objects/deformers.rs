@@ -1337,6 +1337,7 @@ fn regular_warp_outline_picking_visibility_and_selection() -> anyhow::Result<()>
                 &[],
                 ToolId::Select,
                 DeformerVisibility {
+                    hide_bones: false,
                     hide_unselected_warps: true,
                     hide_unselected_rotations: true,
                     ..Default::default()

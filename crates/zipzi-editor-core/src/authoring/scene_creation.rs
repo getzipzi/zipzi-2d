@@ -14,11 +14,13 @@ pub enum SceneObjectType {
     Mesh,
     Warp,
     Rotation,
+    Bone,
     Offscreen,
 }
 impl SceneObjectType {
     pub fn object_kind(self) -> ObjectKind {
         match self {
+            Self::Bone => ObjectKind::Bone,
             Self::Part => ObjectKind::Part,
             Self::Mesh => ObjectKind::Mesh,
             Self::Warp | Self::Rotation => ObjectKind::Deformer,
@@ -39,6 +41,7 @@ impl SceneObjectCreationPlan {
 }
 #[derive(Clone, Debug)]
 enum CreationPlan {
+    Bone(crate::EditPreview<ObjectRef>),
     Organization(crate::EditPreview<zipzi_core::state::OrganizationOutcome>),
     Scene(crate::EditPreview<zipzi_core::state::SceneOutcome>),
 }
@@ -70,6 +73,10 @@ impl Document {
             return Err(
                 zipzi_core::Status::error("PROJECT_BUSY", "A project save is outstanding").into(),
             );
+        }
+        if kind == SceneObjectType::Bone {
+            self.bone_placement(projection, selection)?;
+            return Ok(());
         }
         if matches!(kind, SceneObjectType::Warp | SceneObjectType::Rotation) {
             self.ensure_editable(&self.deformer_creation_members(selection)?)?;
@@ -169,6 +176,9 @@ impl Document {
             projection != PaletteProjection::Parameters,
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
+        if kind == SceneObjectType::Bone {
+            return self.plan_bone_creation(projection, name, selection, empty_origin);
+        }
         if projection == PaletteProjection::Deformation {
             anyhow::ensure!(
                 selection
@@ -293,7 +303,7 @@ impl Document {
                             }),
                         },
                         SceneObjectType::Offscreen => SceneCreate::Offscreen,
-                        SceneObjectType::Part => unreachable!(),
+                        SceneObjectType::Part | SceneObjectType::Bone => unreachable!(),
                     },
                     part_id,
                     parent_id,
@@ -302,6 +312,122 @@ impl Document {
                 })?)
             },
         })
+    }
+
+    fn plan_bone_creation(
+        &self,
+        projection: PaletteProjection,
+        name: String,
+        selection: &[ObjectRef],
+        empty_origin: Option<crate::ModelPoint>,
+    ) -> anyhow::Result<SceneObjectCreationPlan> {
+        let name = name.trim();
+        anyhow::ensure!(!name.is_empty(), "Object name is required");
+        let (part, parent) = self.bone_placement(projection, selection)?;
+        let model = self.model();
+        let mut display_name = name.to_owned();
+        if let Some(rig) = model.rig() {
+            let names: std::collections::HashSet<_> =
+                rig.bones.iter().map(|b| b.name.as_str()).collect();
+            for i in 2.. {
+                if !names.contains(display_name.as_str()) {
+                    break;
+                }
+                display_name = format!("{name} {i}");
+            }
+        }
+        let origin = empty_origin.unwrap_or_default();
+        let setup = match &parent {
+            Some((_, length)) => zipzi_core::skeleton::BoneLocal {
+                x: *length,
+                ..Default::default()
+            },
+            None => zipzi_core::skeleton::BoneLocal {
+                x: origin.x,
+                y: origin.y,
+                ..Default::default()
+            },
+        };
+        let bone = zipzi_core::skeleton::Bone {
+            id: Uuid::new_v4().to_string(),
+            name: display_name,
+            parent_id: parent.map(|(id, _)| id),
+            length: crate::deformer::ROTATION_BONE_LENGTH,
+            inherit: Default::default(),
+            setup,
+        };
+        let preview =
+            crate::EditPreview::prepare(&self.session, "Create bone", None, move |commands| {
+                let part_id = if let Some(id) = part {
+                    id
+                } else {
+                    let id = Uuid::new_v4().to_string();
+                    commands.edit_organization(OrganizationEdit::CreatePart {
+                        part: zipzi_core::Part {
+                            id: id.clone(),
+                            name: "Skeleton".into(),
+                            ..Default::default()
+                        },
+                        before: None,
+                    })?;
+                    id
+                };
+                let object = ObjectRef::new(ObjectKind::Bone, &bone.id);
+                commands.create_bone(part_id.into(), bone)?;
+                Ok(object)
+            })?;
+        Ok(SceneObjectCreationPlan {
+            projection,
+            plan: CreationPlan::Bone(preview),
+        })
+    }
+
+    /// The selected bone owns the new joint. Selecting the rig or its part adds a child to the root.
+    fn bone_placement(
+        &self,
+        projection: PaletteProjection,
+        selection: &[ObjectRef],
+    ) -> anyhow::Result<(Option<String>, Option<(String, f32)>)> {
+        anyhow::ensure!(
+            projection == PaletteProjection::Organization,
+            AuthoringPlanningError::new("NO_SCENE_COLLECTION")
+        );
+        let model = self.model();
+        let rig = model.rig();
+        let selected_part = match selection {
+            [] => None,
+            [o] if o.kind == ObjectKind::Part && model.part(&o.id).is_some() => Some(o.id.as_str()),
+            [o] if o.kind == ObjectKind::Bone
+                && rig.is_some_and(|r| r.bones.iter().any(|b| b.id == o.id)) =>
+            {
+                None
+            }
+            [o] if o.kind == ObjectKind::Rig && rig.is_some_and(|r| r.id == o.id) => None,
+            _ => anyhow::bail!(AuthoringPlanningError::new("EXPECTED_BONE_OR_PART")),
+        };
+        let owner = rig.map(|r| r.part_id.as_str()).or(selected_part);
+        anyhow::ensure!(
+            selected_part.is_none() || owner == selected_part,
+            AuthoringPlanningError::new("RIG_PART_MISMATCH")
+        );
+        if let Some(id) = owner {
+            self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, id)])?;
+        }
+        let parent = rig.and_then(|rig| {
+            rig.bones.iter().find(|b| {
+                if let [o] = selection
+                    && o.kind == ObjectKind::Bone
+                {
+                    b.id == o.id
+                } else {
+                    b.parent_id.is_none()
+                }
+            })
+        });
+        Ok((
+            owner.map(str::to_owned),
+            parent.map(|b| (b.id.clone(), b.length)),
+        ))
     }
 
     fn deformation_creation_container(
@@ -501,6 +627,16 @@ impl Document {
         plan: &SceneObjectCreationPlan,
     ) -> anyhow::Result<OperationResult> {
         match &plan.plan {
+            CreationPlan::Bone(plan) => {
+                self.ensure_authoring_idle()?;
+                let receipt = plan.publish(&mut self.session)?;
+                self.pristine_blank = None;
+                self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+                self.context.reconcile(&self.object_index());
+                let mut result = self.authoring_result(receipt);
+                result.suggested_selection = vec![plan.outcome.clone()];
+                Ok(result)
+            }
             CreationPlan::Organization(plan) => self.execute_organization_authoring(plan),
             CreationPlan::Scene(plan) => self.execute_scene_authoring(plan),
         }

@@ -336,6 +336,27 @@ impl CanvasDrawList {
                 1.,
                 false,
             );
+            for bone in &overlay.bones {
+                let color = if bone.selected {
+                    p.mesh_selected
+                } else if bone.hovered {
+                    p.deformer_frame
+                } else {
+                    alpha(p.deformer, 0.8)
+                };
+                let origin = pt(bone.origin);
+                b.line(
+                    origin,
+                    pt(bone.tip),
+                    if bone.selected { 2.0 } else { 1.25 },
+                    color,
+                );
+                let joint = [(0., -3.), (3., 0.), (0., 3.), (-3., 0.)]
+                    .map(|(dx, dy)| [origin[0] + dx, origin[1] + dy]);
+                for i in 0..4 {
+                    b.line(joint[i], joint[(i + 1) % 4], 1.5, color);
+                }
+            }
             for d in &overlay.deformers {
                 let opacity = if d.outline_only {
                     if d.hovered {

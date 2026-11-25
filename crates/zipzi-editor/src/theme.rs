@@ -147,7 +147,9 @@ pub(crate) fn object_icon(kind: TreeNodeKind, theme: &Theme) -> Hsla {
     match kind {
         TreeNodeKind::Mesh => color(theme, 0x73b8b1, 0x327d76),
         TreeNodeKind::WarpDeformer => color(theme, 0xb3a0d6, 0x7958a6),
-        TreeNodeKind::RotationDeformer => color(theme, 0xb5c76a, 0x667c20),
+        TreeNodeKind::Skeletal(_) | TreeNodeKind::RotationDeformer => {
+            color(theme, 0xb5c76a, 0x667c20)
+        }
         TreeNodeKind::Group | TreeNodeKind::Part | TreeNodeKind::Offscreen => {
             theme.muted_foreground
         }

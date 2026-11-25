@@ -193,6 +193,11 @@ impl CanvasTopology {
         let mut meshes = HashMap::new();
         let mut controls = HashMap::new();
         let mut glues = Vec::new();
+        if let Some(rig) = model.rig() {
+            for b in &rig.bones {
+                index.add(K::Bone, &b.id, &b.name, rig.part_id.as_str(), "");
+            }
+        }
         for id in model.part_order() {
             if let Some(p) = model.part(id) {
                 index.add(K::Part, id, &p.name, &p.parent_id, "");

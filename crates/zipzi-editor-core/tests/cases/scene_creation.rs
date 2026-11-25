@@ -274,3 +274,110 @@ fn unavailable_or_stale_creation_preserves_context_history_and_redo() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Result<()> {
+    use zipzi_editor_core::{EditorCommand, HitTarget, ModelPoint, ToolId, ViewportMetrics};
+    let mut doc = Document::new_blank()?;
+    let root = create(&mut doc, T::Bone, &[])?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let snapshot = doc.skeletal_document();
+    let rig = snapshot.rig().unwrap();
+    assert_eq!(rig.bones.len(), 2);
+    assert_eq!(rig.bones[1].parent_id.as_deref(), Some(root.id.as_str()));
+    let length = rig.bones[0].length;
+    assert_eq!(rig.bones[1].setup.x, length);
+    assert_eq!(doc.history_lengths(), (2, 0));
+    let tree = doc.part_tree();
+    let owner = tree.iter().find(|n| n.id == rig.part_id.as_str()).unwrap();
+    assert_eq!(
+        owner.children[0].children[0].reference(),
+        Some(root.clone())
+    );
+    assert_eq!(
+        owner.children[0].children[0].children[0].reference(),
+        Some(child.clone())
+    );
+
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(view, 1., None)?;
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    let middle = frame.transform.to_viewport(ModelPoint {
+        x: length * 1.5,
+        y: 0.,
+    });
+    assert_eq!(
+        frame.geometry.hit(
+            middle,
+            frame.transform,
+            &[],
+            ToolId::Select,
+            Default::default()
+        ),
+        Some(HitTarget::Object(child.clone()))
+    );
+    assert!(editor.present_frame(frame));
+    editor.execute(EditorCommand::SelectObject(child.clone()))?;
+    assert!(
+        editor
+            .overlay_for_viewport(view)
+            .bones
+            .iter()
+            .any(|b| b.selected)
+    );
+    let revision = editor.document().unwrap().model_generation();
+    let mut local = rig.bones[1].setup;
+    local.rotation = 45.;
+    editor.execute(EditorCommand::SetBoneSetup {
+        bone: zipzi_core::skeleton::Bone {
+            setup: local,
+            ..rig.bones[1].clone()
+        },
+        expected_revision: revision,
+    })?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .object_index()
+            .get(&child)
+            .unwrap()
+            .properties["setup"]["rotation"],
+        45.
+    );
+
+    let updated = editor.preview_for(view)?.canvas.unwrap();
+    let delta = length * std::f32::consts::FRAC_1_SQRT_2;
+    let expected = updated.transform.to_viewport(ModelPoint {
+        x: length + delta,
+        y: delta,
+    });
+    assert!(editor.present_frame(updated));
+    let overlay = editor.overlay_for_viewport(view);
+    let drawn = overlay.bones.iter().find(|b| b.selected).unwrap();
+    assert!((drawn.tip.x - expected.x).abs() < 1e-3 && (drawn.tip.y - expected.y).abs() < 1e-3);
+
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("bones.zipzi");
+    let task = editor.prepare_save(view.document, &path, false)?;
+    editor.finish_save(&mut task.run())?;
+    let reopened = Document::open(&path)?;
+    assert_eq!(
+        reopened.skeletal_document().rig().unwrap().bones[1].setup,
+        local
+    );
+    assert_eq!(reopened.part_tree(), editor.document().unwrap().part_tree());
+    for _ in 0..3 {
+        editor.execute(EditorCommand::Undo)?;
+    }
+    let doc = editor.document().unwrap();
+    assert!(doc.skeletal_document().rig().is_none());
+    assert!(doc.part_tree().is_empty());
+    Ok(())
+}

@@ -13,6 +13,7 @@ pub enum TreeNodeKind {
     Mesh,
     WarpDeformer,
     RotationDeformer,
+    Skeletal(crate::ObjectKind),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +21,8 @@ pub struct TreeNode {
     pub id: String,
     pub name: String,
     pub kind: TreeNodeKind,
+    /// Skin entries have distinct row identities and inspect the mapped attachment.
+    pub mapped_attachment: Option<crate::ObjectRef>,
     pub diagnostic: Option<String>,
     pub triangles: Option<usize>,
     pub visible: Option<bool>,
@@ -33,6 +36,7 @@ impl TreeNode {
             id,
             name,
             kind,
+            mapped_attachment: None,
             diagnostic: None,
             triangles: None,
             visible: None,
@@ -44,12 +48,16 @@ impl TreeNode {
 
 impl TreeNode {
     pub fn reference(&self) -> Option<crate::ObjectRef> {
+        if let Some(target) = &self.mapped_attachment {
+            return Some(target.clone());
+        }
         use crate::ObjectKind as K;
         let kind = match self.kind {
             TreeNodeKind::Group => return None,
             TreeNodeKind::Part => K::Part,
             TreeNodeKind::Offscreen => K::Offscreen,
             TreeNodeKind::Mesh => K::Mesh,
+            TreeNodeKind::Skeletal(kind) => kind,
             _ => K::Deformer,
         };
         Some(crate::ObjectRef::new(kind, &self.id))

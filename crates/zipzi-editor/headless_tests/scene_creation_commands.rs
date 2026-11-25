@@ -235,7 +235,7 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
         CommandSource::NativeMenu,
         CommandSource::Shortcut,
     ] {
-        for id in [C::CreateMesh, C::CreateWarp, C::CreateRotation] {
+        for id in [C::CreateMesh, C::CreateWarp, C::CreateBone] {
             select(&h, part.clone(), cx);
             invoke(&h, id, source, cx);
             history += 1;
@@ -247,14 +247,8 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
             h.view.read_with(cx, |view, _| {
                 let doc = view.editor.document().unwrap();
                 let tree = doc.part_tree();
-                assert!(
-                    tree.iter()
-                        .find(|n| n.id == part.id)
-                        .unwrap()
-                        .children
-                        .iter()
-                        .any(|n| n.id == created.id)
-                );
+                let owner = tree.iter().find(|n| n.id == part.id).unwrap();
+                assert!(super::scene_creation::find_node(&owner.children, &created).is_some());
                 assert_eq!(doc.history_lengths(), (history, 0));
                 assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
             });
@@ -537,4 +531,51 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
     assert!(!native_action(&h, C::CreateMesh, cx).2);
     select(&h, part, cx);
     assert!(native_action(&h, C::CreateMesh, cx).2);
+}
+
+#[gpui_kit::test]
+fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut TestAppContext) {
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    assert_eq!(bone.kind, K::Bone);
+    cx.update_window(h.window, |_, window, cx| window.click("skeletal-setup", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| {
+        for (field, value) in [
+            ("bone-setup-name", "Head"),
+            ("bone-setup-length", "-64"),
+            ("bone-setup-rotation", "31.5"),
+        ] {
+            window.click(field, cx);
+            super::properties::select_all(window, cx);
+            window.input(value, cx);
+        }
+        window.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let angle = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.context().inspected.as_ref(), Some(&bone));
+            doc.object_index().get(&bone).unwrap().properties["setup"]["rotation"]
+                .as_f64()
+                .unwrap()
+        })
+    };
+    assert_eq!(angle(cx), 31.5);
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let root = &model.rig().unwrap().bones[0];
+        assert_eq!(
+            (&root.id, root.name.as_str(), root.length),
+            (&bone.id, "Head", -64.)
+        );
+        assert_eq!(doc.history_lengths(), (2, 0));
+    });
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    assert_eq!(angle(cx), 0.);
 }

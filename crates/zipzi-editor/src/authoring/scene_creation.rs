@@ -7,13 +7,12 @@ pub(crate) const COMMANDS: [CommandId; 4] = [
     CommandId::CreatePart,
     CommandId::CreateMesh,
     CommandId::CreateWarp,
-    CommandId::CreateRotation,
+    CommandId::CreateBone,
 ];
 
-pub(crate) const DEFORMATION_COMMANDS: [CommandId; 3] = [
+pub(crate) const DEFORMATION_COMMANDS: [CommandId; 2] = [
     CommandId::CreateDeformationMesh,
     CommandId::CreateDeformationWarp,
-    CommandId::CreateDeformationRotation,
 ];
 pub(crate) fn all_commands() -> impl Iterator<Item = CommandId> {
     COMMANDS
@@ -24,6 +23,7 @@ pub(crate) fn all_commands() -> impl Iterator<Item = CommandId> {
 
 pub(crate) fn default_name(kind: SceneObjectType) -> String {
     t!(match kind {
+        SceneObjectType::Bone => "skeletal.bone",
         SceneObjectType::Part => "editor.tree_type_part",
         SceneObjectType::Mesh => "editor.tree_type_mesh",
         SceneObjectType::Warp => "editor.tree_type_warp",
@@ -34,10 +34,12 @@ pub(crate) fn default_name(kind: SceneObjectType) -> String {
 }
 
 pub(crate) fn creation_error(error: &anyhow::Error) -> String {
-    if super::error_code(error) == Some("OFFSCREEN_REQUIRES_PART") {
-        return t!("authoring.offscreen_requires_part").into_owned();
+    match super::error_code(error) {
+        Some("OFFSCREEN_REQUIRES_PART") => t!("authoring.offscreen_requires_part").into_owned(),
+        Some("EXPECTED_BONE_OR_PART") => t!("authoring.expected_bone_or_part").into_owned(),
+        Some("RIG_PART_MISMATCH") => t!("authoring.rig_part_mismatch").into_owned(),
+        _ => super::authoring_error(error),
     }
-    super::authoring_error(error)
 }
 
 impl EditorView {

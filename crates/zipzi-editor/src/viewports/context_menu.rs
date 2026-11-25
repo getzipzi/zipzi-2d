@@ -236,9 +236,18 @@ impl ViewportSurface {
         menu = menu.separator();
         let state = owner.read(cx);
         for (command, checked) in [
+            (CommandId::ToggleBones, !visibility.hide_bones),
             (CommandId::ToggleAncestorDeformers, visibility.ancestors),
             (CommandId::ToggleDeformers, visibility.all),
         ] {
+            if command == CommandId::ToggleBones
+                && state
+                    .editor
+                    .document()
+                    .is_none_or(|d| d.skeletal_document().rig().is_none())
+            {
+                continue;
+            }
             let invocation = state.editor.command_for_viewport(
                 command,
                 binding,

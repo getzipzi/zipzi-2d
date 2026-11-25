@@ -5,8 +5,7 @@ use std::path::PathBuf;
 /// UI-independent editing intent. Model changes always go through Document and the SDK.
 pub enum EditorCommand {
     SetBoneSetup {
-        bone: String,
-        local: zipzi_core::skeleton::BoneLocal,
+        bone: zipzi_core::skeleton::Bone,
         expected_revision: u64,
     },
     SetSetupSkins {
@@ -68,6 +67,7 @@ pub enum EditorCommand {
         constrained: bool,
     },
     ToggleDeformers,
+    ToggleBones,
     ToggleAncestorDeformers,
     ToggleDeformerGrid,
     ToggleWarpWhole,
@@ -145,6 +145,7 @@ impl EditorCommand {
                 | Self::ApplyMeshGeneration(_)
                 | Self::SetMeshConstraint { .. }
                 | Self::ToggleDeformers
+                | Self::ToggleBones
                 | Self::ToggleAncestorDeformers
                 | Self::ToggleDeformerGrid
                 | Self::ToggleWarpWhole

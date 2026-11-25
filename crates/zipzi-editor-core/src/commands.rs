@@ -106,16 +106,14 @@ pub enum CommandId {
     CreateMesh,
     #[serde(rename = "scene.create-warp")]
     CreateWarp,
-    #[serde(rename = "scene.create-rotation")]
-    CreateRotation,
+    #[serde(rename = "scene.create-bone")]
+    CreateBone,
     #[serde(rename = "scene.create-offscreen")]
     CreateOffscreen,
     #[serde(rename = "deformation.create-mesh")]
     CreateDeformationMesh,
     #[serde(rename = "deformation.create-warp")]
     CreateDeformationWarp,
-    #[serde(rename = "deformation.create-rotation")]
-    CreateDeformationRotation,
     #[serde(rename = "parameter.create")]
     CreateParameter,
     #[serde(rename = "parameter.edit")]
@@ -188,6 +186,8 @@ pub enum CommandId {
     ManualPadSource,
     #[serde(rename = "view.deformers")]
     ToggleDeformers,
+    #[serde(rename = "view.bones")]
+    ToggleBones,
     #[serde(rename = "view.ancestor-deformers")]
     ToggleAncestorDeformers,
     #[serde(rename = "tool.cancel")]
@@ -453,13 +453,7 @@ specs![
     ),
     (CreateMesh, "authoring.new_mesh", Document, false, []),
     (CreateWarp, "authoring.new_warp", Document, false, []),
-    (
-        CreateRotation,
-        "authoring.new_rotation",
-        Document,
-        false,
-        []
-    ),
+    (CreateBone, "authoring.new_bone", Document, false, []),
     (
         CreateOffscreen,
         "authoring.new_offscreen",
@@ -477,13 +471,6 @@ specs![
     (
         CreateDeformationWarp,
         "authoring.new_deformation_warp",
-        Document,
-        false,
-        []
-    ),
-    (
-        CreateDeformationRotation,
-        "authoring.new_deformation_rotation",
         Document,
         false,
         []
@@ -644,6 +631,7 @@ specs![
         false,
         []
     ),
+    (ToggleBones, "editor.show_bones", Viewport, false, []),
     (
         ToggleAncestorDeformers,
         "editor.show_ancestor_deformers",
@@ -683,7 +671,7 @@ impl CommandId {
             Self::CreatePart => T::Part,
             Self::CreateMesh | Self::CreateDeformationMesh => T::Mesh,
             Self::CreateWarp | Self::CreateDeformationWarp => T::Warp,
-            Self::CreateRotation | Self::CreateDeformationRotation => T::Rotation,
+            Self::CreateBone => T::Bone,
             Self::CreateOffscreen => T::Offscreen,
             _ => return None,
         })
@@ -693,9 +681,7 @@ impl CommandId {
         Some(
             if matches!(
                 self,
-                Self::CreateDeformationMesh
-                    | Self::CreateDeformationWarp
-                    | Self::CreateDeformationRotation
+                Self::CreateDeformationMesh | Self::CreateDeformationWarp
             ) {
                 crate::PaletteProjection::Deformation
             } else {
@@ -982,6 +968,7 @@ impl Editor {
             ToggleViewportIsolation => matches!(command.target,
                 CommandTarget::Viewport(binding) if self.viewport_isolated(binding)),
             ToggleDeformers => self.deformer_visibility().all,
+            ToggleBones => !self.deformer_visibility().hide_bones,
             ToggleAncestorDeformers => self.deformer_visibility().ancestors,
             _ => false,
         };
@@ -1224,11 +1211,10 @@ impl Editor {
             CreatePart
             | CreateMesh
             | CreateWarp
-            | CreateRotation
+            | CreateBone
             | CreateOffscreen
             | CreateDeformationMesh
-            | CreateDeformationWarp
-            | CreateDeformationRotation => {
+            | CreateDeformationWarp => {
                 modeling && target && !self.is_busy() && !self.exiting() && authoring_available()
             }
             EditParameter | DeleteParameter | EditParameterGroup | DeleteParameterGroup => {
@@ -1271,6 +1257,14 @@ impl Editor {
             }
             CancelGesture => target && !self.is_busy(),
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
+            ToggleBones => {
+                modeling
+                    && target
+                    && !self.is_busy()
+                    && self
+                        .document()
+                        .is_some_and(|d| d.skeletal_document().rig().is_some())
+            }
             HandTool => target && !self.is_busy() && (modeling || animation_navigation),
             _ => modeling && target && !self.is_busy(),
         }
@@ -1483,6 +1477,9 @@ impl Editor {
             }
             ToggleDeformers => {
                 self.execute_for(command.document().unwrap(), EditorCommand::ToggleDeformers)?
+            }
+            ToggleBones => {
+                self.execute_for(command.document().unwrap(), EditorCommand::ToggleBones)?
             }
             ToggleAncestorDeformers => self.execute_for(
                 command.document().unwrap(),

@@ -56,6 +56,7 @@ fn row(node: &TreeNode, depth: usize, context_only: bool) -> VisibleRow {
             id: node.id.clone(),
             name: node.name.clone(),
             kind: node.kind,
+            mapped_attachment: node.mapped_attachment.clone(),
             diagnostic: node.diagnostic.clone(),
             triangles: node.triangles,
             visible: node.visible,

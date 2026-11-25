@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_core::{document::EditorState, SceneReference};
+use zipzi_core::{SceneReference, document::EditorState};
 impl Commands<'_> {
     pub fn edit_resource(
         &mut self,
@@ -148,6 +148,29 @@ impl Commands<'_> {
         id: &str,
         local: zipzi_core::skeleton::BoneLocal,
     ) -> Result<(), Status> {
+        self.edit_bone(id, |bone| {
+            bone.setup = local;
+            Ok(())
+        })
+    }
+
+    /// Change the authored setup while retaining identity and parent space.
+    pub fn set_bone_definition(&mut self, value: zipzi_core::skeleton::Bone) -> Result<(), Status> {
+        let id = value.id.clone();
+        self.edit_bone(&id, |bone| {
+            if value.parent_id != bone.parent_id {
+                return Err(Status::error("BONE_PARENT_CHANGED", &value.id));
+            }
+            *bone = value;
+            Ok(())
+        })
+    }
+
+    fn edit_bone(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut zipzi_core::skeleton::Bone) -> Result<(), Status>,
+    ) -> Result<(), Status> {
         self.run(|this| {
             let mut rig = this
                 .builder
@@ -155,18 +178,45 @@ impl Commands<'_> {
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_RIG", id))?;
             this.unlocked(rig.part_id.as_str())?;
-            if !local.is_finite() {
-                return Err(Status::error("INVALID_BONE_SETUP", id));
-            }
             let bone = rig
                 .bones
                 .iter_mut()
                 .find(|b| b.id == id)
                 .ok_or_else(|| Status::error("MISSING_BONE", id))?;
-            bone.setup = local;
+            edit(bone)?;
+            if !bone.setup.is_finite() || !bone.length.is_finite() {
+                return Err(Status::error("INVALID_BONE_SETUP", id));
+            }
             this.builder.set_rig(Some(rig))
         })
     }
+    /// Append a bone to the part's rig, creating the rig with its first root.
+    pub fn create_bone(
+        &mut self,
+        part: zipzi_core::PartId,
+        bone: zipzi_core::skeleton::Bone,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            this.unlocked(part.as_str())?;
+            if this.builder.part(part.as_str()).is_none() {
+                return Err(Status::error("MISSING_PART", part.as_str()));
+            }
+            let mut rig = match this.builder.rig() {
+                Some(rig) if rig.part_id != part => {
+                    return Err(Status::error("RIG_PART_MISMATCH", part.as_str()));
+                }
+                Some(rig) => rig.clone(),
+                None => zipzi_core::skeleton::Rig::new(
+                    uuid::Uuid::new_v4().to_string(),
+                    part,
+                    Vec::new(),
+                ),
+            };
+            rig.bones.push(bone);
+            this.builder.set_rig(Some(rig))
+        })
+    }
+
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {
         self.run(|this| {
             let mut rig = this

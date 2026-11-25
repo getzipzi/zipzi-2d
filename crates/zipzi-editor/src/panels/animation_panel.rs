@@ -25,7 +25,6 @@ pub struct AnimationPanel {
     business_collapsed: std::collections::HashSet<String>,
     business_focus: Option<zipzi_editor_core::ObjectRef>,
     business_scroll: UniformListScrollHandle,
-    selected_bone: Option<String>,
     location: Option<(zipzi_editor_core::DocumentId, zipzi_editor_core::ObjectRef)>,
 }
 impl AnimationPanel {
@@ -54,7 +53,6 @@ impl AnimationPanel {
                 business_focus: None,
                 business_scroll: UniformListScrollHandle::new(),
                 resources: resources::ResourceList::default(),
-                selected_bone: None,
                 location: None,
                 _observe: cx.observe(&owner.upgrade().unwrap(), |_, _, cx| cx.notify()),
                 owner,

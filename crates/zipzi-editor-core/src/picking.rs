@@ -85,6 +85,7 @@ pub struct CanvasScene {
     /// Unchanged meshes can be shared without rewriting an older frame's pose.
     pub meshes: Arc<[Arc<MeshGeometry>]>,
     pub controls: Vec<ControlGeometry>,
+    pub(crate) skeleton: Arc<scene::CanvasSkeleton>,
     pub index: Arc<crate::CanvasObjectIndex>,
     pub source: SceneSnapshot,
     parameter_values: Arc<zipzi_core::PreviewValues>,

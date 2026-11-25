@@ -348,11 +348,7 @@ fn deformation_commands_expose_their_projection_and_native_destination_availabil
         std::slice::from_ref(&part),
     );
     let mut editor = crate::support::editor_from_document(d);
-    let commands = [
-        C::CreateDeformationMesh,
-        C::CreateDeformationWarp,
-        C::CreateDeformationRotation,
-    ];
+    let commands = [C::CreateDeformationMesh, C::CreateDeformationWarp];
     editor.execute(EditorCommand::SelectObject(part)).unwrap();
     for id in commands {
         assert!(!editor.command_available(editor.command(id)));
