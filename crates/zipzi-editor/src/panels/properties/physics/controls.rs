@@ -3,7 +3,6 @@ use crate::{
     properties::Choice,
     ui::slide_number_input::{
         SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
-        format_one_decimal,
     },
 };
 use gpui_kit::component::{
@@ -82,13 +81,9 @@ impl PropertiesPanel {
             disabled,
         };
         if !self.physics.numbers.contains_key(&field) {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx).default_value(format_one_decimal(value as f64))
-            });
-            let number = cx.new(|cx| {
-                SlideNumberInput::new(input.clone(), label.clone(), options, window, cx)
-                    .format_sliding_value(format_one_decimal)
-            });
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
+            let number = cx
+                .new(|cx| SlideNumberInput::new(input.clone(), label.clone(), options, window, cx));
             let epoch = self.physics.epoch;
             let key = field.clone();
             let text = cx.subscribe_in(
@@ -169,7 +164,7 @@ impl PropertiesPanel {
         if !control.input.read(cx).focus_handle(cx).is_focused(window)
             && !control.number.read(cx).is_sliding()
         {
-            let text = format_one_decimal(value as f64);
+            let text = value.to_string();
             if control.input.read(cx).value().as_ref() != text {
                 control
                     .input

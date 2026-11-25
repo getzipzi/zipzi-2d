@@ -1,9 +1,10 @@
 use super::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
+use crate::ui::slide_number_input::SlideNumberInput;
 use crate::{EditorView, t};
 use gpui_kit::component::{
     ActiveTheme, WindowExt,
     checkbox::Checkbox,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
 };
 use gpui_kit::{prelude::*, *};
 use zipzi_editor_core::{DocumentId, ExportCanvas, TransferFormat, TransferPublishOptions};
@@ -201,7 +202,7 @@ impl FormDialogView for ExportForm {
     }
 }
 impl Render for ExportForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let labels = [
             t!("transfer.ppu"),
             t!("transfer.width"),
@@ -261,6 +262,12 @@ impl Render for ExportForm {
             if !self.active(i) {
                 continue;
             }
+            let min = match i {
+                0..=2 => f64::from(f32::MIN_POSITIVE),
+                3 | 4 => -f64::from(f32::MAX),
+                _ => 0.,
+            };
+            let step = if matches!(i, 1..=4 | 6) { 1. } else { 0.1 };
             content = content.child(
                 div()
                     .flex()
@@ -272,11 +279,16 @@ impl Render for ExportForm {
                             .id(ids[i])
                             .test_support()
                             .w(crate::ui::compact::scaled(160., cx))
-                            .child(
-                                crate::ui::compact::input(Input::new(&self.inputs[i]))
-                                    .id(("export-value", i))
-                                    .aria_label(label.into_owned()),
-                            ),
+                            .child(SlideNumberInput::text_field(
+                                &self.inputs[i],
+                                ("export-value", i),
+                                label,
+                                min..=f64::from(f32::MAX),
+                                step,
+                                false,
+                                window,
+                                cx,
+                            )),
                     ),
             );
         }

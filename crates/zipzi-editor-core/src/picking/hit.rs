@@ -2,7 +2,7 @@
 use super::{
     CanvasScene, ComponentRef, ControlKind, HitTarget, PickCandidate, distance2, segment_distance2,
 };
-use crate::canvas_style::{LINE_HIT_RADIUS, POINT_HIT_RADIUS};
+use crate::canvas_style::{self, LINE_HIT_RADIUS, POINT_HIT_RADIUS};
 use crate::{
     DeformerVisibility, ObjectKind as K, ObjectRef, ToolId, ViewportPoint, ViewportTransform,
 };
@@ -14,22 +14,131 @@ impl CanvasScene {
         point: ViewportPoint,
         transform: ViewportTransform,
         locks: &'a crate::ObjectStateIndex,
-    ) -> impl Iterator<Item = (&'a ObjectRef, f32, f32)> {
-        self.skeleton
+    ) -> impl Iterator<Item = (&'a super::scene::CanvasBone, u8, f32)> {
+        let mut handles_at_pointer = Vec::new();
+        let mut hits: Vec<_> = self
+            .skeleton
             .bones
             .iter()
-            .filter_map(move |(object, origin, tip)| {
+            .rev()
+            .filter_map(|bone| {
+                let object = &bone.object;
                 let state = locks.state(object);
-                if !self.in_isolation_scope(object) || !state.visible() || state.locked() {
+                if !self.in_isolation_scope(object)
+                    || !state.visible()
+                    || bone.display.icon_size <= 0.
+                    || bone.display.color.is_some_and(|rgba| rgba as u8 == 0)
+                {
                     return None;
                 }
-                let a = transform.to_viewport(*origin);
-                let b = transform.to_viewport(*tip);
+                let a = transform.to_viewport(bone.origin);
+                let b = transform.to_viewport(bone.tip);
                 let joint = distance2(point, a);
-                let shaft = segment_distance2(point, a, b);
-                (joint <= POINT_HIT_RADIUS.powi(2) || shaft <= LINE_HIT_RADIUS.powi(2))
-                    .then_some((object, joint, shaft))
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let len = dx.hypot(dy);
+                let size =
+                    canvas_style::BoneScreenSize::new(bone.display.icon_size, transform.scale, len);
+                let clip_radius = size.handle_radius(&bone.display.icon);
+                if clip_radius > 0. && joint <= clip_radius.powi(2) {
+                    handles_at_pointer.push((a, clip_radius.powi(2)));
+                }
+                if state.locked() {
+                    return None;
+                }
+                let radius = size.joint_radius;
+                if !bone.display.icon.is_empty() || len == 0. {
+                    let glyph_scale = if bone.display.icon.is_empty() {
+                        size.cross_scale
+                    } else {
+                        size.glyph_scale
+                    };
+                    let (sin, cos) = bone.icon_angle.sin_cos();
+                    let (dx, dy) = (point.x - a.x, point.y - a.y);
+                    let local = ViewportPoint {
+                        x: (cos * dx + sin * dy) / glyph_scale,
+                        y: (-sin * dx + cos * dy) / glyph_scale,
+                    };
+                    if !bone.display.icon.is_empty() {
+                        if local.x.abs().max(local.y.abs()) <= 8. {
+                            return Some((bone, 0, joint, true));
+                        }
+                    } else if joint > radius.powi(2) {
+                        let at = |[x, y]: [f32; 2]| ViewportPoint { x, y };
+                        let distance = canvas_style::BONE_CROSS_ARMS
+                            .into_iter()
+                            .map(|(a, b)| segment_distance2(local, at(a), at(b)))
+                            .min_by(f32::total_cmp)?
+                            * glyph_scale.powi(2);
+                        let stroke = canvas_style::BONE_CROSS_ARM_RADIUS * glyph_scale;
+                        if distance <= LINE_HIT_RADIUS.max(stroke).powi(2) {
+                            return Some((bone, 0, distance, distance <= stroke.powi(2)));
+                        }
+                    }
+                }
+                if bone.display.icon.is_empty() && joint <= radius.powi(2) {
+                    return Some((bone, 0, joint, true));
+                }
+                let near_joint = bone.display.icon.is_empty() && joint <= POINT_HIT_RADIUS.powi(2);
+                if len > 0. {
+                    let shaft = segment_distance2(point, a, b);
+                    let width = size.shaft_half_width;
+                    let along = ((point.x - a.x) * dx + (point.y - a.y) * dy) / len;
+                    if (0. ..=len).contains(&along) {
+                        let (outer, inner) = canvas_style::bone_cross_section(
+                            len,
+                            width,
+                            along,
+                            canvas_style::bone_profile(len, width, bone.constrained),
+                            clip_radius > 0.,
+                        );
+                        let across = shaft.sqrt();
+                        if across <= outer {
+                            return Some((bone, 1, shaft, across >= inner));
+                        }
+                    }
+                    if !near_joint && shaft <= LINE_HIT_RADIUS.powi(2) {
+                        return Some((bone, 1, shaft, false));
+                    }
+                }
+                near_joint.then_some((bone, 0, joint, false))
             })
+            .collect();
+        // A shaft crossing a joint can be in front. A shaft ending inside that
+        // joint is clipped, so only its visible neighbor should receive the click.
+        if !handles_at_pointer.is_empty() {
+            hits.retain(|(bone, class, _, _)| {
+                if *class == 0 {
+                    return true;
+                }
+                let b = transform.to_viewport(bone.tip);
+                !handles_at_pointer
+                    .iter()
+                    .any(|&(center, radius2)| distance2(b, center) <= radius2)
+            });
+        }
+        hits.sort_by(|(a, ac, ad, inside_a), (b, bc, bd, inside_b)| {
+            b.foreground
+                .cmp(&a.foreground)
+                .then(inside_b.cmp(inside_a))
+                .then_with(|| {
+                    if *inside_a {
+                        let order = |bone: &super::scene::CanvasBone, class| {
+                            if class == 0
+                                && (!bone.display.icon.is_empty() || bone.origin == bone.tip)
+                            {
+                                (true, bone.icon_order)
+                            } else {
+                                (false, bone.body_order)
+                            }
+                        };
+                        order(b, *bc).cmp(&order(a, *ac))
+                    } else {
+                        ad.total_cmp(bd).then(b.body_order.cmp(&a.body_order))
+                    }
+                })
+        });
+        hits.into_iter()
+            .map(|(bone, class, distance, _)| (bone, class, distance))
     }
 
     fn warp_outline_hits(
@@ -102,6 +211,16 @@ impl CanvasScene {
         }
         // Within each selection tier, rank points, lines, then visible surfaces.
         let mut hits = Vec::new();
+        if tool == ToolId::Select
+            && !visibility.hide_bones
+            && let Some((bone, class, distance)) = self.bone_hits(point, t, locks).next()
+        {
+            let target = HitTarget::Object(bone.object.clone());
+            if bone.foreground {
+                return Some(target);
+            }
+            hits.push((selection.contains(&bone.object), class, distance, target));
+        }
         let mut add = |class: u8, target: HitTarget, distance: f32| {
             let limit = match class {
                 0 => POINT_HIT_RADIUS.powi(2),
@@ -112,12 +231,6 @@ impl CanvasScene {
                 hits.push((selection.contains(target.object()), class, distance, target));
             }
         };
-        if tool == ToolId::Select && !visibility.hide_bones {
-            for (object, joint, shaft) in self.bone_hits(point, t, locks) {
-                add(0, HitTarget::Object(object.clone()), joint);
-                add(1, HitTarget::Object(object.clone()), shaft);
-            }
-        }
         for object in selection
             .iter()
             .filter(|o| o.kind == K::Mesh && !locks.is_locked(o))
@@ -355,7 +468,7 @@ impl CanvasScene {
         if tool == ToolId::Select && !visibility.hide_bones {
             objects.extend(
                 self.bone_hits(point, t, locks)
-                    .map(|(object, _, _)| object.clone()),
+                    .map(|(bone, _, _)| bone.object.clone()),
             );
         }
         // Include every overlapping bone, even with no drawable beneath it.

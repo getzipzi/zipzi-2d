@@ -20,13 +20,6 @@ impl Field {
         })
         .into_owned()
     }
-    fn value_format(&self) -> fn(f64) -> String {
-        match self {
-            Self::RowValue(_) => format_one_decimal,
-            Self::FrameStep => |value| format!("{value:.0}"),
-            Self::RetimeDuration => axis::number,
-        }
-    }
     fn number_options(
         &self,
         value: f64,

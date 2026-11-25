@@ -405,5 +405,14 @@ impl WindowsOverlayRenderer {
 }
 use windows::core::Interface;
 fn compile(entry: &str, target: &str) -> Result<Vec<u8>> {
-    zipzi_render_d3d11::compile_shader(include_bytes!("overlay.hlsl"), entry, target)
+    zipzi_render_d3d11::compile_shader(
+        concat!(
+            include_str!("overlay.hlsl"),
+            include_str!("bone_shaft.shader"),
+            include_str!("bone_circle.shader")
+        )
+        .as_bytes(),
+        entry,
+        target,
+    )
 }

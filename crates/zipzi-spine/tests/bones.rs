@@ -287,3 +287,22 @@ fn black_dark_tint_preserves_light_curve_and_rejects_colored_handles() {
         assert_eq!(color(legacy, time), color(clip, time));
     }
 }
+
+#[test]
+fn bone_display_is_keyed_by_identity_and_does_not_change_setup_fk() {
+    let doc = with_rig(
+        r#"{"skeleton":{"spine":"4.3"},"bones":[{"name":"root"},{"name":"Face","parent":"root","x":4,"color":"ff4466ff","icon":"arrowLeftRight","iconSize":2.5,"iconRotation":-35,"visible":false}]}"#,
+    );
+    let rig = doc.rig().unwrap();
+    assert_eq!(rig.bone_display.len(), 1);
+    let face = &rig.bones[1];
+    let style = &rig.bone_display[&face.id];
+    assert_eq!(style.color, Some(0xff4466ff));
+    assert_eq!(style.icon, "arrowLeftRight");
+    assert_eq!((style.icon_size, style.icon_rotation), (2.5, -35.));
+    assert!(style.hidden);
+    assert_eq!(
+        doc.prepared_rig().unwrap().unwrap().setup_worlds()[1].origin,
+        [4., 0.]
+    );
+}

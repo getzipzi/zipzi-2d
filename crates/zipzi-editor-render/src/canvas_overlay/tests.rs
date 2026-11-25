@@ -339,3 +339,196 @@ fn glue_binding_keeps_its_square_outline_and_wins_over_coincident_endpoint_marke
         assert_eq!(list.primitives[0].parameters[1], 0.);
     }
 }
+
+#[test]
+fn selected_bones_use_bright_cyan_at_authored_opacity() {
+    let mut builder = Builder {
+        list: CanvasDrawList::default(),
+        extent: [100.; 2],
+        overflow: false,
+    };
+    let mut bone = zipzi_editor_core::OverlayBone {
+        origin: p(40., 40.),
+        tip: p(70., 40.),
+        icon: String::new(),
+        icon_angle: 0.,
+        icon_size: 1.,
+        icon_order: 0,
+        constrained: false,
+        zoom: 1.,
+        foreground: false,
+        color: None,
+        selected: true,
+        hovered: true,
+    };
+    for (color, opacity) in [
+        (None, 1.),
+        (Some(0xfffd8bff), 1.),
+        (Some(0x00edff80), 128. / 255.),
+    ] {
+        bone.color = color;
+        let accent = rgb_color(0x00edff, opacity);
+        for icon in ["", "star"] {
+            bone.icon = icon.into();
+            builder.list.primitives.clear();
+            builder.bones(
+                &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+                BoneLayer::Normal,
+            );
+            assert_eq!(builder.list.primitives[0].color, accent);
+            assert!(builder.list.primitives.len() > 1);
+            for primitive in &builder.list.primitives[1..] {
+                if primitive.kind() == PrimitiveKind::BoneJoint {
+                    assert_eq!(primitive.border, accent);
+                    assert_eq!(primitive.color[3], accent[3]);
+                } else if primitive.kind() == PrimitiveKind::IconOutline {
+                    assert_eq!(primitive.color, [0., 0., 0., accent[3] * BONE_OUTLINE_OPACITY]);
+                } else {
+                    assert_eq!(primitive.color, accent);
+                }
+            }
+        }
+    }
+    builder.list.primitives.clear();
+    bone.color = Some(0x00edff00);
+    builder.bones(
+        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+        BoneLayer::Normal,
+    );
+    assert!(builder.list.primitives.is_empty());
+}
+
+#[test]
+fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint() {
+    let mut builder = Builder {
+        list: CanvasDrawList::default(),
+        extent: [100.; 2],
+        overflow: false,
+    };
+    let mut bone = zipzi_editor_core::OverlayBone {
+        origin: p(40., 40.),
+        tip: p(20., 40.),
+        icon: String::new(),
+        icon_angle: 0.,
+        icon_size: 1.,
+        icon_order: 0,
+        constrained: false,
+        zoom: 1.,
+        foreground: false,
+        color: Some(0x334dff80),
+        selected: false,
+        hovered: false,
+    };
+    let color = [0.2, 77. / 255., 1., (128. / 255.) * BONE_SHAFT_OPACITY];
+    builder.bones(
+        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+        BoneLayer::Normal,
+    );
+    let shaft = builder.list.primitives[0];
+    assert_eq!(shaft.kind(), PrimitiveKind::BoneShaft);
+    assert_eq!(shaft.geometry, [40., 40., 20., 40.]);
+    assert_eq!(shaft.color, color);
+    assert!(shaft.parameters[1] > 0. && shaft.parameters[3] < 20.);
+    assert_eq!(builder.list.primitives.len(), 2);
+    let joint = builder.list.primitives[1];
+    assert_eq!(joint.kind(), PrimitiveKind::BoneJoint);
+    assert_eq!(joint.border, color);
+    assert_eq!(
+        joint.color,
+        [
+            0.15 + 0.15 * color[0],
+            0.15 + 0.15 * color[1],
+            0.30,
+            (128. / 255.) * BONE_CONTROL_OPACITY,
+        ]
+    );
+    assert!(joint.color[2] < color[2]);
+    assert_eq!(joint.parameters[2], joint.geometry[2] * 0.30);
+    let [short, long] = [12., 120.].map(|length| style::BoneScreenSize::new(1., 1., length));
+    assert!(long.shaft_half_width > short.shaft_half_width);
+    assert!(long.joint_radius > short.joint_radius);
+    assert_eq!(long.glyph_scale, short.glyph_scale);
+    for zoom in [0.5, 4.] {
+        let [short_zoomed, long_zoomed] =
+            [12., 120.].map(|length| style::BoneScreenSize::new(1., zoom, length * zoom));
+        let width_gain = (long_zoomed.shaft_half_width - short_zoomed.shaft_half_width) / zoom;
+        let radius_gain = (long_zoomed.joint_radius - short_zoomed.joint_radius) / zoom;
+        assert!((width_gain - (long.shaft_half_width - short.shaft_half_width)).abs() < 1e-5);
+        assert!((radius_gain - (long.joint_radius - short.joint_radius)).abs() < 1e-5);
+    }
+    for length in [12., 120.] {
+        for zoom in [0.5, 2., 4.] {
+            bone.zoom = zoom;
+            bone.tip = p(bone.origin.x + length * zoom, bone.origin.y);
+            for size in [0., 0.5, 1., 2.] {
+                builder.list.primitives.clear();
+                bone.icon_size = size;
+                builder.bones(
+                    &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+                    BoneLayer::Normal,
+                );
+                if size == 0. {
+                    assert!(builder.list.primitives.is_empty());
+                    continue;
+                }
+                let projected = style::BoneScreenSize::new(size, zoom, length * zoom);
+                let shaft = builder.list.primitives[0];
+                assert_eq!(shaft.parameters[1], projected.shaft_half_width);
+                assert_eq!(shaft.geometry[2], bone.origin.x + length * zoom);
+                let radius = builder.list.primitives[1].geometry[2];
+                assert_eq!(radius, projected.joint_radius);
+            }
+        }
+    }
+    builder.list.primitives.clear();
+    bone.origin = p(50., 50.);
+    bone.tip = bone.origin;
+    bone.icon = "arrowLeftRight".into();
+    bone.icon_angle = std::f32::consts::FRAC_PI_2;
+    bone.icon_size = 1.25;
+    bone.zoom = 2.;
+    builder.bones(
+        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+        BoneLayer::Normal,
+    );
+    let color = [0.2, 77. / 255., 1., (128. / 255.) * BONE_CONTROL_OPACITY];
+    let glyph = crate::bone_icons::get("arrowLeftRight").unwrap();
+    let scale = style::BoneScreenSize::new(bone.icon_size, bone.zoom, 0.).glyph_scale;
+    let mesh = glyph.mesh(scale).unwrap();
+    let (outline, fill) = builder.list.primitives.split_at(mesh.outline.len());
+    for primitive in outline {
+        assert_eq!(primitive.kind(), PrimitiveKind::IconOutline);
+        assert_eq!(primitive.color, [0., 0., 0., color[3] * BONE_OUTLINE_OPACITY]);
+    }
+    assert_eq!(fill.len(), mesh.fill.len());
+    for (primitive, triangle) in fill.iter().zip(&mesh.fill) {
+        assert_eq!(primitive.kind(), PrimitiveKind::Triangle);
+        assert_eq!(primitive.color, color);
+        let [[x1, y1], [x2, y2], _] = *triangle;
+        for (actual, expected) in primitive.geometry.iter().zip([
+            50. - scale * y1,
+            50. + scale * x1,
+            50. - scale * y2,
+            50. + scale * x2,
+        ]) {
+            assert!((actual - expected).abs() < 1e-4);
+        }
+    }
+    bone.foreground = true;
+    // The center is outside the old fixed-size cull margin, but the glyph is visible.
+    builder.list.primitives.clear();
+    bone.origin = p(50., -12.);
+    bone.tip = bone.origin;
+    builder.bones(
+        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+        BoneLayer::Ik,
+    );
+    assert!(!builder.list.primitives.is_empty());
+    builder.list.primitives.clear();
+    bone.color = Some(0);
+    builder.bones(
+        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
+        BoneLayer::Ik,
+    );
+    assert!(builder.list.primitives.is_empty());
+}

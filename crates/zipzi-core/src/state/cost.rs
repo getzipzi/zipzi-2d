@@ -130,7 +130,8 @@ no_extra!(
 macro_rules! fields {($($ty:ty=>[$($($field:ident).+),*$(,)?];)*)=>{$(impl Retained for $ty{fn retained(&self,cost:&mut Footprint){$(self.$($field).+.retained(cost);)*}})*};}
 fields! {
 
-    crate::skeleton::Rig => [id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
+    crate::skeleton::BoneDisplay => [icon];
+    crate::skeleton::Rig => [region_attachments,bone_display,id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
     crate::skeleton::ControlShape=>[vertices,kind];
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];

@@ -438,7 +438,14 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     );
     let bone_node = node(&tree, &tip.id).unwrap();
     assert!(bone_node.children.iter().any(|n| n.id == slot.id));
-    assert!(node(&tree, &slot.placeholders[0].id).is_some());
+    let slot_row = node(&tree, &slot.id).unwrap();
+    assert!(
+        slot_row
+            .children
+            .iter()
+            .any(|row| row.id == skin.entries[0].attachment_id)
+    );
+    assert!(node(&tree, &slot.placeholders[0].id).is_none());
 
     let mut editor = Editor::from_document(doc);
     let [view, _] = pair(&mut editor, ViewportKind::Modeling);
@@ -489,5 +496,267 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     editor.execute(EditorCommand::ToggleBones)?;
     assert!(editor.overlay_for_viewport(view).bones.is_empty());
     assert!(editor.document().unwrap().history_lengths().0 == 0);
+    Ok(())
+}
+
+#[test]
+fn modeling_bone_icons_use_authored_transforms_and_pick_the_top_ik_control() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("actor.json");
+    std::fs::write(
+        tmp.path().join("page.png"),
+        include_bytes!("../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        tmp.path().join("actor.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    std::fs::write(
+        &path,
+        r#"{
+        "skeleton": {"spine":"4.3.26"},
+        "bones":[
+            {"name":"root"},
+            {"name":"goal","parent":"root","x":50,"rotation":30,"icon":"arrowRight","iconSize":2,"iconRotation":60},
+            {"name":"arm","parent":"root","length":50},
+            {"name":"overlap","parent":"root","x":50},
+            {"name":"cross","parent":"root","x":100,"iconSize":2,"iconRotation":90},
+            {"name":"visual","parent":"root","x":150,"icon":"ik"},
+            {"name":"arm_r_1_idle2","parent":"root","x":200,"icon":"circle"},
+            {"name":"arm_r_2_idle","parent":"arm_r_1_idle2","x":-0.03278,"y":-0.01656,"length":106.61,"rotation":-94.44},
+            {"name":"sleeve","parent":"root","x":320,"length":50},
+            {"name":"cloak","parent":"root","x":333,"length":25},
+            {"name":"arrow","parent":"cloak","x":14,"icon":"arrowRight"},
+            {"name":"wrist","parent":"sleeve","x":50,"length":10},
+            {"name":"invisible","parent":"root","x":400,"length":40,"iconSize":0}
+        ],
+        "constraints":[
+            {"type":"ik","name":"reach","bones":["arm"],"target":"goal"},
+            {"type":"ik","name":"disabled","bones":["cloak"],"target":"goal","mix":0},
+            {"type":"ik","name":"skin only","bones":["sleeve"],"target":"goal","skin":true}
+        ],
+        "slots":[{"name":"image","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"image":{"tile":{"width":2,"height":2}}}}]
+    }"#,
+    )?;
+    let (doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    let object = |name| {
+        ObjectRef::new(
+            ObjectKind::Bone,
+            &model
+                .rig()
+                .unwrap()
+                .bones
+                .iter()
+                .find(|b| b.name == name)
+                .unwrap()
+                .id,
+        )
+    };
+    let goal = object("goal");
+    let overlap = object("overlap");
+    let mut editor = Editor::from_document(doc);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    for zoom in [0.5, 1., 4.] {
+        editor.set_viewport_zoom(view, zoom, None)?;
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        let hit = |x, y| {
+            frame.geometry.hit(
+                frame.transform.to_viewport(ModelPoint { x, y }),
+                frame.transform,
+                std::slice::from_ref(&overlap),
+                ToolId::Select,
+                Default::default(),
+            )
+        };
+        assert_eq!(hit(50., 0.), Some(HitTarget::Object(goal.clone())));
+        assert_eq!(hit(50., 10.), Some(HitTarget::Object(goal.clone())));
+        if zoom == 0.5 {
+            // This point is inside the compensated glyph at low zoom.
+            assert_eq!(hit(50., 16.), Some(HitTarget::Object(goal.clone())));
+        } else if zoom == 4. {
+            assert_eq!(hit(50., 13.), None);
+        }
+        assert_eq!(hit(50., 25.), None);
+        assert_eq!(hit(100., 14.), Some(HitTarget::Object(object("cross"))));
+        assert_eq!(hit(100., 50.), None);
+        let parent = object("arm_r_1_idle2");
+        let child = object("arm_r_2_idle");
+        let at_child = frame.transform.to_viewport(ModelPoint {
+            x: 199.96722,
+            y: -0.01656,
+        });
+        let candidates = frame.geometry.candidates(
+            at_child,
+            frame.transform,
+            std::slice::from_ref(&child),
+            ToolId::Select,
+            Default::default(),
+        );
+        assert_eq!(candidates[0].object, parent);
+        assert_eq!(candidates[1].object, child);
+        assert_eq!(hit(198.4, -20.), Some(HitTarget::Object(child)));
+        assert_eq!(hit(333., 0.), Some(HitTarget::Object(object("cloak"))));
+        assert_eq!(hit(335., 0.), Some(HitTarget::Object(object("cloak"))));
+        assert_eq!(hit(347., 0.), Some(HitTarget::Object(object("arrow"))));
+        assert_eq!(hit(370., 0.), Some(HitTarget::Object(object("wrist"))));
+        assert_eq!(hit(420., 0.), None);
+        if zoom == 4. {
+            assert_eq!(hit(14., 0.93), Some(HitTarget::Object(object("arm"))));
+            assert_eq!(hit(28., 2.5), None);
+        }
+        assert!(editor.present_frame(frame));
+        let overlay = editor.overlay_for_viewport(view);
+        let parent = overlay.bones.iter().find(|b| b.icon == "circle").unwrap();
+        let child = overlay.bones.iter().find(|b| b.origin == at_child).unwrap();
+        assert!(parent.icon_order > child.icon_order);
+        let goal = overlay
+            .bones
+            .iter()
+            .find(|b| b.icon == "arrowRight")
+            .unwrap();
+        assert!(goal.foreground);
+        assert!(!goal.constrained);
+        assert_eq!(overlay.bones.iter().filter(|b| b.constrained).count(), 1);
+        assert_eq!(goal.zoom, zoom);
+        assert_eq!(goal.icon_size, 2.);
+        assert!((goal.icon_angle + std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert_eq!(overlay.bones.iter().filter(|b| b.foreground).count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the local char000202 Spine evaluation sample"]
+fn local_char000202_picks_parent_arm_icon_above_child_joint() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/local/spine-evaluation/character/char000202.4.3.json");
+    let (doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    let rig = model.rig().unwrap();
+    let child_index = rig
+        .bones
+        .iter()
+        .position(|b| b.name == "arm_r_2_idle")
+        .unwrap();
+    let child = &rig.bones[child_index];
+    let parent = rig
+        .bones
+        .iter()
+        .find(|b| b.name == "arm_r_1_idle2")
+        .unwrap();
+    assert_eq!(child.parent_id.as_ref(), Some(&parent.id));
+    assert_eq!(rig.bone_display[&parent.id].icon, "circle");
+    let parent = ObjectRef::new(ObjectKind::Bone, &parent.id);
+    let child = ObjectRef::new(ObjectKind::Bone, &child.id);
+    let [x, y] = model.prepared_rig().unwrap().unwrap().setup_worlds()[child_index].origin;
+    let constrained = model
+        .prepared_rig()
+        .unwrap()
+        .unwrap()
+        .constrained_bones(Default::default())?;
+    for (name, hollow) in [
+        ("eyebrow_normal", true),
+        ("eyebrow_normal2", true),
+        ("hair_1", false),
+        ("hair_31", false),
+    ] {
+        let i = rig.bones.iter().position(|b| b.name == name).unwrap();
+        assert_eq!(constrained[i], hollow, "{name}");
+    }
+    let shoulder_controls = ["upper_con_R", "arm_r_shoulder_1_idle"].map(|name| {
+        let i = rig.bones.iter().position(|bone| bone.name == name).unwrap();
+        let [x, y] = model.prepared_rig().unwrap().unwrap().setup_worlds()[i].origin;
+        (
+            ObjectRef::new(ObjectKind::Bone, &rig.bones[i].id),
+            ModelPoint {
+                x: x as f32,
+                y: y as f32,
+            },
+        )
+    });
+    let mut editor = Editor::from_document(doc);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    for (object, origin) in shoulder_controls {
+        assert_eq!(
+            frame.geometry.hit(
+                frame.transform.to_viewport(origin),
+                frame.transform,
+                &[],
+                ToolId::Select,
+                Default::default()
+            ),
+            Some(HitTarget::Object(object))
+        );
+    }
+    let point = frame.transform.to_viewport(ModelPoint {
+        x: x as f32,
+        y: y as f32,
+    });
+    let candidates = frame.geometry.candidates(
+        point,
+        frame.transform,
+        &[],
+        ToolId::Select,
+        Default::default(),
+    );
+    let rank = |object: &ObjectRef| candidates.iter().position(|c| c.object == *object).unwrap();
+    assert!(rank(&parent) < rank(&child));
+    Ok(())
+}
+
+#[test]
+fn bone_properties_edit_display_without_changing_other_bones_or_setup() -> anyhow::Result<()> {
+    use serde_json::json;
+    use zipzi_editor_core::property::bone::*;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (mut doc, _) = Document::import_spine(&path)?;
+    let original = doc.skeletal_document();
+    let rig = original.rig().unwrap();
+    let id = &rig.bones[1].id;
+    let target = ObjectRef::new(ObjectKind::Bone, id);
+    for (spec, value) in [
+        (ICON, json!("star")),
+        (COLOR, json!([0.2, 0.4, 0.6])),
+        (OPACITY, json!(0.5)),
+        (ICON_SIZE, json!(1.23456)),
+        (ICON_ROTATION, json!(-17.98765)),
+        (VISIBLE, json!(false)),
+        (INHERIT, json!("OnlyTranslation")),
+    ] {
+        doc.set_object_property(&target, spec.path, value)?;
+    }
+    let state = doc.skeletal_document();
+    let after = state.rig().unwrap();
+    let display = &after.bone_display[id];
+    assert_eq!(display.icon, "star");
+    assert_eq!(display.color, Some(0x33669980));
+    assert_eq!(
+        (display.icon_size, display.icon_rotation),
+        (1.23456, -17.98765)
+    );
+    assert!(display.hidden);
+    assert_eq!(after.bones[0], rig.bones[0]);
+    assert_eq!(after.bones[1].setup, rig.bones[1].setup);
+    assert_eq!(
+        after.bones[1].inherit,
+        zipzi_core::skeleton::Inherit::OnlyTranslation
+    );
+    doc.undo()?;
+    doc.undo()?;
+    assert!(!doc.skeletal_document().rig().unwrap().bone_display[id].hidden);
+    doc.redo()?;
+    assert!(doc.skeletal_document().rig().unwrap().bone_display[id].hidden);
+    assert!(
+        doc.set_object_property(&target, ICON_SIZE.path, json!(-1.))
+            .is_err()
+    );
+    let directory = tempfile::tempdir()?;
+    let saved = doc.save(&directory.path().join("bone-properties.zipzi"))?;
+    let reopened = Document::open(&saved.path)?.skeletal_document();
+    assert_eq!(reopened.rig().unwrap().bone_display[id], *display);
     Ok(())
 }

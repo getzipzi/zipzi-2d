@@ -180,7 +180,7 @@ fn fill_controls_retain_parameters_and_small_viewport_keeps_actions_visible(
     settle(cx);
     cx.update_window(h.window, |_, w, cx| {
         w.click("mesh-generation-edge-ratio", cx);
-        assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "1.5");
+        assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "1.59");
         w.blur(cx);
     })
     .unwrap();
@@ -241,7 +241,7 @@ fn generation_replaces_secondary_toolbar_and_restores_it_on_cancel(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn continuous_parameters_truncate_typed_and_dragged_values(cx: &mut TestAppContext) {
+fn continuous_parameters_keep_full_precision_while_scrubbing(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
 
@@ -253,7 +253,7 @@ fn continuous_parameters_truncate_typed_and_dragged_values(cx: &mut TestAppConte
     let origin = cx
         .update_window(h.window, |_, w, cx| {
             w.click("mesh-generation-edge-spacing", cx);
-            assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "12.5");
+            assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "12.59");
             w.blur(cx);
             w.find("mesh-generation-edge-spacing").bounds().center()
         })
@@ -269,7 +269,7 @@ fn continuous_parameters_truncate_typed_and_dragged_values(cx: &mut TestAppConte
     settle(cx);
     cx.update_window(h.window, |_, w, cx| {
         w.click("mesh-generation-edge-spacing", cx);
-        assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "22.5");
+        assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "22.59");
         w.blur(cx);
         assert!(w.find("mesh-generation-counts").visible());
     })
@@ -282,7 +282,7 @@ fn continuous_parameters_truncate_typed_and_dragged_values(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn defaults_and_field_steps_support_shift_without_hidden_precision(cx: &mut TestAppContext) {
+fn defaults_and_field_steps_support_fine_shift_increments(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
 
@@ -335,7 +335,7 @@ fn defaults_and_field_steps_support_shift_without_hidden_precision(cx: &mut Test
     check("mesh-generation-edge-ratio", "1.5", cx);
     check("mesh-generation-jitter", "0.3", cx);
     scrub("mesh-generation-jitter", 8., true, cx);
-    check("mesh-generation-jitter", "0.4", cx);
+    check("mesh-generation-jitter", "0.31", cx);
     cx.update_window(h.window, |_, w, cx| {
         w.click("mesh-generation-jitter", cx);
         w.press("down", cx);
@@ -343,7 +343,7 @@ fn defaults_and_field_steps_support_shift_without_hidden_precision(cx: &mut Test
     })
     .unwrap();
     settle(cx);
-    check("mesh-generation-jitter", "0.3", cx);
+    check("mesh-generation-jitter", "0.21", cx);
     scrub("mesh-generation-jitter", 160., false, cx);
     check("mesh-generation-jitter", "1.0", cx);
     click(&h, "mesh-generation-cancel", cx);

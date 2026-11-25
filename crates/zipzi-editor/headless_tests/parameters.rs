@@ -152,7 +152,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("numeric input not focused")
         };
-        assert_eq!(input.read(cx).value().as_ref(), "0.3");
+        assert_eq!(input.read(cx).value().as_ref(), "0.375");
         window.blur(cx);
         window.click("parameters-reset-defaults", cx);
     })
@@ -1030,6 +1030,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
     use gpui_kit::component::{WindowExt, input::AnyInputState};
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
+    let label = document.parameters()[0].name.clone();
     let harness = setup_with_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
@@ -1052,11 +1053,19 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
 
     // An unedited, truncated value must not overwrite the exact preview on blur.
     cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window
+                .within(format!("parameter-value-{id}"))
+                .find_by_label(&label)
+                .value(),
+            Some("0.3")
+        );
         window.click(format!("parameter-value-{id}"), cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("numeric input not focused")
         };
-        assert_eq!(input.read(cx).value().as_ref(), "0.3");
+        assert_eq!(input.read(cx).value().as_ref(), "0.375");
         window.blur(cx);
         window.render_frame(cx);
     })
@@ -1095,7 +1104,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
             let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
                 panic!("numeric input not focused")
             };
-            assert_eq!(input.read(cx).value().as_ref(), "0.3", "draft = {draft}");
+            assert_eq!(input.read(cx).value().as_ref(), "0.375", "draft = {draft}");
         })
         .unwrap();
         cx.run_until_parked();
@@ -1266,7 +1275,7 @@ fn parameter_enter_applies_drafts_and_preserves_unedited_precision(cx: &mut Test
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("numeric input not focused")
         };
-        assert_eq!(input.read(cx).value().as_ref(), "0.6");
+        assert_eq!(input.read(cx).value().as_ref(), "0.625");
         window.press("enter", cx);
     })
     .unwrap();

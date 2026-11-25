@@ -9,16 +9,143 @@ use gpui_kit::{prelude::*, *};
 const DRAG_THRESHOLD: f32 = 3.;
 const PIXELS_PER_STEP: f64 = 8.;
 
-/// Truncate the shortest decimal text, preserving authored f32 values like 0.7.
-#[allow(dead_code)]
-pub(crate) fn format_one_decimal(value: f64) -> String {
-    let text = (value as f32).to_string();
-    let (whole, fraction) = text.split_once('.').unwrap_or((&text, "0"));
-    let decimal = fraction.chars().next().unwrap_or('0');
-    if whole == "-0" && decimal == '0' {
+/// Shorten a valid decimal for display, leaving its editable buffer untouched.
+fn resting_text(raw: &str) -> Option<String> {
+    if !raw.contains(['e', 'E'])
+        && !raw
+            .split_once('.')
+            .is_some_and(|(_, digits)| digits.len() > 1)
+    {
+        return None;
+    }
+    let value = raw.parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let expanded;
+    let raw = if raw.contains(['e', 'E']) {
+        expanded = value.to_string();
+        &expanded
+    } else {
+        raw
+    };
+    let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+    let digit = fraction.chars().next().unwrap_or('0');
+    let whole = match whole {
+        "" => "0",
+        "-" => "-0",
+        whole => whole,
+    };
+    Some(if whole == "-0" && digit == '0' {
         "0.0".into()
     } else {
-        format!("{whole}.{decimal}")
+        format!("{whole}.{digit}")
+    })
+}
+
+fn exact_number_text(value: f64) -> String {
+    let narrow = value as f32;
+    if f64::from(narrow) == value {
+        narrow.to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+pub(crate) fn format_one_decimal(value: f64) -> String {
+    let raw = exact_number_text(value);
+    resting_text(&raw).unwrap_or_else(|| {
+        if raw.contains('.') {
+            raw
+        } else if raw == "-0" {
+            "0.0".into()
+        } else {
+            format!("{raw}.0")
+        }
+    })
+}
+
+/// Use the real input and its full-precision text while focused. The resting
+/// readout shares its focus handle so tab, pointer and accessibility can enter it.
+#[derive(gpui_kit::IntoElement)]
+struct NumberTextInput {
+    input: Entity<InputState>,
+    id: ElementId,
+    label: SharedString,
+    suffix: Option<SharedString>,
+    disabled: bool,
+    xsmall: bool,
+}
+
+impl RenderOnce for NumberTextInput {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = self.input.read(cx).focus_handle(cx);
+        let raw = self.input.read(cx).value();
+        if !focus.is_focused(window)
+            && let Some(text) = resting_text(&raw)
+        {
+            let theme = cx.theme();
+            let input = self.input.clone();
+            let focus_input = move |window: &mut Window, cx: &mut App| {
+                input.update(cx, |state, cx| {
+                    state.focus(window, cx);
+                    state.select_all(window, cx);
+                });
+            };
+            return div()
+                .id(self.id)
+                .test_support()
+                .track_focus(&focus)
+                .role(Role::TextInput)
+                .aria_label(self.label)
+                .aria_value(text.clone())
+                .w_full()
+                .h(compact::rem(compact::NUMBER_CONTROL))
+                .flex()
+                .items_center()
+                .justify_end()
+                .px(compact::rem(4.))
+                .gap(compact::rem(4.))
+                .bg(theme.input_background())
+                .rounded(compact::rem(compact::RADIUS))
+                .border_1()
+                .border_color(theme.input)
+                .text_size(compact::rem(compact::BODY))
+                .font_family(".AppleSystemUIFontMonospaced")
+                .text_color(if self.disabled {
+                    theme.muted_foreground
+                } else {
+                    theme.foreground
+                })
+                .overflow_hidden()
+                .child(text)
+                .children(self.suffix)
+                .when(!self.disabled, |el| {
+                    let click = focus_input.clone();
+                    let input = self.input.clone();
+                    el.on_mouse_down(MouseButton::Left, move |_, window, cx| click(window, cx))
+                        .on_a11y_action(AccessibleAction::Focus, move |_, window, cx| {
+                            focus_input(window, cx)
+                        })
+                        .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                            if let Some(gpui_kit::accesskit::ActionData::Value(value)) = data {
+                                input.update(cx, |input, cx| {
+                                    input.focus(window, cx);
+                                    input.set_value(value.to_string(), window, cx);
+                                });
+                            }
+                        })
+                })
+                .into_any_element();
+        }
+        compact::input(Input::new(&self.input))
+            .id(self.id)
+            .when(self.xsmall, |input| input.xsmall())
+            .map(|input| Styled::h(input, compact::rem(compact::NUMBER_CONTROL)))
+            .line_height(compact::rem(14.))
+            .text_align(TextAlign::Right)
+            .font_family(".AppleSystemUIFontMonospaced")
+            .when_some(self.suffix, |input, suffix| input.suffix(suffix))
+            .disabled(self.disabled)
+            .aria_label(self.label)
+            .into_any_element()
     }
 }
 
@@ -78,10 +205,10 @@ pub(crate) struct SlideNumberInput {
     options: SlideNumberOptions,
     focus: FocusHandle,
     drag: Option<Drag>,
-    truncate_factor: Option<f64>,
+    integer: bool,
     snap_to_step: bool,
+    write_text_on_release: bool,
     xsmall: bool,
-    sliding_value_format: fn(f64) -> String,
     ignore_mouse_move: Option<fn() -> bool>,
     _observe: Subscription,
     _activation: Subscription,
@@ -103,6 +230,11 @@ impl SlideNumberInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let input_focus = input.read(cx).focus_handle(cx);
+        cx.on_focus(&input_focus, window, |_, _, cx| cx.notify())
+            .detach();
+        cx.on_blur(&input_focus, window, |_, _, cx| cx.notify())
+            .detach();
         Self {
             _observe: cx.observe(&input, |_, _, cx| cx.notify()),
             _activation: cx.observe_window_activation(window, |this: &mut Self, window, cx| {
@@ -117,12 +249,67 @@ impl SlideNumberInput {
             options,
             focus: cx.focus_handle().tab_stop(false),
             drag: None,
-            truncate_factor: None,
+            integer: false,
             snap_to_step: false,
+            write_text_on_release: false,
             xsmall: false,
-            sliding_value_format: |value| (value as f32).to_string(),
             ignore_mouse_move: None,
         }
+    }
+
+    fn draft_number(input: &Entity<InputState>, cx: &App) -> f64 {
+        input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.)
+    }
+
+    /// Bind a dialog field to its existing text draft and validation callbacks.
+    pub fn text_field(
+        input: &Entity<InputState>,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        bounds: std::ops::RangeInclusive<f64>,
+        step: f64,
+        disabled: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let label = label.into();
+        let options = SlideNumberOptions {
+            value: Self::draft_number(input, cx),
+            min: *bounds.start(),
+            max: *bounds.end(),
+            step,
+            drag_distance: None,
+            disabled,
+        };
+        let control =
+            window.use_keyed_state(("slide-field", input.entity_id()), cx, |window, cx| {
+                Self::new(input.clone(), label.clone(), options, window, cx).bind_text(window, cx)
+            });
+        control.update(cx, |control, cx| control.configure(label, options, cx));
+        div()
+            .id(id)
+            .test_support()
+            .w_full()
+            .child(control)
+            .into_any_element()
+    }
+
+    /// Keep the draft intact through a drag and publish its final value on release.
+    pub fn bind_text(mut self, window: &mut Window, cx: &mut App) -> Self {
+        // These forms validate their own drafts, including incomplete values and exponents.
+        self.input.update(cx, |input, cx| {
+            input.set_mask_pattern(gpui_kit::base::input::MaskPattern::None, window, cx)
+        });
+        self.write_text_on_release = true;
+        self.snap_to_step = true;
+        self
     }
 
     pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
@@ -145,19 +332,11 @@ impl SlideNumberInput {
     /// Keep fractional drag movement, but emit and display only truncated integers.
     #[allow(dead_code)]
     pub fn truncate_to_integer(mut self) -> Self {
-        self.truncate_factor = Some(1.);
+        self.integer = true;
         self
     }
 
-    /// Retain fractional drag movement while emitting tenths, without rounding.
-    pub fn truncate_to_one_decimal(mut self) -> Self {
-        self.truncate_factor = Some(10.);
-        self.sliding_value_format = |value| format!("{value:.1}");
-        self
-    }
-
-    /// Honor configured increments while retaining truncation precision. Shift
-    /// cannot select a finer increment than the emitted decimal/integer value.
+    /// Honor the configured drag and keyboard increments, including Shift for fine adjustment.
     pub fn snap_to_step(mut self) -> Self {
         self.snap_to_step = true;
         self
@@ -166,16 +345,21 @@ impl SlideNumberInput {
     fn drag_scale(&self, shift: bool) -> (f64, f64) {
         let (step, distance) = self.options.slide_scale();
         let step = step * if shift { 0.1 } else { 1. };
-        let step = if self.snap_to_step {
-            self.truncate_factor
-                .map_or(step, |factor| step.max(1. / factor))
+        let step = if self.snap_to_step && self.integer {
+            step.max(1.)
         } else {
             step
         };
         (step, distance)
     }
 
-    fn step_keyboard(&mut self, action: StepAction, shift: bool, cx: &mut Context<Self>) {
+    fn step_keyboard(
+        &mut self,
+        action: StepAction,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.options.disabled {
             return;
         }
@@ -192,30 +376,37 @@ impl SlideNumberInput {
         let Ok(value) = text.parse::<f64>() else {
             return;
         };
-        let value = self
-            .truncate_factor
-            .map_or(value, |factor| (value * factor).trunc() / factor);
+        let value = if self.integer { value.trunc() } else { value };
         if value != self.options.value {
             self.options.value = value;
+            if self.write_text_on_release {
+                self.input.update(cx, |input, cx| {
+                    input.set_value(value.to_string(), window, cx)
+                });
+            }
             cx.emit(SlideNumberChange(value));
             cx.notify();
         }
     }
 
-    /// Format the drag display without changing the emitted numeric value.
-    #[allow(dead_code)]
-    pub fn format_sliding_value(mut self, format: fn(f64) -> String) -> Self {
-        self.sliding_value_format = format;
-        self
+    fn sliding_text(&self, value: f64) -> String {
+        if self.integer {
+            value.trunc().to_string()
+        } else {
+            format_one_decimal(value)
+        }
     }
 
     pub fn configure(
         &mut self,
         label: impl Into<SharedString>,
-        options: SlideNumberOptions,
+        mut options: SlideNumberOptions,
         cx: &mut Context<Self>,
     ) {
         let label = label.into();
+        if self.write_text_on_release && self.is_sliding() && !options.disabled {
+            options.value = self.options.value;
+        }
         if self.options != options || self.label != label {
             // The caller may round the emitted f64 to its stored f32. Updating
             // that authoritative value must not schedule another frame when
@@ -223,8 +414,7 @@ impl SlideNumberInput {
             let repaint = self.label != label
                 || self.options.disabled != options.disabled
                 || (self.is_sliding()
-                    && (self.sliding_value_format)(self.options.value)
-                        != (self.sliding_value_format)(options.value));
+                    && self.sliding_text(self.options.value) != self.sliding_text(options.value));
             // Caller feedback may be rounded or scaled. The pointer gesture
             // owns its accumulator and snap anchor: rebasing either here would
             // discard sub-step movement whenever the formatted feedback differs.
@@ -271,6 +461,9 @@ impl SlideNumberInput {
             || self.options.min > self.options.max
         {
             return;
+        }
+        if self.write_text_on_release {
+            self.options.value = Self::draft_number(&self.input, cx);
         }
         self.drag = Some(Drag {
             last_x: event.position.x,
@@ -338,7 +531,7 @@ impl SlideNumberInput {
         if drag.value == self.options.min || drag.value == self.options.max {
             drag.anchor = drag.value;
         }
-        let value = if self.snap_to_step || self.truncate_factor.is_none() {
+        let value = if self.snap_to_step || !self.integer {
             snap_value(
                 drag.value,
                 drag.anchor,
@@ -349,16 +542,10 @@ impl SlideNumberInput {
         } else {
             drag.value
         };
-        let value = if let Some(factor) = self.truncate_factor {
-            (value * factor).trunc() / factor
-        } else {
-            value
-        };
+        let value = if self.integer { value.trunc() } else { value };
         let changed = value != self.options.value;
         let repaint = started
-            || (changed
-                && (self.sliding_value_format)(self.options.value)
-                    != (self.sliding_value_format)(value));
+            || (changed && self.sliding_text(self.options.value) != self.sliding_text(value));
         if started {
             cx.emit(SlideNumberGesture::Begin);
         }
@@ -383,6 +570,11 @@ impl SlideNumberInput {
             });
         }
         if drag.sliding {
+            if self.write_text_on_release && self.options.value != drag.original {
+                self.input.update(cx, |input, cx| {
+                    input.set_value(self.options.value.to_string(), window, cx)
+                });
+            }
             cx.emit(SlideNumberGesture::End);
         }
         cx.notify();
@@ -449,37 +641,57 @@ impl Render for SlideNumberInput {
                 element
                     .capture_action(cx.listener(
                         |this, _: &gpui_kit::base::input::MoveUp, window, cx| {
-                            this.step_keyboard(StepAction::Increment, window.modifiers().shift, cx);
+                            this.step_keyboard(
+                                StepAction::Increment,
+                                window.modifiers().shift,
+                                window,
+                                cx,
+                            );
                             cx.stop_propagation();
                         },
                     ))
                     .capture_action(cx.listener(
                         |this, _: &gpui_kit::base::input::MoveDown, window, cx| {
-                            this.step_keyboard(StepAction::Decrement, window.modifiers().shift, cx);
+                            this.step_keyboard(
+                                StepAction::Decrement,
+                                window.modifiers().shift,
+                                window,
+                                cx,
+                            );
                             cx.stop_propagation();
                         },
                     ))
                     .capture_action(cx.listener(
                         |this, _: &gpui_kit::base::Increment, window, cx| {
-                            this.step_keyboard(StepAction::Increment, window.modifiers().shift, cx);
+                            this.step_keyboard(
+                                StepAction::Increment,
+                                window.modifiers().shift,
+                                window,
+                                cx,
+                            );
                             cx.stop_propagation();
                         },
                     ))
                     .capture_action(cx.listener(
                         |this, _: &gpui_kit::base::Decrement, window, cx| {
-                            this.step_keyboard(StepAction::Decrement, window.modifiers().shift, cx);
+                            this.step_keyboard(
+                                StepAction::Decrement,
+                                window.modifiers().shift,
+                                window,
+                                cx,
+                            );
                             cx.stop_propagation();
                         },
                     ))
                     .capture_action(cx.listener(
-                        |this, _: &gpui_kit::base::actions::SelectUp, _, cx| {
-                            this.step_keyboard(StepAction::Increment, true, cx);
+                        |this, _: &gpui_kit::base::actions::SelectUp, window, cx| {
+                            this.step_keyboard(StepAction::Increment, true, window, cx);
                             cx.stop_propagation();
                         },
                     ))
                     .capture_action(cx.listener(
-                        |this, _: &gpui_kit::base::actions::SelectDown, _, cx| {
-                            this.step_keyboard(StepAction::Decrement, true, cx);
+                        |this, _: &gpui_kit::base::actions::SelectDown, window, cx| {
+                            this.step_keyboard(StepAction::Decrement, true, window, cx);
                             cx.stop_propagation();
                         },
                     ))
@@ -494,21 +706,14 @@ impl Render for SlideNumberInput {
                         .disabled(disabled)
                         .decrement_button(|button| button.hidden())
                         .increment_button(|button| button.hidden())
-                        .input(
-                            compact::input(Input::new(&self.input))
-                                .when(self.xsmall, |input| input.xsmall())
-                                .map(|input| {
-                                    Styled::h(input, compact::rem(compact::NUMBER_CONTROL))
-                                })
-                                .line_height(compact::rem(14.))
-                                .text_align(TextAlign::Right)
-                                .font_family(".AppleSystemUIFontMonospaced")
-                                .when_some(self.suffix.clone(), |input, suffix| {
-                                    input.suffix(suffix)
-                                })
-                                .disabled(disabled)
-                                .aria_label(self.label.clone()),
-                        ),
+                        .input(NumberTextInput {
+                            input: self.input.clone(),
+                            id: ("input", self.input.entity_id()).into(),
+                            label: self.label.clone(),
+                            suffix: self.suffix.clone(),
+                            disabled,
+                            xsmall: self.xsmall,
+                        }),
                 )
             })
             .when(!editing, |element| {
@@ -532,7 +737,7 @@ impl Render for SlideNumberInput {
                                 .font_family(".AppleSystemUIFontMonospaced")
                                 .text_color(theme.foreground)
                                 .overflow_hidden()
-                                .child((self.sliding_value_format)(self.options.value))
+                                .child(self.sliding_text(self.options.value))
                                 .when_some(self.suffix.clone(), |surface, suffix| {
                                     surface.gap(px(4.)).pr(px(8.)).child(suffix)
                                 })

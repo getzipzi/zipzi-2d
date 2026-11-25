@@ -34,6 +34,18 @@ pub struct OverlayDeformer {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayBone {
+    /// Screen-space radians, including the authored rotation offset.
+    pub icon_angle: f32,
+    pub icon_size: f32,
+    /// Child-before-parent order for the authored control icons.
+    pub icon_order: usize,
+    pub constrained: bool,
+    /// Logical pixels per model unit for the shaft and joint artwork.
+    pub zoom: f32,
+    /// IK targets and IK icons are drawn above the other scene controls.
+    pub foreground: bool,
+    pub color: Option<u32>,
+    pub icon: String,
     pub origin: ViewportPoint,
     pub tip: ViewportPoint,
     pub selected: bool,
@@ -357,11 +369,20 @@ impl ToolController {
                     }
                 }
             }
-            for (object, origin, tip) in &scene.skeleton.bones {
+            for bone in &scene.skeleton.bones {
+                let object = &bone.object;
                 if scene.in_isolation_scope(object) && states.state(object).visible() {
                     out.bones.push(OverlayBone {
-                        origin: t.to_viewport(*origin),
-                        tip: t.to_viewport(*tip),
+                        icon_angle: bone.icon_angle,
+                        icon_size: bone.display.icon_size,
+                        icon_order: bone.icon_order,
+                        constrained: bone.constrained,
+                        zoom: t.scale,
+                        foreground: bone.foreground,
+                        color: bone.display.color,
+                        icon: bone.display.icon.clone(),
+                        origin: t.to_viewport(bone.origin),
+                        tip: t.to_viewport(bone.tip),
                         selected: selected_bones.contains(object),
                         hovered: hovered_target.as_ref().map(HitTarget::object) == Some(object),
                     });

@@ -1,4 +1,5 @@
 pub(crate) mod about;
+pub(crate) mod bone_icon_picker;
 mod branding;
 pub(crate) mod color_picker;
 pub(crate) mod compact;

@@ -52,18 +52,6 @@ fn fields(rotation: bool) -> FormDefinition {
                 if field.binding.key == SCALE.key {
                     field = field.percent();
                 }
-                field.display_decimals = if [ORIGIN_X.key, ORIGIN_Y.key]
-                    .contains(&field.binding.key)
-                {
-                    Some(2)
-                } else if [ANGLE.key, BASE_ANGLE.key, BONE_LENGTH.key].contains(&field.binding.key)
-                {
-                    Some(1)
-                } else if field.binding.key == SCALE.key {
-                    Some(3)
-                } else {
-                    None
-                };
                 field
             }));
     } else {
@@ -245,19 +233,19 @@ mod tests {
     }
 
     #[test]
-    fn rotation_display_truncates_per_field_without_quantizing_authored_values() {
+    fn rotation_fields_preserve_full_precision_for_editing() {
         use crate::properties::form::PropertyForm;
         let cases = [
             (
                 ORIGIN_X,
                 PropertyValue::Double(10_000_000.23456789),
-                "10000000.23",
+                "10000000.23456789",
             ),
-            (ORIGIN_Y, PropertyValue::Double(-12.39999), "-12.39"),
-            (ANGLE, PropertyValue::Float(-23.987), "-23.9"),
-            (BASE_ANGLE, PropertyValue::Float(12.999), "12.9"),
-            (BONE_LENGTH, PropertyValue::Float(65.28785), "65.2"),
-            (SCALE, PropertyValue::Float(0.0002667378), "0.026"),
+            (ORIGIN_Y, PropertyValue::Double(-12.39999), "-12.39999"),
+            (ANGLE, PropertyValue::Float(-23.987), "-23.987"),
+            (BASE_ANGLE, PropertyValue::Float(12.999), "12.999"),
+            (BONE_LENGTH, PropertyValue::Float(65.28785), "65.28785"),
+            (SCALE, PropertyValue::Float(0.0002667378), "0.02667378"),
         ];
         let mut form = PropertyForm::default();
         form.sync_definition(

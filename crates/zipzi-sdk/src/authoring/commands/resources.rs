@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_core::{SceneReference, document::EditorState};
+use zipzi_core::{document::EditorState, SceneReference};
 impl Commands<'_> {
     pub fn edit_resource(
         &mut self,
@@ -148,7 +148,7 @@ impl Commands<'_> {
         id: &str,
         local: zipzi_core::skeleton::BoneLocal,
     ) -> Result<(), Status> {
-        self.edit_bone(id, |bone| {
+        self.edit_bone(id, None, |bone| {
             bone.setup = local;
             Ok(())
         })
@@ -156,8 +156,17 @@ impl Commands<'_> {
 
     /// Change the authored setup while retaining identity and parent space.
     pub fn set_bone_definition(&mut self, value: zipzi_core::skeleton::Bone) -> Result<(), Status> {
+        self.set_bone_properties(value, None)
+    }
+
+    /// Atomically edit a bone and, when supplied, its viewport appearance.
+    pub fn set_bone_properties(
+        &mut self,
+        value: zipzi_core::skeleton::Bone,
+        display: Option<zipzi_core::skeleton::BoneDisplay>,
+    ) -> Result<(), Status> {
         let id = value.id.clone();
-        self.edit_bone(&id, |bone| {
+        self.edit_bone(&id, display, |bone| {
             if value.parent_id != bone.parent_id {
                 return Err(Status::error("BONE_PARENT_CHANGED", &value.id));
             }
@@ -169,6 +178,7 @@ impl Commands<'_> {
     fn edit_bone(
         &mut self,
         id: &str,
+        display: Option<zipzi_core::skeleton::BoneDisplay>,
         edit: impl FnOnce(&mut zipzi_core::skeleton::Bone) -> Result<(), Status>,
     ) -> Result<(), Status> {
         self.run(|this| {
@@ -186,6 +196,16 @@ impl Commands<'_> {
             edit(bone)?;
             if !bone.setup.is_finite() || !bone.length.is_finite() {
                 return Err(Status::error("INVALID_BONE_SETUP", id));
+            }
+            if let Some(display) = display {
+                if !display.icon_size.is_finite() || !display.icon_rotation.is_finite() {
+                    return Err(Status::error("INVALID_BONE_DISPLAY", id));
+                }
+                if display == Default::default() {
+                    rig.bone_display.remove(id);
+                } else {
+                    rig.bone_display.insert(id.to_owned(), display);
+                }
             }
             this.builder.set_rig(Some(rig))
         })

@@ -73,6 +73,36 @@ cargo run --locked -p zipzi-editor-render --features wgpu-backend --example wgpu
   models/local/mao/runtime/mao_pro.model3.json target/wgpu-mao
 ```
 
+The hierarchy and canvas share the monochrome SVGs in [assets/bone-icons](assets/bone-icons).
+Each filename is the icon name. The hierarchy embeds the SVG directly. Cargo normalizes
+the same artwork into centered vector paths for the canvas.
+Canvas glyphs and zero-length controls use two thirds of the source artwork's
+size before applying the authored icon size and rotation about the joint.
+Longer bones have wider shafts and larger default pivots. Low zoom increases
+the base size of shafts, pivots, and controls to keep them legible. The extra
+width and pivot radius from bone length scale linearly with zoom. Authored icon
+size multiplies the displayed dimensions.
+Painting, picking, and clipping share these dimensions. The native shader draws
+glyph triangles and analytically shades the tapered bone shaft. A flared
+shoulder seats against the round pivot, followed by gently concave
+flanks. A constrained shaft has a closed tapered opening in its front half and a
+wider solid nose. Metal and D3D11 shade both profiles and their outlines from
+`bone_shaft.shader` with one instance per shaft per pass.
+Shaft tips that end inside visible circular handles are trimmed before
+compositing. The root meets its own pivot, and nearby handles overlap it in
+painter order.
+Shaft pivots have a translucent dark center and a ring in the bone color.
+Each directional tick is a single round-ended stroke with uniform opacity.
+Shafts, circles and ticks have a thin analytic outline. The canvas tessellates
+vector glyphs at the displayed scale and caches their fill and outside outline
+meshes. The outline is half a logical pixel wide and follows the glyph's rotation.
+Each layer paints the shaft and default joint together
+in rig list order, so later bones cover earlier ones at crossings. Zero-length controls and authored
+icons form a separate layer with parents above children. Circular and square
+dials have a translucent face beneath the directional notch. Circular dials
+use analytic coverage for smooth arcs at high zoom. IK targets and bones
+with the IK icon draw above scene controls. Marquee, lasso and brush feedback draw over them.
+
 Canvas geometry uses an ordered native instance stream on both platforms.
 `canvas_overlay::CanvasDrawList` compiles Warp outlines/grids, Bezier controls,
 Rotation bones, Glue, transform frames, reference/guide/image lines, origin axes,

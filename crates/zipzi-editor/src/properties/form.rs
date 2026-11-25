@@ -11,7 +11,6 @@ use super::PropertyTarget;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FieldDraft {
     scale: f64,
-    display_decimals: Option<usize>,
     pub revision: u64,
     pub baseline: PropertyValue,
     pub raw: String,
@@ -20,12 +19,11 @@ pub(crate) struct FieldDraft {
     pub conflict: bool,
 }
 impl FieldDraft {
-    fn new(value: PropertyValue, scale: f64, display_decimals: Option<usize>) -> Self {
+    fn new(value: PropertyValue, scale: f64) -> Self {
         Self {
             scale,
-            display_decimals,
             revision: 0,
-            raw: display_value(&value, scale, display_decimals),
+            raw: edit_value(&value, scale),
             parsed: Ok(value.clone()),
             baseline: value,
             touched: false,
@@ -42,41 +40,18 @@ impl FieldDraft {
     }
 }
 
-fn display_value(value: &PropertyValue, scale: f64, decimals: Option<usize>) -> String {
-    let text = if scale != 1. {
-        value.number().map_or_else(
-            || value.text(),
-            |n| ((value.text().parse::<f64>().unwrap_or(n) * scale) as f32).to_string(),
-        )
-    } else {
-        value.text()
-    };
-    decimals.map_or_else(
-        || text.clone(),
-        |digits| truncate_decimal_text(&text, digits),
-    )
-}
-
-/// Presentation only. Never turn a small nonzero value into an apparent zero.
-pub(crate) fn truncate_decimal_text(text: &str, digits: usize) -> String {
-    if text.contains(['e', 'E']) {
-        return text.to_owned();
+fn edit_value(value: &PropertyValue, scale: f64) -> String {
+    let text = value.text();
+    if scale != 100. || value.number().is_none() {
+        return text;
     }
-    let Some(dot) = text.find('.') else {
-        return text.to_owned();
-    };
-    let end = text.len().min(dot + 1 + digits);
-    let shortened = &text[..end];
-    if shortened.parse::<f64>().is_ok_and(|v| v == 0.) && text.parse::<f64>().is_ok_and(|v| v != 0.)
-    {
-        return text.to_owned();
-    }
-    let shortened = shortened.trim_end_matches('0').trim_end_matches('.');
-    if shortened == "-0" {
-        "0".into()
-    } else {
-        shortened.into()
-    }
+    // A percent moves the decimal point two places. Retaining the corresponding
+    // decimal places avoids both binary multiplication noise and rounding to f32.
+    let decimals = text
+        .split_once('.')
+        .map_or(0, |(_, f)| f.len())
+        .saturating_sub(2);
+    format!("{:.*}", decimals, text.parse::<f64>().unwrap() * scale)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -115,21 +90,15 @@ impl PropertyForm {
                 continue;
             };
             let scale = definition.field(spec.key).map_or(1., |field| field.scale);
-            let display_decimals = definition
-                .field(spec.key)
-                .and_then(|field| field.display_decimals);
             let field = self
                 .fields
                 .entry(spec.key)
-                .or_insert_with(|| FieldDraft::new(value.clone(), scale, display_decimals));
+                .or_insert_with(|| FieldDraft::new(value.clone(), scale));
             if field.touched {
                 field.conflict = field.baseline != *value;
-            } else if field.baseline != *value
-                || field.scale != scale
-                || field.display_decimals != display_decimals
-            {
+            } else if field.baseline != *value || field.scale != scale {
                 let revision = field.revision + 1;
-                *field = FieldDraft::new(value.clone(), scale, display_decimals);
+                *field = FieldDraft::new(value.clone(), scale);
                 field.revision = revision;
             }
         }
@@ -137,11 +106,10 @@ impl PropertyForm {
     }
     pub fn edit(&mut self, spec: &PropertySpec, raw: String) {
         if let Some(field) = self.fields.get_mut(&spec.key) {
-            field.parsed = if field.display_decimals.is_some()
-                && raw.trim() == display_value(&field.baseline, field.scale, field.display_decimals)
+            field.parsed = if field.baseline.number().is_some()
+                && raw.trim() == edit_value(&field.baseline, field.scale)
             {
-                // Focusing/submitting shortened display text must not round-trip
-                // it into the full-precision authored value or create history.
+                // Keep the exact stored value when an unchanged scaled field is submitted.
                 Ok(field.baseline.clone())
             } else if spec.value_type == zipzi_editor_core::PropertyType::Color
                 && raw.trim().eq_ignore_ascii_case(&field.baseline.text())
@@ -164,7 +132,7 @@ impl PropertyForm {
     }
     pub fn set_value(&mut self, spec: &PropertySpec, value: PropertyValue) {
         if let Some(field) = self.fields.get_mut(&spec.key) {
-            field.raw = display_value(&value, field.scale, field.display_decimals);
+            field.raw = edit_value(&value, field.scale);
             field.parsed = spec
                 .validate(&value)
                 .map(|_| value)
@@ -222,11 +190,7 @@ impl PropertyForm {
     pub fn reload_field(&mut self, id: PropertyKey) {
         if let Some(value) = self.current.get(&id) {
             let revision = self.fields.get(&id).map_or(0, |field| field.revision + 1);
-            let mut field = FieldDraft::new(
-                value.clone(),
-                self.fields[&id].scale,
-                self.fields[&id].display_decimals,
-            );
+            let mut field = FieldDraft::new(value.clone(), self.fields[&id].scale);
             field.revision = revision;
             self.fields.insert(id, field);
         }

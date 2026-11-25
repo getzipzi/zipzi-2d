@@ -168,9 +168,7 @@ impl TimelineTarget {
                                 } else {
                                     !handles.value_editable
                                 };
-                                let mut field = FieldSpec::new(spec, label, FieldEditor::Number);
-                                field.display_decimals = Some(6);
-                                specs.push(field);
+                                specs.push(FieldSpec::new(spec, label, FieldEditor::Number));
                             }
                         }
                     }

@@ -216,7 +216,7 @@ impl MeshGenerationPanel {
                     if matches!(i, 5 | 10) {
                         n.truncate_to_integer()
                     } else {
-                        n.truncate_to_one_decimal()
+                        n
                     }
                 })
             });
@@ -381,7 +381,6 @@ impl MeshGenerationPanel {
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .map(|value| parameter_value(i, value))
             .ok_or_else(|| anyhow::anyhow!(t!("mesh_generation.invalid_alpha")))
     }
     fn read_parameters(&self, cx: &App) -> anyhow::Result<FillParameters> {
@@ -564,25 +563,16 @@ impl MeshGenerationPanel {
         });
     }
 }
-/// Counts remain integral; all continuous controls use the same precision for
-/// preview generation, typed input and scrubbing.
-fn parameter_value(i: usize, value: f64) -> f64 {
-    if matches!(i, 5 | 10) {
-        value
-    } else {
-        (value * 10.).trunc() / 10.
-    }
-}
 fn parameter_text(i: usize, value: f64) -> String {
-    if matches!(i, 5 | 10) {
-        value.to_string()
+    if !matches!(i, 5 | 10) && value.fract() == 0. {
+        format!("{value:.1}")
     } else {
-        format!("{:.1}", parameter_value(i, value))
+        value.to_string()
     }
 }
 fn number_options(i: usize, value: f64, step: f64) -> SlideNumberOptions {
     SlideNumberOptions {
-        value: parameter_value(i, value),
+        value,
         min: FIELDS[i].2,
         max: FIELDS[i].3,
         step,

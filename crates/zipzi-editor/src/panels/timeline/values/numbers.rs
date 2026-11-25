@@ -89,8 +89,7 @@ impl Timeline {
                     field.number_options(numeric_value, range, fps, disabled),
                     window,
                     cx,
-                )
-                .format_sliding_value(field.value_format());
+                );
                 if matches!(field, Field::FrameStep) {
                     number.truncate_to_integer().snap_to_step()
                 } else {
@@ -231,7 +230,11 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let text = (field.value_format())(value);
+        let text = match field {
+            Field::RowValue(_) if value.fract() == 0. => format_one_decimal(value),
+            Field::RowValue(_) => (value as f32).to_string(),
+            _ => value.to_string(),
+        };
         self.ensure_field(&field, text, value, range, disabled, window, cx);
         div()
             .id(SharedString::from(format!("timeline-number-{field:?}")))

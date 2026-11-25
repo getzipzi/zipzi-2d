@@ -97,7 +97,11 @@ impl KeyformToolbarState {
 }
 
 fn format_value(value: f32) -> String {
-    format_one_decimal(value as f64)
+    if value.fract() == 0. {
+        format_one_decimal(value.into())
+    } else {
+        value.to_string()
+    }
 }
 
 fn slide_number_options(
@@ -941,7 +945,7 @@ impl Render for ParametersPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::format_value;
+    use super::format_one_decimal;
 
     #[test]
     fn parameter_display_truncates_to_one_decimal_without_rounding() {
@@ -958,7 +962,11 @@ mod tests {
             (-0.099, "0.0"),
             (f32::MAX, "340282350000000000000000000000000000000.0"),
         ] {
-            assert_eq!(format_value(value), expected, "value = {value}");
+            assert_eq!(
+                format_one_decimal(f64::from(value)),
+                expected,
+                "value = {value}"
+            );
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Ordinary bindings use captured contexts and explicitly reviewed native plans.
 use super::*;
 use crate::properties::Choice;
+use crate::ui::slide_number_input::SlideNumberInput;
 use crate::ui::{
     compact,
     form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView},
@@ -8,7 +9,7 @@ use crate::ui::{
 use gpui_kit::component::{
     ActiveTheme, Disableable,
     button::Button,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     select::{SearchableVec, Select, SelectEvent, SelectState},
 };
 use zipzi_editor_core::{OrdinaryBindingAction as A, OrdinaryBindingPlan};
@@ -530,7 +531,7 @@ impl FormDialogView for BindingDialog {
     }
 }
 impl Render for BindingDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.current(cx);
         let mut body = div()
             .id("binding-dialog")
@@ -553,22 +554,31 @@ impl Render for BindingDialog {
                 );
         }
         if self.control.number() {
-            body = body
-                .child(div().child(t!(if matches!(
-                    self.control,
-                    Control::RemoveAxis | Control::Parameter
-                ) {
+            let label = t!(
+                if matches!(self.control, Control::RemoveAxis | Control::Parameter) {
                     "binding.reduction"
                 } else if self.control == Control::PartDrawOrder {
                     "properties.draw_order"
                 } else {
                     "binding.value"
-                })))
-                .child(
-                    compact::input(Input::new(&self.number))
-                        .id("binding-value")
-                        .disabled(!current),
-                );
+                }
+            );
+            body = body
+                .child(div().child(label.clone()))
+                .child(SlideNumberInput::text_field(
+                    &self.number,
+                    "binding-value",
+                    label,
+                    -f64::from(f32::MAX)..=f64::from(f32::MAX),
+                    if self.control == Control::PartDrawOrder {
+                        1.
+                    } else {
+                        0.1
+                    },
+                    !current,
+                    window,
+                    cx,
+                ));
         }
         body = body.child(
             compact::button(Button::new("binding-review"))

@@ -900,7 +900,8 @@ impl Document {
         let receipt = edit.commit_to(&mut self.session)?;
         if matches!(
             object.kind,
-            ObjectKind::Expression
+            ObjectKind::Bone
+                | ObjectKind::Expression
                 | ObjectKind::ExpressionEntry
                 | ObjectKind::Motion
                 | ObjectKind::MotionGroup
@@ -1249,6 +1250,7 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
         ObjectKind::Deformer => replace!(replace_transform),
         ObjectKind::Glue => replace!(replace_glue),
         ObjectKind::Offscreen => replace!(replace_offscreen),
+        ObjectKind::Bone => crate::property::bone::apply(edit, payload)?,
         ObjectKind::Texture => replace!(replace_asset),
         ObjectKind::Expression => replace!(replace_expression),
         _ => bail!("This property is read only"),

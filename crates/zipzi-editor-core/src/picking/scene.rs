@@ -10,10 +10,23 @@ use zipzi_core::evaluation::{GlueOperation, RenderCommand};
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
-    pub(crate) bones: Vec<(ObjectRef, ModelPoint, ModelPoint)>,
+    pub(crate) bones: Vec<CanvasBone>,
     /// Setup selection resolved by the same rig evaluator as the artwork.
     pub(crate) slots: HashMap<String, (ObjectRef, Option<String>)>,
 }
+#[derive(Debug)]
+pub(crate) struct CanvasBone {
+    pub object: ObjectRef,
+    pub origin: ModelPoint,
+    pub tip: ModelPoint,
+    pub display: zipzi_core::skeleton::BoneDisplay,
+    pub icon_angle: f32,
+    pub icon_order: usize,
+    pub body_order: usize,
+    pub constrained: bool,
+    pub foreground: bool,
+}
+
 impl CanvasSkeleton {
     fn capture(model: &zipzi_core::state::DocumentState) -> Self {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
@@ -23,16 +36,41 @@ impl CanvasSkeleton {
             x: x as f32,
             y: y as f32,
         };
+        let ik_targets: HashSet<_> = rig
+            .constraints
+            .iter()
+            .filter(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Ik { .. }))
+            .map(|c| c.target.as_str())
+            .collect();
+        let mut icon_order = vec![0; rig.bones.len()];
+        for (rank, &index) in prepared.bone_tree().preorder().iter().rev().enumerate() {
+            icon_order[index] = rank;
+        }
+        let Ok(constrained) = prepared.constrained_bones(Default::default()) else {
+            return Self::default();
+        };
         let bones = rig
             .bones
             .iter()
             .zip(prepared.setup_worlds())
-            .map(|(bone, world)| {
-                (
-                    ObjectRef::new(K::Bone, &bone.id),
-                    point(world.origin),
-                    point(world.point([f64::from(bone.length), 0.])),
-                )
+            .enumerate()
+            .filter_map(|(body_order, (bone, world))| {
+                let display = rig.bone_display.get(&bone.id).cloned().unwrap_or_default();
+                if display.hidden {
+                    return None;
+                }
+                let [x, y] = world.x_axis;
+                Some(CanvasBone {
+                    object: ObjectRef::new(K::Bone, &bone.id),
+                    origin: point(world.origin),
+                    tip: point(world.point([f64::from(bone.length), 0.])),
+                    icon_angle: (-y).atan2(x) as f32 - display.icon_rotation.to_radians(),
+                    icon_order: icon_order[body_order],
+                    body_order,
+                    constrained: constrained[body_order],
+                    foreground: ik_targets.contains(bone.id.as_str()) || display.icon == "ik",
+                    display,
+                })
             })
             .collect();
         let selected = prepared

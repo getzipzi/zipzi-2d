@@ -58,16 +58,14 @@ struct SourceBone {
     inherit: SourceInherit,
     #[serde(default)]
     skin: bool,
-    #[serde(rename = "iconSize")]
-    _icon_size: Option<f32>,
-    #[serde(rename = "iconRotation")]
-    _icon_rotation: Option<f32>,
+    icon_size: Option<f32>,
+    icon_rotation: Option<f32>,
     #[serde(rename = "icon")]
-    _icon: Option<serde::de::IgnoredAny>,
+    icon: Option<String>,
     #[serde(rename = "color")]
-    _color: Option<serde::de::IgnoredAny>,
+    color: Option<String>,
     #[serde(rename = "visible")]
-    _visible: Option<serde::de::IgnoredAny>,
+    visible: Option<bool>,
 }
 
 fn one() -> f32 {
@@ -103,10 +101,11 @@ pub fn read_bone_tree(json: &str) -> Result<Vec<Bone>, Status> {
     let json = normalized.as_ref();
     let source: Source =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
-    decode_bones(source).map(|(bones, _)| bones)
+    decode_bones(source).map(|(bones, _, _)| bones)
 }
 
-fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree), Status> {
+type BoneDisplays = std::collections::BTreeMap<String, zipzi_core::skeleton::BoneDisplay>;
+fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), Status> {
     let mut version = source.skeleton.spine.split('.');
     if version.next() != Some("4") || version.next() != Some("3") {
         return Err(Status::error(
@@ -124,6 +123,7 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree), Status> {
             ));
         }
     }
+    let mut displays = BoneDisplays::new();
     let mut bones = Vec::with_capacity(source.bones.len());
     for (i, b) in source.bones.into_iter().enumerate() {
         let parent_id = b
@@ -134,6 +134,20 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree), Status> {
                 })
             })
             .transpose()?;
+        let display = zipzi_core::skeleton::BoneDisplay {
+            color: b
+                .color
+                .as_deref()
+                .filter(|s| s.len() == 8)
+                .and_then(|s| u32::from_str_radix(s, 16).ok()),
+            icon: b.icon.unwrap_or_default(),
+            icon_size: b.icon_size.unwrap_or(1.),
+            icon_rotation: b.icon_rotation.unwrap_or(0.),
+            hidden: b.visible == Some(false),
+        };
+        if display != Default::default() {
+            displays.insert(names[&b.name].clone(), display);
+        }
         bones.push(Bone {
             id: names[&b.name].clone(),
             name: b.name,
@@ -152,7 +166,7 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree), Status> {
         });
     }
     let tree = BoneTree::prepare(&bones)?;
-    Ok((bones, tree))
+    Ok((bones, tree, displays))
 }
 
 /// Attach the source's setup bones to an existing Part of an in-memory draft.
@@ -177,9 +191,10 @@ pub fn import_setup_bones(
     let source: Source =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
     let required: Vec<_> = source.bones.iter().map(|b| b.skin).collect();
-    let bones = decode_bones(source)?.0;
+    let (bones, _, display) = decode_bones(source)?;
     let id = uuid::Uuid::new_v4().to_string();
     let mut rig = zipzi_core::skeleton::Rig::new(id.clone(), part_id, bones);
+    rig.bone_display = display;
     rig.skin_required = rig
         .bones
         .iter()

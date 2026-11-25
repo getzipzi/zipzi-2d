@@ -92,6 +92,8 @@ fn invalid_ppu_blocks_export_and_manual_mode_exposes_canvas(cx: &mut TestAppCont
 }
 #[gpui_kit::test]
 fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
     let harness = setup(cx);
     open(&harness, CommandId::ExportRuntime, cx);
     assert!(!cx.did_prompt_for_new_path());
@@ -99,11 +101,22 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
         window.render_frame(cx);
         window.click("export-ppu", cx);
         window.press("cmd-a", cx);
-        window.input("64", cx);
+        window.input("64.12345", cx);
+        window.blur(cx);
     })
     .unwrap();
     settle(cx);
     cx.update_window(harness.window, |_, window, cx| {
+        let origin = window
+            .within("export-ppu")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        let end = origin + point(px(16.), px(0.));
+        press(window, origin, cx);
+        slide(window, end, false, cx);
+        release(window, end, cx);
+        window.render_frame(cx);
         window.click("export-continue", cx);
     })
     .unwrap();
@@ -116,7 +129,7 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
                 .unwrap()
                 .export_settings()
                 .pixels_per_unit,
-            64.
+            64.32345
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
     });
@@ -131,7 +144,7 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
                 .unwrap()
                 .export_settings()
                 .pixels_per_unit,
-            64.
+            64.32345
         );
     });
 }

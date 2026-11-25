@@ -151,7 +151,6 @@ impl ColorPickerState {
                     window,
                     cx,
                 )
-                .format_sliding_value(|value| color::number(value as f32))
             });
             this._events.push(cx.subscribe(
                 &number,
@@ -369,10 +368,7 @@ impl ColorPickerState {
                 .filter(|v| v.is_finite() && *v >= 0. && *v <= options.max as f32)
             {
                 self.invalid[index] = false;
-                // RGB/HSV channel labels are rounded too; formatting-only edits
-                // must not round-trip the underlying color through that display.
-                let displayed = color::number(options.value as f32).parse::<f32>().ok();
-                if displayed != Some(value) {
+                if options.value as f32 != value {
                     self.edit_channel(channel, value, cx);
                 } else {
                     cx.notify();
@@ -441,7 +437,7 @@ impl ColorPickerState {
             let text = if i < 2 {
                 color::hex(self.color, self.alpha)
             } else {
-                color::number(self.number_options(i - 2).value as f32)
+                (self.number_options(i - 2).value as f32).to_string()
             };
             self.displayed[i] = text.clone();
             self.invalid[i] = false;

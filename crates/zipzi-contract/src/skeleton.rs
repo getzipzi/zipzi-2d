@@ -8,6 +8,37 @@ pub use constraints::*;
 
 use crate::model::{PartId, Vec2, VertexId};
 
+/// Editor-only display attributes from the authored skeleton.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct BoneDisplay {
+    /// Packed RGBA in most-to-least significant byte order.
+    pub color: Option<u32>,
+    pub icon: String,
+    /// Scale relative to the icon's size in model units.
+    pub icon_size: f32,
+    /// Counterclockwise degrees relative to the bone's world X axis.
+    pub icon_rotation: f32,
+    /// Hide the modeling overlay while continuing to evaluate this bone.
+    pub hidden: bool,
+}
+
+impl Default for BoneDisplay {
+    fn default() -> Self {
+        Self {
+            color: None,
+            icon: String::new(),
+            icon_size: 1.,
+            icon_rotation: 0.,
+            hidden: false,
+        }
+    }
+}
+
+impl BoneDisplay {
+    pub const DEFAULT_RGBA: u32 = 0x989898ff;
+}
+
 /// The document's optional skeleton. Geometry and clips retain their document identities.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Rig {
@@ -27,6 +58,8 @@ pub struct Rig {
     pub constraints: Vec<RigConstraint>,
     #[serde(default)]
     pub skin_constraints: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub bone_display: std::collections::BTreeMap<String, BoneDisplay>,
     pub bones: Vec<Bone>,
     /// Setup drawing order, back to front.
     pub slots: Vec<Slot>,
@@ -35,6 +68,9 @@ pub struct Rig {
     /// Persistent setup skin layers in increasing priority.
     #[serde(default)]
     pub setup_skins: Vec<String>,
+    /// Attachment IDs imported as rectangular image regions, drawn with an image icon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub region_attachments: Vec<String>,
     pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub controls: std::collections::BTreeMap<String, ControlShape>,
@@ -82,6 +118,7 @@ impl Rig {
         Self {
             id,
             part_id,
+            bone_display: Default::default(),
             bones,
             constraints: vec![],
             skin_constraints: Default::default(),
@@ -94,6 +131,7 @@ impl Rig {
             skins: Vec::new(),
             default_skin_id: None,
             setup_skins: vec![],
+            region_attachments: Vec::new(),
             attachments: Vec::new(),
             controls: Default::default(),
         }

@@ -114,6 +114,57 @@ impl Solver {
             skins,
         })
     }
+    fn active(&self, pose: RigPoseInput<'_>, rig: &PreparedRig, active: &[bool]) -> bool {
+        let source = if matches!(self.data.kind, ConstraintKind::Path { .. }) {
+            rig.slot_bone(self.target)
+        } else {
+            self.target
+        };
+        active[source]
+            && (!self.data.skin_required
+                || self.skins.iter().any(|v| {
+                    (pose.skin_id.is_none()
+                        && pose.channels.is_none_or(|c| c.skins.is_empty())
+                        && rig.setup_skins.contains(v))
+                        || Some(v.as_str()) == pose.skin_id
+                        || pose.channels.is_some_and(|ch| ch.skins.contains(v))
+                }))
+    }
+
+    pub(super) fn mark_constrained(
+        &self,
+        pose: RigPoseInput<'_>,
+        rig: &PreparedRig,
+        selected: &[Option<usize>],
+        active: &[bool],
+        constrained: &mut [bool],
+    ) {
+        if !self.active(pose, rig, active) {
+            return;
+        }
+        let values = Values {
+            setup: &self.data.setup,
+            animated: pose.channels.and_then(|c| c.constraints.get(&self.data.id)),
+        };
+        let mixed = |channel| values.get(channel, 1.) != 0.;
+        use ConstraintChannel as C;
+        let driving = match &self.data.kind {
+            ConstraintKind::Ik { .. } | ConstraintKind::Physics(_) => mixed(C::Mix),
+            ConstraintKind::Transform { mappings, .. } => {
+                mappings.iter().any(|m| mixed(m.to.mix()))
+            }
+            ConstraintKind::Path { .. } => {
+                rig.has_path(selected[self.target])
+                    && [C::MixRotate, C::MixX, C::MixY].into_iter().any(mixed)
+            }
+        };
+        if driving {
+            for &i in &self.bones {
+                constrained[i] |= active[i];
+            }
+        }
+    }
+
     pub(super) fn apply(
         &self,
         pose: RigPoseInput<'_>,
@@ -123,23 +174,7 @@ impl Solver {
         active: &[bool],
         simulation: Option<&mut PhysicsStep>,
     ) -> Result<(), Status> {
-        let source = if matches!(self.data.kind, ConstraintKind::Path { .. }) {
-            rig.slot_bone(self.target)
-        } else {
-            self.target
-        };
-        if !active[source] {
-            return Ok(());
-        }
-        if self.data.skin_required
-            && !self.skins.iter().any(|v| {
-                (pose.skin_id.is_none()
-                    && pose.channels.is_none_or(|c| c.skins.is_empty())
-                    && rig.setup_skins.contains(v))
-                    || Some(v.as_str()) == pose.skin_id
-                    || pose.channels.is_some_and(|ch| ch.skins.contains(v))
-            })
-        {
+        if !self.active(pose, rig, active) {
             return Ok(());
         }
         let input = pose

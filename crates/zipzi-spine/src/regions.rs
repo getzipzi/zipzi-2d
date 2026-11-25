@@ -330,7 +330,7 @@ pub(super) fn import_normalized_setup(
         .filter(|b| b.skin)
         .map(|b| b.name.clone())
         .collect();
-    let (bones, tree) = decode_bones(Source {
+    let (bones, tree, display) = decode_bones(Source {
         skeleton: setup.skeleton,
         bones: setup.bones,
     })?;
@@ -338,6 +338,7 @@ pub(super) fn import_normalized_setup(
     let id = uid();
     let mut rig = Rig::new(id.clone(), part_id, bones);
 
+    rig.bone_display = display;
     let bind_worlds = tree.evaluate(tree.setup())?;
     let bone_ids: HashMap<_, _> = rig
         .bones
@@ -607,6 +608,9 @@ pub(super) fn import_normalized_setup(
                     },
                     ..Default::default()
                 };
+                if kind == "region" {
+                    rig.region_attachments.push(attachment_id.clone());
+                }
                 let attachment = Attachment {
                     id: attachment_id.clone(),
                     name: name.to_owned(),

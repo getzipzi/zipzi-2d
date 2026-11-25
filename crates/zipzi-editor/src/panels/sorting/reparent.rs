@@ -1,6 +1,7 @@
 //! Preservation review: one frozen capture, one selected target, one cancellable
 //! worker. Confirmation publishes the reviewed plan without rebuilding it.
 use super::*;
+use crate::ui::slide_number_input::SlideNumberInput;
 use crate::{
     t,
     ui::{
@@ -11,7 +12,7 @@ use crate::{
 use gpui_kit::component::{
     Disableable,
     button::{Button, ButtonVariants},
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState},
 };
 use zipzi_editor_core::{
@@ -401,7 +402,7 @@ impl FormDialogView for ReparentReview {
     }
 }
 impl Render for ReparentReview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.current(cx);
         if !current && !self.dialog.closed() {
             self.cancel_work();
@@ -486,13 +487,16 @@ impl Render for ReparentReview {
                     .gap_1()
                     .text_xs()
                     .child(label.clone().into_owned())
-                    .child(
-                        compact::input(Input::new(&self.tolerance[i]))
-                            .id(id)
-                            .aria_label(label)
-                            .disabled(!current)
-                            .w_full(),
-                    ),
+                    .child(SlideNumberInput::text_field(
+                        &self.tolerance[i],
+                        id,
+                        label,
+                        (if i == 0 { f64::MIN_POSITIVE } else { 0. })..=f64::MAX,
+                        if i == 0 { 1e-4 } else { 1e-7 },
+                        !current,
+                        window,
+                        cx,
+                    )),
             );
         }
         body = body.child(tolerances);

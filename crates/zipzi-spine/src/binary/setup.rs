@@ -64,13 +64,14 @@ impl Decoder<'_> {
                             entry["skin"] = json!(self.input.flag()?);
                         }
                         if self.nonessential {
-                            self.input.take(4)?;
+                            entry["color"] = json!(self.input.color(4)?);
                             if self.version >= 42 {
-                                self.input.string()?;
+                                entry["icon"] = json!(self.input.string()?);
                                 if self.editor_43 {
-                                    self.input.take(8)?;
+                                    self.input
+                                        .fields(&mut entry, &["iconSize", "iconRotation"])?;
                                 }
-                                self.input.flag()?;
+                                entry["visible"] = json!(self.input.flag()?);
                             }
                         }
                     }

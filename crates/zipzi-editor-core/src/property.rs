@@ -389,6 +389,7 @@ impl PropertySpec {
 }
 
 pub mod animation_entry;
+pub mod bone;
 pub mod business;
 pub mod deformer;
 pub mod document;
@@ -413,6 +414,7 @@ pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
         ObjectKind::ParameterGroup => parameter_group::FIELDS,
         ObjectKind::Deformer => deformer::FIELDS,
         ObjectKind::Offscreen => offscreen::FIELDS,
+        ObjectKind::Bone => bone::FIELDS,
         ObjectKind::Texture => texture::FIELDS,
         ObjectKind::Glue => glue::FIELDS,
         ObjectKind::Motion => motion::FIELDS,
@@ -635,6 +637,7 @@ pub(crate) fn object_payload(
         )?,
         K::Glue => get!(glue),
         K::Offscreen => get!(offscreen),
+        K::Bone => bone::payload(model.rig(), &object.id)?,
         K::Texture => get!(asset),
         K::Motion => get!(motion),
         K::Expression => get!(expression),

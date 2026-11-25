@@ -24,7 +24,14 @@ impl MetalOverlayRenderer {
         let options = CompileOptions::new();
         options.set_fast_math_enabled(false);
         let library = device
-            .new_library_with_source(include_str!("overlay.metal"), &options)
+            .new_library_with_source(
+                concat!(
+                    include_str!("overlay.metal"),
+                    include_str!("bone_shaft.shader"),
+                    include_str!("bone_circle.shader")
+                ),
+                &options,
+            )
             .map_err(anyhow::Error::msg)?;
         let pipeline = |vertex: &str, fragment: &str, samples| -> Result<RenderPipelineState> {
             let desc = RenderPipelineDescriptor::new();

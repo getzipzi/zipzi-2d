@@ -146,7 +146,6 @@ impl BrushSelectionBar {
                         3 => "°",
                         _ => "%",
                     })
-                    .format_sliding_value(|v| format!("{v:.1}"))
                     .xsmall()
                 })
             });
@@ -423,7 +422,7 @@ impl BrushSelectionBar {
                 || (!self.inputs[i].read(cx).focus_handle(cx).is_focused(window)
                     && !self.numbers[i].read(cx).is_sliding())
             {
-                let text = format!("{:.1}", value(s, i));
+                let text = (value(s, i) as f32).to_string();
                 if self.inputs[i].read(cx).value().as_ref() != text {
                     self.inputs[i].update(cx, |input, cx| input.set_value(text, window, cx));
                 }

@@ -533,29 +533,49 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
     assert!(native_action(&h, C::CreateMesh, cx).2);
 }
 
+fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppContext) {
+    let button = format!("property-group-{section}");
+    super::properties::show(h, &button, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        assert_eq!(
+            window.find(format!("property-group-state-{section}")).expanded(),
+            Some(false)
+        );
+        window.click(button, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut TestAppContext) {
     let h = blank(cx);
     invoke(&h, C::CreateBone, CommandSource::Direct, cx);
     let bone = inspected(&h, cx);
     assert_eq!(bone.kind, K::Bone);
-    cx.update_window(h.window, |_, window, cx| window.click("skeletal-setup", cx))
-        .unwrap();
-    cx.run_until_parked();
     cx.update_window(h.window, |_, window, cx| {
-        for (field, value) in [
-            ("bone-setup-name", "Head"),
-            ("bone-setup-length", "-64"),
-            ("bone-setup-rotation", "31.5"),
-        ] {
-            window.click(field, cx);
-            super::properties::select_all(window, cx);
-            window.input(value, cx);
+        window.render_frame(cx);
+        for field in ["name", "length", "inherit", "icon", "color"] {
+            assert!(window.find(format!("object-property-{field}")).visible());
         }
-        window.click("ok", cx);
+        assert!(window.try_find("property-input-rotation").is_none());
+        assert!(window.try_find("property-input-icon_rotation").is_none());
     })
     .unwrap();
-    cx.run_until_parked();
+    expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
+    for (field, value) in [
+        ("property-input-name", "Head"),
+        ("property-input-length", "-64"),
+        ("property-input-rotation", "31.5"),
+    ] {
+        super::properties::fill(&h, field, value, cx);
+        cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    h.view.read_with(cx, |v, _| {
+        assert!(v.edit_error.is_none(), "{:?}", v.edit_error)
+    });
     let angle = |cx: &TestAppContext| {
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -574,10 +594,233 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
             (&root.id, root.name.as_str(), root.length),
             (&bone.id, "Head", -64.)
         );
-        assert_eq!(doc.history_lengths(), (2, 0));
+        assert_eq!(doc.history_lengths(), (4, 0));
     });
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     assert_eq!(angle(cx), 0.);
+}
+
+#[gpui_kit::test]
+fn bone_inheritance_checkboxes_combine_flags_and_follow_undo(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::Inherit;
+
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    let option_id = |name: &str| format!("property-inherit-{name}");
+    let assert_state = |mode, flags: [bool; 3], cx: &mut TestAppContext| {
+        for (name, checked) in ["rotation", "scale", "reflection"].into_iter().zip(flags) {
+            let id = option_id(name);
+            super::properties::show(&h, &id, cx);
+            cx.update_window(h.window, |_, window, _| {
+                assert_eq!(window.find(id).checked(), Some(checked), "{name}");
+            })
+            .unwrap();
+        }
+        h.view.read_with(cx, |view, _| {
+            let model = view.editor.document().unwrap().skeletal_document();
+            assert_eq!(model.rig().unwrap().bone(&bone.id).unwrap().inherit, mode);
+        });
+    };
+    let click = |name: &str, cx: &mut TestAppContext| {
+        let id = option_id(name);
+        super::properties::show(&h, &id, cx);
+        cx.update_window(h.window, |_, window, cx| window.click(id, cx))
+            .unwrap();
+        cx.run_until_parked();
+    };
+
+    assert_state(Inherit::Normal, [true, true, true], cx);
+    click("reflection", cx);
+    assert_state(Inherit::Normal, [true, true, true], cx);
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
+    });
+    click("rotation", cx);
+    assert_state(Inherit::NoRotationOrReflection, [false, true, false], cx);
+    click("reflection", cx);
+    assert_state(Inherit::NoRotationOrReflection, [false, true, false], cx);
+    click("scale", cx);
+    assert_state(Inherit::OnlyTranslation, [false, false, false], cx);
+    click("rotation", cx);
+    assert_state(Inherit::NoScaleOrReflection, [true, false, false], cx);
+    click("reflection", cx);
+    assert_state(Inherit::NoScale, [true, false, true], cx);
+    click("scale", cx);
+    assert_state(Inherit::Normal, [true, true, true], cx);
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    assert_state(Inherit::NoScale, [true, false, true], cx);
+    invoke(&h, C::Redo, CommandSource::Direct, cx);
+    assert_state(Inherit::Normal, [true, true, true], cx);
+}
+
+#[gpui_kit::test]
+fn bone_number_inputs_truncate_at_rest_and_reopen_with_the_authored_precision(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
+    expand_bone_section(&h, crate::properties::bone::DISPLAY_SECTION, cx);
+    for (control, label, raw, readout) in [
+        (
+            "property-input-x",
+            "properties.rotation_origin_x",
+            "1.23456",
+            "1.2",
+        ),
+        (
+            "property-input-icon_rotation",
+            "skeletal.icon_rotation",
+            "-17.98765",
+            "-17.9",
+        ),
+    ] {
+        super::properties::fill(&h, control, raw, cx);
+        cx.update_window(h.window, |_, window, cx| {
+            window.press("enter", cx);
+            window.blur(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        super::properties::show(&h, control, cx);
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window
+                    .within(control)
+                    .find_by_label(crate::t!(label).as_ref())
+                    .value(),
+                Some(readout)
+            );
+            window.click(control, cx);
+            window.render_frame(cx);
+            assert_eq!(window.focused_input(cx).unwrap().value(cx).as_ref(), raw);
+            window.blur(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let rig = model.rig().unwrap();
+        assert_eq!(rig.bone(&bone.id).unwrap().setup.x, 1.23456);
+        assert_eq!(rig.bone_display[&bone.id].icon_rotation, -17.98765);
+        assert_eq!(doc.history_lengths(), (3, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn bone_icon_palette_search_select_reset_and_undo(cx: &mut TestAppContext) {
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    let icon = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            let model = doc.skeletal_document();
+            let icon = model
+                .rig()
+                .unwrap()
+                .bone_display
+                .get(&bone.id)
+                .cloned()
+                .unwrap_or_default()
+                .icon;
+            (icon, doc.history_lengths())
+        })
+    };
+    let open = |cx: &mut TestAppContext| {
+        super::properties::show(&h, "property-select-icon", cx);
+        cx.update_window(h.window, |_, w, cx| {
+            w.click("property-select-icon", cx);
+            w.render_frame(cx);
+            assert!(w.find("bone-icon-search").visible());
+        })
+        .unwrap();
+    };
+    open(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let side = crate::ui::compact::scaled(20., cx);
+        let trigger = w.find("property-select-icon").bounds();
+        let last_in_row = w.find("bone-icon-option-ik");
+        assert!(last_in_row.visible());
+        assert_eq!(trigger.size, gpui_kit::size(side, side));
+        assert_eq!(last_in_row.bounds().size, trigger.size);
+        assert!(last_in_row.bounds().right() <= w.find("bone-icon-grid").bounds().right());
+        w.input("sTa", cx);
+        w.render_frame(cx);
+        assert!(w.find("bone-icon-option-star").visible());
+        assert!(w.try_find("bone-icon-option-ik").is_none());
+        w.press("enter", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("bone-icon-search").is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(icon(cx), ("star".into(), (2, 0)));
+    open(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.input("no such icon", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("bone-icon-option-star").is_none());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("bone-icon-search").is_none());
+    })
+    .unwrap();
+    assert_eq!(icon(cx), ("star".into(), (2, 0)));
+    open(cx);
+    cx.update_window(h.window, |_, w, cx| w.click("bone-icon-option-auto", cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(icon(cx), (String::new(), (3, 0)));
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    assert_eq!(icon(cx), ("star".into(), (2, 1)));
+}
+
+#[gpui_kit::test]
+fn bone_setup_slide_previews_and_commits_once(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
+    super::properties::show(&h, "property-input-x", cx);
+    let origin = cx
+        .update_window(h.window, |_, w, cx| {
+            let origin = w
+                .within("property-input-x")
+                .find("slide-number-input")
+                .bounds()
+                .center();
+            press(w, origin, cx);
+            slide(w, origin + point(px(8.), px(0.)), false, cx);
+            origin
+        })
+        .unwrap();
+    let read = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            let model = doc.skeletal_document();
+            let x = f64::from(model.rig().unwrap().bone(&bone.id).unwrap().setup.x);
+            (x, doc.history_lengths())
+        })
+    };
+    assert_eq!(read(cx), (f64::from(0.1f32), (1, 0)));
+    cx.update_window(h.window, |_, w, cx| {
+        slide(w, origin + point(px(16.), px(0.)), false, cx);
+        release(w, origin + point(px(16.), px(0.)), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(read(cx), (f64::from(0.2f32), (2, 0)));
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    assert_eq!(read(cx), (0., (1, 1)));
 }
 
 #[gpui_kit::test]

@@ -196,6 +196,23 @@ impl Document {
         }}; }
         let Some(kind) = object.kind.sdk_kind() else {
             result.states.push((A::Inspect, C::Available));
+            if object.kind == ObjectKind::Bone {
+                ensure!(
+                    self.model()
+                        .rig()
+                        .and_then(|rig| rig.bone(&object.id))
+                        .is_some(),
+                    AuthoringPlanningError::new("MISSING_OBJECT")
+                );
+                let patch = if self.object_state(object).locked() {
+                    C::Unavailable {
+                        code: "OBJECT_LOCKED",
+                    }
+                } else {
+                    C::Available
+                };
+                result.states.push((A::Patch, patch));
+            }
             if object.kind == ObjectKind::Document {
                 result.states.push((
                     A::Patch,

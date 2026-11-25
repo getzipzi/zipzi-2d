@@ -25,6 +25,86 @@ use std::{
 };
 use zipzi_editor_core::{DocumentId, EditorCommand, TreeNode, TreeNodeKind};
 
+fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
+    use zipzi_editor_render::bone_icons::{self, ARTWORK_SIZE, MASK_SIZE};
+    const TREE_ICON_ARTWORK: Rems = Rems(0.875);
+    const TREE_OUTLINE_OPACITY: f32 = 0.40;
+    let glyph = name
+        .and_then(bone_icons::get)
+        .or_else(|| bone_icons::get("bone"))
+        .expect("default bone icon");
+    let scale = TREE_ICON_ARTWORK.to_pixels(window.rem_size()).as_f32() / ARTWORK_SIZE;
+    let Some(mesh) = glyph.mesh(scale) else {
+        return Icon::default()
+            .data(glyph.svg())
+            .small()
+            .text_color(color)
+            .into_any_element();
+    };
+    let masks = mesh.svg_masks();
+    // GPUI supersamples SVG masks at device DPI. Identical bounds keep the
+    // softer outline on the same center as the fill.
+    let layer = |bytes: &[u8], ink| {
+        svg()
+            .data(bytes)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .text_color(ink)
+    };
+    div()
+        .relative()
+        .size(px(scale * MASK_SIZE))
+        .flex_shrink_0()
+        .child(layer(
+            &masks.outline,
+            gpui::black().opacity(color.a * TREE_OUTLINE_OPACITY),
+        ))
+        .child(layer(&masks.fill, color))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{DevicePixels, SvgSize, TestAppContext, size};
+    use zipzi_editor_render::bone_icons::{ARTWORK_SIZE, MASK_SIZE, get};
+
+    #[gpui_kit::test]
+    fn bone_tree_icons_rasterize_aligned_antialiased_masks(cx: &mut TestAppContext) {
+        cx.read(|cx| {
+            let renderer = cx.svg_renderer();
+            let scale = 14. / ARTWORK_SIZE;
+            for name in ["bone", "star", "circle"] {
+                let mesh = get(name).unwrap().mesh(scale).unwrap();
+                let masks = mesh.svg_masks();
+                for device_scale in [1., 2.] {
+                    let side = (scale * MASK_SIZE * device_scale * 2.) as i32;
+                    let side = DevicePixels(side);
+                    let rasterize = |mask: &[u8]| {
+                        let parsed = renderer.parse_svg(mask).unwrap();
+                        renderer
+                            .render_parsed(&parsed, SvgSize::ExactSize(size(side, side)))
+                            .unwrap()
+                    };
+                    let fill = rasterize(&masks.fill);
+                    let outline = rasterize(&masks.outline);
+                    assert_eq!(fill.size(0), outline.size(0));
+                    assert_eq!(fill.size(0), size(side, side));
+                    for image in [fill, outline] {
+                        let pixels = image.as_bytes(0).unwrap();
+                        assert_eq!(pixels[3], 0, "{name} must retain transparent padding");
+                        assert!(
+                            pixels.chunks_exact(4).any(|pixel| (1..255).contains(&pixel[3])),
+                            "{name} needs fractional edge coverage at {device_scale}x"
+                        );
+                    }
+                }
+            }
+        });
+    }
+}
+
 #[derive(Clone, Default)]
 struct TreeViewState {
     collapsed: HashSet<String>,
@@ -745,27 +825,38 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                     let id = node.id.clone();
                                     let cursor = this.focus.is_focused(window)
                                         && this.selection.cursor.as_ref() == Some(&key);
-                                    let icon = match node.kind {
-                                        TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),
-                                        TreeNodeKind::Group | TreeNodeKind::Part => {
-                                            Icon::new(IconName::Folder)
-                                        }
-                                        TreeNodeKind::Skeletal(kind) => {
-                                            use zipzi_editor_core::ObjectKind as K;
-                                            Icon::new(match kind {
-                                                K::Rig => IconName::Network,
-                                                K::Bone => IconName::Bone,
-                                                K::Slot => IconName::Square,
-                                                K::Placeholder => IconName::SquareDashed,
-                                                K::RigAttachment => IconName::Image,
-                                                K::RigConstraint => IconName::Link,
-                                                _ => IconName::Layers,
-                                            })
-                                        }
-                                        TreeNodeKind::Offscreen => Icon::new(IconName::Layers),
-                                        TreeNodeKind::Mesh => Icon::new(IconName::Grid2x2),
-                                        TreeNodeKind::WarpDeformer => Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg")),
-                                        TreeNodeKind::RotationDeformer => Icon::default().data(include_bytes!("../../assets/icons/rotation-visible.svg")),
+                                    let icon_color = crate::theme::object_icon(node.kind, &theme);
+                                    let icon = if let Some(image) = thumbnail {
+                                        img(image).size_full().into_any_element()
+                                    } else if node.kind == TreeNodeKind::Skeletal(zipzi_editor_core::ObjectKind::Bone) {
+                                        bone_icon(
+                                            node.bone_icon.as_deref(),
+                                            node.bone_color.map_or(icon_color, |color| rgba(color).into()),
+                                            window,
+                                        )
+                                    } else {
+                                        match node.kind {
+                                            TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),
+                                            TreeNodeKind::Group | TreeNodeKind::Part => {
+                                                Icon::new(IconName::Folder)
+                                            }
+                                            TreeNodeKind::Skeletal(kind) => {
+                                                use zipzi_editor_core::ObjectKind as K;
+                                                Icon::new(match kind {
+                                                    K::Rig => IconName::Network,
+                                                    K::Slot => IconName::CircleDot,
+                                                    K::Placeholder => IconName::SquareDashed,
+                                                    K::RigAttachment if node.mesh_attachment => IconName::Grid2x2,
+                                                    K::RigAttachment => IconName::Image,
+                                                    K::RigConstraint => IconName::Link,
+                                                    _ => IconName::Layers,
+                                                })
+                                            }
+                                            TreeNodeKind::Offscreen => Icon::new(IconName::Layers),
+                                            TreeNodeKind::Mesh => Icon::new(IconName::Grid2x2),
+                                            TreeNodeKind::WarpDeformer => Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg")),
+                                            TreeNodeKind::RotationDeformer => Icon::default().data(include_bytes!("../../assets/icons/rotation-visible.svg")),
+                                        }.small().into_any_element()
                                     };
                                     let label = if node.name.is_empty() {
                                         if is_mesh {
@@ -904,14 +995,8 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                         .flex()
                                                         .items_center()
                                                         .justify_center()
-                                                        .text_color(crate::theme::object_icon(
-                                                            node.kind, &theme,
-                                                        ))
-                                                        .child(if let Some(image) = thumbnail {
-                                                            img(image).size_full().into_any_element()
-                                                        } else {
-                                                            icon.small().into_any_element()
-                                                        }),
+                                                        .text_color(icon_color)
+                                                        .child(icon),
                                                 )
                                                 .child(
                                                     div()

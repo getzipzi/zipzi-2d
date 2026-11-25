@@ -1,6 +1,7 @@
 //! Deletion preview, choices and optional technical report.
 use super::labels::*;
 use super::*;
+use crate::ui::slide_number_input::SlideNumberInput;
 use gpui_kit::base::{Button as ReviewTab, Tabs};
 use gpui_kit::component::{ActiveTheme, button::ButtonVariants};
 
@@ -303,7 +304,7 @@ impl DeletionDialog {
 }
 
 impl Render for DeletionDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.current(cx);
         let mut body = div()
             .id("tree-deletion-dialog")
@@ -341,7 +342,16 @@ impl Render for DeletionDialog {
         if self.options && !parameters.is_empty() {
             body = body
                 .child(t!("deletion.slice"))
-                .child(compact::input(Input::new(&self.slice)).id("deletion-slice"));
+                .child(SlideNumberInput::text_field(
+                    &self.slice,
+                    "deletion-slice",
+                    t!("deletion.slice"),
+                    -f64::from(f32::MAX)..=f64::from(f32::MAX),
+                    0.1,
+                    false,
+                    window,
+                    cx,
+                ));
             for (i, id) in parameters.into_iter().enumerate() {
                 body = body.child(
                     compact::button(Button::new(("deletion-slice-apply", i)))

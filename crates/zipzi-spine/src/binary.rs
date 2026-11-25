@@ -264,6 +264,32 @@ mod tests {
     const LEGACY: &[u8] = include_bytes!("../../../fixtures/spine_compat/reach-3.5.skel");
     const PACKED: &[u8] = include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel");
     #[test]
+    fn reads_editor_43_nonessential_bone_icon_transform() {
+        let mut data = vec![0; 8]; // hash
+        data.extend_from_slice(b"\x074.3.26");
+        data.extend([0; 20]); // bounds and reference scale
+        data.push(1); // nonessential data
+        data.extend(30f32.to_be_bytes());
+        data.extend([0, 0, 0, 1]); // image path, audio path, strings, bones
+        data.extend_from_slice(b"\x05root");
+        for value in [0f32, 0., 0., 1., 1., 0., 0.] {
+            data.extend(value.to_be_bytes());
+        }
+        data.extend([0; 6]); // inherit, length, skin
+        data.extend([255; 4]);
+        data.extend_from_slice(b"\x03ik");
+        data.extend(2.5f32.to_be_bytes());
+        data.extend((-35f32).to_be_bytes());
+        data.push(1); // visible
+        data.extend([0; 6]); // slots, constraints, default skin, skins, events, animations
+        let source: Value = serde_json::from_str(&decode(&data).unwrap()).unwrap();
+        let bone = &source["bones"][0];
+        assert_eq!(bone["icon"], "ik");
+        assert_eq!(bone["iconSize"], 2.5);
+        assert_eq!(bone["iconRotation"].as_f64(), Some(-35.));
+    }
+
+    #[test]
     fn malformed_streams_are_rejected_without_partial_success() {
         for data in [LEGACY, PACKED] {
             for end in 0..data.len() {

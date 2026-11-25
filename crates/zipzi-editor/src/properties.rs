@@ -1,6 +1,7 @@
 //! Object-specific inspector definitions and providers. The panel and form engine
 //! consume this interface without knowing parameter, scene or animation rules.
 pub(crate) mod animation;
+pub(crate) mod bone;
 mod business;
 pub(crate) mod cursor_mapping;
 pub(crate) mod deformer;
@@ -70,6 +71,8 @@ pub(crate) struct Choice {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldEditor {
     Text,
+    BoneIcon,
+    BoneInheritance,
     Select,
     Toggle,
     Number,
@@ -86,7 +89,6 @@ pub(crate) struct FieldSpec {
     pub searchable: bool,
     pub choices: Option<fn(&Document) -> Vec<Choice>>,
     pub scale: f64,
-    pub display_decimals: Option<usize>,
     bounds: Option<fn(&PropertyValues, PropertyKey) -> (f64, f64)>,
     pub live_text: bool,
     pub drag_distance: Option<f64>,
@@ -97,8 +99,13 @@ impl FieldSpec {
     fn new(binding: PropertySpec, label: &'static str, editor: FieldEditor) -> Self {
         assert!(matches!(
             (editor, binding.value_type),
-            (FieldEditor::Text | FieldEditor::Select, PropertyType::Text)
-                | (FieldEditor::Toggle, PropertyType::Bool)
+            (
+                FieldEditor::Text
+                    | FieldEditor::Select
+                    | FieldEditor::BoneInheritance
+                    | FieldEditor::BoneIcon,
+                PropertyType::Text
+            ) | (FieldEditor::Toggle, PropertyType::Bool)
                 | (
                     FieldEditor::Number,
                     PropertyType::Integer | PropertyType::Float | PropertyType::Double
@@ -119,7 +126,6 @@ impl FieldSpec {
             section: None,
             reset_color: None,
             scale: 1.,
-            display_decimals: None,
         }
     }
 
@@ -181,7 +187,6 @@ impl FormDefinition {
                     && a.label == b.label
                     && a.searchable == b.searchable
                     && a.scale == b.scale
-                    && a.display_decimals == b.display_decimals
                     && a.live_text == b.live_text
                     && a.drag_distance == b.drag_distance
                     && a.reset_color == b.reset_color
@@ -244,6 +249,7 @@ pub(crate) fn provider(kind: ObjectKind) -> &'static PropertyProvider {
         | ObjectKind::PoseLink => &business::PROVIDER,
         ObjectKind::Document => &document::PROVIDER,
         ObjectKind::Deformer => &deformer::PROVIDER,
+        ObjectKind::Bone => &bone::PROVIDER,
         _ => &scene::PROVIDER,
     }
 }

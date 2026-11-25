@@ -200,6 +200,11 @@ impl BoneTree {
         &self.setup
     }
 
+    /// Parent-first depth-first traversal, visiting siblings in author order.
+    pub fn preorder(&self) -> &[usize] {
+        &self.traversal
+    }
+
     /// Returns author-order matrices. All temporary pose data belongs to this call.
     pub fn evaluate(&self, locals: &[BoneLocal]) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();

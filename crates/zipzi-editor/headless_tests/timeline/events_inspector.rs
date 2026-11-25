@@ -334,7 +334,9 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
     cx.update_window(harness.window, |_, window, cx| {
         window.click("property-input-selection_value", cx);
         window.press("cmd-a", cx);
-        window.input("0.25", cx);
+        window.input("0.250", cx);
+        window.render_frame(cx);
+        window.input("5", cx);
     })
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
@@ -358,7 +360,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
     harness.view.read_with(cx, |view, _| {
         let projection = view.editor.timeline_projection().unwrap();
         assert_eq!(projection.key(&key).unwrap().time, 0.5);
-        assert_eq!(projection.key(&key).unwrap().value, 0.25);
+        assert_eq!(projection.key(&key).unwrap().value, 0.2505);
     });
     cx.update_window(harness.window, |_, window, cx| {
         window.press("enter", cx);
@@ -374,7 +376,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("key value input not focused")
         };
-        assert_eq!(input.read(cx).value().as_ref(), "0.25");
+        assert_eq!(input.read(cx).value().as_ref(), "0.2505");
         window.blur(cx);
     })
     .unwrap();
@@ -385,7 +387,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
             .find("property-input-selection_value")
             .bounds()
             .center();
-        // The scrub must start at the precise 0.25, rather than the displayed 0.2.
+        // Scrubbing starts at the full-precision authored value.
         press(window, origin, cx);
         slide(window, origin + point(px(20.), px(0.)), false, cx);
     })
@@ -394,7 +396,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
         assert!(view.editor.timeline_edit().is_some());
         let projection = view.editor.timeline_projection().unwrap();
         let actual = projection.key(&key).unwrap().value;
-        assert!((actual - 0.3).abs() < 0.00001, "scrub value = {actual}");
+        assert!((actual - 0.3005).abs() < 0.00001, "scrub value = {actual}");
     });
     cx.update_window(harness.window, |_, window, cx| {
         window.press("escape", cx);
@@ -407,7 +409,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
                 .key(&key)
                 .unwrap()
                 .value,
-            0.25
+            0.2505
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
     })

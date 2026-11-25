@@ -77,12 +77,13 @@ impl ObjectIndex {
                 );
             }
         }
+        let regions: std::collections::HashSet<_> = rig.region_attachments.iter().collect();
         for attachment in &rig.attachments {
             let obj = self.rig_child(
                 K::RigAttachment,
                 &attachment.id,
                 &attachment.name,
-                json!({"mesh":attachment.mesh_id,"weighted":attachment.weights.is_some()}),
+                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":attachment.weights.is_some()}),
                 ObjectRef::new(K::Slot, &attachment.slot_id),
             );
             self.ref_edge(&obj, R::Resource, K::Mesh, &attachment.mesh_id);

@@ -186,6 +186,33 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
             Some(0.7)
         );
     });
+    let history = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
+    cx.update_window(h.window, |_, w, cx| {
+        use super::slide_number_input::{press, release, slide};
+        let origin = w
+            .within("property-input-fade_in")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        let end = origin + gpui_kit::point(px(16.), px(0.));
+        press(w, origin, cx);
+        slide(w, end, false, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            history
+        );
+        release(w, end, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert_eq!(doc.pose_definition().unwrap().fade_in, Some(0.9));
+        assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
+    });
 }
 #[gpui_kit::test]
 fn pose_list_selection_collapsing_and_keyboard_preserve_motion_preview(cx: &mut TestAppContext) {

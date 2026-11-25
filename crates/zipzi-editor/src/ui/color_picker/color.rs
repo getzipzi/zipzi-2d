@@ -101,13 +101,6 @@ pub(super) fn parse_hex(text: &str, alpha: bool, previous_alpha: f32) -> Option<
     })
 }
 
-pub(super) fn number(value: f32) -> String {
-    format!("{value:.2}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

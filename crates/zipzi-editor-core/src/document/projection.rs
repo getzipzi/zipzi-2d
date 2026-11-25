@@ -431,7 +431,32 @@ impl Document {
         use crate::{ObjectKind as K, RelationKind as R};
         let mut nodes = Vec::new();
         let mut references = Vec::new();
+        let model = self.model();
+        let rig = model.rig();
+        // The default skin's direct attachments already have a row under the slot.
+        let mut direct_keys = std::collections::HashSet::new();
+        if let Some(rig) = rig {
+            if let Some(default) = rig
+                .skins
+                .iter()
+                .find(|s| Some(&s.id) == rig.default_skin_id.as_ref())
+            {
+                direct_keys.extend(default.entries.iter().map(|e| e.placeholder_id.as_str()));
+            }
+            for skin in rig
+                .skins
+                .iter()
+                .filter(|s| Some(&s.id) != rig.default_skin_id.as_ref())
+            {
+                for entry in &skin.entries {
+                    direct_keys.remove(entry.placeholder_id.as_str());
+                }
+            }
+        }
         for x in &index.objects {
+            if x.reference.kind == K::Placeholder && direct_keys.contains(x.reference.id.as_str()) {
+                continue;
+            }
             let kind = match x.reference.kind {
                 K::Part if !deformer => TreeNodeKind::Part,
                 kind if kind.is_skeletal() && (!deformer || matches!(kind, K::Rig | K::Bone)) => {
@@ -445,6 +470,22 @@ impl Document {
                 _ => continue,
             };
             let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
+            node.mesh_attachment = x.properties["mesh_attachment"].as_bool() == Some(true);
+            if x.reference.kind == K::Bone {
+                let display = rig.and_then(|r| r.bone_display.get(&x.reference.id));
+                node.bone_icon = Some(
+                    display
+                        .map(|d| d.icon.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(if x.properties["length"].as_f64() == Some(0.) {
+                            "cross"
+                        } else {
+                            "bone"
+                        })
+                        .to_owned(),
+                );
+                node.bone_color = display.and_then(|d| d.color);
+            }
             node.offscreen =
                 kind == TreeNodeKind::Part && self.model().offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
@@ -575,6 +616,9 @@ impl Document {
                         ),
                         TreeNodeKind::Skeletal(K::RigAttachment),
                     );
+                    node.mesh_attachment = index
+                        .get(&edge.target)
+                        .is_some_and(|x| x.properties["mesh_attachment"].as_bool() == Some(true));
                     node.mapped_attachment = Some(edge.target.clone());
                     nodes.push(node);
                     parents.push(Some(i));
@@ -598,6 +642,24 @@ impl Document {
             nodes.sort_by_key(|node| ranks.get(node.id.as_str()).copied().unwrap_or(usize::MAX));
             for node in nodes {
                 sort(&mut node.children, ranks);
+                if node.kind == TreeNodeKind::Skeletal(K::Bone) {
+                    // Compare digit runs numerically (Pelvis2 precedes Pelvis10).
+                    let name_key = |name: &str| {
+                        name.to_lowercase()
+                            .as_bytes()
+                            .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
+                            .map(|run| {
+                                let digits = run[0].is_ascii_digit();
+                                (digits, if digits { run.len() } else { 0 }, run.to_vec())
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    node.children.sort_by_cached_key(|n| match n.kind {
+                        TreeNodeKind::Skeletal(K::Slot) => (0, name_key(&n.name)),
+                        TreeNodeKind::Skeletal(K::Bone) => (1, name_key(&n.name)),
+                        _ => (2, Vec::new()),
+                    });
+                }
             }
         }
         sort(&mut tree, &ranks);

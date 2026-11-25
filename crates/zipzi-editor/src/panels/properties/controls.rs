@@ -21,6 +21,16 @@ enum FieldLayout {
     Cell,
 }
 
+fn bone_inheritance_flags(value: &str) -> [bool; 3] {
+    match value {
+        "OnlyTranslation" => [false, false, false],
+        "NoRotationOrReflection" => [false, true, false],
+        "NoScale" => [true, false, true],
+        "NoScaleOrReflection" => [true, false, false],
+        _ => [true, true, true],
+    }
+}
+
 impl SelectItem for Choice {
     type Value = String;
     fn title(&self) -> SharedString {
@@ -577,7 +587,11 @@ impl PropertiesPanel {
                     return false;
                 };
                 let previous = form.fields[&id].clone();
-                form.set_value(&spec, value);
+                // A live text edit already holds this value. Keep the draft
+                // intact so the next keystroke can follow a decimal or trailing zero.
+                if !previous.touched || previous.parsed.as_ref() != Ok(&value) {
+                    form.set_value(&spec, value);
+                }
                 let result = form.patch(target.object.kind, id).and_then(|mut patch| {
                     if spec.keyframed
                         || matches!(
@@ -842,8 +856,11 @@ impl PropertiesPanel {
         }
         let spec = self.field_spec(id);
         let epoch = self.epoch;
-        let input = cx
-            .new(|cx| InputState::new(window, cx).default_value(self.form.fields[&id].raw.clone()));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .mask_pattern(gpui_kit::base::input::MaskPattern::None)
+                .default_value(self.form.fields[&id].raw.clone())
+        });
         let text = cx.subscribe_in(
             &input,
             window,
@@ -901,11 +918,10 @@ impl PropertiesPanel {
             }
         });
         let mut events = vec![text, blur];
-        let number = (spec.binding.preview
-            && matches!(
-                spec.editor,
-                FieldEditor::Number | FieldEditor::OptionalNumber
-            ))
+        let number = matches!(
+            spec.editor,
+            FieldEditor::Number | FieldEditor::OptionalNumber
+        )
         .then(|| {
             let number = cx.new(|cx| {
                 let mut control = SlideNumberInput::new(
@@ -915,16 +931,11 @@ impl PropertiesPanel {
                     window,
                     cx,
                 );
+                if !spec.binding.preview {
+                    control = control.bind_text(window, cx);
+                }
                 if spec.scale == 100. {
                     control = control.suffix("%");
-                }
-                if let Some(digits) = spec.display_decimals {
-                    let format: fn(f64) -> String = match digits {
-                        1 => |value| properties::form::truncate_decimal_text(&value.to_string(), 1),
-                        2 => |value| properties::form::truncate_decimal_text(&value.to_string(), 2),
-                        _ => |value| properties::form::truncate_decimal_text(&value.to_string(), 3),
-                    };
-                    control = control.format_sliding_value(format);
                 }
                 if spec.binding.value_type == zipzi_editor_core::PropertyType::Integer {
                     control.truncate_to_integer()
@@ -945,6 +956,16 @@ impl PropertiesPanel {
                         this.cancel_preview(cx);
                         return;
                     }
+                    if !spec.binding.preview {
+                        if matches!(event, SlideNumberGesture::End) {
+                            let raw = this.controls[&id].input.read(cx).value().to_string();
+                            if this.form.fields[&id].raw != raw {
+                                this.edit_text(id, raw, cx);
+                                this.commit_field(id, cx);
+                            }
+                        }
+                        return;
+                    }
                     match event {
                         SlideNumberGesture::Begin => this.begin_preview(id, cx),
                         SlideNumberGesture::End => this.finish_preview(cx),
@@ -956,7 +977,7 @@ impl PropertiesPanel {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
-                    if this.allowed(epoch, window, cx) {
+                    if spec.binding.preview && this.allowed(epoch, window, cx) {
                         this.update_preview(id, event.0, cx);
                     }
                 },
@@ -973,6 +994,60 @@ impl PropertiesPanel {
                 _events: events,
             },
         );
+    }
+
+    fn render_bone_inheritance(
+        &self,
+        id: PropertyKey,
+        value: &str,
+        disabled: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let epoch = self.epoch;
+        let [rotation, scale, reflection] = bone_inheritance_flags(value);
+        // Reflection is independent only when rotation is inherited without scale.
+        let controls = [
+            ("rotation", "skeletal.inherit_rotation", rotation, false),
+            ("scale", "skeletal.inherit_scale", scale, false),
+            (
+                "reflection",
+                "skeletal.inherit_reflection",
+                reflection,
+                !rotation || scale,
+            ),
+        ];
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(compact::rem(8.))
+            .children(controls.into_iter().enumerate().map(
+                |(index, (name, label, checked, derived))| {
+                    Checkbox::new(SharedString::from(format!("property-inherit-{name}")))
+                        .xsmall()
+                        .label(t!(label).into_owned())
+                        .checked(checked)
+                        .disabled(disabled || derived)
+                        .on_click(cx.listener(move |this, checked, window, cx| {
+                            if !this.allowed(epoch, window, cx) {
+                                return;
+                            }
+                            let mut flags = bone_inheritance_flags(&this.form.fields[&id].raw);
+                            flags[index] = *checked;
+                            let mode = match flags {
+                                [false, false, _] => "OnlyTranslation",
+                                [false, true, _] => "NoRotationOrReflection",
+                                [true, true, _] => "Normal",
+                                [true, false, true] => "NoScale",
+                                [true, false, false] => "NoScaleOrReflection",
+                            };
+                            this.set_value(id, PropertyValue::Text(mode.into()), cx);
+                        }))
+                },
+            ))
+            .into_any_element()
     }
 
     pub(super) fn render_select(
@@ -1162,7 +1237,11 @@ impl PropertiesPanel {
                 * field.scale,
             min: min * field.scale,
             max: max * field.scale,
-            step: spec.step * field.scale,
+            step: if spec.value_type == zipzi_editor_core::PropertyType::Integer {
+                spec.step.max(1.)
+            } else {
+                spec.step * field.scale
+            },
             drag_distance: field.drag_distance,
             disabled: self.disabled || spec.readonly,
         }
@@ -1244,8 +1323,38 @@ impl PropertiesPanel {
                 }
             }))
             .into_any_element()
+        } else if spec.editor == FieldEditor::BoneIcon {
+            use crate::ui::bone_icon_picker::BoneIconPicker;
+            use zipzi_editor_core::property::bone::LENGTH;
+            let panel = cx.entity().downgrade();
+            let picker =
+                window.use_keyed_state(("bone-icon-picker", epoch as usize), cx, |window, cx| {
+                    BoneIconPicker::new(
+                        move |name, window, cx| {
+                            let _ = panel.update(cx, |panel, cx| {
+                                if panel.allowed(epoch, window, cx) {
+                                    panel.set_value(id, PropertyValue::Text(name.to_owned()), cx);
+                                }
+                            });
+                        },
+                        window,
+                        cx,
+                    )
+                });
+            let point_bone = self
+                .form
+                .fields
+                .get(&LENGTH.key)
+                .and_then(|f| f.parsed.as_ref().ok()?.number())
+                == Some(0.);
+            picker.update(cx, |picker, cx| {
+                picker.configure(&field.raw, point_bone, disabled, cx)
+            });
+            picker.into_any_element()
         } else if spec.editor == FieldEditor::Select {
             self.render_select(id, disabled, window, cx)
+        } else if spec.editor == FieldEditor::BoneInheritance {
+            self.render_bone_inheritance(id, &field.raw, disabled, cx)
         } else {
             self.ensure_control(id, window, cx);
             let options = self.number_options(id);
@@ -1292,10 +1401,6 @@ impl PropertiesPanel {
                 );
             }
             if self.form.numeric_visible(id) {
-                let numeric = matches!(
-                    spec.editor,
-                    FieldEditor::Number | FieldEditor::OptionalNumber
-                );
                 let editor = if let Some(number) = &number {
                     number.update(cx, |number, cx| {
                         number.configure(t!(spec.label).into_owned(), options, cx)
@@ -1307,12 +1412,6 @@ impl PropertiesPanel {
                         .line_height(compact::rem(14.))
                         .disabled(disabled)
                         .aria_label(t!(spec.label))
-                        .when(numeric, |input| {
-                            input
-                                .text_align(TextAlign::Right)
-                                .font_family(".AppleSystemUIFontMonospaced")
-                        })
-                        .when(spec.scale == 100., |input| input.suffix("%"))
                         .into_any_element()
                 };
                 body = body.child(

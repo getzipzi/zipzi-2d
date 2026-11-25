@@ -2,6 +2,7 @@
 //! Coordinates and stroke widths are logical pixels, colors are straight RGBA.
 use anyhow::{Result, ensure};
 use zipzi_editor_core::{
+    OverlayBone,
     GluePointState, OverlaySnapshot, OverlayVertex, OverlayVertexKind as K, ViewportPoint,
     canvas_style as style,
 };
@@ -11,6 +12,22 @@ pub type Point = [f32; 2];
 
 pub const GLUE_WEIGHT_A: u32 = 0xf54e59;
 pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
+const BONE_SHAFT_OPACITY: f32 = 0.9;
+const BONE_CONTROL_OPACITY: f32 = 0.8;
+const ICON_FACE_OPACITY: f32 = 0.45;
+/// Logical pixels. Bone shapes and glyphs use this width at every zoom.
+pub const BONE_OUTLINE_WIDTH: f32 = 0.50;
+pub const BONE_OUTLINE_TIP_CLEARANCE: f32 = 0.65;
+pub const BONE_OUTLINE_OPACITY: f32 = 0.60;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoneLayer {
+    Normal,
+    Ik,
+}
+
+mod bone_geometry;
+use bone_geometry::BoneGeometry;
 
 fn rgb_color(rgb: u32, opacity: f32) -> Color {
     [
@@ -115,6 +132,11 @@ pub enum PrimitiveKind {
     Triangle,
     WeightedTriangle,
     GradientTriangle,
+    BoneShaft,
+    Capsule,
+    BoneJoint,
+    IconOutline,
+    BoneCircle,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,12 +151,14 @@ pub struct CanvasRenderStats {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanvasPrimitive {
-    /// Line endpoints; marker center/half size; triangle first two points.
+    /// Line or bone endpoints; marker center/half size; triangle first two points.
     pub geometry: [f32; 4],
-    /// Kind (0/1/2/3/4), then line width; marker corner radius/border width;
-    /// or the triangle's third point.
+    /// Kind, then line width; marker corner radius/border width;
+    /// triangle's third point; shaft half-width, aperture half-width and shoulder distance;
+    /// or the circular icon's direction and inner radius.
     pub parameters: [f32; 4],
     pub color: Color,
+    /// Shaft tip trim, seat radius, and nose half-width. For a circular icon, the face color.
     pub border: Color,
 }
 impl CanvasPrimitive {
@@ -144,6 +168,11 @@ impl CanvasPrimitive {
             1. => PrimitiveKind::Marker,
             3. => PrimitiveKind::WeightedTriangle,
             4. => PrimitiveKind::GradientTriangle,
+            5. => PrimitiveKind::BoneShaft,
+            6. => PrimitiveKind::Capsule,
+            7. => PrimitiveKind::BoneJoint,
+            8. => PrimitiveKind::IconOutline,
+            9. => PrimitiveKind::BoneCircle,
             _ => PrimitiveKind::Triangle,
         }
     }
@@ -154,8 +183,25 @@ impl CanvasPrimitive {
                 let r = self.parameters[1] / 2. + 1.;
                 [x.min(a) - r, y.min(b) - r, x.max(a) + r, y.max(b) + r]
             }
-            PrimitiveKind::Marker => [x - a - 1., y - b - 1., x + a + 1., y + b + 1.],
+            PrimitiveKind::BoneShaft | PrimitiveKind::Capsule => {
+                let pad = self.parameters[1] + BONE_OUTLINE_WIDTH + 1.;
+                [
+                    x.min(a) - pad,
+                    y.min(b) - pad,
+                    x.max(a) + pad,
+                    y.max(b) + pad,
+                ]
+            }
+            PrimitiveKind::Marker | PrimitiveKind::BoneJoint | PrimitiveKind::BoneCircle => {
+                let pad = if self.kind() == PrimitiveKind::Marker {
+                    1.
+                } else {
+                    1. + BONE_OUTLINE_WIDTH
+                };
+                [x - a - pad, y - b - pad, x + a + pad, y + b + pad]
+            }
             PrimitiveKind::Triangle
+            | PrimitiveKind::IconOutline
             | PrimitiveKind::WeightedTriangle
             | PrimitiveKind::GradientTriangle => {
                 let [_, c, d, _] = self.parameters;
@@ -274,6 +320,11 @@ impl CanvasDrawList {
                 });
             }
         }
+        let bones = if options.lines {
+            BoneGeometry::prepare(&overlay.bones)
+        } else {
+            Vec::new()
+        };
         if options.lines {
             b.mesh_lines(
                 &overlay.lines,
@@ -336,27 +387,7 @@ impl CanvasDrawList {
                 1.,
                 false,
             );
-            for bone in &overlay.bones {
-                let color = if bone.selected {
-                    p.mesh_selected
-                } else if bone.hovered {
-                    p.deformer_frame
-                } else {
-                    alpha(p.deformer, 0.8)
-                };
-                let origin = pt(bone.origin);
-                b.line(
-                    origin,
-                    pt(bone.tip),
-                    if bone.selected { 2.0 } else { 1.25 },
-                    color,
-                );
-                let joint = [(0., -3.), (3., 0.), (0., 3.), (-3., 0.)]
-                    .map(|(dx, dy)| [origin[0] + dx, origin[1] + dy]);
-                for i in 0..4 {
-                    b.line(joint[i], joint[(i + 1) % 4], 1.5, color);
-                }
-            }
+            b.bones(&bones, BoneLayer::Normal);
             for d in &overlay.deformers {
                 let opacity = if d.outline_only {
                     if d.hovered {
@@ -622,6 +653,10 @@ impl CanvasDrawList {
                 }
             }
         }
+        // IK controls stay above scene geometry. Transient selection feedback follows.
+        if options.lines {
+            b.bones(&bones, BoneLayer::Ik);
+        }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];
             let max = [a.x.max(c.x), a.y.max(c.y)];
@@ -853,6 +888,140 @@ impl Builder {
             }
         }
     }
+    fn bones(&mut self, bones: &[BoneGeometry<'_>], layer: BoneLayer) {
+        let mut controls = Vec::new();
+        for shape in bones
+            .iter()
+            .filter(|s| s.bone.foreground == (layer == BoneLayer::Ik))
+        {
+            let bone = shape.bone;
+            let o = pt(bone.origin);
+            let [r, g, b, a] = bone
+                .color
+                .unwrap_or(zipzi_core::skeleton::BoneDisplay::DEFAULT_RGBA)
+                .to_be_bytes()
+                .map(|v| f32::from(v) / 255.);
+            let opacity = if shape.length > 0. {
+                a * BONE_SHAFT_OPACITY
+            } else {
+                a * BONE_CONTROL_OPACITY
+            };
+            let fill = if bone.selected {
+                rgb_color(0x00edff, a)
+            } else {
+                let emphasis = if bone.hovered { 0.16 } else { 0. };
+                [
+                    r + (1. - r) * emphasis,
+                    g + (1. - g) * emphasis,
+                    b + (1. - b) * emphasis,
+                    opacity,
+                ]
+            };
+            if shape.length > shape.seat_radius + shape.tip_trim {
+                let width = shape.width;
+                let [shoulder, opening, nose] =
+                    style::bone_profile(shape.length, width, bone.constrained);
+                self.push(CanvasPrimitive {
+                    geometry: [o[0], o[1], bone.tip.x, bone.tip.y],
+                    parameters: [5., width, opening, shoulder],
+                    color: fill,
+                    border: [shape.tip_trim, shape.seat_radius, nose, 0.],
+                });
+            }
+            if shape.glyph.is_some() || shape.length == 0. {
+                controls.push((shape, fill));
+            } else {
+                // Use the same pivot opacity as the zero-length controls.
+                let center_opacity = if bone.selected {
+                    a
+                } else {
+                    a * BONE_CONTROL_OPACITY
+                };
+                self.bone_icon(shape, o, fill, center_opacity);
+            }
+        }
+        // Authored controls remain accessible above the shafts they manipulate.
+        controls.sort_by_key(|(shape, _)| shape.bone.icon_order);
+        for (shape, fill) in controls {
+            self.bone_icon(shape, pt(shape.bone.origin), fill, fill[3]);
+        }
+    }
+
+    fn bone_icon(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {
+        let scale = shape.icon_scale;
+        let radius = shape.joint_radius;
+        let (dir_y, dir_x) = shape.bone.icon_angle.sin_cos();
+        let (sin, cos) = (dir_y * scale, dir_x * scale);
+        let point = |[x, y]: Point| [o[0] + cos * x - sin * y, o[1] + sin * x + cos * y];
+        if let Some(glyph) = shape.glyph {
+            // Include the outline when culling rotated glyphs near the viewport edge.
+            let pad = 8. * (cos.abs() + sin.abs()) + BONE_OUTLINE_WIDTH + 1.;
+            if o[0] < -pad
+                || o[1] < -pad
+                || o[0] > self.extent[0] + pad
+                || o[1] > self.extent[1] + pad
+            {
+                return;
+            }
+            let face = alpha(fill, ICON_FACE_OPACITY);
+            if shape.bone.icon == "circle" {
+                // The ring and its notch share one analytic primitive at any zoom.
+                self.push(CanvasPrimitive {
+                    geometry: [o[0], o[1], shape.seat_radius, shape.seat_radius],
+                    parameters: [9., dir_x, dir_y, 5.7 * scale],
+                    color: fill,
+                    border: face,
+                });
+                return;
+            }
+            let Some(mesh) = glyph.mesh(scale) else {
+                return;
+            };
+            let outline = [0., 0., 0., fill[3] * BONE_OUTLINE_OPACITY];
+            for &[a, b, c] in &mesh.outline {
+                let [a, b, c] = [a, b, c].map(point);
+                self.push(CanvasPrimitive {
+                    geometry: [a[0], a[1], b[0], b[1]],
+                    parameters: [8., c[0], c[1], 0.],
+                    color: outline,
+                    border: [0.; 4],
+                });
+            }
+            match shape.bone.icon.as_str() {
+                "square" => {
+                    let [a, b, c, d] =
+                        [[-5.2, -5.2], [5.2, -5.2], [5.2, 5.2], [-5.2, 5.2]].map(point);
+                    self.triangle(a, b, c, face);
+                    self.triangle(d, a, c, face);
+                }
+                _ => {}
+            }
+            for &[a, b, c] in &mesh.fill {
+                self.triangle(point(a), point(b), point(c), fill);
+            }
+            return;
+        }
+        if shape.length == 0. {
+            for (a, b) in style::BONE_CROSS_ARMS {
+                let ([x, y], [tx, ty]) = (point(a), point(b));
+                self.push(CanvasPrimitive {
+                    geometry: [x, y, tx, ty],
+                    parameters: [6., style::BONE_CROSS_ARM_RADIUS * scale, 0., 0.],
+                    color: fill,
+                    border: [0.; 4],
+                });
+            }
+        }
+        let [r, g, b, _] = fill;
+        let center = [0.15 + 0.15 * r, 0.15 + 0.15 * g, 0.15 + 0.15 * b, center_opacity];
+        self.push(CanvasPrimitive {
+            geometry: [o[0], o[1], radius, radius],
+            parameters: [7., radius, radius * 0.30, 0.],
+            color: center,
+            border: fill,
+        });
+    }
+
     fn marker(
         &mut self,
         center: Point,

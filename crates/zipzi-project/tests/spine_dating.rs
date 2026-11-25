@@ -68,3 +68,48 @@ fn non_black_tint_reports_the_authored_slot_or_track() {
         }
     }
 }
+
+mod support;
+
+#[test]
+fn native_roundtrip_preserves_bone_display_and_region_identity() {
+    let actor = import("neutral-tint", "json").unwrap();
+    let mut rig = actor.document.rig().unwrap().clone();
+    let bone = rig.bones[1].id.clone();
+    rig.bone_display.insert(
+        bone.clone(),
+        zipzi_core::skeleton::BoneDisplay {
+            color: Some(0x123456ff),
+            icon: "star".into(),
+            icon_size: 2.5,
+            icon_rotation: -35.,
+            hidden: true,
+        },
+    );
+    assert_eq!(rig.region_attachments, [rig.attachments[0].id.clone()]);
+    let state = support::prepare(&actor.document, |builder| {
+        builder.set_rig(Some(rig.clone()))
+    });
+    let bytes = support::native_bytes_with_resources(&state, &actor.resources);
+    let reopened = support::load_native(&bytes).unwrap();
+    assert_eq!(reopened.rig().unwrap().bone_display, rig.bone_display);
+    assert_eq!(
+        reopened.rig().unwrap().region_attachments,
+        rig.region_attachments
+    );
+    let mut old = support::project_json(&bytes);
+    let display = old["document"]["rig"]["bone_display"][&bone]
+        .as_object_mut()
+        .unwrap();
+    display.remove("icon_size").unwrap();
+    display.remove("icon_rotation").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("old.zipzi");
+    std::fs::write(&path, support::replace_project_json(&bytes, &old)).unwrap();
+    let io = zipzi_project::ProjectIo::new(temp.path(), Default::default());
+    let loaded = io.load(&path, || true).unwrap();
+    let restored = support::native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let reopened = support::load_native(&restored).unwrap();
+    let display = &reopened.rig().unwrap().bone_display[&bone];
+    assert_eq!((display.icon_size, display.icon_rotation), (1., 0.));
+}

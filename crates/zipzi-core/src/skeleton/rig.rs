@@ -512,6 +512,25 @@ impl PreparedRig {
         }
         Ok(active)
     }
+    /// Bones directly controlled by a mixed-in constraint in this pose.
+    pub fn constrained_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
+        let mut constrained = vec![false; self.lengths.len()];
+        if !self.solvers.is_empty() {
+            let selected = self.pose_attachments(pose)?;
+            let active = self.active_bones(pose)?;
+            for solver in &self.solvers {
+                solver.mark_constrained(pose, self, &selected, &active, &mut constrained);
+            }
+        }
+        Ok(constrained)
+    }
+
+    pub(super) fn has_path(&self, attachment: Option<usize>) -> bool {
+        attachment
+            .and_then(|i| self.attachments[i].control.as_ref())
+            .is_some_and(|shape| matches!(shape.kind, super::ControlKind::Path { .. }))
+    }
+
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
         self.slots[slot].bone
     }

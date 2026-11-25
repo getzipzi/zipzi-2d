@@ -36,8 +36,7 @@ pub(crate) fn field_keys(parameter: &str) -> [PropertyKey; 3] {
 
 pub(super) fn definition(doc: &Document) -> FormDefinition {
     let bindings = doc.cursor_preview_bindings();
-    let mut influence = FieldSpec::new(INFLUENCE, "physics.cursor_influence", FieldEditor::Number);
-    influence.display_decimals = Some(3);
+    let influence = FieldSpec::new(INFLUENCE, "physics.cursor_influence", FieldEditor::Number);
     let specs = [
         FieldSpec::new(AXIS, "physics.cursor_axis", FieldEditor::Select).choices(false, |_| {
             [

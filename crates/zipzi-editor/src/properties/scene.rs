@@ -142,6 +142,7 @@ pub(super) fn part_definition(target: &PropertyTarget, editor: &Editor) -> FormD
 pub(super) fn scene_type_name(document: &Document, object: &ObjectRef) -> SharedString {
     match object.kind {
         ObjectKind::Mesh => "ArtMesh".into(),
+        ObjectKind::Bone => t!("skeletal.bone").into(),
         ObjectKind::Deformer => {
             let rotation = document
                 .object_index()

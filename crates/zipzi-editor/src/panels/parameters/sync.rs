@@ -166,7 +166,6 @@ impl ParametersPanel {
                         window,
                         cx,
                     )
-                    .format_sliding_value(format_one_decimal)
                 });
                 let view = cx.new(|cx| ParameterRowView {
                     panel: panel.clone(),
