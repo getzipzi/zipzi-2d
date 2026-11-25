@@ -17,6 +17,9 @@ impl Model<'_> {
             if id.is_empty() || !seen.insert(id) {
                 continue;
             }
+            if let Some(rig) = self.bone_rig(id) {
+                pending.push(rig.part_id.as_str());
+            }
             if self.editor_state().get(id).locked {
                 return Err(Status::error("OBJECT_LOCKED", id));
             }

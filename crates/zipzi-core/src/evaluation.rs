@@ -102,13 +102,8 @@ pub(crate) fn authoring_warp_positions(
     {
         let mut out = selection::Selection::default();
         let sel = selection::select(doc, &values, &binding.axes, &mut out);
-        selection::blend_positions(
-            doc,
-            transform.parent(),
-            sel,
-            |i| binding.track.sample(i).positions,
-            &mut positions,
-        )?;
+        doc.coordinate_space(transform.parent())?;
+        selection::blend_positions(sel, |i| binding.track.sample(i).positions, &mut positions)?;
     }
     for binding in doc.iter_active_blend_bindings_for_target(id) {
         if let crate::DeltaKeyforms::Warp(forms) = &binding.keyforms {
@@ -156,13 +151,8 @@ pub fn authoring_mesh_positions(
     {
         let mut out = selection::Selection::default();
         let sel = selection::select(doc, &values, &b.axes, &mut out);
-        selection::blend_positions(
-            doc,
-            &m.deformer_id,
-            sel,
-            |i| &b.keyforms[i].positions,
-            &mut positions,
-        )?;
+        doc.coordinate_space(&m.deformer_id)?;
+        selection::blend_positions(sel, |i| &b.keyforms[i].positions, &mut positions)?;
     } else {
         positions.clone_from(&m.base_positions);
     }

@@ -25,6 +25,27 @@ impl BoneWorld {
         [self.origin[0] + d[0], self.origin[1] + d[1]]
     }
 
+    /// Resolve a model-space point to bone-local coordinates when the basis is invertible.
+    pub fn inverse_point(&self, point: [f64; 2]) -> Option<[f64; 2]> {
+        let [a, c] = self.x_axis;
+        let [b, d] = self.y_axis;
+        let det = a * d - b * c;
+        if !det.is_finite() || det == 0. {
+            return None;
+        }
+        let x = point[0] - self.origin[0];
+        let y = point[1] - self.origin[1];
+        let local = [(d * x - b * y) / det, (a * y - c * x) / det];
+        local.iter().all(|v| v.is_finite()).then_some(local)
+    }
+
+    pub(crate) fn apply_points(&self, points: &mut [crate::Vec2]) {
+        for p in points {
+            let [x, y] = self.point([f64::from(p.x), f64::from(p.y)]);
+            *p = crate::Vec2::new(x as f32, y as f32);
+        }
+    }
+
     fn vector(&self, [x, y]: [f64; 2]) -> [f64; 2] {
         [
             self.x_axis[0] * x + self.y_axis[0] * y,

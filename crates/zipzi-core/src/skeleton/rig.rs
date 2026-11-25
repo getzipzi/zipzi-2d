@@ -614,23 +614,30 @@ impl PreparedRig {
         }
         Ok(())
     }
-    pub(crate) fn apply(
-        &self,
+    pub(crate) fn frame_worlds<'a>(
+        &'a self,
         input: RigPoseInput<'_>,
-        frame: &mut DrawableFrame,
+        worlds: &'a mut Vec<BoneWorld>,
         scratch: &mut RigWorkspace,
-        include_hidden: bool,
-    ) -> Result<(), Status> {
-        let worlds = if input.locals.is_none()
+    ) -> Result<&'a [BoneWorld], Status> {
+        if input.locals.is_none()
             && input.channels.is_none()
             && input.skin_id.is_none()
             && input.slots.is_empty()
         {
-            &self.setup_worlds
-        } else {
-            self.solve(input, &mut scratch.worlds, &mut scratch.locals, None)?;
-            &scratch.worlds
-        };
+            return Ok(&self.setup_worlds);
+        }
+        self.solve(input, worlds, &mut scratch.locals, None)?;
+        Ok(worlds)
+    }
+    pub(crate) fn apply(
+        &self,
+        input: RigPoseInput<'_>,
+        worlds: &[BoneWorld],
+        frame: &mut DrawableFrame,
+        scratch: &mut RigWorkspace,
+        include_hidden: bool,
+    ) -> Result<(), Status> {
         self.select(
             input.skin_id,
             input.channels.map_or(&[], |c| c.skins.as_slice()),
@@ -742,6 +749,5 @@ pub(crate) struct RigWorkspace {
     ranks: Vec<usize>,
     pub(crate) inactive_meshes: Vec<bool>,
     empty_indices: std::sync::Arc<[u32]>,
-    worlds: Vec<BoneWorld>,
     selected: Vec<Option<usize>>,
 }

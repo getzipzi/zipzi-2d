@@ -28,6 +28,7 @@ pub(super) struct EvalContext<'a> {
 #[derive(Debug, Default)]
 pub struct FrameEvaluator {
     rig_workspace: RigWorkspace,
+    bone_worlds: Vec<crate::skeleton::BoneWorld>,
     scratch: DrawableFrame,
     blend_selections: Vec<BlendSelection>,
     enabled_parts: Vec<bool>,
@@ -181,6 +182,7 @@ fn evaluate_into(
     }
     let FrameEvaluator {
         rig_workspace,
+        bone_worlds,
         scratch: frame,
         blend_selections,
         enabled_parts,
@@ -252,17 +254,30 @@ fn evaluate_into(
     record_stage!(selections);
     super::parts::evaluate(doc, prepared, &mut state);
     record_stage!(parts);
-    let status = super::transforms::evaluate(doc, prepared, &mut state);
+    let worlds = match &prepared.rig {
+        Some(rig) => match rig.frame_worlds(pose, bone_worlds, rig_workspace) {
+            Ok(w) => w,
+            Err(e) => return e,
+        },
+        None => &[],
+    };
+    let status = super::transforms::evaluate(doc, prepared, worlds, &mut state);
     if !status.is_ok() {
         return status;
     }
     record_stage!(transforms);
-    let status = super::meshes::evaluate(doc, prepared, &mut state);
+    let status = super::meshes::evaluate(doc, prepared, worlds, &mut state);
     if !status.is_ok() {
         return status;
     }
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
+        if let Err(error) = rig.apply(
+            pose,
+            worlds,
+            state.frame,
+            rig_workspace,
+            include_hidden_geometry,
+        ) {
             return error;
         }
     } else if pose.locals.is_some() || pose.skin_id.is_some() || !pose.slots.is_empty() {

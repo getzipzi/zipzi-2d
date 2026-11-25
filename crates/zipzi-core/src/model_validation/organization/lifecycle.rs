@@ -779,6 +779,9 @@ impl Model<'_> {
             if dynamic(id) {
                 return None;
             }
+            if self.bone_rig(id).is_some() {
+                break;
+            }
             let t = self.get_transform(id)?;
             enabled &= t.enabled;
             transform = (!t.parent().is_empty()).then_some(t.parent());

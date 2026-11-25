@@ -23,10 +23,7 @@ fn decode_blend_mode(mode: i32) -> Result<BlendMode, Status> {
     }
 }
 
-pub(super) fn transform_from_wire(
-    transform: &TransformWire,
-    parent_id: Option<&str>,
-) -> Result<Transform, Status> {
+pub(super) fn transform_from_wire(transform: &TransformWire) -> Result<Transform, Status> {
     let kind = decode_transform_kind(transform.kind)?;
     let data = match kind {
         TransformKind::Warp => TransformData::Warp(WarpTransform {
@@ -54,7 +51,7 @@ pub(super) fn transform_from_wire(
         runtime_id: transform.runtime_id.clone(),
         name: transform.name.clone(),
         part_id: zipzi_core::PartId::optional(transform.part_id.clone()),
-        parent_id: parent_id.and_then(|id| zipzi_core::TransformId::optional(id.to_owned())),
+        parent_id: zipzi_core::TransformId::optional(transform.parent_id.id().to_owned()),
         enabled: transform.enabled,
         appearance: transform.appearance.clone().into(),
         data,
@@ -76,7 +73,7 @@ pub(super) fn mesh_from_wire(mesh: &MeshWire, masks: Vec<String>) -> Result<Mesh
         name: mesh.name.clone(),
         texture_asset_id: mesh.texture_asset_id.clone(),
         part_id: mesh.properties.part_id.clone(),
-        deformer_id: mesh.properties.deformer_id.clone(),
+        deformer_id: mesh.properties.deformer_id.id().to_owned(),
         vertex_ids: mesh.vertex_ids.clone(),
         base_positions: mesh
             .base_positions

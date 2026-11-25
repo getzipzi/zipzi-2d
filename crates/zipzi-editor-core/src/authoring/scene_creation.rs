@@ -91,7 +91,7 @@ impl Document {
                     ),
                     AuthoringPlanningError::new("NO_DEFORMATION_COLLECTION")
                 );
-                let (part, parent, _) = self.deformation_creation_container(selection)?;
+                let (part, parent, _) = self.deformation_creation_container(kind, selection)?;
                 (part, parent)
             }
             PaletteProjection::Parameters => {
@@ -181,9 +181,10 @@ impl Document {
         }
         if projection == PaletteProjection::Deformation {
             anyhow::ensure!(
-                selection
-                    .iter()
-                    .all(|o| matches!(o.kind, ObjectKind::Mesh | ObjectKind::Deformer)),
+                selection.iter().all(|o| matches!(
+                    o.kind,
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+                )),
                 AuthoringPlanningError::new("EXPECTED_DEFORMATION_MEMBERS")
             );
         }
@@ -241,7 +242,7 @@ impl Document {
                     ),
                     AuthoringPlanningError::new("NO_DEFORMATION_COLLECTION")
                 );
-                let (part, parent, after) = self.deformation_creation_container(selection)?;
+                let (part, parent, after) = self.deformation_creation_container(kind, selection)?;
                 let before = if after {
                     let members = self
                         .model()
@@ -432,8 +433,27 @@ impl Document {
 
     fn deformation_creation_container(
         &self,
+        kind: SceneObjectType,
         selection: &[ObjectRef],
     ) -> anyhow::Result<(Option<String>, Option<String>, bool)> {
+        if let [object] = selection
+            && object.kind == ObjectKind::Bone
+        {
+            anyhow::ensure!(
+                matches!(kind, SceneObjectType::Mesh | SceneObjectType::Warp),
+                "A bone can parent a mesh or warp"
+            );
+            let model = self.model();
+            let rig = model
+                .rig()
+                .filter(|r| r.bone(&object.id).is_some())
+                .ok_or_else(|| anyhow::anyhow!("Missing bone"))?;
+            return Ok((
+                Some(rig.part_id.as_str().to_owned()),
+                Some(object.id.clone()),
+                false,
+            ));
+        }
         let mut parents = Vec::new();
         let mut owners = Vec::new();
         for object in selection {
@@ -475,6 +495,11 @@ impl Document {
     }
 
     fn deformer_creation_members(&self, selection: &[ObjectRef]) -> anyhow::Result<Vec<ObjectRef>> {
+        if let [object] = selection
+            && object.kind == ObjectKind::Bone
+        {
+            return Ok(Vec::new());
+        }
         let mut members = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut parts = std::collections::HashSet::new();

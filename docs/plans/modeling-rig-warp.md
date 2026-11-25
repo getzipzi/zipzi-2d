@@ -1,6 +1,6 @@
 # Zipzi Modeling 骨骼与 Warp 融合方案
 
-**状态：实施中。** 调研基线为原生文档 v25、代码 `0c1ba97a`。目标是让新模型可以用 Bone 完成关节运动、用 Warp 完成局部塑形，并能在同一套 Modeling 工具里检查和编辑导入的 Spine 骨架。已有实验覆盖单层父空间的数值对照，混合绑定与格式升级仍待实施。[数值实验与迁移边界](#数值实验与迁移边界)
+**状态：实施中。** 调研基线为原生文档 v25、代码 `0c1ba97a`。目标是让新模型可以用 Bone 完成关节运动、用 Warp 完成局部塑形，并能在同一套 Modeling 工具里检查和编辑导入的 Spine 骨架。阶段 1、2 已落地。原生文档 v26 支持普通 Mesh 和 Warp 绑定到同一 Rig Part 的 Bone。[数值实验与迁移边界](#数值实验与迁移边界)
 
 ## 数值实验与迁移边界
 
@@ -70,7 +70,7 @@ Core 改动集中在当前先求 Deformer、随后执行 rig.apply 的交界处�
 
 ## 兼容范围与取舍
 
-- **原生文档。** 现版为 v25。首次持久化 Bone 父引用与骨参数绑定时升级格式，按当前基线拟为 v26。v22–v25 继续可打开，旧 Deformer 引用按原类型读取，不自动转换 Rotation。验收要覆盖旧工程打开、保存为新版、重开以及新混合工程的撤销和往返。
+- **原生文档。** v26 在 Mesh 的 `deformer_id` 和 Warp 的 `parent_id` 中用 `{"bone_id": "…"}` 表示骨父，空串表示模型空间，字符串 ID 指向旧 Transform。v22–v25 继续可打开，旧 Deformer 引用按原类型读取，不自动转换 Rotation。验收要覆盖旧工程打开、保存为新版、重开以及新混合工程的撤销和往返。
 - **Cubism。** 现有 Rotation 继续支持读取、编辑、求值和旧工程导出。Modeling 的新建关节命令只创建 Bone。显式转换时，需核对参数关键形和启用状态、透明度、乘色及屏幕色的继承。多个顶层 Rotation 迁入同一骨架时，还须处理单根骨和跨 Part 归属。含新混合绑定的 MOC3 / CMO3 导出沿用相应格式的可表达性检查，报告受影响对象。目前 MOC3 编码拒绝带 rig 的模型，CMO3 检查报告损失。要支持反向转换，须用目标格式重开并比对几何与外观。[外观继承](../../crates/zipzi-core/src/evaluation/selection.rs)
 - **Spine。** 保留现有 JSON / skel 导入、骨继承、约束、linked mesh、sequence、deform 及换肤语义。含原版 deform 轨道或 sequence 位置帧的刚性附件改挂 Warp 时，两者局部空间不同；首版对需要重映射这些数据的操作给出诊断。普通刚性附件换装优先打通。导入后继续校验 Mesh 的唯一引用、所属 Part 与绘制顺序分组，按原 ID 解析 linked mesh、sequence 几何帧与 deform 轨道来源。
 - **交付范围。** 首版支持单骨带 Warp 与现有多骨附件在同一模型中共同工作。时间轴骨骼关键帧创作、多 rig 以及跨 rig 绑定另行规划。
@@ -83,7 +83,9 @@ Spine 每个影响项保存独立的骨局部坐标。加权顶点的计算是 `
 
 ## 实施与完成条件
 
-首批实现保留 v25。Modeling 对象树、Properties 和选择工具共用骨骼对象 ID。选择工具可以显示及拾取骨骼，骨名、骨长和 setup 变换从 Properties 编辑。首次新建 Bone 可在同一次编辑中创建所属 Part 与 Rig，后续 Bone 接到选定父骨的末端。已有 Spine 附件继续走原生 rig 求值。普通 Mesh / Warp 的骨父引用属于阶段 2。
+首批实现保留 v25。Modeling 对象树、Properties 和选择工具共用骨骼对象 ID。选择工具可以显示及拾取骨骼，骨名、骨长和 setup 变换从 Properties 编辑。首次新建 Bone 可在同一次编辑中创建所属 Part 与 Rig，后续 Bone 接到选定父骨的末端。已有 Spine 附件继续走原生 rig 求值。
+
+阶段 2 已接入 Modeling。选中普通 Mesh 或 Warp，可在 Properties 的「空间父级」选择同一 Rig Part 的骨骼，也可在变形树拖入 Bone。换父使用约束后的 setup 骨矩阵转换基形、参数关键形和 BlendShape 位移，Warp 的 Bézier 控制点同步转换，子网格保留原来的格内坐标。换父在一次历史操作中生效。目标父空间不可逆或误差超过容差时保留原有模型。逐帧求值使用当帧约束后的骨矩阵，画布拖点按显示的父空间逆算。骨父 ID 可由 `DocumentState::geometry_space` 查询。[建模回归](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs) · [骨骼求值回归](../../crates/zipzi-core/tests/skeletal_rig.rs)
 
 | 阶段 | 主要改动 | 可独立验收的结果 |
 | --- | --- | --- |
@@ -95,4 +97,4 @@ Spine 每个影响项保存独立的骨局部坐标。加权顶点的计算是 `
 
 日常验收数据放在仓库内。使用小型头部模型覆盖从零建模，用既有 Spine 4.2.43 样本覆盖导入，另加嵌套镜像与加权袖子覆盖已知边界。数值门限按模型尺度和独立基线设定。完成判据是建模师能在同一份保存后重开的工程里，**绑帽子、转头、捏笑脸、换眼睛，并播放已有动作**；Tree 选中的对象、Properties 中的值和 Canvas 上的几何在每一步都对应得上。[仓库内 Spine 样本](../../fixtures/spine_compat/dating) · [现有兼容性测试](../../crates/zipzi-project/tests/native_compatibility.rs)
 
-调研运行了 Core 的 `transform_tests`、`skeletal_rig` 和 Project 的 `spine_dating`、`native_compatibility`，共 14 个现有用例通过。这些用例验证原始行为。混合文档的往返、参数和物理的联合采样、视口拖点逆解、大模型耗时与 Cubism 反向导出仍需在原型上测量。
+调研运行了 Core 的 `transform_tests`、`skeletal_rig` 和 Project 的 `spine_dating`、`native_compatibility`，共 14 个现有用例通过。这些用例验证原始行为。阶段 2 已补充混合文档往返与视口拖点逆解用例。参数和物理的联合采样、大模型耗时与 Cubism 反向导出留待后续阶段。

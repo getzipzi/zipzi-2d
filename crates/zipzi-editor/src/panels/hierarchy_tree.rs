@@ -176,7 +176,13 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
     fn object_types() -> &'static [TreeNodeKind] {
         use TreeNodeKind::*;
         if DEFORMER {
-            &[Mesh, WarpDeformer, RotationDeformer]
+            &[
+                Mesh,
+                WarpDeformer,
+                RotationDeformer,
+                Skeletal(zipzi_editor_core::ObjectKind::Rig),
+                Skeletal(zipzi_editor_core::ObjectKind::Bone),
+            ]
         } else {
             {
                 use zipzi_editor_core::ObjectKind as K;
@@ -716,6 +722,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                             deformer: DEFORMER,
                                             object,
                                         });
+                                    let drop_item = sort_item.clone().or_else(|| reference.as_ref().filter(|o| DEFORMER && o.kind == zipzi_editor_core::ObjectKind::Bone).map(|bone| SortItem::Tree { deformer: true, object: bone.clone() }));
                                     let panel = cx.weak_entity();
                                     let expand_key = node_key(&node);
                                     let expand: sorting::ExpandTarget = Rc::new(move |_, _, cx| {
@@ -806,7 +813,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                         })
                                         .cursor_pointer()
                                         .test_support()
-                                        .when_some(sort_item.clone(), |element, target_item| {
+                                        .when_some(drop_item, |element, target_item| {
                                             sorting::drop_target(
                                                 element,
                                                 &this.sorting,

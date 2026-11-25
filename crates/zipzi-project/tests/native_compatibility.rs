@@ -149,7 +149,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
             "INVALID_PROJECT"
         );
     }
-    for version in [21, 26] {
+    for version in [21, zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();
         assert_eq!(
@@ -255,5 +255,55 @@ fn v24_document_opens_saves_as_current_and_reopens() {
     assert_eq!(old.document.mesh_order(), reopened.mesh_order());
     for id in reopened.mesh_order() {
         assert_eq!(old.document.mesh(id), reopened.mesh(id));
+    }
+}
+
+#[test]
+fn v25_rig_upgrades_and_v26_geometry_parents_require_the_correct_kind() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
+    let mut wire = project_json(&archive);
+    wire["format_version"] = 25.into();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("v25.zipzi");
+    fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
+    let loaded = ProjectIo::new(temp.path(), ResourceStore::default())
+        .load(&path, || true)
+        .unwrap();
+    let old = loaded.document;
+    assert_eq!(old.rig(), imported.document.rig());
+    let rig = old.rig().unwrap();
+    let bone = &rig.bones[0].id;
+    let mut mesh = old.mesh(&old.mesh_order()[0]).unwrap().clone();
+    mesh.id = "00000000-0000-4000-8000-000000000070".into();
+    mesh.runtime_id = "hat".into();
+    mesh.deformer_id = bone.clone();
+    let mut builder = old.builder();
+    builder.create_mesh(mesh.clone()).unwrap();
+    let updated = builder.freeze().unwrap().state;
+    let bytes = native_bytes_with_resources(&updated, &loaded.resources);
+    let current = project_json(&bytes);
+    let meshes = current["document"]["meshes"].as_array().unwrap();
+    let i = meshes.iter().position(|m| m["id"] == mesh.id).unwrap();
+    let field = format!("/document/meshes/{i}/properties/deformer_id");
+    assert_eq!(current["format_version"], 26);
+    assert_eq!(current.pointer(&field), Some(&json!({"bone_id":bone})));
+    let reopened = load_native(&bytes).unwrap();
+    assert_eq!(reopened.mesh(&mesh.id), Some(&mesh));
+    assert_eq!(reopened.rig(), old.rig());
+    for (version, value) in [
+        (25, json!({"bone_id":bone})),
+        (26, json!(bone)),
+        (26, json!({"bone_id":mesh.id})),
+        (26, json!({"bone_id":bone,"extra":true})),
+    ] {
+        let mut invalid = current.clone();
+        invalid["format_version"] = version.into();
+        *invalid.pointer_mut(&field).unwrap() = value;
+        assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
     }
 }

@@ -107,7 +107,7 @@ impl Model<'_> {
                     ),
                 ));
             }
-            ancestor = self.get_transform(ancestor).unwrap().parent();
+            ancestor = self.get_transform(ancestor).map_or("", Transform::parent);
         }
         let context = ReparentContext::default();
         let parent = self.reparent_parent_map(transform.parent(), &context, false, true)?;

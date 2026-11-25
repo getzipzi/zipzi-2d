@@ -108,33 +108,44 @@ fn edit_modes(_: &Document) -> Vec<Choice> {
     .collect()
 }
 
-fn parent_choices(
+pub(super) fn parent_choices(
     document: &Document,
     object: &ObjectRef,
     key: PropertyKey,
 ) -> Option<Vec<Choice>> {
-    if key != PARENT.key {
+    if !(object.kind == ObjectKind::Deformer && key == PARENT.key
+        || object.kind == ObjectKind::Mesh
+            && key == zipzi_editor_core::property::mesh::DEFORMER.key)
+    {
         return None;
     }
     use zipzi_editor_core::PaletteProjection;
     let started = gpui_kit::frame_trace::enabled().then(std::time::Instant::now);
     let index = document.object_index();
+    let allow_bones = document.supports_bone_parent(object);
     let choices: Vec<_> = document
         .palette_move_destinations(PaletteProjection::Deformation)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|destination| {
+            if !allow_bones
+                && destination
+                    .object
+                    .as_ref()
+                    .is_some_and(|o| o.kind == ObjectKind::Bone)
+            {
+                return None;
+            }
             let mut current = destination.object.clone();
             let mut seen = std::collections::HashSet::new();
             while let Some(candidate) = current {
                 if candidate == *object || !seen.insert(candidate.id.clone()) {
                     return None;
                 }
-                let parent = index.get(&candidate)?.properties["parent_id"]
-                    .as_str()?
-                    .to_owned();
-                current =
-                    (!parent.is_empty()).then(|| ObjectRef::new(ObjectKind::Deformer, parent));
+                current = index
+                    .outgoing(&candidate)
+                    .find(|e| e.kind == zipzi_editor_core::RelationKind::DeformParent)
+                    .map(|e| e.target.clone());
             }
             if destination
                 .object
@@ -147,7 +158,13 @@ fn parent_choices(
             // Validate the chosen move at commit, not every potential parent
             // while selecting an object and building its inspector.
             let label = if destination.path.is_empty() {
-                t!("properties.no_deformer").into_owned()
+                t!("properties.model_space").into_owned()
+            } else if destination
+                .object
+                .as_ref()
+                .is_some_and(|o| o.kind == ObjectKind::Bone)
+            {
+                format!("{} · {}", t!("skeletal.bone"), destination.path)
             } else {
                 destination.path
             };
@@ -316,6 +333,48 @@ mod tests {
     }
 
     #[test]
+    fn bone_parent_choices_follow_the_selected_part_and_geometry_kind() -> anyhow::Result<()> {
+        use zipzi_editor_core::SceneObjectType;
+        let mut doc = Document::new_blank()?;
+        let create =
+            |doc: &mut Document, kind, selection: &[ObjectRef]| -> anyhow::Result<ObjectRef> {
+                let plan = doc.plan_scene_object_creation(kind, "Object".into(), selection)?;
+                Ok(doc
+                    .execute_scene_object_creation(&plan)?
+                    .suggested_selection[0]
+                    .clone())
+            };
+        let bone = create(&mut doc, SceneObjectType::Bone, &[])?;
+        let part = ObjectRef::new(
+            ObjectKind::Part,
+            doc.skeletal_document().rig().unwrap().part_id.as_str(),
+        );
+        let warp = create(&mut doc, SceneObjectType::Warp, std::slice::from_ref(&part))?;
+        let rotation = create(&mut doc, SceneObjectType::Rotation, &[])?;
+        let mesh = create(&mut doc, SceneObjectType::Mesh, std::slice::from_ref(&part))?;
+        let other = create(&mut doc, SceneObjectType::Mesh, &[])?;
+        for (object, field, visible) in [
+            (&warp, PARENT.key, true),
+            (&rotation, PARENT.key, false),
+            (&mesh, zipzi_editor_core::property::mesh::DEFORMER.key, true),
+            (
+                &other,
+                zipzi_editor_core::property::mesh::DEFORMER.key,
+                false,
+            ),
+        ] {
+            assert_eq!(
+                parent_choices(&doc, object, field)
+                    .unwrap()
+                    .iter()
+                    .any(|c| c.value == bone.id),
+                visible
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn deformer_parent_choices_exclude_cycles_and_locks_and_validate_the_committed_move()
     -> anyhow::Result<()> {
         let (mut doc, _assets) = crate::test_fixture::sample_document_with_scene_objects()?;
@@ -327,7 +386,7 @@ mod tests {
         let choices = parent_choices(&doc, &warp, PARENT.key).unwrap();
         assert!(choices.iter().all(|c| c.value != warp.id));
         let root = choices.iter().find(|c| c.value.is_empty()).unwrap();
-        assert_eq!(root.label.as_ref(), t!("properties.no_deformer").as_ref());
+        assert_eq!(root.label.as_ref(), t!("properties.model_space").as_ref());
         assert!(choices.iter().any(|c| c.value == rotation.id));
         let before = doc
             .object_index()

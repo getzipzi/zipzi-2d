@@ -266,3 +266,197 @@ fn invalid_graph_edits_fail_before_publication() {
         "BONE_CYCLE"
     );
 }
+
+fn bind_preserving(
+    doc: &DocumentState,
+    children: &[u32],
+    parent: u32,
+) -> Result<DocumentState, zipzi_core::Status> {
+    use zipzi_core::document::{ReparentEdit, ReparentStrategy, SceneEdit};
+    let edit = ReparentEdit {
+        strategy: ReparentStrategy::PreserveParameterDomain,
+        context: Some(Default::default()),
+        ..ReparentEdit::keep_local(children.iter().copied().map(id).collect(), id(parent))
+    };
+    let mut builder = doc.builder();
+    builder.edit_scene(
+        SceneEdit::Reparent { edit },
+        Default::default(),
+        &Default::default(),
+    )?;
+    Ok(builder.freeze()?.state)
+}
+
+#[test]
+fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_frame() {
+    use zipzi_core::{Transform, TransformData, WarpTransform};
+    let mut owned = setup();
+    let rig = owned.rig.as_mut().unwrap();
+    rig.bones[0].setup = BoneLocal {
+        x: 7.,
+        y: -2.,
+        rotation: 31.,
+        scale_x: -1.5,
+        scale_y: 0.8,
+        shear_y: 19.,
+        ..Default::default()
+    };
+    rig.bones.push(bone(7, Some(5), 12.));
+    rig.constraints.push(zipzi_core::skeleton::RigConstraint {
+        id: id(50),
+        name: "aim".into(),
+        target: id(7),
+        bones: vec![id(6)],
+        kind: zipzi_core::skeleton::ConstraintKind::Ik {
+            scale_y: Default::default(),
+        },
+        globals: vec![],
+        setup: Default::default(),
+        skin_required: false,
+    });
+    let grid = vec![
+        Vec2::new(-3., -1.),
+        Vec2::new(9., -1.),
+        Vec2::new(-3., 5.),
+        Vec2::new(9., 5.),
+    ];
+    owned.transforms.push(Transform {
+        id: id(40),
+        runtime_id: "warp".into(),
+        part_id: Some(id(2).into()),
+        data: TransformData::Warp(WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: false,
+            points: grid.clone(),
+            bezier: None,
+        }),
+        ..Default::default()
+    });
+    owned.meshes.push(mesh(30));
+    let mut nested = mesh(31);
+    nested.deformer_id = id(40);
+    nested.base_positions = vec![
+        Vec2::new(0., 0.),
+        Vec2::new(0.6, 0.4),
+        Vec2::new(1.25, -0.2),
+    ];
+    owned.meshes.push(nested);
+    let base = DocumentState::from_owned(owned).unwrap();
+    let mut evaluator = FrameEvaluator::default();
+    let mut before = DrawableFrame::default();
+    assert!(evaluator
+        .evaluate(&base, &Default::default(), &mut before)
+        .is_ok());
+    let bound = bind_preserving(&base, &[30, 40], 6).unwrap();
+    assert_eq!(bound.mesh(&id(31)), base.mesh(&id(31)));
+    let rig = bound.prepared_rig().unwrap().unwrap();
+    let mut locals = rig.bone_tree().setup().to_vec();
+    let before_world = rig.setup_worlds()[0];
+    let mut frame = DrawableFrame::default();
+    for angle in [0., 52., -114.] {
+        locals[1].rotation = angle;
+        locals[2].y = angle * 0.1;
+        let pose = RigPoseInput {
+            locals: Some(&locals),
+            ..Default::default()
+        };
+        let after_world = rig.pose_worlds(pose).unwrap()[0];
+        assert!(evaluator
+            .evaluate_rig(&bound, &Default::default(), pose, &mut frame)
+            .is_ok());
+        let compare = |a: &[Vec2], b: &[Vec2]| {
+            assert_eq!(a.len(), b.len());
+            for (old, new) in a.iter().zip(b) {
+                let local = before_world
+                    .inverse_point([old.x.into(), old.y.into()])
+                    .unwrap();
+                let [x, y] = after_world.point(local);
+                assert!(
+                    (new.x as f64 - x).hypot(new.y as f64 - y) < 2e-5,
+                    "{angle}: {old:?} -> {new:?}, expected {x}, {y}"
+                );
+            }
+        };
+        for n in [30, 31] {
+            compare(&draw(&before, n).positions, &draw(&frame, n).positions);
+        }
+        compare(&grid, &frame.deformers[0].points);
+    }
+    assert!(
+        bind_preserving(&base, &[20], 6).is_err(),
+        "Slot already drives this geometry"
+    );
+    let mut singular = bound.rig().unwrap().clone();
+    singular.bones[1].setup.scale_x = 0.;
+    let mut builder = base.builder();
+    builder.set_rig(Some(singular)).unwrap();
+    let singular = builder.freeze().unwrap().state;
+    assert_eq!(
+        bind_preserving(&singular, &[30], 5).unwrap_err().code,
+        "SINGULAR_PARENT"
+    );
+    assert_eq!(singular.scene_deformer_parent(&id(30)), Some(""));
+}
+
+#[test]
+fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_scale() {
+    use zipzi_core::{RotationPose, RotationTransform, Transform, TransformData};
+    for (scale, mirror_x, mirror_y) in [
+        (1.75, false, false),
+        (0.8, true, false),
+        (0.8, false, true),
+        (1e-6, true, true),
+    ] {
+        let mut owned = setup();
+        let parent = owned.rig.as_mut().unwrap().bone(&id(5)).unwrap().setup;
+        let rotation = -56.;
+        let root = &mut owned.rig.as_mut().unwrap().bones[1];
+        root.setup = BoneLocal {
+            rotation,
+            scale_x: if mirror_x { -scale } else { scale },
+            scale_y: if mirror_y { -scale } else { scale },
+            ..parent
+        };
+        owned.transforms.push(Transform {
+            id: id(40),
+            runtime_id: "joint".into(),
+            part_id: Some(id(2).into()),
+            data: TransformData::Rotation(RotationTransform {
+                base_angle: 0.,
+                pose: RotationPose {
+                    angle: rotation,
+                    origin: zipzi_core::PreciseVec2::new(parent.x.into(), parent.y.into()),
+                    scale,
+                    reflect_x: mirror_x,
+                    reflect_y: mirror_y,
+                },
+            }),
+            ..Default::default()
+        });
+        for (n, space) in [(30, 5), (31, 40)] {
+            let mut m = mesh(n);
+            m.base_positions = vec![Vec2::new(-3., 9.), Vec2::new(0.3, 0.4), Vec2::new(13., -2.)];
+            m.deformer_id = id(space);
+            owned.meshes.push(m);
+        }
+        let doc = DocumentState::from_owned(owned).unwrap();
+        let mut frame = DrawableFrame::default();
+        assert!(FrameEvaluator::default()
+            .evaluate(&doc, &Default::default(), &mut frame)
+            .is_ok());
+        for (p, q) in draw(&frame, 30)
+            .positions
+            .iter()
+            .zip(&draw(&frame, 31).positions)
+        {
+            assert!((p.x - q.x).hypot(p.y - q.y) < 2e-6, "{p:?} != {q:?}");
+        }
+        let mut builder = doc.builder();
+        builder.set_rig(None).unwrap();
+        assert!(
+            builder.freeze().is_err(),
+            "Deleting a referenced bone would orphan local positions"
+        );
+    }
+}

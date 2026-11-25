@@ -72,6 +72,44 @@ impl PaletteMovePlan {
 }
 
 impl Document {
+    pub fn supports_bone_parent(&self, source: &ObjectRef) -> bool {
+        let model = self.model();
+        let Some(rig) = model.rig() else { return false };
+        match source.kind {
+            ObjectKind::Mesh => {
+                model
+                    .mesh(&source.id)
+                    .is_some_and(|m| m.part_id == rig.part_id.as_str())
+                    && !rig.attachments.iter().any(|a| a.mesh_id == source.id)
+            }
+            ObjectKind::Deformer => model
+                .transform(&source.id)
+                .is_some_and(|t| t.warp().is_some() && t.part() == rig.part_id.as_str()),
+            _ => false,
+        }
+    }
+    fn validate_move_objects(&self, request: &PaletteMove) -> Result<()> {
+        for source in &request.sources {
+            self.organization_authoring_capabilities(source)?;
+        }
+        if let Some(target) = &request.target {
+            if request.projection == PaletteProjection::Deformation
+                && target.kind == ObjectKind::Bone
+            {
+                ensure!(
+                    self.model()
+                        .rig()
+                        .and_then(|r| r.bone(&target.id))
+                        .is_some(),
+                    "Missing bone"
+                );
+                ensure!(!self.object_state(target).locked(), "Target bone is locked");
+            } else {
+                self.organization_authoring_capabilities(target)?;
+            }
+        }
+        Ok(())
+    }
     fn palette_deformation_reparent(&self, request: &PaletteMove) -> Result<Option<ReparentEdit>> {
         if request.projection != PaletteProjection::Deformation
             || request.sources.is_empty()
@@ -102,9 +140,7 @@ impl Document {
             return Ok(None);
         };
         self.ensure_authoring_idle()?;
-        for object in request.sources.iter().chain(request.target.iter()) {
-            self.organization_authoring_capabilities(object)?;
-        }
+        self.validate_move_objects(request)?;
         Ok(Some(self.session.reparent_support(&edit)?))
     }
 
@@ -176,11 +212,31 @@ impl Document {
                 children.entry(transform.parent()).or_default().push(id);
             }
         }
-        let mut result = Vec::with_capacity(seen.len() + 1);
+        let mut bones = std::collections::HashSet::new();
+        if let Some(rig) = model.rig() {
+            for bone in &rig.bones {
+                bones.insert(bone.id.as_str());
+                children
+                    .entry(bone.parent_id.as_deref().unwrap_or(""))
+                    .or_default()
+                    .push(&bone.id);
+            }
+        }
+        let reference = |id: &str| {
+            ObjectRef::new(
+                if bones.contains(id) {
+                    ObjectKind::Bone
+                } else {
+                    ObjectKind::Deformer
+                },
+                id,
+            )
+        };
+        let mut result = Vec::with_capacity(seen.len() + bones.len() + 1);
         let mut pending = vec![("", String::new())];
         seen.clear();
         while let Some((id, path)) = pending.pop() {
-            let object = (!id.is_empty()).then(|| ObjectRef::new(ObjectKind::Deformer, id));
+            let object = (!id.is_empty()).then(|| reference(id));
             result.push(PaletteMoveDestination {
                 object,
                 path: path.clone(),
@@ -189,7 +245,7 @@ impl Document {
                 if !seen.insert(child) {
                     continue;
                 }
-                let object = ObjectRef::new(ObjectKind::Deformer, child);
+                let object = reference(child);
                 let name = index.name(&object);
                 let child_path = if path.is_empty() {
                     name.to_owned()
@@ -208,10 +264,7 @@ impl Document {
             .sources
             .first()
             .ok_or_else(|| anyhow!("Select an object first"))?;
-        for object in request.sources.iter().chain(request.target.iter()) {
-            // Resolve the typed identity rather than trusting the panel row.
-            self.organization_authoring_capabilities(object)?;
-        }
+        self.validate_move_objects(&request)?;
         let ids: Vec<_> = request
             .sources
             .iter()

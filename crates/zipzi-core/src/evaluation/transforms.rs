@@ -109,6 +109,7 @@ pub(super) fn f32_to_i32(v: f32) -> i32 {
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &PreparedEvaluation,
+    bone_worlds: &[crate::skeleton::BoneWorld],
     state: &mut EvalContext<'_>,
 ) -> crate::types::Status {
     state
@@ -120,7 +121,7 @@ pub(super) fn evaluate(
         .resize_with(prepared.transforms.len(), TransformState::default);
     for (transform_slot, id) in prepared.transforms.iter().enumerate() {
         let t = doc.get_transform(id).unwrap();
-        let (part_slot, parent_slot) = prepared.transform_parents[transform_slot];
+        let (part_slot, parent) = prepared.transform_parents[transform_slot];
         let mut transform_state = std::mem::take(&mut state.transforms[transform_slot]);
         transform_state.points.clear();
         transform_state = TransformState {
@@ -146,7 +147,7 @@ pub(super) fn evaluate(
         if let Some(sel) = selection {
             transform_state.enabled &= sel.enabled;
         }
-        if let Some(parent) = parent_slot {
+        if let Some(parent) = parent.transform() {
             transform_state.enabled &= state.transforms[parent].enabled;
         }
 
@@ -178,8 +179,6 @@ pub(super) fn evaluate(
             if t.kind() == TransformKind::Warp {
                 let sel_ref = selection.unwrap_or(default_selection());
                 let blended = blend_positions(
-                    doc,
-                    t.parent(),
                     sel_ref,
                     |i| {
                         if let Some(b_ref) = b {
@@ -306,7 +305,10 @@ pub(super) fn evaluate(
                 1.0
             };
 
-            if let Some(parent) = parent_slot {
+            if let super::prepared::SpaceParent::Bone(slot) = parent {
+                bone_worlds[slot].apply_points(state.points);
+            }
+            if let Some(parent) = parent.transform() {
                 let parent = &state.transforms[parent];
                 inherit_appearance(&mut transform_state.appearance, &parent.appearance);
                 if t.kind() == TransformKind::Warp {

@@ -54,6 +54,21 @@ pub(super) struct GlueVertexSlots {
     pub b: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum SpaceParent {
+    Model,
+    Transform(usize),
+    Bone(usize),
+}
+impl SpaceParent {
+    pub fn transform(self) -> Option<usize> {
+        match self {
+            Self::Transform(slot) => Some(slot),
+            _ => None,
+        }
+    }
+}
+
 /// Immutable evaluation inputs, owned by the document and invalidated by structural edits.
 #[derive(Debug, Clone)]
 pub struct PreparedEvaluation {
@@ -63,8 +78,8 @@ pub struct PreparedEvaluation {
     pub(super) part_slots: HashMap<String, usize>,
     pub(super) part_parents: Vec<Option<usize>>,
     pub(super) transforms: Vec<String>,
-    pub(super) transform_parents: Vec<(Option<usize>, Option<usize>)>,
-    pub(super) mesh_parents: Vec<(Option<usize>, Option<usize>)>,
+    pub(super) transform_parents: Vec<(Option<usize>, SpaceParent)>,
+    pub(super) mesh_parents: Vec<(Option<usize>, SpaceParent)>,
     pub(super) assets: HashMap<String, usize>,
     pub(super) meshes: HashMap<String, usize>,
     pub(super) groups: Vec<DrawGroup>,
@@ -119,27 +134,43 @@ impl PreparedEvaluation {
                     .copied()
             })
             .collect();
+        let bone_slots: HashMap<_, _> = doc
+            .rig()
+            .into_iter()
+            .flat_map(|rig| {
+                rig.bones
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| (b.id.as_str(), i))
+            })
+            .collect();
+        let parents = |part: &str, parent: &str| {
+            let space = if parent.is_empty() {
+                SpaceParent::Model
+            } else if let Some(&slot) = transform_slots.get(parent) {
+                SpaceParent::Transform(slot)
+            } else if let Some(&slot) = bone_slots.get(parent) {
+                SpaceParent::Bone(slot)
+            } else {
+                return Err(Status::error("MISSING_TRANSFORM", parent));
+            };
+            Ok((part_slots.get(part).copied(), space))
+        };
         let transform_parents = transforms
             .iter()
             .map(|id| {
                 let t = doc.get_transform(id).unwrap();
-                (
-                    part_slots.get(t.part()).copied(),
-                    transform_slots.get(t.parent()).copied(),
-                )
+                parents(t.part(), t.parent())
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let mesh_parents = doc
             .mesh_order()
             .iter()
             .map(|id| {
                 let m = doc.get_mesh(id).unwrap();
-                (
-                    part_slots.get(&m.part_id).copied(),
-                    transform_slots.get(&m.deformer_id).copied(),
-                )
+                parents(&m.part_id, &m.deformer_id)
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let meshes: HashMap<_, _> = doc
             .mesh_order()
             .iter()

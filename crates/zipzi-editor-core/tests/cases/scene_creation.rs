@@ -381,3 +381,221 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
     assert!(doc.part_tree().is_empty());
     Ok(())
 }
+
+#[test]
+fn bone_parent_keeps_mesh_and_warp_in_place_through_properties_tree_and_native_save()
+-> anyhow::Result<()> {
+    use serde_json::json;
+    use zipzi_editor_core::{PaletteMove, PalettePosition, PaletteProjection};
+    let (mut doc, assets) = support::rectangle_document(true)?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    let root = create(&mut doc, T::Bone, &[])?;
+    let bone = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let part = ObjectRef::new(
+        ObjectKind::Part,
+        doc.skeletal_document().rig().unwrap().part_id.as_str(),
+    );
+    let old = doc.history_lengths();
+    assert!(
+        doc.set_object_property(&mesh, "deformer_id", json!(bone.id))
+            .is_err()
+    );
+    assert_eq!(doc.history_lengths(), old);
+    let warp = create(&mut doc, T::Warp, std::slice::from_ref(&part))?;
+    doc.set_object_property(&mesh, "part_id", json!(part.id))?;
+    let parameter = doc.parameters()[0].id.clone();
+    doc.set_preview_parameter(&parameter, 0.5)?;
+    let positions = |d: &mut Document| -> anyhow::Result<Vec<zipzi_core::Vec2>> {
+        Ok(d.snapshot()?
+            .runtime_frame
+            .drawables
+            .iter()
+            .find(|m| m.id == mesh.id)
+            .unwrap()
+            .positions
+            .clone())
+    };
+    let points = |d: &mut Document| -> anyhow::Result<Vec<zipzi_core::Vec2>> {
+        Ok(d.snapshot()?
+            .runtime_frame
+            .deformers
+            .iter()
+            .find(|t| t.id == warp.id)
+            .unwrap()
+            .points
+            .clone())
+    };
+    let close = |a: &[zipzi_core::Vec2], b: &[zipzi_core::Vec2]| {
+        assert!(!a.is_empty());
+        assert_eq!(a.len(), b.len());
+        for (p, q) in a.iter().zip(b) {
+            assert!((p.x - q.x).hypot(p.y - q.y) < 0.001, "{p:?} != {q:?}");
+        }
+    };
+    let blend = doc
+        .parameters()
+        .iter()
+        .find(|p| p.name == "Blend")
+        .unwrap()
+        .id
+        .clone();
+    let sample = |d: &mut Document, pose, delta| -> anyhow::Result<_> {
+        d.set_preview_parameter(&parameter, pose)?;
+        d.set_preview_parameter(&blend, delta)?;
+        positions(d)
+    };
+    let mut samples = Vec::new();
+    for (pose, delta) in [(0., 0.), (1., 0.), (0., 1.), (0.4, 0.75), (1., 1.)] {
+        samples.push((pose, delta, sample(&mut doc, pose, delta)?));
+    }
+    let original = sample(&mut doc, 0.5, 0.)?;
+    let lattice = points(&mut doc)?;
+    doc.set_object_property(&mesh, "deformer_id", json!(bone.id))?;
+    close(&positions(&mut doc)?, &original);
+    assert_eq!(
+        doc.skeletal_document().geometry_space(&mesh.id)?,
+        zipzi_sdk::GeometrySpace::BoneLocal(bone.id.clone())
+    );
+    assert!(
+        node(&doc.deformer_tree(), &bone.id)
+            .unwrap()
+            .children
+            .iter()
+            .any(|n| n.id == mesh.id)
+    );
+    doc.undo()?;
+    assert_eq!(
+        doc.skeletal_document().scene_deformer_parent(&mesh.id),
+        Some("")
+    );
+    doc.redo()?;
+    for (pose, delta, expected) in samples {
+        close(&sample(&mut doc, pose, delta)?, &expected);
+    }
+    sample(&mut doc, 0.5, 0.)?;
+    let plan = doc.plan_palette_move(PaletteMove {
+        sources: vec![warp.clone()],
+        target: Some(bone.clone()),
+        projection: PaletteProjection::Deformation,
+        position: PalettePosition::Inside,
+    })?;
+    doc.execute_palette_move(&plan)?;
+    close(&points(&mut doc)?, &lattice);
+    let saved = doc.save(&assets.path().join("bound.zipzi"))?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.set_preview_parameter(&parameter, 0.5)?;
+    close(&positions(&mut reopened)?, &original);
+    close(&points(&mut reopened)?, &lattice);
+    for object in [&mesh, &warp] {
+        assert_eq!(
+            reopened
+                .skeletal_document()
+                .scene_deformer_parent(&object.id),
+            Some(bone.id.as_str())
+        );
+    }
+    reopened.set_object_property(&mesh, "deformer_id", json!(warp.id))?;
+    close(&positions(&mut reopened)?, &original);
+    let uv_geometry = reopened.skeletal_document().mesh(&mesh.id).unwrap().clone();
+    for target in [&root.id, ""] {
+        reopened.set_object_property(&warp, "parent_id", json!(target))?;
+        close(&positions(&mut reopened)?, &original);
+        close(&points(&mut reopened)?, &lattice);
+        assert_eq!(
+            reopened.skeletal_document().mesh(&mesh.id),
+            Some(&uv_geometry)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn bone_parent_canvas_drag_inverts_the_displayed_mirrored_bone_space() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        CanvasInput, EditorCommand, PaletteProjection, ViewportMetrics, ViewportPoint,
+    };
+    let (mut doc, _assets) = support::rectangle_document(false)?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    let bone = create(&mut doc, T::Bone, &[])?;
+    doc.validate_scene_object_creation_in(
+        PaletteProjection::Deformation,
+        T::Warp,
+        std::slice::from_ref(&bone),
+    )?;
+    let plan = doc.plan_scene_object_creation_in(
+        PaletteProjection::Deformation,
+        T::Warp,
+        "Face".into(),
+        std::slice::from_ref(&bone),
+    )?;
+    let warp = doc
+        .execute_scene_object_creation(&plan)?
+        .suggested_selection[0]
+        .clone();
+    let part = doc
+        .skeletal_document()
+        .rig()
+        .unwrap()
+        .part_id
+        .as_str()
+        .to_owned();
+    doc.set_object_property(&mesh, "part_id", serde_json::json!(part))?;
+    doc.set_object_property(&mesh, "deformer_id", serde_json::json!(bone.id))?;
+    let mut editor = support::editor_from_document(doc);
+    let doc = editor.document().unwrap();
+    let mut definition = doc
+        .skeletal_document()
+        .rig()
+        .unwrap()
+        .bone(&bone.id)
+        .unwrap()
+        .clone();
+    definition.setup.rotation = 33.;
+    definition.setup.scale_x = -1.25;
+    definition.setup.shear_y = 15.;
+    editor.execute(EditorCommand::SetBoneSetup {
+        bone: definition,
+        expected_revision: doc.model_generation(),
+    })?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 800.,
+        height: 600.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(binding, 1., None)?;
+    for object in [warp, mesh] {
+        editor.execute(EditorCommand::SelectObject(object))?;
+        support::present_canvas(&mut editor)?;
+        let start = editor.overlay().vertices[0].position;
+        let end = ViewportPoint {
+            x: start.x + 18.,
+            y: start.y - 11.,
+        };
+        for input in [
+            CanvasInput::Down {
+                point: start,
+                primary: false,
+                shift: false,
+                alt: false,
+            },
+            CanvasInput::Move {
+                point: end,
+                left_down: true,
+            },
+            CanvasInput::Up { point: end },
+        ] {
+            support::pointer_input(&mut editor, input)?;
+        }
+        support::present_canvas(&mut editor)?;
+        let moved = editor.overlay().vertices[0].position;
+        assert!(
+            (moved.x - end.x).hypot(moved.y - end.y) < 0.01,
+            "{moved:?} != {end:?}"
+        );
+        editor.execute(EditorCommand::Undo)?;
+        support::present_canvas(&mut editor)?;
+        assert_eq!(editor.overlay().vertices[0].position, start);
+    }
+    Ok(())
+}

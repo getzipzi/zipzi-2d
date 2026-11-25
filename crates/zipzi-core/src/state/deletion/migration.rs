@@ -94,7 +94,7 @@ impl Model<'_> {
             }
             let mut destination = parent;
             while !destination.is_empty() && removed_ids.contains(destination) {
-                destination = self.get_transform(destination).unwrap().parent();
+                destination = self.get_transform(destination).map_or("", |t| t.parent());
             }
             let strategy = request
                 .reparent
@@ -342,7 +342,7 @@ impl Model<'_> {
             let mut parent = self.scene_deformer_parent(&m.object.id).unwrap_or("");
             while !parent.is_empty() {
                 depth += 1;
-                parent = self.get_transform(parent).unwrap().parent();
+                parent = self.get_transform(parent).map_or("", |t| t.parent());
             }
             (std::cmp::Reverse(depth), m.object.clone())
         });
@@ -428,7 +428,9 @@ impl Model<'_> {
                 if let Some(object) = local.get(parent) {
                     migration.limited_by.push(object.clone());
                 }
-                parent = candidate_model.get_transform(parent).unwrap().parent();
+                parent = candidate_model
+                    .get_transform(parent)
+                    .map_or("", |t| t.parent());
             }
             if !migration.limited_by.is_empty() {
                 migration.guarantee = None;

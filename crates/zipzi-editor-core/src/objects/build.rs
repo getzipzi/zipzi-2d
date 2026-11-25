@@ -127,6 +127,18 @@ impl ObjectIndex {
             draw_groups: zipzi_core::draw_order::resolved_groups(m).into(),
             ..Default::default()
         };
+        let bone_ids: std::collections::HashSet<_> = m
+            .rig()
+            .into_iter()
+            .flat_map(|r| r.bones.iter().map(|b| b.id.as_str()))
+            .collect();
+        let parent_kind = |id: &str| {
+            if bone_ids.contains(id) {
+                K::Bone
+            } else {
+                K::Deformer
+            }
+        };
         let doc = ObjectRef::new(K::Document, m.id());
         s.add(doc.clone(), "Document", json!({"export_settings":m.setup().export,"source_canvas":m.setup().source_canvas,"model_settings":m.model3_settings(),"display_info":m.display_info(),"missing_attachments":m.missing_attachments(),"draw_groups":m.draw_order_groups()}), None);
         if let Some(rig) = m.rig() {
@@ -173,7 +185,7 @@ impl ObjectIndex {
                 let r = ObjectRef::new(K::Deformer, id);
                 s.add(r.clone(), &x.name, deformer_properties(x), Some(x.enabled));
                 s.ref_edge(&r, R::PartOwner, K::Part, x.part());
-                s.ref_edge(&r, R::DeformParent, K::Deformer, x.parent());
+                s.ref_edge(&r, R::DeformParent, parent_kind(x.parent()), x.parent());
             }
         }
         for id in m.mesh_order() {
@@ -183,7 +195,12 @@ impl ObjectIndex {
                 let slot = *s.structure.slots.get(&r).unwrap();
                 crate::property::mesh::inspector_fields(x, &mut s.objects[slot].properties);
                 s.ref_edge(&r, R::PartOwner, K::Part, &x.part_id);
-                s.ref_edge(&r, R::DeformParent, K::Deformer, &x.deformer_id);
+                s.ref_edge(
+                    &r,
+                    R::DeformParent,
+                    parent_kind(&x.deformer_id),
+                    &x.deformer_id,
+                );
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
                 for mask in &x.masks {
                     s.ref_edge(&r, R::Mask, K::Mesh, mask);

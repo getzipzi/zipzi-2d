@@ -174,7 +174,7 @@ pub struct Mesh {
     /// Organizational Part owner ID; independent of the deformation parent. An empty string
     /// represents the root/unassigned container.
     pub part_id: String,
-    /// Parent deformation transform ID; an empty string means model space.
+    /// Space parent ID (deformer or bone). An empty string denotes model space.
     pub deformer_id: String,
     /// Opacity and multiply/screen color factors for this object or shape.
     pub appearance: Appearance,

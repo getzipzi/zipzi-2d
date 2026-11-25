@@ -126,6 +126,7 @@ impl ExportSettings {
 pub enum CoordinateSpace {
     Model,
     RotationLocal,
+    BoneLocal,
     WarpParameter,
 }
 

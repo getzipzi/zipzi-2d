@@ -97,7 +97,7 @@ fn drop_position(
     let container = matches!(target, SortItem::Resource(o) if o.kind == ObjectKind::MotionGroup && matches!(source, SortItem::Resource(s) if s.kind == ObjectKind::MotionRegistration))
         || matches!(target, SortItem::Group(Some(_)))
         || matches!(target, SortItem::Tree { deformer: false, object } if object.kind == ObjectKind::Part)
-        || matches!(target, SortItem::Tree { deformer: true, object } if object.kind == ObjectKind::Deformer);
+        || matches!(target, SortItem::Tree { deformer: true, object } if matches!(object.kind, ObjectKind::Deformer | ObjectKind::Bone));
     if container
         && pointer.y >= bounds.top() + bounds.size.height * 0.25
         && pointer.y <= bounds.bottom() - bounds.size.height * 0.25

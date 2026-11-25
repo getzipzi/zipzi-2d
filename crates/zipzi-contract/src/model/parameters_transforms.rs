@@ -124,8 +124,8 @@ pub struct Transform {
     /// Organizational Part owner ID; independent of the deformation parent. None selects the
     /// root/unassigned container.
     pub part_id: Option<PartId>,
-    /// Parent object ID in this hierarchy; independent of storage and drawing order. None
-    /// selects the root/unassigned container.
+    /// Deformation parent ID. A Warp may reference a bone in its rig Part.
+    /// None expresses positions in model space.
     pub parent_id: Option<TransformId>,
     /// Typed Warp or Rotation deformation definition; its variant determines lattice versus
     /// rotation-pose interpretation.

@@ -5,6 +5,7 @@ use zipzi_core::document::PosePartRef;
 pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
     fields,
     type_name: scene_type_name,
+    choices: super::deformer::parent_choices,
     ..PropertyProvider::DEFAULT
 };
 

@@ -36,12 +36,30 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Present<T> {
     }
 }
 
+/// Legacy parent fields contain a transform ID or the empty model root. v26
+/// adds an explicit bone reference in the same field so there is one owner.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum SpaceParentWire {
+    Transform(String),
+    Bone { bone_id: String },
+}
+
+impl SpaceParentWire {
+    pub(super) fn id(&self) -> &str {
+        match self {
+            Self::Transform(id) => id,
+            Self::Bone { bone_id } => bone_id,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct MeshPropertiesWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) texture_repeat: Option<bool>,
     pub(super) part_id: String,
-    pub(super) deformer_id: String,
+    pub(super) deformer_id: SpaceParentWire,
     pub(super) appearance: AppearanceWire,
     pub(super) blend_mode: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,7 +161,7 @@ pub(super) struct TransformWire {
     pub(super) runtime_id: String,
     pub(super) name: String,
     pub(super) part_id: String,
-    pub(super) parent_id: String,
+    pub(super) parent_id: SpaceParentWire,
     pub(super) kind: i32,
     pub(super) base_angle: f32,
     pub(super) rotation: RotationPoseWire,

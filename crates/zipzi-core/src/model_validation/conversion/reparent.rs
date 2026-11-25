@@ -262,6 +262,19 @@ impl Model<'_> {
                 residual: ParentResidual::default(),
             });
         }
+        if let Some(world) = crate::evaluation::EvaluationModel::setup_bone_world(self, id)? {
+            let axis = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
+            return Ok(ParentMap {
+                base: 0.,
+                angle: 0.,
+                scale: 1.,
+                origin: PsmVec2::new(world.origin[0] as f32, world.origin[1] as f32),
+                rx: false,
+                ry: false,
+                warp_basis: Some([axis(world.x_axis), axis(world.y_axis)]),
+                residual: ParentResidual::default(),
+            });
+        }
         let t = self
             .get_transform(id)
             .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
@@ -382,7 +395,10 @@ impl Model<'_> {
                 "A finite positive model-space tolerance is required",
             ));
         }
-        if !edit.parent_id.is_empty() && self.get_transform(&edit.parent_id).is_none() {
+        if !edit.parent_id.is_empty()
+            && self.get_transform(&edit.parent_id).is_none()
+            && self.bone_rig(&edit.parent_id).is_none()
+        {
             return Err(Status::error("MISSING_TRANSFORM", &edit.parent_id));
         }
         if check_locks {
@@ -467,6 +483,23 @@ impl Model<'_> {
             .filter(|id| parent_of(id) != edit.parent_id)
             .cloned()
             .collect();
+        if let Some(rig) = self.bone_rig(&edit.parent_id) {
+            for id in &changing {
+                let part = if let Some(mesh) = self.get_mesh(id) {
+                    if rig.attachments.iter().any(|a| a.mesh_id == *id) {
+                        return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY", id));
+                    }
+                    mesh.part_id.as_str()
+                } else {
+                    let transform = self.get_transform(id).unwrap();
+                    if transform.warp().is_none() {
+                        return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", id));
+                    }
+                    transform.part()
+                };
+                require_ok(self.validate_bone_owner(&edit.parent_id, part, id))?;
+            }
+        }
         let context = self.validate_reparent_context(edit, &changing)?;
         if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {
             let context = context.as_ref().unwrap();
@@ -484,7 +517,10 @@ impl Model<'_> {
                     }
                 }
             }
-            self.reparent_parent_map(&edit.parent_id, context, domain, false)?;
+            let destination = self.reparent_parent_map(&edit.parent_id, context, domain, false)?;
+            if self.bone_rig(&edit.parent_id).is_some() {
+                destination.inverse(Vec2::default())?;
+            }
         }
         Ok((sources, changing, context))
     }
@@ -540,7 +576,7 @@ impl Model<'_> {
                     written.push(id.clone());
                     break;
                 }
-                parent = self.get_transform(parent).unwrap().parent();
+                parent = self.get_transform(parent).map_or("", Transform::parent);
             }
         }
         let point_count = written.iter().try_fold(0usize, |count, id| {
@@ -670,7 +706,7 @@ impl Model<'_> {
                             .and_then(|n| payload.checked_add(n))
                             .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", parent))?;
                     }
-                    parent = self.get_transform(parent).unwrap().parent();
+                    parent = self.get_transform(parent).map_or("", Transform::parent);
                 }
             }
         }

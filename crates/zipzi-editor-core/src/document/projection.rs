@@ -434,7 +434,9 @@ impl Document {
         for x in &index.objects {
             let kind = match x.reference.kind {
                 K::Part if !deformer => TreeNodeKind::Part,
-                kind if !deformer && kind.is_skeletal() => TreeNodeKind::Skeletal(kind),
+                kind if kind.is_skeletal() && (!deformer || matches!(kind, K::Rig | K::Bone)) => {
+                    TreeNodeKind::Skeletal(kind)
+                }
                 K::Mesh => TreeNodeKind::Mesh,
                 K::Deformer => match self.model().transform(&x.reference.id).map(|t| t.kind()) {
                     Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,

@@ -10,6 +10,7 @@ use super::transforms::f32_to_i32;
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &PreparedEvaluation,
+    bone_worlds: &[crate::skeleton::BoneWorld],
     state: &mut EvalContext<'_>,
 ) -> Status {
     let asset_slots = &prepared.assets;
@@ -17,7 +18,7 @@ pub(super) fn evaluate(
         let mesh = doc.get_mesh(id).unwrap();
         state.frame.drawables[mesh_index].renderable =
             prepared.scene.drawing_slots.contains_key(id);
-        let (part_slot, parent_slot) = prepared.mesh_parents[mesh_index];
+        let (part_slot, parent) = prepared.mesh_parents[mesh_index];
         let d = &mut state.frame.drawables[mesh_index];
         d.id.clone_from(id);
         d.runtime_id.clone_from(&mesh.runtime_id);
@@ -46,7 +47,9 @@ pub(super) fn evaluate(
 
         d.visible = mesh.enabled
             && part_slot.is_none_or(|slot| state.enabled_parts[slot])
-            && parent_slot.is_none_or(|slot| state.transforms[slot].enabled);
+            && parent
+                .transform()
+                .is_none_or(|slot| state.transforms[slot].enabled);
 
         let b = doc
             .binding_for_mesh(id)
@@ -60,8 +63,6 @@ pub(super) fn evaluate(
         if d.visible || state.include_hidden_geometry {
             let sel_ref = selection.unwrap_or(default_selection());
             let blended = blend_positions(
-                doc,
-                &mesh.deformer_id,
                 sel_ref,
                 |i| {
                     if let Some(b_ref) = b {
@@ -136,7 +137,10 @@ pub(super) fn evaluate(
                 }
             }
 
-            if let Some(parent) = parent_slot {
+            if let super::prepared::SpaceParent::Bone(slot) = parent {
+                bone_worlds[slot].apply_points(&mut d.positions);
+            }
+            if let Some(parent) = parent.transform() {
                 let parent = &state.transforms[parent];
                 inherit_appearance(&mut appearance, &parent.appearance);
                 parent.apply(&mut d.positions);

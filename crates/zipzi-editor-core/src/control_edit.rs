@@ -269,6 +269,7 @@ pub(crate) struct ControlSpace {
     pub parent: Option<ControlGeometry>,
     pub parent_shape: Option<(usize, usize, bool)>,
     parent_points: Vec<f32>,
+    bone_world: Option<zipzi_core::skeleton::BoneWorld>,
     rotation_basis: Option<[Vec2; 2]>,
 }
 
@@ -432,10 +433,11 @@ impl ControlEdit {
                     .mesh(&object.id)
                     .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
                 if !mesh.deformer_id.is_empty()
+                    && !scene.skeleton.worlds.contains_key(&mesh.deformer_id)
                     && !scene.control(&mesh.deformer_id).is_some_and(|c| c.enabled)
                 {
                     return Ok(ControlDescription::ReadOnly(
-                        "Parent deformer is unavailable".into(),
+                        "Parent space is unavailable".into(),
                     ));
                 }
                 Some(weight)
@@ -1134,7 +1136,8 @@ impl ControlSpace {
         parent_id: &str,
         parent_shape: Option<(usize, usize, bool)>,
     ) -> Result<Self> {
-        let parent = if parent_id.is_empty() {
+        let bone_world = scene.skeleton.worlds.get(parent_id).copied();
+        let parent = if parent_id.is_empty() || bone_world.is_some() {
             None
         } else {
             Some(
@@ -1166,10 +1169,18 @@ impl ControlSpace {
             parent,
             parent_shape,
             parent_points,
+            bone_world,
             rotation_basis,
         })
     }
     pub fn to_model(&self, p: Vec2) -> ModelPoint {
+        if let Some(world) = self.bone_world {
+            let [x, y] = world.point([p.x.into(), p.y.into()]);
+            return ModelPoint {
+                x: x as f32,
+                y: y as f32,
+            };
+        }
         let Some(parent) = &self.parent else {
             return ModelPoint { x: p.x, y: p.y };
         };
@@ -1215,6 +1226,21 @@ impl ControlSpace {
         initial: Vec2,
         tolerance: f32,
     ) -> Result<Vec2> {
+        if let Some(world) = self.bone_world {
+            let before = self.to_model(initial);
+            if (desired.x - before.x).hypot(desired.y - before.y) < tolerance {
+                return Ok(initial);
+            }
+            let [x, y] = world
+                .inverse_point([desired.x.into(), desired.y.into()])
+                .ok_or_else(|| anyhow::anyhow!("The parent bone transform is singular"))?;
+            let local = Vec2::new(x as f32, y as f32);
+            ensure!(
+                local.x.is_finite() && local.y.is_finite(),
+                "Invalid bone-local position"
+            );
+            return Ok(local);
+        }
         if self.parent.is_none() {
             return Ok(Vec2::new(desired.x, desired.y));
         }

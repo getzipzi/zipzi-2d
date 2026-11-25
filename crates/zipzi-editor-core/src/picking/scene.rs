@@ -9,6 +9,7 @@ use zipzi_core::evaluation::{GlueOperation, RenderCommand};
 
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
+    pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<(ObjectRef, ModelPoint, ModelPoint)>,
     /// Setup selection resolved by the same rig evaluator as the artwork.
     pub(crate) slots: HashMap<String, (ObjectRef, Option<String>)>,
@@ -52,7 +53,17 @@ impl CanvasSkeleton {
                 (s.id.clone(), (ObjectRef::new(K::Bone, &s.bone_id), mesh))
             })
             .collect();
-        Self { bones, slots }
+        let worlds = rig
+            .bones
+            .iter()
+            .map(|b| b.id.clone())
+            .zip(prepared.setup_worlds().iter().copied())
+            .collect();
+        Self {
+            bones,
+            slots,
+            worlds,
+        }
     }
 }
 

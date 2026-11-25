@@ -25,7 +25,10 @@ impl Model<'_> {
         }
         if let Some(parent) = &parent_id {
             if self.get_transform(parent).is_none() {
-                return Err(Status::error("MISSING_TRANSFORM", parent));
+                check(self.validate_bone_owner(parent, part_id.as_deref().unwrap_or(""), &id))?;
+                if !matches!(object, SceneCreate::Warp { .. } | SceneCreate::Mesh { .. }) {
+                    return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", &id));
+                }
             }
             self.authoring_unlocked(parent)?;
         }

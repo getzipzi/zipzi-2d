@@ -301,8 +301,6 @@ pub(super) fn default_selection() -> &'static Selection {
 }
 
 pub(super) fn blend_positions<'a, F>(
-    doc: &impl EvaluationModel,
-    parent: &str,
     s: &Selection,
     mut get: F,
     out: &mut Vec<Vec2>,
@@ -310,9 +308,6 @@ pub(super) fn blend_positions<'a, F>(
 where
     F: FnMut(usize) -> &'a [Vec2],
 {
-    if !parent.is_empty() && doc.get_transform(parent).is_none() {
-        return Err(Status::error("MISSING_TRANSFORM", parent));
-    }
     let size = s.indices.first().map(|&i| get(i).len()).unwrap_or(0);
     if size > (i32::MAX as usize) / 2 {
         return Err(Status::error("CAPACITY", "positions"));
@@ -456,13 +451,7 @@ mod selection_tests {
                             |i| &data[i],
                             &mut expected,
                         );
-                        let result = blend_positions(
-                            &doc.preview().unwrap(),
-                            &parent,
-                            &selection,
-                            |i| &data[i],
-                            &mut actual,
-                        );
+                        let result = blend_positions(&selection, |i| &data[i], &mut actual);
                         assert_eq!(result, reference);
                         if result.is_ok() {
                             let bits = |positions: &[Vec2]| {
@@ -484,13 +473,7 @@ mod selection_tests {
                     let mut expected = Vec::new();
                     let mut actual = Vec::new();
                     assert_eq!(
-                        blend_positions(
-                            &doc.preview().unwrap(),
-                            &parent,
-                            &selection,
-                            |i| &truncated[i],
-                            &mut actual
-                        ),
+                        blend_positions(&selection, |i| &truncated[i], &mut actual),
                         reference_blend_positions(
                             &doc.preview().unwrap(),
                             &parent,

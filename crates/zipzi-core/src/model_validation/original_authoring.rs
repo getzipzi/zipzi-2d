@@ -36,6 +36,18 @@ impl OriginalParentSpace {
                 affine: true,
             });
         }
+        if let Some(world) = crate::evaluation::EvaluationModel::setup_bone_world(doc, parent)? {
+            let point = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
+            return Ok(Self {
+                origin: point(world.origin),
+                basis: [point(world.x_axis), point(world.y_axis)],
+                warp: None,
+                scale: 1.,
+                identity: false,
+                flat: Vec::new(),
+                affine: true,
+            });
+        }
         let mut frame = crate::DrawableFrame::default();
         require_ok(crate::evaluation::evaluate_frame_including_hidden(
             doc, context, &mut frame,
@@ -64,10 +76,13 @@ impl OriginalParentSpace {
             (control.rotation_basis.unwrap(), None)
         };
         let mut rotation = parent;
-        while !rotation.is_empty() && doc.get_transform(rotation).unwrap().rotation().is_none() {
-            rotation = doc.get_transform(rotation).unwrap().parent();
+        while let Some(transform) = doc.get_transform(rotation) {
+            if transform.rotation().is_some() {
+                break;
+            }
+            rotation = transform.parent();
         }
-        let scale = if rotation.is_empty() {
+        let scale = if doc.get_transform(rotation).is_none() {
             1.
         } else {
             let [x, _] = frame

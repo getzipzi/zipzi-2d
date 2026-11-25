@@ -35,7 +35,12 @@ impl CanvasObjectIndex {
             parents.push(ObjectRef::new(K::Part, part));
         }
         if !deformer.is_empty() {
-            parents.push(ObjectRef::new(K::Deformer, deformer));
+            let bone = ObjectRef::new(K::Bone, deformer);
+            parents.push(if kind == K::Bone || self.slots.contains_key(&bone) {
+                bone
+            } else {
+                ObjectRef::new(K::Deformer, deformer)
+            });
         }
         self.slots.insert(reference.clone(), self.objects.len());
         self.objects.push(CanvasObject {
@@ -195,7 +200,13 @@ impl CanvasTopology {
         let mut glues = Vec::new();
         if let Some(rig) = model.rig() {
             for b in &rig.bones {
-                index.add(K::Bone, &b.id, &b.name, rig.part_id.as_str(), "");
+                index.add(
+                    K::Bone,
+                    &b.id,
+                    &b.name,
+                    rig.part_id.as_str(),
+                    b.parent_id.as_deref().unwrap_or(""),
+                );
             }
         }
         for id in model.part_order() {

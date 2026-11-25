@@ -22,4 +22,9 @@ pub enum GeometrySpace {
         /// Stable warp-transform ID defining the parameter/lattice position space.
         String,
     ),
+    /// Local space of the specified bone after setup or animation constraints.
+    BoneLocal(
+        /// Stable bone ID defining the local position space.
+        String,
+    ),
 }

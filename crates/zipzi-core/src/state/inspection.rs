@@ -123,6 +123,24 @@ impl DocumentState {
             .map(|mesh| mesh.deformer_id.as_str())
             .or_else(|| self.transform(id).map(Transform::parent))
     }
+    /// Authoring positions of a Mesh or Warp are expressed in its parent's space.
+    pub fn geometry_space(
+        &self,
+        id: &str,
+    ) -> Result<zipzi_contract::authoring::GeometrySpace, Status> {
+        use crate::evaluation::EvaluationModel;
+        use crate::CoordinateSpace;
+        use zipzi_contract::authoring::GeometrySpace;
+        let parent = self
+            .scene_deformer_parent(id)
+            .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))?;
+        Ok(match self.coordinate_space(parent)? {
+            CoordinateSpace::Model => GeometrySpace::Model,
+            CoordinateSpace::WarpParameter => GeometrySpace::WarpParameter(parent.to_owned()),
+            CoordinateSpace::RotationLocal => GeometrySpace::RotationLocal(parent.to_owned()),
+            CoordinateSpace::BoneLocal => GeometrySpace::BoneLocal(parent.to_owned()),
+        })
+    }
     pub fn validate_offscreen(&self, offscreen: &Offscreen) -> Status {
         self.content.model().validate_offscreen(offscreen)
     }

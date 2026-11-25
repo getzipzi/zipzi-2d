@@ -139,7 +139,9 @@ impl Model<'_> {
             }
             let mut ancestor = t.parent();
             while !ancestor.is_empty() && ancestor != id {
-                let t = self.get_transform(ancestor).unwrap();
+                let Some(t) = self.get_transform(ancestor) else {
+                    break;
+                };
                 if t.rotation().is_some() {
                     break;
                 }

@@ -91,8 +91,12 @@ pub(super) fn deformation_destination(
     let parent = match (&request.target, request.position) {
         (Some(target), PalettePosition::Inside) => {
             ensure!(
-                target.kind == ObjectKind::Deformer && model.transform(&target.id).is_some(),
-                "Target is not a deformer"
+                match target.kind {
+                    ObjectKind::Deformer => model.transform(&target.id).is_some(),
+                    ObjectKind::Bone => model.rig().and_then(|r| r.bone(&target.id)).is_some(),
+                    _ => false,
+                },
+                "Target must be a deformer or bone"
             );
             target.id.clone()
         }

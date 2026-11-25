@@ -408,8 +408,14 @@ impl Document {
                 .plan_palette_move(crate::PaletteMove {
                     projection: crate::PaletteProjection::Deformation,
                     sources: vec![object.clone()],
-                    target: (!parent.is_empty())
-                        .then(|| ObjectRef::new(ObjectKind::Deformer, parent)),
+                    target: (!parent.is_empty()).then(|| {
+                        let kind = if self.model().rig().and_then(|r| r.bone(&parent)).is_some() {
+                            ObjectKind::Bone
+                        } else {
+                            ObjectKind::Deformer
+                        };
+                        ObjectRef::new(kind, parent)
+                    }),
                     position: crate::PalettePosition::Inside,
                 })
                 .map(PropertyPayload::DeformationParent);

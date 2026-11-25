@@ -75,18 +75,29 @@ pub trait EvaluationModel {
         }
         Ok(())
     }
+    fn setup_bone_world(&self, id: &str) -> Result<Option<crate::skeleton::BoneWorld>, Status> {
+        let Some(slot) = self
+            .rig()
+            .and_then(|rig| rig.bones.iter().position(|b| b.id == id))
+        else {
+            return Ok(None);
+        };
+        let prepared = self.prepared_evaluation().map_err(Clone::clone)?;
+        Ok(prepared.rig.as_ref().map(|rig| rig.setup_worlds()[slot]))
+    }
+
     fn coordinate_space(&self, parent: &str) -> Result<CoordinateSpace, Status> {
         if parent.is_empty() {
             return Ok(CoordinateSpace::Model);
         }
-        let t = self
-            .get_transform(parent)
-            .ok_or_else(|| Status::error("MISSING_TRANSFORM", parent))?;
-        Ok(if t.warp().is_some() {
-            CoordinateSpace::WarpParameter
-        } else {
-            CoordinateSpace::RotationLocal
-        })
+        match self.get_transform(parent) {
+            Some(t) if t.warp().is_some() => Ok(CoordinateSpace::WarpParameter),
+            Some(_) => Ok(CoordinateSpace::RotationLocal),
+            None if self.rig().is_some_and(|rig| rig.bone(parent).is_some()) => {
+                Ok(CoordinateSpace::BoneLocal)
+            }
+            None => Err(Status::error("MISSING_TRANSFORM", parent)),
+        }
     }
     fn is_part_ancestor(&self, ancestor: &str, part: &str) -> bool {
         if ancestor == part {

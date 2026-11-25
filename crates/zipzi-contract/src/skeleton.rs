@@ -41,6 +41,10 @@ pub struct Rig {
 }
 
 impl Rig {
+    pub fn bone(&self, id: &str) -> Option<&Bone> {
+        self.bones.iter().find(|bone| bone.id == id)
+    }
+
     pub fn new(id: String, part_id: PartId, bones: Vec<Bone>) -> Self {
         Self {
             id,

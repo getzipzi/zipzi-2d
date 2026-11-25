@@ -45,6 +45,7 @@ impl DocumentState {
         for value in input.parts {
             builder.create_part(value)?;
         }
+        builder.set_rig(input.rig)?;
         for value in input.transforms {
             builder.create_transform(value)?;
         }
@@ -78,7 +79,6 @@ impl DocumentState {
         for value in input.motions {
             builder.create_motion(value)?;
         }
-        builder.set_rig(input.rig)?;
         builder.set_draw_order_groups(input.draw_order_groups)?;
         builder.set_display_info(input.display_info)?;
         builder.set_hierarchy_order(input.hierarchy_order)?;

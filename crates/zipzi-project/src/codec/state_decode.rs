@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+        23 | 24 | 25 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -39,6 +39,27 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "INVALID_PROJECT",
             "Skeletal data requires document v25",
         ));
+    }
+    let bones: std::collections::HashSet<_> = wire
+        .document
+        .rig
+        .iter()
+        .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
+        .collect();
+    for parent in wire
+        .document
+        .meshes
+        .iter()
+        .map(|m| &m.properties.deformer_id)
+        .chain(wire.document.transforms.iter().map(|t| &t.parent_id))
+    {
+        let tagged = matches!(parent, SpaceParentWire::Bone { .. });
+        if (tagged && wire.format_version < 26) || tagged != bones.contains(parent.id()) {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                format!("Invalid geometry parent: {}", parent.id()),
+            ));
+        }
     }
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
@@ -76,7 +97,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
     for t in doc.transforms {
         input
             .transforms
-            .push(super::decode::transform_from_wire(&t, Some(&t.parent_id))?);
+            .push(super::decode::transform_from_wire(&t)?);
     }
     for m in doc.meshes {
         input.meshes.push(super::decode::mesh_from_wire(
