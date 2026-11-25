@@ -51,6 +51,12 @@ Bone 和可选显示属性已进入同一条按 ID 写入的记录。Editor 属�
 
 按记录写入复用权重、控制形状、序列和动作载荷。显示属性变更复用已准备的几何求值，setup 变更重新准备求值。v27 仍使用 `rig.bones` 和 `rig.bone_display`，读入时拆为记录，写出时从同一快照组装。[记录与缓存回归](../../crates/zipzi-core/tests/skeletal_rig.rs) · [Runtime 查询与历史回归](../../crates/zipzi-runtime/tests/authoring.rs)
 
+### 阶段 2 动作归属
+
+v28 将连续骨骼和约束通道、换装、槽序、sequence、deform 与物理 reset 保存在 `MotionClip.skeletal`。事件名称、时间、ID 和可选音频等载荷保存在同一条 MotionEvent。动作复制、删除、播放和整体时间伸缩使用同一份记录。原有导入绑定名可以继续查找，动作队列按 Motion ID 绑定。
+
+打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称、时间和出现顺序合并。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。下一批工作给骨骼和离散轨道的单个键增加稳定身份，并接入时间轴的多轨选择与改时。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
+
 ## 格式升级与验收
 
 - **版本策略。** 从 v22 起保留打开能力。第一阶段在可无损投影时继续写 v27；首个 v27 无法承载的载荷随新的文档版本一起发布。按旧版本先恢复其语义，例如 v22 动作段和 v25/v26 刚性附件隐式槽骨父级，再转入新模型。每个受支持版本均测试打开、以当前版本保存、重开。[版本分派与隐式父级升级](../../crates/zipzi-project/src/codec/state_decode.rs) · [兼容性用例](../../crates/zipzi-project/tests/native_compatibility.rs)

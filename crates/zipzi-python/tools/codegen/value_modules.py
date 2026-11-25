@@ -43,6 +43,9 @@ SPECIAL = {
     "SceneCopyScope": "scene_content",
     "OffscreenMappingPatch": "scene_content",
     "Inherit": "scene",
+    "Channel": "motion",
+    "AttachmentKey": "motion",
+    "AttachmentTrack": "motion",
 }
 
 FAMILIES = (
@@ -63,6 +66,14 @@ FAMILIES = (
     ("Vertex", "meshes"),
     ("GlueVertexPair", "meshes"),
     ("Motion", "motion"),
+    ("Skeletal", "motion"),
+    ("Scalar", "motion"),
+    ("DrawOrderKey", "motion"),
+    ("DeformKey", "motion"),
+    ("SequenceKey", "motion"),
+    ("SequenceMode", "motion"),
+    ("BoneChannel", "motion"),
+    ("ConstraintChannel", "motion"),
     ("Expression", "expressions"),
     ("Physics", "physics"),
     ("Pose", "pose"),

@@ -291,6 +291,7 @@ fn transfer_replaces_removed_and_renamed_runtime_files_but_keeps_unmanaged_files
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     };
     doc = prepare(&doc, |b| {
         b.create_motion(motion.clone())?;

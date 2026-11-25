@@ -952,6 +952,9 @@ impl CurveWorkspace {
             for event in &mut clip.events {
                 event.time = scale(event.time);
             }
+            if let Some(skeletal) = &mut clip.skeletal {
+                scale_skeletal_times(Arc::make_mut(&mut skeletal.channels), scale)?;
+            }
             clip.duration = duration;
             if let Some(range) = source_range {
                 clip.meta_extensions.insert(
@@ -966,6 +969,60 @@ impl CurveWorkspace {
             Ok(())
         })
     }
+}
+
+fn scale_skeletal_times(
+    clip: &mut zipzi_core::skeleton::SkeletalChannels,
+    scale: impl Fn(f32) -> f32,
+) -> Result<(), Status> {
+    let update = |time: &mut f32| {
+        let scaled = scale(*time);
+        if !scaled.is_finite() {
+            return Err(error(
+                "INVALID_MOTION_DURATION",
+                "Skeletal track time exceeds the supported range",
+            ));
+        }
+        *time = scaled;
+        Ok(())
+    };
+    let curve_times = |curve: &mut zipzi_core::skeleton::ScalarCurve| -> Result<(), Status> {
+        update(&mut curve.initial.time)?;
+        for segment in Arc::make_mut(&mut curve.segments) {
+            update(&mut segment.end.time)?;
+            for point in &mut segment.interior {
+                update(&mut point.time)?;
+            }
+        }
+        Ok(())
+    };
+    for track in &mut clip.scalars {
+        curve_times(&mut track.curve)?;
+    }
+    for key in clip
+        .attachments
+        .iter_mut()
+        .flat_map(|track| &mut track.keys)
+    {
+        update(&mut key.time)?;
+    }
+    for reset in clip.physics_resets.values_mut().flatten() {
+        update(reset)?;
+    }
+    for key in &mut clip.draw_order {
+        update(&mut key.time)?;
+    }
+    for key in clip.sequences.values_mut().flatten() {
+        update(&mut key.time)?;
+        update(&mut key.delay)?;
+    }
+    for key in clip.deforms.values_mut().flatten() {
+        update(&mut key.time)?;
+        if let Some(curve) = &mut key.interpolation {
+            curve_times(curve)?;
+        }
+    }
+    Ok(())
 }
 
 fn lerp(a: MotionPoint, b: MotionPoint, t: f32) -> MotionPoint {

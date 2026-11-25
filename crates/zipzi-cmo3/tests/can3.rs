@@ -325,12 +325,14 @@ fn make_clip() -> MotionClip {
             time: 0.5,
             value: "事件 <你好>\n".into(),
             extensions: Default::default(),
+            skeletal: None,
         }]
         .into(),
         extensions: Default::default(),
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     }
 }
 fn fixture_motion() -> (zipzi_core::state::DocumentState, Vec<u8>) {
@@ -667,12 +669,14 @@ fn quantization_and_collisions_are_reported_before_asset_io() {
             time: 0.,
             value: "a".into(),
             extensions: Default::default(),
+            skeletal: None,
         },
         MotionEvent {
             id: uuid(102),
             time: 0.01,
             value: "b".into(),
             extensions: Default::default(),
+            skeletal: None,
         },
     ];
     doc = prepare(&doc, |builder| builder.create_motion(clip));

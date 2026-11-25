@@ -3,10 +3,127 @@
 """Generated motion values; available through zipzi.values too."""
 from __future__ import annotations
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
-from .._value_codec import Value
+from .._value_codec import Value, default as _default
 from . import resources as resources
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class AttachmentKey(Value):
+    """AttachmentKey contract value.
+    """
+    _type = 'AttachmentKey'
+    time: float
+    placeholder_id: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class AttachmentTrack(Value):
+    """AttachmentTrack contract value.
+    """
+    _type = 'AttachmentTrack'
+    slot: str
+    keys: tuple[AttachmentKey, ...]
+
+class BoneChannel(StrEnum):
+    """BoneChannel choices.
+    """
+    X = 'X'
+    Y = 'Y'
+    ROTATION = 'Rotation'
+    SCALE_X = 'ScaleX'
+    SCALE_Y = 'ScaleY'
+    SHEAR_X = 'ShearX'
+    SHEAR_Y = 'ShearY'
+
+class Channel(Value):
+    """Channel variants; inspect subclasses for constructors.
+    """
+    _type = 'Channel'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelBone(Channel):
+    """Bone variant of Channel.
+    """
+    _variant = 'Bone'
+    value: BoneChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelConstraint(Channel):
+    """Constraint variant of Channel.
+    """
+    _variant = 'Constraint'
+    value: ConstraintChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotRed(Channel):
+    """SlotRed variant of Channel.
+    """
+    _variant = 'SlotRed'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotGreen(Channel):
+    """SlotGreen variant of Channel.
+    """
+    _variant = 'SlotGreen'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotBlue(Channel):
+    """SlotBlue variant of Channel.
+    """
+    _variant = 'SlotBlue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotAlpha(Channel):
+    """SlotAlpha variant of Channel.
+    """
+    _variant = 'SlotAlpha'
+
+class ConstraintChannel(StrEnum):
+    """ConstraintChannel choices.
+    """
+    MIX = 'Mix'
+    SOFTNESS = 'Softness'
+    BEND_POSITIVE = 'BendPositive'
+    STRETCH = 'Stretch'
+    COMPRESS = 'Compress'
+    MIX_ROTATE = 'MixRotate'
+    MIX_X = 'MixX'
+    MIX_Y = 'MixY'
+    MIX_SCALE_X = 'MixScaleX'
+    MIX_SCALE_Y = 'MixScaleY'
+    MIX_SHEAR_Y = 'MixShearY'
+    POSITION = 'Position'
+    SPACING = 'Spacing'
+    INERTIA = 'Inertia'
+    STRENGTH = 'Strength'
+    DAMPING = 'Damping'
+    MASS = 'Mass'
+    WIND = 'Wind'
+    GRAVITY = 'Gravity'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DeformKey(Value):
+    """DeformKey contract value.
+
+    Fields:
+    offset: Sparse range in the flattened XY array, in bind-point order.
+    """
+    _type = 'DeformKey'
+    time: float
+    offset: int
+    values: tuple[float, ...]
+    interpolation: ScalarCurve | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DrawOrderKey(Value):
+    """DrawOrderKey contract value.
+
+    Fields:
+    slots: Slot IDs back to front. An empty list restores setup order.
+    """
+    _type = 'DrawOrderKey'
+    time: float
+    slots: tuple[str, ...]
 
 class MotionBezierHandle(StrEnum):
     """MotionBezierHandle choices.
@@ -34,6 +151,7 @@ class MotionClip(Value):
     meta_extensions: Owned opaque motion metadata fields preserved for format roundtrips.
     opaque_source_ids: Original runtime-ID namespace used to validate preservation of opaque imported fields.
     opaque_source_content_hash: Original imported-content hash used to detect unsupported changes to opaque fields.
+    skeletal: Skeletal animation channels owned by this clip.
     """
     _type = 'MotionClip'
     id: str
@@ -51,6 +169,7 @@ class MotionClip(Value):
     meta_extensions: Mapping[str, object]
     opaque_source_ids: Mapping[str, str] | None = None
     opaque_source_content_hash: str | None = None
+    skeletal: SkeletalMotion | None = None
 
 class MotionContainer(Value):
     """Select the ungrouped root or a motion registration group.
@@ -559,12 +678,14 @@ class MotionEvent(Value):
     time: Absolute time in seconds within the owning motion clip.
     value: Event's string payload, delivered at its clip-local time.
     extensions: Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
+    skeletal: Optional skeletal event payload. The event ID, time and name belong to this record.
     """
     _type = 'MotionEvent'
     id: str
     time: float
     value: str
     extensions: Mapping[str, object]
+    skeletal: SkeletalEventPayload | None = None
 
 class MotionFrameStep(Value):
     """Segment-local sample-and-hold, independent of the base interpolation.
@@ -758,22 +879,113 @@ class MotionTrackTargetUnresolved(MotionTrackTarget):
     category: str
     runtime_id: str
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarCurve(Value):
+    """ScalarCurve contract value.
+    """
+    _type = 'ScalarCurve'
+    initial: MotionPoint
+    segments: tuple[ScalarSegment, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarSegment(Value):
+    """Interior time coordinates can reverse on exported cubic curves. Keep their source order.
+    """
+    _type = 'ScalarSegment'
+    end: MotionPoint
+    stepped: bool
+    interior: tuple[MotionPoint, ...] = field(default_factory=lambda: _default(ScalarSegment, 'interior'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarTrack(Value):
+    """ScalarTrack contract value.
+    """
+    _type = 'ScalarTrack'
+    target: str
+    channel: Channel
+    curve: ScalarCurve
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SequenceKey(Value):
+    """SequenceKey contract value.
+    """
+    _type = 'SequenceKey'
+    time: float
+    mode: SequenceMode
+    index: int
+    delay: float
+
+class SequenceMode(StrEnum):
+    """SequenceMode choices.
+    """
+    HOLD = 'Hold'
+    ONCE = 'Once'
+    LOOP = 'Loop'
+    PINGPONG = 'Pingpong'
+    ONCE_REVERSE = 'OnceReverse'
+    LOOP_REVERSE = 'LoopReverse'
+    PINGPONG_REVERSE = 'PingpongReverse'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalChannels(Value):
+    """SkeletalChannels contract value.
+    """
+    _type = 'SkeletalChannels'
+    physics_resets: Mapping[str, tuple[float, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'physics_resets'))
+    scalars: tuple[ScalarTrack, ...]
+    attachments: tuple[AttachmentTrack, ...]
+    draw_order: tuple[DrawOrderKey, ...] = field(default_factory=lambda: _default(SkeletalChannels, 'draw_order'))
+    sequences: Mapping[str, tuple[SequenceKey, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'sequences'))
+    deforms: Mapping[str, tuple[DeformKey, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'deforms'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalEventPayload(Value):
+    """SkeletalEventPayload contract value.
+
+    Fields:
+    legacy_direct_only: Preserve the original delivery path of an unmatched legacy rig event.
+    legacy_order: Source order for legacy events at equal times.
+    """
+    _type = 'SkeletalEventPayload'
+    int: int
+    float: float
+    string: str
+    audio: str | None = None
+    volume: float | None = None
+    balance: float | None = None
+    legacy_direct_only: bool = field(default_factory=lambda: _default(SkeletalEventPayload, 'legacy_direct_only'))
+    legacy_order: int | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalMotion(Value):
+    """Skeletal channels owned by one MotionClip. The binding name preserves lookup
+    of imported clips even after changing their display name.
+    """
+    _type = 'SkeletalMotion'
+    binding_name: str
+    channels: SkeletalChannels
+
 __all__ = [
-    'MotionBezierHandle', 'MotionClip', 'MotionContainer', 'MotionContainerRoot',
-    'MotionContainerGroup', 'MotionCurve', 'MotionCurveLinear', 'MotionCurveAutoSmooth',
-    'MotionCurveBezier', 'MotionCurveStepped', 'MotionCurveInverseStepped', 'MotionCurveEdit',
-    'MotionCurveEditMoveKeys', 'MotionCurveEditInsertKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation',
-    'MotionCurveEditEasingPreset', 'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned',
-    'MotionCurveEditTidyHandles', 'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionEasingPreset',
-    'MotionEdit', 'MotionEditCreate', 'MotionEditCreateGroup', 'MotionEditRenameGroup',
-    'MotionEditReorderGroups', 'MotionEditRegister', 'MotionEditPatchRegistration', 'MotionEditMoveRegistrations',
-    'MotionEditDuplicateRegistrations', 'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup', 'MotionEditDeleteGroup',
-    'MotionEditDuplicateGroup', 'MotionEditDuplicateClip', 'MotionEditDeleteClip', 'MotionEditReorderTracks',
-    'MotionEditCreateTrack', 'MotionEditSetTrackTarget', 'MotionEditMoveTracks', 'MotionEditDeleteTracks',
-    'MotionEditTransferKeys', 'MotionEditSetEvent', 'MotionEditDeleteEvents', 'MotionEditMoveEvents',
-    'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff', 'MotionFrameStepEveryFrames',
-    'MotionInterpolation', 'MotionKey', 'MotionKeyMove', 'MotionKeyRef',
-    'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
-    'MotionTrack', 'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel',
-    'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved',
+    'AttachmentKey', 'AttachmentTrack', 'BoneChannel', 'Channel',
+    'ChannelBone', 'ChannelConstraint', 'ChannelSlotRed', 'ChannelSlotGreen',
+    'ChannelSlotBlue', 'ChannelSlotAlpha', 'ConstraintChannel', 'DeformKey',
+    'DrawOrderKey', 'MotionBezierHandle', 'MotionClip', 'MotionContainer',
+    'MotionContainerRoot', 'MotionContainerGroup', 'MotionCurve', 'MotionCurveLinear',
+    'MotionCurveAutoSmooth', 'MotionCurveBezier', 'MotionCurveStepped', 'MotionCurveInverseStepped',
+    'MotionCurveEdit', 'MotionCurveEditMoveKeys', 'MotionCurveEditInsertKey', 'MotionCurveEditDeleteKeys',
+    'MotionCurveEditInterpolation', 'MotionCurveEditEasingPreset', 'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle',
+    'MotionCurveEditBezierHandleAligned', 'MotionCurveEditTidyHandles', 'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection',
+    'MotionEasingPreset', 'MotionEdit', 'MotionEditCreate', 'MotionEditCreateGroup',
+    'MotionEditRenameGroup', 'MotionEditReorderGroups', 'MotionEditRegister', 'MotionEditPatchRegistration',
+    'MotionEditMoveRegistrations', 'MotionEditDuplicateRegistrations', 'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup',
+    'MotionEditDeleteGroup', 'MotionEditDuplicateGroup', 'MotionEditDuplicateClip', 'MotionEditDeleteClip',
+    'MotionEditReorderTracks', 'MotionEditCreateTrack', 'MotionEditSetTrackTarget', 'MotionEditMoveTracks',
+    'MotionEditDeleteTracks', 'MotionEditTransferKeys', 'MotionEditSetEvent', 'MotionEditDeleteEvents',
+    'MotionEditMoveEvents', 'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff',
+    'MotionFrameStepEveryFrames', 'MotionInterpolation', 'MotionKey', 'MotionKeyMove',
+    'MotionKeyRef', 'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd',
+    'MotionSegment', 'MotionTrack', 'MotionTrackTarget', 'MotionTrackTargetUnspecified',
+    'MotionTrackTargetModel', 'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved',
+    'ScalarCurve', 'ScalarSegment', 'ScalarTrack', 'SequenceKey',
+    'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalMotion',
 ]

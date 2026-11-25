@@ -74,6 +74,7 @@ impl DocumentBuilder {
             let mut ids = BTreeSet::new();
             let mut remainder = value;
             if let Some(rig) = &mut remainder {
+                this.admit_legacy_skeletal_motions(std::mem::take(&mut rig.clips))?;
                 for bone in std::mem::take(&mut rig.bones) {
                     if !ids.insert(bone.id.clone()) {
                         return Err(Status::error("DUPLICATE_ID", &bone.id));

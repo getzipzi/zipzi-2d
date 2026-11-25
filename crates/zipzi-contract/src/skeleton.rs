@@ -53,8 +53,9 @@ pub struct Rig {
     pub skin_required: Vec<String>,
     #[serde(default)]
     pub skin_bones: std::collections::BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    pub clips: Arc<std::collections::BTreeMap<String, RigClip>>,
+    /// Legacy v25–v27 clips. Native MotionClip records own animation after admission.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub clips: Arc<std::collections::BTreeMap<String, LegacyRigClip>>,
     #[serde(default)]
     pub constraints: Vec<RigConstraint>,
     #[serde(default)]
@@ -79,31 +80,24 @@ pub struct Rig {
 
 impl Rig {
     /// Bind points and imported position channels use the original attachment space.
-    pub fn attachment_owns_positions(&self, attachment: &Attachment) -> bool {
-        let source = self
-            .timeline_sources
-            .get(&attachment.id)
-            .unwrap_or(&attachment.id);
+    pub fn attachment_has_static_positions(&self, attachment: &Attachment) -> bool {
         attachment.weights.is_some()
             || self
                 .sequences
                 .get(&attachment.id)
                 .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
-            || self
-                .clips
-                .values()
-                .any(|clip| clip.deforms.contains_key(source))
     }
 
     /// An unused rigid mesh attachment can change slots without rewriting skin or animation data.
-    pub fn can_transfer_attachment(&self, a: &Attachment) -> bool {
+    pub fn can_transfer_attachment(&self, a: &Attachment, has_animated_positions: bool) -> bool {
         !a.mesh_id.is_empty()
             && !self
                 .skins
                 .iter()
                 .flat_map(|s| &s.entries)
                 .any(|e| e.attachment_id == a.id)
-            && !self.attachment_owns_positions(a)
+            && !self.attachment_has_static_positions(a)
+            && !has_animated_positions
             && !self.sequences.contains_key(&a.id)
             && !self
                 .timeline_sources
@@ -136,12 +130,6 @@ impl Rig {
             attachments: Default::default(),
             controls: Default::default(),
         }
-    }
-
-    pub fn clip_for_motion(&self, motion_id: &str) -> Option<(&str, &RigClip)> {
-        self.clips.iter().find_map(|(name, clip)| {
-            (clip.motion_id.as_deref() == Some(motion_id)).then_some((name.as_str(), clip))
-        })
     }
 
     pub fn entity_ids(&self) -> impl Iterator<Item = &str> {

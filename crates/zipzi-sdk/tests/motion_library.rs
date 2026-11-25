@@ -1183,6 +1183,7 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
         time,
         value: format!("event {n}"),
         extensions: Default::default(),
+        skeletal: None,
     };
     for e in [event(60, 1.), event(61, 0.5), event(62, 0.5)] {
         apply(

@@ -8,6 +8,19 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey)
+- [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack)
+- [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
+- [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+- [zipzi.values.ChannelBone](values-motion.md#zipzi-values-channelbone)
+- [zipzi.values.ChannelConstraint](values-motion.md#zipzi-values-channelconstraint)
+- [zipzi.values.ChannelSlotRed](values-motion.md#zipzi-values-channelslotred)
+- [zipzi.values.ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen)
+- [zipzi.values.ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue)
+- [zipzi.values.ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha)
+- [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel)
+- [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
+- [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
 - [zipzi.values.MotionBezierHandle](values-motion.md#zipzi-values-motionbezierhandle)
 - [zipzi.values.MotionClip](values-motion.md#zipzi-values-motionclip)
 - [zipzi.values.MotionContainer](values-motion.md#zipzi-values-motioncontainer)
@@ -75,6 +88,224 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetParameter](values-motion.md#zipzi-values-motiontracktargetparameter)
 - [zipzi.values.MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity)
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
+- [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+- [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
+- [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack)
+- [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+- [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
+- [zipzi.values.SkeletalChannels](values-motion.md#zipzi-values-skeletalchannels)
+- [zipzi.values.SkeletalEventPayload](values-motion.md#zipzi-values-skeletaleventpayload)
+- [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
+
+<a id="zipzi-values-attachmentkey"></a>
+
+## zipzi.values.AttachmentKey
+
+```python
+class AttachmentKey(Value)
+```
+
+AttachmentKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `time` | `float` | Required |  |
+| `placeholder_id` | `str \| None` | `null` (`None`) |  |
+
+<a id="zipzi-values-attachmenttrack"></a>
+
+## zipzi.values.AttachmentTrack
+
+```python
+class AttachmentTrack(Value)
+```
+
+AttachmentTrack contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `keys` | `tuple[AttachmentKey, ...]` | Required |  |
+
+Related: [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey)
+
+<a id="zipzi-values-bonechannel"></a>
+
+## zipzi.values.BoneChannel
+
+```python
+class BoneChannel(StrEnum)
+```
+
+BoneChannel choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `X` | `'X'` |  |
+| `Y` | `'Y'` |  |
+| `ROTATION` | `'Rotation'` |  |
+| `SCALE_X` | `'ScaleX'` |  |
+| `SCALE_Y` | `'ScaleY'` |  |
+| `SHEAR_X` | `'ShearX'` |  |
+| `SHEAR_Y` | `'ShearY'` |  |
+
+<a id="zipzi-values-channel"></a>
+
+## zipzi.values.Channel
+
+```python
+class Channel(Value)
+```
+
+Channel variants; inspect subclasses for constructors.
+
+Variants: [ChannelBone](values-motion.md#zipzi-values-channelbone), [ChannelConstraint](values-motion.md#zipzi-values-channelconstraint), [ChannelSlotRed](values-motion.md#zipzi-values-channelslotred), [ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen), [ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue), [ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha)
+
+<a id="zipzi-values-channelbone"></a>
+
+## zipzi.values.ChannelBone
+
+```python
+class ChannelBone(Channel)
+```
+
+Bone variant of Channel.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `BoneChannel` | Required |  |
+
+Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelconstraint"></a>
+
+## zipzi.values.ChannelConstraint
+
+```python
+class ChannelConstraint(Channel)
+```
+
+Constraint variant of Channel.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ConstraintChannel` | Required |  |
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel)
+
+<a id="zipzi-values-channelslotred"></a>
+
+## zipzi.values.ChannelSlotRed
+
+```python
+class ChannelSlotRed(Channel)
+```
+
+SlotRed variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotgreen"></a>
+
+## zipzi.values.ChannelSlotGreen
+
+```python
+class ChannelSlotGreen(Channel)
+```
+
+SlotGreen variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotblue"></a>
+
+## zipzi.values.ChannelSlotBlue
+
+```python
+class ChannelSlotBlue(Channel)
+```
+
+SlotBlue variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotalpha"></a>
+
+## zipzi.values.ChannelSlotAlpha
+
+```python
+class ChannelSlotAlpha(Channel)
+```
+
+SlotAlpha variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-constraintchannel"></a>
+
+## zipzi.values.ConstraintChannel
+
+```python
+class ConstraintChannel(StrEnum)
+```
+
+ConstraintChannel choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `MIX` | `'Mix'` |  |
+| `SOFTNESS` | `'Softness'` |  |
+| `BEND_POSITIVE` | `'BendPositive'` |  |
+| `STRETCH` | `'Stretch'` |  |
+| `COMPRESS` | `'Compress'` |  |
+| `MIX_ROTATE` | `'MixRotate'` |  |
+| `MIX_X` | `'MixX'` |  |
+| `MIX_Y` | `'MixY'` |  |
+| `MIX_SCALE_X` | `'MixScaleX'` |  |
+| `MIX_SCALE_Y` | `'MixScaleY'` |  |
+| `MIX_SHEAR_Y` | `'MixShearY'` |  |
+| `POSITION` | `'Position'` |  |
+| `SPACING` | `'Spacing'` |  |
+| `INERTIA` | `'Inertia'` |  |
+| `STRENGTH` | `'Strength'` |  |
+| `DAMPING` | `'Damping'` |  |
+| `MASS` | `'Mass'` |  |
+| `WIND` | `'Wind'` |  |
+| `GRAVITY` | `'Gravity'` |  |
+
+<a id="zipzi-values-deformkey"></a>
+
+## zipzi.values.DeformKey
+
+```python
+class DeformKey(Value)
+```
+
+DeformKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `time` | `float` | Required |  |
+| `offset` | `int` | Required | Sparse range in the flattened XY array, in bind-point order. |
+| `values` | `tuple[float, ...]` | Required |  |
+| `interpolation` | `ScalarCurve \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+
+<a id="zipzi-values-draworderkey"></a>
+
+## zipzi.values.DrawOrderKey
+
+```python
+class DrawOrderKey(Value)
+```
+
+DrawOrderKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `time` | `float` | Required |  |
+| `slots` | `tuple[str, ...]` | Required | Slot IDs back to front. An empty list restores setup order. |
 
 <a id="zipzi-values-motionbezierhandle"></a>
 
@@ -118,8 +349,9 @@ Authored motion asset with ordered tracks and events; playback state is separate
 | `meta_extensions` | `Mapping[str, object]` | Required | Owned opaque motion metadata fields preserved for format roundtrips. |
 | `opaque_source_ids` | `Mapping[str, str] \| None` | `null` (`None`) | Original runtime-ID namespace used to validate preservation of opaque imported fields. |
 | `opaque_source_content_hash` | `str \| None` | `null` (`None`) | Original imported-content hash used to detect unsupported changes to opaque fields. |
+| `skeletal` | `SkeletalMotion \| None` | `null` (`None`) | Skeletal animation channels owned by this clip. |
 
-Related: [zipzi.values.MotionEvent](values-motion.md#zipzi-values-motionevent), [zipzi.values.MotionTrack](values-motion.md#zipzi-values-motiontrack)
+Related: [zipzi.values.MotionEvent](values-motion.md#zipzi-values-motionevent), [zipzi.values.MotionTrack](values-motion.md#zipzi-values-motiontrack), [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
 
 <a id="zipzi-values-motioncontainer"></a>
 
@@ -912,6 +1144,9 @@ Timed string event owned by a motion clip.
 | `time` | `float` | Required | Absolute time in seconds within the owning motion clip. |
 | `value` | `str` | Required | Event's string payload, delivered at its clip-local time. |
 | `extensions` | `Mapping[str, object]` | Required | Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed. |
+| `skeletal` | `SkeletalEventPayload \| None` | `null` (`None`) | Optional skeletal event payload. The event ID, time and name belong to this record. |
+
+Related: [zipzi.values.SkeletalEventPayload](values-motion.md#zipzi-values-skeletaleventpayload)
 
 <a id="zipzi-values-motionframestep"></a>
 
@@ -1200,3 +1435,155 @@ Preserve a source category and runtime ID that did not resolve.
 | `runtime_id` | `str` | Required | Imported/exported runtime label, distinct from the document object UUID. |
 
 Related: [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
+
+<a id="zipzi-values-scalarcurve"></a>
+
+## zipzi.values.ScalarCurve
+
+```python
+class ScalarCurve(Value)
+```
+
+ScalarCurve contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `initial` | `MotionPoint` | Required |  |
+| `segments` | `tuple[ScalarSegment, ...]` | Required |  |
+
+Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
+
+<a id="zipzi-values-scalarsegment"></a>
+
+## zipzi.values.ScalarSegment
+
+```python
+class ScalarSegment(Value)
+```
+
+Interior time coordinates can reverse on exported cubic curves. Keep their source order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `end` | `MotionPoint` | Required |  |
+| `stepped` | `bool` | Required |  |
+| `interior` | `tuple[MotionPoint, ...]` | `[]` |  |
+
+Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
+
+<a id="zipzi-values-scalartrack"></a>
+
+## zipzi.values.ScalarTrack
+
+```python
+class ScalarTrack(Value)
+```
+
+ScalarTrack contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `target` | `str` | Required |  |
+| `channel` | `Channel` | Required |  |
+| `curve` | `ScalarCurve` | Required |  |
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+
+<a id="zipzi-values-sequencekey"></a>
+
+## zipzi.values.SequenceKey
+
+```python
+class SequenceKey(Value)
+```
+
+SequenceKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `time` | `float` | Required |  |
+| `mode` | `SequenceMode` | Required |  |
+| `index` | `int` | Required |  |
+| `delay` | `float` | Required |  |
+
+Related: [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
+
+<a id="zipzi-values-sequencemode"></a>
+
+## zipzi.values.SequenceMode
+
+```python
+class SequenceMode(StrEnum)
+```
+
+SequenceMode choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `HOLD` | `'Hold'` |  |
+| `ONCE` | `'Once'` |  |
+| `LOOP` | `'Loop'` |  |
+| `PINGPONG` | `'Pingpong'` |  |
+| `ONCE_REVERSE` | `'OnceReverse'` |  |
+| `LOOP_REVERSE` | `'LoopReverse'` |  |
+| `PINGPONG_REVERSE` | `'PingpongReverse'` |  |
+
+<a id="zipzi-values-skeletalchannels"></a>
+
+## zipzi.values.SkeletalChannels
+
+```python
+class SkeletalChannels(Value)
+```
+
+SkeletalChannels contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `physics_resets` | `Mapping[str, tuple[float, ...]]` | `{}` |  |
+| `scalars` | `tuple[ScalarTrack, ...]` | Required |  |
+| `attachments` | `tuple[AttachmentTrack, ...]` | Required |  |
+| `draw_order` | `tuple[DrawOrderKey, ...]` | `[]` |  |
+| `sequences` | `Mapping[str, tuple[SequenceKey, ...]]` | `{}` |  |
+| `deforms` | `Mapping[str, tuple[DeformKey, ...]]` | `{}` |  |
+
+Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+
+<a id="zipzi-values-skeletaleventpayload"></a>
+
+## zipzi.values.SkeletalEventPayload
+
+```python
+class SkeletalEventPayload(Value)
+```
+
+SkeletalEventPayload contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `int` | `int` | Required |  |
+| `float` | `float` | Required |  |
+| `string` | `str` | Required |  |
+| `audio` | `str \| None` | `null` (`None`) |  |
+| `volume` | `float \| None` | `null` (`None`) |  |
+| `balance` | `float \| None` | `null` (`None`) |  |
+| `legacy_direct_only` | `bool` | `false` | Preserve the original delivery path of an unmatched legacy rig event. |
+| `legacy_order` | `int \| None` | `null` (`None`) | Source order for legacy events at equal times. |
+
+<a id="zipzi-values-skeletalmotion"></a>
+
+## zipzi.values.SkeletalMotion
+
+```python
+class SkeletalMotion(Value)
+```
+
+Skeletal channels owned by one MotionClip. The binding name preserves lookup
+of imported clips even after changing their display name.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding_name` | `str` | Required |  |
+| `channels` | `SkeletalChannels` | Required |  |
+
+Related: [zipzi.values.SkeletalChannels](values-motion.md#zipzi-values-skeletalchannels)

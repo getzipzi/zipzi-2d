@@ -183,7 +183,7 @@ impl Scope {
 fn typed_motion_version(rest: &[u8]) -> bool {
     // These versions decode directly into MotionClip. Keep v22's Value-based
     // migration and versions without a known schema on the generic estimate.
-    matches!(rest.get(..2), Some(b"23" | b"24" | b"25" | b"26" | b"27"))
+    matches!(rest.get(..2), Some(b"23" | b"24" | b"25" | b"26" | b"27" | b"28"))
         && rest
             .get(2)
             .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'}'))

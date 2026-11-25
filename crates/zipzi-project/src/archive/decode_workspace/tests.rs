@@ -123,12 +123,14 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
                 time: 0.5,
                 value: "event".into(),
                 extensions: Default::default(),
+                skeletal: None,
             }]
             .into(),
             extensions: Default::default(),
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         });
     }
     encode_state(&DocumentState::from_owned(input).unwrap(), vec![]).unwrap()

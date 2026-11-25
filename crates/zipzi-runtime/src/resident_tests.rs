@@ -1175,6 +1175,7 @@ fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     };
     let d = draft(&mut rt, client, session);
     let (d, ()) = rt
@@ -1618,6 +1619,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 meta_extensions: Default::default(),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
+                skeletal: None,
             })
         })
         .unwrap();

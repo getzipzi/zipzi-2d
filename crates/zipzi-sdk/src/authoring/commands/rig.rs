@@ -69,14 +69,7 @@ impl Commands<'_> {
                         return Err(error("MISSING_BONE", &bone));
                     }
                     let name = rig_name(&name)?;
-                    for key in std::sync::Arc::make_mut(&mut rig.clips)
-                        .values_mut()
-                        .flat_map(|c| &mut c.draw_order)
-                    {
-                        if !key.slots.is_empty() {
-                            key.slots.push(id.clone());
-                        }
-                    }
+                    this.builder.extend_skeletal_draw_order(&id)?;
                     rig.slots.push(Slot {
                         id,
                         name: name.clone(),
@@ -192,7 +185,10 @@ impl Commands<'_> {
         if let Some(index) = rig.attachments.iter().position(|a| a.mesh_id == mesh_id) {
             let attachment = &rig.attachments[index];
             if attachment.slot_id != slot {
-                if !rig.can_transfer_attachment(attachment) {
+                let animated = self
+                    .builder
+                    .attachment_has_animated_positions(rig, attachment);
+                if !rig.can_transfer_attachment(attachment, animated) {
                     return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh_id));
                 }
                 self.unlocked(mesh_id)?;

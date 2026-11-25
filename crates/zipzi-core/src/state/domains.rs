@@ -45,7 +45,6 @@ impl DocumentState {
         for value in input.parts {
             builder.create_part(value)?;
         }
-        builder.set_rig(input.rig)?;
         for value in input.transforms {
             builder.create_transform(value)?;
         }
@@ -85,6 +84,7 @@ impl DocumentState {
         builder.set_editor_state(input.editor_state)?;
         builder.set_motion_groups(input.motion_groups)?;
         builder.set_motion_roots(input.motion_roots)?;
+        builder.set_rig(input.rig)?;
         builder.set_pose(input.pose)?;
         builder.set_physics(input.physics)?;
         builder.set_missing_attachments(input.missing_attachments)?;

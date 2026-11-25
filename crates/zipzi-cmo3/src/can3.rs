@@ -366,6 +366,7 @@ fn expression_clip(
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     });
     clip.name = asset.name.clone();
     clip.fade_in = asset.fade_in;
@@ -518,10 +519,10 @@ fn prepare(
         BTreeMap::new()
     };
     for clip in clips {
-        if doc
-            .rig()
-            .and_then(|rig| rig.clip_for_motion(&clip.id))
-            .is_some_and(|(_, skeletal)| skeletal.has_pose_channels())
+        if clip
+            .skeletal
+            .as_ref()
+            .is_some_and(|skeletal| skeletal.channels.has_pose_channels())
         {
             loss(
                 &mut report,
@@ -673,7 +674,7 @@ fn prepare(
                 fade_out: millis(track.fade_out, &track.id, &mut report)?,
             });
         }
-        for event in &clip.events {
+        for event in clip.preview_events() {
             let frame = grid::frame(event.time, fps, &event.id, &mut report, inferred)?;
             if scene.events.insert(frame, event.value.clone()).is_some() {
                 loss(

@@ -243,6 +243,7 @@ impl Model<'_> {
                     meta_extensions: Default::default(),
                     opaque_source_ids: None,
                     opaque_source_content_hash: None,
+                    skeletal: None,
                 };
                 c.create_motion(clip)?;
                 let auto = c.content.motion_roots.pop().unwrap();
@@ -399,6 +400,24 @@ impl Model<'_> {
                 let mut remap = BTreeMap::new();
                 clip.id = id;
                 clip.name = name;
+                if let Some(skeletal) = clip.skeletal.as_mut() {
+                    let used = |name: &str| {
+                        self.content.motions.values().any(|other| {
+                            other
+                                .skeletal
+                                .as_ref()
+                                .is_some_and(|motion| motion.binding_name == name)
+                        })
+                    };
+                    skeletal.binding_name = if used(&clip.name) {
+                        (2..)
+                            .map(|n| format!("{} ({n})", clip.name))
+                            .find(|name| !used(name))
+                            .unwrap()
+                    } else {
+                        clip.name.clone()
+                    };
+                }
                 for t in &mut clip.tracks {
                     let new = uuid::Uuid::new_v4().to_string();
                     remap.insert(t.id.clone(), new.clone());

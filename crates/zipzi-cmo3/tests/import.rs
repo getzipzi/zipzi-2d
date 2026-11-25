@@ -48,6 +48,7 @@ fn initial_scene(n: u32, frames: f32) -> MotionClip {
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     }
 }
 
@@ -197,6 +198,7 @@ fn later_keys_events_and_non_parameter_scenes_remain_motions() {
         time: 0.,
         value: "event".into(),
         extensions: Default::default(),
+        skeletal: None,
     });
     let mut delayed = initial_scene(300, 8.);
     delayed.tracks[0].initial.time = 4. / 30.;

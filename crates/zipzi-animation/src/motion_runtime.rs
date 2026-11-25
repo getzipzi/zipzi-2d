@@ -34,6 +34,7 @@ struct Playing {
     fade_in_start: f32,
     end_time: Option<f32>,
     previous_offset: f32,
+    preview_event_count: usize,
     fades: (f32, f32),
     loop_index: u64,
 }
@@ -73,7 +74,7 @@ impl MotionRuntime {
             } else {
                 1
             };
-            let events = clip.events.iter().fold(0usize, |n, event| {
+            let events = clip.preview_events().fold(0usize, |n, event| {
                 n.saturating_add(256)
                     .saturating_add(clip.id.expansion_bytes())
                     .saturating_add(event.id.expansion_bytes())
@@ -241,10 +242,10 @@ impl MotionRuntime {
         let mut event_bound = 0.0f64;
         for playing in &self.playing {
             let clip = document.motion(&playing.id).expect("scheduled motion");
-            if clip.looping && !clip.events.is_empty() {
+            if clip.looping && playing.preview_event_count != 0 {
                 let cycle = f64::from(clip.duration + 1.0 / clip.fps);
                 event_bound += ((f64::from(time - playing.start_time) / cycle).ceil() + 1.0)
-                    * clip.events.len() as f64;
+                    * playing.preview_event_count as f64;
             }
         }
         if event_bound > MAX_FIRED_EVENTS as f64 {
@@ -290,6 +291,7 @@ impl MotionRuntime {
                 fade_in_start: time,
                 end_time: (!clip.looping).then_some(time + clip.duration),
                 previous_offset: 0.0,
+                preview_event_count: clip.preview_events().count(),
                 fades: self.activations[self.next_activation].fades,
                 loop_index: 0,
             });
@@ -355,18 +357,20 @@ impl MotionRuntime {
                 },
                 snapshot,
             );
-            let mut before = playing.previous_offset;
-            let mut after = elapsed;
-            if clip.looping && !clip.events.is_empty() {
-                // Use unwrapped elapsed time: comparing wrapped offsets loses
-                // events whenever one update spans a complete cycle or more.
-                while after > cycle {
-                    fire_events(clip, before, cycle, &mut snapshot.fired_events);
-                    after -= cycle;
-                    before = -f32::EPSILON;
+            if playing.preview_event_count != 0 {
+                let mut before = playing.previous_offset;
+                let mut after = elapsed;
+                if clip.looping {
+                    // Use unwrapped elapsed time: comparing wrapped offsets loses
+                    // events whenever one update spans a complete cycle or more.
+                    while after > cycle {
+                        fire_events(clip, before, cycle, &mut snapshot.fired_events);
+                        after -= cycle;
+                        before = -f32::EPSILON;
+                    }
                 }
+                fire_events(clip, before, after, &mut snapshot.fired_events);
             }
-            fire_events(clip, before, after, &mut snapshot.fired_events);
             playing.previous_offset = offset;
             if clip.looping && time - playing.start_time >= cycle {
                 playing.loop_index = playing.loop_index.saturating_add(completed);
@@ -394,7 +398,7 @@ impl MotionRuntime {
 }
 
 fn fire_events(clip: &MotionClip, before: f32, after: f32, result: &mut Vec<MotionEventFired>) {
-    for event in &clip.events {
+    for event in clip.preview_events() {
         if event.time > before && event.time <= after {
             result.push(MotionEventFired {
                 motion_id: clip.id.clone(),

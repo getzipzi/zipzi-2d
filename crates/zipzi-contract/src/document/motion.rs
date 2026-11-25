@@ -173,6 +173,17 @@ pub struct MotionEvent {
     pub value: String,
     /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
     pub extensions: BTreeMap<String, Value>,
+    /// Optional skeletal event payload. The event ID, time and name belong to this record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeletal: Option<crate::skeleton::SkeletalEventPayload>,
+}
+
+impl MotionEvent {
+    pub fn fires_in_motion_preview(&self) -> bool {
+        self.skeletal
+            .as_ref()
+            .is_none_or(|event| !event.legacy_direct_only)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +222,17 @@ pub struct MotionClip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Original imported-content hash used to detect unsupported changes to opaque fields.
     pub opaque_source_content_hash: Option<String>,
+    /// Skeletal animation channels owned by this clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeletal: Option<crate::skeleton::SkeletalMotion>,
+}
+
+impl MotionClip {
+    pub fn preview_events(&self) -> impl Iterator<Item = &MotionEvent> {
+        self.events
+            .iter()
+            .filter(|event| event.fires_in_motion_preview())
+    }
 }
 
 /// model3 registration is separate from a clip: one file may appear in multiple groups.

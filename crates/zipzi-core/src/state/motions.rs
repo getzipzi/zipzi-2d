@@ -1,5 +1,6 @@
 use super::*;
-use std::collections::HashSet;
+use crate::skeleton::{LegacyRigClip, SkeletalEvent, SkeletalMotion};
+use std::collections::{HashSet, VecDeque};
 
 pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
     std::iter::once(clip.id.as_str())
@@ -19,6 +20,18 @@ pub(super) struct MotionIdentityCheck {
 }
 
 impl DocumentState {
+    pub fn skeletal_motion_by_name(&self, name: &str) -> Option<&MotionClip> {
+        self.motion_order()
+            .iter()
+            .filter_map(|id| self.motion(id))
+            .find(|motion| {
+                motion
+                    .skeletal
+                    .as_ref()
+                    .is_some_and(|s| s.binding_name == name)
+            })
+    }
+
     fn expression_source_scenes(&self) -> impl Iterator<Item = MotionClip> + '_ {
         self.content
             .expressions
@@ -75,7 +88,164 @@ fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
     }
     Ok(())
 }
+
+fn migrate_skeletal_events(
+    events: &mut crate::SharedVec<MotionEvent>,
+    legacy: Vec<SkeletalEvent>,
+    registered: bool,
+) -> Result<(), Status> {
+    if legacy.is_empty() {
+        return Ok(());
+    }
+    // Match repeated keys in occurrence order while preserving the existing
+    // event IDs and any edits in the ordinary timeline.
+    let key =
+        |time: f32, name: &str| (if time == 0. { 0 } else { time.to_bits() }, name.to_owned());
+    let mut existing: HashMap<_, VecDeque<_>> = HashMap::new();
+    for (index, event) in events.iter().enumerate() {
+        existing
+            .entry(key(event.time, &event.value))
+            .or_default()
+            .push_back(index);
+    }
+    let mut previous_time = 0.;
+    for (order, event) in legacy.into_iter().enumerate() {
+        if !event.time.is_finite() || event.time < previous_time {
+            return Err(Status::error(
+                "INVALID_SKELETAL_CLIP",
+                "Legacy event times must be ordered",
+            ));
+        }
+        previous_time = event.time;
+        let matched = existing
+            .get_mut(&key(event.time, &event.name))
+            .and_then(VecDeque::pop_front);
+        let mut record = event.into_motion_event(String::new(), registered && matched.is_none());
+        record.skeletal.as_mut().unwrap().legacy_order = Some(order);
+        if let Some(index) = matched {
+            events[index].skeletal = record.skeletal;
+        } else {
+            record.id = uuid::Uuid::new_v4().to_string();
+            events.push(record);
+        }
+    }
+    Ok(())
+}
+
 impl DocumentBuilder {
+    pub fn attachment_has_animated_positions(
+        &self,
+        rig: &crate::skeleton::Rig,
+        attachment: &crate::skeleton::Attachment,
+    ) -> bool {
+        crate::evaluation::EvaluationModel::attachment_has_animated_positions(
+            &self.content.model(),
+            rig,
+            attachment,
+        )
+    }
+
+    pub(super) fn admit_legacy_skeletal_motions(
+        &mut self,
+        clips: Arc<BTreeMap<String, LegacyRigClip>>,
+    ) -> Result<(), Status> {
+        for (binding_name, mut legacy) in Arc::unwrap_or_clone(clips) {
+            let target = legacy.motion_id.take().and_then(|id| self.motion(&id));
+            let legacy_events = std::mem::take(&mut legacy.events);
+            let channels = legacy.into_channels();
+            let duration = channels
+                .duration()
+                .max(legacy_events.last().map_or(0., |event| event.time));
+            let skeletal = Some(SkeletalMotion {
+                binding_name: binding_name.clone(),
+                channels: Arc::new(channels),
+            });
+            if let Some(target) = target.filter(|motion| motion.skeletal.is_none()) {
+                let mut motion = target.clone();
+                migrate_skeletal_events(&mut motion.events, legacy_events, true)?;
+                motion.skeletal = skeletal;
+                self.replace_motion(motion)?;
+            } else {
+                let name = self.available_legacy_motion_name(&binding_name);
+                let fps = 30.;
+                let mut events = Default::default();
+                migrate_skeletal_events(&mut events, legacy_events, false)?;
+                self.create_authored_motion(MotionClip {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name,
+                    duration: duration.max(1. / fps),
+                    fps,
+                    looping: false,
+                    restricted_beziers: false,
+                    fade_in: Some(0.),
+                    fade_out: Some(0.),
+                    track_order: vec![],
+                    tracks: Default::default(),
+                    events,
+                    extensions: Default::default(),
+                    meta_extensions: Default::default(),
+                    opaque_source_ids: None,
+                    opaque_source_content_hash: None,
+                    skeletal,
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn available_legacy_motion_name(&self, binding_name: &str) -> String {
+        let name = if binding_name.is_empty() || binding_name.contains('\0') {
+            "Skeletal motion"
+        } else {
+            binding_name
+        };
+        let used = |name: &str| {
+            self.motion_order()
+                .iter()
+                .any(|id| self.motion(id).is_some_and(|m| m.name == name))
+        };
+        if !used(name) {
+            return name.into();
+        }
+        (2..)
+            .map(|n| format!("{name} ({n})"))
+            .find(|name| !used(name))
+            .unwrap()
+    }
+
+    pub fn extend_skeletal_draw_order(&mut self, slot: &str) -> Result<(), Status> {
+        self.write(|this| {
+            let affected: Vec<_> = this
+                .motion_order()
+                .iter()
+                .filter(|id| {
+                    this.motion(id)
+                        .and_then(|clip| clip.skeletal.as_ref())
+                        .is_some_and(|s| {
+                            s.channels
+                                .draw_order
+                                .iter()
+                                .any(|key| !key.slots.is_empty())
+                        })
+                })
+                .cloned()
+                .collect();
+            for id in affected {
+                let mut clip = this.motion(&id).expect("affected motion").clone();
+                let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+                for key in channels
+                    .draw_order
+                    .iter_mut()
+                    .filter(|key| !key.slots.is_empty())
+                {
+                    key.slots.push(slot.into());
+                }
+                this.replace_authored_motion(clip)?;
+            }
+            Ok(())
+        })
+    }
+
     pub(super) fn validate_motion_payload(&self) -> Result<bool, Status> {
         let Some(ids) = self.touched.get(&RecordDomain::Motion) else {
             return self.validate_motion_registration_payload();
@@ -162,6 +332,9 @@ impl DocumentBuilder {
             return None;
         }
         let old = self.base.motion(&clip.id)?;
+        if old.skeletal != clip.skeletal {
+            return None;
+        }
         if !clip_ids(old).eq(clip_ids(clip)) {
             let old_ids: HashSet<_> = clip_ids(old).collect();
             let mut new_ids = HashSet::with_capacity(old_ids.len());
@@ -249,19 +422,6 @@ impl DocumentBuilder {
                 }
                 _ => {}
             }
-            let skeletal_copy = match &edit {
-                MotionEdit::DuplicateClip {
-                    source, id, name, ..
-                } => this
-                    .rig()
-                    .and_then(|rig| rig.clip_for_motion(source))
-                    .map(|(_, clip)| {
-                        let mut copy = clip.clone();
-                        copy.motion_id = Some(id.clone());
-                        (name.clone(), copy)
-                    }),
-                _ => None,
-            };
             let changes = this.content.model().motion_changes(edit)?;
             // A domain operation knows its affected records; publication never
             // reconstructs a global document diff to discover these writes.
@@ -279,7 +439,6 @@ impl DocumentBuilder {
                 match (this.motion(id), changes.clips.get(id)) {
                     (Some(_), None) => {
                         this.remove_motion(id)?;
-                        this.remove_skeletal_motion(id);
                     }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
                     (Some(old), Some(clip)) if old != clip.as_ref() => {
@@ -287,19 +446,6 @@ impl DocumentBuilder {
                     }
                     _ => {}
                 }
-            }
-            if let Some((name, clip)) = skeletal_copy {
-                let rig = Arc::make_mut(this.content.rig.as_mut().expect("copied skeletal clip"));
-                // Binding names can outlive a rename of the corresponding motion.
-                let mut key = name.clone();
-                let mut suffix = 2;
-                while rig.clips.contains_key(&key) {
-                    key = format!("{name} ({suffix})");
-                    suffix += 1;
-                }
-                Arc::make_mut(&mut rig.clips).insert(key, clip);
-                this.content.invalidate_rig_projection();
-                this.roots_touched.insert(RootDomain::Rig);
             }
             let retained: std::collections::HashSet<_> = changes
                 .groups
@@ -338,21 +484,6 @@ impl DocumentBuilder {
             }
             Ok(())
         })
-    }
-
-    pub(super) fn remove_skeletal_motion(&mut self, motion_id: &str) {
-        if let Some(rig) = self
-            .content
-            .rig
-            .as_mut()
-            .filter(|rig| rig.clip_for_motion(motion_id).is_some())
-        {
-            let rig = Arc::make_mut(rig);
-            Arc::make_mut(&mut rig.clips)
-                .retain(|_, clip| clip.motion_id.as_deref() != Some(motion_id));
-            self.content.invalidate_rig_projection();
-            self.roots_touched.insert(RootDomain::Rig);
-        }
     }
 
     fn all_motions_registered(&self) -> bool {

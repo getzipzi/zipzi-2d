@@ -688,7 +688,7 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
 #[test]
 fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     use zipzi_core::{
-        skeleton::{Bone, DrawOrderKey, Rig, RigClip, Slot},
+        skeleton::{Bone, DrawOrderKey, LegacyRigClip, Rig, Slot},
         state::{DocumentState, OwnedDocument},
     };
     use zipzi_sdk::RigEdit;
@@ -716,7 +716,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         .to_vec();
     std::sync::Arc::make_mut(&mut rig.clips).insert(
         "swap".into(),
-        RigClip {
+        LegacyRigClip {
             draw_order: vec![
                 DrawOrderKey {
                     time: 0.,
@@ -764,7 +764,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     let snapshot = session.snapshot();
     let rig = snapshot.document().rig().unwrap();
     assert_eq!(rig.slots[0].id, id(7));
-    let keys = &rig.clips["swap"].draw_order;
+    let motion = snapshot.document().skeletal_motion_by_name("swap").unwrap();
+    let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order;
     assert_eq!(keys[0].slots, [id(6), id(5), id(7)]);
     assert!(keys[1].slots.is_empty());
 }

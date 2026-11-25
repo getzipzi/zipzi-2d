@@ -153,7 +153,14 @@ impl RigRow {
                 let mut choices = vec![(mapping_default(rig, skin), current.is_none(), edit(None))];
                 let mut owned = std::collections::HashSet::new();
                 for a in &rig.attachments {
-                    if a.slot_id == *slot || !rig.can_transfer_attachment(a) {
+                    if a.slot_id == *slot
+                        || !rig.can_transfer_attachment(
+                            a,
+                            zipzi_core::evaluation::EvaluationModel::attachment_has_animated_positions(
+                                model, rig, a,
+                            ),
+                        )
+                    {
                         owned.insert(a.mesh_id.as_str());
                     }
                     if a.slot_id == *slot {

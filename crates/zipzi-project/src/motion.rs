@@ -279,6 +279,28 @@ fn matches_content_hash(clip: &MotionClip) -> bool {
     legacy == v22_content_hash(clip)
 }
 
+/// Native event fields used for motion3 provenance and workspace estimation.
+/// Keep the pre-v28 serialization of these fields when reading migrated events.
+struct Motion3SourceEvents<'a>(&'a MotionClip);
+
+impl serde::Serialize for Motion3SourceEvents<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        struct EventFields<'a> {
+            id: &'a str,
+            time: f32,
+            value: &'a str,
+            extensions: &'a BTreeMap<String, serde_json::Value>,
+        }
+        serializer.collect_seq(self.0.preview_events().map(|event| EventFields {
+            id: &event.id,
+            time: event.time,
+            value: &event.value,
+            extensions: &event.extensions,
+        }))
+    }
+}
+
 fn content_hash_with<'a, S: serde::Serialize>(
     clip: &'a MotionClip,
     segments: impl Fn(&'a MotionTrack) -> Vec<S>,
@@ -309,7 +331,7 @@ fn content_hash_with<'a, S: serde::Serialize>(
         clip.fade_in,
         clip.fade_out,
         &tracks,
-        &clip.events,
+        Motion3SourceEvents(clip),
         &clip.extensions,
         &clip.meta_extensions,
     ))
@@ -445,6 +467,7 @@ pub(crate) fn decode_motion_clip(
             time: event.time,
             value: event.value,
             extensions: event.extensions,
+            skeletal: None,
         })
         .collect();
     let mut clip = MotionClip {
@@ -463,6 +486,7 @@ pub(crate) fn decode_motion_clip(
         meta_extensions: wire.meta.extensions,
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     };
     if clip.has_extensions() {
         clip.opaque_source_ids = Some(namespace(document, Some(&clip)));
@@ -520,10 +544,10 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
-    if document
-        .rig()
-        .and_then(|rig| rig.clip_for_motion(&clip.id))
-        .is_some_and(|(_, skeletal)| skeletal.has_pose_channels())
+    if clip
+        .skeletal
+        .as_ref()
+        .is_some_and(|skeletal| skeletal.channels.has_pose_channels())
     {
         return Err(error(
             "SKELETAL_MOTION_NOT_REPRESENTABLE",
@@ -660,8 +684,7 @@ fn export_clip_motion3(
         })
         .collect::<Result<Vec<_>, MotionProjectError>>()?;
     let events = clip
-        .events
-        .iter()
+        .preview_events()
         .map(|event| Motion3Event {
             time: event.time,
             value: event.value.clone(),

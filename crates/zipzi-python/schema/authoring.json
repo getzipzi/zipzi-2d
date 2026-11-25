@@ -377,6 +377,36 @@
         }
       ]
     },
+    "AttachmentKey": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "placeholder_id",
+          "rust_name": "placeholder_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::AttachmentKey",
+      "transparent": false,
+      "tuple": false
+    },
     "AttachmentRef": {
       "content": null,
       "doc": "Imported paths remain explicitly unresolved until a matching attachment is loaded.",
@@ -419,6 +449,36 @@
           "rust_name": "Unresolved"
         }
       ]
+    },
+    "AttachmentTrack": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "slot",
+          "rust_name": "slot",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::AttachmentTrack",
+      "transparent": false,
+      "tuple": false
     },
     "AxisReduction": {
       "content": null,
@@ -1366,6 +1426,56 @@
       "transparent": false,
       "tuple": false
     },
+    "BoneChannel": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::animation::BoneChannel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "X",
+          "rust_name": "X"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Y",
+          "rust_name": "Y"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Rotation",
+          "rust_name": "Rotation"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ScaleX",
+          "rust_name": "ScaleX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ScaleY",
+          "rust_name": "ScaleY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ShearX",
+          "rust_name": "ShearX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ShearY",
+          "rust_name": "ShearY"
+        }
+      ]
+    },
     "BoneDisplay": {
       "doc": "Editor-only display attributes from the authored skeleton.",
       "fields": [
@@ -1951,6 +2061,72 @@
           "form": "record",
           "name": "unresolved",
           "rust_name": "Unresolved"
+        }
+      ]
+    },
+    "Channel": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::animation::Channel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "Bone",
+          "rust_name": "Bone"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "ConstraintChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "Constraint",
+          "rust_name": "Constraint"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotRed",
+          "rust_name": "SlotRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotGreen",
+          "rust_name": "SlotGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotBlue",
+          "rust_name": "SlotBlue"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotAlpha",
+          "rust_name": "SlotAlpha"
         }
       ]
     },
@@ -3300,6 +3476,128 @@
         }
       ]
     },
+    "ConstraintChannel": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::ConstraintChannel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Mix",
+          "rust_name": "Mix"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Softness",
+          "rust_name": "Softness"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "BendPositive",
+          "rust_name": "BendPositive"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Stretch",
+          "rust_name": "Stretch"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Compress",
+          "rust_name": "Compress"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixRotate",
+          "rust_name": "MixRotate"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixX",
+          "rust_name": "MixX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixY",
+          "rust_name": "MixY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixScaleX",
+          "rust_name": "MixScaleX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixScaleY",
+          "rust_name": "MixScaleY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MixShearY",
+          "rust_name": "MixShearY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Position",
+          "rust_name": "Position"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Spacing",
+          "rust_name": "Spacing"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Inertia",
+          "rust_name": "Inertia"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Strength",
+          "rust_name": "Strength"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Damping",
+          "rust_name": "Damping"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Mass",
+          "rust_name": "Mass"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Wind",
+          "rust_name": "Wind"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Gravity",
+          "rust_name": "Gravity"
+        }
+      ]
+    },
     "ConstraintSample": {
       "doc": "One stable parameter sample and weight in a BlendShape constraint.",
       "fields": [
@@ -3448,6 +3746,58 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::document::CursorPreviewBinding",
+      "transparent": false,
+      "tuple": false
+    },
+    "DeformKey": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Sparse range in the flattened XY array, in bind-point order.",
+          "name": "offset",
+          "rust_name": "offset",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "values",
+          "rust_name": "values",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "interpolation",
+          "rust_name": "interpolation",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ScalarCurve"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::DeformKey",
       "transparent": false,
       "tuple": false
     },
@@ -5372,6 +5722,35 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::kernel::DraftSource",
+      "transparent": false,
+      "tuple": false
+    },
+    "DrawOrderKey": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Slot IDs back to front. An empty list restores setup order.",
+          "name": "slots",
+          "rust_name": "slots",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::DrawOrderKey",
       "transparent": false,
       "tuple": false
     },
@@ -8085,6 +8464,20 @@
             "kind": "optional"
           },
           "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Skeletal animation channels owned by this clip.",
+          "name": "skeletal",
+          "rust_name": "skeletal",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SkeletalMotion"
+            },
+            "kind": "optional"
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",
@@ -9542,6 +9935,20 @@
             "value": {
               "kind": "json"
             }
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional skeletal event payload. The event ID, time and name belong to this record.",
+          "name": "skeletal",
+          "rust_name": "skeletal",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SkeletalEventPayload"
+            },
+            "kind": "optional"
           },
           "skip": false
         }
@@ -17442,6 +17849,119 @@
       "transparent": false,
       "tuple": false
     },
+    "ScalarCurve": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "initial",
+          "rust_name": "initial",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionPoint"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "segments",
+          "rust_name": "segments",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "ScalarSegment"
+              },
+              "kind": "sequence"
+            },
+            "kind": "shared"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::ScalarCurve",
+      "transparent": false,
+      "tuple": false
+    },
+    "ScalarSegment": {
+      "doc": "Interior time coordinates can reverse on exported cubic curves. Keep their source order.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "end",
+          "rust_name": "end",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionPoint"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "stepped",
+          "rust_name": "stepped",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "",
+          "name": "interior",
+          "rust_name": "interior",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionPoint"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::ScalarSegment",
+      "transparent": false,
+      "tuple": false
+    },
+    "ScalarTrack": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "target",
+          "rust_name": "target",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "channel",
+          "rust_name": "channel",
+          "shape": {
+            "kind": "ref",
+            "name": "Channel"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "curve",
+          "rust_name": "curve",
+          "shape": {
+            "kind": "ref",
+            "name": "ScalarCurve"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::ScalarTrack",
+      "transparent": false,
+      "tuple": false
+    },
     "SceneBinding": {
       "doc": "Ordinary parameter grid driving a Warp, Rotation or Part track.",
       "fields": [
@@ -20139,6 +20659,101 @@
         }
       ]
     },
+    "SequenceKey": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "mode",
+          "rust_name": "mode",
+          "shape": {
+            "kind": "ref",
+            "name": "SequenceMode"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "index",
+          "rust_name": "index",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "delay",
+          "rust_name": "delay",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SequenceKey",
+      "transparent": false,
+      "tuple": false
+    },
+    "SequenceMode": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::animation::SequenceMode",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Hold",
+          "rust_name": "Hold"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Once",
+          "rust_name": "Once"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Loop",
+          "rust_name": "Loop"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Pingpong",
+          "rust_name": "Pingpong"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "OnceReverse",
+          "rust_name": "OnceReverse"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "LoopReverse",
+          "rust_name": "LoopReverse"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "PingpongReverse",
+          "rust_name": "PingpongReverse"
+        }
+      ]
+    },
     "ShapeTarget": {
       "content": null,
       "doc": "Select the base, an ordinary binding sample or a BlendShape sample for a content edit.",
@@ -20209,6 +20824,232 @@
           "rust_name": "Blend"
         }
       ]
+    },
+    "SkeletalChannels": {
+      "fields": [
+        {
+          "default": {},
+          "doc": "",
+          "name": "physics_resets",
+          "rust_name": "physics_resets",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "item": {
+                "kind": "f32"
+              },
+              "kind": "sequence"
+            }
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scalars",
+          "rust_name": "scalars",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ScalarTrack"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "attachments",
+          "rust_name": "attachments",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentTrack"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "",
+          "name": "draw_order",
+          "rust_name": "draw_order",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DrawOrderKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": {},
+          "doc": "",
+          "name": "sequences",
+          "rust_name": "sequences",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "item": {
+                "kind": "ref",
+                "name": "SequenceKey"
+              },
+              "kind": "sequence"
+            }
+          },
+          "skip": false
+        },
+        {
+          "default": {},
+          "doc": "",
+          "name": "deforms",
+          "rust_name": "deforms",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "item": {
+                "kind": "ref",
+                "name": "DeformKey"
+              },
+              "kind": "sequence"
+            }
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalChannels",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalEventPayload": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "int",
+          "rust_name": "int",
+          "shape": {
+            "kind": "i32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "float",
+          "rust_name": "float",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "string",
+          "rust_name": "string",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "audio",
+          "rust_name": "audio",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "volume",
+          "rust_name": "volume",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "balance",
+          "rust_name": "balance",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Preserve the original delivery path of an unmatched legacy rig event.",
+          "name": "legacy_direct_only",
+          "rust_name": "legacy_direct_only",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Source order for legacy events at equal times.",
+          "name": "legacy_order",
+          "rust_name": "legacy_order",
+          "shape": {
+            "item": {
+              "kind": "usize"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalEventPayload",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalMotion": {
+      "doc": "Skeletal channels owned by one MotionClip. The binding name preserves lookup\nof imported clips even after changing their display name.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "binding_name",
+          "rust_name": "binding_name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "channels",
+          "rust_name": "channels",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SkeletalChannels"
+            },
+            "kind": "shared"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalMotion",
+      "transparent": false,
+      "tuple": false
     },
     "SpatialQuery": {
       "content": null,

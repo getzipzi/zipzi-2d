@@ -557,6 +557,7 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     });
     edit(&mut s, |c| c.replace_expression(expression));
     let copied_id = "00000000-0000-4000-8000-00000000e012";

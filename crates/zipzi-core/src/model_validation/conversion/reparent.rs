@@ -485,7 +485,12 @@ impl Model<'_> {
             .collect();
         if let Some(rig) = self.content.rig {
             for a in &rig.attachments {
-                if changing.contains(&a.mesh_id) && rig.attachment_owns_positions(a) {
+                if changing.contains(&a.mesh_id)
+                    && (rig.attachment_has_static_positions(a)
+                        || crate::evaluation::EvaluationModel::attachment_has_animated_positions(
+                            self, rig, a,
+                        ))
+                {
                     return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY", format!("{}: weights, deform keys or sequence positions require the original geometry space", a.mesh_id)));
                 }
             }

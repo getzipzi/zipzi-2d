@@ -3,6 +3,7 @@ mod support;
 use serde_json::{json, Value};
 use std::fs;
 use support::*;
+use zipzi_core::state::DocumentState;
 use zipzi_project::{export_motion3, ProjectIo, ResourceStore};
 
 // Written and exported by the v0.5.0-alpha.1 release with an opaque motion3 field.
@@ -259,7 +260,7 @@ fn v24_document_opens_saves_as_current_and_reopens() {
 }
 
 #[test]
-fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() {
+fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/neutral-tint.json");
     let imported = zipzi_project::ProjectImporter::default()
@@ -267,6 +268,7 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() 
         .unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&archive);
+    move_channels_to_legacy_rig(&mut wire);
     let rig = imported.document.rig().unwrap();
     for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
         if rig.attachments.iter().any(|a| mesh["id"] == a.mesh_id) {
@@ -319,6 +321,7 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() 
     assert_eq!(reopened.rig(), old.rig());
     let mut v26 = current.clone();
     v26["format_version"] = 26.into();
+    move_channels_to_legacy_rig(&mut v26);
     assert!(
         load_native(&replace_project_json(&bytes, &v26)).is_err(),
         "v26 attachments use an implicit parent"
@@ -338,6 +341,7 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() 
     ] {
         let mut invalid = current.clone();
         invalid["format_version"] = version.into();
+        move_channels_to_legacy_rig(&mut invalid);
         for m in invalid["document"]["meshes"].as_array_mut().unwrap() {
             if m["id"] != mesh.id {
                 m["properties"]["deformer_id"] = json!("");
@@ -346,4 +350,193 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() 
         *invalid.pointer_mut(&field).unwrap() = value;
         assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
     }
+}
+
+fn move_channels_to_legacy_rig(wire: &mut Value) {
+    let mut clips = serde_json::Map::new();
+    for motion in wire["document"]["animation_assets"]["motions"]
+        .as_array_mut()
+        .unwrap()
+    {
+        if let Some(skeletal) = motion.as_object_mut().unwrap().remove("skeletal") {
+            let mut channels = skeletal["channels"].clone();
+            channels["motion_id"] = motion["id"].clone();
+            let mut events = Vec::new();
+            for event in motion["events"].as_array_mut().unwrap() {
+                if let Some(mut payload) = event.as_object_mut().unwrap().remove("skeletal") {
+                    payload
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("legacy_direct_only");
+                    payload.as_object_mut().unwrap().remove("legacy_order");
+                    payload["time"] = event["time"].clone();
+                    payload["name"] = event["value"].clone();
+                    events.push(payload);
+                }
+            }
+            channels["events"] = events.into();
+            clips.insert(skeletal["binding_name"].as_str().unwrap().into(), channels);
+        }
+    }
+    wire["document"]["rig"]["clips"] = clips.into();
+}
+
+#[test]
+fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
+    let mut wire = project_json(&bytes);
+    let id = &imported.document.motion_order()[0];
+    let original = imported.document.motion(id).unwrap();
+    let skeletal = original.skeletal.as_ref().unwrap();
+    move_channels_to_legacy_rig(&mut wire);
+    let clips = &mut wire["document"]["rig"]["clips"];
+    let mut unregistered = clips[&skeletal.binding_name].clone();
+    unregistered.as_object_mut().unwrap().remove("motion_id");
+    clips["legacy-only"] = unregistered;
+    assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
+    wire["format_version"] = 27.into();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("legacy.zipzi");
+    fs::write(&path, replace_project_json(&bytes, &wire)).unwrap();
+    let loaded = ProjectIo::new(temp.path(), ResourceStore::default())
+        .load(&path, || true)
+        .unwrap();
+    let moved = loaded.document;
+    assert_eq!(moved.motion(id), Some(original));
+    assert!(moved.rig().unwrap().clips.is_empty());
+    let standalone = moved.skeletal_motion_by_name("legacy-only").unwrap();
+    assert_eq!(
+        standalone.skeletal.as_ref().unwrap().channels,
+        skeletal.channels
+    );
+    assert_ne!(&standalone.id, id);
+    let saved = native_bytes_with_resources(&moved, &loaded.resources);
+    assert!(project_json(&saved)["document"]["rig"]
+        .get("clips")
+        .is_none());
+    let reopened = load_native(&saved).unwrap();
+    assert_eq!(reopened.motion(id), Some(original));
+    assert_eq!(reopened.motion(&standalone.id), Some(standalone));
+
+    // Two legacy data events can share a name and time. Keep their occurrence
+    // order and preserve a third event whose ordinary timeline was edited.
+    let event_ids = [
+        "00000000-0000-4000-8000-000000000072",
+        "00000000-0000-4000-8000-000000000073",
+    ];
+    wire["document"]["animation_assets"]["motions"][0]["events"] = json!([
+        {"id":event_ids[0],"time":0.1,"value":"pulse","extensions":{}},
+        {"id":event_ids[1],"time":0.1,"value":"pulse","extensions":{}}
+    ]);
+    wire["document"]["rig"]["clips"][&skeletal.binding_name]["events"] = json!([
+        {"time":0.1,"name":"pulse","int":1,"float":0.0,"string":""},
+        {"time":0.1,"name":"pulse","int":2,"float":0.0,"string":""},
+        {"time":0.1,"name":"old-name","int":3,"float":0.0,"string":""}
+    ]);
+    let legacy = load_native(&replace_project_json(&bytes, &wire)).unwrap();
+    let events = &legacy.motion(id).unwrap().events;
+    assert_eq!(events.len(), 3);
+    for (index, event_id) in event_ids.iter().enumerate() {
+        assert_eq!(&events[index].id, event_id);
+        assert_eq!(
+            events[index].skeletal.as_ref().unwrap().int,
+            index as i32 + 1
+        );
+        assert!(events[index].fires_in_motion_preview());
+    }
+    assert!(!events[2].fires_in_motion_preview());
+    let mut preview = zipzi_animation::MotionPreview::new(&legacy);
+    preview.schedule_motion(id, 0.).unwrap();
+    preview.advance(0.).unwrap();
+    assert_eq!(preview.advance(0.2).unwrap().fired_events.len(), 2);
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&legacy, id).unwrap();
+    let payloads: Vec<_> = clip
+        .events_between(None, 0.2)
+        .unwrap()
+        .iter()
+        .map(|event| event.int)
+        .collect();
+    assert_eq!(payloads, [1, 2, 3]);
+}
+
+#[test]
+fn legacy_direct_only_events_do_not_consume_the_motion_queues_loop_budget() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let actor = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
+    let mut wire = project_json(&bytes);
+    move_channels_to_legacy_rig(&mut wire);
+    wire["format_version"] = 27.into();
+    let motion = &mut wire["document"]["animation_assets"]["motions"][0];
+    let id = motion["id"].as_str().unwrap().to_owned();
+    motion["events"] = json!([]);
+    motion["looping"] = true.into();
+    let clips = wire["document"]["rig"]["clips"].as_object_mut().unwrap();
+    let clip = clips.values_mut().find(|c| c["motion_id"] == id).unwrap();
+    clip["events"] = json!([{"time":0.0,"name":"direct","int":1,"float":0.0,"string":""}]);
+    let document = load_native(&replace_project_json(&bytes, &wire)).unwrap();
+    let mut queue = zipzi_animation::MotionPreview::new(&document);
+    queue.schedule_motion(&id, 0.).unwrap();
+    queue.advance(0.).unwrap();
+    let motion = document.motion(&id).unwrap();
+    let cycles = (motion.duration + 1. / motion.fps) * 1_100_000.;
+    assert!(queue.advance(cycles).unwrap().fired_events.is_empty());
+}
+
+#[test]
+fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let actor = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let imported = zipzi_project::import_motion3(&actor.document, MOTION, "Opaque", MOTION3)
+        .unwrap()
+        .candidate;
+    let export = |doc: &DocumentState| {
+        zipzi_project::export_motion3_with_summary(doc, MOTION, &Default::default()).unwrap()
+    };
+    let before = export(&imported);
+    let bytes = native_bytes_with_resources(&imported, &actor.resources);
+    let mut wire = project_json(&bytes);
+    move_channels_to_legacy_rig(&mut wire);
+    wire["format_version"] = 27.into();
+    wire["document"]["rig"]["clips"]["opaque"] = json!({
+        "motion_id":MOTION, "scalars":[], "attachments":[],
+        "events":[
+            {"time":0.5,"name":"direct","int":2,"float":0.0,"string":""},
+            {"time":0.75,"name":"你好","int":1,"float":0.0,"string":"details"}
+        ]
+    });
+    let migrated = load_native(&replace_project_json(&bytes, &wire)).unwrap();
+    let after = export(&migrated);
+    assert_eq!(after.json, before.json);
+    assert_eq!(
+        after.summary.estimated_workspace_bytes,
+        before.summary.estimated_workspace_bytes
+    );
+    let mut edit = migrated.builder();
+    let mut changed = migrated.motion(MOTION).unwrap().clone();
+    changed
+        .events
+        .iter_mut()
+        .find(|event| event.fires_in_motion_preview())
+        .unwrap()
+        .value
+        .push('!');
+    edit.replace_motion(changed).unwrap();
+    assert_eq!(
+        export_motion3(&edit.freeze().unwrap().state, MOTION)
+            .unwrap_err()
+            .code,
+        "OPAQUE_CONTENT_CHANGED"
+    );
 }

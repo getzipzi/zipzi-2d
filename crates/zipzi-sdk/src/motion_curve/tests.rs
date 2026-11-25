@@ -61,12 +61,14 @@ fn session() -> DocumentBuilder {
             time: 0.5,
             value: "cue".into(),
             extensions: Default::default(),
+            skeletal: None,
         }]
         .into(),
         extensions: Default::default(),
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     })
     .unwrap();
     s.validate_candidate().unwrap();
@@ -1270,12 +1272,14 @@ fn retiming_transforms_mixed_selection_and_rebuilds_only_affected_curves() {
             time: 0.6875,
             value: "coincident".into(),
             extensions: Default::default(),
+            skeletal: None,
         },
         MotionEvent {
             id: id(22),
             time: 0.75,
             value: "move with key".into(),
             extensions: Default::default(),
+            skeletal: None,
         },
     ]);
     let segments = Arc::make_mut(&mut clip.tracks[0].segments);

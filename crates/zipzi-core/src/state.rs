@@ -509,7 +509,15 @@ impl DocumentBuilder {
             || writes.root_changed(RootDomain::Rig)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.records.iter().any(|record| match record.domain {
-                Expression | Motion => false,
+                Expression => false,
+                Motion => {
+                    self.base
+                        .motion(&record.id)
+                        .and_then(|clip| clip.skeletal.as_ref())
+                        != self
+                            .motion(&record.id)
+                            .and_then(|clip| clip.skeletal.as_ref())
+                }
                 RecordDomain::Bone => !self.bone_presentation_only(&record.id),
                 Asset => {
                     self.base.asset(&record.id).map(|asset| &asset.content)

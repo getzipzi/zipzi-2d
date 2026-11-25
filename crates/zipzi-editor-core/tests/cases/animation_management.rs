@@ -23,6 +23,7 @@ fn content_copy_regenerates_owned_identity_and_keeps_external_references() -> an
                 time: 0.5,
                 value: "Event".into(),
                 extensions: Default::default(),
+                skeletal: None,
             },
         },
     )?;
@@ -393,6 +394,7 @@ fn content_copy_keeps_current_playback_and_history_never_activates_the_copy() ->
                 time: 0.5,
                 value: "Changed".into(),
                 extensions: Default::default(),
+                skeletal: None,
             },
         },
     )?;

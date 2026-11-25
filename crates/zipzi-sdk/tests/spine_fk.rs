@@ -44,6 +44,35 @@ fn samples_setup_offsets_key_boundaries_events_and_rollback() {
     assert!(clip.events_between(Some(1.), 1.).unwrap().is_empty());
     assert!(clip.sample(f32::NAN).is_err());
     assert_eq!(clip.duration(), 1.5);
+    let snapshot = s.snapshot();
+    let motion = snapshot
+        .document()
+        .skeletal_motion_by_name("walk")
+        .unwrap()
+        .clone();
+    let mut edit = s.begin_draft();
+    edit.batch(edit.source(), |commands| {
+        commands.edit_motion_curve(
+            &motion.id,
+            zipzi_sdk::MotionCurveEdit::ScaleTime { duration: 3. },
+        )
+    })
+    .unwrap();
+    s.publish(edit.prepare("Scale motion").unwrap()).unwrap();
+    let new_state = s.snapshot();
+    let scaled =
+        zipzi_animation::skeletal::SkeletalClip::bind_motion(new_state.document(), &motion.id)
+            .unwrap();
+    assert_eq!(scaled.duration(), 3.);
+    assert_eq!(
+        scaled.sample(2.).unwrap().locals,
+        clip.sample(1.).unwrap().locals
+    );
+    assert_eq!(scaled.events_between(Some(1.), 2.).unwrap()[0].int, 7);
+    assert_eq!(
+        new_state.document().motion(&motion.id).unwrap().events[1].id,
+        motion.events[1].id
+    );
     let s = session();
     let mut failed = s.begin_draft();
     let mut bad = source;
@@ -591,7 +620,7 @@ fn native_motion_queue_blends_before_solving_and_rewinds() {
     let state = snap.document();
     let rig = state.rig().unwrap();
     let mut doc = state.builder();
-    let clip_id = |name: &str| rig.clips[name].motion_id.as_ref().unwrap();
+    let clip_id = |name: &str| state.skeletal_motion_by_name(name).unwrap().id.as_str();
     for name in ["left", "right"] {
         let mut motion = state.motion(clip_id(name)).unwrap().clone();
         motion.fade_in = Some(if name == "right" { 1. } else { 0. });
@@ -684,7 +713,10 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
         .mesh_id;
     let mut preview = zipzi_animation::MotionPreview::new(doc.document());
     preview
-        .schedule_motion(rig.clips["move"].motion_id.as_ref().unwrap(), 0.)
+        .schedule_motion(
+            &doc.document().skeletal_motion_by_name("move").unwrap().id,
+            0.,
+        )
         .unwrap();
     let mut result = vec![];
     for time in [0.5, 0.9, 0.5] {

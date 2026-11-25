@@ -53,6 +53,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
             time: 0.05,
             value: "cue".into(),
             extensions: Default::default(),
+            skeletal: None,
         }]
         .into(),
         track_order: vec![],
@@ -60,6 +61,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     }
 }
 

@@ -8,6 +8,21 @@ pub trait EvaluationModel {
     fn rig(&self) -> Option<&crate::skeleton::Rig> {
         None
     }
+    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+        std::iter::empty()
+    }
+    fn attachment_has_animated_positions(
+        &self,
+        rig: &crate::skeleton::Rig,
+        attachment: &crate::skeleton::Attachment,
+    ) -> bool {
+        let source = rig
+            .timeline_sources
+            .get(&attachment.id)
+            .unwrap_or(&attachment.id);
+        self.skeletal_motions()
+            .any(|motion| motion.channels.deforms.contains_key(source))
+    }
     fn get_parameter(&self, id: &str) -> Option<&Parameter>;
     fn get_part(&self, id: &str) -> Option<&Part>;
     fn get_transform(&self, id: &str) -> Option<&Transform>;
@@ -137,6 +152,12 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     fn rig(&self) -> Option<&crate::skeleton::Rig> {
         self.content.rig
     }
+    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+        self.content
+            .motions
+            .values()
+            .filter_map(|motion| motion.skeletal.as_ref())
+    }
     fn get_parameter(&self, id: &str) -> Option<&Parameter> {
         self.get_parameter(id)
     }
@@ -231,6 +252,11 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
 impl EvaluationModel for crate::state::DocumentState {
     fn rig(&self) -> Option<&crate::skeleton::Rig> {
         self.rig()
+    }
+    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+        self.motion_order()
+            .iter()
+            .filter_map(|id| self.motion(id)?.skeletal.as_ref())
     }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,
@@ -336,6 +362,9 @@ impl EvaluationModel for crate::state::DocumentState {
 impl<T: EvaluationModel> EvaluationModel for Arc<T> {
     fn rig(&self) -> Option<&crate::skeleton::Rig> {
         self.as_ref().rig()
+    }
+    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+        self.as_ref().skeletal_motions()
     }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,
@@ -447,6 +476,9 @@ impl<T: EvaluationModel> EvaluationModel for Arc<T> {
 impl<T: EvaluationModel + Clone> EvaluationModel for std::borrow::Cow<'_, T> {
     fn rig(&self) -> Option<&crate::skeleton::Rig> {
         self.as_ref().rig()
+    }
+    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+        self.as_ref().skeletal_motions()
     }
     fn iter_active_blend_bindings_for_target<'a>(
         &'a self,

@@ -137,13 +137,16 @@ fields! {
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];
-    crate::skeleton::RigClip => [physics_resets,motion_id,scalars, attachments, events, draw_order, deforms,sequences];
+    crate::skeleton::LegacyRigClip => [physics_resets,motion_id,scalars,attachments,events,draw_order,deforms,sequences];
+    crate::skeleton::SkeletalChannels => [physics_resets,scalars,attachments,draw_order,deforms,sequences];
+    crate::skeleton::SkeletalMotion => [binding_name,channels];
     crate::skeleton::ScalarTrack => [target, curve];
     crate::skeleton::ScalarSegment => [interior];
     crate::skeleton::ScalarCurve => [segments];
     crate::skeleton::AttachmentTrack => [slot, keys];
     crate::skeleton::AttachmentKey => [placeholder_id];
     crate::skeleton::SkeletalEvent => [name, string, audio];
+    crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [slots];
     crate::skeleton::DeformKey => [values, interpolation];
     crate::skeleton::Bone => [id, name, parent_id];
@@ -179,7 +182,7 @@ fields! {
         opaque_source_content_hash,
     ];
     MotionTrack => [id, target, initial, segments, extensions];
-    MotionEvent => [id, value, extensions];
+    MotionEvent => [id, value, extensions, skeletal];
     MotionClip => [
         id,
         name,
@@ -190,6 +193,7 @@ fields! {
         meta_extensions,
         opaque_source_ids,
         opaque_source_content_hash,
+        skeletal,
     ];
     MotionRegistration => [id, clip_id, sound, extensions];
     MotionGroup => [id, name, entries];

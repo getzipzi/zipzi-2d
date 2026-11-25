@@ -22,11 +22,8 @@ pub struct MotionEditingPreview {
     #[cfg(test)]
     curve_compilations: usize,
     snapshot: MotionSnapshot,
-    geometry: Mutex<(
-        PreviewValues,
-        FrameEvaluator,
-        crate::skeletal::SkeletalLibrary,
-    )>,
+    geometry: Mutex<(PreviewValues, FrameEvaluator)>,
+    skeletal: Option<crate::skeletal::SkeletalClip>,
     base_parameters: BTreeMap<String, f32>,
     base_controls: BTreeMap<String, f32>,
     base_opacities: BTreeMap<String, f32>,
@@ -65,11 +62,8 @@ impl MotionEditingPreview {
                 coverage: vec![],
                 motion_positions: vec![],
             },
-            geometry: Mutex::new((
-                PreviewValues::new(),
-                FrameEvaluator::default(),
-                Default::default(),
-            )),
+            geometry: Mutex::new((PreviewValues::new(), FrameEvaluator::default())),
+            skeletal: None,
         }
     }
 
@@ -108,6 +102,20 @@ impl MotionEditingPreview {
             return Err(AnimationError::InvalidTime);
         }
         let document = &self.document;
+        if let Some(motion) = clip.filter(|motion| motion.skeletal.is_some()) {
+            if self
+                .skeletal
+                .as_ref()
+                .is_none_or(|bound| !bound.matches_clip(motion))
+            {
+                self.skeletal = Some(
+                    crate::skeletal::SkeletalClip::bind_clip(document, motion)
+                        .map_err(|status| AnimationError::Evaluation(status.message))?,
+                );
+            }
+        } else {
+            self.skeletal = None;
+        }
         let mut active = HashSet::new();
         if let Some(clip) = clip {
             for track in &clip.tracks {
@@ -182,7 +190,7 @@ impl MotionEditingPreview {
             .geometry
             .lock()
             .map_err(|_| AnimationError::Evaluation("Geometry lock poisoned".into()))?;
-        let (values, evaluator, skeletal) = &mut *workspace;
+        let (values, evaluator) = &mut *workspace;
         for (id, value) in &self.snapshot.parameters {
             if let Some(slot) = values.get_mut(id) {
                 *slot = *value;
@@ -191,8 +199,11 @@ impl MotionEditingPreview {
             }
         }
         let mut frame = DrawableFrame::default();
-        let pose = skeletal
-            .sample(&self.document, &self.snapshot.motion_positions, &[], true)
+        let pose = self
+            .skeletal
+            .as_ref()
+            .map(|clip| clip.sample(self.snapshot.time))
+            .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let status = evaluator.evaluate_rig(
             &self.document,

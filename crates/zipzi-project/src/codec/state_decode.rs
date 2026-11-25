@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+        23 | 24 | 25 | 26 | 27 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -61,7 +61,8 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             ));
         }
     }
-    let implicit_slot_parents = wire.format_version < 27;
+    let version = wire.format_version;
+    let implicit_slot_parents = version < 27;
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
@@ -95,6 +96,22 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 28
+        && input.motions.iter().any(|motion| {
+            motion.skeletal.is_some() || motion.events.iter().any(|event| event.skeletal.is_some())
+        })
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Motion-owned skeletal channels require document v28",
+        ));
+    }
+    if version >= 28 && input.rig.as_ref().is_some_and(|rig| !rig.clips.is_empty()) {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Skeletal channels must belong to a motion in document v28",
+        ));
+    }
     for t in doc.transforms {
         input
             .transforms

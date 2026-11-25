@@ -375,6 +375,7 @@ impl TimelineEdit {
                         time: timeline_time(*time, projection.fps, snap)?,
                         value: value.clone(),
                         extensions: Default::default(),
+                        skeletal: None,
                     });
                 }
             }

@@ -499,6 +499,7 @@ pub fn animation_document_with_sound_bytes(
         meta_extensions: Default::default(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
+        skeletal: None,
     };
     publish_fixture(&mut session, "Animation fixture", |edit| {
         let sound = if let Some(bytes) = sound {
@@ -975,12 +976,14 @@ pub fn retiming_document() -> anyhow::Result<(Document, TempDir)> {
                 time: 33. / 30.,
                 value: "cue".into(),
                 extensions: Default::default(),
+                skeletal: None,
             }]
             .into(),
             extensions: Default::default(),
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         })
     })?;
     save_fixture(&mut session, &path)?;

@@ -43,7 +43,12 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
     let bones: HashSet<_> = rig.bones.iter().map(|b| &b.id).collect();
     let slots: HashMap<_, _> = rig.slots.iter().map(|s| (&s.id, s)).collect();
     let attachments: HashMap<_, _> = rig.attachments.iter().map(|a| (&a.id, a)).collect();
-    for clip in rig.clips.values() {
+    let mut names = HashSet::new();
+    for motion in doc.skeletal_motions() {
+        if !names.insert(&motion.binding_name) {
+            return Err(invalid("Invalid motion binding identity"));
+        }
+        let clip = &motion.channels;
         let mut channels = HashSet::new();
         for t in &clip.scalars {
             let valid = match t.channel {
@@ -80,14 +85,6 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
                 return Err(invalid("Invalid physics reset target"));
             }
             times(keys.iter().copied())?;
-        }
-        times(clip.events.iter().map(|e| e.time))?;
-        if clip.events.iter().any(|e| {
-            !e.float.is_finite()
-                || e.volume.is_some_and(|value| !value.is_finite())
-                || e.balance.is_some_and(|value| !value.is_finite())
-        }) {
-            return Err(invalid("Invalid event payload"));
         }
         times(clip.draw_order.iter().map(|k| k.time))?;
         for k in &clip.draw_order {

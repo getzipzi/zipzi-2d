@@ -299,9 +299,9 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
         Some(&display)
     );
     assert_eq!(changed.state.rig().unwrap().bone_display[&id(5)], display);
-    assert!(std::sync::Arc::ptr_eq(
-        &doc.rig().unwrap().clips,
-        &changed.state.rig().unwrap().clips,
+    assert!(std::ptr::eq(
+        doc.rig().unwrap().attachments.as_ptr(),
+        changed.state.rig().unwrap().attachments.as_ptr(),
     ));
     assert!(std::ptr::eq(
         doc.bone(&id(6)).unwrap(),

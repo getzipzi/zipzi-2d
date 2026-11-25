@@ -695,10 +695,13 @@ impl MotionPreview {
                 .get_mut()
                 .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
                 .skeletal;
-            let rig = self.document.rig().expect("physics rig");
             for pos in &self.snapshot.motion_positions {
-                if let Some((_, clip)) = rig.clip_for_motion(&pos.motion_id) {
-                    for (id, keys) in &clip.physics_resets {
+                if let Some(motion) = self
+                    .document
+                    .motion(&pos.motion_id)
+                    .and_then(|clip| clip.skeletal.as_ref())
+                {
+                    for (id, keys) in &motion.channels.physics_resets {
                         let start = if pos.local_time < dt || time == 0. {
                             0
                         } else {
@@ -715,7 +718,6 @@ impl MotionPreview {
                     &self.document,
                     &self.snapshot.motion_positions,
                     &self.motion.pose_weights,
-                    false,
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
             let prepared = self
@@ -1061,7 +1063,6 @@ impl MotionPreview {
                 &self.document,
                 &self.snapshot.motion_positions,
                 &self.motion.pose_weights,
-                false,
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         if self.physics_enabled && self.skeletal_physics {

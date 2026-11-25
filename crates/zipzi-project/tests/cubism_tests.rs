@@ -117,6 +117,7 @@ fn saved_projects_publish_a_consistent_animation_model_pair() {
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         })
     });
     let content = doc.content_id();
@@ -203,6 +204,7 @@ fn removing_last_motion_replaces_pair_with_model_only_without_deleting_unmanaged
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         })
     });
     let output = temp.join("avatar");

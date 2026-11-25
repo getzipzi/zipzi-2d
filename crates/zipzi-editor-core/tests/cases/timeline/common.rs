@@ -159,12 +159,14 @@ pub(super) fn fixture(
                     time: 0.5,
                     value: "B".into(),
                     extensions: Default::default(),
+                    skeletal: None,
                 },
                 MotionEvent {
                     id: id(41),
                     time: 0.5,
                     value: "A".into(),
                     extensions: Default::default(),
+                    skeletal: None,
                 },
             ]
             .into(),
@@ -176,6 +178,7 @@ pub(super) fn fixture(
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         })
     })?;
     let receipt = crate::support::save_fixture(&mut s, &temp.path().join("fixture.zipzi"))?;

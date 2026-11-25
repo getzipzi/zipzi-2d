@@ -274,6 +274,7 @@ pub fn read_with_budget(
                         time: frame / fps,
                         value: g.text(entry, "value")?,
                         extensions: Default::default(),
+                        skeletal: None,
                     });
                 }
             }
@@ -308,6 +309,7 @@ pub fn read_with_budget(
                 meta_extensions: Default::default(),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
+                skeletal: None,
             },
             other_animation,
             expression_operations,

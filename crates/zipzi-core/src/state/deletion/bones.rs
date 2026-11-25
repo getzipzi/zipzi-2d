@@ -111,26 +111,22 @@ impl Model<'_> {
                 );
             }
         }
-        for (name, clip) in rig.clips.iter() {
+        for id in self.content.motion_order.iter() {
             control.checkpoint()?;
-            if clip
-                .motion_id
-                .as_deref()
-                .is_some_and(|id| deletes(DeletionKind::Motion, id))
-            {
+            if deletes(DeletionKind::Motion, id) {
                 continue;
             }
-            let owner = clip.motion_id.as_deref().unwrap_or(&rig.id);
-            if let Some(track) = clip.scalars.iter().find(|track| {
+            let Some(motion) = self.get_motion(id).and_then(|clip| clip.skeletal.as_ref()) else {
+                continue;
+            };
+            let name = &motion.binding_name;
+            if let Some(track) = motion.channels.scalars.iter().find(|track| {
                 matches!(track.channel, Channel::Bone(_)) && bones.contains(track.target.as_str())
             }) {
-                block(
-                    owner,
-                    format!("Action {name} animates bone {}", track.target),
-                );
+                block(id, format!("Action {name} animates bone {}", track.target));
             } else if removes_skeleton {
                 block(
-                    owner,
+                    id,
                     format!("Removing the skeleton would remove action {name}"),
                 );
             }

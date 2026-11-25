@@ -213,7 +213,7 @@ pub(super) fn estimate(
             &clip.name,
             &clip.extensions,
             &clip.meta_extensions,
-            &clip.events,
+            super::Motion3SourceEvents(clip),
         ),
     )
     .map_err(|_| limit("Motion metadata exceeds the export workspace"))?;

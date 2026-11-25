@@ -7,8 +7,8 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::import_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, Channel, DeformKey, DrawOrderKey, Rig, RigClip, ScalarCurve, ScalarSegment,
-    ScalarTrack,
+    AttachmentTrack, Channel, DeformKey, DrawOrderKey, Rig, ScalarCurve, ScalarSegment,
+    ScalarTrack, SkeletalChannels, SkeletalMotion,
 };
 
 #[derive(Deserialize)]
@@ -318,7 +318,7 @@ pub fn import_animation(
         if let Some(key) = clip.other.keys().next() {
             return Err(unsupported(&format!("{path}.{key}")));
         }
-        let mut tracks = RigClip::default();
+        let mut tracks = SkeletalChannels::default();
         for (id, groups) in clip.physics {
             for (kind, keys) in groups {
                 let channel = if kind == "reset" {
@@ -570,33 +570,30 @@ pub fn import_animation(
                 .events
                 .get(&key.name)
                 .ok_or_else(|| invalid(&path, &format!("unknown event {}", key.name)))?;
-            events.push(zipzi_core::document::MotionEvent {
-                id: uuid::Uuid::new_v4().to_string(),
-                time: key.time,
-                value: key.name.clone(),
-                extensions: Default::default(),
-            });
-            tracks.events.push(SkeletalEvent {
-                time: key.time,
-                name: key.name,
-                audio: key.values.audio.or_else(|| base.audio.clone()),
-                volume: key.values.volume.or(base.volume),
-                balance: key.values.balance.or(base.balance),
-                int: key.values.int.or(base.int).unwrap_or_default(),
-                float: key.values.float.or(base.float).unwrap_or_default(),
-                string: key
-                    .values
-                    .string
-                    .or_else(|| base.string.clone())
-                    .unwrap_or_default(),
-            });
+            events.push(
+                SkeletalEvent {
+                    time: key.time,
+                    name: key.name,
+                    audio: key.values.audio.or_else(|| base.audio.clone()),
+                    volume: key.values.volume.or(base.volume),
+                    balance: key.values.balance.or(base.balance),
+                    int: key.values.int.or(base.int).unwrap_or_default(),
+                    float: key.values.float.or(base.float).unwrap_or_default(),
+                    string: key
+                        .values
+                        .string
+                        .or_else(|| base.string.clone())
+                        .unwrap_or_default(),
+                }
+                .into_motion_event(uuid::Uuid::new_v4().to_string(), false),
+            );
         }
+        let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
         let motion_id = uuid::Uuid::new_v4().to_string();
-        tracks.motion_id = Some(motion_id.clone());
         draft.create_authored_motion(zipzi_core::document::MotionClip {
-            id: motion_id,
+            id: motion_id.clone(),
             name: name.clone(),
-            duration: tracks.duration().max(1. / fps),
+            duration: tracks.duration().max(1. / fps).max(event_duration),
             fps,
             looping: false,
             restricted_beziers: false,
@@ -609,18 +606,18 @@ pub fn import_animation(
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: Some(SkeletalMotion {
+                binding_name: name.clone(),
+                channels: tracks.into(),
+            }),
         })?;
-        definitions.insert(name, tracks);
+        definitions.insert(name, motion_id);
     }
-    rig.clips = definitions.into();
     draft.set_rig(Some(rig))?;
     let document = draft.preview()?;
-    let result = document
-        .rig()
-        .unwrap()
-        .clips
-        .keys()
-        .map(|name| Ok((name.clone(), SkeletalClip::bind(&document, name)?)))
+    let result = definitions
+        .into_iter()
+        .map(|(name, id)| Ok((name, SkeletalClip::bind_motion(&document, &id)?)))
         .collect::<Result<_, Status>>()?;
     *builder = draft;
     Ok(result)
@@ -719,7 +716,7 @@ fn constraint_tracks(
     rig: &Rig,
     kind: &str,
     timelines: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
-    out: &mut RigClip,
+    out: &mut SkeletalChannels,
 ) -> Result<(), Status> {
     use zipzi_core::skeleton::ConstraintChannel as C;
     for (name, keys) in timelines {

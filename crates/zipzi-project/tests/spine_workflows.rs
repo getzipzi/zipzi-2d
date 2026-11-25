@@ -51,13 +51,14 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
     io.save(&actor.document, &actor.resources, &path, None, || true)
         .unwrap();
     let loaded = io.load(&path, || true).unwrap();
-    let rig = loaded.document.rig().unwrap();
-    let (_, clip) = rig
-        .clip_for_motion(&loaded.document.motion_order()[0])
+    let motion = loaded
+        .document
+        .motion(&loaded.document.motion_order()[0])
         .unwrap();
-    assert_eq!(clip.events[0].audio.as_deref(), Some("sounds/tap.ogg"));
-    assert_eq!(clip.events[0].volume, Some(0.5));
-    assert_eq!(clip.events[0].balance, Some(-0.25));
+    let event = motion.events[0].skeletal.as_ref().unwrap();
+    assert_eq!(event.audio.as_deref(), Some("sounds/tap.ogg"));
+    assert_eq!(event.volume, Some(0.5));
+    assert_eq!(event.balance, Some(-0.25));
 
     for (document, resources) in [
         (&actor.document, &actor.resources),
@@ -119,7 +120,28 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
     edit.edit_motion(MotionEdit::DeleteClip { id: source })
         .unwrap();
     let after = edit.freeze().unwrap().state;
-    assert_eq!(after.rig().unwrap().clips.len(), 1);
+    let copy_path = dir.path().join("copy-only.zipzi");
+    io.save(&after, &loaded.resources, &copy_path, None, || true)
+        .unwrap();
+    let after = io.load(&copy_path, || true).unwrap().document;
+    assert_eq!(after.motion_order(), [copy.clone()]);
+    let copied = after.motion(&copy).unwrap();
+    let original = actor
+        .document
+        .motion(&actor.document.motion_order()[0])
+        .unwrap();
+    assert_eq!(
+        copied.skeletal.as_ref().unwrap().channels,
+        original.skeletal.as_ref().unwrap().channels
+    );
+    assert_eq!(copied.events.len(), original.events.len());
+    for (event, source) in copied.events.iter().zip(&original.events) {
+        assert_ne!(event.id, source.id);
+        assert_eq!(
+            (event.time, &event.value, &event.skeletal),
+            (source.time, &source.value, &source.skeletal)
+        );
+    }
     let mut preview = MotionEditingPreview::new(&after);
     preview.sample(Some(&copy), 0.5).unwrap();
     assert_eq!(
@@ -310,4 +332,36 @@ fn physics_bypass_restores_fk_and_reenabling_replays_the_spring() {
     assert!((bypassed - 9.).abs() < 0.0001);
     assert!((spring - bypassed).abs() > 0.1);
     assert_eq!(spring, sample(true));
+}
+
+#[test]
+fn editing_preview_uses_the_candidate_skeletal_pose_and_restores_the_published_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let actor = import_actor(dir.path());
+    let doc = &actor.document;
+    let original = doc.motion(&doc.motion_order()[0]).unwrap();
+    let positions = |preview: &mut MotionEditingPreview,
+                     clip: &zipzi_core::document::MotionClip| {
+        preview.sample_clip(Some(clip), 0.5).unwrap();
+        preview.evaluate_drawables().unwrap().drawables[0]
+            .positions
+            .clone()
+    };
+    let mut preview = MotionEditingPreview::new(doc);
+    let baseline = positions(&mut preview, original);
+    let mut overlay = original.clone();
+    let channels = std::sync::Arc::make_mut(&mut overlay.skeletal.as_mut().unwrap().channels);
+    std::sync::Arc::make_mut(&mut channels.scalars[0].curve.segments)[0]
+        .end
+        .value *= 2.;
+    let mut builder = doc.builder();
+    builder.replace_motion(overlay.clone()).unwrap();
+    let committed = builder.freeze().unwrap().state;
+    let expected = positions(&mut MotionEditingPreview::new(&committed), &overlay);
+    assert_ne!(expected, baseline);
+    assert_eq!(positions(&mut preview, &overlay), expected);
+    overlay.skeletal = None;
+    let setup = positions(&mut preview, &overlay);
+    assert_ne!(setup, baseline);
+    assert_eq!(positions(&mut preview, original), baseline);
 }

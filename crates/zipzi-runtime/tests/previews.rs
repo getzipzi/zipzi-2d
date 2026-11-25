@@ -261,12 +261,14 @@ fn event_fixture(limits: RuntimeLimits, payload: usize) -> (Runtime, ClientId, V
                     time: 0.01,
                     value: "x".repeat(payload),
                     extensions: Default::default(),
+                    skeletal: None,
                 }]
                 .into(),
                 extensions: Default::default(),
                 meta_extensions: Default::default(),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
+                skeletal: None,
             })
         })
         .unwrap();

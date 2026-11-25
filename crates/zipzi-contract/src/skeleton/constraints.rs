@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 #[serde(rename_all = "camelCase")]
 pub enum ConstraintChannel {
     Mix,

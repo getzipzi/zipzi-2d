@@ -1,8 +1,10 @@
 //! Sample native skeletal animation tracks against an immutable document.
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
+    document::{MotionClip, MotionEvent},
     skeleton::{
-        BoneLocal, Channel, Rig, RigClip, RigPoseChannels, RigPoseInput, ScalarCurve, SlotSelection,
+        BoneLocal, Channel, Rig, RigPoseChannels, RigPoseInput, ScalarCurve, SkeletalChannels,
+        SlotSelection,
     },
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues, Status,
@@ -35,9 +37,12 @@ fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
 #[derive(Debug, Clone)]
 pub struct SkeletalClip {
     document: DocumentState,
-    name: String,
+    motion_id: String,
+    channels: std::sync::Arc<SkeletalChannels>,
+    source_events: zipzi_core::SharedVec<MotionEvent>,
     targets: Vec<usize>,
     deform_sizes: std::collections::HashMap<String, usize>,
+    events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
     duration: f32,
     physics: bool,
 }
@@ -59,13 +64,28 @@ impl SkeletalSample<'_> {
 impl SkeletalClip {
     /// Resolve authoring IDs on a validated snapshot, including one reopened from disk.
     pub fn bind(document: &DocumentState, name: &str) -> Result<Self, Status> {
+        let motion = document
+            .skeletal_motion_by_name(name)
+            .ok_or_else(|| Status::error("MISSING_CLIP", name))?;
+        Self::bind_clip(document, motion)
+    }
+
+    pub fn bind_motion(document: &DocumentState, id: &str) -> Result<Self, Status> {
+        let motion = document
+            .motion(id)
+            .ok_or_else(|| Status::error("MISSING_CLIP", id))?;
+        Self::bind_clip(document, motion)
+    }
+
+    pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClip) -> Result<Self, Status> {
         let rig = document
             .rig()
             .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
-        let clip = rig
-            .clips
-            .get(name)
-            .ok_or_else(|| Status::error("MISSING_CLIP", name))?;
+        let clip = &motion
+            .skeletal
+            .as_ref()
+            .ok_or_else(|| Status::error("MISSING_CLIP", &motion.id))?
+            .channels;
         let bones: std::collections::HashMap<_, _> = rig
             .bones
             .iter()
@@ -120,7 +140,13 @@ impl SkeletalClip {
                 (a.id.clone(), 2 * n)
             })
             .collect();
-        let duration = clip.duration();
+        let last_event = motion
+            .events
+            .iter()
+            .filter(|event| event.skeletal.is_some())
+            .map(|event| event.time)
+            .fold(0., f32::max);
+        let duration = clip.duration().max(last_event);
         let physics = rig
             .constraints
             .iter()
@@ -128,14 +154,22 @@ impl SkeletalClip {
         Ok(Self {
             physics,
             document: document.clone(),
-            name: name.into(),
+            motion_id: motion.id.clone(),
+            channels: clip.clone(),
+            source_events: motion.events.clone(),
             targets,
             deform_sizes,
+            events: Default::default(),
             duration,
         })
     }
-    fn data(&self) -> &RigClip {
-        &self.document.rig().expect("bound rig").clips[&self.name]
+    pub(crate) fn matches_clip(&self, motion: &MotionClip) -> bool {
+        motion.id == self.motion_id
+            && motion
+                .skeletal
+                .as_ref()
+                .is_some_and(|s| std::sync::Arc::ptr_eq(&s.channels, &self.channels))
+            && std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())
     }
     pub fn document(&self) -> &DocumentState {
         &self.document
@@ -157,7 +191,29 @@ impl SkeletalClip {
                 "Expected an increasing clip-local interval",
             ));
         }
-        let events = &self.data().events;
+        let events = self.events.get_or_init(|| {
+            let mut events: Vec<_> = self
+                .source_events
+                .iter()
+                .filter(|event| event.skeletal.is_some())
+                .collect();
+            events.sort_by(|a, b| {
+                a.time.total_cmp(&b.time).then_with(|| {
+                    let order = |event: &zipzi_core::document::MotionEvent| {
+                        event
+                            .skeletal
+                            .as_ref()
+                            .and_then(|payload| payload.legacy_order)
+                            .unwrap_or(usize::MAX)
+                    };
+                    order(a).cmp(&order(b))
+                })
+            });
+            events
+                .into_iter()
+                .filter_map(SkeletalEvent::from_motion_event)
+                .collect()
+        });
         Ok(
             &events[previous.map_or(0, |v| events.partition_point(|e| e.time <= v))
                 ..events.partition_point(|e| e.time <= current)],
@@ -173,7 +229,7 @@ impl SkeletalClip {
                 "Expected nonnegative clip-local seconds",
             ));
         }
-        let data = self.data();
+        let data = &self.channels;
         let mut locals: Vec<_> = rig.bones.iter().map(|b| b.setup).collect();
         let mut channels = RigPoseChannels::default();
         for (t, &index) in data.scalars.iter().zip(&self.targets) {
@@ -301,14 +357,14 @@ impl SkeletalClip {
             .rig()
             .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
         let bound = self.document.rig().expect("bound rig");
-        if !std::ptr::eq(rig, bound) {
+        if self.document.content_id() != document.content_id() {
             if rig.id != bound.id {
                 return Err(Status::error(
                     "STALE_CLIP_BINDING",
                     "Skeleton identity changed",
                 ));
             }
-            return Self::bind(document, &self.name)?
+            return Self::bind_motion(document, &self.motion_id)?
                 .evaluate(time, skin_id, preview, evaluator, out);
         }
         let sample = if self.physics {
@@ -388,7 +444,7 @@ impl<'a> SkeletalPlayer<'a> {
             .expect("bound rig");
         while self.time != Some(end) {
             let next = self.time.map_or(0., |t| (t + 1. / 60.).min(end));
-            for (id, keys) in &self.clip.data().physics_resets {
+            for (id, keys) in &self.clip.channels.physics_resets {
                 let from = self
                     .time
                     .map_or(0, |t| keys.partition_point(|k| *k <= t as f32));
@@ -511,7 +567,6 @@ impl SkeletalLibrary {
         document: &DocumentState,
         positions: &[crate::MotionPlaybackPosition],
         weights: &[f32],
-        replay: bool,
     ) -> Result<Option<SkeletalSample<'a>>, Status> {
         let Some(rig) = document.rig() else {
             return Ok(None);
@@ -520,11 +575,14 @@ impl SkeletalLibrary {
         for (i, p) in positions.iter().enumerate() {
             let id = &p.motion_id;
             if !self.clips.contains_key(id) {
-                let Some((name, _)) = rig.clip_for_motion(id) else {
+                if document
+                    .motion(id)
+                    .is_none_or(|clip| clip.skeletal.is_none())
+                {
                     continue;
-                };
+                }
                 self.clips
-                    .insert(id.clone(), SkeletalClip::bind(document, name)?);
+                    .insert(id.clone(), SkeletalClip::bind_motion(document, id)?);
             }
             let weight = weights.get(i).copied().unwrap_or(1.);
             if weight > 0. {
@@ -536,12 +594,7 @@ impl SkeletalLibrary {
         }
         if let [(id, time, 1.)] = selected.as_slice() {
             let clip = &self.clips[*id];
-            return if replay {
-                clip.sample(*time)
-            } else {
-                clip.sample_rig(rig, *time)
-            }
-            .map(Some);
+            return clip.sample_rig(rig, *time).map(Some);
         }
         let mut result = SkeletalSample::setup(rig);
         for (id, time, w) in selected {

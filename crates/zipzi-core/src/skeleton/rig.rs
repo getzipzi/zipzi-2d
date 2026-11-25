@@ -145,6 +145,10 @@ impl PreparedRig {
         }
         let mut attachment_indices = HashMap::new();
         let mut meshes = HashSet::new();
+        let deformed_attachments: HashSet<_> = doc
+            .skeletal_motions()
+            .flat_map(|motion| motion.channels.deforms.keys())
+            .collect();
         let mut attachments = Vec::with_capacity(rig.attachments.len());
         for (i, attachment) in rig.attachments.iter().enumerate() {
             let &slot = slot_indices
@@ -211,7 +215,13 @@ impl PreparedRig {
                 return Err(invalid("Attachment needs its own mesh in the rig Part", id));
             }
             let uses_slot_space = mesh.deformer_id == rig.slots[slot].bone_id;
-            if rig.attachment_owns_positions(attachment) {
+            let timeline = rig
+                .timeline_sources
+                .get(&attachment.id)
+                .unwrap_or(&attachment.id);
+            if rig.attachment_has_static_positions(attachment)
+                || deformed_attachments.contains(timeline)
+            {
                 let valid_parent = if attachment.weights.is_some() {
                     mesh.deformer_id.is_empty()
                 } else {
@@ -257,11 +267,7 @@ impl PreparedRig {
                 }
             }
             attachments.push(AttachmentPlan {
-                timeline: rig
-                    .timeline_sources
-                    .get(&attachment.id)
-                    .unwrap_or(&attachment.id)
-                    .clone(),
+                timeline: timeline.clone(),
                 sequence,
                 setup_frame,
                 id: attachment.id.clone(),

@@ -302,12 +302,14 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
                 time: 0.0005,
                 value: "x".repeat(1024),
                 extensions: Default::default(),
+                skeletal: None,
             }]
             .into(),
             extensions: Default::default(),
             meta_extensions: Default::default(),
             opaque_source_ids: None,
             opaque_source_content_hash: None,
+            skeletal: None,
         })
         .unwrap();
     let doc = builder.freeze().unwrap().state;
