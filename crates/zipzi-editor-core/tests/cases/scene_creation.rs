@@ -741,7 +741,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
             RigEdit::SetSkinMapping {
                 skin: alternate.id.clone(),
                 slot: second_slot.id.clone(),
-                placeholder: second_key.id,
+                placeholder: second_key.id.clone(),
                 target: Some(SkinMappingTarget::Mesh(blue.clone()))
             }
         )
@@ -835,6 +835,38 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     let inherited = frame(editor.document().unwrap());
     assert!(draw(&inherited, brown).indices.is_empty());
     close(&draw(&inherited, blue).positions, &expected);
+    let old_attachment = editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .rig()
+        .unwrap()
+        .attachments
+        .iter()
+        .find(|a| &a.mesh_id == brown)
+        .unwrap()
+        .id
+        .clone();
+    edit(
+        &mut editor,
+        RigEdit::SetSkinMapping {
+            skin: alternate.id.clone(),
+            slot: second_slot.id.clone(),
+            placeholder: second_key.id,
+            target: Some(SkinMappingTarget::Mesh(brown.clone())),
+        },
+    )?;
+    let moved = editor.document().unwrap().skeletal_document();
+    assert!(
+        moved
+            .rig()
+            .unwrap()
+            .attachments
+            .iter()
+            .any(|a| a.id == old_attachment && a.slot_id == second_slot.id)
+    );
+    assert_eq!(moved.mesh(brown).unwrap().deformer_id, warp.id);
+    editor.execute(EditorCommand::Undo)?;
     editor.execute(EditorCommand::Undo)?;
     let expected_frame = frame(editor.document().unwrap());
     let task = editor.prepare_save(editor.active_id().unwrap(), &path, false)?;

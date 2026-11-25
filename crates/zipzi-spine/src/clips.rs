@@ -152,6 +152,9 @@ struct SlotKey {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EventValues {
+    audio: Option<String>,
+    volume: Option<f32>,
+    balance: Option<f32>,
     int: Option<i32>,
     float: Option<f32>,
     string: Option<String>,
@@ -561,14 +564,24 @@ pub fn import_animation(
                 }
             }
         }
+        let mut events = Vec::with_capacity(clip.events.len());
         for key in clip.events {
             let base = source
                 .events
                 .get(&key.name)
                 .ok_or_else(|| invalid(&path, &format!("unknown event {}", key.name)))?;
+            events.push(zipzi_core::document::MotionEvent {
+                id: uuid::Uuid::new_v4().to_string(),
+                time: key.time,
+                value: key.name.clone(),
+                extensions: Default::default(),
+            });
             tracks.events.push(SkeletalEvent {
                 time: key.time,
                 name: key.name,
+                audio: key.values.audio.or_else(|| base.audio.clone()),
+                volume: key.values.volume.or(base.volume),
+                balance: key.values.balance.or(base.balance),
                 int: key.values.int.or(base.int).unwrap_or_default(),
                 float: key.values.float.or(base.float).unwrap_or_default(),
                 string: key
@@ -580,16 +593,6 @@ pub fn import_animation(
         }
         let motion_id = uuid::Uuid::new_v4().to_string();
         tracks.motion_id = Some(motion_id.clone());
-        let events = tracks
-            .events
-            .iter()
-            .map(|e| zipzi_core::document::MotionEvent {
-                id: uuid::Uuid::new_v4().to_string(),
-                time: e.time,
-                value: e.name.clone(),
-                extensions: Default::default(),
-            })
-            .collect::<Vec<_>>();
         draft.create_authored_motion(zipzi_core::document::MotionClip {
             id: motion_id,
             name: name.clone(),

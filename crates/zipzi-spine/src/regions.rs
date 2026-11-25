@@ -127,6 +127,95 @@ struct SourceSequence {
     digits: Option<usize>,
     setup: Option<usize>,
 }
+impl SourceSequence {
+    fn image_key(&self, image: &str, index: usize) -> Result<String, Status> {
+        let width = self.digits.unwrap_or(0);
+        if width > 20 {
+            return Err(invalid(image, "invalid sequence digit count"));
+        }
+        let n = self
+            .start
+            .unwrap_or(1)
+            .checked_add(index)
+            .ok_or_else(|| invalid(image, "sequence index overflow"))?;
+        Ok(format!("{image}{n:0width$}"))
+    }
+}
+
+/// Resolve only referenced PNGs from a JSON project's declared images directory.
+pub(super) fn loose_image_paths(
+    data: &[u8],
+    parent: &std::path::Path,
+    expected_atlas: &std::path::Path,
+) -> Result<Vec<(String, std::path::PathBuf)>, Status> {
+    use std::path::{Component, Path};
+    let json = super::compat::normalize_data(data)?;
+    let setup: Setup =
+        serde_json::from_str(&json).map_err(|e| invalid("skeleton", &e.to_string()))?;
+    let dir = setup
+        .skeleton
+        .images
+        .ok_or_else(|| Status::error("MISSING_ATLAS", expected_atlas.display().to_string()))?;
+    let safe = |name: &str| {
+        !name.contains([':', '\\'])
+            && Path::new(name)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    };
+    if !safe(&dir) {
+        return Err(invalid(&dir, "expected a relative images directory"));
+    }
+    let dir = parent.join(&dir);
+    let root = dir
+        .canonicalize()
+        .map_err(|e| invalid(&dir.display().to_string(), &e.to_string()))?;
+    if !root.starts_with(parent) {
+        return Err(invalid(
+            &dir.display().to_string(),
+            "images directory outside project",
+        ));
+    }
+    let mut paths = BTreeMap::new();
+    let mut add = |name: &str| -> Result<(), Status> {
+        if paths.contains_key(name) {
+            return Ok(());
+        }
+        if !safe(name) || name.is_empty() {
+            return Err(invalid(name, "invalid image path"));
+        }
+        let file = root.join(format!("{name}.png"));
+        let path = file
+            .canonicalize()
+            .map_err(|e| invalid(&file.display().to_string(), &e.to_string()))?;
+        if !path.starts_with(&root) || !path.is_file() {
+            return Err(invalid(name, "invalid image file"));
+        }
+        paths.insert(name.to_owned(), path);
+        Ok(())
+    };
+    for skin in setup.skins {
+        for entries in skin.attachments.into_values() {
+            for (key, a) in entries {
+                if !matches!(
+                    a.kind.as_deref().unwrap_or("region"),
+                    "region" | "mesh" | "linkedmesh"
+                ) {
+                    continue;
+                }
+                let image = a.path.as_deref().or(a.name.as_deref()).unwrap_or(&key);
+                if let Some(seq) = a.sequence {
+                    for i in 0..seq.count {
+                        add(&seq.image_key(image, i)?)?;
+                    }
+                } else {
+                    add(image)?;
+                }
+            }
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
 fn uid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -457,12 +546,7 @@ pub(super) fn import_normalized_setup(
                         return Err(invalid(&path, "invalid sequence bounds"));
                     }
                     for i in 0..seq.count {
-                        let n = seq
-                            .start
-                            .unwrap_or(1)
-                            .checked_add(i)
-                            .ok_or_else(|| invalid(&path, "sequence index overflow"))?;
-                        let key = format!("{image}{n:0width$}", width = seq.digits.unwrap_or(0));
+                        let key = seq.image_key(image, i)?;
                         let reg = regions.get(&key).ok_or_else(|| {
                             invalid(&path, &format!("missing sequence region {key}"))
                         })?;

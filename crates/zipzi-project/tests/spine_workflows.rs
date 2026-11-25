@@ -33,9 +33,9 @@ fn import_actor(dir: &Path) -> ImportedProject {
         "slots":[{"name":"sprite","bone":"child","attachment":"tile"}],
         "skins":[{"name":"default","attachments":{"sprite":{"tile":{"width":2,"height":2}}}}],
         "constraints":[{"name":"lag","type":"physics","bone":"child","x":1}],
-        "events":{"first":{},"second":{}},
+        "events":{"first":{"audio":"sounds/tap.ogg","volume":0.5},"second":{}},
         "animations":{"move":{"bones":{"root":{"translatex":[{},{"time":1,"value":20}]}},
-            "events":[{"time":0.25,"name":"first"},{"time":0.5,"name":"second"}]}}
+            "events":[{"time":0.25,"name":"first","balance":-0.25},{"time":0.5,"name":"second"}]}}
     });
     let path = dir.join("actor.json");
     fs::write(&path, actor.to_string()).unwrap();
@@ -51,6 +51,14 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
     io.save(&actor.document, &actor.resources, &path, None, || true)
         .unwrap();
     let loaded = io.load(&path, || true).unwrap();
+    let rig = loaded.document.rig().unwrap();
+    let (_, clip) = rig
+        .clip_for_motion(&loaded.document.motion_order()[0])
+        .unwrap();
+    assert_eq!(clip.events[0].audio.as_deref(), Some("sounds/tap.ogg"));
+    assert_eq!(clip.events[0].volume, Some(0.5));
+    assert_eq!(clip.events[0].balance, Some(-0.25));
+
     for (document, resources) in [
         (&actor.document, &actor.resources),
         (&loaded.document, &loaded.resources),
@@ -118,6 +126,85 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         preview.evaluate_drawables().unwrap().drawables[0].positions,
         animated
     );
+}
+
+#[test]
+fn cubism_exports_reject_bone_local_geometry_without_slots() {
+    use zipzi_core::{
+        skeleton::Rig, state::OwnedDocument, Transform, TransformData, Vec2, WarpTransform,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let actor = import_actor(dir.path());
+    let source = &actor.document;
+    let rig = source.rig().unwrap();
+    let bone = &rig.bones[0].id;
+    for warp in [false, true] {
+        let mut mesh = source.mesh(&source.mesh_order()[0]).unwrap().clone();
+        let mut input = OwnedDocument {
+            id: source.id().to_owned(),
+            rig: Some(Rig::new(
+                rig.id.clone(),
+                rig.part_id.clone(),
+                rig.bones.clone(),
+            )),
+            parts: vec![source.part(rig.part_id.as_str()).unwrap().clone()],
+            assets: source
+                .asset_order()
+                .iter()
+                .map(|id| source.asset(id).unwrap().clone())
+                .collect(),
+            ..Default::default()
+        };
+        let object = if warp {
+            let id = uuid::Uuid::new_v4().to_string();
+            input.transforms.push(Transform {
+                id: id.clone(),
+                runtime_id: "Warp".into(),
+                part_id: Some(rig.part_id.clone()),
+                parent_id: Some(bone.clone().into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: false,
+                    bezier: None,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(1., 0.),
+                        Vec2::new(0., 1.),
+                        Vec2::new(1., 1.),
+                    ],
+                }),
+                ..Default::default()
+            });
+            mesh.deformer_id = id.clone();
+            id
+        } else {
+            mesh.deformer_id = bone.clone();
+            mesh.id.clone()
+        };
+        input.meshes.push(mesh);
+        let doc = DocumentState::from_owned(input).unwrap();
+        let err = zipzi_moc3::encode_moc3(&doc).unwrap_err();
+        assert_eq!(err.code, "SKELETAL_MODEL_NOT_REPRESENTABLE");
+        assert!(err.message.contains(&object));
+        let opts = zipzi_cmo3::Cmo3Options {
+            loss_policy: zipzi_cmo3::LossPolicy::Allow,
+            ..Default::default()
+        };
+        let err = zipzi_cmo3::encode_cmo3(
+            &doc,
+            &|_: &zipzi_core::state::AssetRecord| unreachable!(),
+            &opts,
+        )
+        .unwrap_err();
+        let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
+            panic!("{err}")
+        };
+        assert!(report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "BONE_PARENT_NOT_REPRESENTABLE" && d.object_id == object));
+    }
 }
 
 #[test]

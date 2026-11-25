@@ -639,7 +639,8 @@ pub(crate) fn encode_with_animation(
     let original = doc;
     let doc = projection.as_ref().unwrap_or(doc);
     let mut report = inspect_with_animation(original, animation)?;
-    if !original.scene_export_omissions().is_empty()
+    if original.bone_parented_geometry().next().is_some()
+        || !original.scene_export_omissions().is_empty()
         || (options.loss_policy == LossPolicy::Reject && report.has_loss())
     {
         return Err(Cmo3Error::Unsupported(report));

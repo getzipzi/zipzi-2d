@@ -141,7 +141,7 @@ fields! {
     crate::skeleton::ScalarCurve => [segments];
     crate::skeleton::AttachmentTrack => [slot, keys];
     crate::skeleton::AttachmentKey => [placeholder_id];
-    crate::skeleton::SkeletalEvent => [name, string];
+    crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::DrawOrderKey => [slots];
     crate::skeleton::DeformKey => [values, interpolation];
     crate::skeleton::Bone => [id, name, parent_id];

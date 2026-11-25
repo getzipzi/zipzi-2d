@@ -11,7 +11,7 @@ use zipzi_core::{
 pub use zipzi_spine::*;
 
 impl ProjectImporter {
-    /// Import a skeleton and retain its atlas texture pages with the frozen document.
+    /// Import a skeleton and retain its image resources with the frozen document.
     pub fn import_spine(&self, path: &Path) -> Result<ImportedProject, Status> {
         let source = SpineSource::open(path)?;
         let uid = || uuid::Uuid::new_v4().to_string();
@@ -27,7 +27,7 @@ impl ProjectImporter {
             ..Default::default()
         };
         let mut images = Vec::new();
-        let mut paths: Vec<PathBuf> = vec![source.skeleton_path, source.atlas_path];
+        let mut paths: Vec<PathBuf> = vec![source.skeleton_path];
         let mut pages = HashMap::new();
         for (name, path) in source.pages {
             let image = self.resources.import_image(&path)?;
@@ -51,7 +51,15 @@ impl ProjectImporter {
             paths.push(path);
         }
         let mut draft = DocumentState::from_owned(input)?.builder();
-        let regions = resolve_atlas_regions(&draft, &source.atlas, &pages)?;
+        let regions = if let Some((path, atlas)) = source.atlas {
+            paths.push(path);
+            resolve_atlas_regions(&draft, &atlas, &pages)?
+        } else {
+            pages
+                .into_iter()
+                .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
+                .collect()
+        };
         import_animation(&mut draft, part.into(), &source.data, &regions)?;
         let document = draft.freeze()?.state;
         Ok(ImportedProject {

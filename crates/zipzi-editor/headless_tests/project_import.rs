@@ -177,6 +177,15 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
         )
         .unwrap();
     }
+    let loose = dir.join("unpacked");
+    let images = loose.join("images/hand");
+    fs::create_dir_all(&images).unwrap();
+    fs::copy(dir.join("page.png"), images.join("tile.png")).unwrap();
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&fs::read(spine.join("source-3.7.json")).unwrap()).unwrap();
+    json["skeleton"]["images"] = "./images/".into();
+    json["skins"]["default"]["hand"]["tile"]["path"] = "hand/tile".into();
+    fs::write(loose.join("loose.json"), json.to_string()).unwrap();
     for (name, text) in [
         ("other.json", r#"{"skeleton":{},"bones":[]}"#),
         (
@@ -205,6 +214,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
                 "broken.json",
                 "renamed.json",
                 "binary.skel",
+                "unpacked/loose.json",
             ]
             .map(|name| dir.join(name)),
             cx,
@@ -224,7 +234,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
             .skip(1)
             .map(|d| d.title.as_deref().unwrap())
             .collect();
-        assert_eq!(titles, ["actor", "skeleton", "renamed", "binary"]);
+        assert_eq!(titles, ["actor", "skeleton", "renamed", "binary", "loose"]);
         let reports = view.status_bar.read(cx).problems.read(cx).reports();
         assert!(
             !reports

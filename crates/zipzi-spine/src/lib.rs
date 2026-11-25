@@ -27,6 +27,7 @@ struct Source {
 
 #[derive(Deserialize)]
 struct Header {
+    images: Option<String>,
     #[serde(rename = "referenceScale")]
     reference_scale: Option<f32>,
     spine: String,

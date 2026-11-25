@@ -11,6 +11,12 @@ pub(super) fn validate_preflight(
     doc: &DocumentState,
     target_version: Moc3ExportVersion,
 ) -> Result<(u8, DrawableFrame), Status> {
+    if let Some(id) = doc.bone_parented_geometry().next() {
+        return Err(Status::error(
+            "SKELETAL_MODEL_NOT_REPRESENTABLE",
+            format!("Cubism MOC3 cannot represent the bone parent of {id}"),
+        ));
+    }
     if doc
         .rig()
         .is_some_and(|rig| rig.attachments.iter().any(|a| !a.mesh_id.is_empty()))

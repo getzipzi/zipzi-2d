@@ -5,13 +5,14 @@ use std::{
 };
 use zipzi_core::Status;
 
-/// Skeleton, adjacent atlas and validated texture page paths in atlas order.
+/// Skeleton and the texture sources needed to import its attachments.
 pub struct SpineSource {
     pub name: String,
     pub skeleton_path: PathBuf,
-    pub atlas_path: PathBuf,
     pub data: Vec<u8>,
-    pub atlas: String,
+    /// Source path and contents for packed textures.
+    pub atlas: Option<(PathBuf, String)>,
+    /// Atlas page names or loose-image region keys paired with their source files.
     pub pages: Vec<(String, PathBuf)>,
     pub premultiplied_pages: HashSet<String>,
 }
@@ -28,7 +29,7 @@ impl SpineSource {
             .and_then(|s| s.to_str())
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing file stem"))?;
         let name = stem.strip_suffix(".4.3").unwrap_or(stem);
-        let atlas_path = parent.join(format!("{name}.atlas"));
+        let expected_atlas = parent.join(format!("{name}.atlas"));
         let atlas_names = [
             Some(stem),
             Some(name),
@@ -43,7 +44,7 @@ impl SpineSource {
             .map(|n| parent.join(format!("{n}.atlas")))
             .find(|p| p.is_file())
         {
-            path
+            Some(path)
         } else {
             let mut candidates = fs::read_dir(parent)
                 .map_err(io)?
@@ -53,9 +54,7 @@ impl SpineSource {
                         .is_some_and(|s| s.eq_ignore_ascii_case("atlas"))
                         && p.is_file()
                 });
-            let found = candidates
-                .next()
-                .ok_or_else(|| Status::error("MISSING_ATLAS", atlas_path.display().to_string()))?;
+            let found = candidates.next();
             if candidates.next().is_some() {
                 return Err(Status::error(
                     "AMBIGUOUS_ATLAS",
@@ -65,6 +64,26 @@ impl SpineSource {
             found
         };
         let data = fs::read(&source).map_err(io)?;
+        let Some(atlas_path) = atlas_path else {
+            if !source
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            {
+                return Err(Status::error(
+                    "MISSING_ATLAS",
+                    expected_atlas.display().to_string(),
+                ));
+            }
+            let pages = super::regions::loose_image_paths(&data, parent, &expected_atlas)?;
+            return Ok(Self {
+                name: name.to_owned(),
+                skeleton_path: source,
+                data,
+                atlas: None,
+                pages,
+                premultiplied_pages: HashSet::new(),
+            });
+        };
         let atlas = fs::read_to_string(&atlas_path).map_err(io)?;
         let mut names = HashSet::new();
         let mut pages = Vec::new();
@@ -93,9 +112,8 @@ impl SpineSource {
         Ok(Self {
             name: name.to_owned(),
             skeleton_path: source,
-            atlas_path,
             data,
-            atlas,
+            atlas: Some((atlas_path, atlas)),
             pages,
             premultiplied_pages,
         })

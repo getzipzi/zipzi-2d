@@ -58,6 +58,22 @@ impl Rig {
                 .any(|clip| clip.deforms.contains_key(source))
     }
 
+    /// An unused rigid mesh attachment can change slots without rewriting skin or animation data.
+    pub fn can_transfer_attachment(&self, a: &Attachment) -> bool {
+        !a.mesh_id.is_empty()
+            && !self
+                .skins
+                .iter()
+                .flat_map(|s| &s.entries)
+                .any(|e| e.attachment_id == a.id)
+            && !self.attachment_owns_positions(a)
+            && !self.sequences.contains_key(&a.id)
+            && !self
+                .timeline_sources
+                .iter()
+                .any(|(target, source)| target == &a.id || source == &a.id)
+    }
+
     pub fn bone(&self, id: &str) -> Option<&Bone> {
         self.bones.iter().find(|bone| bone.id == id)
     }

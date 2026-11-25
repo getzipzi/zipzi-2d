@@ -186,11 +186,16 @@ impl Commands<'_> {
         bone: &str,
         mesh_id: &str,
     ) -> Result<String, Status> {
-        if let Some(a) = rig.attachments.iter().find(|a| a.mesh_id == mesh_id) {
-            if a.slot_id != slot {
-                return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh_id));
+        if let Some(index) = rig.attachments.iter().position(|a| a.mesh_id == mesh_id) {
+            let attachment = &rig.attachments[index];
+            if attachment.slot_id != slot {
+                if !rig.can_transfer_attachment(attachment) {
+                    return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh_id));
+                }
+                self.unlocked(mesh_id)?;
+                rig.attachments[index].slot_id = slot.to_owned();
             }
-            return Ok(a.id.clone());
+            return Ok(rig.attachments[index].id.clone());
         }
         self.unlocked(mesh_id)?;
         let model = self.read_document()?;

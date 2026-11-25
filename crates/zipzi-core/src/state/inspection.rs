@@ -123,6 +123,19 @@ impl DocumentState {
             .map(|mesh| mesh.deformer_id.as_str())
             .or_else(|| self.transform(id).map(Transform::parent))
     }
+    /// Meshes and warps whose immediate parent is a bone in this validated document.
+    pub fn bone_parented_geometry(&self) -> impl Iterator<Item = &str> {
+        self.rig().into_iter().flat_map(move |_| {
+            self.mesh_order()
+                .iter()
+                .chain(self.transform_order())
+                .filter_map(|id| {
+                    let parent = self.scene_deformer_parent(id)?;
+                    (!parent.is_empty() && self.transform(parent).is_none()).then_some(id.as_str())
+                })
+        })
+    }
+
     /// Authoring positions of a Mesh or Warp are expressed in its parent's space.
     pub fn geometry_space(
         &self,

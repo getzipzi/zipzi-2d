@@ -82,7 +82,11 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
             times(keys.iter().copied())?;
         }
         times(clip.events.iter().map(|e| e.time))?;
-        if clip.events.iter().any(|e| !e.float.is_finite()) {
+        if clip.events.iter().any(|e| {
+            !e.float.is_finite()
+                || e.volume.is_some_and(|value| !value.is_finite())
+                || e.balance.is_some_and(|value| !value.is_finite())
+        }) {
             return Err(invalid("Invalid event payload"));
         }
         times(clip.draw_order.iter().map(|k| k.time))?;
