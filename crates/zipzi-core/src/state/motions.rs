@@ -10,6 +10,7 @@ pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
             }),
         )
         .chain(clip.events.iter().map(|e| e.id.as_str()))
+        .chain(clip.skeletal.iter().flat_map(|s| s.channels.timeline_ids()))
 }
 
 #[derive(Debug)]
@@ -87,6 +88,15 @@ fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
         }
     }
     Ok(())
+}
+
+fn assign_missing_skeletal_ids(clip: &mut MotionClip) {
+    if let Some(skeletal) = &mut clip.skeletal {
+        if skeletal.channels.timeline_ids().any(str::is_empty) {
+            Arc::make_mut(&mut skeletal.channels)
+                .assign_timeline_ids(false, || uuid::Uuid::new_v4().to_string());
+        }
+    }
 }
 
 fn migrate_skeletal_events(
@@ -369,12 +379,14 @@ impl DocumentBuilder {
     pub fn create_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
         self.write(|this| {
             normalize_frame_steps(&mut clip)?;
+            assign_missing_skeletal_ids(&mut clip);
             this.create_motion_record(clip)
         })
     }
     pub fn replace_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
         self.write(|this| {
             normalize_frame_steps(&mut clip)?;
+            assign_missing_skeletal_ids(&mut clip);
             this.replace_motion_record(clip)
         })
     }

@@ -21,7 +21,9 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+        23 | 24 | 25 | 26 | 27 | 28 | super::CURRENT_DOCUMENT_VERSION => {
+            decode_wire::<MotionClip>(text)
+        }
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -110,6 +112,19 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         return Err(Status::error(
             "INVALID_PROJECT",
             "Skeletal channels must belong to a motion in document v28",
+        ));
+    }
+    if version >= 29
+        && input
+            .motions
+            .iter()
+            .flat_map(|clip| clip.skeletal.iter())
+            .flat_map(|motion| motion.channels.timeline_ids())
+            .any(str::is_empty)
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Skeletal timeline IDs are required in document v29",
         ));
     }
     for t in doc.transforms {

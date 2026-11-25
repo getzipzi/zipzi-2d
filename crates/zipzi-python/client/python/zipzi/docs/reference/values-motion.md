@@ -109,6 +109,7 @@ AttachmentKey contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `placeholder_id` | `str \| None` | `null` (`None`) |  |
 
@@ -124,6 +125,7 @@ AttachmentTrack contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
 | `slot` | `str` | Required |  |
 | `keys` | `tuple[AttachmentKey, ...]` | Required |  |
 
@@ -1465,6 +1467,7 @@ Interior time coordinates can reverse on exported cubic curves. Keep their sourc
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `key_id` | `str` | `""` | Stable endpoint identity. Deform interpolation samples have no editable identity. |
 | `end` | `MotionPoint` | Required |  |
 | `stepped` | `bool` | Required |  |
 | `interior` | `tuple[MotionPoint, ...]` | `[]` |  |
@@ -1483,6 +1486,8 @@ ScalarTrack contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `initial_key_id` | `str` | `""` |  |
 | `target` | `str` | Required |  |
 | `channel` | `Channel` | Required |  |
 | `curve` | `ScalarCurve` | Required |  |

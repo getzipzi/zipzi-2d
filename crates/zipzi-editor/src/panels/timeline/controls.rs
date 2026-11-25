@@ -391,6 +391,9 @@ impl Timeline {
             TimelineRowId::Group(None) => t!("parameter.ungrouped").into_owned(),
             TimelineRowId::Category(TimelineCategory::Model) => t!("timeline.model").into_owned(),
             TimelineRowId::Category(TimelineCategory::Parts) => t!("timeline.parts").into_owned(),
+            TimelineRowId::Category(TimelineCategory::Skeletal) => {
+                t!("timeline.skeleton").into_owned()
+            }
             TimelineRowId::Category(TimelineCategory::Unresolved) => {
                 t!("timeline.unresolved").into_owned()
             }
@@ -564,7 +567,12 @@ impl Timeline {
                 );
             }
         }
-        if let Some(channel) = row.channel.as_ref().and_then(|id| projection.channel(id)) {
+        if let Some(channel) = row
+            .channel
+            .as_ref()
+            .filter(|id| !matches!(id, zipzi_editor_core::TimelineChannelId::Skeletal(_)))
+            .and_then(|id| projection.channel(id))
+        {
             if row.track_id.is_some() || channel.tracks.len() <= 1 {
                 let value = projection
                     .raw_value(&channel.id, row.track_id.as_deref(), time)

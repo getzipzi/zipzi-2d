@@ -14,14 +14,15 @@ impl TimelineProjection {
         right: f32,
         max_boundaries: usize,
     ) -> Option<Vec<MotionPoint>> {
-        let MotionFrameStep::EveryFrames { frames: 2.. } = track.curve.frame_step(index) else {
+        let curve = track.curve.as_ref()?;
+        let MotionFrameStep::EveryFrames { frames: 2.. } = curve.frame_step(index) else {
             return None;
         };
-        let MotionFrameStep::EveryFrames { frames } = track.curve.frame_step(index) else {
+        let MotionFrameStep::EveryFrames { frames } = curve.frame_step(index) else {
             unreachable!()
         };
         if matches!(
-            track.curve.segments[index],
+            curve.segments[index],
             CompiledSegment::Stepped { .. } | CompiledSegment::InverseStepped { .. }
         ) {
             return None;
@@ -47,7 +48,7 @@ impl TimelineProjection {
         let stride = (end.saturating_sub(first))
             .div_ceil(max_boundaries.clamp(1, 16384) as u64)
             .max(1);
-        let sample = |time| sample_motion_curve(&track.curve, time, self.restricted_beziers);
+        let sample = |time| sample_motion_curve(curve, time, self.restricted_beziers);
         let mut points = vec![MotionPoint {
             time: left,
             value: sample(left),

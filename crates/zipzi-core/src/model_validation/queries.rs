@@ -169,6 +169,12 @@ impl Model<'_> {
                         ids.extend(track.keys().map(|key| key.id.clone()));
                     }
                     ids.extend(clip.events.iter().map(|event| event.id.clone()));
+                    ids.extend(
+                        clip.skeletal
+                            .iter()
+                            .flat_map(|s| s.channels.timeline_ids())
+                            .map(str::to_owned),
+                    );
                 }
                 ids
             })

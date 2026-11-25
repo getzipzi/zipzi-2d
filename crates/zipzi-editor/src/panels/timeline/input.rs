@@ -216,18 +216,15 @@ impl Timeline {
                     .iter()
                     .cloned()
                     .collect();
-                if keys
-                    .iter()
-                    .any(|key| !projection.tracks[&key.track_id].editable)
-                {
-                    return;
-                }
                 let time_editable = keys
                     .iter()
                     .all(|key| projection.key(key).is_some_and(|key| key.time_editable));
                 let value_editable = state.mode == TimelineDisplayMode::Curves
                     && keys.iter().all(|key| key.track_id == anchor.track_id)
                     && projection.tracks[&anchor.track_id].editable;
+                if !time_editable && !value_editable {
+                    return;
+                }
                 let scale = track_range(&projection, &anchor.track_id);
                 if let Some(token) = self.begin(cx) {
                     self.gesture = Some(Gesture::Keys {

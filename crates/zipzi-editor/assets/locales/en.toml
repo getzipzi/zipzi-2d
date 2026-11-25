@@ -691,6 +691,7 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+skeleton = "Skeleton"
 loop_create = "Shift-drag or right-click to create a loop"
 loop_from_playhead = "Create Loop Range from Playhead"
 loop_enable = "Click to enable loop"

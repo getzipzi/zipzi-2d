@@ -381,6 +381,23 @@ fn move_channels_to_legacy_rig(wire: &mut Value) {
     wire["document"]["rig"]["clips"] = clips.into();
 }
 
+fn remove_skeletal_timeline_ids(channels: &mut Value) {
+    for track in channels["scalars"].as_array_mut().unwrap() {
+        let fields = track.as_object_mut().unwrap();
+        fields.remove("id");
+        fields.remove("initial_key_id");
+        for segment in track["curve"]["segments"].as_array_mut().unwrap() {
+            segment.as_object_mut().unwrap().remove("key_id");
+        }
+    }
+    for track in channels["attachments"].as_array_mut().unwrap() {
+        track.as_object_mut().unwrap().remove("id");
+        for key in track["keys"].as_array_mut().unwrap() {
+            key.as_object_mut().unwrap().remove("id");
+        }
+    }
+}
+
 #[test]
 fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -397,6 +414,7 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     let clips = &mut wire["document"]["rig"]["clips"];
     let mut unregistered = clips[&skeletal.binding_name].clone();
     unregistered.as_object_mut().unwrap().remove("motion_id");
+    remove_skeletal_timeline_ids(&mut unregistered);
     clips["legacy-only"] = unregistered;
     assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
     wire["format_version"] = 27.into();
@@ -410,10 +428,11 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     assert_eq!(moved.motion(id), Some(original));
     assert!(moved.rig().unwrap().clips.is_empty());
     let standalone = moved.skeletal_motion_by_name("legacy-only").unwrap();
-    assert_eq!(
-        standalone.skeletal.as_ref().unwrap().channels,
-        skeletal.channels
-    );
+    let standalone_channels = &standalone.skeletal.as_ref().unwrap().channels;
+    let mut standalone_ids = standalone_channels.timeline_ids();
+    let mut expected = skeletal.channels.as_ref().clone();
+    expected.assign_timeline_ids(true, || standalone_ids.next().unwrap().to_owned());
+    assert_eq!(&expected, standalone_channels.as_ref());
     assert_ne!(&standalone.id, id);
     let saved = native_bytes_with_resources(&moved, &loaded.resources);
     assert!(project_json(&saved)["document"]["rig"]
@@ -462,6 +481,56 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
         .map(|event| event.int)
         .collect();
     assert_eq!(payloads, [1, 2, 3]);
+}
+
+#[test]
+fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted_in_v29() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&fixture)
+        .unwrap();
+    let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
+    let mut wire = project_json(&bytes);
+    let motions = wire["document"]["animation_assets"]["motions"]
+        .as_array_mut()
+        .unwrap();
+    for motion in motions {
+        remove_skeletal_timeline_ids(&mut motion["skeletal"]["channels"]);
+    }
+    assert_eq!(
+        load_native(&replace_project_json(&bytes, &wire))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT"
+    );
+    wire["format_version"] = 28.into();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("legacy.zipzi");
+    fs::write(&path, replace_project_json(&bytes, &wire)).unwrap();
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let loaded = io.load(&path, || true).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let mut upgraded = project_json(&saved);
+    assert_eq!(upgraded["format_version"], 29);
+    let reopened = load_native(&saved).unwrap();
+    let mut ids = std::collections::HashSet::new();
+    for id in loaded.document.motion_order() {
+        let motion = loaded.document.motion(id).unwrap();
+        assert_eq!(reopened.motion(id), Some(motion));
+        for id in motion.skeletal.as_ref().unwrap().channels.timeline_ids() {
+            assert!(uuid::Uuid::parse_str(id).is_ok() && ids.insert(id));
+        }
+    }
+    assert!(!ids.is_empty());
+    upgraded["format_version"] = 28.into();
+    for motion in upgraded["document"]["animation_assets"]["motions"]
+        .as_array_mut()
+        .unwrap()
+    {
+        remove_skeletal_timeline_ids(&mut motion["skeletal"]["channels"]);
+    }
+    assert_eq!(upgraded, wire);
 }
 
 #[test]

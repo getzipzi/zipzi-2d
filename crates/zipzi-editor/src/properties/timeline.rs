@@ -5,7 +5,8 @@ use crate::curve_authoring as curves;
 use zipzi_contract::kernel_commands::MotionInterpolation;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
 use zipzi_editor_core::{
-    Inspection, InspectionSource, TimelineCommand, TimelineKeyRef, TimelineMixed, TimelineRowId,
+    Inspection, InspectionSource, TimelineChannelId, TimelineCommand, TimelineKeyRef,
+    TimelineMixed, TimelineRowId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -117,15 +118,18 @@ impl TimelineTarget {
                         TIME.range(0., projection.duration, 1. / f64::from(projection.fps));
                     time.readonly = !key.time_editable;
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
-                    let mut value = VALUE;
-                    value.readonly = !projection.tracks[&key.reference.track_id].editable;
-                    if let Some((min, max)) = projection
-                        .channel(&projection.tracks[&key.reference.track_id].channel)
-                        .and_then(|channel| channel.range)
-                    {
-                        value = value.range(min.into(), max.into(), 0.001);
+                    let track = &projection.tracks[&key.reference.track_id];
+                    if track.curve.is_some() {
+                        let mut value = VALUE;
+                        value.readonly = !track.editable;
+                        if let Some((min, max)) = projection
+                            .channel(&track.channel)
+                            .and_then(|channel| channel.range)
+                        {
+                            value = value.range(min.into(), max.into(), 0.001);
+                        }
+                        fields.push(FieldSpec::new(value, "timeline.value", FieldEditor::Number));
                     }
-                    fields.push(FieldSpec::new(value, "timeline.value", FieldEditor::Number));
                 }
                 let settings = projection.curve_settings(keys, false);
                 let mut specs = vec![
@@ -195,6 +199,7 @@ impl TimelineTarget {
                 if let Some(row) = projection.rows.iter().find(|r| &r.id == row)
                     && let Some(channel) =
                         row.channel.as_ref().and_then(|id| projection.channel(id))
+                    && !matches!(channel.id, TimelineChannelId::Skeletal(_))
                     && (row.track_id.is_some() || channel.tracks.len() <= 1)
                 {
                     let (min, max) = channel.range.unwrap_or((-1e9, 1e9));
@@ -312,7 +317,9 @@ impl TimelineTarget {
                     .iter()
                     .find(|r| &r.id == row)
                     .ok_or_else(|| anyhow::anyhow!("Channel no longer exists"))?;
-                if let Some(channel) = row.channel.as_ref().and_then(|id| projection.channel(id)) {
+                if let Some(channel) = row.channel.as_ref().and_then(|id| projection.channel(id))
+                    && !matches!(channel.id, TimelineChannelId::Skeletal(_))
+                {
                     let value =
                         projection
                             .raw_value(

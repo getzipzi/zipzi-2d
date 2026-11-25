@@ -114,6 +114,9 @@ impl TimelineClipboard {
                 .channel(channel_id)
                 .ok_or_else(|| anyhow::anyhow!("Paste target no longer exists"))?;
             ensure!(channel.editable, "Paste target is read-only");
+            let scalar_target = channel_id
+                .target()
+                .ok_or_else(|| anyhow::anyhow!("Channel has no scalar target"))?;
             ensure!(
                 std::mem::discriminant(channel_id) == std::mem::discriminant(&copied.channel),
                 "Incompatible paste target type"
@@ -246,7 +249,7 @@ impl TimelineClipboard {
             }
             let mut track = original.unwrap_or_else(|| MotionTrack {
                 id: target_id.clone(),
-                target: channel_id.target(),
+                target: scalar_target,
                 initial: merged[0].0.clone(),
                 segments: Arc::new(vec![]),
                 fade_in: None,

@@ -44,9 +44,24 @@ pub struct ScalarCurve {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct ScalarTrack {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub initial_key_id: String,
     pub target: String,
     pub channel: Channel,
     pub curve: ScalarCurve,
+}
+
+impl ScalarTrack {
+    pub fn keys(&self) -> impl Iterator<Item = (&str, MotionPoint)> {
+        std::iter::once((self.initial_key_id.as_str(), self.curve.initial)).chain(
+            self.curve
+                .segments
+                .iter()
+                .map(|segment| (segment.key_id.as_str(), segment.end)),
+        )
+    }
 }
 
 #[derive(
@@ -80,6 +95,8 @@ pub enum Channel {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct AttachmentTrack {
+    #[serde(default)]
+    pub id: String,
     pub slot: String,
     pub keys: Vec<AttachmentKey>,
 }
@@ -182,6 +199,9 @@ impl LegacyRigClip {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct ScalarSegment {
+    /// Stable endpoint identity. Deform interpolation samples have no editable identity.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key_id: String,
     pub end: MotionPoint,
     pub stepped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -233,6 +253,8 @@ impl BoneChannel {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct AttachmentKey {
+    #[serde(default)]
+    pub id: String,
     pub time: f32,
     pub placeholder_id: Option<String>,
 }
@@ -384,6 +406,47 @@ pub struct AttachmentSequence {
 }
 
 impl SkeletalChannels {
+    pub fn timeline_ids(&self) -> impl Iterator<Item = &str> {
+        self.scalars
+            .iter()
+            .flat_map(|track| {
+                std::iter::once(track.id.as_str()).chain(track.keys().map(|(id, _)| id))
+            })
+            .chain(self.attachments.iter().flat_map(|track| {
+                std::iter::once(track.id.as_str())
+                    .chain(track.keys.iter().map(|key| key.id.as_str()))
+            }))
+    }
+
+    pub fn assign_timeline_ids(&mut self, renew: bool, mut allocate: impl FnMut() -> String) {
+        let mut assign = |id: &mut String| {
+            if renew || id.is_empty() {
+                *id = allocate();
+            }
+        };
+        for track in &mut self.scalars {
+            assign(&mut track.id);
+            assign(&mut track.initial_key_id);
+            if renew
+                || track
+                    .curve
+                    .segments
+                    .iter()
+                    .any(|segment| segment.key_id.is_empty())
+            {
+                for segment in Arc::make_mut(&mut track.curve.segments) {
+                    assign(&mut segment.key_id);
+                }
+            }
+        }
+        for track in &mut self.attachments {
+            assign(&mut track.id);
+            for key in &mut track.keys {
+                assign(&mut key.id);
+            }
+        }
+    }
+
     pub fn has_pose_channels(&self) -> bool {
         !self.scalars.is_empty()
             || !self.attachments.is_empty()

@@ -55,7 +55,9 @@ Bone 和可选显示属性已进入同一条按 ID 写入的记录。Editor 属�
 
 v28 将连续骨骼和约束通道、换装、槽序、sequence、deform 与物理 reset 保存在 `MotionClip.skeletal`。事件名称、时间、ID 和可选音频等载荷保存在同一条 MotionEvent。动作复制、删除、播放和整体时间伸缩使用同一份记录。原有导入绑定名可以继续查找，动作队列按 Motion ID 绑定。
 
-打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称、时间和出现顺序合并。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。下一批工作给骨骼和离散轨道的单个键增加稳定身份，并接入时间轴的多轨选择与改时。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
+打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称、时间和出现顺序合并。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
+
+v29 为骨骼、约束、槽颜色与换装轨道及其键持久化 ID。旧项目打开时补齐 ID，复制动作时为副本重新分配。时间轴概览中可选择这些键，与参数键和事件一起调整时间范围，也可以横向拖动这些键。连续通道按相邻键的新区间缩放内部采样点，换装键保留原来的附件选择。曲线值编辑以及槽序、sequence、deform 与物理 reset 键的时间轴接入留在后续阶段。[时间轴回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
 
 ## 格式升级与验收
 

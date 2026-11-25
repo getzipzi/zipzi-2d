@@ -20,7 +20,15 @@ impl Editor {
         };
         let editable = projection.editable && self.animation().is_some_and(|a| !a.playing);
         match id {
-            TimelineCopy => !view.keys.is_empty(),
+            TimelineCopy => {
+                !view.keys.is_empty()
+                    && view.keys.iter().all(|key| {
+                        projection
+                            .tracks
+                            .get(&key.track_id)
+                            .is_some_and(|track| track.curve.is_some())
+                    })
+            }
             TimelineDelete => {
                 editable
                     && (!view.keys.is_empty() || !view.events.is_empty())

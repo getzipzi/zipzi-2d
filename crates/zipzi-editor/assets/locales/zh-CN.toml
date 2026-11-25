@@ -690,6 +690,7 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+skeleton = "骨架"
 loop_create = "Shift＋拖动或右键创建循环区间"
 loop_from_playhead = "从播放头到此处创建循环区间"
 loop_enable = "单击启用循环"

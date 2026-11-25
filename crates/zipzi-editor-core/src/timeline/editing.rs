@@ -204,9 +204,11 @@ impl TimelineEdit {
                 );
                 for key in keys {
                     validate_key(key)?;
+                    let track = &projection.tracks[&key.track_id];
                     ensure!(
-                        projection.tracks[&key.track_id].editable,
-                        "Track is read-only"
+                        track.editable
+                            || (*value_delta == 0. && projection.key(key).unwrap().time_editable),
+                        "Key movement is unavailable"
                     );
                 }
                 if *time_delta == 0. && *value_delta == 0. {
@@ -481,7 +483,9 @@ impl TimelineEdit {
         } else {
             clip.tracks.push(MotionTrack {
                 id: self.track_id.clone(),
-                target: channel_id.target(),
+                target: channel_id
+                    .target()
+                    .ok_or_else(|| anyhow::anyhow!("Channel has no scalar target"))?,
                 initial: MotionKey {
                     id: self.key_id.clone(),
                     time,

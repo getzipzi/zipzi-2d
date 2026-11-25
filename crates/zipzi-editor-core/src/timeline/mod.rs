@@ -24,6 +24,7 @@ pub enum TimelineChannelId {
     Parameter(String),
     Model(String),
     PartOpacity(String),
+    Skeletal(String),
     Unresolved {
         category: String,
         runtime_id: String,
@@ -31,9 +32,9 @@ pub enum TimelineChannelId {
 }
 
 impl TimelineChannelId {
-    pub fn target(&self) -> zipzi_core::document::MotionTrackTarget {
+    pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
         use zipzi_core::document::MotionTrackTarget as T;
-        match self {
+        Some(match self {
             Self::Parameter(id) => T::Parameter {
                 parameter_id: id.clone(),
             },
@@ -43,6 +44,7 @@ impl TimelineChannelId {
             Self::PartOpacity(id) => T::PartOpacity {
                 part_id: id.clone(),
             },
+            Self::Skeletal(_) => return None,
             Self::Unresolved {
                 category,
                 runtime_id,
@@ -50,7 +52,7 @@ impl TimelineChannelId {
                 category: category.clone(),
                 runtime_id: runtime_id.clone(),
             },
-        }
+        })
     }
     pub fn from_target(target: &zipzi_core::document::MotionTrackTarget) -> Self {
         use zipzi_core::document::MotionTrackTarget as T;
@@ -78,6 +80,7 @@ pub enum TimelineCategory {
     Model,
     Parts,
     Unresolved,
+    Skeletal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

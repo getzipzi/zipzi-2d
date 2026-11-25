@@ -380,6 +380,16 @@
     "AttachmentKey": {
       "fields": [
         {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
           "doc": "",
           "name": "time",
           "rust_name": "time",
@@ -452,6 +462,16 @@
     },
     "AttachmentTrack": {
       "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
         {
           "doc": "",
           "name": "slot",
@@ -17887,6 +17907,16 @@
       "doc": "Interior time coordinates can reverse on exported cubic curves. Keep their source order.",
       "fields": [
         {
+          "default": "",
+          "doc": "Stable endpoint identity. Deform interpolation samples have no editable identity.",
+          "name": "key_id",
+          "rust_name": "key_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
           "doc": "",
           "name": "end",
           "rust_name": "end",
@@ -17927,6 +17957,26 @@
     },
     "ScalarTrack": {
       "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": "",
+          "doc": "",
+          "name": "initial_key_id",
+          "rust_name": "initial_key_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
         {
           "doc": "",
           "name": "target",

@@ -13,6 +13,7 @@ class AttachmentKey(Value):
     """AttachmentKey contract value.
     """
     _type = 'AttachmentKey'
+    id: str = field(default_factory=lambda: _default(AttachmentKey, 'id'))
     time: float
     placeholder_id: str | None = None
 
@@ -21,6 +22,7 @@ class AttachmentTrack(Value):
     """AttachmentTrack contract value.
     """
     _type = 'AttachmentTrack'
+    id: str = field(default_factory=lambda: _default(AttachmentTrack, 'id'))
     slot: str
     keys: tuple[AttachmentKey, ...]
 
@@ -890,8 +892,12 @@ class ScalarCurve(Value):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarSegment(Value):
     """Interior time coordinates can reverse on exported cubic curves. Keep their source order.
+
+    Fields:
+    key_id: Stable endpoint identity. Deform interpolation samples have no editable identity.
     """
     _type = 'ScalarSegment'
+    key_id: str = field(default_factory=lambda: _default(ScalarSegment, 'key_id'))
     end: MotionPoint
     stepped: bool
     interior: tuple[MotionPoint, ...] = field(default_factory=lambda: _default(ScalarSegment, 'interior'))
@@ -901,6 +907,8 @@ class ScalarTrack(Value):
     """ScalarTrack contract value.
     """
     _type = 'ScalarTrack'
+    id: str = field(default_factory=lambda: _default(ScalarTrack, 'id'))
+    initial_key_id: str = field(default_factory=lambda: _default(ScalarTrack, 'initial_key_id'))
     target: str
     channel: Channel
     curve: ScalarCurve

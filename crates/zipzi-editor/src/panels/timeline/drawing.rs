@@ -86,9 +86,9 @@ impl Scene {
                             self.key.time,
                             self.key.size.width.as_f32(),
                         ) as f32;
-                        let index = track.curve.segment_index(time);
-                        (index < track.curve.segments.len())
-                            .then(|| track.keys[index].reference.clone())
+                        let curve = track.curve.as_ref()?;
+                        let index = curve.segment_index(time);
+                        (index < curve.segments.len()).then(|| track.keys[index].reference.clone())
                     });
                     closest = Some(Hit::Curve(channel.clone(), key));
                 }
@@ -271,22 +271,19 @@ impl Timeline {
         let mut min = f64::INFINITY;
         let mut max = f64::NEG_INFINITY;
         for track in selected_tracks(projection, state) {
+            let Some(curve) = track.curve.as_ref() else {
+                continue;
+            };
             let range = track_range(projection, &track.id);
             for value in [range.0, range.1]
                 .into_iter()
                 .chain(track.keys.iter().map(|key| key.value as f64))
-                .chain(
-                    track
-                        .curve
-                        .segments
-                        .iter()
-                        .flat_map(|segment| match segment {
-                            CompiledSegment::Bezier {
-                                control1, control2, ..
-                            } => vec![control1.value as f64, control2.value as f64],
-                            _ => vec![],
-                        }),
-                )
+                .chain(curve.segments.iter().flat_map(|segment| match segment {
+                    CompiledSegment::Bezier {
+                        control1, control2, ..
+                    } => vec![control1.value as f64, control2.value as f64],
+                    _ => vec![],
+                }))
             {
                 let value = display_value(value, state.normalized, range);
                 min = min.min(value);
@@ -374,6 +371,9 @@ fn build_scene(
         }
     } else {
         for track in selected_tracks(projection, state) {
+            let Some(curve) = track.curve.as_ref() else {
+                continue;
+            };
             let color = channel_color(projection, &track.channel);
             let scale = track_range(projection, &track.id);
             let y = |value: f32| {
@@ -392,7 +392,7 @@ fn build_scene(
             let end = state.time_range.1;
             points.push(position(
                 start,
-                sample_motion_curve(&track.curve, start as f32, projection.restricted_beziers),
+                sample_motion_curve(curve, start as f32, projection.restricted_beziers),
             ));
             let first = track
                 .keys
@@ -403,13 +403,8 @@ fn build_scene(
                 .partition_point(|key| key.time <= end)
                 .saturating_sub(first)
                 + 1;
-            for (segment_index, segment) in track
-                .curve
-                .segments
-                .iter()
-                .enumerate()
-                .skip(first)
-                .take(count)
+            for (segment_index, segment) in
+                curve.segments.iter().enumerate().skip(first).take(count)
             {
                 let a = &track.keys[segment_index];
                 let b = &track.keys[segment_index + 1];
@@ -454,19 +449,11 @@ fn build_scene(
                     CompiledSegment::Linear { .. } => {
                         points.push(position(
                             left,
-                            sample_motion_curve(
-                                &track.curve,
-                                left as f32,
-                                projection.restricted_beziers,
-                            ),
+                            sample_motion_curve(curve, left as f32, projection.restricted_beziers),
                         ));
                         points.push(position(
                             right,
-                            sample_motion_curve(
-                                &track.curve,
-                                right as f32,
-                                projection.restricted_beziers,
-                            ),
+                            sample_motion_curve(curve, right as f32, projection.restricted_beziers),
                         ));
                     }
                     CompiledSegment::Bezier { .. } => {
@@ -480,7 +467,7 @@ fn build_scene(
                             points.push(position(
                                 time,
                                 sample_motion_curve(
-                                    &track.curve,
+                                    curve,
                                     time as f32,
                                     projection.restricted_beziers,
                                 ),
@@ -491,7 +478,7 @@ fn build_scene(
             }
             points.push(position(
                 end,
-                sample_motion_curve(&track.curve, end as f32, projection.restricted_beziers),
+                sample_motion_curve(curve, end as f32, projection.restricted_beziers),
             ));
             scene.strokes.push(Stroke {
                 points,

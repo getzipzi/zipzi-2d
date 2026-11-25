@@ -45,28 +45,45 @@ impl CurveWorkspace {
                 .enumerate()
                 .map(|(index, track)| (track.id.as_str(), index))
                 .collect();
-            let mut selected_keys = HashMap::<usize, HashSet<&str>>::new();
+            let mut by_track = HashMap::<&str, HashSet<&str>>::new();
             for key in keys {
-                let index = *tracks
-                    .get(key.track_id.as_str())
-                    .ok_or_else(|| error("MISSING_MOTION_TRACK", &key.track_id))?;
-                if !selected_keys.entry(index).or_default().insert(&key.key_id) {
+                if !by_track
+                    .entry(&key.track_id)
+                    .or_default()
+                    .insert(&key.key_id)
+                {
                     return Err(error("DUPLICATE_MOTION_KEY_EDIT", &key.key_id));
                 }
             }
-            for (&index, selected) in &selected_keys {
-                let track = &clip.tracks[index];
-                editable(track)?;
-                let by_id: HashMap<_, _> = track
-                    .keys()
-                    .map(|key| (key.id.as_str(), key.time))
-                    .collect();
-                for &id in selected {
-                    include(
-                        *by_id
+            let mut selected_keys = Vec::new();
+            let mut skeletal_keys = Vec::new();
+            for (track_id, selected) in by_track {
+                if let Some(&index) = tracks.get(track_id) {
+                    let track = &clip.tracks[index];
+                    editable(track)?;
+                    let by_id: HashMap<_, _> = track
+                        .keys()
+                        .map(|key| (key.id.as_str(), key.time))
+                        .collect();
+                    for &id in &selected {
+                        include(
+                            *by_id
+                                .get(id)
+                                .ok_or_else(|| error("MISSING_MOTION_KEY", id))?,
+                        );
+                    }
+                    selected_keys.push((index, selected));
+                } else {
+                    let by_id = skeletal::track_points(clip, track_id)?;
+                    let mut points = HashMap::with_capacity(selected.len());
+                    for id in selected {
+                        let point = *by_id
                             .get(id)
-                            .ok_or_else(|| error("MISSING_MOTION_KEY", id))?,
-                    );
+                            .ok_or_else(|| error("MISSING_MOTION_KEY", id))?;
+                        include(point.time);
+                        points.insert(id, point);
+                    }
+                    skeletal_keys.push((track_id, points));
                 }
             }
             let by_id: HashMap<_, _> = clip
@@ -128,6 +145,18 @@ impl CurveWorkspace {
                     fps,
                     restricted,
                 )?;
+            }
+            for (track, mut edits) in skeletal_keys {
+                for (id, point) in &mut edits {
+                    point.time = transform.time(point.time);
+                    check_time(duration, point.time, id)?;
+                }
+                let channels = &mut clip
+                    .skeletal
+                    .as_mut()
+                    .expect("selected skeletal keys")
+                    .channels;
+                skeletal::move_track(document, &clip.id, Arc::make_mut(channels), track, &edits)?;
             }
             let mut events_moved = false;
             for index in selected_events {

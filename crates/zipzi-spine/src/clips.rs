@@ -244,6 +244,7 @@ fn compile_points(
     for pair in keys.windows(2) {
         let end = pair[1].0;
         let mut segment = ScalarSegment {
+            key_id: String::new(),
             end,
             stepped: false,
             interior: vec![],
@@ -371,6 +372,8 @@ pub fn import_animation(
                             })
                             .collect::<Result<Vec<_>, Status>>()?;
                         tracks.scalars.push(ScalarTrack {
+                            id: String::new(),
+                            initial_key_id: String::new(),
                             target: c.id.clone(),
                             channel: Channel::Constraint(ch),
                             curve: compile_points(&id, &points, 1, 0)?,
@@ -416,6 +419,8 @@ pub fn import_animation(
                 let targets = channels(&kind).ok_or_else(|| unsupported(&path))?;
                 for (axis, &channel) in targets.iter().enumerate() {
                     tracks.scalars.push(ScalarTrack {
+                        id: String::new(),
+                        initial_key_id: String::new(),
                         target: rig.bones[index].id.clone(),
                         channel: Channel::Bone(channel),
                         curve: numeric_curve(&path, &keys, targets, axis)?,
@@ -451,11 +456,13 @@ pub fn import_animation(
                         super::regions::add_placeholder(slot, name)
                     });
                     timeline.push(AttachmentKey {
+                        id: String::new(),
                         time: key.time,
                         placeholder_id: id,
                     });
                 }
                 tracks.attachments.push(AttachmentTrack {
+                    id: String::new(),
                     slot: slot.id.clone(),
                     keys: timeline,
                 });
@@ -704,6 +711,8 @@ fn color_tracks(
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
             Ok(ScalarTrack {
+                id: String::new(),
+                initial_key_id: String::new(),
                 target: id.to_owned(),
                 channel,
                 curve: compile_points(path, &points, channels.len(), axis)?,
@@ -783,6 +792,8 @@ fn constraint_tracks(
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
             out.scalars.push(ScalarTrack {
+                id: String::new(),
+                initial_key_id: String::new(),
                 target: c.id.clone(),
                 channel: Channel::Constraint(ch),
                 curve: compile_points(&name, &points, axes, i)?,

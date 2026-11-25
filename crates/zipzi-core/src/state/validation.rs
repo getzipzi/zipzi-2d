@@ -169,6 +169,13 @@ impl Content {
             }
         }
         for clip in self.motions.shared_map().values() {
+            for id in clip
+                .skeletal
+                .iter()
+                .flat_map(|motion| motion.channels.timeline_ids())
+            {
+                admit(id)?;
+            }
             for track in &clip.tracks {
                 admit(track.id.as_str())?;
                 for key in track.keys() {

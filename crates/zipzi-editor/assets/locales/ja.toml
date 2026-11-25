@@ -676,6 +676,7 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+skeleton = "スケルトン"
 loop_create = "Shift＋ドラッグまたは右クリックでループを作成"
 loop_from_playhead = "再生ヘッドからここまでをループ範囲に設定"
 loop_enable = "クリックしてループを有効化"

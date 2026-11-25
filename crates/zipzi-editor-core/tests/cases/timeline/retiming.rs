@@ -142,3 +142,195 @@ fn retiming_candidates_use_the_baseline_and_publish_one_mixed_edit() -> anyhow::
     );
     Ok(())
 }
+
+#[test]
+fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow::Result<()> {
+    use std::sync::Arc;
+    use zipzi_core::document::{
+        MotionCurve, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+    };
+    use zipzi_project::{ProjectImporter, ProjectIo, ResourceStore};
+
+    let temp = tempfile::tempdir()?;
+    std::fs::write(
+        temp.path().join("page.png"),
+        include_bytes!("../../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        temp.path().join("rig.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    let json = temp.path().join("rig.json");
+    std::fs::write(
+        &json,
+        r#"{
+            "skeleton":{"spine":"4.3.26"},
+            "bones":[{"name":"root"}],
+            "slots":[{"name":"face","bone":"root","attachment":"tile"}],
+            "skins":[{"name":"default","attachments":{"face":{"tile":{"width":2,"height":2}}}}],
+            "animations":{"wave":{
+                "bones":{"root":{"translatex":[{"curve":[0.18,1.1,0.31,14]},{"time":0.5,"value":10},{"time":1,"value":20}]}},
+                "slots":{"face":{"attachment":[{"name":"tile"},{"time":0.5}]}}
+            }}
+        }"#,
+    )?;
+    let imported = ProjectImporter::default().import_spine(&json)?;
+    let motion_id = imported.document.motion_order()[0].clone();
+    let mut clip = imported.document.motion(&motion_id).unwrap().clone();
+    clip.tracks.push(MotionTrack {
+        id: id(8),
+        target: MotionTrackTarget::Parameter {
+            parameter_id: id(2),
+        },
+        initial: MotionKey {
+            id: id(10),
+            time: 0.,
+            value: 0.,
+        },
+        segments: Arc::new(vec![MotionSegment::new(
+            MotionKey {
+                id: id(11),
+                time: 0.5,
+                value: 1.,
+            },
+            MotionCurve::Linear {},
+        )]),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    });
+    clip.events.push(MotionEvent {
+        id: id(40),
+        time: 0.25,
+        value: "Cue".into(),
+        extensions: Default::default(),
+        skeletal: None,
+    });
+    let mut builder = imported.document.builder();
+    builder.create_parameter(zipzi_core::Parameter {
+        id: id(2),
+        name: "X".into(),
+        runtime_id: "ParamX".into(),
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    builder.replace_motion(clip.clone())?;
+    let state = builder.freeze()?.state;
+    let original_pose = zipzi_animation::skeletal::SkeletalClip::bind_motion(&state, &motion_id)?;
+    let original_x = original_pose.sample(0.4)?.locals[0].x;
+    let mut locked = state.builder();
+    let mut editor_state = state.editor_state().clone();
+    let mut changed = clip.clone();
+    let track = &mut Arc::make_mut(&mut changed.skeletal.as_mut().unwrap().channels).scalars[0];
+    let segments = Arc::make_mut(&mut track.curve.segments);
+    assert!(!segments[0].interior.is_empty());
+    editor_state
+        .objects
+        .entry(segments[1].key_id.clone())
+        .or_default()
+        .locked = true;
+    locked.set_editor_state(editor_state)?;
+    segments[0].end.time = 0.75;
+    assert_eq!(
+        locked.replace_authored_motion(changed).unwrap_err().code,
+        "OBJECT_LOCKED"
+    );
+
+    let path = temp.path().join("before.zipzi");
+    ProjectIo::new(temp.path(), ResourceStore::default()).save(
+        &state,
+        &imported.resources,
+        &path,
+        None,
+        || true,
+    )?;
+    let mut editor = Editor::from_document(Document::open(&path)?);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: motion_id.clone(),
+            entry: None,
+        },
+    )?;
+    editor.update_timeline_view(document, |view| view.snap = false)?;
+
+    let channels = &clip.skeletal.as_ref().unwrap().channels;
+    let projection = editor.timeline_projection().unwrap();
+    let bone = projection.tracks[&channels.scalars[0].id].keys[1]
+        .reference
+        .clone();
+    let attachment = projection.tracks[&channels.attachments[0].id].keys[1]
+        .reference
+        .clone();
+    let initial = projection.tracks[&id(8)].keys[0].reference.clone();
+    let parameter = projection.tracks[&id(8)].keys[1].reference.clone();
+    assert!(
+        projection
+            .visible_rows(editor.timeline_view().unwrap())
+            .iter()
+            .any(|row| row.track_id.as_deref() == Some(&bone.track_id))
+    );
+
+    editor.update_timeline_view(document, |view| {
+        view.keys
+            .extend([initial, parameter.clone(), bone.clone(), attachment.clone()]);
+        view.events.insert(id(40));
+    })?;
+    let selection = projection
+        .retime_selection(editor.timeline_view().unwrap())
+        .unwrap();
+    let retime = |time| selection.command(MotionRetimeFixedEnd::Earliest, time);
+    let collision = editor.execute_timeline(document, retime(1.)).unwrap_err();
+    assert_eq!(
+        collision.downcast_ref::<zipzi_core::Status>().unwrap().code,
+        "MOTION_KEY_COLLISION",
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    editor.execute_timeline(document, retime(0.75))?;
+    let projection = editor.timeline_projection().unwrap();
+    for key in [&parameter, &bone, &attachment] {
+        assert_eq!(projection.key(key).unwrap().time, 0.75);
+    }
+    assert_eq!(projection.events[0].time, 0.375);
+
+    let state = editor.document().unwrap().skeletal_document();
+    let bound = zipzi_animation::skeletal::SkeletalClip::bind_motion(&state, &motion_id)?;
+    assert!((bound.sample(0.6)?.locals[0].x - original_x).abs() < 1e-5);
+    assert!(bound.sample(0.6)?.slots[0].placeholder_id.is_some());
+    assert!(bound.sample(0.75)?.slots[0].placeholder_id.is_none());
+
+    editor.execute_timeline(
+        document,
+        TimelineCommand::MoveKeys {
+            keys: vec![bone.clone(), attachment.clone()],
+            anchor: bone.clone(),
+            time_delta: -0.125,
+            value_delta: 0.,
+        },
+    )?;
+    let after = editor.timeline_projection().unwrap();
+    assert_eq!(after.key(&bone).unwrap().time, 0.625);
+    assert_eq!(after.key(&attachment).unwrap().time, 0.625);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&attachment)
+            .unwrap()
+            .time,
+        0.75
+    );
+    editor.execute(EditorCommand::Redo)?;
+    let path = temp.path().join("retimed-skeleton.zipzi");
+    let save = editor.prepare_save(document, &path, false)?;
+    editor.finish_save(&mut save.run())?;
+    let reopened = Document::open(&path)?;
+    assert_eq!(
+        reopened.motion_definition(&motion_id),
+        editor.document().unwrap().motion_definition(&motion_id),
+    );
+    Ok(())
+}

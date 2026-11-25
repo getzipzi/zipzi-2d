@@ -1,6 +1,7 @@
 //! Value-only motion workspace; curves retain their shared payloads.
 use super::*;
 use crate::document::MotionCurve;
+use crate::skeleton::{ScalarSegment, ScalarTrack, SkeletalChannels};
 
 pub(crate) struct MotionChanges {
     pub groups: Vec<MotionGroup>,
@@ -29,6 +30,38 @@ fn key_contexts(track: &MotionTrack) -> impl Iterator<Item = MotionKeyContext<'_
             key,
             incoming,
             outgoing: track.segments.get(i),
+        })
+}
+
+#[derive(PartialEq)]
+struct ScalarKeyContext<'a> {
+    point: MotionPoint,
+    incoming: Option<(MotionPoint, &'a ScalarSegment)>,
+    outgoing: Option<&'a ScalarSegment>,
+}
+
+fn scalar_key_contexts(track: &ScalarTrack) -> impl Iterator<Item = (&str, ScalarKeyContext<'_>)> {
+    let segments = track.curve.segments.iter();
+    let incoming = std::iter::once(None).chain(
+        track
+            .keys()
+            .map(|(_, point)| point)
+            .zip(segments.clone())
+            .map(Some),
+    );
+    track
+        .keys()
+        .zip(incoming)
+        .zip(segments.map(Some).chain([None]))
+        .map(|(((id, point), incoming), outgoing)| {
+            (
+                id,
+                ScalarKeyContext {
+                    point,
+                    incoming,
+                    outgoing,
+                },
+            )
         })
 }
 
@@ -181,6 +214,71 @@ impl Model<'_> {
             for e in &old.events {
                 if events.get(&e.id).copied() != Some(e) && self.editor_state().get(&e.id).locked {
                     return Err(Status::error("OBJECT_LOCKED", &e.id));
+                }
+            }
+            if old.skeletal != clip.skeletal {
+                if let Some(previous) = &old.skeletal {
+                    self.validate_skeletal_motion_unlocked(
+                        &previous.channels,
+                        clip.skeletal.as_ref().map(|next| next.channels.as_ref()),
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_skeletal_motion_unlocked(
+        &self,
+        previous: &SkeletalChannels,
+        next: Option<&SkeletalChannels>,
+    ) -> Result<(), Status> {
+        let state = self.editor_state();
+        let scalars: HashMap<_, _> = next
+            .into_iter()
+            .flat_map(|channels| &channels.scalars)
+            .map(|track| (track.id.as_str(), track))
+            .collect();
+        for track in &previous.scalars {
+            let next = scalars.get(track.id.as_str()).copied();
+            if next == Some(track) {
+                continue;
+            }
+            if state.get(&track.id).locked {
+                return Err(Status::error("OBJECT_LOCKED", &track.id));
+            }
+            let mut locked = scalar_key_contexts(track)
+                .filter(|(id, _)| state.get(id).locked)
+                .peekable();
+            if locked.peek().is_some() {
+                let new_keys: HashMap<_, _> = next
+                    .filter(|next| next.target == track.target && next.channel == track.channel)
+                    .into_iter()
+                    .flat_map(scalar_key_contexts)
+                    .collect();
+                for (id, context) in locked {
+                    if new_keys.get(id) != Some(&context) {
+                        return Err(Status::error("OBJECT_LOCKED", id));
+                    }
+                }
+            }
+        }
+        let attachments: HashMap<_, _> = next
+            .into_iter()
+            .flat_map(|channels| &channels.attachments)
+            .map(|track| (track.id.as_str(), track))
+            .collect();
+        for track in &previous.attachments {
+            let next = attachments.get(track.id.as_str()).copied();
+            if next == Some(track) {
+                continue;
+            }
+            if state.get(&track.id).locked {
+                return Err(Status::error("OBJECT_LOCKED", &track.id));
+            }
+            for key in track.keys.iter().filter(|key| state.get(&key.id).locked) {
+                if !next.is_some_and(|next| next.slot == track.slot && next.keys.contains(key)) {
+                    return Err(Status::error("OBJECT_LOCKED", &key.id));
                 }
             }
         }
@@ -401,6 +499,8 @@ impl Model<'_> {
                 clip.id = id;
                 clip.name = name;
                 if let Some(skeletal) = clip.skeletal.as_mut() {
+                    Arc::make_mut(&mut skeletal.channels)
+                        .assign_timeline_ids(true, || uuid::Uuid::new_v4().to_string());
                     let used = |name: &str| {
                         self.content.motions.values().any(|other| {
                             other
@@ -1247,6 +1347,12 @@ fn clip_ids(c: &MotionClip) -> Vec<String> {
         .iter()
         .flat_map(|t| std::iter::once(t.id.clone()).chain(t.keys().map(|k| k.id.clone())))
         .chain(c.events.iter().map(|e| e.id.clone()))
+        .chain(
+            c.skeletal
+                .iter()
+                .flat_map(|s| s.channels.timeline_ids())
+                .map(str::to_owned),
+        )
         .collect()
 }
 

@@ -1,6 +1,7 @@
 //! Value-only curve algorithms. Commands install the resulting clip through Builder.
 //! No source registry, Session, history or publication state is retained here.
 mod retiming;
+mod skeletal;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use zipzi_core::document::MotionCurve;
@@ -375,6 +376,20 @@ impl CurveWorkspace {
             }
             let restricted = clip.restricted_beziers;
             for (id, points) in by_track {
+                if !clip.tracks.iter().any(|track| track.id == *id) {
+                    let skeletal = clip
+                        .skeletal
+                        .as_mut()
+                        .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+                    skeletal::move_track(
+                        document,
+                        &clip.id,
+                        Arc::make_mut(&mut skeletal.channels),
+                        id,
+                        &points,
+                    )?;
+                    continue;
+                }
                 let track = track_mut(clip, id)?;
                 let keys: HashMap<_, _> = track.keys().map(|key| (key.id.as_str(), key)).collect();
                 for (&key_id, &point) in &points {

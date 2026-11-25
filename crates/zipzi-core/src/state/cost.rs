@@ -140,11 +140,11 @@ fields! {
     crate::skeleton::LegacyRigClip => [physics_resets,motion_id,scalars,attachments,events,draw_order,deforms,sequences];
     crate::skeleton::SkeletalChannels => [physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
-    crate::skeleton::ScalarTrack => [target, curve];
-    crate::skeleton::ScalarSegment => [interior];
+    crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
+    crate::skeleton::ScalarSegment => [key_id,interior];
     crate::skeleton::ScalarCurve => [segments];
-    crate::skeleton::AttachmentTrack => [slot, keys];
-    crate::skeleton::AttachmentKey => [placeholder_id];
+    crate::skeleton::AttachmentTrack => [id,slot,keys];
+    crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [slots];

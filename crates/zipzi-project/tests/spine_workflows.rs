@@ -130,10 +130,17 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         .document
         .motion(&actor.document.motion_order()[0])
         .unwrap();
-    assert_eq!(
-        copied.skeletal.as_ref().unwrap().channels,
-        original.skeletal.as_ref().unwrap().channels
-    );
+    let original_channels = &original.skeletal.as_ref().unwrap().channels;
+    let copied_channels = &copied.skeletal.as_ref().unwrap().channels;
+    let original_ids: std::collections::HashSet<_> = original_channels.timeline_ids().collect();
+    assert!(!original_ids.is_empty());
+    assert!(copied_channels
+        .timeline_ids()
+        .all(|id| !original_ids.contains(id)));
+    let mut comparable = copied_channels.as_ref().clone();
+    let mut ids = original_channels.timeline_ids();
+    comparable.assign_timeline_ids(true, || ids.next().unwrap().to_owned());
+    assert_eq!(&comparable, original_channels.as_ref());
     assert_eq!(copied.events.len(), original.events.len());
     for (event, source) in copied.events.iter().zip(&original.events) {
         assert_ne!(event.id, source.id);

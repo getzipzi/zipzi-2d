@@ -30,6 +30,12 @@ impl Model<'_> {
                     nested_elsewhere.extend(track.keys().map(|key| key.id.as_str()));
                 }
                 nested_elsewhere.extend(other.events.iter().map(|event| event.id.as_str()));
+                nested_elsewhere.extend(
+                    other
+                        .skeletal
+                        .iter()
+                        .flat_map(|s| s.channels.timeline_ids()),
+                );
             }
             if nested_elsewhere.contains(clip.id.as_str()) {
                 return Status::error("DUPLICATE_ID", &clip.id);
@@ -241,6 +247,19 @@ impl Model<'_> {
                     "INVALID_MOTION_EVENT_TIME",
                     format!("{}.events[{index}]", clip.id),
                 );
+            }
+        }
+        if !identities_validated {
+            for id in clip.skeletal.iter().flat_map(|s| s.channels.timeline_ids()) {
+                if !valid_uuid(id) || !ids.insert(id) {
+                    return Status::error("INVALID_SKELETAL_KEY_ID", id);
+                }
+                if id == clip.id
+                    || base_ids.is_some_and(|ids| ids.contains(id))
+                    || nested_elsewhere.contains(id)
+                {
+                    return Status::error("DUPLICATE_ID", id);
+                }
             }
         }
         Status::ok()
