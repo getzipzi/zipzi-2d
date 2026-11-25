@@ -637,7 +637,7 @@ pub(crate) fn object_payload(
         )?,
         K::Glue => get!(glue),
         K::Offscreen => get!(offscreen),
-        K::Bone => bone::payload(model.rig(), &object.id)?,
+        K::Bone => bone::payload(model.bone_record(&object.id))?,
         K::Texture => get!(asset),
         K::Motion => get!(motion),
         K::Expression => get!(expression),

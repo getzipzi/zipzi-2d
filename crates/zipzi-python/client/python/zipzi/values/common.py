@@ -88,6 +88,7 @@ class ObjectKind(StrEnum):
     PHYSICS_INPUT = 'physics_input'
     PHYSICS_OUTPUT = 'physics_output'
     PHYSICS_NODE = 'physics_node'
+    BONE = 'bone'
 
 class ObjectTarget(Value):
     """A mesh or Part selected by its stable authoring ID.

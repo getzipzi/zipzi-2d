@@ -110,6 +110,101 @@ fn complete_read(rt: &mut Runtime, client: ClientId, job: JobId) -> Result<ReadR
 }
 
 #[test]
+fn bone_commands_and_query_share_an_identity_through_history() {
+    use zipzi_contract::skeleton::{Bone, BoneDisplay, BoneRecord, Inherit};
+    let (mut rt, client, version) = fixture(Default::default());
+    let bone = Bone {
+        id: id(3),
+        name: "Forearm".into(),
+        parent_id: None,
+        length: 10.,
+        inherit: Inherit::Normal,
+        setup: Default::default(),
+    };
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![
+                Command::CreatePart {
+                    value: zipzi_core::Part {
+                        id: id(2),
+                        name: "Arm".into(),
+                        runtime_id: "Arm".into(),
+                        ..Default::default()
+                    },
+                },
+                Command::CreateBone {
+                    part_id: id(2).into(),
+                    bone: bone.clone(),
+                },
+            ],
+        )
+        .unwrap();
+    let created = rt.publish(client, draft, "Create bone").unwrap();
+    let draft = rt.begin_draft(client, created.version).unwrap();
+    let display = BoneDisplay {
+        icon: "circle".into(),
+        ..Default::default()
+    };
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![Command::PutBone {
+                bone: bone.clone(),
+                display: Some(display.clone()),
+            }],
+        )
+        .unwrap();
+    let changed = rt.publish(client, draft, "Edit bone").unwrap();
+    let read = |rt: &Runtime, version| -> BoneRecord {
+        let result = rt
+            .query(
+                client,
+                QuerySource::Published(version),
+                query(ObjectKind::Bone, [id(3)]),
+            )
+            .unwrap();
+        serde_json::from_value(result["value"]["records"][0]["value"].clone()).unwrap()
+    };
+    assert_eq!(
+        read(&rt, changed.version),
+        BoneRecord {
+            bone: bone.clone(),
+            display: Some(display)
+        }
+    );
+    let undone = rt.undo(client, changed.version).unwrap();
+    assert_eq!(
+        read(&rt, undone.version),
+        BoneRecord {
+            bone,
+            display: None
+        }
+    );
+    let draft = rt.begin_draft(client, undone.version).unwrap();
+    let request = zipzi_contract::document::DeletionRequest {
+        roots: vec![zipzi_contract::document::DeletionTarget::Record(
+            zipzi_contract::document::DeletionObject {
+                kind: zipzi_contract::document::DeletionKind::Bone,
+                id: id(3),
+                owner_id: None,
+            },
+        )],
+        ..Default::default()
+    };
+    let (draft, _) = rt
+        .commands(client, draft, vec![Command::Delete { request }])
+        .unwrap();
+    let deleted = rt.publish(client, draft, "Delete bone").unwrap();
+    let snapshot = rt.read_snapshot(client, deleted.version.session).unwrap();
+    assert!(snapshot.snapshot.document().rig().is_none());
+    assert!(snapshot.snapshot.document().part(&id(2)).is_some());
+}
+
+#[test]
 fn manual_mesh_preview_requires_the_exact_candidate_owner_and_sequence() {
     let (mut rt, client, version) = fixture(Default::default());
     let create = rt.begin_draft(client, version).unwrap();

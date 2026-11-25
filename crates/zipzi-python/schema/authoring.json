@@ -1298,6 +1298,241 @@
         }
       ]
     },
+    "Bone": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "parent_id",
+          "rust_name": "parent_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "length",
+          "rust_name": "length",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "inherit",
+          "rust_name": "inherit",
+          "shape": {
+            "kind": "ref",
+            "name": "Inherit"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "setup",
+          "rust_name": "setup",
+          "shape": {
+            "kind": "ref",
+            "name": "BoneLocal"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::Bone",
+      "transparent": false,
+      "tuple": false
+    },
+    "BoneDisplay": {
+      "doc": "Editor-only display attributes from the authored skeleton.",
+      "fields": [
+        {
+          "default": null,
+          "doc": "Packed RGBA in most-to-least significant byte order.",
+          "name": "color",
+          "rust_name": "color",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": "",
+          "doc": "",
+          "name": "icon",
+          "rust_name": "icon",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": 1.0,
+          "doc": "Scale relative to the icon's size in model units.",
+          "name": "icon_size",
+          "rust_name": "icon_size",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "default": 0.0,
+          "doc": "Counterclockwise degrees relative to the bone's world X axis.",
+          "name": "icon_rotation",
+          "rust_name": "icon_rotation",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Hide the modeling overlay while continuing to evaluate this bone.",
+          "name": "hidden",
+          "rust_name": "hidden",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::BoneDisplay",
+      "transparent": false,
+      "tuple": false
+    },
+    "BoneLocal": {
+      "doc": "Translation in model units, angles in counterclockwise degrees, scales as factors.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "x",
+          "rust_name": "x",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "y",
+          "rust_name": "y",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "rotation",
+          "rust_name": "rotation",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scale_x",
+          "rust_name": "scale_x",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scale_y",
+          "rust_name": "scale_y",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "shear_x",
+          "rust_name": "shear_x",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "shear_y",
+          "rust_name": "shear_y",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::BoneLocal",
+      "transparent": false,
+      "tuple": false
+    },
+    "BoneRecord": {
+      "doc": "A bone and its optional authored viewport appearance.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "bone",
+          "rust_name": "bone",
+          "shape": {
+            "kind": "ref",
+            "name": "Bone"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "display",
+          "rust_name": "display",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BoneDisplay"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::BoneRecord",
+      "transparent": false,
+      "tuple": false
+    },
     "Canvas": {
       "doc": "A finite rectangle carried by an import/export format, not the model space.",
       "fields": [
@@ -1985,6 +2220,66 @@
           "form": "record",
           "name": "create_part",
           "rust_name": "CreatePart"
+        },
+        {
+          "doc": "Add a bone to the Part's skeleton, creating it for the first root.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "part_id",
+              "rust_name": "part_id",
+              "shape": {
+                "kind": "ref",
+                "name": "PartId"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "ref",
+                "name": "Bone"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_bone",
+          "rust_name": "CreateBone"
+        },
+        {
+          "doc": "Replace a bone's setup and optionally its viewport appearance.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "ref",
+                "name": "Bone"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "display",
+              "rust_name": "display",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "BoneDisplay"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "put_bone",
+          "rust_name": "PutBone"
         },
         {
           "fields": [
@@ -3701,6 +3996,13 @@
           "form": "unit",
           "name": "CdiCombinedMember",
           "rust_name": "CdiCombinedMember"
+        },
+        {
+          "doc": "Identifies a bone in the native deformation hierarchy.",
+          "fields": [],
+          "form": "unit",
+          "name": "Bone",
+          "rust_name": "Bone"
         }
       ]
     },
@@ -6270,6 +6572,44 @@
         }
       ]
     },
+    "Inherit": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::Inherit",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Normal",
+          "rust_name": "Normal"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "OnlyTranslation",
+          "rust_name": "OnlyTranslation"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "NoRotationOrReflection",
+          "rust_name": "NoRotationOrReflection"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "NoScale",
+          "rust_name": "NoScale"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "NoScaleOrReflection",
+          "rust_name": "NoScaleOrReflection"
+        }
+      ]
+    },
     "ManualMeshOperation": {
       "content": null,
       "doc": "Manual Mesh UV triangulation intent. Applying it through a Draft requires an exact\ncandidate source and transfers dependent shapes through the SDK.",
@@ -6644,7 +6984,7 @@
           "skip": false
         },
         {
-          "doc": "Parent deformation transform ID; an empty string means model space.",
+          "doc": "Space parent ID (deformer or bone). An empty string denotes model space.",
           "name": "deformer_id",
           "rust_name": "deformer_id",
           "shape": {
@@ -10118,6 +10458,13 @@
           "form": "unit",
           "name": "physics_node",
           "rust_name": "PhysicsNode"
+        },
+        {
+          "doc": "Identifies a bone in the native deformation hierarchy.",
+          "fields": [],
+          "form": "unit",
+          "name": "bone",
+          "rust_name": "Bone"
         }
       ]
     },
@@ -20200,7 +20547,7 @@
         },
         {
           "default": null,
-          "doc": "Parent object ID in this hierarchy; independent of storage and drawing order. None\nselects the root/unassigned container.",
+          "doc": "Deformation parent ID. A Warp may reference a bone in its rig Part.\nNone expresses positions in model space.",
           "name": "parent_id",
           "rust_name": "parent_id",
           "shape": {
@@ -20958,6 +21305,10 @@
     "asset": {
       "kind": "ref",
       "name": "AssetRecord"
+    },
+    "bone": {
+      "kind": "ref",
+      "name": "BoneRecord"
     },
     "command": {
       "kind": "ref",

@@ -69,7 +69,10 @@ impl Commands<'_> {
                         return Err(error("MISSING_BONE", &bone));
                     }
                     let name = rig_name(&name)?;
-                    for key in rig.clips.values_mut().flat_map(|c| &mut c.draw_order) {
+                    for key in std::sync::Arc::make_mut(&mut rig.clips)
+                        .values_mut()
+                        .flat_map(|c| &mut c.draw_order)
+                    {
                         if !key.slots.is_empty() {
                             key.slots.push(id.clone());
                         }

@@ -297,7 +297,8 @@ impl DocumentBuilder {
                     key = format!("{name} ({suffix})");
                     suffix += 1;
                 }
-                rig.clips.insert(key, clip);
+                Arc::make_mut(&mut rig.clips).insert(key, clip);
+                this.content.invalidate_rig_projection();
                 this.roots_touched.insert(RootDomain::Rig);
             }
             let retained: std::collections::HashSet<_> = changes
@@ -346,9 +347,10 @@ impl DocumentBuilder {
             .as_mut()
             .filter(|rig| rig.clip_for_motion(motion_id).is_some())
         {
-            Arc::make_mut(rig)
-                .clips
+            let rig = Arc::make_mut(rig);
+            Arc::make_mut(&mut rig.clips)
                 .retain(|_, clip| clip.motion_id.as_deref() != Some(motion_id));
+            self.content.invalidate_rig_projection();
             self.roots_touched.insert(RootDomain::Rig);
         }
     }

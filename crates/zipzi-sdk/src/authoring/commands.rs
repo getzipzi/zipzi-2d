@@ -27,6 +27,7 @@ pub enum NameTarget<'a> {
     Parameter(&'a str),
     Part(&'a str),
     Transform(&'a str),
+    Bone(&'a str),
     Mesh(&'a str),
 }
 
@@ -87,6 +88,15 @@ impl<'a> Commands<'a> {
                 NameTarget::Parameter(id) => rename!(id, parameter, replace_parameter),
                 NameTarget::Part(id) => rename!(id, part, replace_part),
                 NameTarget::Transform(id) => rename!(id, transform, replace_transform),
+                NameTarget::Bone(id) => {
+                    let mut bone = this
+                        .builder
+                        .bone(id)
+                        .cloned()
+                        .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+                    bone.name = name;
+                    this.builder.replace_bone(bone, None)
+                }
                 NameTarget::Mesh(id) => rename!(id, mesh, replace_mesh),
             }
         })

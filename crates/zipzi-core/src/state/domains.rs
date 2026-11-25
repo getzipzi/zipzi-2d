@@ -165,7 +165,7 @@ impl DocumentState {
         self.content.motions.order()
     }
     pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
-        self.content.rig.as_deref()
+        self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
         &self.content.draw_order_groups
@@ -208,6 +208,7 @@ impl Content {
             || self.parameters.get(id).is_some()
             || self.parts.get(id).is_some()
             || self.transforms.get(id).is_some()
+            || self.bones.get(id).is_some()
             || self.meshes.get(id).is_some()
             || self.bindings.get(id).is_some()
             || self.scene_bindings.get(id).is_some()
@@ -306,17 +307,10 @@ impl DocumentBuilder {
     }
 
     pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
-        self.content.rig.as_deref()
+        self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
         &self.content.draw_order_groups
-    }
-    pub fn set_rig(&mut self, value: Option<crate::skeleton::Rig>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::Rig);
-            this.content.rig = value.map(Arc::new);
-            Ok(())
-        })
     }
     pub fn set_draw_order_groups(
         &mut self,
@@ -454,6 +448,14 @@ impl DocumentBuilder {
                         .entry(domain)
                         .or_default()
                         .extend(this.content.transforms.order().iter().cloned());
+                }
+                RecordDomain::Bone => {
+                    this.content.bones.set_order(order)?;
+                    this.touched
+                        .entry(domain)
+                        .or_default()
+                        .extend(this.content.bones.order().iter().cloned());
+                    this.content.invalidate_rig_projection();
                 }
                 RecordDomain::Mesh => {
                     this.content.meshes.set_order(order)?;
@@ -643,6 +645,14 @@ impl DocumentBuilder {
             &mut writes.records,
         ) {
             writes.orders.insert(RecordDomain::Motion);
+        }
+        if self.content.bones.finish(
+            &self.base.content.bones,
+            self.touched.remove(&RecordDomain::Bone).unwrap_or_default(),
+            RecordDomain::Bone,
+            &mut writes.records,
+        ) {
+            writes.orders.insert(RecordDomain::Bone);
         }
         if self.roots_touched.contains(&RootDomain::Rig) {
             if self.content.rig != self.base.content.rig {

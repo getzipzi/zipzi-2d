@@ -54,8 +54,8 @@ impl ObjectKind {
             Self::Deformer => K::Transform,
             Self::ParameterGroup => K::CdiParameterGroup,
             Self::GlueBinding => K::Glue,
+            Self::Bone => K::Bone,
             Self::Rig
-            | Self::Bone
             | Self::Slot
             | Self::Placeholder
             | Self::Skin
@@ -106,6 +106,7 @@ impl ObjectKind {
         match kind {
             K::Asset => Self::Texture,
             K::Transform => Self::Deformer,
+            K::Bone => Self::Bone,
             K::CdiParameterGroup => Self::ParameterGroup,
             K::Part => Self::Part,
             K::Mesh => Self::Mesh,
@@ -196,23 +197,6 @@ impl Document {
         }}; }
         let Some(kind) = object.kind.sdk_kind() else {
             result.states.push((A::Inspect, C::Available));
-            if object.kind == ObjectKind::Bone {
-                ensure!(
-                    self.model()
-                        .rig()
-                        .and_then(|rig| rig.bone(&object.id))
-                        .is_some(),
-                    AuthoringPlanningError::new("MISSING_OBJECT")
-                );
-                let patch = if self.object_state(object).locked() {
-                    C::Unavailable {
-                        code: "OBJECT_LOCKED",
-                    }
-                } else {
-                    C::Available
-                };
-                result.states.push((A::Patch, patch));
-            }
             if object.kind == ObjectKind::Document {
                 result.states.push((
                     A::Patch,
@@ -228,6 +212,20 @@ impl Document {
             AuthoringPlanningError::new("MISSING_OBJECT")
         );
         match object.kind {
+            ObjectKind::Bone => {
+                let edit = if self.object_state(object).locked() {
+                    C::Unavailable {
+                        code: "OBJECT_LOCKED",
+                    }
+                } else {
+                    C::Available
+                };
+                result.states.extend([
+                    (A::Inspect, C::Available),
+                    (A::Patch, edit.clone()),
+                    (A::Delete, edit),
+                ]);
+            }
             ObjectKind::Part | ObjectKind::Parameter | ObjectKind::ParameterGroup => {
                 states!(self.model().organization_capabilities(kind, &object.id); Inspect=>inspect, Patch=>patch, CreateChild=>create_child,
                     Move=>move_object, Reorder=>reorder, Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
@@ -303,7 +301,6 @@ impl Document {
                     Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
             }
             ObjectKind::Rig
-            | ObjectKind::Bone
             | ObjectKind::Slot
             | ObjectKind::Placeholder
             | ObjectKind::Skin

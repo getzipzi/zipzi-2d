@@ -233,6 +233,16 @@ pub enum Command {
     CreatePart {
         value: Part,
     },
+    /// Add a bone to the Part's skeleton, creating it for the first root.
+    CreateBone {
+        part_id: PartId,
+        bone: crate::skeleton::Bone,
+    },
+    /// Replace a bone's setup and optionally its viewport appearance.
+    PutBone {
+        bone: crate::skeleton::Bone,
+        display: Option<crate::skeleton::BoneDisplay>,
+    },
     CreateMesh {
         spec: MeshCreateSpec,
     },

@@ -142,6 +142,7 @@ Native identity domain used when capturing a source-bound SDK object reference.
 | `PHYSICS_INPUT` | `'physics_input'` | Identifies an input owned by a Physics rig. |
 | `PHYSICS_OUTPUT` | `'physics_output'` | Identifies an output owned by a Physics rig. |
 | `PHYSICS_NODE` | `'physics_node'` | Identifies a node owned by a Physics rig. |
+| `BONE` | `'bone'` | Identifies a bone in the native deformation hierarchy. |
 
 <a id="zipzi-values-objecttarget"></a>
 

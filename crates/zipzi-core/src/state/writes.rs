@@ -15,6 +15,7 @@ pub enum RecordDomain {
     Offscreen,
     Expression,
     Motion,
+    Bone,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]

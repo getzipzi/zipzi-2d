@@ -154,7 +154,7 @@ class Mesh(Value):
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
-    deformer_id: Parent deformation transform ID; an empty string means model space.
+    deformer_id: Space parent ID (deformer or bone). An empty string denotes model space.
     appearance: Opacity and multiply/screen color factors for this object or shape.
     draw_order: Drawing-order coordinate; distinct from the final evaluated render_order. None leaves
     this channel unspecified for native evaluation.

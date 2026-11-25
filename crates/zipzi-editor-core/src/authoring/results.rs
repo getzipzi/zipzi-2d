@@ -81,6 +81,7 @@ impl Document {
                 RecordDomain::Offscreen => ObjectKind::Offscreen,
                 RecordDomain::Expression => ObjectKind::Expression,
                 RecordDomain::Motion => ObjectKind::Motion,
+                RecordDomain::Bone => ObjectKind::Bone,
             };
             ObjectRef::new(kind, &record.id)
         };

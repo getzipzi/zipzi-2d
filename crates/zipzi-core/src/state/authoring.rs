@@ -18,7 +18,16 @@ fn checked(status: Status) -> Result<(), Status> {
 impl DocumentBuilder {
     /// Check the object, its organizational owners and owned binding identities.
     pub fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
-        self.content.model().authoring_unlocked(id)
+        if self
+            .editor_state()
+            .objects
+            .values()
+            .any(|flags| flags.locked)
+        {
+            self.content.model().authoring_unlocked(id)
+        } else {
+            Ok(())
+        }
     }
 
     /// Prepare a complete binding against the current candidate. Existing axes

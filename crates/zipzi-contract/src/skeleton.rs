@@ -1,6 +1,7 @@
 //! In-memory authoring data for a single skeleton.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 mod animation;
 mod constraints;
 pub use animation::*;
@@ -9,7 +10,7 @@ pub use constraints::*;
 use crate::model::{PartId, Vec2, VertexId};
 
 /// Editor-only display attributes from the authored skeleton.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 #[serde(default)]
 pub struct BoneDisplay {
     /// Packed RGBA in most-to-least significant byte order.
@@ -45,7 +46,7 @@ pub struct Rig {
     pub id: String,
     pub part_id: PartId,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub sequences: std::collections::BTreeMap<String, AttachmentSequence>,
+    pub sequences: Arc<std::collections::BTreeMap<String, AttachmentSequence>>,
     #[serde(default)]
     pub timeline_sources: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -53,7 +54,7 @@ pub struct Rig {
     #[serde(default)]
     pub skin_bones: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
-    pub clips: std::collections::BTreeMap<String, RigClip>,
+    pub clips: Arc<std::collections::BTreeMap<String, RigClip>>,
     #[serde(default)]
     pub constraints: Vec<RigConstraint>,
     #[serde(default)]
@@ -71,9 +72,9 @@ pub struct Rig {
     /// Attachment IDs imported as rectangular image regions, drawn with an image icon.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub region_attachments: Vec<String>,
-    pub attachments: Vec<Attachment>,
+    pub attachments: crate::SharedVec<Attachment>,
     #[serde(default)]
-    pub controls: std::collections::BTreeMap<String, ControlShape>,
+    pub controls: Arc<std::collections::BTreeMap<String, ControlShape>>,
 }
 
 impl Rig {
@@ -132,7 +133,7 @@ impl Rig {
             default_skin_id: None,
             setup_skins: vec![],
             region_attachments: Vec::new(),
-            attachments: Vec::new(),
+            attachments: Default::default(),
             controls: Default::default(),
         }
     }
@@ -212,7 +213,7 @@ pub struct BoneInfluence {
     pub weight: f32,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct Bone {
     pub id: String,
     pub name: String,
@@ -222,7 +223,16 @@ pub struct Bone {
     pub setup: BoneLocal,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// A bone and its optional authored viewport appearance.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
+pub struct BoneRecord {
+    pub bone: Bone,
+    pub display: Option<BoneDisplay>,
+}
+
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq, zipzi_api_derive::ApiShape,
+)]
 pub enum Inherit {
     #[default]
     Normal,
@@ -233,7 +243,7 @@ pub enum Inherit {
 }
 
 /// Translation in model units, angles in counterclockwise degrees, scales as factors.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct BoneLocal {
     pub x: f32,
     pub y: f32,

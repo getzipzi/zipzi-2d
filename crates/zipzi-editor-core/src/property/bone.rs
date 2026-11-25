@@ -2,7 +2,7 @@ use super::{PropertySpec, PropertyType};
 use crate::ObjectKind;
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use zipzi_core::skeleton::{BoneDisplay, Rig};
+use zipzi_core::skeleton::{BoneDisplay, BoneRecord};
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "name", "name", PropertyType::Text);
 pub const LENGTH: PropertySpec =
@@ -106,13 +106,10 @@ pub const ICON_ROTATION: PropertySpec = PropertySpec::new(
 )
 .preview();
 
-pub(super) fn payload(rig: Option<&Rig>, id: &str) -> Result<Value> {
-    let rig = rig.ok_or_else(|| anyhow!("Bone no longer exists"))?;
-    let mut payload = json!(
-        rig.bone(id)
-            .ok_or_else(|| anyhow!("Bone no longer exists"))?
-    );
-    let display = rig.bone_display.get(id).cloned().unwrap_or_default();
+pub(super) fn payload(record: Option<&BoneRecord>) -> Result<Value> {
+    let record = record.ok_or_else(|| anyhow!("Bone no longer exists"))?;
+    let mut payload = json!(record.bone);
+    let display = record.display.clone().unwrap_or_default();
     let [r, g, b, a] = display
         .color
         .unwrap_or(BoneDisplay::DEFAULT_RGBA)

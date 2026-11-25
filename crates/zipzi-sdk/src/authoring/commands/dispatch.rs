@@ -26,6 +26,15 @@ impl Commands<'_> {
                     this.create_part(value)?;
                     None
                 }
+                Command::CreateBone { part_id, bone } => {
+                    let id = bone.id.clone();
+                    this.create_bone(part_id, bone)?;
+                    Some(id)
+                }
+                Command::PutBone { bone, display } => {
+                    this.set_bone_properties(bone, display)?;
+                    None
+                }
                 Command::CreateMesh { spec } => Some(this.create_mesh_spec(spec)?),
                 Command::PutMesh { value } => {
                     this.replace_mesh(value)?;
@@ -229,6 +238,7 @@ impl Commands<'_> {
                         ObjectKind::Part => NameTarget::Part(id),
                         ObjectKind::Parameter => NameTarget::Parameter(id),
                         ObjectKind::Transform => NameTarget::Transform(id),
+                        ObjectKind::Bone => NameTarget::Bone(id),
                         _ => {
                             return Err(error(
                                 "INVALID_OBJECT_KIND",

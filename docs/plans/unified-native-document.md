@@ -1,0 +1,67 @@
+# Zipzi 统一原生创作模型重构方案
+
+**状态为实施中。** 本文以 `9d440bf3`、原生文档 v27 为基线。目标是让手工创建、Cubism 导入和 Spine 导入的角色都进入同一套 Zipzi 原生文档模型。来源格式的版本差异由导入器处理，导出器按目标格式的表达能力检查具体对象。
+
+验收时可以让作者导入一个带挥手动作的 Spine 角色，在前臂骨下添加袖口 Warp，用一个参数控制袖口形状和前臂姿势，然后在原有动作里一起移动参数键、骨骼键和换装键。复制动作、删除原件、保存重开，副本应保留完整动画。手建同样的角色或给 Cubism 角色添加同样的骨骼后，编辑器和 SDK 应提供相同的操作。已有的骨父级、Warp 子树与换装能力是这次重构的起点。[Modeling 骨骼与 Warp](modeling-rig-warp.md) · [骨骼动画与导入基线](native-skeletal-animation.md)
+
+## 当前实现中的四个边界
+
+| 从用户操作追到代码 | 当前行为 | 重构切口 |
+| --- | --- | --- |
+| 修改一根骨骼的 setup 或图标 | 骨、槽、皮肤等 ID 已参加文档全局去重。SDK 克隆整份 Rig，按 ID 找骨后写回，Core 将 Rig 根变更计入静态帧输入。Editor 能选 Bone，共享 Contract 的对象类型还无法表达它。 | 沿用对象 ID，将骨骼纳入现有的按记录写入、引用、锁定和失效机制。[骨骼写入](../../crates/zipzi-sdk/src/authoring/commands/resources.rs) · [身份校验](../../crates/zipzi-core/src/state/validation.rs) · [Contract 对象类型](../../crates/zipzi-contract/src/authoring/capabilities.rs) |
+| 在时间轴查看和复制导入动作 | Spine 导入器创建 MotionClip 并注册，实际骨骼轨道保存在按名称索引的 rig.clips。MotionClip 与 RigClip 各有一份事件表示。时间轴投影遍历 clip.tracks，Core 复制、删除动作时显式同步两份数据。 | 让 MotionClip 持有完整动作，给可编辑轨道、键和事件稳定身份。[动作导入](../../crates/zipzi-spine/src/clips.rs) · [时间轴](../../crates/zipzi-editor-core/src/timeline/projection.rs) · [动作编辑](../../crates/zipzi-core/src/state/motions.rs) |
+| 将 Mesh 或 Warp 挂到 Bone | 求值器已把约束后的骨矩阵交给 Transform 和 Mesh。磁盘从 v26 起支持带类型的骨父级，SDK 可查询 BoneLocal。部分写入与校验仍通过字符串查 Transform、再查 Rig 中的 Bone，并检查所属 Part。 | 复用已有坐标空间和转换算法，在 Contract/Core 集中表达空间父级及合法组合。[父级编码](../../crates/zipzi-project/src/codec/types.rs) · [空间查询](../../crates/zipzi-core/src/state/inspection.rs) · [父级校验](../../crates/zipzi-core/src/model_validation/meshes.rs) |
+| 修改带权重网格的拓扑 | Mesh 拥有顶点 ID，Attachment 持有逐骨影响的权重和局部绑定点，RigClip 的 deform 按绑定点顺序取值。拓扑替换命令显式接收普通绑定、BlendShape 和 Glue。 | 把蒙皮和 deform 纳入同一次拓扑依赖分析与提交。[拓扑写入](../../crates/zipzi-core/src/state/topology.rs) · [蒙皮求值](../../crates/zipzi-core/src/skeleton/skinning.rs) |
+
+## 目标所有权
+
+| 原生对象或关系 | 持久化职责 |
+| --- | --- |
+| Document、Part 与骨架分组 | 文档按稳定 ID 持有创作对象。Part 表达组织、启用与绘制分组的相应规则。Rig 收缩为骨架分组与求解范围，保留组身份、所属 Part 和必要的成员顺序。第一阶段沿用一个 Rig、同 Part 挂骨的有效范围；多骨架可以单独设计。 |
+| Bone、Warp、Rotation 与空间父级 | Bone 保存局部 setup、父骨和继承模式。Warp 保存格点，Rotation 保存其原点、角度、镜像和外观继承语义。带类型的空间父引用说明坐标由谁解释。树上的组织归属、空间父级、绘制顺序分别编辑。 |
+| Mesh、控制形状与蒙皮绑定 | 几何持有拓扑和稳定顶点身份。蒙皮绑定指向目标几何，记录每个顶点有序的骨 ID、权重和骨局部绑定点。加权 Mesh 可以直接创建绑定；路径控制形状也可消费同一种绑定数据。 |
+| Slot、Skin 与 Attachment | Slot 保存骨引用、占位符、颜色与默认槽序。Skin 保存占位符映射、激活骨与激活约束。Attachment 引用 Mesh 或控制形状。保留源序列帧、共享 deform 来源及其作用空间，使换肤、路径约束和 linked mesh 可以正确求值。 |
+| 参数绑定、MotionClip 与约束 | 参数绑定按参数轴和关键形采样，MotionClip 按时间持有轨道和事件。两者使用一致的对象 ID 和属性定义，例如某根骨的局部旋转。连续数值、离散选择、有序槽列表、稀疏 deform 和物理 reset 各有适合的载荷与采样规则。约束持有作用对象、目标、顺序和激活条件。 |
+
+Core 继续使用不可变 DocumentState、DocumentBuilder 和 WriteSet。SDK Draft 负责原子提交与撤销，Editor、Runtime 和 Python 通过共享契约访问对象。PreparedRig 等按索引编译的结构可以继续服务求值，所有索引均从快照派生。导入时可保留往返所需的源标识和元数据，常规编辑根据原生对象类型、能力和引用工作。[现有记录容器](../../crates/zipzi-core/src/state/records.rs) · [包职责](../../MONOREPO.md)
+
+## 一帧的合成语义
+
+1. 在当前时间采样动作中的参数轨，结合预览输入和现有参数驱动规则，得到当帧参数。用参数网格求骨局部基础姿势与 Warp 关键形。
+2. 将骨骼动作通道混入基础姿势。提议沿用平移、旋转、剪切加偏移，缩放乘倍率的语义。若 setup 为 20°、参数偏移为 +10°、动作偏移为 +15°，约束前应得 45°；首个动作键之前应得 30°。交叉淡化的动作使用同一时刻的参数基础姿势。
+3. 解析皮肤、槽和控制附件，确定活动骨与约束；在 FK 后按既有顺序求解 IK、Transform、Path 和物理。加权路径按求解到该约束时的骨矩阵取点。物理子步应采样子步时刻的驱动值，倒带与换肤须重建相应历史。
+4. 将最终矩阵用于依赖它的 Warp、刚性几何和加权网格，按几何绑定解释顶点与 deform。随后完成槽的显隐、颜色、序列、排序以及 Glue、遮罩和渲染。预览、拾取和画布逆向编辑使用同一快照、同一姿势对应的坐标空间。[帧求值](../../crates/zipzi-core/src/evaluation/evaluator.rs) · [路径与约束求解](../../crates/zipzi-core/src/skeleton/rig.rs) · [动作与物理预览](../../crates/zipzi-animation/src/motion_preview.rs)
+
+两个数值反例约束迁移设计。父级 X 镜像、子级单位变换时，局部点 (1, 0) 经旧 Rotation 链得到 (1, 0)，经普通 Bone 链得到 (−1, 0)。旧文档必须保留 Rotation 继承语义。两骨各占 50%、姿势分别为 0° 与 90° 时，绑定空间沿 X 修形一单位，蒙皮后得到 (0.5, 0.5)；模型空间在蒙皮后沿 X 修形得到 (1, 0)。因此新增修形能力时，要同时定义存储空间、求值阶段和编辑手柄的逆向映射。[可运行的数值样例](../../crates/zipzi-core/examples/compare_warp_parents.rs)
+
+## 分阶段交付
+
+| 阶段 | 首批改动 | 可观察的完成条件 |
+| --- | --- | --- |
+| 1 · Bone 成为文档对象 | Contract 补 Bone 引用与操作，Core 为 Bone 增加按 ID 的记录、写集和依赖查询。将 SDK 的创建和属性修改、Editor 选择及属性面板接到同一路径。将显示属性变更和参与求解的 setup 变更分别失效。由 codec 在读写边界映射 v27 的 rig.bones。 | 同一个 ID 可由编辑器和 SDK 查询；修改骨图标可撤销且复用几何求值布局。改 setup 只记录实际编辑的对象，依赖它的子树重新求值。删除被引用骨时给出依赖及处理结果。既有 Bone → Warp → Mesh 帧和 v27 往返通过。 |
+| 2 · 动作拥有全部轨道 | 将 RigClip 的轨道及完整事件迁入 MotionClip。时间轴、播放、复制、改时、删除和脚本使用同一份记录。曲线可复用采样实现，保留 Spine 的有序内部采样点、同时间键顺序、首键前行为和离散切换规则。 | 同一动作的参数、骨骼和换图键可一起改时、撤销。复制后删除原件并重开，副本姿势、当前附件、绘制顺序和事件载荷与原件相符。事件每次越过边界只触发一次。 |
+| 3 · 参数与动作共同驱动姿势 | 先实现骨局部姿势的参数关键形，复用现有参数网格。建模预览、动作编辑预览与播放共享骨基础姿势的计算，再分别应用各自的播放策略。接入有序约束及物理检查点失效。 | 用同一参数驱动前臂和袖口 Warp。在首键前、精确键时、交叉淡化和倒带时核对骨矩阵及袖口顶点；给定相同输入和历史，连续播放与重放所得结果一致。 |
+| 4 · 几何绑定独立于换装 | 将蒙皮从 Attachment 提取成几何绑定。将权重、deform 与序列位置加入拓扑编辑的依赖集合。Slot、Skin、控制附件和绘制组迁入相应对象操作，逐项移除整份 set_rig 写回。 | 手建 Mesh 可直接加权并参与动画；添加换装后只绘制一次。增删或重排顶点时，顶点 ID 和逐影响偏移得到一致重映射，无法无损映射的编辑原子失败。加权路径、皮肤激活、Glue 和槽序回归通过。 |
+
+每阶段只保留一份可写数据。过渡期的旧 API 可从新对象生成只读投影，旧格式通过 codec 组装。各阶段落地后，导入器、原生保存、快照求值和公开编辑入口均须读取同一批对象，避免靠同步两个可写模型维持一致。
+
+### 阶段 1 实施记录
+
+Bone 和可选显示属性已进入同一条按 ID 写入的记录。Editor 属性面板与 SDK 共用 Builder 操作，Runtime 与 Python 契约提供骨骼查询、创建和属性更新。删除通过现有依赖审查报告保留的父子关系、网格和变形器空间引用、槽、约束、皮肤、权重与动作引用。移除无引用的末端骨骼可撤销，移除最后一根无引用的骨骼会清理其骨架分组。[记录写入](../../crates/zipzi-core/src/state/bones.rs) · [删除审查](../../crates/zipzi-core/src/state/deletion/bones.rs)
+
+按记录写入复用权重、控制形状、序列和动作载荷。显示属性变更复用已准备的几何求值，setup 变更重新准备求值。v27 仍使用 `rig.bones` 和 `rig.bone_display`，读入时拆为记录，写出时从同一快照组装。[记录与缓存回归](../../crates/zipzi-core/tests/skeletal_rig.rs) · [Runtime 查询与历史回归](../../crates/zipzi-runtime/tests/authoring.rs)
+
+## 格式升级与验收
+
+- **版本策略。** 从 v22 起保留打开能力。第一阶段在可无损投影时继续写 v27；首个 v27 无法承载的载荷随新的文档版本一起发布。按旧版本先恢复其语义，例如 v22 动作段和 v25/v26 刚性附件隐式槽骨父级，再转入新模型。每个受支持版本均测试打开、以当前版本保存、重开。[版本分派与隐式父级升级](../../crates/zipzi-project/src/codec/state_decode.rs) · [兼容性用例](../../crates/zipzi-project/tests/native_compatibility.rs)
+- **动作迁移。** 优先按已存 motion_id 关联并沿用原有 Motion、轨道、键和事件 ID。为无注册的 RigClip 创建独立动作身份，保留原有可发现方式；对原来没有 ID 的键分配并持久化 ID。两份旧事件以顺序、时间和载荷核对，覆盖同名同刻、仅存在一侧及编辑后不一致的样本；有歧义时保留原始数据并给出诊断，避免误合并或重复派发。[RigClip 结构](../../crates/zipzi-contract/src/skeleton/animation.rs) · [复制后重开用例](../../crates/zipzi-project/tests/spine_workflows.rs)
+- **导出边界。** MOC3、CMO3、motion3 等导出器按实际使用的父空间、绑定、轨道和约束判断可表达性，并指出受影响的对象。保留可表达的旧工程往返，覆盖独立普通动作与混合动作的不同导出结果。[MOC3 预检](../../crates/zipzi-moc3/src/encoder/validation.rs) · [CMO3 损失报告](../../crates/zipzi-cmo3/src/export/inspection.rs)
+- **对照数据。** 用手建角色与结构等价的导入角色执行同一组 SDK 操作。比较编辑前后与保存重开后的对象引用、骨矩阵、顶点、活动附件、绘制顺序和事件。阶段 1 额外记录改图标、拖骨 setup 的写集、缓存失效与耗时；后续阶段补编辑器时间轴和 Python 公共操作用例。
+
+基线代码上已运行以下三个集成目标，共 19 项通过，并复现上述数值反例。各阶段表中的完成条件属于待实现的验收项。复核基线可在仓库根目录运行：
+
+```sh
+cargo test --locked -p zipzi-core --test skeletal_rig
+cargo test --locked -p zipzi-project --test native_compatibility --test spine_workflows
+cargo run --locked -p zipzi-core --example compare_warp_parents
+```

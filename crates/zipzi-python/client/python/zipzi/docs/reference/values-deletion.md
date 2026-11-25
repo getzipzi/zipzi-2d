@@ -92,6 +92,7 @@ Native identity domain used in frozen deletion reports and typed roots.
 | `MODEL_PARAMETER_MEMBER` | `'ModelParameterMember'` | Identifies a member of a model3 parameter group. |
 | `CDI_COMBINED_SET` | `'CdiCombinedSet'` | Identifies a CDI combined-parameter set. |
 | `CDI_COMBINED_MEMBER` | `'CdiCombinedMember'` | Identifies a member of a CDI combined-parameter set. |
+| `BONE` | `'Bone'` | Identifies a bone in the native deformation hierarchy. |
 
 <a id="zipzi-values-deletionobject"></a>
 

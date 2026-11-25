@@ -42,6 +42,7 @@ SPECIAL = {
     "SceneContentValue": "scene_content",
     "SceneCopyScope": "scene_content",
     "OffscreenMappingPatch": "scene_content",
+    "Inherit": "scene",
 }
 
 FAMILIES = (
@@ -84,6 +85,7 @@ FAMILIES = (
     ("Rotation", "scene"),
     ("Part", "scene"),
     ("Transform", "scene"),
+    ("Bone", "scene"),
     ("Canvas", "scene"),
     ("ExportSettings", "scene"),
     ("EditorState", "scene"),

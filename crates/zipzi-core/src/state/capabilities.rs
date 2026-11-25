@@ -417,6 +417,7 @@ impl DocumentState {
             ObjectKind::MeshBinding => doc.get_binding(id).is_some(),
             ObjectKind::Part => doc.get_part(id).is_some(),
             ObjectKind::Transform => doc.get_transform(id).is_some(),
+            ObjectKind::Bone => self.bone(id).is_some(),
             ObjectKind::SceneBinding => doc.get_scene_binding(id).is_some(),
             ObjectKind::BlendKeyTable => doc.get_blend_key_table(id).is_some(),
             ObjectKind::BlendConstraint => doc.get_blend_constraint(id).is_some(),

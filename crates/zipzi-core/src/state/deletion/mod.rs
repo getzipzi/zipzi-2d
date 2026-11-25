@@ -3,6 +3,7 @@ use super::*;
 use crate::draw_order::DrawOrderGroup;
 use crate::model_validation::Model;
 use crate::model_validation::organization;
+mod bones;
 mod business;
 mod dependents;
 pub(crate) mod index;
@@ -41,6 +42,7 @@ impl Model<'_> {
         self.analyze_parameter_deletion(request, &removed, &mut report, control)?;
         self.analyze_business_deletion(request, &removed, &mut report, control)?;
         self.deletion_migrations(request, &removed, &mut report, control)?;
+        self.analyze_bone_deletion(&removed, &mut report, control)?;
         report.removed = removed
             .into_iter()
             .map(|(object, reason)| DeletionRemoval { object, reason })
@@ -354,6 +356,11 @@ impl DocumentBuilder {
             };
             candidate.install_scene_delta(delta)?;
             model.install_business_deletion(candidate, request, &report, control)?;
+            for removal in &report.removed {
+                if removal.object.kind == DeletionKind::Bone {
+                    candidate.remove_bone_record(&removal.object.id);
+                }
+            }
             let mask_owners: BTreeSet<_> = report
                 .rewritten
                 .iter()

@@ -714,7 +714,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             setup_placeholder_id: None,
         })
         .to_vec();
-    rig.clips.insert(
+    std::sync::Arc::make_mut(&mut rig.clips).insert(
         "swap".into(),
         RigClip {
             draw_order: vec![

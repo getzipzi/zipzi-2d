@@ -486,7 +486,7 @@ pub(super) fn import_normalized_setup(
                         },
                         _ => ControlKind::BoundingBox,
                     };
-                    rig.controls.insert(
+                    std::sync::Arc::make_mut(&mut rig.controls).insert(
                         attachment_id.clone(),
                         ControlShape {
                             vertices,
@@ -619,7 +619,7 @@ pub(super) fn import_normalized_setup(
                     weights: geometry.weights,
                 };
                 if !sequence.is_empty() {
-                    rig.sequences.insert(
+                    std::sync::Arc::make_mut(&mut rig.sequences).insert(
                         attachment_id,
                         zipzi_core::skeleton::AttachmentSequence {
                             setup: setup_frame,

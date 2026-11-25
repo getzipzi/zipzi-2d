@@ -10,6 +10,56 @@ from . import common as common
 from . import pose as pose
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class Bone(Value):
+    """Bone contract value.
+    """
+    _type = 'Bone'
+    id: str
+    name: str
+    parent_id: str | None = None
+    length: float
+    inherit: Inherit
+    setup: BoneLocal
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneDisplay(Value):
+    """Editor-only display attributes from the authored skeleton.
+
+    Fields:
+    color: Packed RGBA in most-to-least significant byte order.
+    icon_size: Scale relative to the icon's size in model units.
+    icon_rotation: Counterclockwise degrees relative to the bone's world X axis.
+    hidden: Hide the modeling overlay while continuing to evaluate this bone.
+    """
+    _type = 'BoneDisplay'
+    color: int | None = None
+    icon: str = field(default_factory=lambda: _default(BoneDisplay, 'icon'))
+    icon_size: float = field(default_factory=lambda: _default(BoneDisplay, 'icon_size'))
+    icon_rotation: float = field(default_factory=lambda: _default(BoneDisplay, 'icon_rotation'))
+    hidden: bool = field(default_factory=lambda: _default(BoneDisplay, 'hidden'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneLocal(Value):
+    """Translation in model units, angles in counterclockwise degrees, scales as factors.
+    """
+    _type = 'BoneLocal'
+    x: float
+    y: float
+    rotation: float
+    scale_x: float
+    scale_y: float
+    shear_x: float
+    shear_y: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneRecord(Value):
+    """A bone and its optional authored viewport appearance.
+    """
+    _type = 'BoneRecord'
+    bone: Bone
+    display: BoneDisplay | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class Canvas(Value):
     """A finite rectangle carried by an import/export format, not the model space.
 
@@ -184,6 +234,15 @@ class ExportSettings(Value):
     padding_pixels: float
     minimum_extent: float
 
+class Inherit(StrEnum):
+    """Inherit choices.
+    """
+    NORMAL = 'Normal'
+    ONLY_TRANSLATION = 'OnlyTranslation'
+    NO_ROTATION_OR_REFLECTION = 'NoRotationOrReflection'
+    NO_SCALE = 'NoScale'
+    NO_SCALE_OR_REFLECTION = 'NoScaleOrReflection'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ModelSetup(Value):
     """Source-format provenance and independent output settings. Neither affects evaluation.
@@ -311,8 +370,8 @@ class Transform(Value):
     name: Human-readable display name; use the stable ID for identity because names can change.
     part_id: Organizational Part owner ID; independent of the deformation parent. None selects the
     root/unassigned container.
-    parent_id: Parent object ID in this hierarchy; independent of storage and drawing order. None
-    selects the root/unassigned container.
+    parent_id: Deformation parent ID. A Warp may reference a bone in its rig Part.
+    None expresses positions in model space.
     data: Typed Warp or Rotation deformation definition; its variant determines lattice versus
     rotation-pose interpretation.
     enabled: Whether this object participates in evaluation; editor hiding is a separate state.
@@ -484,14 +543,15 @@ class WarpTransform(Value):
     points: tuple[common.Vec2, ...]
 
 __all__ = [
+    'Bone', 'BoneDisplay', 'BoneLocal', 'BoneRecord',
     'Canvas', 'CursorPreviewAxis', 'CursorPreviewBinding', 'DeformerOriginal',
     'DeformerOriginalAction', 'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate',
     'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot',
-    'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'ModelSetup',
-    'ObjectEditorState', 'Part', 'PartId', 'RotationPose',
-    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
-    'SceneReferenceUnresolved', 'Transform', 'TransformData', 'TransformDataWarp',
-    'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings', 'WarpBezier',
-    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
-    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
+    'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'Inherit',
+    'ModelSetup', 'ObjectEditorState', 'Part', 'PartId',
+    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
+    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Transform', 'TransformData',
+    'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings',
+    'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
+    'WarpBezierNode', 'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
 ]

@@ -57,6 +57,7 @@ class DeletionKind(StrEnum):
     MODEL_PARAMETER_MEMBER = 'ModelParameterMember'
     CDI_COMBINED_SET = 'CdiCombinedSet'
     CDI_COMBINED_MEMBER = 'CdiCombinedMember'
+    BONE = 'Bone'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DeletionObject(Value):

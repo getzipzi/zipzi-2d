@@ -14,6 +14,8 @@ Import from `zipzi.values.commands` or `zipzi.values`; both expose the same clas
 - [zipzi.values.CommandPutParameter](values-commands.md#zipzi-values-commandputparameter)
 - [zipzi.values.CommandPatchParameter](values-commands.md#zipzi-values-commandpatchparameter)
 - [zipzi.values.CommandCreatePart](values-commands.md#zipzi-values-commandcreatepart)
+- [zipzi.values.CommandCreateBone](values-commands.md#zipzi-values-commandcreatebone)
+- [zipzi.values.CommandPutBone](values-commands.md#zipzi-values-commandputbone)
 - [zipzi.values.CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh)
 - [zipzi.values.CommandPutMesh](values-commands.md#zipzi-values-commandputmesh)
 - [zipzi.values.CommandCreateAsset](values-commands.md#zipzi-values-commandcreateasset)
@@ -74,7 +76,7 @@ class Command(Value)
 Commands run atomically in one Draft batch. Source checking is on the batch,
 so positional selectors cannot be replayed against a different query source.
 
-Variants: [CommandRename](values-commands.md#zipzi-values-commandrename), [CommandCreateParameter](values-commands.md#zipzi-values-commandcreateparameter), [CommandPutParameter](values-commands.md#zipzi-values-commandputparameter), [CommandPatchParameter](values-commands.md#zipzi-values-commandpatchparameter), [CommandCreatePart](values-commands.md#zipzi-values-commandcreatepart), [CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh), [CommandPutMesh](values-commands.md#zipzi-values-commandputmesh), [CommandCreateAsset](values-commands.md#zipzi-values-commandcreateasset), [CommandReplaceImage](values-commands.md#zipzi-values-commandreplaceimage), [CommandDuplicateAsset](values-commands.md#zipzi-values-commandduplicateasset), [CommandDeleteAsset](values-commands.md#zipzi-values-commanddeleteasset), [CommandClearImage](values-commands.md#zipzi-values-commandclearimage), [CommandReorderAssets](values-commands.md#zipzi-values-commandreorderassets), [CommandVertexPositions](values-commands.md#zipzi-values-commandvertexpositions), [CommandCreateBinding](values-commands.md#zipzi-values-commandcreatebinding), [CommandPutBinding](values-commands.md#zipzi-values-commandputbinding), [CommandMeshKeyform](values-commands.md#zipzi-values-commandmeshkeyform), [CommandCreateSceneBinding](values-commands.md#zipzi-values-commandcreatescenebinding), [CommandPutSceneBinding](values-commands.md#zipzi-values-commandputscenebinding), [CommandSceneKeyform](values-commands.md#zipzi-values-commandscenekeyform), [CommandBindingGrid](values-commands.md#zipzi-values-commandbindinggrid), [CommandBlendShape](values-commands.md#zipzi-values-commandblendshape), [CommandPutBlendBinding](values-commands.md#zipzi-values-commandputblendbinding), [CommandParameterRange](values-commands.md#zipzi-values-commandparameterrange), [CommandManualMesh](values-commands.md#zipzi-values-commandmanualmesh), [CommandRemesh](values-commands.md#zipzi-values-commandremesh), [CommandRemeshTextureUvs](values-commands.md#zipzi-values-commandremeshtextureuvs), [CommandRectangleGrid](values-commands.md#zipzi-values-commandrectanglegrid), [CommandOrganization](values-commands.md#zipzi-values-commandorganization), [CommandDisplayInfo](values-commands.md#zipzi-values-commanddisplayinfo), [CommandScene](values-commands.md#zipzi-values-commandscene), [CommandGroupDeformer](values-commands.md#zipzi-values-commandgroupdeformer), [CommandSceneContent](values-commands.md#zipzi-values-commandscenecontent), [CommandPatchSceneContent](values-commands.md#zipzi-values-commandpatchscenecontent), [CommandDelete](values-commands.md#zipzi-values-commanddelete), [CommandReference](values-commands.md#zipzi-values-commandreference), [CommandModelSettings](values-commands.md#zipzi-values-commandmodelsettings), [CommandCreateMotion](values-commands.md#zipzi-values-commandcreatemotion), [CommandPutMotion](values-commands.md#zipzi-values-commandputmotion), [CommandMotion](values-commands.md#zipzi-values-commandmotion), [CommandMotionCurve](values-commands.md#zipzi-values-commandmotioncurve), [CommandCreateExpression](values-commands.md#zipzi-values-commandcreateexpression), [CommandPutExpression](values-commands.md#zipzi-values-commandputexpression), [CommandExpression](values-commands.md#zipzi-values-commandexpression), [CommandPutPose](values-commands.md#zipzi-values-commandputpose), [CommandPose](values-commands.md#zipzi-values-commandpose), [CommandPutPhysics](values-commands.md#zipzi-values-commandputphysics), [CommandPhysics](values-commands.md#zipzi-values-commandphysics), [CommandPatchPhysics](values-commands.md#zipzi-values-commandpatchphysics), [CommandAttachment](values-commands.md#zipzi-values-commandattachment), [CommandEditorState](values-commands.md#zipzi-values-commandeditorstate), [CommandDocument](values-commands.md#zipzi-values-commanddocument), [CommandProperty](values-commands.md#zipzi-values-commandproperty)
+Variants: [CommandRename](values-commands.md#zipzi-values-commandrename), [CommandCreateParameter](values-commands.md#zipzi-values-commandcreateparameter), [CommandPutParameter](values-commands.md#zipzi-values-commandputparameter), [CommandPatchParameter](values-commands.md#zipzi-values-commandpatchparameter), [CommandCreatePart](values-commands.md#zipzi-values-commandcreatepart), [CommandCreateBone](values-commands.md#zipzi-values-commandcreatebone), [CommandPutBone](values-commands.md#zipzi-values-commandputbone), [CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh), [CommandPutMesh](values-commands.md#zipzi-values-commandputmesh), [CommandCreateAsset](values-commands.md#zipzi-values-commandcreateasset), [CommandReplaceImage](values-commands.md#zipzi-values-commandreplaceimage), [CommandDuplicateAsset](values-commands.md#zipzi-values-commandduplicateasset), [CommandDeleteAsset](values-commands.md#zipzi-values-commanddeleteasset), [CommandClearImage](values-commands.md#zipzi-values-commandclearimage), [CommandReorderAssets](values-commands.md#zipzi-values-commandreorderassets), [CommandVertexPositions](values-commands.md#zipzi-values-commandvertexpositions), [CommandCreateBinding](values-commands.md#zipzi-values-commandcreatebinding), [CommandPutBinding](values-commands.md#zipzi-values-commandputbinding), [CommandMeshKeyform](values-commands.md#zipzi-values-commandmeshkeyform), [CommandCreateSceneBinding](values-commands.md#zipzi-values-commandcreatescenebinding), [CommandPutSceneBinding](values-commands.md#zipzi-values-commandputscenebinding), [CommandSceneKeyform](values-commands.md#zipzi-values-commandscenekeyform), [CommandBindingGrid](values-commands.md#zipzi-values-commandbindinggrid), [CommandBlendShape](values-commands.md#zipzi-values-commandblendshape), [CommandPutBlendBinding](values-commands.md#zipzi-values-commandputblendbinding), [CommandParameterRange](values-commands.md#zipzi-values-commandparameterrange), [CommandManualMesh](values-commands.md#zipzi-values-commandmanualmesh), [CommandRemesh](values-commands.md#zipzi-values-commandremesh), [CommandRemeshTextureUvs](values-commands.md#zipzi-values-commandremeshtextureuvs), [CommandRectangleGrid](values-commands.md#zipzi-values-commandrectanglegrid), [CommandOrganization](values-commands.md#zipzi-values-commandorganization), [CommandDisplayInfo](values-commands.md#zipzi-values-commanddisplayinfo), [CommandScene](values-commands.md#zipzi-values-commandscene), [CommandGroupDeformer](values-commands.md#zipzi-values-commandgroupdeformer), [CommandSceneContent](values-commands.md#zipzi-values-commandscenecontent), [CommandPatchSceneContent](values-commands.md#zipzi-values-commandpatchscenecontent), [CommandDelete](values-commands.md#zipzi-values-commanddelete), [CommandReference](values-commands.md#zipzi-values-commandreference), [CommandModelSettings](values-commands.md#zipzi-values-commandmodelsettings), [CommandCreateMotion](values-commands.md#zipzi-values-commandcreatemotion), [CommandPutMotion](values-commands.md#zipzi-values-commandputmotion), [CommandMotion](values-commands.md#zipzi-values-commandmotion), [CommandMotionCurve](values-commands.md#zipzi-values-commandmotioncurve), [CommandCreateExpression](values-commands.md#zipzi-values-commandcreateexpression), [CommandPutExpression](values-commands.md#zipzi-values-commandputexpression), [CommandExpression](values-commands.md#zipzi-values-commandexpression), [CommandPutPose](values-commands.md#zipzi-values-commandputpose), [CommandPose](values-commands.md#zipzi-values-commandpose), [CommandPutPhysics](values-commands.md#zipzi-values-commandputphysics), [CommandPhysics](values-commands.md#zipzi-values-commandphysics), [CommandPatchPhysics](values-commands.md#zipzi-values-commandpatchphysics), [CommandAttachment](values-commands.md#zipzi-values-commandattachment), [CommandEditorState](values-commands.md#zipzi-values-commandeditorstate), [CommandDocument](values-commands.md#zipzi-values-commanddocument), [CommandProperty](values-commands.md#zipzi-values-commandproperty)
 
 <a id="zipzi-values-commandrename"></a>
 
@@ -157,6 +159,40 @@ CreatePart variant of Command.
 | `value` | `scene.Part` | Required |  |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.Part](values-scene.md#zipzi-values-part)
+
+<a id="zipzi-values-commandcreatebone"></a>
+
+## zipzi.values.CommandCreateBone
+
+```python
+class CommandCreateBone(Command)
+```
+
+Add a bone to the Part's skeleton, creating it for the first root.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `part_id` | `scene.PartId` | Required |  |
+| `bone` | `scene.Bone` | Required |  |
+
+Related: [zipzi.values.Bone](values-scene.md#zipzi-values-bone), [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+
+<a id="zipzi-values-commandputbone"></a>
+
+## zipzi.values.CommandPutBone
+
+```python
+class CommandPutBone(Command)
+```
+
+Replace a bone's setup and optionally its viewport appearance.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `scene.Bone` | Required |  |
+| `display` | `scene.BoneDisplay \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.Bone](values-scene.md#zipzi-values-bone), [zipzi.values.BoneDisplay](values-scene.md#zipzi-values-bonedisplay), [zipzi.values.Command](values-commands.md#zipzi-values-command)
 
 <a id="zipzi-values-commandcreatemesh"></a>
 

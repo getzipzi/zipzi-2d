@@ -83,6 +83,8 @@ pub enum ObjectKind {
     PhysicsOutput,
     /// Identifies a node owned by a Physics rig.
     PhysicsNode,
+    /// Identifies a bone in the native deformation hierarchy.
+    Bone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, zipzi_api_derive::ApiShape)]

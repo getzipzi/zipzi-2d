@@ -96,6 +96,11 @@ impl DocumentState {
             ObjectKind::Offscreen => DeletionTarget::Offscreen(id.into()),
             ObjectKind::Part => DeletionTarget::Part(id.into()),
             ObjectKind::Transform => DeletionTarget::Deformer(id.into()),
+            ObjectKind::Bone => DeletionTarget::Record(DeletionObject {
+                kind: DeletionKind::Bone,
+                id: id.into(),
+                owner_id: None,
+            }),
             ObjectKind::Asset => DeletionTarget::Texture(id.into()),
             ObjectKind::Parameter => DeletionTarget::Parameter(id.into()),
             ObjectKind::CdiParameterGroup => DeletionTarget::ParameterFolder(id.into()),

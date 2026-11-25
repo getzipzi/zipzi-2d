@@ -612,7 +612,7 @@ pub fn import_animation(
         })?;
         definitions.insert(name, tracks);
     }
-    rig.clips = definitions;
+    rig.clips = definitions.into();
     draft.set_rig(Some(rig))?;
     let document = draft.preview()?;
     let result = document

@@ -3,7 +3,7 @@ use crate::model_validation::{AssetIds, ImageAvailability, Model, ModelContent, 
 impl Content {
     pub(super) fn model(&self) -> Model<'_> {
         Model::new(ModelContent {
-            rig: self.rig.as_deref(),
+            rig: self.rig(),
             source_canvas: self.setup.source_canvas,
             id: &self.id,
             image_availability: ImageAvailability::Shared(self.assets.shared_map()),
@@ -60,7 +60,7 @@ impl Content {
             }
         };
         admit(self.id.as_str())?;
-        if let Some(rig) = &self.rig {
+        if let Some(rig) = model.content.rig {
             for id in rig.entity_ids() {
                 admit(id)?;
             }
@@ -308,7 +308,7 @@ impl Content {
         if let Some(groups) = self.draw_order_groups.as_ref() {
             crate::draw_order::validate_groups(&model, groups)?;
         }
-        if let Some(rig) = &self.rig {
+        if let Some(rig) = model.content.rig {
             let meshes = self
                 .meshes
                 .order()

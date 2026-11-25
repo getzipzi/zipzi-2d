@@ -29,6 +29,7 @@ pub use crate::model_validation::conversion::{
 mod cost;
 pub(crate) use cost::{expression_entries_bytes, scene_payload};
 mod attachments;
+mod bones;
 mod domains;
 mod expressions;
 mod frame_payload;
@@ -77,7 +78,10 @@ struct Content {
     offscreens: Records<Offscreen>,
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip>,
+    bones: Records<crate::skeleton::BoneRecord>,
+    // Bone definitions and display settings live in the records above.
     rig: Option<Arc<crate::skeleton::Rig>>,
+    rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Rig>>,
     draw_order_groups: Arc<Option<Vec<DrawOrderGroup>>>,
     display_info: Arc<DisplayInfo>,
     hierarchy_order: Arc<HierarchyOrder>,
@@ -142,7 +146,9 @@ impl DocumentState {
                 offscreens: Records::default(),
                 expressions: Records::default(),
                 motions: Records::default(),
+                bones: Records::default(),
                 rig: None,
+                rig_projection: Arc::default(),
                 draw_order_groups: Arc::default(),
                 display_info: Arc::default(),
                 hierarchy_order: Arc::default(),
@@ -504,6 +510,7 @@ impl DocumentBuilder {
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.records.iter().any(|record| match record.domain {
                 Expression | Motion => false,
+                RecordDomain::Bone => !self.bone_presentation_only(&record.id),
                 Asset => {
                     self.base.asset(&record.id).map(|asset| &asset.content)
                         != self

@@ -11,6 +11,7 @@ impl Model<'_> {
                 let valid = self.content.assets.contains_key(id)
                     || self.content.meshes.contains_key(id)
                     || self.content.transforms.contains_key(id)
+                    || self.bone_rig(id).is_some()
                     || self.content.parts.contains_key(id)
                     || self.content.offscreens.contains_key(id)
                     || self.content.glues.contains_key(id)

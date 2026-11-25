@@ -105,6 +105,8 @@ pub enum DeletionKind {
     CdiCombinedSet,
     /// Identifies a member of a CDI combined-parameter set.
     CdiCombinedMember,
+    /// Identifies a bone in the native deformation hierarchy.
+    Bone,
 }
 
 #[derive(

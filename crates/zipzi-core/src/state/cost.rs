@@ -131,6 +131,7 @@ macro_rules! fields {($($ty:ty=>[$($($field:ident).+),*$(,)?];)*)=>{$(impl Retai
 fields! {
 
     crate::skeleton::BoneDisplay => [icon];
+    crate::skeleton::BoneRecord => [bone,display];
     crate::skeleton::Rig => [region_attachments,bone_display,id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
     crate::skeleton::ControlShape=>[vertices,kind];
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
@@ -747,6 +748,20 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
     if writes.root_changed(RootDomain::Rig) {
         base.rig.retained(&mut before);
         after.rig.retained(&mut next);
+    }
+    let ids: Vec<_> = writes
+        .records
+        .iter()
+        .filter(|w| w.domain == RecordDomain::Bone)
+        .map(|w| w.id.as_str())
+        .collect();
+    if !ids.is_empty() {
+        records(&base.bones, &ids, &mut before);
+        records(&after.bones, &ids, &mut next);
+    }
+    if writes.order_changed(RecordDomain::Bone) {
+        base.bones.order_vec().retained(&mut before);
+        after.bones.order_vec().retained(&mut next);
     }
     if writes.root_changed(RootDomain::DrawOrderGroups) {
         base.draw_order_groups.retained(&mut before);

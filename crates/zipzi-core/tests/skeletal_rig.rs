@@ -1,9 +1,10 @@
 use zipzi_core::skeleton::{
-    Attachment, Bone, BoneLocal, Inherit, Placeholder, Rig, RigPoseInput, Skin, SkinEntry, Slot,
-    SlotSelection,
+    Attachment, Bone, BoneDisplay, BoneLocal, Inherit, Placeholder, Rig, RigPoseInput, Skin,
+    SkinEntry, Slot, SlotSelection,
 };
 use zipzi_core::state::{
-    AssetContent, AssetRecord, DocumentState, OwnedDocument, ResourceKey, RootDomain,
+    AssetContent, AssetRecord, DocumentState, OwnedDocument, RecordChange, RecordDomain,
+    RecordWrite, ResourceKey, RootDomain,
 };
 use zipzi_core::{DrawableFrame, FrameEvaluator, Mesh, Part, SceneReference, Vec2};
 
@@ -79,7 +80,8 @@ fn setup() -> OwnedDocument {
         attachment(15, 10, 20),
         attachment(16, 10, 21),
         attachment(17, 13, 22),
-    ];
+    ]
+    .into();
     rig.default_skin_id = Some(id(18));
     rig.skins = vec![
         Skin {
@@ -223,7 +225,15 @@ fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
     let mut edit = doc.builder();
     edit.set_rig(Some(rig)).unwrap();
     let changed = edit.freeze().unwrap();
-    assert!(changed.writes.root_changed(RootDomain::Rig));
+    assert!(!changed.writes.root_changed(RootDomain::Rig));
+    assert_eq!(
+        changed.writes.records(),
+        &[RecordWrite {
+            domain: RecordDomain::Bone,
+            id: id(6),
+            change: RecordChange::Replaced,
+        }]
+    );
     assert!(changed.writes.estimated_bytes() > 0);
     assert_ne!(
         doc.evaluation_layout_id(),
@@ -250,6 +260,95 @@ fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
     let clear = edit.freeze().unwrap().state;
     assert!(clear.prepared_rig().unwrap().is_none());
     assert!(doc.rig().is_some());
+}
+
+#[test]
+fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
+    let doc = DocumentState::from_owned(setup()).unwrap();
+    let prepared = doc.prepared_rig().unwrap().unwrap();
+    let display = BoneDisplay {
+        icon: "circle".into(),
+        ..Default::default()
+    };
+    let mut builder = doc.builder();
+    builder
+        .replace_bone(doc.bone(&id(5)).unwrap().clone(), Some(display.clone()))
+        .unwrap();
+    let changed = builder.freeze().unwrap();
+    assert_eq!(
+        changed.writes.records(),
+        &[RecordWrite {
+            domain: RecordDomain::Bone,
+            id: id(5),
+            change: RecordChange::Replaced,
+        }]
+    );
+    assert!(!changed.writes.animation_inputs_changed());
+    assert!(!changed.writes.root_changed(RootDomain::Rig));
+    assert_eq!(
+        changed.state.evaluation_layout_id(),
+        doc.evaluation_layout_id()
+    );
+    assert!(std::ptr::eq(
+        prepared,
+        changed.state.prepared_rig().unwrap().unwrap()
+    ));
+    assert!(doc.bone_record(&id(5)).unwrap().display.is_none());
+    assert_eq!(
+        changed.state.bone_record(&id(5)).unwrap().display.as_ref(),
+        Some(&display)
+    );
+    assert_eq!(changed.state.rig().unwrap().bone_display[&id(5)], display);
+    assert!(std::sync::Arc::ptr_eq(
+        &doc.rig().unwrap().clips,
+        &changed.state.rig().unwrap().clips,
+    ));
+    assert!(std::ptr::eq(
+        doc.bone(&id(6)).unwrap(),
+        changed.state.bone(&id(6)).unwrap()
+    ));
+}
+
+#[test]
+fn deletion_reports_bone_users_and_removes_an_unreferenced_leaf() {
+    use zipzi_contract::authoring::ObjectKind;
+    use zipzi_core::document::DeletionRequest;
+    let doc = DocumentState::from_owned(setup()).unwrap();
+    let request = |doc: &DocumentState, n| DeletionRequest {
+        roots: vec![doc.deletion_target(ObjectKind::Bone, &id(n)).unwrap()],
+        ..Default::default()
+    };
+    let report = doc
+        .analyze_deletion(&request(&doc, 5), Default::default(), &Default::default())
+        .unwrap();
+    assert!(report
+        .structural_blockers
+        .iter()
+        .any(|b| b.code == "BONE_IN_USE" && b.object_id == id(6)));
+
+    let mut edit = doc.builder();
+    edit.create_bone(id(2).into(), bone(7, Some(6), 0.))
+        .unwrap();
+    let with_leaf = edit.freeze().unwrap().state;
+    let mut edit = with_leaf.builder();
+    edit.edit_deletion(
+        &request(&with_leaf, 7),
+        Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let removed = edit.freeze().unwrap();
+    assert_eq!(
+        removed.writes.records(),
+        &[RecordWrite {
+            domain: RecordDomain::Bone,
+            id: id(7),
+            change: RecordChange::Deleted,
+        }]
+    );
+    assert!(with_leaf.bone(&id(7)).is_some());
+    assert!(removed.state.bone(&id(7)).is_none());
+    assert_eq!(removed.state.rig(), doc.rig());
 }
 #[test]
 fn invalid_graph_edits_fail_before_publication() {
@@ -491,7 +590,7 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         uvs: vec![Vec2::default(); 3],
         positions: Some(vec![Vec2::new(3., 4.); 3]),
     };
-    rig.sequences.insert(
+    std::sync::Arc::make_mut(&mut rig.sequences).insert(
         id(15),
         AttachmentSequence {
             setup: 0,
@@ -525,7 +624,11 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         "ATTACHMENT_OWNS_GEOMETRY"
     );
     let mut rig = state.rig().unwrap().clone();
-    rig.sequences.get_mut(&id(15)).unwrap().frames[0].positions = None;
+    std::sync::Arc::make_mut(&mut rig.sequences)
+        .get_mut(&id(15))
+        .unwrap()
+        .frames[0]
+        .positions = None;
     let mut builder = state.builder();
     builder.set_rig(Some(rig)).unwrap();
     let uv_only = builder.freeze().unwrap().state;

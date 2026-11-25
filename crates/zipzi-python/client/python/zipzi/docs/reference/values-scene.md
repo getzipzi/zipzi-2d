@@ -8,6 +8,10 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.Bone](values-scene.md#zipzi-values-bone)
+- [zipzi.values.BoneDisplay](values-scene.md#zipzi-values-bonedisplay)
+- [zipzi.values.BoneLocal](values-scene.md#zipzi-values-bonelocal)
+- [zipzi.values.BoneRecord](values-scene.md#zipzi-values-bonerecord)
 - [zipzi.values.Canvas](values-scene.md#zipzi-values-canvas)
 - [zipzi.values.CursorPreviewAxis](values-scene.md#zipzi-values-cursorpreviewaxis)
 - [zipzi.values.CursorPreviewBinding](values-scene.md#zipzi-values-cursorpreviewbinding)
@@ -23,6 +27,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.DeformerOriginalSource](values-scene.md#zipzi-values-deformeroriginalsource)
 - [zipzi.values.EditorState](values-scene.md#zipzi-values-editorstate)
 - [zipzi.values.ExportSettings](values-scene.md#zipzi-values-exportsettings)
+- [zipzi.values.Inherit](values-scene.md#zipzi-values-inherit)
 - [zipzi.values.ModelSetup](values-scene.md#zipzi-values-modelsetup)
 - [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 - [zipzi.values.Part](values-scene.md#zipzi-values-part)
@@ -47,6 +52,82 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
+
+<a id="zipzi-values-bone"></a>
+
+## zipzi.values.Bone
+
+```python
+class Bone(Value)
+```
+
+Bone contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `parent_id` | `str \| None` | `null` (`None`) |  |
+| `length` | `float` | Required |  |
+| `inherit` | `Inherit` | Required |  |
+| `setup` | `BoneLocal` | Required |  |
+
+Related: [zipzi.values.BoneLocal](values-scene.md#zipzi-values-bonelocal), [zipzi.values.Inherit](values-scene.md#zipzi-values-inherit)
+
+<a id="zipzi-values-bonedisplay"></a>
+
+## zipzi.values.BoneDisplay
+
+```python
+class BoneDisplay(Value)
+```
+
+Editor-only display attributes from the authored skeleton.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `color` | `int \| None` | `null` (`None`) | Packed RGBA in most-to-least significant byte order. |
+| `icon` | `str` | `""` |  |
+| `icon_size` | `float` | `1.0` | Scale relative to the icon's size in model units. |
+| `icon_rotation` | `float` | `0.0` | Counterclockwise degrees relative to the bone's world X axis. |
+| `hidden` | `bool` | `false` | Hide the modeling overlay while continuing to evaluate this bone. |
+
+<a id="zipzi-values-bonelocal"></a>
+
+## zipzi.values.BoneLocal
+
+```python
+class BoneLocal(Value)
+```
+
+Translation in model units, angles in counterclockwise degrees, scales as factors.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `x` | `float` | Required |  |
+| `y` | `float` | Required |  |
+| `rotation` | `float` | Required |  |
+| `scale_x` | `float` | Required |  |
+| `scale_y` | `float` | Required |  |
+| `shear_x` | `float` | Required |  |
+| `shear_y` | `float` | Required |  |
+
+<a id="zipzi-values-bonerecord"></a>
+
+## zipzi.values.BoneRecord
+
+```python
+class BoneRecord(Value)
+```
+
+A bone and its optional authored viewport appearance.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `Bone` | Required |  |
+| `display` | `BoneDisplay \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.Bone](values-scene.md#zipzi-values-bone), [zipzi.values.BoneDisplay](values-scene.md#zipzi-values-bonedisplay)
 
 <a id="zipzi-values-canvas"></a>
 
@@ -297,6 +378,24 @@ converts those lengths into Cubism runtime units only at the file boundary.
 | `padding_pixels` | `float` | Required | Additional export padding measured in pixels. |
 | `minimum_extent` | `float` | Required | Finite nonnegative minimum automatic export extent in model units; native default is 256. |
 
+<a id="zipzi-values-inherit"></a>
+
+## zipzi.values.Inherit
+
+```python
+class Inherit(StrEnum)
+```
+
+Inherit choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `NORMAL` | `'Normal'` |  |
+| `ONLY_TRANSLATION` | `'OnlyTranslation'` |  |
+| `NO_ROTATION_OR_REFLECTION` | `'NoRotationOrReflection'` |  |
+| `NO_SCALE` | `'NoScale'` |  |
+| `NO_SCALE_OR_REFLECTION` | `'NoScaleOrReflection'` |  |
+
 <a id="zipzi-values-modelsetup"></a>
 
 ## zipzi.values.ModelSetup
@@ -471,7 +570,7 @@ Document deformation transform with independent organization and deformation par
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |
 | `part_id` | `PartId \| None` | `null` (`None`) | Organizational Part owner ID; independent of the deformation parent. None selects the<br>root/unassigned container. |
-| `parent_id` | `TransformId \| None` | `null` (`None`) | Parent object ID in this hierarchy; independent of storage and drawing order. None<br>selects the root/unassigned container. |
+| `parent_id` | `TransformId \| None` | `null` (`None`) | Deformation parent ID. A Warp may reference a bone in its rig Part.<br>None expresses positions in model space. |
 | `data` | `TransformData` | Required | Typed Warp or Rotation deformation definition; its variant determines lattice versus<br>rotation-pose interpretation. |
 | `enabled` | `bool` | Required | Whether this object participates in evaluation; editor hiding is a separate state. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |

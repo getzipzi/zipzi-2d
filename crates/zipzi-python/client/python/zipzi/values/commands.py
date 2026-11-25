@@ -65,6 +65,22 @@ class CommandCreatePart(Command):
     value: scene.Part
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandCreateBone(Command):
+    """Add a bone to the Part's skeleton, creating it for the first root.
+    """
+    _variant = 'create_bone'
+    part_id: scene.PartId
+    bone: scene.Bone
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandPutBone(Command):
+    """Replace a bone's setup and optionally its viewport appearance.
+    """
+    _variant = 'put_bone'
+    bone: scene.Bone
+    display: scene.BoneDisplay | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateMesh(Command):
     """CreateMesh variant of Command.
     """
@@ -421,17 +437,17 @@ class CommandProperty(Command):
 
 __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
-    'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateMesh', 'CommandPutMesh',
-    'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset',
-    'CommandClearImage', 'CommandReorderAssets', 'CommandVertexPositions', 'CommandCreateBinding',
-    'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding',
-    'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding',
-    'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh', 'CommandRemeshTextureUvs',
-    'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo', 'CommandScene',
-    'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent', 'CommandDelete',
-    'CommandReference', 'CommandModelSettings', 'CommandCreateMotion', 'CommandPutMotion',
-    'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
-    'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
-    'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
-    'CommandDocument', 'CommandProperty',
+    'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandPutBone',
+    'CommandCreateMesh', 'CommandPutMesh', 'CommandCreateAsset', 'CommandReplaceImage',
+    'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage', 'CommandReorderAssets',
+    'CommandVertexPositions', 'CommandCreateBinding', 'CommandPutBinding', 'CommandMeshKeyform',
+    'CommandCreateSceneBinding', 'CommandPutSceneBinding', 'CommandSceneKeyform', 'CommandBindingGrid',
+    'CommandBlendShape', 'CommandPutBlendBinding', 'CommandParameterRange', 'CommandManualMesh',
+    'CommandRemesh', 'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization',
+    'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent',
+    'CommandPatchSceneContent', 'CommandDelete', 'CommandReference', 'CommandModelSettings',
+    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve',
+    'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression', 'CommandPutPose',
+    'CommandPose', 'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics',
+    'CommandAttachment', 'CommandEditorState', 'CommandDocument', 'CommandProperty',
 ]

@@ -232,7 +232,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
-| `deformer_id` | `str` | Required | Parent deformation transform ID; an empty string means model space. |
+| `deformer_id` | `str` | Required | Space parent ID (deformer or bone). An empty string denotes model space. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
 | `draw_order` | `float \| None` | `null` (`None`) | Drawing-order coordinate; distinct from the final evaluated render_order. None leaves<br>this channel unspecified for native evaluation. |
 | `blend_mode` | `common.BlendMode` | Required | Compositing mode used when drawing this object. |

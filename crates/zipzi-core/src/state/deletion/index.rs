@@ -221,6 +221,10 @@ impl IndexBuilder {
                 index.group(|i| &mut i.deformation, parent.into(), key);
             }
         }
+        for bone in d.content.rig.into_iter().flat_map(|rig| &rig.bones) {
+            index.checkpoint(control)?;
+            index.record(object(DeletionKind::Bone, &bone.id));
+        }
         for id in d.binding_order() {
             index.checkpoint(control)?;
             let b = d.get_binding(id).unwrap();

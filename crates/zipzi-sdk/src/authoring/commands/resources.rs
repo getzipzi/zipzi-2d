@@ -148,9 +148,14 @@ impl Commands<'_> {
         id: &str,
         local: zipzi_core::skeleton::BoneLocal,
     ) -> Result<(), Status> {
-        self.edit_bone(id, None, |bone| {
+        self.run(|this| {
+            let mut bone = this
+                .builder
+                .bone(id)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
             bone.setup = local;
-            Ok(())
+            this.builder.replace_bone(bone, None)
         })
     }
 
@@ -165,50 +170,7 @@ impl Commands<'_> {
         value: zipzi_core::skeleton::Bone,
         display: Option<zipzi_core::skeleton::BoneDisplay>,
     ) -> Result<(), Status> {
-        let id = value.id.clone();
-        self.edit_bone(&id, display, |bone| {
-            if value.parent_id != bone.parent_id {
-                return Err(Status::error("BONE_PARENT_CHANGED", &value.id));
-            }
-            *bone = value;
-            Ok(())
-        })
-    }
-
-    fn edit_bone(
-        &mut self,
-        id: &str,
-        display: Option<zipzi_core::skeleton::BoneDisplay>,
-        edit: impl FnOnce(&mut zipzi_core::skeleton::Bone) -> Result<(), Status>,
-    ) -> Result<(), Status> {
-        self.run(|this| {
-            let mut rig = this
-                .builder
-                .rig()
-                .cloned()
-                .ok_or_else(|| Status::error("MISSING_RIG", id))?;
-            this.unlocked(rig.part_id.as_str())?;
-            let bone = rig
-                .bones
-                .iter_mut()
-                .find(|b| b.id == id)
-                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
-            edit(bone)?;
-            if !bone.setup.is_finite() || !bone.length.is_finite() {
-                return Err(Status::error("INVALID_BONE_SETUP", id));
-            }
-            if let Some(display) = display {
-                if !display.icon_size.is_finite() || !display.icon_rotation.is_finite() {
-                    return Err(Status::error("INVALID_BONE_DISPLAY", id));
-                }
-                if display == Default::default() {
-                    rig.bone_display.remove(id);
-                } else {
-                    rig.bone_display.insert(id.to_owned(), display);
-                }
-            }
-            this.builder.set_rig(Some(rig))
-        })
+        self.run(|this| this.builder.replace_bone(value, display))
     }
     /// Append a bone to the part's rig, creating the rig with its first root.
     pub fn create_bone(
@@ -216,25 +178,7 @@ impl Commands<'_> {
         part: zipzi_core::PartId,
         bone: zipzi_core::skeleton::Bone,
     ) -> Result<(), Status> {
-        self.run(|this| {
-            this.unlocked(part.as_str())?;
-            if this.builder.part(part.as_str()).is_none() {
-                return Err(Status::error("MISSING_PART", part.as_str()));
-            }
-            let mut rig = match this.builder.rig() {
-                Some(rig) if rig.part_id != part => {
-                    return Err(Status::error("RIG_PART_MISMATCH", part.as_str()));
-                }
-                Some(rig) => rig.clone(),
-                None => zipzi_core::skeleton::Rig::new(
-                    uuid::Uuid::new_v4().to_string(),
-                    part,
-                    Vec::new(),
-                ),
-            };
-            rig.bones.push(bone);
-            this.builder.set_rig(Some(rig))
-        })
+        self.run(|this| this.builder.create_bone(part, bone))
     }
 
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {

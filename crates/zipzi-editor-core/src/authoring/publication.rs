@@ -53,7 +53,14 @@ impl Document {
             self.session.acknowledge_receipts();
             return;
         }
-        let scene = writes.records().iter().any(|r| scene_record(r.domain))
+        let after = self.session.document();
+        let scene = writes.records().iter().any(|r| {
+            scene_record(r.domain)
+                || (r.domain == RecordDomain::Bone
+                    && (writes.animation_inputs_changed()
+                        || before.and_then(|doc| doc.bone(&r.id)).map(|b| &b.name)
+                            != after.bone(&r.id).map(|b| &b.name)))
+        }) || writes.order_changed(RecordDomain::Bone)
             || ALL_RECORD_DOMAINS
                 .iter()
                 .any(|d| scene_record(*d) && writes.order_changed(*d))
@@ -379,6 +386,7 @@ const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
     RecordDomain::Offscreen,
     RecordDomain::Expression,
     RecordDomain::Motion,
+    RecordDomain::Bone,
 ];
 const ALL_CONTENT_ROOTS: &[RootDomain] = &[
     RootDomain::Rig,

@@ -128,6 +128,13 @@ impl DocumentBuilder {
                 RecordDomain::Part => labels!(parts, part),
                 RecordDomain::Glue => labels!(glues, glue),
                 RecordDomain::Offscreen => labels!(offscreens, offscreen),
+                RecordDomain::Bone => {
+                    if !self.content.bones.shares_order(&self.base.content.bones)
+                        || !ids.iter().all(|id| self.bone_presentation_only(id))
+                    {
+                        return Ok(false);
+                    }
+                }
                 RecordDomain::Expression => {
                     if !self
                         .content

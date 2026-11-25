@@ -95,6 +95,14 @@ impl Record for DrawOrderGroup {
         bounded(self, remaining)
     }
 }
+impl Record for zipzi_contract::skeleton::BoneRecord {
+    fn id(&self) -> &str {
+        &self.bone.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(self, remaining)
+    }
+}
 fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn Record> + '_> {
     macro_rules! iter {
         ($e:expr) => {
@@ -106,6 +114,7 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
         ObjectKind::Parameter => iter!(s.parameter_order().iter().filter_map(|id| s.parameter(id))),
         ObjectKind::Part => iter!(s.part_order().iter().filter_map(|id| s.part(id))),
         ObjectKind::Transform => iter!(s.transform_order().iter().filter_map(|id| s.transform(id))),
+        ObjectKind::Bone => iter!(s.bone_order().iter().filter_map(|id| s.bone_record(id))),
         ObjectKind::Mesh => iter!(s.mesh_order().iter().filter_map(|id| s.mesh(id))),
         ObjectKind::MeshBinding => iter!(s.binding_order().iter().filter_map(|id| s.binding(id))),
         ObjectKind::SceneBinding => iter!(s
@@ -336,14 +345,16 @@ pub(crate) fn read(
             }
             let mut values = Vec::with_capacity(addresses.len());
             for address in addresses {
-                let record = records(s, address.kind)
-                    .find(|r| r.id() == address.id)
-                    .ok_or_else(|| {
-                        error(
-                            "MISSING_OBJECT",
-                            "Object ID does not exist in the requested kind",
-                        )
-                    })?;
+                let record = match address.kind {
+                    ObjectKind::Bone => s.bone_record(&address.id).map(|r| r as &dyn Record),
+                    kind => records(s, kind).find(|r| r.id() == address.id),
+                }
+                .ok_or_else(|| {
+                    error(
+                        "MISSING_OBJECT",
+                        "Object ID does not exist in the requested kind",
+                    )
+                })?;
                 values.push(json!({"address":address,"value":record.value(&mut remaining)?}));
             }
             json!({"records":values})
