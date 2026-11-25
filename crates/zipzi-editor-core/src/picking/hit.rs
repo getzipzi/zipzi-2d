@@ -14,7 +14,7 @@ impl CanvasScene {
         point: ViewportPoint,
         transform: ViewportTransform,
         locks: &'a crate::ObjectStateIndex,
-    ) -> impl Iterator<Item = (&'a super::scene::CanvasBone, u8, f32)> {
+    ) -> impl Iterator<Item = (&'a super::scene::CanvasBone, u8, f32, bool)> {
         let mut handles_at_pointer = Vec::new();
         let mut hits: Vec<_> = self
             .skeleton
@@ -46,7 +46,12 @@ impl CanvasScene {
                     return None;
                 }
                 let radius = size.joint_radius;
-                if !bone.display.icon.is_empty() || len == 0. {
+                let circle = bone.display.icon == "circle";
+                if circle {
+                    if joint <= clip_radius.powi(2) {
+                        return Some((bone, 0, joint, true));
+                    }
+                } else if !bone.display.icon.is_empty() || len == 0. {
                     let glyph_scale = if bone.display.icon.is_empty() {
                         size.cross_scale
                     } else {
@@ -78,7 +83,8 @@ impl CanvasScene {
                 if bone.display.icon.is_empty() && joint <= radius.powi(2) {
                     return Some((bone, 0, joint, true));
                 }
-                let near_joint = bone.display.icon.is_empty() && joint <= POINT_HIT_RADIUS.powi(2);
+                let near_joint =
+                    (circle || bone.display.icon.is_empty()) && joint <= POINT_HIT_RADIUS.powi(2);
                 if len > 0. {
                     let shaft = segment_distance2(point, a, b);
                     let width = size.shaft_half_width;
@@ -117,9 +123,9 @@ impl CanvasScene {
             });
         }
         hits.sort_by(|(a, ac, ad, inside_a), (b, bc, bd, inside_b)| {
-            b.foreground
-                .cmp(&a.foreground)
-                .then(inside_b.cmp(inside_a))
+            inside_b
+                .cmp(inside_a)
+                .then(b.foreground.cmp(&a.foreground))
                 .then_with(|| {
                     if *inside_a {
                         let order = |bone: &super::scene::CanvasBone, class| {
@@ -138,7 +144,6 @@ impl CanvasScene {
                 })
         });
         hits.into_iter()
-            .map(|(bone, class, distance, _)| (bone, class, distance))
     }
 
     fn warp_outline_hits(
@@ -213,10 +218,10 @@ impl CanvasScene {
         let mut hits = Vec::new();
         if tool == ToolId::Select
             && !visibility.hide_bones
-            && let Some((bone, class, distance)) = self.bone_hits(point, t, locks).next()
+            && let Some((bone, class, distance, inside)) = self.bone_hits(point, t, locks).next()
         {
             let target = HitTarget::Object(bone.object.clone());
-            if bone.foreground {
+            if bone.foreground && inside {
                 return Some(target);
             }
             hits.push((selection.contains(&bone.object), class, distance, target));
@@ -468,7 +473,7 @@ impl CanvasScene {
         if tool == ToolId::Select && !visibility.hide_bones {
             objects.extend(
                 self.bone_hits(point, t, locks)
-                    .map(|(bone, _, _)| bone.object.clone()),
+                    .map(|(bone, _, _, _)| bone.object.clone()),
             );
         }
         // Include every overlapping bone, even with no drawable beneath it.

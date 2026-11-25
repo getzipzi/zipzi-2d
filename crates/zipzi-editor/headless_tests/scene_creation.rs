@@ -421,6 +421,7 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
     for (offset, (label, kind)) in [
         ("New Mesh", K::Mesh),
         ("New Warp", K::WarpDeformer),
+        ("New Rotation", K::RotationDeformer),
         ("New Bone", K::Skeletal(zipzi_editor_core::ObjectKind::Bone)),
     ]
     .into_iter()

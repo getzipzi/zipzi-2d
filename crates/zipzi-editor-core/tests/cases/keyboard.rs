@@ -36,10 +36,15 @@ fn scene_creation_bindings_have_stable_ids_and_can_be_configured_without_default
         (CommandId::CreatePart, "scene.create-part"),
         (CommandId::CreateMesh, "scene.create-mesh"),
         (CommandId::CreateWarp, "scene.create-warp"),
+        (CommandId::CreateRotation, "scene.create-rotation"),
         (CommandId::CreateBone, "scene.create-bone"),
         (CommandId::CreateOffscreen, "scene.create-offscreen"),
         (CommandId::CreateDeformationMesh, "deformation.create-mesh"),
         (CommandId::CreateDeformationWarp, "deformation.create-warp"),
+        (
+            CommandId::CreateDeformationRotation,
+            "deformation.create-rotation",
+        ),
     ] {
         assert_eq!(serde_json::from_value::<CommandId>(key.into())?, id);
         assert_eq!(serde_json::to_value(id)?, key);
@@ -299,14 +304,20 @@ fn object_deletion_shortcuts_are_configurable_and_disjoint_from_timeline() -> an
 }
 
 #[test]
-fn retiring_rotation_creation_preserves_other_shortcut_preferences() -> anyhow::Result<()> {
+fn rotation_creation_loads_saved_shortcut_preferences() -> anyhow::Result<()> {
     let saved: ShortcutOverrides = serde_json::from_value(serde_json::json!({"bindings":[
         {"command":"deformation.create-rotation","keys":["r"]},
         {"command":"scene.create-rotation","keys":["shift-r"]},
         {"command":"scene.create-warp","keys":["w"]}
     ]}))?;
-    assert_eq!(saved.bindings.len(), 1);
-    assert_eq!(saved.bindings[0].command, CommandId::CreateWarp);
-    assert_eq!(saved.bindings[0].keys, ["w"]);
+    assert_eq!(saved.bindings.len(), 3);
+    for (binding, (command, key)) in saved.bindings.iter().zip([
+        (CommandId::CreateDeformationRotation, "r"),
+        (CommandId::CreateRotation, "shift-r"),
+        (CommandId::CreateWarp, "w"),
+    ]) {
+        assert_eq!(binding.command, command);
+        assert_eq!(binding.keys, [key]);
+    }
     Ok(())
 }

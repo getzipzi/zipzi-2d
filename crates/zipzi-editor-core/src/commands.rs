@@ -106,6 +106,8 @@ pub enum CommandId {
     CreateMesh,
     #[serde(rename = "scene.create-warp")]
     CreateWarp,
+    #[serde(rename = "scene.create-rotation")]
+    CreateRotation,
     #[serde(rename = "scene.create-bone")]
     CreateBone,
     #[serde(rename = "scene.create-slot")]
@@ -120,6 +122,8 @@ pub enum CommandId {
     CreateDeformationMesh,
     #[serde(rename = "deformation.create-warp")]
     CreateDeformationWarp,
+    #[serde(rename = "deformation.create-rotation")]
+    CreateDeformationRotation,
     #[serde(rename = "parameter.create")]
     CreateParameter,
     #[serde(rename = "parameter.edit")]
@@ -459,6 +463,13 @@ specs![
     ),
     (CreateMesh, "authoring.new_mesh", Document, false, []),
     (CreateWarp, "authoring.new_warp", Document, false, []),
+    (
+        CreateRotation,
+        "authoring.new_rotation",
+        Document,
+        false,
+        []
+    ),
     (CreateBone, "authoring.new_bone", Document, false, []),
     (CreateSlot, "authoring.new_slot", Document, false, []),
     (CreateSkin, "authoring.new_skin", Document, false, []),
@@ -486,6 +497,13 @@ specs![
     (
         CreateDeformationWarp,
         "authoring.new_deformation_warp",
+        Document,
+        false,
+        []
+    ),
+    (
+        CreateDeformationRotation,
+        "authoring.new_deformation_rotation",
         Document,
         false,
         []
@@ -686,6 +704,7 @@ impl CommandId {
             Self::CreatePart => T::Part,
             Self::CreateMesh | Self::CreateDeformationMesh => T::Mesh,
             Self::CreateWarp | Self::CreateDeformationWarp => T::Warp,
+            Self::CreateRotation | Self::CreateDeformationRotation => T::Rotation,
             Self::CreateBone => T::Bone,
             Self::CreateSlot => T::Slot,
             Self::CreateSkin => T::Skin,
@@ -699,7 +718,9 @@ impl CommandId {
         Some(
             if matches!(
                 self,
-                Self::CreateDeformationMesh | Self::CreateDeformationWarp
+                Self::CreateDeformationMesh
+                    | Self::CreateDeformationWarp
+                    | Self::CreateDeformationRotation
             ) {
                 crate::PaletteProjection::Deformation
             } else {
@@ -1229,13 +1250,15 @@ impl Editor {
             CreatePart
             | CreateMesh
             | CreateWarp
+            | CreateRotation
             | CreateBone
             | CreateSkin
             | CreateSlot
             | CreatePlaceholder
             | CreateOffscreen
             | CreateDeformationMesh
-            | CreateDeformationWarp => {
+            | CreateDeformationWarp
+            | CreateDeformationRotation => {
                 modeling && target && !self.is_busy() && !self.exiting() && authoring_available()
             }
             EditParameter | DeleteParameter | EditParameterGroup | DeleteParameterGroup => {

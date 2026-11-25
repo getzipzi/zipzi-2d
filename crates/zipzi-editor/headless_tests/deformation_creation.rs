@@ -123,7 +123,7 @@ fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppCont
                     .and_then(|e| e.label().map(str::to_owned))
             })
             .collect();
-        assert_eq!(labels, ["New Mesh", "New Warp"]);
+        assert_eq!(labels, ["New Mesh", "New Warp", "New Rotation"]);
     })
     .unwrap();
     choose(&h, "New Warp", cx);
@@ -335,7 +335,7 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
     for (command, source) in [
         (C::CreateDeformationMesh, CommandSource::Direct),
         (C::CreateDeformationWarp, CommandSource::NativeMenu),
-        (C::CreateDeformationWarp, CommandSource::Shortcut),
+        (C::CreateDeformationRotation, CommandSource::Shortcut),
     ] {
         cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| {
@@ -452,7 +452,29 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(deform.items.len(), 2);
+            let commands: Vec<_> = deform
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let M::Action { action, .. } = item else {
+                        return None;
+                    };
+                    Some(
+                        action
+                            .as_any()
+                            .downcast_ref::<crate::actions::RunCommand>()?
+                            .id,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                commands,
+                [
+                    C::CreateDeformationMesh,
+                    C::CreateDeformationWarp,
+                    C::CreateDeformationRotation
+                ]
+            );
             deform
                 .items
                 .iter()
@@ -486,7 +508,10 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
             let result = view.editor.execute(EditorCommand::SelectObject(part));
             view.complete_edit(result, cx);
             view.refresh_menus(false, window, cx);
-            let reason = view.menu_state.creation_reasons[5].as_ref().unwrap();
+            let index = crate::authoring::creation_commands()
+                .position(|id| id == C::CreateDeformationMesh)
+                .unwrap();
+            let reason = view.menu_state.creation_reasons[index].as_ref().unwrap();
             assert!(reason.contains("Choose a mesh or deformer"));
             assert!(
                 !view

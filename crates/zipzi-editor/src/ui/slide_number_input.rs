@@ -66,6 +66,7 @@ pub(crate) fn format_one_decimal(value: f64) -> String {
 /// readout shares its focus handle so tab, pointer and accessibility can enter it.
 #[derive(gpui_kit::IntoElement)]
 struct NumberTextInput {
+    full_precision: bool,
     input: Entity<InputState>,
     id: ElementId,
     label: SharedString,
@@ -78,7 +79,8 @@ impl RenderOnce for NumberTextInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.input.read(cx).focus_handle(cx);
         let raw = self.input.read(cx).value();
-        if !focus.is_focused(window)
+        if !self.full_precision
+            && !focus.is_focused(window)
             && let Some(text) = resting_text(&raw)
         {
             let theme = cx.theme();
@@ -128,7 +130,7 @@ impl RenderOnce for NumberTextInput {
                             if let Some(gpui_kit::accesskit::ActionData::Value(value)) = data {
                                 input.update(cx, |input, cx| {
                                     input.focus(window, cx);
-                                    input.set_value(value.to_string(), window, cx);
+                                    input.replace_all(value.to_string(), window, cx);
                                 });
                             }
                         })
@@ -381,7 +383,7 @@ impl SlideNumberInput {
             self.options.value = value;
             if self.write_text_on_release {
                 self.input.update(cx, |input, cx| {
-                    input.set_value(value.to_string(), window, cx)
+                    input.replace_all(value.to_string(), window, cx)
                 });
             }
             cx.emit(SlideNumberChange(value));
@@ -389,9 +391,16 @@ impl SlideNumberInput {
         }
     }
 
+    /// Fine-step text fields (such as proof tolerances) must also show fine changes at rest.
+    fn full_precision(&self) -> bool {
+        self.write_text_on_release && self.options.step < 0.1
+    }
+
     fn sliding_text(&self, value: f64) -> String {
         if self.integer {
             value.trunc().to_string()
+        } else if self.full_precision() {
+            value.to_string()
         } else {
             format_one_decimal(value)
         }
@@ -572,7 +581,7 @@ impl SlideNumberInput {
         if drag.sliding {
             if self.write_text_on_release && self.options.value != drag.original {
                 self.input.update(cx, |input, cx| {
-                    input.set_value(self.options.value.to_string(), window, cx)
+                    input.replace_all(self.options.value.to_string(), window, cx)
                 });
             }
             cx.emit(SlideNumberGesture::End);
@@ -707,6 +716,7 @@ impl Render for SlideNumberInput {
                         .decrement_button(|button| button.hidden())
                         .increment_button(|button| button.hidden())
                         .input(NumberTextInput {
+                            full_precision: self.full_precision(),
                             input: self.input.clone(),
                             id: ("input", self.input.entity_id()).into(),
                             label: self.label.clone(),

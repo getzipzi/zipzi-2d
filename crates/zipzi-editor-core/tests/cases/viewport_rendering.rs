@@ -582,6 +582,21 @@ fn modeling_bone_icons_use_authored_transforms_and_pick_the_top_ik_control() -> 
         assert_eq!(hit(100., 14.), Some(HitTarget::Object(object("cross"))));
         assert_eq!(hit(100., 50.), None);
         let parent = object("arm_r_1_idle2");
+        if zoom == 4. {
+            let scale =
+                zipzi_editor_core::canvas_style::BoneScreenSize::new(1., zoom, 0.).glyph_scale;
+            let mut p = frame.transform.to_viewport(ModelPoint { x: 200., y: 0. });
+            p.x += 7.8 * scale;
+            p.y += 7.8 * scale;
+            assert!(
+                !frame
+                    .geometry
+                    .candidates(p, frame.transform, &[], ToolId::Select, Default::default())
+                    .iter()
+                    .any(|hit| hit.object == parent),
+                "circle picked outside the rim and beyond the normal hit tolerance"
+            );
+        }
         let child = object("arm_r_2_idle");
         let at_child = frame.transform.to_viewport(ModelPoint {
             x: 199.96722,

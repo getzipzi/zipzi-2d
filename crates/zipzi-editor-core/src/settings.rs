@@ -10,23 +10,7 @@ use std::{
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShortcutOverrides {
-    #[serde(deserialize_with = "read_shortcut_bindings")]
     pub bindings: Vec<ShortcutOverride>,
-}
-// A retired creation command must not invalidate the rest of a saved shortcut profile.
-fn read_shortcut_bindings<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Vec<ShortcutOverride>, D::Error> {
-    Vec::<serde_json::Value>::deserialize(input)?
-        .into_iter()
-        .filter(|binding| {
-            !matches!(
-                binding["command"].as_str(),
-                Some("scene.create-rotation" | "deformation.create-rotation")
-            )
-        })
-        .map(|binding| serde_json::from_value(binding).map_err(serde::de::Error::custom))
-        .collect()
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

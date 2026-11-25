@@ -235,7 +235,7 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
         CommandSource::NativeMenu,
         CommandSource::Shortcut,
     ] {
-        for id in [C::CreateMesh, C::CreateWarp, C::CreateBone] {
+        for id in [C::CreateMesh, C::CreateWarp, C::CreateRotation, C::CreateBone] {
             select(&h, part.clone(), cx);
             invoke(&h, id, source, cx);
             history += 1;

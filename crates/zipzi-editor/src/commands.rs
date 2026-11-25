@@ -298,13 +298,15 @@ impl EditorView {
                 CommandId::CreatePart
                 | CommandId::CreateMesh
                 | CommandId::CreateWarp
+                | CommandId::CreateRotation
                 | CommandId::CreateBone
                 | CommandId::CreateSlot
                 | CommandId::CreateSkin
                 | CommandId::CreatePlaceholder
                 | CommandId::CreateOffscreen
                 | CommandId::CreateDeformationMesh
-                | CommandId::CreateDeformationWarp => {
+                | CommandId::CreateDeformationWarp
+                | CommandId::CreateDeformationRotation => {
                     self.handle_scene_creation_command(command, window, cx)
                 }
                 id if zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace())

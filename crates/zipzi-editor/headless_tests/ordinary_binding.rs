@@ -398,3 +398,33 @@ fn binding_creation_settles_inline_hex_text_but_cancels_unaccepted_popup_color(
         });
     }
 }
+
+#[gpui_kit::test]
+fn scrubbing_a_reviewed_binding_requires_a_new_review(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    let h = setup(cx);
+    let b = create(&h, cx);
+    let axis = add_axis(&h, &b, cx);
+    run(&h, axis, Control::InsertSample, cx);
+    number(&h, "0.5", cx);
+    click(&h, "binding-review", cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.blur(cx);
+        w.render_frame(cx);
+        let a = w
+            .within("binding-value")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        let end = a + gpui_kit::point(gpui_kit::px(16.), gpui_kit::px(0.));
+        press(w, a, cx);
+        slide(w, end, false, cx);
+        release(w, end, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    click(&h, "binding-dialog-submit", cx);
+    h.view.read_with(cx, |v, _| {
+        assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0))
+    });
+}

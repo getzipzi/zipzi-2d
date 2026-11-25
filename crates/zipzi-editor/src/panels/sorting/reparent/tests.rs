@@ -82,6 +82,63 @@ fn settle(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 #[gpui_kit::test]
+fn fine_tolerance_values_stay_visible_and_keyboard_steps_refresh_the_plan(cx: &mut TestAppContext) {
+    let (h, objects) = setup(cx, false);
+    let source = objects[0].clone();
+    let review = open(
+        &h,
+        vec![source.clone()],
+        Some(request(
+            source,
+            Some(objects[1].clone()),
+            DropPosition::Before,
+        )),
+        cx,
+    );
+    cx.update_window(h.window, |_, window, cx| {
+        window.blur(cx);
+        window.render_frame(cx);
+        for (field, label, value) in [
+            ("reparent-absolute", "reparent.absolute", "0.001"),
+            ("reparent-relative", "reparent.relative", "0.000001"),
+        ] {
+            assert_eq!(
+                window
+                    .within(field)
+                    .find_by_label(crate::t!(label).as_ref())
+                    .value(),
+                Some(value)
+            );
+        }
+        window.click("reparent-relative", cx);
+        window.press("up", cx);
+    })
+    .unwrap();
+    settle(cx);
+    review.read_with(cx, |review, cx| {
+        assert_eq!(review.tolerance[1].read(cx).value(), "0.0000011");
+        let conversion = review
+            .plan
+            .as_ref()
+            .unwrap()
+            .scene()
+            .outcome
+            .conversion
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            conversion
+                .report
+                .reparent_guarantee
+                .as_ref()
+                .unwrap()
+                .relative_tolerance,
+            0.0000011
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn fixed_review_reports_native_proof_and_commits_once_with_selection_and_undo(
     cx: &mut TestAppContext,
 ) {
