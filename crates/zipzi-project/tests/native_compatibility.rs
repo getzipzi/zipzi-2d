@@ -259,7 +259,7 @@ fn v24_document_opens_saves_as_current_and_reopens() {
 }
 
 #[test]
-fn v25_rig_upgrades_and_v26_geometry_parents_require_the_correct_kind() {
+fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_v27_geometry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/neutral-tint.json");
     let imported = zipzi_project::ProjectImporter::default()
@@ -267,13 +267,32 @@ fn v25_rig_upgrades_and_v26_geometry_parents_require_the_correct_kind() {
         .unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&archive);
-    wire["format_version"] = 25.into();
+    let rig = imported.document.rig().unwrap();
+    for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
+        if rig.attachments.iter().any(|a| mesh["id"] == a.mesh_id) {
+            mesh["properties"]["deformer_id"] = json!("");
+        }
+    }
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("v25.zipzi");
-    fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
-    let loaded = ProjectIo::new(temp.path(), ResourceStore::default())
-        .load(&path, || true)
-        .unwrap();
+    let path = temp.path().join("legacy.zipzi");
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    for version in [25, 26] {
+        wire["format_version"] = version.into();
+        fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
+        let loaded = io.load(&path, || true).unwrap();
+        let upgraded = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        assert_eq!(
+            project_json(&upgraded)["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
+        let reopened = load_native(&upgraded).unwrap();
+        for id in imported.document.mesh_order() {
+            assert_eq!(loaded.document.mesh(id), imported.document.mesh(id));
+            assert_eq!(reopened.mesh(id), loaded.document.mesh(id));
+        }
+        assert_eq!(reopened.rig(), Some(rig));
+    }
+    let loaded = io.load(&path, || true).unwrap();
     let old = loaded.document;
     assert_eq!(old.rig(), imported.document.rig());
     let rig = old.rig().unwrap();
@@ -290,11 +309,27 @@ fn v25_rig_upgrades_and_v26_geometry_parents_require_the_correct_kind() {
     let meshes = current["document"]["meshes"].as_array().unwrap();
     let i = meshes.iter().position(|m| m["id"] == mesh.id).unwrap();
     let field = format!("/document/meshes/{i}/properties/deformer_id");
-    assert_eq!(current["format_version"], 26);
+    assert_eq!(
+        current["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     assert_eq!(current.pointer(&field), Some(&json!({"bone_id":bone})));
     let reopened = load_native(&bytes).unwrap();
     assert_eq!(reopened.mesh(&mesh.id), Some(&mesh));
     assert_eq!(reopened.rig(), old.rig());
+    let mut v26 = current.clone();
+    v26["format_version"] = 26.into();
+    assert!(
+        load_native(&replace_project_json(&bytes, &v26)).is_err(),
+        "v26 attachments use an implicit parent"
+    );
+    for m in v26["document"]["meshes"].as_array_mut().unwrap() {
+        if m["id"] != mesh.id {
+            m["properties"]["deformer_id"] = json!("");
+        }
+    }
+    let old_with_hat = load_native(&replace_project_json(&bytes, &v26)).unwrap();
+    assert_eq!(old_with_hat.mesh(&mesh.id), Some(&mesh));
     for (version, value) in [
         (25, json!({"bone_id":bone})),
         (26, json!(bone)),
@@ -303,6 +338,11 @@ fn v25_rig_upgrades_and_v26_geometry_parents_require_the_correct_kind() {
     ] {
         let mut invalid = current.clone();
         invalid["format_version"] = version.into();
+        for m in invalid["document"]["meshes"].as_array_mut().unwrap() {
+            if m["id"] != mesh.id {
+                m["properties"]["deformer_id"] = json!("");
+            }
+        }
         *invalid.pointer_mut(&field).unwrap() = value;
         assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
     }

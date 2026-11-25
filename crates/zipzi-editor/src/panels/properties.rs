@@ -12,6 +12,7 @@ mod rich_controls;
 mod rows;
 mod selection;
 mod skeleton;
+mod slot_skin;
 mod table;
 mod texture;
 use crate::properties;
@@ -45,6 +46,7 @@ pub struct PropertiesPanel {
     readonly_builds: u64,
     controls: std::collections::HashMap<PropertyKey, FieldControl>,
     selects: std::collections::HashMap<PropertyKey, controls::SelectControl>,
+    slot_color: Option<slot_skin::SlotColorControl>,
     colors: std::collections::HashMap<PropertyKey, rich_controls::ColorControl>,
     preview: Option<(PropertyKey, properties::PreviewToken)>,
     epoch: u64,
@@ -127,6 +129,7 @@ impl PropertiesPanel {
                 readonly_builds: 0,
                 controls: Default::default(),
                 selects: Default::default(),
+                slot_color: None,
                 colors: Default::default(),
                 preview: None,
                 epoch: 0,
@@ -348,6 +351,7 @@ impl PropertiesPanel {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
             Row::Navigation => Some("property-navigation".into()),
+            Row::Rig(row) => Some(row.id().into()),
             Row::WarpGrid => Some("property-input-columns".into()),
             Row::WarpBezierGrid => Some("property-input-bezier_columns".into()),
             Row::WarpShapeActions => Some("property-warp-shape".into()),
@@ -457,6 +461,7 @@ impl PropertiesPanel {
                 cx,
             ),
             Row::Navigation => self.render_navigation(cx),
+            Row::Rig(row) => self.slot_skin_row(row, window, cx),
             Row::WarpGrid => self.warp_density_fields(false, window, cx),
             Row::WarpBezierGrid => self.warp_density_fields(true, window, cx),
             Row::WarpShapeActions => self.warp_shape_actions(cx),

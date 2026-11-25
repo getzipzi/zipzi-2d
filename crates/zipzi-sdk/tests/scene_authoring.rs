@@ -684,3 +684,87 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
         );
     }
 }
+
+#[test]
+fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
+    use zipzi_core::{
+        skeleton::{Bone, DrawOrderKey, Rig, RigClip, Slot},
+        state::{DocumentState, OwnedDocument},
+    };
+    use zipzi_sdk::RigEdit;
+    let mut rig = Rig::new(
+        id(3),
+        id(2).into(),
+        vec![Bone {
+            id: id(4),
+            name: "head".into(),
+            parent_id: None,
+            length: 4.,
+            inherit: Default::default(),
+            setup: Default::default(),
+        }],
+    );
+    rig.slots = [5, 6]
+        .map(|n| Slot {
+            id: id(n),
+            name: format!("slot{n}"),
+            bone_id: id(4),
+            color: [1.; 4],
+            placeholders: vec![],
+            setup_placeholder_id: None,
+        })
+        .to_vec();
+    rig.clips.insert(
+        "swap".into(),
+        RigClip {
+            draw_order: vec![
+                DrawOrderKey {
+                    time: 0.,
+                    slots: vec![id(6), id(5)],
+                },
+                DrawOrderKey {
+                    time: 1.,
+                    slots: vec![],
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    let model = DocumentState::from_owned(OwnedDocument {
+        id: id(1),
+        parts: vec![Part {
+            id: id(2),
+            runtime_id: "face".into(),
+            ..Default::default()
+        }],
+        rig: Some(rig),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut session =
+        AuthoringSession::new(zipzi_sdk::Snapshot::new(model, Default::default()).unwrap());
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |cmd| {
+            cmd.edit_rig(RigEdit::CreateSlot {
+                id: id(7),
+                name: "eyes".into(),
+                bone: id(4),
+                placeholder: id(8),
+            })?;
+            cmd.edit_rig(RigEdit::SetSlotOrder {
+                slot: id(7),
+                index: 0,
+            })
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Add and order eyes").unwrap())
+        .unwrap();
+    let snapshot = session.snapshot();
+    let rig = snapshot.document().rig().unwrap();
+    assert_eq!(rig.slots[0].id, id(7));
+    let keys = &rig.clips["swap"].draw_order;
+    assert_eq!(keys[0].slots, [id(6), id(5), id(7)]);
+    assert!(keys[1].slots.is_empty());
+}

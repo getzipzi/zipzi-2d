@@ -80,7 +80,7 @@ impl Document {
                 model
                     .mesh(&source.id)
                     .is_some_and(|m| m.part_id == rig.part_id.as_str())
-                    && !rig.attachments.iter().any(|a| a.mesh_id == source.id)
+                    && !rig.attachments.iter().any(|a| a.mesh_id == source.id && rig.attachment_owns_positions(a))
             }
             ObjectKind::Deformer => model
                 .transform(&source.id)

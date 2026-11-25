@@ -579,3 +579,62 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     assert_eq!(angle(cx), 0.);
 }
+
+#[gpui_kit::test]
+fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
+    let h = blank(cx);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    for (command, kind, name) in [
+        (C::CreateSlot, K::Slot, "Eyes"),
+        (C::CreateSkin, K::Skin, "Blue"),
+    ] {
+        invoke(&h, command, CommandSource::Direct, cx);
+        cx.update_window(h.window, |_, window, cx| {
+            window.click("rig-object-name", cx);
+            super::properties::select_all(window, cx);
+            window.input(name, cx);
+            window.click("ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let object = inspected(&h, cx);
+        assert_eq!(object.kind, kind);
+        let control = h.view.read_with(cx, |v, _| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(doc.object_index().name(&object), name);
+            let model = doc.skeletal_document();
+            let key = &model.rig().unwrap().slots[0].placeholders[0].id;
+            if kind == K::Slot {
+                format!("slot-placeholder-{}", object.id)
+            } else {
+                format!("skin-map-{}-{key}", object.id)
+            }
+        });
+        if kind == K::Slot {
+            fill(
+                &h,
+                &format!("slot-color-{}-input", object.id),
+                "#80402080",
+                cx,
+            );
+            cx.update_window(h.window, |_, w, cx| {
+                w.press("enter", cx);
+                w.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            h.view.read_with(cx, |v, _| {
+                let model = v.editor.document().unwrap().skeletal_document();
+                let rgba = model.rig().unwrap().slots[0].color;
+                assert_eq!(rgba.map(|c| (c * 255.).round() as u8), [128, 64, 32, 128]);
+            });
+        }
+        super::properties::show(&h, &control, cx);
+        cx.update_window(h.window, |_, window, cx| {
+            assert!(window.find(control.clone()).visible());
+            window.click(control, cx);
+            window.press("escape", cx);
+        })
+        .unwrap();
+    }
+}

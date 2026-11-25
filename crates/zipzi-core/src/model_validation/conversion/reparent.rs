@@ -483,12 +483,16 @@ impl Model<'_> {
             .filter(|id| parent_of(id) != edit.parent_id)
             .cloned()
             .collect();
-        if let Some(rig) = self.bone_rig(&edit.parent_id) {
+        if let Some(rig) = self.content.rig {
+            for a in &rig.attachments {
+                if changing.contains(&a.mesh_id) && rig.attachment_owns_positions(a) {
+                    return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY", format!("{}: weights, deform keys or sequence positions require the original geometry space", a.mesh_id)));
+                }
+            }
+        }
+        if self.bone_rig(&edit.parent_id).is_some() {
             for id in &changing {
                 let part = if let Some(mesh) = self.get_mesh(id) {
-                    if rig.attachments.iter().any(|a| a.mesh_id == *id) {
-                        return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY", id));
-                    }
                     mesh.part_id.as_str()
                 } else {
                     let transform = self.get_transform(id).unwrap();

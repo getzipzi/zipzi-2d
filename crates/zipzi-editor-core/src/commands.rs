@@ -108,6 +108,12 @@ pub enum CommandId {
     CreateWarp,
     #[serde(rename = "scene.create-bone")]
     CreateBone,
+    #[serde(rename = "scene.create-slot")]
+    CreateSlot,
+    #[serde(rename = "scene.create-skin")]
+    CreateSkin,
+    #[serde(rename = "scene.create-placeholder")]
+    CreatePlaceholder,
     #[serde(rename = "scene.create-offscreen")]
     CreateOffscreen,
     #[serde(rename = "deformation.create-mesh")]
@@ -454,6 +460,15 @@ specs![
     (CreateMesh, "authoring.new_mesh", Document, false, []),
     (CreateWarp, "authoring.new_warp", Document, false, []),
     (CreateBone, "authoring.new_bone", Document, false, []),
+    (CreateSlot, "authoring.new_slot", Document, false, []),
+    (CreateSkin, "authoring.new_skin", Document, false, []),
+    (
+        CreatePlaceholder,
+        "authoring.new_placeholder",
+        Document,
+        false,
+        []
+    ),
     (
         CreateOffscreen,
         "authoring.new_offscreen",
@@ -672,6 +687,9 @@ impl CommandId {
             Self::CreateMesh | Self::CreateDeformationMesh => T::Mesh,
             Self::CreateWarp | Self::CreateDeformationWarp => T::Warp,
             Self::CreateBone => T::Bone,
+            Self::CreateSlot => T::Slot,
+            Self::CreateSkin => T::Skin,
+            Self::CreatePlaceholder => T::Placeholder,
             Self::CreateOffscreen => T::Offscreen,
             _ => return None,
         })
@@ -1212,6 +1230,9 @@ impl Editor {
             | CreateMesh
             | CreateWarp
             | CreateBone
+            | CreateSkin
+            | CreateSlot
+            | CreatePlaceholder
             | CreateOffscreen
             | CreateDeformationMesh
             | CreateDeformationWarp => {

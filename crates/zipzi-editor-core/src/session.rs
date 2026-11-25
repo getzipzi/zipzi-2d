@@ -198,7 +198,7 @@ impl DocumentSession {
         // Keep the checked candidate through owner cancellation and publication.
         let mut prepared_properties = None;
         match &command {
-            EditorCommand::SetBoneSetup {
+            EditorCommand::EditRig {expected_revision,..} | EditorCommand::SetBoneSetup {
                 expected_revision, ..
             }
             | EditorCommand::SetSetupSkins {
@@ -533,6 +533,7 @@ impl DocumentSession {
                 self.document
                     .set_prepared_properties(&object, &patch, prepared)
             }
+            EditorCommand::EditRig {edit,expected_revision} => self.document.edit_skeleton(expected_revision,"Edit rig", |cmd|cmd.edit_rig(edit)),
             EditorCommand::SetBoneSetup {
                 bone,
                 expected_revision,

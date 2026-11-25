@@ -110,7 +110,12 @@ fn setup() -> OwnedDocument {
                 height: 1,
             },
         }],
-        meshes: vec![mesh(22), mesh(21), mesh(20)],
+        meshes: [22, 21, 20]
+            .map(|n| Mesh {
+                deformer_id: id(6),
+                ..mesh(n)
+            })
+            .to_vec(),
         ..Default::default()
     }
 }
@@ -236,6 +241,11 @@ fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
         [10., 0.]
     );
     let mut edit = changed.state.builder();
+    for id in changed.state.mesh_order() {
+        let mut mesh = changed.state.mesh(id).unwrap().clone();
+        mesh.deformer_id.clear();
+        edit.replace_mesh(mesh).unwrap();
+    }
     edit.set_rig(None).unwrap();
     let clear = edit.freeze().unwrap().state;
     assert!(clear.prepared_rig().unwrap().is_none());
@@ -383,10 +393,19 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         }
         compare(&grid, &frame.deformers[0].points);
     }
-    assert!(
-        bind_preserving(&base, &[20], 6).is_err(),
-        "Slot already drives this geometry"
-    );
+    let reparented = bind_preserving(&base, &[20], 5).unwrap();
+    assert_eq!(reparented.mesh(&id(20)).unwrap().deformer_id, id(5));
+    assert_eq!(reparented.rig(), base.rig());
+    assert!(evaluator
+        .evaluate(&reparented, &Default::default(), &mut frame)
+        .is_ok());
+    for (p, q) in draw(&frame, 20)
+        .positions
+        .iter()
+        .zip(&draw(&before, 20).positions)
+    {
+        assert!((p.x - q.x).hypot(p.y - q.y) < 2e-5);
+    }
     let mut singular = bound.rig().unwrap().clone();
     singular.bones[1].setup.scale_x = 0.;
     let mut builder = base.builder();
@@ -459,4 +478,56 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
             "Deleting a referenced bone would orphan local positions"
         );
     }
+}
+
+#[test]
+fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
+    use zipzi_core::skeleton::{AttachmentSequence, RigPoseChannels, SequenceFrame};
+    let mut owned = setup();
+    let rig = owned.rig.as_mut().unwrap();
+    rig.bones[0].setup.rotation = 90.;
+    let sequence = SequenceFrame {
+        asset: id(3),
+        uvs: vec![Vec2::default(); 3],
+        positions: Some(vec![Vec2::new(3., 4.); 3]),
+    };
+    rig.sequences.insert(
+        id(15),
+        AttachmentSequence {
+            setup: 0,
+            frames: vec![sequence],
+        },
+    );
+    let state = DocumentState::from_owned(owned).unwrap();
+    let mut channels = RigPoseChannels::default();
+    channels
+        .deforms
+        .insert(id(15), vec![1., 2., 0., 0., -1., -2.]);
+    let mut frame = DrawableFrame::default();
+    let pose = RigPoseInput {
+        channels: Some(&channels),
+        ..Default::default()
+    };
+    assert!(FrameEvaluator::default()
+        .evaluate_rig(&state, &Default::default(), pose, &mut frame)
+        .is_ok());
+    let world = &state.prepared_rig().unwrap().unwrap().setup_worlds()[0];
+    for (p, local) in draw(&frame, 20)
+        .positions
+        .iter()
+        .zip([[4., 6.], [3., 4.], [2., 2.]])
+    {
+        let [x, y] = world.point(local);
+        assert!((p.x as f64 - x).hypot(p.y as f64 - y) < 1e-5);
+    }
+    assert_eq!(
+        bind_preserving(&state, &[20], 5).unwrap_err().code,
+        "ATTACHMENT_OWNS_GEOMETRY"
+    );
+    let mut rig = state.rig().unwrap().clone();
+    rig.sequences.get_mut(&id(15)).unwrap().frames[0].positions = None;
+    let mut builder = state.builder();
+    builder.set_rig(Some(rig)).unwrap();
+    let uv_only = builder.freeze().unwrap().state;
+    assert!(bind_preserving(&uv_only, &[20], 5).is_ok());
 }

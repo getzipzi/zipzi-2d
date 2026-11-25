@@ -49,6 +49,7 @@ struct AttachmentPlan {
     setup_frame: usize,
     sequence: Vec<PreparedSequenceFrame>,
     mesh: Option<usize>,
+    uses_slot_space: bool,
     control: Option<super::ControlShape>,
     slot: usize,
     skinning: Option<super::skinning::PreparedSkinning>,
@@ -196,6 +197,7 @@ impl PreparedRig {
                     sequence: vec![],
                     setup_frame: 0,
                     mesh: None,
+                    uses_slot_space: false,
                     control: Some(ctrl.clone()),
                     slot,
                     skinning,
@@ -205,19 +207,25 @@ impl PreparedRig {
             let mesh = doc
                 .get_mesh(id)
                 .ok_or_else(|| invalid("Missing attachment mesh", id))?;
-            if !meshes.insert(id)
-                || mesh.part_id != rig.part_id.as_str()
-                || !mesh.deformer_id.is_empty()
-                || doc.binding_for_mesh(id).is_some()
-                || doc
-                    .iter_active_blend_bindings_for_target(id)
-                    .next()
-                    .is_some()
-            {
-                return Err(invalid(
-                    "Attachment needs its own mesh in the rig Part with no other geometry binding",
-                    id,
-                ));
+            if !meshes.insert(id) || mesh.part_id != rig.part_id.as_str() {
+                return Err(invalid("Attachment needs its own mesh in the rig Part", id));
+            }
+            let uses_slot_space = mesh.deformer_id == rig.slots[slot].bone_id;
+            if rig.attachment_owns_positions(attachment) {
+                let valid_parent = if attachment.weights.is_some() {
+                    mesh.deformer_id.is_empty()
+                } else {
+                    uses_slot_space
+                };
+                if !valid_parent
+                    || doc.binding_for_mesh(id).is_some()
+                    || doc
+                        .iter_active_blend_bindings_for_target(id)
+                        .next()
+                        .is_some()
+                {
+                    return Err(invalid("Weights, deform keys or sequence positions require the original attachment space", id));
+                }
             }
             attachment_indices.insert(attachment.id.as_str(), i);
             let mut sequence = Vec::new();
@@ -257,6 +265,7 @@ impl PreparedRig {
                 sequence,
                 setup_frame,
                 id: attachment.id.clone(),
+                uses_slot_space,
                 mesh: Some(
                     *mesh_indices
                         .get(id)
@@ -698,6 +707,7 @@ impl PreparedRig {
                 *out *= factor;
             }
             if d.enabled || include_hidden {
+                let mut sequence_positions = None;
                 if !plan.sequence.is_empty() {
                     let index = channels
                         .and_then(|ch| ch.sequences.get(&plan.timeline))
@@ -708,27 +718,31 @@ impl PreparedRig {
                     d.texture_asset_id.clone_from(&f.asset);
                     d.texture_slot = f.page;
                     d.uvs = f.uvs.clone();
-                    if let Some(pos) = &f.positions {
-                        d.positions.clone_from_slice(pos);
-                    }
+                    sequence_positions = f.positions.as_deref();
                 }
                 let offsets = channels
                     .and_then(|ch| ch.deforms.get(&plan.timeline))
                     .map(Vec::as_slice);
                 if let Some(skinning) = &plan.skinning {
                     skinning.apply(worlds, &mut d.positions, offsets)?;
-                } else {
+                } else if offsets.is_some() || sequence_positions.is_some() {
+                    if !plan.uses_slot_space {
+                        return Err(Status::error("ATTACHMENT_SPACE_MISMATCH", &plan.id));
+                    }
                     let world = &worlds[slot.bone];
+                    if let Some(positions) = sequence_positions {
+                        d.positions.clone_from_slice(positions);
+                        world.apply_points(&mut d.positions);
+                    }
                     if offsets.is_some_and(|v| v.len() != d.positions.len() * 2) {
                         return Err(Status::error("INVALID_DEFORM", &plan.id));
                     }
-                    for (i, p) in d.positions.iter_mut().enumerate() {
-                        if let Some(v) = offsets {
-                            p.x += v[2 * i];
-                            p.y += v[2 * i + 1];
+                    if let Some(offsets) = offsets {
+                        for (p, delta) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
+                            let [dx, dy] = world.vector([delta[0].into(), delta[1].into()]);
+                            p.x += dx as f32;
+                            p.y += dy as f32;
                         }
-                        let [x, y] = world.point([f64::from(p.x), f64::from(p.y)]);
-                        *p = Vec2::new(x as f32, y as f32);
                     }
                 }
                 if d.positions

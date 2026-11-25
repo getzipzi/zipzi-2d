@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+        23 | 24 | 25 | 26 | super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -61,6 +61,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             ));
         }
     }
+    let implicit_slot_parents = wire.format_version < 27;
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
@@ -370,8 +371,72 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         });
     }
 
+    if implicit_slot_parents {
+        upgrade_slot_parents(&mut input)?;
+    }
     Ok(DecodedState {
         model: input,
         images: doc.assets,
     })
+}
+
+/// v25 and v26 stored rigid attachment vertices in slot-bone space with an empty mesh parent.
+fn upgrade_slot_parents(doc: &mut OwnedDocument) -> Result<(), Status> {
+    use std::collections::{HashMap, HashSet};
+    let Some(rig) = &doc.rig else { return Ok(()) };
+    let attachments: HashSet<_> = rig.attachments.iter().map(|a| a.mesh_id.as_str()).collect();
+    let active = |parameter: &str, keys: usize| !parameter.is_empty() && keys != 0;
+    let tables: HashSet<_> = doc
+        .blend_key_tables
+        .iter()
+        .filter(|t| active(&t.parameter_id, t.keys.len()))
+        .map(|t| t.id.as_str())
+        .collect();
+    let constraints: HashSet<_> = doc
+        .blend_constraints
+        .iter()
+        .filter(|c| active(&c.parameter_id, c.keys.len()))
+        .map(|c| c.id.as_str())
+        .collect();
+    if doc
+        .bindings
+        .iter()
+        .any(|b| attachments.contains(b.mesh_id.as_str()))
+        || doc.blend_bindings.iter().any(|b| {
+            attachments.contains(b.target_id.as_str())
+                && tables.contains(b.key_table_id.as_str())
+                && b.constraint_ids
+                    .iter()
+                    .all(|id| constraints.contains(id.as_str()))
+        })
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Legacy slot geometry has a conflicting mesh binding",
+        ));
+    }
+    let slots: HashMap<_, _> = rig.slots.iter().map(|s| (&s.id, &s.bone_id)).collect();
+    let mut meshes: HashMap<_, _> = doc
+        .meshes
+        .iter_mut()
+        .map(|m| (m.id.as_str(), &mut m.deformer_id))
+        .collect();
+    for a in &rig.attachments {
+        if let Some(parent) = meshes.get_mut(a.mesh_id.as_str()) {
+            if !parent.is_empty() {
+                return Err(Status::error(
+                    "INVALID_PROJECT",
+                    "Legacy slot attachment has an explicit geometry parent",
+                ));
+            }
+            if a.weights.is_none() {
+                parent.clone_from(
+                    slots
+                        .get(&a.slot_id)
+                        .ok_or_else(|| Status::error("INVALID_RIG", &a.slot_id))?,
+                );
+            }
+        }
+    }
+    Ok(())
 }

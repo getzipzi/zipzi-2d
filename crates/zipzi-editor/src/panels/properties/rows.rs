@@ -37,6 +37,7 @@ pub(super) enum Row {
     },
     Field(PropertyKey),
     Navigation,
+    Rig(super::slot_skin::RigRow),
     WarpGrid,
     WarpBezierGrid,
     WarpShapeActions,
@@ -96,6 +97,8 @@ impl PropertiesPanel {
                 && matches!(
                     target.object.kind,
                     zipzi_editor_core::ObjectKind::Mesh
+                        | zipzi_editor_core::ObjectKind::Slot
+                        | zipzi_editor_core::ObjectKind::Skin
                         | zipzi_editor_core::ObjectKind::Deformer
                         | zipzi_editor_core::ObjectKind::Part
                         | zipzi_editor_core::ObjectKind::MeshBinding
@@ -142,6 +145,16 @@ impl PropertiesPanel {
         if target.object.kind == zipzi_editor_core::ObjectKind::Glue {
             rows.push(Row::GlueActions(target.object.clone()));
             rows.push(Row::GlueFollow(target.object.clone()));
+        }
+        if target.context == zipzi_editor_core::EditingContext::Modeling
+            && matches!(
+                inspected.kind,
+                zipzi_editor_core::ObjectKind::Slot | zipzi_editor_core::ObjectKind::Skin
+            )
+        {
+            if let Some(rig) = doc.skeletal_document().rig() {
+                rows.extend(super::slot_skin::RigRow::for_object(&inspected, rig));
+            }
         }
         rows.extend(super::binding::rows(doc, target));
         rows.extend(super::texture::rows(

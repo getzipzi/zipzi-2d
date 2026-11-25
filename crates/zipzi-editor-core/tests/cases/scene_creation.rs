@@ -599,3 +599,251 @@ fn bone_parent_canvas_drag_inverts_the_displayed_mirrored_bone_space() -> anyhow
     }
     Ok(())
 }
+
+#[test]
+fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow::Result<()> {
+    use zipzi_core::{DrawableFrame, FrameEvaluator, Vec2};
+    use zipzi_editor_core::{Editor, EditorCommand, PaletteProjection};
+    use zipzi_sdk::{RigEdit, SkinMappingTarget};
+
+    fn edit(editor: &mut Editor, edit: RigEdit) -> anyhow::Result<()> {
+        let expected_revision = editor.document().unwrap().model_generation();
+        editor.execute(EditorCommand::EditRig {
+            edit,
+            expected_revision,
+        })?;
+        Ok(())
+    }
+    fn frame(d: &Document) -> DrawableFrame {
+        let mut frame = DrawableFrame::default();
+        assert!(
+            FrameEvaluator::default()
+                .evaluate(&d.skeletal_document(), &Default::default(), &mut frame)
+                .is_ok()
+        );
+        frame
+    }
+    fn close(points: &[Vec2], expected: &[Vec2]) {
+        assert!(!expected.is_empty());
+        assert_eq!(points.len(), expected.len());
+        for (p, q) in points.iter().zip(expected) {
+            assert!(
+                (p.x - q.x).hypot(p.y - q.y) < 0.001,
+                "{p:?}, expected {q:?}"
+            );
+        }
+    }
+    let (mut doc, temp) = support::sample_document_with_two_layers()?;
+    let mesh_ids = doc.skeletal_document().mesh_order().to_vec();
+    let blue = &mesh_ids[0];
+    let brown = &mesh_ids[1];
+    let root = create(&mut doc, T::Bone, &[])?;
+    let head = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let warp = doc.plan_scene_object_creation_in(
+        PaletteProjection::Deformation,
+        T::Warp,
+        "Lid".into(),
+        std::slice::from_ref(&root),
+    )?;
+    let warp = doc
+        .execute_scene_object_creation(&warp)?
+        .suggested_selection[0]
+        .clone();
+    let part = doc
+        .skeletal_document()
+        .rig()
+        .unwrap()
+        .part_id
+        .as_str()
+        .to_string();
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&head))?;
+    let second_slot = create(&mut doc, T::Slot, std::slice::from_ref(&root))?;
+    let second_key = create(&mut doc, T::Placeholder, std::slice::from_ref(&second_slot))?;
+    let fallback = create(&mut doc, T::Skin, &[])?;
+    let alternate = create(&mut doc, T::Skin, &[])?;
+    let model = doc.skeletal_document();
+    let key = model.rig().unwrap().slots[0]
+        .setup_placeholder_id
+        .clone()
+        .unwrap();
+    let mapping = |skin: &ObjectRef, target| RigEdit::SetSkinMapping {
+        skin: skin.id.clone(),
+        slot: slot.id.clone(),
+        placeholder: key.clone(),
+        target,
+    };
+    let blue_mapping = mapping(&fallback, Some(SkinMappingTarget::Mesh(blue.clone())));
+    let mut outside = support::editor_from_document(doc);
+    let history = outside.document().unwrap().history_lengths();
+    assert!(edit(&mut outside, blue_mapping.clone()).is_err());
+    assert_eq!(outside.document().unwrap().history_lengths(), history);
+
+    let path = temp.path().join("eye.zipzi");
+    let doc_id = outside.active_id().unwrap();
+    let task = outside.prepare_save(doc_id, &path, false)?;
+    outside.finish_save(&mut task.run())?;
+    let mut doc = Document::open(&path)?;
+    for id in [blue, brown] {
+        doc.set_object_property(
+            &ObjectRef::new(ObjectKind::Mesh, id),
+            "part_id",
+            serde_json::json!(part),
+        )?;
+    }
+    doc.set_object_property(
+        &ObjectRef::new(ObjectKind::Mesh, brown),
+        "deformer_id",
+        serde_json::json!(warp.id),
+    )?;
+    let before = frame(&doc);
+    let draw =
+        |f: &DrawableFrame, id: &str| f.drawables.iter().find(|d| d.id == id).unwrap().clone();
+    let blue_setup = draw(&before, blue).positions;
+    let brown_setup = draw(&before, brown).positions;
+    let mut editor = support::editor_from_document(doc);
+    edit(&mut editor, blue_mapping)?;
+    edit(
+        &mut editor,
+        mapping(&alternate, Some(SkinMappingTarget::Mesh(brown.clone()))),
+    )?;
+    let doc = editor.document().unwrap();
+    let state = doc.skeletal_document();
+    let rig = state.rig().unwrap();
+    assert_eq!(rig.attachments.len(), 2);
+    assert_eq!(state.mesh(blue).unwrap().deformer_id, head.id);
+    assert_eq!(state.mesh(brown).unwrap().deformer_id, warp.id);
+    let active = frame(doc);
+    close(&draw(&active, blue).positions, &blue_setup);
+    assert!(draw(&active, brown).indices.is_empty());
+    assert_eq!(active.drawables.len(), 2);
+
+    let attachment = rig.skins[0].entries[0].attachment_id.clone();
+    edit(
+        &mut editor,
+        mapping(&alternate, Some(SkinMappingTarget::Attachment(attachment))),
+    )?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .rig()
+            .unwrap()
+            .attachments
+            .len(),
+        2
+    );
+    editor.execute(EditorCommand::Undo)?;
+    let history = editor.document().unwrap().history_lengths();
+    assert!(
+        edit(
+            &mut editor,
+            RigEdit::SetSkinMapping {
+                skin: alternate.id.clone(),
+                slot: second_slot.id.clone(),
+                placeholder: second_key.id,
+                target: Some(SkinMappingTarget::Mesh(blue.clone()))
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    let mut bone = rig.bone(&head.id).unwrap().clone();
+    bone.setup.rotation += 90.;
+    let old_revision = editor.document().unwrap().model_generation();
+    editor.execute(EditorCommand::SetBoneSetup {
+        bone,
+        expected_revision: old_revision,
+    })?;
+    assert!(
+        editor
+            .execute(EditorCommand::EditRig {
+                edit: mapping(&alternate, None),
+                expected_revision: old_revision
+            })
+            .is_err()
+    );
+    let doc = editor.document().unwrap();
+    let posed = frame(doc);
+    let setup_world = state.prepared_rig().unwrap().unwrap();
+    let updated = doc.skeletal_document();
+    let head_index = rig.bones.iter().position(|b| b.id == head.id).unwrap();
+    let original = setup_world.setup_worlds()[head_index];
+    let rotated = updated.prepared_rig().unwrap().unwrap().setup_worlds()[head_index];
+    let expected: Vec<_> = blue_setup
+        .iter()
+        .map(|p| {
+            let local = original.inverse_point([p.x.into(), p.y.into()]).unwrap();
+            let [x, y] = rotated.point(local);
+            Vec2::new(x as f32, y as f32)
+        })
+        .collect();
+    close(&draw(&posed, blue).positions, &expected);
+    editor.execute(EditorCommand::SelectObject(alternate.clone()))?;
+    assert!(
+        !draw(&frame(editor.document().unwrap()), blue)
+            .indices
+            .is_empty()
+    );
+    let expected_revision = editor.document().unwrap().model_generation();
+    editor.execute(EditorCommand::SetSetupSkins {
+        skins: vec![alternate.id.clone()],
+        expected_revision,
+    })?;
+    let active = frame(editor.document().unwrap());
+    assert!(draw(&active, blue).indices.is_empty());
+    close(&draw(&active, brown).positions, &brown_setup);
+    close(&active.deformers[0].points, &before.deformers[0].points);
+    edit(
+        &mut editor,
+        RigEdit::SetSlotOrder {
+            slot: slot.id.clone(),
+            index: 1,
+        },
+    )?;
+    assert_eq!(
+        draw(&frame(editor.document().unwrap()), brown).draw_order,
+        1
+    );
+    edit(
+        &mut editor,
+        RigEdit::SetSlotColor {
+            slot: slot.id.clone(),
+            color: [0.2, 0.4, 0.8, 0.75],
+        },
+    )?;
+    let tinted = draw(&frame(editor.document().unwrap()), brown);
+    assert_eq!(
+        (tinted.opacity, tinted.multiply_color[..3].to_vec()),
+        (0.75, vec![0.2, 0.4, 0.8])
+    );
+    edit(
+        &mut editor,
+        RigEdit::SetSlotPlaceholder {
+            slot: slot.id.clone(),
+            placeholder: None,
+        },
+    )?;
+    assert!(
+        frame(editor.document().unwrap())
+            .drawables
+            .iter()
+            .all(|d| d.indices.is_empty())
+    );
+    editor.execute(EditorCommand::Undo)?;
+    edit(&mut editor, mapping(&alternate, None))?;
+    let inherited = frame(editor.document().unwrap());
+    assert!(draw(&inherited, brown).indices.is_empty());
+    close(&draw(&inherited, blue).positions, &expected);
+    editor.execute(EditorCommand::Undo)?;
+    let expected_frame = frame(editor.document().unwrap());
+    let task = editor.prepare_save(editor.active_id().unwrap(), &path, false)?;
+    editor.finish_save(&mut task.run())?;
+    let reopened = Document::open(&path)?;
+    assert_eq!(frame(&reopened), expected_frame);
+    assert_eq!(
+        reopened.skeletal_document().rig().unwrap().setup_skins,
+        vec![alternate.id]
+    );
+    Ok(())
+}

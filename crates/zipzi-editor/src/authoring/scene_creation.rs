@@ -3,11 +3,14 @@
 use super::*;
 use zipzi_editor_core::{Command, CommandId, PaletteProjection, SceneObjectType};
 
-pub(crate) const COMMANDS: [CommandId; 4] = [
+pub(crate) const COMMANDS: [CommandId; 7] = [
     CommandId::CreatePart,
     CommandId::CreateMesh,
     CommandId::CreateWarp,
     CommandId::CreateBone,
+    CommandId::CreateSlot,
+    CommandId::CreateSkin,
+    CommandId::CreatePlaceholder,
 ];
 
 pub(crate) const DEFORMATION_COMMANDS: [CommandId; 2] = [
@@ -24,6 +27,9 @@ pub(crate) fn all_commands() -> impl Iterator<Item = CommandId> {
 pub(crate) fn default_name(kind: SceneObjectType) -> String {
     t!(match kind {
         SceneObjectType::Bone => "skeletal.bone",
+        SceneObjectType::Skin => "skeletal.skin",
+        SceneObjectType::Slot => "skeletal.slot",
+        SceneObjectType::Placeholder => "skeletal.placeholder",
         SceneObjectType::Part => "editor.tree_type_part",
         SceneObjectType::Mesh => "editor.tree_type_mesh",
         SceneObjectType::Warp => "editor.tree_type_warp",
@@ -36,6 +42,9 @@ pub(crate) fn default_name(kind: SceneObjectType) -> String {
 pub(crate) fn creation_error(error: &anyhow::Error) -> String {
     match super::error_code(error) {
         Some("OFFSCREEN_REQUIRES_PART") => t!("authoring.offscreen_requires_part").into_owned(),
+        Some("MISSING_RIG") => t!("skeletal.need_rig").into_owned(),
+        Some("SELECT_SLOT_BONE") => t!("skeletal.select_bone").into_owned(),
+        Some("SELECT_PLACEHOLDER_SLOT") => t!("skeletal.select_slot").into_owned(),
         Some("EXPECTED_BONE_OR_PART") => t!("authoring.expected_bone_or_part").into_owned(),
         Some("RIG_PART_MISMATCH") => t!("authoring.rig_part_mismatch").into_owned(),
         _ => super::authoring_error(error),
@@ -81,15 +90,60 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let name = default_name(kind);
+        if matches!(
+            kind,
+            SceneObjectType::Slot | SceneObjectType::Skin | SceneObjectType::Placeholder
+        ) {
+            use gpui_kit::component::input::{Input, InputState};
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(name.clone()));
+            let selection = selection.to_vec();
+            let owner = cx.weak_entity();
+            window.open_alert_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let input = input.clone();
+                let selection = selection.clone();
+                dialog
+                    .confirm()
+                    .title(name.clone())
+                    .child(Input::new(&input).id("rig-object-name"))
+                    .on_ok(move |_, window, cx| {
+                        let name = input.read(cx).value().trim().to_owned();
+                        if name.is_empty() {
+                            return false;
+                        }
+                        let owner = owner.clone();
+                        let selection = selection.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.create_named_scene_object(
+                                    context, projection, kind, &selection, name, window, cx,
+                                );
+                            });
+                        });
+                        true
+                    })
+            });
+        } else {
+            self.create_named_scene_object(context, projection, kind, selection, name, window, cx);
+        }
+    }
+
+    fn create_named_scene_object(
+        &mut self,
+        context: AuthoringContext,
+        projection: PaletteProjection,
+        kind: SceneObjectType,
+        selection: &[ObjectRef],
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let document = context.editing.document;
         let result = self
             .execute_authoring(context, window, cx, |editor, document| {
-                let plan = editor.plan_scene_object_creation_in(
-                    projection,
-                    kind,
-                    default_name(kind),
-                    selection,
-                )?;
+                let plan =
+                    editor.plan_scene_object_creation_in(projection, kind, name, selection)?;
                 editor.execute_scene_object_creation(document, &plan)
             })
             .and_then(|result| {

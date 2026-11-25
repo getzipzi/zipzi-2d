@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 /// UI-independent editing intent. Model changes always go through Document and the SDK.
 pub enum EditorCommand {
+    EditRig {
+        edit: zipzi_sdk::RigEdit,
+        expected_revision: u64,
+    },
     SetBoneSetup {
         bone: zipzi_core::skeleton::Bone,
         expected_revision: u64,

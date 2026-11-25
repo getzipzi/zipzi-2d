@@ -299,6 +299,9 @@ impl EditorView {
                 | CommandId::CreateMesh
                 | CommandId::CreateWarp
                 | CommandId::CreateBone
+                | CommandId::CreateSlot
+                | CommandId::CreateSkin
+                | CommandId::CreatePlaceholder
                 | CommandId::CreateOffscreen
                 | CommandId::CreateDeformationMesh
                 | CommandId::CreateDeformationWarp => {

@@ -1392,6 +1392,9 @@ impl PropertiesPanel {
         window: &Window,
         cx: &App,
     ) -> bool {
+        if self.focused_slot_color(window, cx).is_some() {
+            return true;
+        }
         if !self.visible || self.disabled {
             return false;
         }
@@ -1467,6 +1470,17 @@ impl PropertiesPanel {
         cx: &mut Context<Self>,
     ) -> bool {
         use zipzi_editor_core::CommandId::{CancelProperty, CommitProperty};
+        if let Some(color) = self.focused_slot_color(window, cx) {
+            if window.has_active_dialog(cx) {
+                return false;
+            }
+            match action {
+                CommitProperty => color.update(cx, |s, cx| s.accept(window, cx)),
+                CancelProperty => color.update(cx, |s, cx| s.cancel(cx)),
+                _ => return false,
+            }
+            return true;
+        }
         if !matches!(action, CommitProperty | CancelProperty)
             || !self.allowed(self.epoch, window, cx)
         {

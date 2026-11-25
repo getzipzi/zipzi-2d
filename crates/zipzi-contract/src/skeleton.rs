@@ -41,6 +41,23 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// Bind points and imported position channels use the original attachment space.
+    pub fn attachment_owns_positions(&self, attachment: &Attachment) -> bool {
+        let source = self
+            .timeline_sources
+            .get(&attachment.id)
+            .unwrap_or(&attachment.id);
+        attachment.weights.is_some()
+            || self
+                .sequences
+                .get(&attachment.id)
+                .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
+            || self
+                .clips
+                .values()
+                .any(|clip| clip.deforms.contains_key(source))
+    }
+
     pub fn bone(&self, id: &str) -> Option<&Bone> {
         self.bones.iter().find(|bone| bone.id == id)
     }
@@ -117,7 +134,7 @@ pub struct SkinEntry {
     pub attachment_id: String,
 }
 
-/// Rigid geometry uses slot-bone local mesh positions. Weighted geometry is
+/// Rigid geometry uses the referenced mesh’s space parent. Weighted geometry is
 /// defined by its per-influence bind points; the imported mesh base shape is in model space.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Attachment {

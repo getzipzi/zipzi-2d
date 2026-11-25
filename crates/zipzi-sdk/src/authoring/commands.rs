@@ -12,6 +12,8 @@ mod physics;
 mod pose;
 mod records;
 mod resources;
+mod rig;
+pub use rig::{RigEdit, SkinMappingTarget};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::{
     state::{AssetContent, AssetRecord, DocumentBuilder},

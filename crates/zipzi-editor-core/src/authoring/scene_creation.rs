@@ -15,12 +15,18 @@ pub enum SceneObjectType {
     Warp,
     Rotation,
     Bone,
+    Slot,
+    Skin,
+    Placeholder,
     Offscreen,
 }
 impl SceneObjectType {
     pub fn object_kind(self) -> ObjectKind {
         match self {
             Self::Bone => ObjectKind::Bone,
+            Self::Slot => ObjectKind::Slot,
+            Self::Skin => ObjectKind::Skin,
+            Self::Placeholder => ObjectKind::Placeholder,
             Self::Part => ObjectKind::Part,
             Self::Mesh => ObjectKind::Mesh,
             Self::Warp | Self::Rotation => ObjectKind::Deformer,
@@ -41,7 +47,7 @@ impl SceneObjectCreationPlan {
 }
 #[derive(Clone, Debug)]
 enum CreationPlan {
-    Bone(crate::EditPreview<ObjectRef>),
+    Skeleton(crate::EditPreview<ObjectRef>),
     Organization(crate::EditPreview<zipzi_core::state::OrganizationOutcome>),
     Scene(crate::EditPreview<zipzi_core::state::SceneOutcome>),
 }
@@ -73,6 +79,13 @@ impl Document {
             return Err(
                 zipzi_core::Status::error("PROJECT_BUSY", "A project save is outstanding").into(),
             );
+        }
+        if matches!(
+            kind,
+            SceneObjectType::Slot | SceneObjectType::Skin | SceneObjectType::Placeholder
+        ) {
+            self.rig_creation_owner(projection, kind, selection)?;
+            return Ok(());
         }
         if kind == SceneObjectType::Bone {
             self.bone_placement(projection, selection)?;
@@ -176,6 +189,45 @@ impl Document {
             projection != PaletteProjection::Parameters,
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
+        if matches!(
+            kind,
+            SceneObjectType::Slot | SceneObjectType::Skin | SceneObjectType::Placeholder
+        ) {
+            let owner = self.rig_creation_owner(projection, kind, selection)?;
+            let id = Uuid::new_v4().to_string();
+            let object = ObjectRef::new(kind.object_kind(), &id);
+            let (label, edit) = match kind {
+                SceneObjectType::Slot => (
+                    "Create slot",
+                    zipzi_sdk::RigEdit::CreateSlot {
+                        id,
+                        bone: owner,
+                        name,
+                        placeholder: Uuid::new_v4().to_string(),
+                    },
+                ),
+                SceneObjectType::Placeholder => (
+                    "Create placeholder",
+                    zipzi_sdk::RigEdit::CreatePlaceholder {
+                        id,
+                        slot: owner,
+                        name,
+                    },
+                ),
+                SceneObjectType::Skin => {
+                    ("Create skin", zipzi_sdk::RigEdit::CreateSkin { id, name })
+                }
+                _ => unreachable!(),
+            };
+            let plan = crate::EditPreview::prepare(&self.session, label, None, move |cmd| {
+                cmd.edit_rig(edit)?;
+                Ok(object)
+            })?;
+            return Ok(SceneObjectCreationPlan {
+                projection,
+                plan: CreationPlan::Skeleton(plan),
+            });
+        }
         if kind == SceneObjectType::Bone {
             return self.plan_bone_creation(projection, name, selection, empty_origin);
         }
@@ -304,7 +356,11 @@ impl Document {
                             }),
                         },
                         SceneObjectType::Offscreen => SceneCreate::Offscreen,
-                        SceneObjectType::Part | SceneObjectType::Bone => unreachable!(),
+                        SceneObjectType::Part
+                        | SceneObjectType::Bone
+                        | SceneObjectType::Slot
+                        | SceneObjectType::Skin
+                        | SceneObjectType::Placeholder => unreachable!(),
                     },
                     part_id,
                     parent_id,
@@ -313,6 +369,40 @@ impl Document {
                 })?)
             },
         })
+    }
+
+    fn rig_creation_owner(
+        &self,
+        projection: PaletteProjection,
+        kind: SceneObjectType,
+        selection: &[ObjectRef],
+    ) -> anyhow::Result<String> {
+        anyhow::ensure!(
+            projection == PaletteProjection::Organization,
+            AuthoringPlanningError::new("NO_SCENE_COLLECTION")
+        );
+        let model = self.model();
+        let rig = model
+            .rig()
+            .ok_or_else(|| AuthoringPlanningError::new("MISSING_RIG"))?;
+        self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, rig.part_id.as_str())])?;
+        match (kind, selection) {
+            (SceneObjectType::Slot, [o])
+                if o.kind == ObjectKind::Bone && rig.bone(&o.id).is_some() =>
+            {
+                Ok(o.id.clone())
+            }
+            (SceneObjectType::Placeholder, [o])
+                if o.kind == ObjectKind::Slot && rig.slots.iter().any(|s| s.id == o.id) =>
+            {
+                Ok(o.id.clone())
+            }
+            (SceneObjectType::Skin, _) => Ok(rig.id.clone()),
+            (SceneObjectType::Slot, _) => {
+                anyhow::bail!(AuthoringPlanningError::new("SELECT_SLOT_BONE"))
+            }
+            _ => anyhow::bail!(AuthoringPlanningError::new("SELECT_PLACEHOLDER_SLOT")),
+        }
     }
 
     fn plan_bone_creation(
@@ -379,7 +469,7 @@ impl Document {
             })?;
         Ok(SceneObjectCreationPlan {
             projection,
-            plan: CreationPlan::Bone(preview),
+            plan: CreationPlan::Skeleton(preview),
         })
     }
 
@@ -652,7 +742,7 @@ impl Document {
         plan: &SceneObjectCreationPlan,
     ) -> anyhow::Result<OperationResult> {
         match &plan.plan {
-            CreationPlan::Bone(plan) => {
+            CreationPlan::Skeleton(plan) => {
                 self.ensure_authoring_idle()?;
                 let receipt = plan.publish(&mut self.session)?;
                 self.pristine_blank = None;

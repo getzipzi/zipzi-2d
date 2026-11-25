@@ -358,6 +358,7 @@ impl Editor {
                 | EditorCommand::ReplacePhysics { .. }
                 | EditorCommand::SetBoneSetup { .. }
                 | EditorCommand::SetSetupSkins { .. }
+                | EditorCommand::EditRig { .. }
                 | EditorCommand::GenerateMeshGrid { .. }
                 | EditorCommand::ApplyMeshGeneration(_)
                 | EditorCommand::CreateParameterChecked { .. }
