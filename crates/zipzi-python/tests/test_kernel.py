@@ -201,6 +201,13 @@ class Values(unittest.TestCase):
         command = v.CommandRename(target=v.ObjectAddress(kind=v.ObjectKind.PARAMETER, id=identity), name='Angle')
         self.assertIn(identity, repr(command))
 
+    def test_skeletal_timed_track_id_defaults_roundtrip(self):
+        track = v.SkeletalKeyTrackPhysicsResetKey(keys=(v.PhysicsResetKey(time=0.25),))
+        channels = v.SkeletalChannels(scalars=(), attachments=(), physics_resets={'spring': track})
+        self.assertEqual((track.id, track.keys[0].id), ('', ''))
+        self.assertEqual(channels.draw_order.keys, ())
+        self.assertEqual(v.SkeletalChannels.from_wire(channels.to_wire()), channels)
+
     def test_snapshot_records_decode_values_and_reject_non_object_queries(self):
         source = v.QuerySourcePublished(value=v.Version(session=str(uuid4()), generation=0, revision=0))
         snapshot = zipzi.Snapshot(source, 'content', {'records': (

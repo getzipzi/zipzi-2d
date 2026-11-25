@@ -1,0 +1,27 @@
+{
+  "skeleton": {"spine": "4.3.26", "referenceScale": 100},
+  "bones": [{"name": "root"}, {"name": "spring", "parent": "root"}],
+  "slots": [
+    {"name": "sprite", "bone": "spring", "attachment": "tile"},
+    {"name": "empty", "bone": "root"}
+  ],
+  "skins": [{"name": "default", "attachments": {
+    "sprite": {"tile": {"width": 2, "height": 2, "sequence": {"count": 2, "start": 0}}}
+  }}],
+  "constraints": [{"type": "physics", "name": "lag", "bone": "spring", "x": 1}],
+  "animations": {
+    "shift": {
+      "bones": {"root": {"translatex": [{}, {"time": 1, "value": 10}]}},
+      "drawOrder": [{"time": 0.5, "offsets": [{"slot": "sprite", "offset": 1}]}],
+      "physics": {"lag": {"reset": [{"time": 0.5}]}},
+      "attachments": {"default": {"sprite": {"tile": {
+        "sequence": [{"index": 0}, {"time": 0.5, "mode": "loop", "index": 1, "delay": 0.125}],
+        "deform": [
+          {"vertices": [0, 0], "curve": [0.1, 0.2, 0.3, 0.8]},
+          {"time": 0.5, "vertices": [2, 0], "curve": "stepped"},
+          {"time": 1, "vertices": [4, 0]}
+        ]
+      }}}}
+    }
+  }
+}

@@ -58,12 +58,12 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 29. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 30. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v29. It stores stable IDs for scalar and
-attachment-selection tracks and their keys. Older documents receive these IDs on
-open. Version 28 introduced skeletal tracks and event payloads in the owning
+Save As atomically write document v30. It stores stable IDs for every skeletal
+timeline and key, including draw order, sequences, deforms, and physics resets.
+Older documents receive missing IDs on open. Version 28 introduced skeletal tracks and event payloads in the owning
 motion. Versions 25 through 27 migrate skeletal clips from the rig when opened.
 Per-mesh texture addressing was introduced in v24.
 Meshes without an override retain the legacy sampler behavior. The compatibility gate is

@@ -1021,17 +1021,25 @@ fn scale_skeletal_times(
     {
         update(&mut key.time)?;
     }
-    for reset in clip.physics_resets.values_mut().flatten() {
-        update(reset)?;
+    for reset in clip
+        .physics_resets
+        .values_mut()
+        .flat_map(|track| &mut track.keys)
+    {
+        update(&mut reset.time)?;
     }
-    for key in &mut clip.draw_order {
+    for key in &mut clip.draw_order.keys {
         update(&mut key.time)?;
     }
-    for key in clip.sequences.values_mut().flatten() {
+    for key in clip
+        .sequences
+        .values_mut()
+        .flat_map(|track| &mut track.keys)
+    {
         update(&mut key.time)?;
         update(&mut key.delay)?;
     }
-    for key in clip.deforms.values_mut().flatten() {
+    for key in clip.deforms.values_mut().flat_map(|track| &mut track.keys) {
         update(&mut key.time)?;
         if let Some(curve) = &mut key.interpolation {
             curve_times(curve)?;

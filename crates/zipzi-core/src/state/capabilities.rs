@@ -320,30 +320,24 @@ impl DocumentState {
             }
         };
 
-        let descendant_locked = doc
-            .editor_state()
-            .objects
-            .iter()
-            .filter(|(_, flags)| flags.locked)
-            .any(|(locked_id, _)| match kind {
-                ObjectKind::Motion => {
-                    doc.get_motion_track(locked_id)
-                        .is_some_and(|(c, _)| c.id == id)
-                        || doc
-                            .get_motion_key(locked_id)
-                            .is_some_and(|(c, _, _)| c.id == id)
-                        || doc
-                            .get_motion_event(locked_id)
-                            .is_some_and(|(c, _)| c.id == id)
-                }
-                ObjectKind::MotionTrack => doc
-                    .get_motion_key(locked_id)
-                    .is_some_and(|(_, t, _)| t.id == id),
-                ObjectKind::MotionGroup => doc
-                    .get_motion_registration(locked_id)
-                    .is_some_and(|(c, _)| c == MotionContainer::Group(id.into())),
-                _ => false,
-            });
+        let flags = doc.editor_state();
+        let mut locked_ids = flags.objects.iter().filter(|(_, state)| state.locked);
+        let descendant_locked = match kind {
+            ObjectKind::Motion => {
+                locked_ids.next().is_some()
+                    && super::motions::clip_ids(doc.get_motion(id).unwrap())
+                        .any(|child| flags.get(child).locked)
+            }
+            ObjectKind::MotionTrack => locked_ids.any(|(child, _)| {
+                doc.get_motion_key(child)
+                    .is_some_and(|(_, t, _)| t.id == id)
+            }),
+            ObjectKind::MotionGroup => locked_ids.any(|(child, _)| {
+                doc.get_motion_registration(child)
+                    .is_some_and(|(c, _)| c == MotionContainer::Group(id.into()))
+            }),
+            _ => false,
+        };
         let subtree = if descendant_locked {
             CapabilityState::Unavailable {
                 code: "OBJECT_LOCKED",

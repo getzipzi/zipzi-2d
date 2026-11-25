@@ -7,8 +7,8 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::import_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, Channel, DeformKey, DrawOrderKey, Rig, ScalarCurve, ScalarSegment,
-    ScalarTrack, SkeletalChannels, SkeletalMotion,
+    AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, Rig, ScalarCurve,
+    ScalarSegment, ScalarTrack, SkeletalChannels, SkeletalMotion,
 };
 
 #[derive(Deserialize)]
@@ -83,6 +83,7 @@ struct ColorKey {
 fn order_key(rig: &Rig, k: OrderKey) -> Result<DrawOrderKey, Status> {
     if k.offsets.is_empty() {
         return Ok(DrawOrderKey {
+            id: String::new(),
             time: k.time,
             slots: vec![],
         });
@@ -111,6 +112,7 @@ fn order_key(rig: &Rig, k: OrderKey) -> Result<DrawOrderKey, Status> {
     }
     let mut others = (0..rig.slots.len()).filter(|i| !moved[*i]);
     Ok(DrawOrderKey {
+        id: String::new(),
         time: k.time,
         slots: ranks
             .into_iter()
@@ -387,14 +389,15 @@ pub fn import_animation(
                             .physics_resets
                             .entry(c.id.clone())
                             .or_default()
-                            .extend(times);
+                            .keys
+                            .extend(times.into_iter().map(PhysicsResetKey::from));
                     }
                 }
             }
         }
-        for times in tracks.physics_resets.values_mut() {
-            times.sort_by(f32::total_cmp);
-            times.dedup();
+        for track in tracks.physics_resets.values_mut() {
+            track.keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+            track.keys.dedup_by(|a, b| a.time == b.time);
         }
         for (id, groups) in clip.path {
             for (kind, keys) in groups {
@@ -468,7 +471,7 @@ pub fn import_animation(
                 });
             }
         }
-        tracks.draw_order = clip
+        tracks.draw_order.keys = clip
             .draw_order
             .into_iter()
             .map(|k| order_key(&rig, k))
@@ -515,13 +518,16 @@ pub fn import_animation(
                                     .map_err(|e| invalid(&path, &e.to_string()))?;
                                 delay = k.delay.unwrap_or(delay);
                                 frames.push(zipzi_core::skeleton::SequenceKey {
+                                    id: String::new(),
                                     time: k.time,
                                     mode: k.mode,
                                     index: k.index,
                                     delay,
                                 });
                             }
-                            tracks.sequences.insert(entry.attachment_id.clone(), frames);
+                            tracks
+                                .sequences
+                                .insert(entry.attachment_id.clone(), frames.into());
                             continue;
                         }
                         if kind != "deform" {
@@ -560,13 +566,16 @@ pub fn import_animation(
                                 _ => None,
                             };
                             frames.push(DeformKey {
+                                id: String::new(),
                                 time: k.time,
                                 offset: k.offset,
-                                values: k.vertices,
+                                values: k.vertices.into(),
                                 interpolation,
                             });
                         }
-                        tracks.deforms.insert(entry.attachment_id.clone(), frames);
+                        tracks
+                            .deforms
+                            .insert(entry.attachment_id.clone(), frames.into());
                     }
                 }
             }

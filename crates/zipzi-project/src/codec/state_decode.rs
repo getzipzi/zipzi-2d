@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | 28 | super::CURRENT_DOCUMENT_VERSION => {
+        23 | 24 | 25 | 26 | 27 | 28 | 29 | super::CURRENT_DOCUMENT_VERSION => {
             decode_wire::<MotionClip>(text)
         }
         _ => Err(Status::error(
@@ -114,18 +114,25 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Skeletal channels must belong to a motion in document v28",
         ));
     }
-    if version >= 29
-        && input
-            .motions
-            .iter()
-            .flat_map(|clip| clip.skeletal.iter())
-            .flat_map(|motion| motion.channels.timeline_ids())
-            .any(str::is_empty)
+    for motion in input
+        .motions
+        .iter()
+        .filter_map(|clip| clip.skeletal.as_ref())
     {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Skeletal timeline IDs are required in document v29",
-        ));
+        let missing_id = match version {
+            29 => motion
+                .channels
+                .scalar_and_attachment_ids()
+                .any(str::is_empty),
+            30 => motion.channels.timeline_ids().any(str::is_empty),
+            _ => false,
+        };
+        if missing_id {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                format!("Skeletal timeline IDs are required in document v{version}"),
+            ));
+        }
     }
     for t in doc.transforms {
         input

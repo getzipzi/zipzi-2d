@@ -80,6 +80,78 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
 }
 
 #[test]
+fn deleting_a_motion_accounts_for_skeletal_keys_and_their_editor_state() {
+    use zipzi_contract::authoring::{CapabilityState, ObjectKind};
+    use zipzi_core::document::{DeletionKind, DeletionRequest};
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = ProjectImporter::default().import_spine(&path).unwrap();
+    let document = &actor.document;
+    let id = &document.motion_order()[0];
+    let channels = &document
+        .motion(id)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    let key = &channels.deforms.values().next().unwrap().keys[0].id;
+    let request = DeletionRequest {
+        roots: vec![document.deletion_target(ObjectKind::Motion, id).unwrap()],
+        ..Default::default()
+    };
+
+    let mut flags = document.editor_state().clone();
+    flags
+        .objects
+        .entry(key.clone())
+        .or_default()
+        .hidden_in_editor = true;
+    let mut edit = document.builder();
+    edit.set_editor_state(flags.clone()).unwrap();
+    let hidden = edit.freeze().unwrap().state;
+    let report = hidden
+        .analyze_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    for (track, key) in channels.timeline_entries() {
+        let (kind, child) = key.map_or((DeletionKind::MotionTrack, track), |key| {
+            (DeletionKind::MotionKey, key)
+        });
+        assert!(report
+            .removed
+            .iter()
+            .any(|r| r.object.kind == kind && r.object.id == child));
+    }
+    let mut edit = hidden.builder();
+    edit.edit_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    let deleted = edit.freeze().unwrap().state;
+    assert!(deleted.motion(id).is_none());
+    assert!(!deleted.editor_state().objects.contains_key(key));
+
+    flags.objects.get_mut(key).unwrap().locked = true;
+    let mut edit = hidden.builder();
+    edit.set_editor_state(flags).unwrap();
+    let locked = edit.freeze().unwrap().state;
+    let capabilities = locked.motion_capabilities(id).unwrap();
+    assert_eq!(
+        capabilities.delete,
+        CapabilityState::Unavailable {
+            code: "OBJECT_LOCKED"
+        }
+    );
+    assert_eq!(capabilities.duplicate, capabilities.delete);
+    let report = locked
+        .analyze_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    assert!(report
+        .blockers
+        .iter()
+        .any(|b| b.object.kind == DeletionKind::MotionKey && b.source_id == *key));
+}
+
+#[test]
 fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
@@ -339,6 +411,36 @@ fn physics_bypass_restores_fk_and_reenabling_replays_the_spring() {
     assert!((bypassed - 9.).abs() < 0.0001);
     assert!((spring - bypassed).abs() > 0.1);
     assert_eq!(spring, sample(true));
+}
+
+#[test]
+fn queued_skeletal_reset_at_the_loop_tail_fires_across_the_wrap() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = ProjectImporter::default().import_spine(&path).unwrap();
+    let document = &actor.document;
+    let clip = document.motion(&document.motion_order()[0]).unwrap();
+    let sample = |reset_time: f32| {
+        let mut clip = clip.clone();
+        clip.looping = true;
+        clip.fps = 120.;
+        let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+        channels.physics_resets.values_mut().next().unwrap().keys[0].time = reset_time;
+        let mut edit = document.builder();
+        edit.replace_motion(clip).unwrap();
+        let mut preview = preview(&edit.freeze().unwrap().state);
+        preview.advance(0.).unwrap();
+        preview.advance(0.997).unwrap();
+        preview.advance(0.015).unwrap();
+        assert_eq!(preview.snapshot().motion_positions[0].loop_index, 1);
+        preview.evaluate_drawables().unwrap().drawables[0]
+            .positions
+            .clone()
+    };
+    // Both keys fall in the same simulation step on opposite sides of the wrap.
+    let after_wrap = sample(0.001);
+    assert_ne!(after_wrap, sample(0.5));
+    assert_eq!(sample(1.), after_wrap);
 }
 
 #[test]

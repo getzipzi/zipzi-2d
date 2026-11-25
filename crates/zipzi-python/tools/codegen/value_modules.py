@@ -46,6 +46,7 @@ SPECIAL = {
     "Channel": "motion",
     "AttachmentKey": "motion",
     "AttachmentTrack": "motion",
+    "PhysicsResetKey": "motion",
 }
 
 FAMILIES = (

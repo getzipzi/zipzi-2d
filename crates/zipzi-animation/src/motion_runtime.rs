@@ -235,6 +235,7 @@ impl MotionRuntime {
         document: &DocumentState,
         curves: &BTreeMap<String, CompiledCurve>,
         time: f32,
+        apply_skeletal_resets: bool,
         snapshot: &mut MotionSnapshot,
     ) -> Result<(), AnimationError> {
         // Bound event expansion before mutating state. Empty-event loops can
@@ -272,6 +273,7 @@ impl MotionRuntime {
         snapshot.coverage.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();
+        let previously_playing = self.playing.len();
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
         {
@@ -298,7 +300,7 @@ impl MotionRuntime {
             self.next_activation += 1;
         }
         let motion_updated = !self.playing.is_empty();
-        for playing in &mut self.playing {
+        for (index, playing) in self.playing.iter_mut().enumerate() {
             let clip = document.motion(&playing.id).expect("scheduled motion");
             let (fade_in, fade_out) = playing.fades;
             let elapsed = (time - playing.start_time).max(0.0);
@@ -370,6 +372,26 @@ impl MotionRuntime {
                     }
                 }
                 fire_events(clip, before, after, &mut snapshot.fired_events);
+            }
+            if let Some(skeletal) = clip.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
+                let previous = (index < previously_playing).then_some(playing.previous_offset);
+                for (id, track) in &skeletal.channels.physics_resets {
+                    let keys = &track.keys;
+                    // A wrap can cross both the previous loop's tail and the new loop's head.
+                    let crossed = if completed == 0 {
+                        crate::skeletal::reset_in_range(keys, previous, offset)
+                    } else {
+                        crate::skeletal::reset_in_range(keys, previous, cycle)
+                            || crate::skeletal::reset_in_range(
+                                keys,
+                                None,
+                                if completed > 1 { cycle } else { offset },
+                            )
+                    };
+                    if crossed {
+                        self.springs.reset_constraint(id);
+                    }
+                }
             }
             playing.previous_offset = offset;
             if clip.looping && time - playing.start_time >= cycle {

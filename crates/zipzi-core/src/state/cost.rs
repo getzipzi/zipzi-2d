@@ -62,6 +62,12 @@ impl<T: Retained> Retained for Vec<T> {
         }
     }
 }
+impl<K: Retained> Retained for crate::skeleton::SkeletalKeyTrack<K> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.id.retained(cost);
+        self.keys.retained(cost);
+    }
+}
 impl<T: Retained> Retained for Option<T> {
     fn retained(&self, cost: &mut Footprint) {
         if let Some(value) = self {
@@ -119,7 +125,6 @@ no_extra!(
     Vec2,
     crate::skeleton::ConstraintChannel,
     crate::skeleton::TransformMapping,
-    crate::skeleton::SequenceKey,
     OffscreenKeyform,
     MotionPoint,
     ObjectEditorState,
@@ -147,8 +152,10 @@ fields! {
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
-    crate::skeleton::DrawOrderKey => [slots];
-    crate::skeleton::DeformKey => [values, interpolation];
+    crate::skeleton::DrawOrderKey => [id, slots];
+    crate::skeleton::DeformKey => [id, values, interpolation];
+    crate::skeleton::SequenceKey => [id];
+    crate::skeleton::PhysicsResetKey => [id];
     crate::skeleton::Bone => [id, name, parent_id];
     crate::skeleton::Slot => [id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];

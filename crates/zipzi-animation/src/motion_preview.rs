@@ -687,32 +687,20 @@ impl MotionPreview {
 
     fn advance_frame(&mut self, dt: f32, reapply_physics: bool) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
-        self.motion
-            .evaluate(&self.document, &self.curves, time, &mut self.snapshot)?;
-        if self.physics_enabled && self.skeletal_physics {
+        let skeletal_physics = self.physics_enabled && self.skeletal_physics;
+        self.motion.evaluate(
+            &self.document,
+            &self.curves,
+            time,
+            skeletal_physics,
+            &mut self.snapshot,
+        )?;
+        if skeletal_physics {
             let library = &mut self
                 .geometry
                 .get_mut()
                 .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
                 .skeletal;
-            for pos in &self.snapshot.motion_positions {
-                if let Some(motion) = self
-                    .document
-                    .motion(&pos.motion_id)
-                    .and_then(|clip| clip.skeletal.as_ref())
-                {
-                    for (id, keys) in &motion.channels.physics_resets {
-                        let start = if pos.local_time < dt || time == 0. {
-                            0
-                        } else {
-                            keys.partition_point(|&k| k <= pos.local_time - dt)
-                        };
-                        if keys.get(start).is_some_and(|&k| k <= pos.local_time) {
-                            self.motion.springs.reset_constraint(id);
-                        }
-                    }
-                }
-            }
             let sample = library
                 .sample(
                     &self.document,

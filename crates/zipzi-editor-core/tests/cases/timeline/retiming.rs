@@ -229,7 +229,31 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         .entry(segments[1].key_id.clone())
         .or_default()
         .locked = true;
+    let channels = &clip.skeletal.as_ref().unwrap().channels;
+    let switch = &channels.attachments[0];
+    editor_state
+        .objects
+        .entry(switch.keys[1].id.clone())
+        .or_default()
+        .locked = true;
     locked.set_editor_state(editor_state)?;
+    let locked_path = temp.path().join("locked.zipzi");
+    ProjectIo::new(temp.path(), ResourceStore::default()).save(
+        &locked.clone().freeze()?.state,
+        &imported.resources,
+        &locked_path,
+        None,
+        || true,
+    )?;
+    let locked_projection =
+        zipzi_editor_core::TimelineProjection::new(&Document::open(&locked_path)?, &motion_id)?;
+    let scalar_keys = &locked_projection.tracks[&channels.scalars[0].id].keys;
+    assert!(scalar_keys[0].time_editable);
+    assert!(!scalar_keys[1].time_editable);
+    assert!(!scalar_keys[2].time_editable);
+    let switches = &locked_projection.tracks[&switch.id].keys;
+    assert!(switches[0].time_editable);
+    assert!(!switches[1].time_editable);
     segments[0].end.time = 0.75;
     assert_eq!(
         locked.replace_authored_motion(changed).unwrap_err().code,
@@ -266,6 +290,10 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         .clone();
     let initial = projection.tracks[&id(8)].keys[0].reference.clone();
     let parameter = projection.tracks[&id(8)].keys[1].reference.clone();
+    assert_eq!(
+        projection.curve_settings([&initial, &bone], false).disabled,
+        Some(zipzi_editor_core::TimelineCurveDisabled::ReadOnly),
+    );
     assert!(
         projection
             .visible_rows(editor.timeline_view().unwrap())
@@ -288,7 +316,11 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         "MOTION_KEY_COLLISION",
     );
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    let selected_keys = editor.timeline_view().unwrap().keys.clone();
+    let selected_events = editor.timeline_view().unwrap().events.clone();
     editor.execute_timeline(document, retime(0.75))?;
+    assert_eq!(editor.timeline_view().unwrap().keys, selected_keys);
+    assert_eq!(editor.timeline_view().unwrap().events, selected_events);
     let projection = editor.timeline_projection().unwrap();
     for key in [&parameter, &bone, &attachment] {
         assert_eq!(projection.key(key).unwrap().time, 0.75);
@@ -330,6 +362,158 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
     let reopened = Document::open(&path)?;
     assert_eq!(
         reopened.motion_definition(&motion_id),
+        editor.document().unwrap().motion_definition(&motion_id),
+    );
+    Ok(())
+}
+
+#[test]
+fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -> anyhow::Result<()>
+{
+    use zipzi_animation::skeletal::SkeletalClip;
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (document, _) = Document::import_spine(&path)?;
+    let selection = document.motion_resources()[0].selection.clone();
+    let motion_id = selection.clip_id.clone();
+    let original = document.motion_definition(&motion_id).unwrap();
+    let original_state = document.skeletal_document();
+    let recorded = &original.skeletal.as_ref().unwrap().channels;
+    let (attachment, deform) = recorded.deforms.first_key_value().unwrap();
+    let sequence = &recorded.sequences[attachment];
+    let reset = recorded.physics_resets.values().next().unwrap();
+
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(document, selection)?;
+    let projection = editor.timeline_projection().unwrap();
+    let row_keys = |id: &str| &projection.tracks[id].keys;
+    let moving = [
+        row_keys(&recorded.draw_order.id)[0].reference.clone(),
+        row_keys(&sequence.id)[1].reference.clone(),
+        row_keys(&deform.id)[1].reference.clone(),
+        row_keys(&reset.id)[0].reference.clone(),
+    ];
+    for key in &moving {
+        assert_eq!(projection.key(key).unwrap().time, 0.5);
+    }
+    editor.update_timeline_view(document, |view| {
+        view.mode = zipzi_editor_core::TimelineDisplayMode::Curves;
+        view.search = "Deform".into();
+    })?;
+    editor.reveal_timeline_keys(document, &moving)?;
+    let view = editor.timeline_view().unwrap();
+    assert_eq!(view.mode, zipzi_editor_core::TimelineDisplayMode::Overview);
+    assert!(view.search.is_empty());
+    assert!(moving.iter().all(|key| view.keys.contains(key)));
+    editor.update_timeline_view(document, |view| {
+        view.snap = false;
+        view.keys.insert(row_keys(&deform.id)[0].reference.clone());
+        view.keys.extend(moving.iter().cloned());
+    })?;
+    let selection = projection
+        .retime_selection(editor.timeline_view().unwrap())
+        .unwrap();
+    let retime = |time| selection.command(MotionRetimeFixedEnd::Earliest, time);
+    assert!(editor.execute_timeline(document, retime(1.)).is_err());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    editor.execute_timeline(document, retime(0.75))?;
+    let projection = editor.timeline_projection().unwrap();
+    for key in &moving {
+        assert_eq!(projection.key(key).unwrap().time, 0.75);
+    }
+
+    let snapshot = editor.document().unwrap().skeletal_document();
+    let after_clip = snapshot.motion(&motion_id).unwrap();
+    let channels = &after_clip.skeletal.as_ref().unwrap().channels;
+    let after_sequence = &channels.sequences[attachment].keys[1];
+    assert_eq!(after_sequence.delay, sequence.keys[1].delay);
+    assert!(recorded.timeline_ids().eq(channels.timeline_ids()));
+    assert_eq!(
+        deform.keys[1].values.as_ptr(),
+        channels.deforms[attachment].keys[1].values.as_ptr(),
+    );
+    let before = SkeletalClip::bind_motion(&original_state, &motion_id)?;
+    let after = SkeletalClip::bind_motion(&snapshot, &motion_id)?;
+    let before_pose = before.sample(0.4)?;
+    let after_pose = after.sample(0.6)?;
+    assert!(
+        (before_pose.channels.deforms[attachment][0] - after_pose.channels.deforms[attachment][0])
+            .abs()
+            < 1e-5
+    );
+    assert_eq!(after_pose.channels.sequences[attachment], 0);
+    assert!(after_pose.channels.draw_order.is_empty());
+    let switched = after.sample(0.75)?;
+    assert_eq!(switched.channels.sequences[attachment], 1);
+    assert_eq!(
+        switched.channels.draw_order,
+        recorded.draw_order.keys[0].slots
+    );
+    assert_eq!(after.sample(0.875)?.channels.sequences[attachment], 0);
+    let constraint = recorded.physics_resets.first_key_value().unwrap().0;
+    assert_eq!(switched.channels.physics[constraint].origin[0], 7.5);
+    assert!(
+        after.sample(0.5)?.channels.physics[constraint].origin[0]
+            < before.sample(0.5)?.channels.physics[constraint].origin[0]
+    );
+
+    let mut locked = original_state.builder();
+    let mut state = original_state.editor_state().clone();
+    state
+        .objects
+        .entry(deform.keys[2].id.clone())
+        .or_default()
+        .locked = true;
+    locked.set_editor_state(state)?;
+    assert_eq!(
+        locked
+            .replace_authored_motion(after_clip.clone())
+            .unwrap_err()
+            .code,
+        "OBJECT_LOCKED"
+    );
+
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&motion_id)
+            .unwrap(),
+        original
+    );
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&motion_id)
+            .unwrap()
+            .as_ref(),
+        after_clip,
+    );
+    editor.execute_timeline(
+        document,
+        TimelineCommand::MoveKeys {
+            keys: moving.to_vec(),
+            anchor: moving[0].clone(),
+            time_delta: -0.125,
+            value_delta: 0.,
+        },
+    )?;
+    let projection = editor.timeline_projection().unwrap();
+    for key in &moving {
+        assert_eq!(projection.key(key).unwrap().time, 0.625);
+    }
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("timed-tracks.zipzi");
+    let save = editor.prepare_save(document, &path, false)?;
+    editor.finish_save(&mut save.run())?;
+    assert_eq!(
+        Document::open(&path)?.motion_definition(&motion_id),
         editor.document().unwrap().motion_definition(&motion_id),
     );
     Ok(())

@@ -360,6 +360,7 @@ fn move_channels_to_legacy_rig(wire: &mut Value) {
     {
         if let Some(skeletal) = motion.as_object_mut().unwrap().remove("skeletal") {
             let mut channels = skeletal["channels"].clone();
+            flatten_timed_tracks(&mut channels);
             channels["motion_id"] = motion["id"].clone();
             let mut events = Vec::new();
             for event in motion["events"].as_array_mut().unwrap() {
@@ -395,6 +396,40 @@ fn remove_skeletal_timeline_ids(channels: &mut Value) {
         for key in track["keys"].as_array_mut().unwrap() {
             key.as_object_mut().unwrap().remove("id");
         }
+    }
+}
+
+fn flatten_timed_tracks(channels: &mut Value) {
+    fn key_array(track: &mut Value) -> Vec<Value> {
+        let Value::Array(mut keys) = track["keys"].take() else {
+            panic!("Expected timed track keys");
+        };
+        for key in &mut keys {
+            key.as_object_mut().unwrap().remove("id");
+        }
+        keys
+    }
+    channels["draw_order"] = if channels.get("draw_order").is_some() {
+        key_array(&mut channels["draw_order"]).into()
+    } else {
+        json!([])
+    };
+    for kind in ["sequences", "deforms"] {
+        for track in channels[kind].as_object_mut().unwrap().values_mut() {
+            *track = key_array(track).into();
+        }
+    }
+    for track in channels["physics_resets"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *track = Value::Array(
+            key_array(track)
+                .into_iter()
+                .map(|mut key| key["time"].take())
+                .collect(),
+        );
     }
 }
 
@@ -484,7 +519,7 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
 }
 
 #[test]
-fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted_in_v29() {
+fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/neutral-tint.json");
     let imported = zipzi_project::ProjectImporter::default()
@@ -512,7 +547,10 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted_in_v29() {
     let loaded = io.load(&path, || true).unwrap();
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
     let mut upgraded = project_json(&saved);
-    assert_eq!(upgraded["format_version"], 29);
+    assert_eq!(
+        upgraded["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     let reopened = load_native(&saved).unwrap();
     let mut ids = std::collections::HashSet::new();
     for id in loaded.document.motion_order() {
@@ -531,6 +569,90 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted_in_v29() {
         remove_skeletal_timeline_ids(&mut motion["skeletal"]["channels"]);
     }
     assert_eq!(upgraded, wire);
+}
+
+#[test]
+fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&fixture)
+        .unwrap();
+    let id = &imported.document.motion_order()[0];
+    let motion = imported.document.motion(id).unwrap();
+    let original_clip =
+        zipzi_animation::skeletal::SkeletalClip::bind_motion(&imported.document, id).unwrap();
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
+    let channels_path = "/document/animation_assets/motions/0/skeletal/channels";
+    let mut historical = project_json(&archive);
+    let mut missing_reset_id = historical.clone();
+    let resets = missing_reset_id.pointer_mut(channels_path).unwrap()["physics_resets"]
+        .as_object_mut()
+        .unwrap();
+    let key = &mut resets.values_mut().next().unwrap()["keys"][0];
+    key.as_object_mut().unwrap().remove("id");
+    assert_eq!(
+        load_native(&replace_project_json(&archive, &missing_reset_id))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT",
+    );
+    flatten_timed_tracks(historical.pointer_mut(channels_path).unwrap());
+    assert_eq!(
+        load_native(&replace_project_json(&archive, &historical))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT",
+    );
+    historical["format_version"] = 29.into();
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("timed-tracks-v29.zipzi");
+    fs::write(&file, replace_project_json(&archive, &historical)).unwrap();
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let loaded = io.load(&file, || true).unwrap();
+    let upgraded = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let mut wire = project_json(&upgraded);
+    assert_eq!(wire["format_version"], 30);
+    let reopened = load_native(&upgraded).unwrap();
+    let saved_motion = loaded.document.motion(id).unwrap();
+    assert_eq!(reopened.motion(id), Some(saved_motion));
+    let channels = &saved_motion.skeletal.as_ref().unwrap().channels;
+    assert!(channels.scalar_and_attachment_ids().eq(motion
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .scalar_and_attachment_ids()));
+    assert_eq!(channels.draw_order.keys.len(), 1);
+    assert_eq!(channels.sequences.values().next().unwrap().keys.len(), 2);
+    assert_eq!(channels.deforms.values().next().unwrap().keys.len(), 3);
+    assert_eq!(
+        channels.physics_resets.values().next().unwrap().keys.len(),
+        1
+    );
+    let ids: Vec<_> = channels.timeline_ids().collect();
+    assert!(ids.iter().all(|id| uuid::Uuid::parse_str(id).is_ok()));
+    assert_eq!(
+        ids.iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        ids.len()
+    );
+
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&reopened, id).unwrap();
+    for time in [0.25, 0.5, 0.625, 1.] {
+        let expected = original_clip.sample(time).unwrap();
+        let actual = clip.sample(time).unwrap();
+        assert_eq!(actual.locals, expected.locals);
+        assert_eq!(actual.channels.draw_order, expected.channels.draw_order);
+        assert_eq!(actual.channels.sequences, expected.channels.sequences);
+        assert_eq!(actual.channels.deforms, expected.channels.deforms);
+        assert_eq!(actual.channels.physics, expected.channels.physics);
+    }
+    flatten_timed_tracks(wire.pointer_mut(channels_path).unwrap());
+    wire["format_version"] = 29.into();
+    assert_eq!(wire, historical);
 }
 
 #[test]

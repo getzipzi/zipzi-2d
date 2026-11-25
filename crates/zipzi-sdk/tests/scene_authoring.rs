@@ -719,10 +719,12 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         LegacyRigClip {
             draw_order: vec![
                 DrawOrderKey {
+                    id: String::new(),
                     time: 0.,
                     slots: vec![id(6), id(5)],
                 },
                 DrawOrderKey {
+                    id: String::new(),
                     time: 1.,
                     slots: vec![],
                 },
@@ -765,7 +767,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     let rig = snapshot.document().rig().unwrap();
     assert_eq!(rig.slots[0].id, id(7));
     let motion = snapshot.document().skeletal_motion_by_name("swap").unwrap();
-    let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order;
+    let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
     assert_eq!(keys[0].slots, [id(6), id(5), id(7)]);
     assert!(keys[1].slots.is_empty());
 }

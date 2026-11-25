@@ -88,6 +88,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetParameter](values-motion.md#zipzi-values-motiontracktargetparameter)
 - [zipzi.values.MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity)
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
+- [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
 - [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
 - [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack)
@@ -95,6 +96,10 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
 - [zipzi.values.SkeletalChannels](values-motion.md#zipzi-values-skeletalchannels)
 - [zipzi.values.SkeletalEventPayload](values-motion.md#zipzi-values-skeletaleventpayload)
+- [zipzi.values.SkeletalKeyTrackDeformKey](values-motion.md#zipzi-values-skeletalkeytrackdeformkey)
+- [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey)
+- [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey)
+- [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
 - [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
 
 <a id="zipzi-values-attachmentkey"></a>
@@ -287,6 +292,7 @@ DeformKey contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `offset` | `int` | Required | Sparse range in the flattened XY array, in bind-point order. |
 | `values` | `tuple[float, ...]` | Required |  |
@@ -306,6 +312,7 @@ DrawOrderKey contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `slots` | `tuple[str, ...]` | Required | Slot IDs back to front. An empty list restores setup order. |
 
@@ -1438,6 +1445,21 @@ Preserve a source category and runtime ID that did not resolve.
 
 Related: [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 
+<a id="zipzi-values-physicsresetkey"></a>
+
+## zipzi.values.PhysicsResetKey
+
+```python
+class PhysicsResetKey(Value)
+```
+
+PhysicsResetKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `time` | `float` | Required |  |
+
 <a id="zipzi-values-scalarcurve"></a>
 
 ## zipzi.values.ScalarCurve
@@ -1506,6 +1528,7 @@ SequenceKey contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `mode` | `SequenceMode` | Required |  |
 | `index` | `int` | Required |  |
@@ -1545,14 +1568,14 @@ SkeletalChannels contract value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `physics_resets` | `Mapping[str, tuple[float, ...]]` | `{}` |  |
+| `physics_resets` | `Mapping[str, SkeletalKeyTrackPhysicsResetKey]` | `{}` |  |
 | `scalars` | `tuple[ScalarTrack, ...]` | Required |  |
 | `attachments` | `tuple[AttachmentTrack, ...]` | Required |  |
-| `draw_order` | `tuple[DrawOrderKey, ...]` | `[]` |  |
-| `sequences` | `Mapping[str, tuple[SequenceKey, ...]]` | `{}` |  |
-| `deforms` | `Mapping[str, tuple[DeformKey, ...]]` | `{}` |  |
+| `draw_order` | `SkeletalKeyTrackDrawOrderKey` | `{"id": "", "keys": []}` |  |
+| `sequences` | `Mapping[str, SkeletalKeyTrackSequenceKey]` | `{}` |  |
+| `deforms` | `Mapping[str, SkeletalKeyTrackDeformKey]` | `{}` |  |
 
-Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SkeletalKeyTrackDeformKey](values-motion.md#zipzi-values-skeletalkeytrackdeformkey), [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey), [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey), [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
 
 <a id="zipzi-values-skeletaleventpayload"></a>
 
@@ -1574,6 +1597,74 @@ SkeletalEventPayload contract value.
 | `balance` | `float \| None` | `null` (`None`) |  |
 | `legacy_direct_only` | `bool` | `false` | Preserve the original delivery path of an unmatched legacy rig event. |
 | `legacy_order` | `int \| None` | `null` (`None`) | Source order for legacy events at equal times. |
+
+<a id="zipzi-values-skeletalkeytrackdeformkey"></a>
+
+## zipzi.values.SkeletalKeyTrackDeformKey
+
+```python
+class SkeletalKeyTrackDeformKey(Value)
+```
+
+A time-ordered track with authored key identities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `keys` | `tuple[DeformKey, ...]` | Required |  |
+
+Related: [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
+
+<a id="zipzi-values-skeletalkeytrackdraworderkey"></a>
+
+## zipzi.values.SkeletalKeyTrackDrawOrderKey
+
+```python
+class SkeletalKeyTrackDrawOrderKey(Value)
+```
+
+A time-ordered track with authored key identities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `keys` | `tuple[DrawOrderKey, ...]` | Required |  |
+
+Related: [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
+
+<a id="zipzi-values-skeletalkeytrackphysicsresetkey"></a>
+
+## zipzi.values.SkeletalKeyTrackPhysicsResetKey
+
+```python
+class SkeletalKeyTrackPhysicsResetKey(Value)
+```
+
+A time-ordered track with authored key identities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `keys` | `tuple[PhysicsResetKey, ...]` | Required |  |
+
+Related: [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
+
+<a id="zipzi-values-skeletalkeytracksequencekey"></a>
+
+## zipzi.values.SkeletalKeyTrackSequenceKey
+
+```python
+class SkeletalKeyTrackSequenceKey(Value)
+```
+
+A time-ordered track with authored key identities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `keys` | `tuple[SequenceKey, ...]` | Required |  |
+
+Related: [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
 
 <a id="zipzi-values-skeletalmotion"></a>
 

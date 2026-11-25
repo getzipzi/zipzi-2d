@@ -76,7 +76,7 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
             }
             times(t.keys.iter().map(|k| k.time))?;
         }
-        for (id, keys) in &clip.physics_resets {
+        for (id, track) in &clip.physics_resets {
             if !rig
                 .constraints
                 .iter()
@@ -84,10 +84,10 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
             {
                 return Err(invalid("Invalid physics reset target"));
             }
-            times(keys.iter().copied())?;
+            times(track.keys.iter().map(|key| key.time))?;
         }
-        times(clip.draw_order.iter().map(|k| k.time))?;
-        for k in &clip.draw_order {
+        times(clip.draw_order.keys.iter().map(|k| k.time))?;
+        for k in &clip.draw_order.keys {
             if !k.slots.is_empty()
                 && (k.slots.len() != slots.len()
                     || k.slots.iter().collect::<HashSet<_>>().len() != slots.len()
@@ -96,16 +96,21 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
                 return Err(invalid("Invalid draw order permutation"));
             }
         }
-        for (id, keys) in &clip.sequences {
+        for (id, track) in &clip.sequences {
             if !attachments.contains_key(id) {
                 return Err(invalid("Unknown sequence target"));
             }
-            times(keys.iter().map(|k| k.time))?;
-            if keys.iter().any(|k| k.delay < 0. || !k.delay.is_finite()) {
+            times(track.keys.iter().map(|k| k.time))?;
+            if track
+                .keys
+                .iter()
+                .any(|k| k.delay < 0. || !k.delay.is_finite())
+            {
                 return Err(invalid("Invalid sequence delay"));
             }
         }
-        for (id, keys) in &clip.deforms {
+        for (id, track) in &clip.deforms {
+            let keys = &track.keys;
             let a = attachments
                 .get(id)
                 .ok_or_else(|| invalid("Unknown deform target"))?;

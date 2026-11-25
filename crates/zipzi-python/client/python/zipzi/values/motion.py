@@ -111,6 +111,7 @@ class DeformKey(Value):
     offset: Sparse range in the flattened XY array, in bind-point order.
     """
     _type = 'DeformKey'
+    id: str = field(default_factory=lambda: _default(DeformKey, 'id'))
     time: float
     offset: int
     values: tuple[float, ...]
@@ -124,6 +125,7 @@ class DrawOrderKey(Value):
     slots: Slot IDs back to front. An empty list restores setup order.
     """
     _type = 'DrawOrderKey'
+    id: str = field(default_factory=lambda: _default(DrawOrderKey, 'id'))
     time: float
     slots: tuple[str, ...]
 
@@ -882,6 +884,14 @@ class MotionTrackTargetUnresolved(MotionTrackTarget):
     runtime_id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class PhysicsResetKey(Value):
+    """PhysicsResetKey contract value.
+    """
+    _type = 'PhysicsResetKey'
+    id: str = field(default_factory=lambda: _default(PhysicsResetKey, 'id'))
+    time: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarCurve(Value):
     """ScalarCurve contract value.
     """
@@ -918,6 +928,7 @@ class SequenceKey(Value):
     """SequenceKey contract value.
     """
     _type = 'SequenceKey'
+    id: str = field(default_factory=lambda: _default(SequenceKey, 'id'))
     time: float
     mode: SequenceMode
     index: int
@@ -939,12 +950,12 @@ class SkeletalChannels(Value):
     """SkeletalChannels contract value.
     """
     _type = 'SkeletalChannels'
-    physics_resets: Mapping[str, tuple[float, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'physics_resets'))
+    physics_resets: Mapping[str, SkeletalKeyTrackPhysicsResetKey] = field(default_factory=lambda: _default(SkeletalChannels, 'physics_resets'))
     scalars: tuple[ScalarTrack, ...]
     attachments: tuple[AttachmentTrack, ...]
-    draw_order: tuple[DrawOrderKey, ...] = field(default_factory=lambda: _default(SkeletalChannels, 'draw_order'))
-    sequences: Mapping[str, tuple[SequenceKey, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'sequences'))
-    deforms: Mapping[str, tuple[DeformKey, ...]] = field(default_factory=lambda: _default(SkeletalChannels, 'deforms'))
+    draw_order: SkeletalKeyTrackDrawOrderKey = field(default_factory=lambda: _default(SkeletalChannels, 'draw_order'))
+    sequences: Mapping[str, SkeletalKeyTrackSequenceKey] = field(default_factory=lambda: _default(SkeletalChannels, 'sequences'))
+    deforms: Mapping[str, SkeletalKeyTrackDeformKey] = field(default_factory=lambda: _default(SkeletalChannels, 'deforms'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SkeletalEventPayload(Value):
@@ -963,6 +974,38 @@ class SkeletalEventPayload(Value):
     balance: float | None = None
     legacy_direct_only: bool = field(default_factory=lambda: _default(SkeletalEventPayload, 'legacy_direct_only'))
     legacy_order: int | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalKeyTrackDeformKey(Value):
+    """A time-ordered track with authored key identities.
+    """
+    _type = 'SkeletalKeyTrackDeformKey'
+    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackDeformKey, 'id'))
+    keys: tuple[DeformKey, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalKeyTrackDrawOrderKey(Value):
+    """A time-ordered track with authored key identities.
+    """
+    _type = 'SkeletalKeyTrackDrawOrderKey'
+    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackDrawOrderKey, 'id'))
+    keys: tuple[DrawOrderKey, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalKeyTrackPhysicsResetKey(Value):
+    """A time-ordered track with authored key identities.
+    """
+    _type = 'SkeletalKeyTrackPhysicsResetKey'
+    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackPhysicsResetKey, 'id'))
+    keys: tuple[PhysicsResetKey, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SkeletalKeyTrackSequenceKey(Value):
+    """A time-ordered track with authored key identities.
+    """
+    _type = 'SkeletalKeyTrackSequenceKey'
+    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackSequenceKey, 'id'))
+    keys: tuple[SequenceKey, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SkeletalMotion(Value):
@@ -994,6 +1037,8 @@ __all__ = [
     'MotionKeyRef', 'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd',
     'MotionSegment', 'MotionTrack', 'MotionTrackTarget', 'MotionTrackTargetUnspecified',
     'MotionTrackTargetModel', 'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved',
-    'ScalarCurve', 'ScalarSegment', 'ScalarTrack', 'SequenceKey',
-    'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalMotion',
+    'PhysicsResetKey', 'ScalarCurve', 'ScalarSegment', 'ScalarTrack',
+    'SequenceKey', 'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload',
+    'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey',
+    'SkeletalMotion',
 ]

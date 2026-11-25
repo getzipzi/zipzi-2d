@@ -1,6 +1,6 @@
 use super::*;
 use zipzi_core::document::motion_interval_lock;
-use zipzi_core::skeleton::SkeletalChannels;
+use zipzi_core::skeleton::{DeformKey, SkeletalChannels, SkeletalTimedKey};
 
 pub(super) fn track_points<'a>(
     clip: &'a MotionClip,
@@ -11,24 +11,48 @@ pub(super) fn track_points<'a>(
     if let Some(track) = channels.scalars.iter().find(|track| track.id == track_id) {
         return Ok(track.keys().collect());
     }
-    let track = channels
+    if let Some(track) = channels
         .attachments
         .iter()
         .find(|track| track.id == track_id)
-        .ok_or_else(missing_track)?;
-    Ok(track
-        .keys
-        .iter()
+    {
+        return Ok(timed_points(&track.keys));
+    }
+    if channels.draw_order.id == track_id && !track_id.is_empty() {
+        return Ok(timed_points(&channels.draw_order.keys));
+    }
+    if let Some(track) = channels
+        .sequences
+        .values()
+        .find(|track| track.id == track_id)
+    {
+        return Ok(timed_points(&track.keys));
+    }
+    if let Some(track) = channels.deforms.values().find(|track| track.id == track_id) {
+        return Ok(timed_points(&track.keys));
+    }
+    if let Some(track) = channels
+        .physics_resets
+        .values()
+        .find(|track| track.id == track_id)
+    {
+        return Ok(timed_points(&track.keys));
+    }
+    Err(missing_track())
+}
+
+fn timed_points(keys: &[impl SkeletalTimedKey]) -> HashMap<&str, MotionPoint> {
+    keys.iter()
         .map(|key| {
             (
-                key.id.as_str(),
+                key.id(),
                 MotionPoint {
-                    time: key.time,
+                    time: key.time(),
                     value: 0.,
                 },
             )
         })
-        .collect())
+        .collect()
 }
 
 pub(super) fn move_track(
@@ -81,23 +105,11 @@ pub(super) fn move_track(
                 }
                 let updated = &mut Arc::make_mut(&mut track.curve.segments)[index];
                 updated.end.time = new_end;
-                if start == end && new_start != new_end && !updated.interior.is_empty() {
-                    return Err(error("SKELETAL_ZERO_WIDTH_INTERVAL", end_id));
-                }
-                let width = f64::from(end) - f64::from(start);
-                let new_width = f64::from(new_end) - f64::from(new_start);
-                for point in &mut updated.interior {
-                    let offset = f64::from(point.time) - f64::from(start);
-                    let offset = if width == 0. {
-                        offset
-                    } else {
-                        offset * new_width / width
-                    };
-                    point.time = (f64::from(new_start) + offset) as f32;
-                    if !point.time.is_finite() {
-                        return Err(error("INVALID_SKELETAL_KEY_TIME", end_id));
-                    }
-                }
+                let interval = IntervalEdit {
+                    before: [start, end],
+                    after: [new_start, new_end],
+                };
+                interval.remap_samples(&mut updated.interior, end_id)?;
             }
             start_id = end_id;
             start = end;
@@ -108,35 +120,138 @@ pub(super) fn move_track(
         .iter_mut()
         .find(|track| track.id == track_id)
     {
-        let mut previous: Option<(&str, f32, f32)> = None;
-        for key in &mut track.keys {
-            let original = key.time;
-            let time = time_at(
-                &key.id,
-                MotionPoint {
-                    time: original,
-                    value: 0.,
-                },
-            )?;
-            if let Some((previous_id, previous_time, previous_new)) = previous {
-                check_order(
-                    track_id,
-                    previous_id,
-                    &key.id,
-                    previous_time,
-                    original,
-                    previous_new,
-                    time,
-                )?;
-            }
-            key.time = time;
-            previous = Some((&key.id, original, time));
-        }
+        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+    } else if channels.draw_order.id == track_id && !track_id.is_empty() {
+        move_timed_keys(&mut channels.draw_order.keys, track_id, &mut time_at)?;
+    } else if let Some(track) = channels
+        .sequences
+        .values_mut()
+        .find(|track| track.id == track_id)
+    {
+        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+    } else if let Some(track) = channels
+        .deforms
+        .values_mut()
+        .find(|track| track.id == track_id)
+    {
+        let before: Vec<_> = track.keys.iter().map(|key| key.time).collect();
+        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+        retime_deform_intervals(state, clip_id, track_id, &before, &mut track.keys)?;
+    } else if let Some(track) = channels
+        .physics_resets
+        .values_mut()
+        .find(|track| track.id == track_id)
+    {
+        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
     } else {
         return Err(error("MISSING_MOTION_TRACK", track_id));
     }
     if matched != edits.len() {
         return Err(error("MISSING_MOTION_KEY", track_id));
+    }
+    Ok(())
+}
+
+fn move_timed_keys(
+    keys: &mut [impl SkeletalTimedKey],
+    track_id: &str,
+    time_at: &mut impl FnMut(&str, MotionPoint) -> Result<f32, Status>,
+) -> Result<(), Status> {
+    let mut previous = None;
+    for key in keys {
+        let (id, time) = key.timing_mut();
+        let before = *time;
+        let after = time_at(
+            id,
+            MotionPoint {
+                time: before,
+                value: 0.,
+            },
+        )?;
+        if let Some((previous_id, previous_time, previous_new)) = previous {
+            check_order(
+                track_id,
+                previous_id,
+                id,
+                previous_time,
+                before,
+                previous_new,
+                after,
+            )?;
+        }
+        *time = after;
+        previous = Some((id, before, after));
+    }
+    Ok(())
+}
+
+struct IntervalEdit {
+    before: [f32; 2],
+    after: [f32; 2],
+}
+
+impl IntervalEdit {
+    fn map(&self, time: f32) -> f32 {
+        let [a, b] = self.before.map(f64::from);
+        let [c, d] = self.after.map(f64::from);
+        let offset = f64::from(time) - a;
+        (c + if a == b {
+            offset
+        } else {
+            offset * (d - c) / (b - a)
+        }) as f32
+    }
+
+    fn remap_samples(&self, points: &mut [MotionPoint], key: &str) -> Result<(), Status> {
+        if self.before[0] == self.before[1] && self.after[0] != self.after[1] && !points.is_empty()
+        {
+            return Err(error("SKELETAL_ZERO_WIDTH_INTERVAL", key));
+        }
+        for point in points {
+            point.time = self.map(point.time);
+            if !point.time.is_finite() {
+                return Err(error("INVALID_SKELETAL_KEY_TIME", key));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn retime_deform_intervals(
+    state: &zipzi_core::document::EditorState,
+    clip_id: &str,
+    track_id: &str,
+    times: &[f32],
+    keys: &mut [DeformKey],
+) -> Result<(), Status> {
+    for (index, pair) in times.windows(2).enumerate() {
+        let (left, right) = keys.split_at_mut(index + 1);
+        let start = &mut left[index];
+        let end = &right[0];
+        let interval = IntervalEdit {
+            before: [pair[0], pair[1]],
+            after: [start.time, end.time],
+        };
+        if interval.before == interval.after {
+            continue;
+        }
+        if let Some(locked) = motion_interval_lock(state, clip_id, track_id, &start.id, &end.id) {
+            return Err(error("OBJECT_LOCKED", locked));
+        }
+        if let Some(curve) = &mut start.interpolation {
+            if pair[0] == pair[1] && start.time != end.time {
+                return Err(error("SKELETAL_ZERO_WIDTH_INTERVAL", &end.id));
+            }
+            curve.initial.time = start.time;
+            let segments = Arc::make_mut(&mut curve.segments);
+            for segment in segments.iter_mut() {
+                segment.end.time = interval.map(segment.end.time);
+                interval.remap_samples(&mut segment.interior, &end.id)?;
+            }
+            if let Some(last) = segments.last_mut() {
+                last.end.time = end.time;
+            }
+        }
     }
     Ok(())
 }

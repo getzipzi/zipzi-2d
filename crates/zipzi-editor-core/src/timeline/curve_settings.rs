@@ -87,6 +87,11 @@ impl TimelineProjection {
             Some(TimelineCurveDisabled::NoSelection)
         } else if missing {
             Some(TimelineCurveDisabled::MissingKey)
+        } else if selected
+            .iter()
+            .any(|key| self.tracks[&key.track_id].curve.is_none())
+        {
+            Some(TimelineCurveDisabled::ReadOnly)
         } else if intervals.is_empty() {
             Some(TimelineCurveDisabled::NoOutgoing)
         } else if !self.editable

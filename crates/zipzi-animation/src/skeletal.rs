@@ -10,6 +10,15 @@ use zipzi_core::{
     DrawableFrame, FrameEvaluator, PreviewValues, Status,
 };
 
+pub(crate) fn reset_in_range(
+    keys: &[zipzi_core::skeleton::PhysicsResetKey],
+    previous: Option<f32>,
+    through: f32,
+) -> bool {
+    let start = previous.map_or(0, |time| keys.partition_point(|key| key.time <= time));
+    keys.get(start).is_some_and(|key| key.time <= through)
+}
+
 fn value(curve: &ScalarCurve, time: f32) -> f32 {
     let i = curve.segments.partition_point(|s| s.end.time <= time);
     let start = i
@@ -271,10 +280,12 @@ impl SkeletalClip {
                 })
             })
             .collect();
-        if let Some(i) = at(&data.draw_order, time, |k| k.time) {
-            channels.draw_order.clone_from(&data.draw_order[i].slots);
+        let order = &data.draw_order.keys;
+        if let Some(i) = at(order, time, |k| k.time) {
+            channels.draw_order.clone_from(&order[i].slots);
         }
-        for (id, keys) in &data.sequences {
+        for (id, track) in &data.sequences {
+            let keys = &track.keys;
             let Some(i) = at(keys, time, |k| k.time) else {
                 continue;
             };
@@ -307,7 +318,8 @@ impl SkeletalClip {
             };
             channels.sequences.insert(id.clone(), index);
         }
-        for (id, keys) in &data.deforms {
+        for (id, track) in &data.deforms {
+            let keys = &track.keys;
             let Some(i) = at(keys, time, |k| k.time) else {
                 continue;
             };
@@ -444,11 +456,8 @@ impl<'a> SkeletalPlayer<'a> {
             .expect("bound rig");
         while self.time != Some(end) {
             let next = self.time.map_or(0., |t| (t + 1. / 60.).min(end));
-            for (id, keys) in &self.clip.channels.physics_resets {
-                let from = self
-                    .time
-                    .map_or(0, |t| keys.partition_point(|k| *k <= t as f32));
-                if keys.get(from).is_some_and(|&k| k <= next as f32) {
+            for (id, track) in &self.clip.channels.physics_resets {
+                if reset_in_range(&track.keys, self.time.map(|t| t as f32), next as f32) {
                     self.history.reset_constraint(id);
                 }
             }

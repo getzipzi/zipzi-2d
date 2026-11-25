@@ -1,6 +1,7 @@
 //! Serializable animation channels. Targets retain their authoring IDs after reordering.
 use super::*;
-use crate::document::MotionPoint;
+use crate::{document::MotionPoint, SharedVec};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Skeletal channels owned by one MotionClip. The binding name preserves lookup
@@ -111,6 +112,8 @@ pub struct AttachmentTrack {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct DrawOrderKey {
+    #[serde(default)]
+    pub id: String,
     pub time: f32,
     /// Slot IDs back to front. An empty list restores setup order.
     pub slots: Vec<String>,
@@ -126,11 +129,165 @@ pub struct DrawOrderKey {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct DeformKey {
+    #[serde(default)]
+    pub id: String,
     pub time: f32,
     /// Sparse range in the flattened XY array, in bind-point order.
     pub offset: usize,
-    pub values: Vec<f32>,
+    pub values: SharedVec<f32>,
     pub interpolation: Option<ScalarCurve>,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire,
+)]
+pub struct PhysicsResetKey {
+    #[serde(default)]
+    pub id: String,
+    pub time: f32,
+}
+
+impl From<f32> for PhysicsResetKey {
+    fn from(time: f32) -> Self {
+        Self {
+            id: String::new(),
+            time,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PhysicsResetKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Wire {
+            Key {
+                #[serde(default)]
+                id: String,
+                time: f32,
+            },
+            Legacy(f32),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Key { id, time } => Self { id, time },
+            Wire::Legacy(time) => time.into(),
+        })
+    }
+}
+
+/// A time-ordered track with authored key identities.
+#[derive(
+    Clone, Debug, PartialEq, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire,
+)]
+pub struct SkeletalKeyTrack<K> {
+    #[serde(default)]
+    pub id: String,
+    pub keys: SharedVec<K>,
+}
+
+impl<K> SkeletalKeyTrack<K> {
+    // An empty, unallocated draw-order track represents its absence.
+    fn absent(&self) -> bool {
+        self.id.is_empty() && self.keys.is_empty()
+    }
+}
+
+impl<K> From<Vec<K>> for SkeletalKeyTrack<K> {
+    fn from(keys: Vec<K>) -> Self {
+        Self {
+            id: String::new(),
+            keys: keys.into(),
+        }
+    }
+}
+
+impl<K> Default for SkeletalKeyTrack<K> {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
+
+impl<'de, K: Deserialize<'de>> Deserialize<'de> for SkeletalKeyTrack<K> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Read legacy arrays directly. Buffering an untagged enum would duplicate large
+        // streams of sparse vertex offsets before converting them to their typed values.
+        struct Visitor<K>(std::marker::PhantomData<K>);
+        impl<'de, K: Deserialize<'de>> serde::de::Visitor<'de> for Visitor<K> {
+            type Value = SkeletalKeyTrack<K>;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a skeletal track or a legacy key array")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                access: A,
+            ) -> Result<Self::Value, A::Error> {
+                Vec::deserialize(serde::de::value::SeqAccessDeserializer::new(access))
+                    .map(Into::into)
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                access: A,
+            ) -> Result<Self::Value, A::Error> {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Wire<K> {
+                    #[serde(default)]
+                    id: String,
+                    keys: Vec<K>,
+                }
+                let Wire { id, keys } =
+                    Wire::deserialize(serde::de::value::MapAccessDeserializer::new(access))?;
+                Ok(SkeletalKeyTrack {
+                    id,
+                    keys: keys.into(),
+                })
+            }
+        }
+        deserializer.deserialize_any(Visitor(std::marker::PhantomData))
+    }
+}
+
+pub trait SkeletalTimedKey {
+    fn id(&self) -> &str;
+    fn time(&self) -> f32;
+    fn id_mut(&mut self) -> &mut String;
+    fn timing_mut(&mut self) -> (&str, &mut f32);
+}
+
+macro_rules! timed_keys {
+    ($($key:ty),+) => {$(
+        impl SkeletalTimedKey for $key {
+            fn id(&self) -> &str { &self.id }
+            fn time(&self) -> f32 { self.time }
+            fn id_mut(&mut self) -> &mut String { &mut self.id }
+            fn timing_mut(&mut self) -> (&str, &mut f32) { (&self.id, &mut self.time) }
+        }
+    )+};
+}
+timed_keys!(
+    AttachmentKey,
+    DrawOrderKey,
+    SequenceKey,
+    DeformKey,
+    PhysicsResetKey
+);
+
+impl<K: SkeletalTimedKey> SkeletalKeyTrack<K> {
+    fn entries(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        track_entries(&self.id, self.keys.iter().map(SkeletalTimedKey::id))
+    }
+
+    fn assign_ids(&mut self, renew: bool, assign: &mut impl FnMut(&mut String))
+    where
+        K: Clone,
+    {
+        assign(&mut self.id);
+        if renew || self.keys.iter().any(|key| key.id().is_empty()) {
+            for key in &mut self.keys {
+                assign(key.id_mut());
+            }
+        }
+    }
 }
 
 #[derive(
@@ -146,15 +303,15 @@ pub struct DeformKey {
 #[serde(deny_unknown_fields)]
 pub struct SkeletalChannels {
     #[serde(default)]
-    pub physics_resets: std::collections::BTreeMap<String, Vec<f32>>,
+    pub physics_resets: BTreeMap<String, SkeletalKeyTrack<PhysicsResetKey>>,
     pub scalars: Vec<ScalarTrack>,
     pub attachments: Vec<AttachmentTrack>,
+    #[serde(default, skip_serializing_if = "SkeletalKeyTrack::absent")]
+    pub draw_order: SkeletalKeyTrack<DrawOrderKey>,
     #[serde(default)]
-    pub draw_order: Vec<DrawOrderKey>,
+    pub sequences: BTreeMap<String, SkeletalKeyTrack<SequenceKey>>,
     #[serde(default)]
-    pub sequences: std::collections::BTreeMap<String, Vec<SequenceKey>>,
-    #[serde(default)]
-    pub deforms: std::collections::BTreeMap<String, Vec<DeformKey>>,
+    pub deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
 }
 
 /// The layout used by v25–v27. Admission moves its data into a MotionClip.
@@ -178,12 +335,27 @@ pub struct LegacyRigClip {
 impl LegacyRigClip {
     pub fn into_channels(self) -> SkeletalChannels {
         SkeletalChannels {
-            physics_resets: self.physics_resets,
+            physics_resets: self
+                .physics_resets
+                .into_iter()
+                .map(|(target, times)| {
+                    let keys: Vec<_> = times.into_iter().map(PhysicsResetKey::from).collect();
+                    (target, keys.into())
+                })
+                .collect(),
             scalars: self.scalars,
             attachments: self.attachments,
-            draw_order: self.draw_order,
-            sequences: self.sequences,
-            deforms: self.deforms,
+            draw_order: self.draw_order.into(),
+            sequences: self
+                .sequences
+                .into_iter()
+                .map(|(target, keys)| (target, keys.into()))
+                .collect(),
+            deforms: self
+                .deforms
+                .into_iter()
+                .map(|(target, keys)| (target, keys.into()))
+                .collect(),
         }
     }
 }
@@ -379,6 +551,8 @@ pub enum SequenceMode {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SequenceKey {
+    #[serde(default)]
+    pub id: String,
     pub time: f32,
     pub mode: SequenceMode,
     pub index: usize,
@@ -405,16 +579,48 @@ pub struct AttachmentSequence {
     pub frames: Vec<SequenceFrame>,
 }
 
+fn track_entries<'a>(
+    track: &'a str,
+    keys: impl Iterator<Item = &'a str>,
+) -> impl Iterator<Item = (&'a str, Option<&'a str>)> {
+    std::iter::once((track, None)).chain(keys.map(move |key| (track, Some(key))))
+}
+
 impl SkeletalChannels {
+    /// Yields each track followed by its keys, including tracks with no keys.
+    pub fn timeline_entries(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.scalar_and_attachment_entries()
+            .chain(
+                self.physics_resets
+                    .values()
+                    .flat_map(SkeletalKeyTrack::entries),
+            )
+            .chain(
+                (!self.draw_order.absent())
+                    .then_some(&self.draw_order)
+                    .into_iter()
+                    .flat_map(SkeletalKeyTrack::entries),
+            )
+            .chain(self.sequences.values().flat_map(SkeletalKeyTrack::entries))
+            .chain(self.deforms.values().flat_map(SkeletalKeyTrack::entries))
+    }
+
     pub fn timeline_ids(&self) -> impl Iterator<Item = &str> {
+        self.timeline_entries()
+            .map(|(track, key)| key.unwrap_or(track))
+    }
+
+    pub fn scalar_and_attachment_ids(&self) -> impl Iterator<Item = &str> {
+        self.scalar_and_attachment_entries()
+            .map(|(track, key)| key.unwrap_or(track))
+    }
+
+    fn scalar_and_attachment_entries(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
         self.scalars
             .iter()
-            .flat_map(|track| {
-                std::iter::once(track.id.as_str()).chain(track.keys().map(|(id, _)| id))
-            })
+            .flat_map(|track| track_entries(&track.id, track.keys().map(|(id, _)| id)))
             .chain(self.attachments.iter().flat_map(|track| {
-                std::iter::once(track.id.as_str())
-                    .chain(track.keys.iter().map(|key| key.id.as_str()))
+                track_entries(&track.id, track.keys.iter().map(|key| key.id.as_str()))
             }))
     }
 
@@ -445,13 +651,25 @@ impl SkeletalChannels {
                 assign(&mut key.id);
             }
         }
+        for track in self.physics_resets.values_mut() {
+            track.assign_ids(renew, &mut assign);
+        }
+        if !self.draw_order.absent() {
+            self.draw_order.assign_ids(renew, &mut assign);
+        }
+        for track in self.sequences.values_mut() {
+            track.assign_ids(renew, &mut assign);
+        }
+        for track in self.deforms.values_mut() {
+            track.assign_ids(renew, &mut assign);
+        }
     }
 
     pub fn has_pose_channels(&self) -> bool {
         !self.scalars.is_empty()
             || !self.attachments.is_empty()
             || !self.physics_resets.is_empty()
-            || !self.draw_order.is_empty()
+            || !self.draw_order.keys.is_empty()
             || !self.sequences.is_empty()
             || !self.deforms.is_empty()
     }
@@ -473,18 +691,18 @@ impl SkeletalChannels {
             .chain(
                 self.physics_resets
                     .values()
-                    .filter_map(|v| v.last().copied()),
+                    .filter_map(|track| track.keys.last().map(|key| key.time)),
             )
             .chain(
                 self.sequences
                     .values()
-                    .filter_map(|v| v.last().map(|k| k.time)),
+                    .filter_map(|track| track.keys.last().map(|key| key.time)),
             )
-            .chain(self.draw_order.last().map(|k| k.time))
+            .chain(self.draw_order.keys.last().map(|k| k.time))
             .chain(
                 self.deforms
                     .values()
-                    .filter_map(|k| k.last().map(|k| k.time)),
+                    .filter_map(|track| track.keys.last().map(|key| key.time)),
             )
             .fold(0., f32::max)
     }

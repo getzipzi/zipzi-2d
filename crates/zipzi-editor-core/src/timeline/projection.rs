@@ -472,12 +472,7 @@ impl TimelineProjection {
         channels: &zipzi_core::skeleton::SkeletalChannels,
     ) {
         use zipzi_core::skeleton::Channel;
-        if channels.scalars.is_empty()
-            && channels
-                .attachments
-                .iter()
-                .all(|track| track.keys.is_empty())
-        {
+        if !channels.has_pose_channels() {
             return;
         }
         Arc::make_mut(&mut self.rows).push(TimelineRow::group(
@@ -505,6 +500,7 @@ impl TimelineProjection {
                 model,
                 &track.id,
                 format!("{name} · {}", skeletal_channel_label(track.channel)),
+                true,
                 track
                     .keys()
                     .map(|(id, point)| (id, point.time, point.value)),
@@ -525,7 +521,49 @@ impl TimelineProjection {
                 model,
                 &track.id,
                 format!("{name} · Attachment"),
+                false,
                 track.keys.iter().map(|key| (key.id.as_str(), key.time, 0.)),
+            );
+        }
+        self.append_timed_track(model, "Draw order".into(), &channels.draw_order, false);
+        for (id, track) in &channels.physics_resets {
+            let name = rig
+                .constraints
+                .iter()
+                .find(|constraint| constraint.id == *id)
+                .map_or(id.as_str(), |constraint| &constraint.name);
+            self.append_timed_track(model, format!("{name} · Physics reset"), track, false);
+        }
+        let attachment_name = |id: &str| {
+            rig.attachments
+                .iter()
+                .find(|attachment| attachment.id == id)
+                .map(|attachment| attachment.name.as_str())
+        };
+        for (id, track) in &channels.sequences {
+            let name = attachment_name(id).unwrap_or(id);
+            self.append_timed_track(model, format!("{name} · Sequence"), track, false);
+        }
+        for (id, track) in &channels.deforms {
+            let name = attachment_name(id).unwrap_or(id);
+            self.append_timed_track(model, format!("{name} · Deform"), track, true);
+        }
+    }
+
+    fn append_timed_track<K: zipzi_core::skeleton::SkeletalTimedKey>(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        name: String,
+        track: &zipzi_core::skeleton::SkeletalKeyTrack<K>,
+        protect_adjacent_intervals: bool,
+    ) {
+        if !track.keys.is_empty() {
+            self.append_skeletal_track(
+                model,
+                &track.id,
+                name,
+                protect_adjacent_intervals,
+                track.keys.iter().map(|key| (key.id(), key.time(), 0.)),
             );
         }
     }
@@ -535,6 +573,7 @@ impl TimelineProjection {
         model: &zipzi_core::state::DocumentState,
         id: &str,
         name: String,
+        protect_adjacent_intervals: bool,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
         let channel = TimelineChannelId::Skeletal(id.into());
@@ -542,7 +581,7 @@ impl TimelineProjection {
             && ![self.clip_id.as_str(), id]
                 .into_iter()
                 .any(|id| model.editor_state().get(id).locked);
-        let keys: Vec<_> = points
+        let mut keys: Vec<_> = points
             .map(|(key, time, value)| TimelineKey {
                 reference: TimelineKeyRef {
                     clip_id: self.clip_id.clone(),
@@ -559,6 +598,16 @@ impl TimelineProjection {
                 outgoing_split_editable: false,
             })
             .collect();
+        if protect_adjacent_intervals && track_unlocked {
+            let mut previous_locked = false;
+            let mut iter = keys.iter_mut().peekable();
+            while let Some(key) = iter.next() {
+                let locked = !key.time_editable;
+                key.time_editable &=
+                    !previous_locked && iter.peek().is_none_or(|next| next.time_editable);
+                previous_locked = locked;
+            }
+        }
         self.display_end = self.display_end.max(keys.last().map_or(0., |key| key.time));
         let key_indices = keys
             .iter()

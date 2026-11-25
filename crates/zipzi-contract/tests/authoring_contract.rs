@@ -6,6 +6,19 @@ use zipzi_contract::{
 };
 
 #[test]
+fn physics_reset_tracks_accept_authored_id_defaults_and_legacy_times() {
+    use zipzi_contract::skeleton::{PhysicsResetKey, SkeletalKeyTrack};
+    let track: SkeletalKeyTrack<PhysicsResetKey> =
+        serde_json::from_value(serde_json::json!({"keys": [{"time": 0.25}]})).unwrap();
+    assert!(track.id.is_empty());
+    assert_eq!(&track.keys[..], [PhysicsResetKey::from(0.25)]);
+    assert_eq!(
+        serde_json::from_str::<SkeletalKeyTrack<PhysicsResetKey>>("[0.25]").unwrap(),
+        track
+    );
+}
+
+#[test]
 fn authoring_defaults_tags_and_field_order_survive_export_and_serde() {
     let operation: Command = serde_json::from_value(serde_json::json!({
         "command": "create_mesh", "spec": {

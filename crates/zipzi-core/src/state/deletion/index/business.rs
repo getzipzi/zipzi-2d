@@ -333,6 +333,22 @@ impl IndexBuilder {
         for id in model.motion_order() {
             self.checkpoint(control)?;
             let clip = model.get_motion(id).unwrap();
+            if let Some(skeletal) = clip
+                .skeletal
+                .as_ref()
+                .filter(|_| scope.motions.contains(id.as_str()))
+            {
+                let owner = object(DeletionKind::Motion, id);
+                for (track, key) in skeletal.channels.timeline_entries() {
+                    self.checkpoint(control)?;
+                    let track = object(DeletionKind::MotionTrack, track);
+                    if let Some(key) = key {
+                        self.own(track, object(DeletionKind::MotionKey, key));
+                    } else {
+                        self.own(owner.clone(), track);
+                    }
+                }
+            }
             self.clip_tracks(
                 &scope,
                 object(DeletionKind::Motion, id),

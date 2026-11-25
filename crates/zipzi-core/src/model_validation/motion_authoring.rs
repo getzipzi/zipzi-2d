@@ -1,7 +1,9 @@
 //! Value-only motion workspace; curves retain their shared payloads.
 use super::*;
 use crate::document::MotionCurve;
-use crate::skeleton::{ScalarSegment, ScalarTrack, SkeletalChannels};
+use crate::skeleton::{
+    DeformKey, ScalarSegment, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
+};
 
 pub(crate) struct MotionChanges {
     pub groups: Vec<MotionGroup>,
@@ -63,6 +65,59 @@ fn scalar_key_contexts(track: &ScalarTrack) -> impl Iterator<Item = (&str, Scala
                 },
             )
         })
+}
+
+fn validate_timed_track_unlocked<K: SkeletalTimedKey + PartialEq>(
+    state: &crate::document::EditorState,
+    previous: &SkeletalKeyTrack<K>,
+    next: Option<&SkeletalKeyTrack<K>>,
+    same_intervals: impl Fn(&[K], usize, &[K], usize) -> bool,
+) -> Result<(), Status> {
+    let next = next.filter(|next| next.id == previous.id);
+    if next.is_some_and(|next| std::ptr::eq(next.keys.as_slice(), previous.keys.as_slice())) {
+        return Ok(());
+    }
+    if state.get(&previous.id).locked && next != Some(previous) {
+        return Err(Status::error("OBJECT_LOCKED", &previous.id));
+    }
+    let mut locked = previous
+        .keys
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| state.get(key.id()).locked)
+        .peekable();
+    if let Some((_, first)) = locked.peek() {
+        let next = next.ok_or_else(|| Status::error("OBJECT_LOCKED", first.id()))?;
+        let positions: HashMap<_, _> = next
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(index, key)| (key.id(), index))
+            .collect();
+        for (index, key) in locked {
+            if !positions.get(key.id()).is_some_and(|&position| {
+                next.keys[position] == *key
+                    && same_intervals(&previous.keys, index, &next.keys, position)
+            }) {
+                return Err(Status::error("OBJECT_LOCKED", key.id()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn same_deform_intervals(
+    before: &[DeformKey],
+    at: usize,
+    after: &[DeformKey],
+    next_at: usize,
+) -> bool {
+    let previous = |index: usize| index.checked_sub(1);
+    fn next_context(key: &DeformKey) -> (&str, f32, usize, &[f32]) {
+        (&key.id, key.time, key.offset, &key.values)
+    }
+    previous(at).map(|index| &before[index]) == previous(next_at).map(|index| &after[index])
+        && before.get(at + 1).map(next_context) == after.get(next_at + 1).map(next_context)
 }
 
 impl Model<'_> {
@@ -234,6 +289,9 @@ impl Model<'_> {
         next: Option<&SkeletalChannels>,
     ) -> Result<(), Status> {
         let state = self.editor_state();
+        if !state.objects.values().any(|flags| flags.locked) {
+            return Ok(());
+        }
         let scalars: HashMap<_, _> = next
             .into_iter()
             .flat_map(|channels| &channels.scalars)
@@ -281,6 +339,36 @@ impl Model<'_> {
                     return Err(Status::error("OBJECT_LOCKED", &key.id));
                 }
             }
+        }
+        validate_timed_track_unlocked(
+            state,
+            &previous.draw_order,
+            next.map(|channels| &channels.draw_order),
+            |_, _, _, _| true,
+        )?;
+        for (id, track) in &previous.physics_resets {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.physics_resets.get(id)),
+                |_, _, _, _| true,
+            )?;
+        }
+        for (id, track) in &previous.sequences {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.sequences.get(id)),
+                |_, _, _, _| true,
+            )?;
+        }
+        for (id, track) in &previous.deforms {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.deforms.get(id)),
+                same_deform_intervals,
+            )?;
         }
         Ok(())
     }

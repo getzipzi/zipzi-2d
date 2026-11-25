@@ -130,7 +130,6 @@ pub struct TimelineEdit {
     pub candidate: zipzi_core::document::MotionClip,
     original_candidate: zipzi_core::document::MotionClip,
     original_projection: Arc<TimelineProjection>,
-    original_keys: HashSet<String>,
     source: Arc<AnimationSource>,
     target: Option<String>,
     track_id: String,
@@ -798,11 +797,6 @@ impl Editor {
             edit: session.animation.timeline.next_edit,
             revision: 0,
         };
-        let original_keys = original
-            .tracks
-            .iter()
-            .flat_map(|track| track.keys().map(|key| key.id.clone()))
-            .collect();
         let zipzi_sdk::QuerySource::Published(base_version) = source.snapshot.source else {
             anyhow::bail!("Finish the inspector gesture first");
         };
@@ -818,7 +812,6 @@ impl Editor {
             base_version,
             original_candidate: candidate.clone(),
             original_projection,
-            original_keys,
             source,
             candidate,
             local_time: f64::from(session.animation.playback.edit_time),
@@ -927,14 +920,18 @@ impl Editor {
                 None => TimelineProjection::from_clip(&session.document, &candidate)?,
             });
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
-            let added: Vec<_> = if same_rows {
+            let may_insert = matches!(
+                command,
+                TimelineCommand::WriteValue { .. } | TimelineCommand::InsertKey { .. }
+            );
+            let added: Vec<_> = if same_rows || !may_insert {
                 vec![]
             } else {
                 projection
                     .tracks
                     .values()
                     .flat_map(|track| &track.keys)
-                    .filter(|key| !edit.original_keys.contains(key.reference.key_id.as_str()))
+                    .filter(|key| edit.original_projection.key(&key.reference).is_none())
                     .map(|key| key.reference.clone())
                     .collect()
             };

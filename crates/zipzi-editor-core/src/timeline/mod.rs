@@ -192,6 +192,7 @@ pub(crate) struct TimelineClipState {
 }
 impl TimelineClipState {
     fn reveal(&mut self, keys: &[TimelineKeyRef]) {
+        let tracks: HashSet<_> = keys.iter().map(|key| &key.track_id).collect();
         let mut ancestors: Vec<&TimelineRow> = Vec::new();
         let mut channels = BTreeSet::new();
         for row in self.projection.rows.iter() {
@@ -201,7 +202,10 @@ impl TimelineClipState {
             {
                 ancestors.pop();
             }
-            if row.keys.iter().any(|key| keys.contains(key)) {
+            if row.track_id.as_ref().is_some_and(|id| tracks.contains(id)) {
+                if matches!(row.channel, Some(TimelineChannelId::Skeletal(_))) {
+                    self.view.mode = TimelineDisplayMode::Overview;
+                }
                 channels.insert(row.id.clone());
                 for parent in &ancestors {
                     self.view.collapsed.remove(&parent.id);
@@ -213,11 +217,14 @@ impl TimelineClipState {
         self.view.keys = keys.iter().cloned().collect();
         self.view.events.clear();
         self.view.channels = channels;
-        if !self
-            .projection
-            .visible_rows(&self.view)
-            .iter()
-            .any(|row| row.keys.iter().any(|key| keys.contains(key)))
+        if !self.view.search.is_empty()
+            && self
+                .projection
+                .visible_rows(&self.view)
+                .iter()
+                .filter(|row| self.view.channels.contains(&row.id))
+                .count()
+                < self.view.channels.len()
         {
             self.view.search.clear();
         }

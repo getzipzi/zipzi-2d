@@ -3772,6 +3772,16 @@
     "DeformKey": {
       "fields": [
         {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
           "doc": "",
           "name": "time",
           "rust_name": "time",
@@ -5747,6 +5757,16 @@
     },
     "DrawOrderKey": {
       "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
         {
           "doc": "",
           "name": "time",
@@ -15298,6 +15318,33 @@
       "transparent": false,
       "tuple": false
     },
+    "PhysicsResetKey": {
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::PhysicsResetKey",
+      "transparent": false,
+      "tuple": false
+    },
     "PhysicsRigPatch": {
       "doc": "Atomic ordered property changes for one Physics rig.",
       "fields": [
@@ -20712,6 +20759,16 @@
     "SequenceKey": {
       "fields": [
         {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
           "doc": "",
           "name": "time",
           "rust_name": "time",
@@ -20885,10 +20942,8 @@
           "shape": {
             "kind": "string_map",
             "value": {
-              "item": {
-                "kind": "f32"
-              },
-              "kind": "sequence"
+              "kind": "ref",
+              "name": "SkeletalKeyTrackPhysicsResetKey"
             }
           },
           "skip": false
@@ -20920,16 +20975,16 @@
           "skip": false
         },
         {
-          "default": [],
+          "default": {
+            "id": "",
+            "keys": []
+          },
           "doc": "",
           "name": "draw_order",
           "rust_name": "draw_order",
           "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "DrawOrderKey"
-            },
-            "kind": "sequence"
+            "kind": "ref",
+            "name": "SkeletalKeyTrackDrawOrderKey"
           },
           "skip": false
         },
@@ -20941,11 +20996,8 @@
           "shape": {
             "kind": "string_map",
             "value": {
-              "item": {
-                "kind": "ref",
-                "name": "SequenceKey"
-              },
-              "kind": "sequence"
+              "kind": "ref",
+              "name": "SkeletalKeyTrackSequenceKey"
             }
           },
           "skip": false
@@ -20958,11 +21010,8 @@
           "shape": {
             "kind": "string_map",
             "value": {
-              "item": {
-                "kind": "ref",
-                "name": "DeformKey"
-              },
-              "kind": "sequence"
+              "kind": "ref",
+              "name": "SkeletalKeyTrackDeformKey"
             }
           },
           "skip": false
@@ -21067,6 +21116,134 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::animation::SkeletalEventPayload",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalKeyTrackDeformKey": {
+      "doc": "A time-ordered track with authored key identities.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DeformKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::DeformKey>",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalKeyTrackDrawOrderKey": {
+      "doc": "A time-ordered track with authored key identities.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DrawOrderKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::DrawOrderKey>",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalKeyTrackPhysicsResetKey": {
+      "doc": "A time-ordered track with authored key identities.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "PhysicsResetKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::PhysicsResetKey>",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalKeyTrackSequenceKey": {
+      "doc": "A time-ordered track with authored key identities.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SequenceKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::SequenceKey>",
       "transparent": false,
       "tuple": false
     },

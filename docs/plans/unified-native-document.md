@@ -57,7 +57,9 @@ v28 将连续骨骼和约束通道、换装、槽序、sequence、deform 与物�
 
 打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称、时间和出现顺序合并。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
 
-v29 为骨骼、约束、槽颜色与换装轨道及其键持久化 ID。旧项目打开时补齐 ID，复制动作时为副本重新分配。时间轴概览中可选择这些键，与参数键和事件一起调整时间范围，也可以横向拖动这些键。连续通道按相邻键的新区间缩放内部采样点，换装键保留原来的附件选择。曲线值编辑以及槽序、sequence、deform 与物理 reset 键的时间轴接入留在后续阶段。[时间轴回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
+v29 为骨骼、约束、槽颜色与换装轨道及其键持久化 ID。旧项目打开时补齐 ID，复制动作时为副本重新分配。时间轴概览中可选择这些键，与参数键和事件一起调整时间范围，也可以横向拖动这些键。连续通道按相邻键的新区间缩放内部采样点，换装键保留原来的附件选择。[时间轴回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
+
+v30 将槽序、序列、网格变形和物理重置纳入相同的轨道改时操作。单键拖动和选区伸缩保留序列的每帧间隔，重新映射变形插值的时间坐标，并在新时点切换槽序和重置物理。旧版打开时为这些轨道分配 ID，已有轨道和键保留原 ID。骨骼曲线的值与插值编辑留在后续阶段。[v29 迁移回归](../../crates/zipzi-project/tests/native_compatibility.rs)
 
 ## 格式升级与验收
 

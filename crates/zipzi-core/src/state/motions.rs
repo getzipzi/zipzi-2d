@@ -234,6 +234,7 @@ impl DocumentBuilder {
                         .is_some_and(|s| {
                             s.channels
                                 .draw_order
+                                .keys
                                 .iter()
                                 .any(|key| !key.slots.is_empty())
                         })
@@ -245,6 +246,7 @@ impl DocumentBuilder {
                 let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
                 for key in channels
                     .draw_order
+                    .keys
                     .iter_mut()
                     .filter(|key| !key.slots.is_empty())
                 {
