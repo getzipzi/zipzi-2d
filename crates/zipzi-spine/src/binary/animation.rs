@@ -76,9 +76,19 @@ impl Decoder<'_> {
             "twoColor" | "rgba2" => 7,
             _ => 6,
         };
+        let mut last_time = 0.;
         let frames = self.frames(count, axes, |decoder, key| {
             match kind {
-                "attachment" => key["name"] = json!(decoder.reference()?),
+                "attachment" => {
+                    let time = key["time"].as_f64().expect("decoded timeline time");
+                    if time < last_time {
+                        return Err(decoder
+                            .input
+                            .err("unordered or negative attachment key time"));
+                    }
+                    last_time = time;
+                    key["name"] = json!(decoder.reference()?);
+                }
                 "alpha" => key["value"] = json!(f32::from(decoder.input.byte()?) / 255.),
                 "color" | "rgba" | "rgb" => key["color"] = json!(decoder.input.color(axes)?),
                 _ => {
@@ -92,6 +102,39 @@ impl Decoder<'_> {
             Ok(())
         })?;
         Ok((kind, frames))
+    }
+    fn slot_tracks(&mut self, animation: &mut Value) -> Result<()> {
+        let mut slots = serde_json::Map::new();
+        for _ in 0..self.input.count()? {
+            let tracks = slots.entry(self.index(SLOTS)?).or_insert_with(|| json!({}));
+            for _ in 0..self.input.count()? {
+                let id = u32::from(self.input.byte()?);
+                let count = self.input.count()?;
+                let (kind, mut keys) = self.slot_track(id, count)?;
+                if kind != "attachment" {
+                    put(tracks, kind, keys)?;
+                    continue;
+                }
+                if let Some(previous) = tracks.get(kind) {
+                    // In setup-based playback Spine applies slot tracks in stream order.
+                    // The last attachment track wins, including setup before its first
+                    // key. Hold its final value through any later end time it replaces.
+                    let previous_end = previous.as_array().unwrap().last().unwrap()["time"]
+                        .as_f64()
+                        .unwrap();
+                    let frames = keys.as_array_mut().unwrap();
+                    let last = frames.last().unwrap();
+                    if previous_end > last["time"].as_f64().unwrap() {
+                        frames.push(json!({"time": previous_end, "name": last["name"]}));
+                    }
+                }
+                tracks[kind] = keys;
+            }
+        }
+        if !slots.is_empty() {
+            animation["slots"] = Value::Object(slots);
+        }
+        Ok(())
     }
     fn ik_keys(&mut self, count: usize) -> Result<Value> {
         if self.version >= 40 {
@@ -152,13 +195,11 @@ impl Decoder<'_> {
         if self.version >= 40 {
             self.input.varint()?;
         }
-        for group in [SLOTS, BONES, IK, TRANSFORM, PATH, PHYSICS] {
+        self.slot_tracks(&mut animation)?;
+        self.bone_tracks(&mut animation)?;
+        for group in [IK, TRANSFORM, PATH, PHYSICS] {
             if group == PHYSICS && self.version < 42 {
                 break;
-            }
-            if group == BONES {
-                self.bone_tracks(&mut animation)?;
-                continue;
             }
             for _ in 0..self.input.count()? {
                 let name = if group == PHYSICS {
@@ -193,7 +234,6 @@ impl Decoder<'_> {
                     let id = u32::from(self.input.byte()?);
                     let count = self.input.count()?;
                     let (kind, keys) = match group {
-                        SLOTS => self.slot_track(id, count)?,
                         PATH => {
                             let kind = self.input.choice(id, &["position", "spacing", "mix"])?;
                             let keys = if id == 2 {
@@ -384,5 +424,55 @@ impl Decoder<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_attachment_track(data: &mut Vec<u8>, keys: &[(f32, u8)]) {
+        data.extend([0, keys.len() as u8]);
+        for &(time, attachment) in keys {
+            data.extend(time.to_be_bytes());
+            data.push(attachment);
+        }
+    }
+
+    #[test]
+    fn repeated_attachment_tracks_keep_the_final_track_and_original_duration() {
+        let mut data = vec![3, 2, 0, 2]; // timelines, slot blocks, slot 0, two tracks
+        write_attachment_track(&mut data, &[(0., 1), (4., 1)]);
+        write_attachment_track(&mut data, &[(0.5, 1)]);
+        data.extend([0, 1]); // slot 0, one more track
+        write_attachment_track(&mut data, &[(1., 2), (2., 0)]);
+        data.extend([0; 8]); // remaining groups and timelines
+
+        let mut decoder = Decoder {
+            editor_43: false,
+            constraints: vec![],
+            ordered_properties: Default::default(),
+            input: Input {
+                bytes: &data,
+                pos: 0,
+            },
+            version: 42,
+            nonessential: false,
+            strings: vec!["old".into(), "new".into()],
+            names: Default::default(),
+            events: vec![],
+        };
+        decoder.register(SLOTS, "slot".into());
+
+        let animation = decoder.animation().unwrap();
+        assert_eq!(decoder.input.pos, data.len());
+        assert_eq!(
+            animation["slots"]["slot"]["attachment"],
+            json!([
+                {"time": 1., "name": "new"},
+                {"time": 2., "name": null},
+                {"time": 4., "name": null},
+            ])
+        );
     }
 }
