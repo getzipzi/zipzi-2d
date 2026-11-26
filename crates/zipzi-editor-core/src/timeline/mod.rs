@@ -36,6 +36,10 @@ pub enum TimelineChannelId {
 }
 
 impl TimelineChannelId {
+    pub(crate) fn visible_in(&self, mode: TimelineDisplayMode) -> bool {
+        mode == TimelineDisplayMode::Overview || !matches!(self, Self::Skeletal(_))
+    }
+
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
         use zipzi_core::document::MotionTrackTarget as T;
         Some(match self {
@@ -207,10 +211,11 @@ impl TimelineClipState {
                 ancestors.pop();
             }
             if row.track_id.as_ref().is_some_and(|id| tracks.contains(id)) {
-                if matches!(
-                    row.channel,
-                    Some(TimelineChannelId::Bone { .. } | TimelineChannelId::Skeletal(_))
-                ) {
+                if row
+                    .channel
+                    .as_ref()
+                    .is_some_and(|c| !c.visible_in(self.view.mode))
+                {
                     self.view.mode = TimelineDisplayMode::Overview;
                 }
                 channels.insert(row.id.clone());

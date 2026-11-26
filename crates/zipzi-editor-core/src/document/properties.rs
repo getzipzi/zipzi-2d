@@ -439,7 +439,7 @@ impl Document {
                     projection: crate::PaletteProjection::Deformation,
                     sources: vec![object.clone()],
                     target: (!parent.is_empty()).then(|| {
-                        let kind = if self.model().rig().and_then(|r| r.bone(&parent)).is_some() {
+                        let kind = if self.model().bone(&parent).is_some() {
                             ObjectKind::Bone
                         } else {
                             ObjectKind::Deformer

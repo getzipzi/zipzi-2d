@@ -52,7 +52,7 @@ impl RangeKey {
             selection: state.channels.iter().cloned().collect(),
             ranges: channels(projection, state)
                 .iter()
-                .map(|channel| (channel.id.clone(), channel.range))
+                .map(|channel| (channel.id.clone(), channel.curve_range))
                 .collect(),
             normalized: state.normalized,
         }

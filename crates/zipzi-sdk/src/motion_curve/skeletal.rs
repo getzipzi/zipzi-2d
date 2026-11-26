@@ -125,7 +125,7 @@ impl CurveWorkspace {
             let key_id = match existing {
                 Some(id) => id,
                 None => {
-                    insert_bone_key(track, new_key, time, channel.neutral())?;
+                    insert_bone_key(track, new_key, time, channel.neutral(), value.is_none())?;
                     new_key.to_owned()
                 }
             };
@@ -148,6 +148,7 @@ fn insert_bone_key(
     id: &str,
     time: f32,
     neutral: f32,
+    sample_only: bool,
 ) -> Result<(), Status> {
     if track.keys().any(|(existing, _)| existing == id) {
         return Err(error("DUPLICATE_ID", id));
@@ -157,12 +158,14 @@ fn insert_bone_key(
     let point = MotionPoint { time, value };
     let segments = Arc::make_mut(&mut curve.segments);
     if time < curve.initial.time {
+        // The original contribution jumps from neutral at its first key.
+        let stepped = sample_only && neutral != curve.initial.value;
         segments.insert(
             0,
             ScalarSegment {
                 key_id: std::mem::replace(&mut track.initial_key_id, id.into()),
                 end: std::mem::replace(&mut curve.initial, point),
-                stepped: false,
+                stepped,
                 interior: vec![],
             },
         );
@@ -616,7 +619,7 @@ mod tests {
             },
         };
         let original = track.curve.clone();
-        insert_bone_key(&mut track, "inside", 0.5, 0.).unwrap();
+        insert_bone_key(&mut track, "inside", 0.5, 0., true).unwrap();
         assert_eq!(
             track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
             ["start", "inside", "end"]

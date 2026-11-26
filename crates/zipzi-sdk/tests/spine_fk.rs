@@ -7,6 +7,69 @@ use zipzi_core::{DrawableFrame, FrameEvaluator};
 use zipzi_project::ResourceStore;
 
 #[test]
+fn deleting_the_last_bone_key_preserves_named_bindings_and_other_track_ids() {
+    use zipzi_sdk::{MotionCurveEdit, MotionKeyRef};
+
+    let animation = json!({"bones":{"root":{"rotate":[{"value":10}]}}});
+    let source = json!({"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],
+        "animations":{"named":animation,"with_draw_order":animation}});
+    let mut session = session();
+    let mut draft = session.begin_draft();
+    let allocated = draft
+        .batch(draft.source(), |edit| {
+            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            let document = edit.read_document()?;
+            let allocated = document.skeletal_motion_by_name("with_draw_order").unwrap();
+            for clip in [
+                allocated,
+                document.skeletal_motion_by_name("named").unwrap(),
+            ] {
+                let skeletal = clip.skeletal.as_ref().unwrap();
+                let track = &skeletal.channels.scalars[0];
+                let key = MotionKeyRef {
+                    track_id: track.id.clone(),
+                    key_id: track.initial_key_id.clone(),
+                };
+                if clip.id == allocated.id {
+                    let mut native = clip.clone();
+                    let motion = native.skeletal.as_mut().unwrap();
+                    motion.binding_name = clip.id.clone();
+                    std::sync::Arc::make_mut(&mut motion.channels).draw_order.id = id(31);
+                    edit.replace_motion(native)?;
+                }
+                edit.edit_motion_curve(&clip.id, MotionCurveEdit::DeleteKeys(vec![key]))?;
+            }
+            Ok(allocated.id.clone())
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Delete bone keys").unwrap())
+        .unwrap();
+    let document = session.snapshot().document();
+    for (name, remaining) in [("named", vec![]), (allocated.as_str(), vec![id(31)])] {
+        let clip = document.skeletal_motion_by_name(name).unwrap();
+        assert_eq!(
+            clip.skeletal
+                .as_ref()
+                .unwrap()
+                .channels
+                .timeline_ids()
+                .collect::<Vec<_>>(),
+            remaining
+        );
+        assert_eq!(
+            zipzi_animation::skeletal::SkeletalClip::bind(document, name)
+                .unwrap()
+                .sample(0.)
+                .unwrap()
+                .locals[0]
+                .rotation,
+            0.
+        );
+    }
+}
+
+#[test]
 fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
     use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionInterpolation, MotionKeyRef};
 

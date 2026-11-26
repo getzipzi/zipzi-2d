@@ -356,11 +356,13 @@ impl DocumentBuilder {
             };
             candidate.install_scene_delta(delta)?;
             model.install_business_deletion(candidate, request, &report, control)?;
-            for removal in &report.removed {
-                if removal.object.kind == DeletionKind::Bone {
-                    candidate.remove_bone_record(&removal.object.id);
-                }
-            }
+            let bone_ids: Vec<_> = report
+                .removed
+                .iter()
+                .filter(|r| r.object.kind == DeletionKind::Bone)
+                .map(|r| r.object.id.clone())
+                .collect();
+            candidate.remove_bone_records(&bone_ids);
             let mask_owners: BTreeSet<_> = report
                 .rewritten
                 .iter()

@@ -78,14 +78,14 @@ impl Editor {
         }
         let projection = self.timeline_projection().unwrap();
         let time = f64::from(self.animation().unwrap().edit_time);
-        let overview = self.timeline_view().unwrap().mode == crate::TimelineDisplayMode::Overview;
+        let mode = self.timeline_view().unwrap().mode;
         let keys = || {
             projection
                 .rows
                 .iter()
                 .filter_map(|row| row.track_id.as_ref())
                 .map(|id| &projection.tracks[id])
-                .filter(|track| overview || track.curve.is_some())
+                .filter(|track| track.channel.visible_in(mode))
                 .flat_map(|track| &track.keys)
         };
         let destination = match id {

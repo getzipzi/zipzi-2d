@@ -152,10 +152,64 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let track = &projection.tracks[&projection.channel(&channel).unwrap().tracks[0]];
     assert_eq!((track.keys[0].value, track.keys[1].value), (10., 30.));
     assert_eq!(projection.key_input_value(&track.keys[1])?, 50.);
+    assert_eq!(
+        projection.channel(&channel).unwrap().curve_range,
+        Some((0., 30.))
+    );
     let first = track.keys[0].reference.clone();
     let key = track.keys[1].reference.clone();
+    editor.seek_timeline(document, 5. / 30.)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::InsertKey {
+            channel: channel.clone(),
+            track_id: Some(track.id.clone()),
+            selected_key: None,
+        },
+    )?;
+    let inserted = editor.timeline_projection().unwrap();
+    for frame in [0., 5., 7., 9., 10., 15., 20.] {
+        let time = f64::from(frame / 30_f32);
+        assert_eq!(
+            inserted.raw_value(&channel, None, time)?,
+            projection.raw_value(&channel, None, time)?
+        );
+    }
+    assert_eq!(inserted.key(&first).unwrap().value, 10.);
+    editor.execute(EditorCommand::Undo)?;
+    editor.update_timeline_view(document, |view| {
+        view.mode = TimelineDisplayMode::Curves;
+        view.search = "Forearm".into();
+    })?;
+    assert!(
+        editor
+            .timeline_visible_rows()
+            .unwrap()
+            .iter()
+            .any(|row| { row.channel.as_ref() == Some(&channel) })
+    );
+    editor.seek_timeline(document, 0.)?;
+    for (command, expected) in [
+        (CommandId::TimelineNextKey, &first),
+        (CommandId::TimelineNextKey, &key),
+        (CommandId::TimelinePreviousKey, &first),
+    ] {
+        editor.dispatch(editor.command(command))?;
+        let view = editor.timeline_view().unwrap();
+        assert_eq!(view.mode, TimelineDisplayMode::Curves);
+        assert!(view.keys.contains(expected));
+        assert_eq!(
+            editor.animation().unwrap().edit_time,
+            projection.key(expected).unwrap().time as f32
+        );
+    }
+    editor.seek_timeline(document, 20. / 30.)?;
     editor.execute_timeline(document, write(55.))?;
     let updated = editor.timeline_projection().unwrap();
+    assert_eq!(
+        updated.channel(&channel).unwrap().curve_range,
+        Some((0., 35.))
+    );
     assert_eq!(updated.key(&key).unwrap().value, 35.);
     assert_eq!(updated.tracks[&key.track_id].keys.len(), 2);
     editor.execute(EditorCommand::Undo)?;

@@ -879,3 +879,51 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     );
     Ok(())
 }
+
+#[test]
+fn mixed_bone_and_lock_history_refreshes_canvas_labels() -> anyhow::Result<()> {
+    use zipzi_editor_core::EditorCommand;
+    let mut doc = Document::new_blank()?;
+    let target = create(&mut doc, T::Bone, &[])?;
+    let snapshot = doc.skeletal_document();
+    let mut bone = snapshot.bone(&target.id).unwrap().clone();
+    let original_name = bone.name.clone();
+    bone.name = "Forearm".into();
+    let mut flags = snapshot.editor_state().clone();
+    flags.objects.entry(target.id.clone()).or_default().locked = true;
+
+    let session = doc.runtime_session_id();
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(zipzi_editor_core::ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let host = editor.runtime_host();
+    {
+        let mut runtime = host.write();
+        let client = runtime.register_client()?;
+        runtime.attach(client, session)?;
+        let version = runtime.session_read(client, session)?.version();
+        let draft = runtime.begin_draft(client, version)?;
+        let (draft, ()) = runtime.batch(client, draft, |commands| {
+            commands.set_bone_properties(bone, None)?;
+            commands.replace_editor_state(flags)
+        })?;
+        runtime.publish(client, draft, "Rename and lock bone")?;
+    }
+    assert!(editor.sync_runtime()?);
+    let frame = editor.preview()?.canvas.unwrap();
+    assert_eq!(frame.geometry.index.name(&target), "Forearm");
+    assert!(editor.present_frame(frame));
+    for (command, name) in [
+        (EditorCommand::Undo, original_name.as_str()),
+        (EditorCommand::Redo, "Forearm"),
+    ] {
+        editor.execute(command)?;
+        let frame = editor.preview()?.canvas.unwrap();
+        assert_eq!(frame.geometry.index.name(&target), name);
+        assert!(editor.present_frame(frame));
+    }
+    Ok(())
+}

@@ -58,6 +58,14 @@ impl<T> Records<T> {
         }
         Arc::make_mut(&mut self.values).insert(id, Arc::new(value));
     }
+    pub fn remove_many(&mut self, ids: &[String]) {
+        let values = Arc::make_mut(&mut self.values);
+        for id in ids {
+            values.remove(id);
+        }
+        Arc::make_mut(&mut self.order).retain(|id| values.contains_key(id));
+    }
+
     pub fn remove(&mut self, id: &str) {
         Arc::make_mut(&mut self.values).remove(id);
         Arc::make_mut(&mut self.order).retain(|entry| entry != id);

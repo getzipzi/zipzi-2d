@@ -36,7 +36,7 @@ impl OriginalParentSpace {
                 affine: true,
             });
         }
-        if let Some(world) = crate::evaluation::EvaluationModel::setup_bone_world(doc, parent)? {
+        if let Some(world) = crate::evaluation::bones::bone_world_at(doc, parent, context)? {
             let point = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
             return Ok(Self {
                 origin: point(world.origin),

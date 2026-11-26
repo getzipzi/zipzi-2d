@@ -25,6 +25,8 @@ pub struct TimelineChannel {
     pub name: String,
     pub runtime_id: String,
     pub range: Option<(f32, f32)>,
+    /// Normalization bounds for the curve graph. Bone contributions have no input limits.
+    pub curve_range: Option<(f32, f32)>,
     pub default_value: f32,
     pub tracks: Vec<String>,
     pub editable: bool,
@@ -581,6 +583,20 @@ impl TimelineProjection {
                     ),
                     runtime_id: String::new(),
                     range: None,
+                    curve_range: track.map(|track| {
+                        let curve = &track.curve;
+                        let neutral = channel.neutral();
+                        std::iter::once(&curve.initial)
+                            .chain(
+                                curve
+                                    .segments
+                                    .iter()
+                                    .flat_map(|s| s.interior.iter().chain(std::iter::once(&s.end))),
+                            )
+                            .fold((neutral, neutral), |(min, max), point| {
+                                (min.min(point.value), max.max(point.value))
+                            })
+                    }),
                     default_value: channel.value(bone.setup),
                     tracks: track.into_iter().map(|track| track.id.clone()).collect(),
                     editable: self.editable
@@ -710,6 +726,7 @@ impl TimelineProjection {
                 name,
                 runtime_id: String::new(),
                 range: None,
+                curve_range: None,
                 default_value: 0.,
                 tracks: vec![id.into()],
                 editable: false,
@@ -825,6 +842,7 @@ impl TimelineProjection {
             name,
             runtime_id,
             range,
+            curve_range: range,
             default_value,
             tracks,
             editable,
@@ -1018,13 +1036,7 @@ impl TimelineProjection {
         let matches: HashSet<_> = self
             .channels
             .iter()
-            .filter(|channel| {
-                view.mode == TimelineDisplayMode::Overview
-                    || !matches!(
-                        channel.id,
-                        TimelineChannelId::Bone { .. } | TimelineChannelId::Skeletal(_)
-                    )
-            })
+            .filter(|channel| channel.id.visible_in(view.mode))
             .filter(|channel| {
                 if !search.is_empty() {
                     channel.name.to_lowercase().contains(&search)

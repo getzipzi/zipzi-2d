@@ -610,10 +610,11 @@ impl CurveWorkspace {
             clip.tracks.retain(|t| !empty.contains(&t.id));
             clip.track_order.retain(|id| !empty.contains(id));
             if removed_bone_key
-                && clip
-                    .skeletal
-                    .as_ref()
-                    .is_some_and(|motion| !motion.channels.has_pose_channels())
+                && clip.skeletal.as_ref().is_some_and(|motion| {
+                    // An explicit binding name remains addressable even without pose keys.
+                    motion.binding_name == clip.id
+                        && motion.channels.timeline_entries().next().is_none()
+                })
                 && clip.events.iter().all(|event| event.skeletal.is_none())
             {
                 clip.skeletal = None;

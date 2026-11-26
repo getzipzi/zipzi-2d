@@ -26,6 +26,15 @@ impl Document {
         }
     }
 
+    pub(in crate::document) fn writes_only_editor_state(writes: &WriteSet) -> bool {
+        writes.root_changed(RootDomain::EditorState)
+            && !writes.animation_inputs_changed()
+            && writes.records().is_empty()
+            && !writes.setup_changed()
+            && !ALL_RECORD_DOMAINS.iter().any(|d| writes.order_changed(*d))
+            && !ALL_CONTENT_ROOTS.iter().any(|d| writes.root_changed(*d))
+    }
+
     /// Published writes are the shared input for native edits, history and
     /// remote clients. They describe persistent records, not obsolete field logs.
     pub(in crate::document) fn consume_authoring_receipt(
@@ -42,13 +51,7 @@ impl Document {
             return;
         }
         let writes = &receipt.writes;
-        let editor_only = writes.root_changed(RootDomain::EditorState)
-            && !writes.animation_inputs_changed()
-            && writes.records().is_empty()
-            && !writes.setup_changed()
-            && !ALL_RECORD_DOMAINS.iter().any(|d| writes.order_changed(*d))
-            && !ALL_CONTENT_ROOTS.iter().any(|d| writes.root_changed(*d));
-        if editor_only {
+        if Self::writes_only_editor_state(writes) {
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();
             return;

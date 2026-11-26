@@ -99,13 +99,7 @@ impl Document {
             if request.projection == PaletteProjection::Deformation
                 && target.kind == ObjectKind::Bone
             {
-                ensure!(
-                    self.model()
-                        .rig()
-                        .and_then(|r| r.bone(&target.id))
-                        .is_some(),
-                    "Missing bone"
-                );
+                ensure!(self.model().bone(&target.id).is_some(), "Missing bone");
                 ensure!(!self.object_state(target).locked(), "Target bone is locked");
             } else {
                 self.organization_authoring_capabilities(target)?;
@@ -215,19 +209,16 @@ impl Document {
                 children.entry(transform.parent()).or_default().push(id);
             }
         }
-        let mut bones = std::collections::HashSet::new();
-        if let Some(rig) = model.rig() {
-            for bone in &rig.bones {
-                bones.insert(bone.id.as_str());
-                children
-                    .entry(bone.parent_id.as_deref().unwrap_or(""))
-                    .or_default()
-                    .push(&bone.id);
-            }
+        for id in model.bone_order() {
+            let bone = model.bone(id).expect("ordered bone");
+            children
+                .entry(bone.parent_id.as_deref().unwrap_or(""))
+                .or_default()
+                .push(id);
         }
         let reference = |id: &str| {
             ObjectRef::new(
-                if bones.contains(id) {
+                if model.bone(id).is_some() {
                     ObjectKind::Bone
                 } else {
                     ObjectKind::Deformer
@@ -235,7 +226,7 @@ impl Document {
                 id,
             )
         };
-        let mut result = Vec::with_capacity(seen.len() + bones.len() + 1);
+        let mut result = Vec::with_capacity(seen.len() + model.bone_order().len() + 1);
         let mut pending = vec![("", String::new())];
         seen.clear();
         while let Some((id, path)) = pending.pop() {

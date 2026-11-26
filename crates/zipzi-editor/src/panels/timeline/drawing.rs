@@ -243,25 +243,6 @@ pub(super) fn curve_height(height: f32, row_height: f32) -> f32 {
 }
 pub(super) fn track_range(projection: &TimelineProjection, track: &str) -> (f64, f64) {
     let track = &projection.tracks[track];
-    if let (Some(curve), TimelineChannelId::Bone { channel, .. }) =
-        (track.bone_curve(), &track.channel)
-    {
-        let neutral = f64::from(channel.neutral());
-        let (min, max) =
-            std::iter::once(&curve.initial)
-                .chain(curve.segments.iter().flat_map(|segment| {
-                    segment.interior.iter().chain(std::iter::once(&segment.end))
-                }))
-                .map(|point| f64::from(point.value))
-                .fold((neutral, neutral), |(min, max), value| {
-                    (min.min(value), max.max(value))
-                });
-        return if min < max {
-            (min, max)
-        } else {
-            (min - 0.5, max + 0.5)
-        };
-    }
     projection
         .channel(&track.channel)
         .map_or((0., 1.), channel_range)
@@ -302,7 +283,7 @@ fn unanimated_channels<'a>(
         .filter(|channel| channel.tracks.is_empty())
 }
 pub(super) fn channel_range(channel: &TimelineChannel) -> (f64, f64) {
-    channel.range.map_or((0., 1.), |(a, b)| {
+    channel.curve_range.map_or((0., 1.), |(a, b)| {
         if a < b {
             (a as f64, b as f64)
         } else {

@@ -322,6 +322,7 @@ impl DocumentSession {
             );
         let invalidate =
             !(context_only || matches!(&command, EditorCommand::FinishEdit)) || had_pending;
+        let mut lock_history = false;
         let result = match command {
             EditorCommand::CreateParameter(draft) => {
                 self.document.create_parameter(draft).map(|_| ())
@@ -615,8 +616,10 @@ impl DocumentSession {
                 }
                 Ok(())
             }
-            EditorCommand::Undo => self.document.undo(),
-            EditorCommand::Redo => self.document.redo(),
+            EditorCommand::Undo | EditorCommand::Redo => self
+                .document
+                .apply_history(matches!(command, EditorCommand::Redo))
+                .map(|only_locks| lock_history = only_locks),
         };
         if selection && self.modeling.tools.original_points {
             self.invalidate_scene();
@@ -624,23 +627,12 @@ impl DocumentSession {
         if selection || is_lock {
             self.modeling.tools.clear_selection();
         }
-        // Editor lock edits are standalone transactions. Other metadata history
-        // (for example names) must refresh labels captured in canvas topology.
-        let lock_history = history_model.is_some_and(|before| {
+        if let Some(before) = history_model {
             let after = self.document.model();
             self.modeling
                 .tools
                 .retain_history_selection(&self.document, &before, &after);
-            let before = before.editor_state();
-            let after = after.editor_state();
-            before != after
-                && before.hidden_objects().eq(after.hidden_objects())
-                && before.rotation_bone_lengths == after.rotation_bone_lengths
-                && before.rotation_bone_reference_scales == after.rotation_bone_reference_scales
-                && before.rotation_bone_angle_offsets == after.rotation_bone_angle_offsets
-                && before.cursor_preview_bindings == after.cursor_preview_bindings
-                && before.breath_preview_parameters == after.breath_preview_parameters
-        });
+        }
         self.modeling.tools.reconcile(&mut self.document);
         if invalidate
             && (!(is_lock || lock_history)

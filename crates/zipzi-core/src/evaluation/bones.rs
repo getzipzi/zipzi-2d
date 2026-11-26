@@ -5,6 +5,60 @@ use crate::{
 
 use super::{selection::Selection, EvaluationModel, PreparedEvaluation};
 
+/// Constrained parent matrix for model authoring at the captured parameter values.
+pub(crate) fn bone_world_at(
+    doc: &impl EvaluationModel,
+    id: &str,
+    values: &super::PreviewValues,
+) -> Result<Option<crate::skeleton::BoneWorld>, Status> {
+    let Some(slot) = doc
+        .rig()
+        .and_then(|rig| rig.bones.iter().position(|b| b.id == id))
+    else {
+        return Ok(None);
+    };
+    let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
+    let rig = prepared.rig.as_ref().expect("prepared bone parent");
+    if prepared.bone_selections.is_empty() {
+        return Ok(Some(rig.setup_worlds()[slot]));
+    }
+    let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
+    let worlds = rig.pose_worlds(crate::skeleton::RigPoseInput {
+        locals: Some(&locals),
+        ..Default::default()
+    })?;
+    Ok(Some(worlds[slot]))
+}
+
+/// Parameters that a bone parent reads through its ancestry and setup constraints.
+pub(crate) fn world_parameters(
+    doc: &impl EvaluationModel,
+    bone: usize,
+) -> Result<Vec<String>, Status> {
+    let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
+    if prepared.bone_selections.is_empty() {
+        return Ok(vec![]);
+    }
+    let inputs = prepared
+        .rig
+        .as_ref()
+        .expect("prepared bone parent")
+        .setup_world_inputs(bone)?;
+    let mut parameters = Vec::new();
+    for &(bone, _, grid) in &prepared.bone_selections {
+        if inputs[bone] {
+            parameters.extend(
+                prepared.selections[grid]
+                    .iter()
+                    .map(|axis| doc.parameter_order()[axis.parameter].clone()),
+            );
+        }
+    }
+    parameters.sort();
+    parameters.dedup();
+    Ok(parameters)
+}
+
 /// Sample the pre-constraint, pre-motion local poses in rig bone order.
 /// Missing inputs use the parameter defaults, as in ordinary mesh and Warp evaluation.
 pub fn sample_bone_base(

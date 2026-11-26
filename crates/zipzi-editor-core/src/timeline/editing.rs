@@ -684,7 +684,11 @@ impl Editor {
             .unwrap();
         let visibility_changed = state.view.collapsed != view.collapsed
             || state.view.search != view.search
-            || state.view.filter != view.filter;
+            || state.view.filter != view.filter
+            || (state.view.mode != view.mode
+                && state.projection.channels.iter().any(|channel| {
+                    channel.id.visible_in(state.view.mode) != channel.id.visible_in(view.mode)
+                }));
         state.view = view;
         if visibility_changed {
             state.refresh_visible();

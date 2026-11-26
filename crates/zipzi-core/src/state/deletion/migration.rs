@@ -7,7 +7,7 @@ impl Model<'_> {
         object: &DeletionObject,
         parent_id: String,
         strategy: ReparentStrategy,
-    ) -> ReparentEdit {
+    ) -> Result<ReparentEdit, Status> {
         let mut required = BTreeSet::new();
         if strategy != ReparentStrategy::KeepLocalData {
             let mut pending = vec![object.id.as_str(), parent_id.as_str()];
@@ -16,7 +16,7 @@ impl Model<'_> {
                 if id.is_empty() || !seen.insert(id) {
                     continue;
                 }
-                required.extend(self.reparent_drivers(id));
+                required.extend(self.reparent_drivers(id)?);
                 if let Some(parent) = self.scene_deformer_parent(id) {
                     pending.push(parent);
                 }
@@ -58,7 +58,7 @@ impl Model<'_> {
         } else {
             None
         };
-        ReparentEdit {
+        Ok(ReparentEdit {
             sources: vec![object.id.clone()],
             parent_id,
             strategy,
@@ -66,7 +66,7 @@ impl Model<'_> {
             tolerance: request.tolerance.absolute,
             relative_tolerance: request.tolerance.relative,
             context,
-        }
+        })
     }
 
     pub(crate) fn deletion_migrations(
@@ -101,7 +101,8 @@ impl Model<'_> {
                 .get(id)
                 .copied()
                 .unwrap_or(ReparentStrategy::PreserveParameterDomain);
-            let edit = self.deletion_reparent_edit(request, &owner, destination.into(), strategy);
+            let edit =
+                self.deletion_reparent_edit(request, &owner, destination.into(), strategy)?;
             if let Err(status) = self.deletion_reparent_supported(&edit) {
                 let mut choices = vec![];
                 if request.conversion_context.is_some() {
@@ -110,7 +111,7 @@ impl Model<'_> {
                         &owner,
                         destination.into(),
                         ReparentStrategy::PreserveEditState,
-                    );
+                    )?;
                     if self.deletion_reparent_supported(&state).is_ok() {
                         choices.push(DeletionChoice::PreserveEditState);
                     }
@@ -353,7 +354,7 @@ impl Model<'_> {
                 &migration.object,
                 migration.parent_id.clone(),
                 migration.strategy,
-            );
+            )?;
             let conversion = match candidate
                 .content
                 .model()
@@ -371,7 +372,7 @@ impl Model<'_> {
                             &migration.object,
                             migration.parent_id.clone(),
                             ReparentStrategy::PreserveEditState,
-                        );
+                        )?;
                         if candidate
                             .content
                             .model()

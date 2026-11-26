@@ -28,6 +28,13 @@ pub(super) struct PreparedSkinning {
 }
 
 impl PreparedSkinning {
+    pub(super) fn bone_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.influences
+            .iter()
+            .filter(|i| i.weight != 0.)
+            .map(|i| i.bone)
+    }
+
     pub(super) fn new(
         mesh: &crate::Mesh,
         weights: &[WeightedVertex],

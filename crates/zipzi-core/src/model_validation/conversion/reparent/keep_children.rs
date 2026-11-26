@@ -99,6 +99,8 @@ impl Model<'_> {
         while !ancestor.is_empty() {
             if self.binding_for_scene(ancestor).is_some()
                 || !self.blend_bindings_for_target(ancestor).is_empty()
+                || (self.bone_rig(ancestor).is_some()
+                    && !self.reparent_drivers(ancestor)?.is_empty())
             {
                 return Err(Status::error(
                     format!("DRIVEN_{kind}_PRESERVATION_UNPROVEN"),
@@ -151,7 +153,7 @@ impl Model<'_> {
             control.checkpoint()?;
             self.authoring_unlocked(child)?;
             affected.push(child.clone());
-            drivers.extend(self.reparent_drivers(child));
+            drivers.extend(self.reparent_drivers(child)?);
             let binding_ids: Vec<_> = self
                 .binding_for_mesh(child)
                 .map(|b| &b.id)

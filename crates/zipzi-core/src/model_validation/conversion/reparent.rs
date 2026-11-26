@@ -125,7 +125,15 @@ impl ParentMap {
     }
 }
 impl Model<'_> {
-    pub(crate) fn reparent_drivers(&self, id: &str) -> Vec<String> {
+    pub(crate) fn reparent_drivers(&self, id: &str) -> Result<Vec<String>, Status> {
+        if let Some(rig) = self.bone_rig(id) {
+            let slot = rig
+                .bones
+                .iter()
+                .position(|bone| bone.id == id)
+                .expect("bone parent");
+            return crate::evaluation::bones::world_parameters(self, slot);
+        }
         let mut out = Vec::new();
         if let Some(b) = self.binding_for_mesh(id) {
             out.extend(
@@ -158,7 +166,7 @@ impl Model<'_> {
         }
         out.sort();
         out.dedup();
-        out
+        Ok(out)
     }
     fn validate_reparent_context(
         &self,
@@ -229,7 +237,7 @@ impl Model<'_> {
             if id.is_empty() || !visited.insert(id) {
                 continue;
             }
-            for p in self.reparent_drivers(id) {
+            for p in self.reparent_drivers(id)? {
                 if !c.parameter_values.contains_key(&p) {
                     return Err(Status::error("MISSING_EDIT_PARAMETER", p));
                 }
@@ -262,7 +270,25 @@ impl Model<'_> {
                 residual: ParentResidual::default(),
             });
         }
-        if let Some(world) = crate::evaluation::EvaluationModel::setup_bone_world(self, id)? {
+        if domain {
+            for parameter in self.reparent_drivers(id)? {
+                if context
+                    .parameter_domain
+                    .iter()
+                    .any(|d| d.parameter_id == parameter && d.minimum != d.maximum)
+                {
+                    return Err(Status::error(
+                        "PARAMETER_DOMAIN_UNPROVEN",
+                        format!(
+                            "{id}: ancestor depends on varying parameter {parameter}; a constant affine conversion is unproved"
+                        ),
+                    ));
+                }
+            }
+        }
+        if let Some(world) =
+            crate::evaluation::bones::bone_world_at(self, id, &context.parameter_values)?
+        {
             let axis = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
             return Ok(ParentMap {
                 base: 0.,
@@ -278,22 +304,6 @@ impl Model<'_> {
         let t = self
             .get_transform(id)
             .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
-        if domain {
-            for parameter in self.reparent_drivers(id) {
-                if context
-                    .parameter_domain
-                    .iter()
-                    .any(|d| d.parameter_id == parameter && d.minimum != d.maximum)
-                {
-                    return Err(Status::error(
-                        "PARAMETER_DOMAIN_UNPROVEN",
-                        format!(
-                            "{id}: ancestor depends on varying parameter {parameter}; a constant affine conversion is unproved"
-                        ),
-                    ));
-                }
-            }
-        }
         if let Some(warp) = t.warp() {
             // Reuse the construction envelope used by keep-children edits.
             // Equivalent float32 lattice construction orders need not be equal.
@@ -314,7 +324,7 @@ impl Model<'_> {
         let r = t.rotation().unwrap();
         // Hover only checks structure/dependencies. Sampling a driven 16-axis
         // parent belongs to the heavy conversion plan, never capability lookup.
-        let pose = if !evaluate_driven && !self.reparent_drivers(id).is_empty() {
+        let pose = if !evaluate_driven && !self.reparent_drivers(id)?.is_empty() {
             crate::RotationPose::default()
         } else {
             crate::evaluation::authoring_rotation_pose(self, id, &context.parameter_values)

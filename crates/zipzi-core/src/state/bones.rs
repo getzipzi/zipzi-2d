@@ -19,7 +19,11 @@ impl Content {
     }
 
     pub(super) fn invalidate_rig_projection(&mut self) {
-        self.rig_projection = Arc::default();
+        if let Some(cache) = Arc::get_mut(&mut self.rig_projection) {
+            cache.take();
+        } else {
+            self.rig_projection = Arc::default();
+        }
     }
 }
 
@@ -54,12 +58,15 @@ impl DocumentBuilder {
         }
     }
 
-    pub(super) fn remove_bone_record(&mut self, id: &str) {
+    pub(super) fn remove_bone_records(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
         self.touched
             .entry(RecordDomain::Bone)
             .or_default()
-            .insert(id.to_owned());
-        self.content.bones.remove(id);
+            .extend(ids.iter().cloned());
+        self.content.bones.remove_many(ids);
         if self.content.bones.order().is_empty() {
             self.content.rig = None;
             self.roots_touched.insert(RootDomain::Rig);
@@ -74,6 +81,9 @@ impl DocumentBuilder {
             let mut ids = BTreeSet::new();
             let mut remainder = value;
             if let Some(rig) = &mut remainder {
+                for (id, display) in &rig.bone_display {
+                    validate_bone_display(id, display)?;
+                }
                 this.admit_legacy_skeletal_motions(std::mem::take(&mut rig.clips))?;
                 for bone in std::mem::take(&mut rig.bones) {
                     if !ids.insert(bone.id.clone()) {
@@ -92,9 +102,7 @@ impl DocumentBuilder {
                 .filter(|id| !ids.contains(*id))
                 .cloned()
                 .collect();
-            for id in &removed {
-                this.remove_bone_record(id);
-            }
+            this.remove_bone_records(&removed);
             this.clear_owned_editor_objects(&removed);
             if this.content.bones.order() != order {
                 this.touched
@@ -170,9 +178,7 @@ impl DocumentBuilder {
             }
             let display = match display {
                 Some(display) => {
-                    if !display.icon_size.is_finite() || !display.icon_rotation.is_finite() {
-                        return Err(Status::error("INVALID_BONE_DISPLAY", &bone.id));
-                    }
+                    validate_bone_display(&bone.id, &display)?;
                     (display != BoneDisplay::default()).then_some(display)
                 }
                 None => old.display.clone(),
@@ -192,5 +198,13 @@ impl DocumentBuilder {
                     && old.inherit == new.inherit
                     && old.parent_id == new.parent_id
             })
+    }
+}
+
+fn validate_bone_display(id: &str, display: &BoneDisplay) -> Result<(), Status> {
+    if display.icon_size.is_finite() && display.icon_rotation.is_finite() {
+        Ok(())
+    } else {
+        Err(Status::error("INVALID_BONE_DISPLAY", id))
     }
 }

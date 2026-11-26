@@ -310,6 +310,53 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
 }
 
 #[test]
+fn bulk_rig_import_checks_display_values_for_current_and_legacy_entries() {
+    let doc = DocumentState::from_owned(setup()).unwrap();
+    for n in [5, 99] {
+        let mut rig = doc.rig().unwrap().clone();
+        rig.bone_display.insert(
+            id(n),
+            BoneDisplay {
+                icon_rotation: f32::NAN,
+                ..Default::default()
+            },
+        );
+        let mut edit = doc.builder();
+        assert_eq!(
+            edit.set_rig(Some(rig)).unwrap_err().code,
+            "INVALID_BONE_DISPLAY"
+        );
+        assert!(edit.freeze().is_err());
+    }
+}
+
+#[test]
+fn attachment_mesh_deletion_reports_its_owner_before_applying() {
+    use zipzi_core::document::{DeletionRequest, DeletionTarget};
+    let doc = DocumentState::from_owned(setup()).unwrap();
+    let request = DeletionRequest {
+        roots: vec![DeletionTarget::Mesh(id(20))],
+        ..Default::default()
+    };
+    let report = doc
+        .analyze_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    assert!(report
+        .structural_blockers
+        .iter()
+        .any(|blocker| blocker.code == "ATTACHMENT_USES_MESH" && blocker.object_id == id(15)));
+    let mut edit = doc.builder();
+    let review = edit
+        .review_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    assert_eq!(
+        review.report.structural_blockers,
+        report.structural_blockers
+    );
+    assert!(edit.freeze().unwrap().writes.is_empty());
+}
+
+#[test]
 fn deletion_reports_bone_users_and_removes_an_unreferenced_leaf() {
     use zipzi_contract::authoring::ObjectKind;
     use zipzi_core::document::DeletionRequest;
@@ -350,6 +397,45 @@ fn deletion_reports_bone_users_and_removes_an_unreferenced_leaf() {
     assert!(removed.state.bone(&id(7)).is_none());
     assert_eq!(removed.state.rig(), doc.rig());
 }
+#[test]
+fn deleting_a_bone_branch_preserves_sibling_order_and_the_original_snapshot() {
+    use zipzi_contract::authoring::ObjectKind;
+    use zipzi_core::document::DeletionRequest;
+    let mut owned = setup();
+    let rig = owned.rig.as_mut().unwrap();
+    rig.bones.extend([
+        bone(70, Some(5), 0.),
+        bone(71, Some(5), 0.),
+        bone(72, Some(70), 0.),
+    ]);
+    let doc = DocumentState::from_owned(owned).unwrap();
+    let original = doc.rig().unwrap();
+    let request = DeletionRequest {
+        roots: [72, 70]
+            .into_iter()
+            .map(|n| doc.deletion_target(ObjectKind::Bone, &id(n)).unwrap())
+            .collect(),
+        ..Default::default()
+    };
+    let mut builder = doc.builder();
+    builder
+        .edit_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    let result = builder.freeze().unwrap();
+    let projected = &result.state.rig().unwrap().bones;
+    let surviving = [6, 5, 71].map(id);
+    assert_eq!(result.state.bone_order(), surviving);
+    assert!(projected.iter().map(|bone| &bone.id).eq(&surviving));
+    assert_eq!(result.writes.records().len(), 2);
+    assert!(doc.bone(&id(70)).is_some());
+    assert!(doc.bone(&id(72)).is_some());
+    assert!(original
+        .bones
+        .iter()
+        .map(|bone| &bone.id)
+        .eq(&[6, 5, 70, 71, 72].map(id)));
+}
+
 #[test]
 fn invalid_graph_edits_fail_before_publication() {
     let doc = DocumentState::from_owned(setup()).unwrap();
@@ -515,6 +601,189 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         "SINGULAR_PARENT"
     );
     assert_eq!(singular.scene_deformer_parent(&id(30)), Some(""));
+}
+
+#[test]
+fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
+    use zipzi_core::document::{
+        ConversionDomain, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit,
+    };
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
+    };
+
+    let mut owned = setup();
+    owned.meshes.push(mesh(30));
+    owned.transforms.push(zipzi_core::Transform {
+        id: id(40),
+        runtime_id: "sleeve".into(),
+        part_id: Some(id(2).into()),
+        parent_id: Some(id(6).into()),
+        data: zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: false,
+            bezier: None,
+            points: vec![
+                Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(0., 1.),
+                Vec2::new(1., 1.),
+            ],
+        }),
+        ..Default::default()
+    });
+    let rig = owned.rig.as_mut().unwrap();
+    rig.bones.push(bone(7, Some(5), 12.));
+    rig.constraints.push(zipzi_core::skeleton::RigConstraint {
+        id: id(50),
+        name: "aim".into(),
+        target: id(7),
+        bones: vec![id(6)],
+        kind: zipzi_core::skeleton::ConstraintKind::Ik {
+            scale_y: Default::default(),
+        },
+        setup: Default::default(),
+        globals: vec![],
+        skin_required: false,
+    });
+    for (bone, parameter, binding) in [(5, 51, 52), (7, 53, 54)] {
+        owned.parameters.push(Parameter {
+            id: id(parameter),
+            runtime_id: format!("p{parameter}"),
+            maximum: 1.,
+            ..Default::default()
+        });
+        let axis = BindingAxis::new(id(parameter), vec![0., 1.]);
+        let setup = rig.bone(&id(bone)).unwrap().setup;
+        let keyforms = axis
+            .samples
+            .iter()
+            .map(|sample| BoneKeyform {
+                samples: vec![sample.id.clone()],
+                local: BoneLocal {
+                    y: setup.y + sample.value * 10.,
+                    ..setup
+                },
+                ..Default::default()
+            })
+            .collect();
+        owned.scene_bindings.push(SceneBinding {
+            id: id(binding),
+            axes: vec![axis],
+            track: SceneTrack::Bone {
+                target_id: id(bone),
+                keyforms,
+            },
+        });
+    }
+    let source = DocumentState::from_owned(owned).unwrap();
+    let preserve = |source: &DocumentState, context: ReparentContext, strategy| {
+        let mut builder = source.builder();
+        builder.edit_scene(
+            SceneEdit::Reparent {
+                edit: ReparentEdit {
+                    context: Some(context),
+                    strategy,
+                    ..ReparentEdit::keep_local(vec![id(30)], id(6))
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok::<_, zipzi_core::Status>(builder.freeze()?.state)
+    };
+    let context = ReparentContext {
+        parameter_values: [(id(51), 1.), (id(53), 0.5)].into(),
+        ..Default::default()
+    };
+    let after = preserve(
+        &source,
+        context.clone(),
+        ReparentStrategy::PreserveEditState,
+    )
+    .unwrap();
+    let positions = |doc| {
+        let mut frame = DrawableFrame::default();
+        assert!(FrameEvaluator::default()
+            .evaluate(doc, &context.parameter_values, &mut frame)
+            .is_ok());
+        draw(&frame, 30).positions.clone()
+    };
+    for (a, b) in positions(&source).iter().zip(positions(&after).iter()) {
+        assert!((a.x - b.x).hypot(a.y - b.y) < 1e-5, "{a:?} vs {b:?}");
+    }
+    let mut builder = source.builder();
+    builder
+        .edit_scene_content(
+            zipzi_core::document::SceneContentEdit::DeformerOriginal {
+                transform_id: id(40),
+                target: zipzi_core::document::ShapeTarget::Base,
+                action: zipzi_core::DeformerOriginalAction::Update,
+                context: context.parameter_values.clone(),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+    let captured = builder.freeze().unwrap().state;
+    let snapshot = captured
+        .transform(&id(40))
+        .unwrap()
+        .original_shape
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .as_ref()
+        .unwrap();
+    let zipzi_core::DeformerOriginalShape::Warp { warp, .. } = &snapshot.shape else {
+        panic!("expected Warp original")
+    };
+    let mut frame = DrawableFrame::default();
+    assert!(FrameEvaluator::default()
+        .evaluate(&source, &context.parameter_values, &mut frame)
+        .is_ok());
+    for (a, b) in warp.points.iter().zip(&frame.deformers[0].points) {
+        assert!((a.x - b.x).hypot(a.y - b.y) < 1e-5, "{a:?} vs {b:?}");
+    }
+    for parameter in [51, 53] {
+        let mut missing = context.clone();
+        missing.parameter_values.remove(&id(parameter));
+        assert_eq!(
+            preserve(&source, missing, ReparentStrategy::PreserveEditState)
+                .unwrap_err()
+                .code,
+            "MISSING_EDIT_PARAMETER"
+        );
+        let mut varying = context.clone();
+        varying.parameter_domain.push(ConversionDomain {
+            parameter_id: id(parameter),
+            minimum: 0.,
+            maximum: 1.,
+        });
+        assert_eq!(
+            preserve(&source, varying, ReparentStrategy::PreserveParameterDomain)
+                .unwrap_err()
+                .code,
+            "PARAMETER_DOMAIN_UNPROVEN"
+        );
+    }
+
+    let mut inactive = source.rig().unwrap().clone();
+    inactive.constraints[0]
+        .setup
+        .insert(zipzi_core::skeleton::ConstraintChannel::Mix, 0.);
+    let mut builder = source.builder();
+    builder.set_rig(Some(inactive)).unwrap();
+    let inactive = builder.freeze().unwrap().state;
+    let mut root_only = context;
+    root_only.parameter_values.remove(&id(53));
+    preserve(
+        &inactive,
+        root_only,
+        ReparentStrategy::PreserveParameterDomain,
+    )
+    .unwrap();
 }
 
 #[test]

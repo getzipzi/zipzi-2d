@@ -313,6 +313,19 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
             .any(|row| row.track_id.as_deref() == Some(&bone.track_id))
     );
 
+    editor.update_timeline_view(document, |view| view.mode = TimelineDisplayMode::Curves)?;
+    let visible = editor.timeline_visible_rows().unwrap();
+    assert!(
+        visible
+            .iter()
+            .any(|row| row.track_id.as_deref() == Some(&bone.track_id))
+    );
+    assert!(
+        !visible
+            .iter()
+            .any(|row| row.track_id.as_deref() == Some(&attachment.track_id))
+    );
+    editor.update_timeline_view(document, |view| view.mode = TimelineDisplayMode::Overview)?;
     editor.update_timeline_view(document, |view| {
         view.keys
             .extend([initial, parameter.clone(), bone.clone(), attachment.clone()]);

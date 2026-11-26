@@ -18,6 +18,26 @@ impl Model<'_> {
             .map(|key| key.id.as_str())
             .collect();
         let deletes = |kind, id| removed.contains_key(&object(kind, id));
+        let meshes: HashSet<_> = removed
+            .keys()
+            .filter(|key| key.kind == DeletionKind::Mesh)
+            .map(|key| key.id.as_str())
+            .collect();
+        if !meshes.is_empty() {
+            for attachment in &rig.attachments {
+                control.checkpoint()?;
+                if meshes.contains(attachment.mesh_id.as_str()) {
+                    report.structural_blockers.push(DeletionStructuralBlocker {
+                        object_id: attachment.id.clone(),
+                        code: "ATTACHMENT_USES_MESH".into(),
+                        reason: format!(
+                            "Attachment {} uses mesh {}",
+                            attachment.id, attachment.mesh_id
+                        ),
+                    });
+                }
+            }
+        }
         let mut block = |id: &str, reason: String| {
             report.structural_blockers.push(DeletionStructuralBlocker {
                 object_id: id.into(),
@@ -43,7 +63,7 @@ impl Model<'_> {
         for id in self.mesh_order() {
             control.checkpoint()?;
             let parent = &self.get_mesh(id).unwrap().deformer_id;
-            if bones.contains(parent.as_str()) && !deletes(DeletionKind::Mesh, id) {
+            if bones.contains(parent.as_str()) && !meshes.contains(id.as_str()) {
                 block(
                     id,
                     format!("Mesh {id} uses bone {parent} as its space parent"),

@@ -131,16 +131,15 @@ impl Solver {
                 }))
     }
 
-    pub(super) fn mark_constrained(
+    fn drives_bones(
         &self,
         pose: RigPoseInput<'_>,
         rig: &PreparedRig,
         selected: &[Option<usize>],
         active: &[bool],
-        constrained: &mut [bool],
-    ) {
+    ) -> bool {
         if !self.active(pose, rig, active) {
-            return;
+            return false;
         }
         let values = Values {
             setup: &self.data.setup,
@@ -148,7 +147,7 @@ impl Solver {
         };
         let mixed = |channel| values.get(channel, 1.) != 0.;
         use ConstraintChannel as C;
-        let driving = match &self.data.kind {
+        match &self.data.kind {
             ConstraintKind::Ik { .. } | ConstraintKind::Physics(_) => mixed(C::Mix),
             ConstraintKind::Transform { mappings, .. } => {
                 mappings.iter().any(|m| mixed(m.to.mix()))
@@ -157,11 +156,44 @@ impl Solver {
                 rig.has_path(selected[self.target])
                     && [C::MixRotate, C::MixX, C::MixY].into_iter().any(mixed)
             }
-        };
-        if driving {
+        }
+    }
+    pub(super) fn mark_constrained(
+        &self,
+        pose: RigPoseInput<'_>,
+        rig: &PreparedRig,
+        selected: &[Option<usize>],
+        active: &[bool],
+        constrained: &mut [bool],
+    ) {
+        if self.drives_bones(pose, rig, selected, active) {
             for &i in &self.bones {
                 constrained[i] |= active[i];
             }
+        }
+    }
+
+    pub(super) fn mark_setup_inputs(
+        &self,
+        rig: &PreparedRig,
+        selected: &[Option<usize>],
+        active: &[bool],
+        needed: &mut [bool],
+    ) {
+        // Modeling evaluates constraints without a physics history.
+        if matches!(self.data.kind, ConstraintKind::Physics(_))
+            || !self.bones.iter().any(|&i| needed[i])
+            || !self.drives_bones(Default::default(), rig, selected, active)
+        {
+            return;
+        }
+        for &bone in &self.bones {
+            rig.mark_ancestors(bone, needed);
+        }
+        if matches!(self.data.kind, ConstraintKind::Path { .. }) {
+            rig.mark_path_inputs(self.target, selected, needed);
+        } else {
+            rig.mark_ancestors(self.target, needed);
         }
     }
 

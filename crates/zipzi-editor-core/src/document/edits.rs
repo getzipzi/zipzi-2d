@@ -471,14 +471,15 @@ impl Document {
     }
 
     pub fn undo(&mut self) -> Result<()> {
-        self.apply_history(false)
+        self.apply_history(false).map(|_| ())
     }
 
     pub fn redo(&mut self) -> Result<()> {
-        self.apply_history(true)
+        self.apply_history(true).map(|_| ())
     }
 
-    fn apply_history(&mut self, redo: bool) -> Result<()> {
+    /// Returns whether the publication changed only object locks, which lets the canvas reuse its frame.
+    pub(crate) fn apply_history(&mut self, redo: bool) -> Result<bool> {
         self.finish_edit()?;
         let before = self.model();
         let receipt = if redo {
@@ -491,14 +492,20 @@ impl Document {
         self.consume_authoring_receipt(&receipt, Some(&before));
         // Visibility affects Editor preview even though it is not a runtime
         // evaluation input. Lock-only history keeps the current playback source.
-        if !before
-            .editor_state()
-            .hidden_objects()
-            .eq(self.model().editor_state().hidden_objects())
-        {
+        let after = self.model();
+        let before = before.editor_state();
+        let after = after.editor_state();
+        if !before.hidden_objects().eq(after.hidden_objects()) {
             self.animation_input_revision = self.session.version().revision;
+            return Ok(false);
         }
-        Ok(())
+        Ok(Self::writes_only_editor_state(&receipt.writes)
+            && before != after
+            && before.rotation_bone_lengths == after.rotation_bone_lengths
+            && before.rotation_bone_reference_scales == after.rotation_bone_reference_scales
+            && before.rotation_bone_angle_offsets == after.rotation_bone_angle_offsets
+            && before.cursor_preview_bindings == after.cursor_preview_bindings
+            && before.breath_preview_parameters == after.breath_preview_parameters)
     }
 
     pub(super) fn after_history(&mut self, topology_changed: bool) {

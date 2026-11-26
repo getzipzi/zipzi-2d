@@ -537,6 +537,46 @@ impl PreparedRig {
             .is_some_and(|shape| matches!(shape.kind, super::ControlKind::Path { .. }))
     }
 
+    /// Local poses read by a bone's world matrix in Modeling, before motion.
+    pub(crate) fn setup_world_inputs(&self, bone: usize) -> Result<Vec<bool>, Status> {
+        let mut needed = vec![false; self.lengths.len()];
+        self.mark_ancestors(bone, &mut needed);
+        if !self.solvers.is_empty() {
+            let pose = RigPoseInput::default();
+            let selected = self.pose_attachments(pose)?;
+            let active = self.active_bones(pose)?;
+            for solver in self.solvers.iter().rev() {
+                solver.mark_setup_inputs(self, &selected, &active, &mut needed);
+            }
+        }
+        Ok(needed)
+    }
+
+    pub(super) fn mark_ancestors(&self, bone: usize, needed: &mut [bool]) {
+        let mut next = Some(bone);
+        while let Some(i) = next {
+            if needed[i] {
+                break;
+            }
+            needed[i] = true;
+            next = self.bones.parents[i];
+        }
+    }
+
+    pub(super) fn mark_path_inputs(
+        &self,
+        slot: usize,
+        selected: &[Option<usize>],
+        needed: &mut [bool],
+    ) {
+        self.mark_ancestors(self.slot_bone(slot), needed);
+        if let Some(skinning) = selected[slot].and_then(|i| self.attachments[i].skinning.as_ref()) {
+            for bone in skinning.bone_indices() {
+                self.mark_ancestors(bone, needed);
+            }
+        }
+    }
+
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
         self.slots[slot].bone
     }

@@ -4,6 +4,7 @@ impl Content {
     pub(super) fn model(&self) -> Model<'_> {
         Model::new(ModelContent {
             rig: self.rig(),
+            bones: RecordView::Shared(self.bones.shared_map()),
             source_canvas: self.setup.source_canvas,
             id: &self.id,
             image_availability: ImageAvailability::Shared(self.assets.shared_map()),

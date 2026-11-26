@@ -3,7 +3,7 @@ impl Model<'_> {
     pub(crate) fn bone_rig(&self, parent: &str) -> Option<&crate::skeleton::Rig> {
         self.content
             .rig
-            .filter(|rig| !parent.is_empty() && rig.bone(parent).is_some())
+            .filter(|_| self.content.bones.contains_key(parent))
     }
 
     pub(crate) fn validate_bone_owner(&self, parent: &str, part: &str, object: &str) -> Status {
