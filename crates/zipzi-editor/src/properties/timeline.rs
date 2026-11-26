@@ -15,6 +15,12 @@ pub(crate) enum TimelineTarget {
         row: TimelineRowId,
         time: Option<u32>,
     },
+    MeshDeform {
+        mesh: String,
+        vertex: zipzi_core::VertexId,
+        key: Option<TimelineKeyRef>,
+        time: Option<u32>,
+    },
     Keys(Vec<TimelineKeyRef>),
     Events(Vec<String>),
     Rows(Vec<TimelineRowId>),
@@ -31,6 +37,9 @@ pub(crate) const TIME: PropertySpec = field("selection_time", PropertyType::Floa
     .range(0., 1e6, 0.01)
     .preview();
 pub(crate) const VALUE: PropertySpec = field("selection_value", PropertyType::Float).preview();
+pub(crate) const MESH_VERTEX: PropertySpec = field("mesh_vertex", PropertyType::Text);
+pub(crate) const MESH_X: PropertySpec = field("mesh_local_x", PropertyType::Float).preview();
+pub(crate) const MESH_Y: PropertySpec = field("mesh_local_y", PropertyType::Float).preview();
 pub(crate) const INTERPOLATION: PropertySpec = field("interpolation", PropertyType::Text);
 pub(crate) const PRESET: PropertySpec = field("easing_preset", PropertyType::Text);
 pub(crate) const FRAME_STEP: PropertySpec = field("frame_step", PropertyType::Double)
@@ -44,7 +53,7 @@ pub(crate) const EVENT: PropertySpec = field("event_value", PropertyType::Text).
 
 pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<TimelineTarget> {
     let InspectionSource::Animation {
-        object: None,
+        object,
         channels,
         keys,
         events,
@@ -53,6 +62,24 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     else {
         return None;
     };
+    let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
+        let projection = editor.timeline_baseline_projection()?;
+        projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
+        let vertex = editor.mesh_deform_vertex(mesh, key.as_ref())?;
+        let animation = editor.animation()?;
+        let time = (!animation.playing && key.is_none()).then_some(animation.edit_time.to_bits());
+        Some(TimelineTarget::MeshDeform {
+            mesh: mesh.into(),
+            vertex,
+            key,
+            time,
+        })
+    };
+    if let Some(object) = object {
+        return (object.kind == ObjectKind::Mesh)
+            .then(|| mesh_target(&object.id, None))
+            .flatten();
+    }
     if !keys.is_empty() && !events.is_empty() {
         return Some(TimelineTarget::Mixed {
             keys: keys.len(),
@@ -60,12 +87,22 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         });
     }
     if !keys.is_empty() {
+        if let [key] = keys.as_slice()
+            && let Some(projection) = editor.timeline_baseline_projection()
+            && let Some(track) = projection.tracks.get(&key.track_id)
+            && let TimelineChannelId::MeshDeform(mesh) = &track.channel
+        {
+            return mesh_target(mesh, Some(key.clone()));
+        }
         return Some(TimelineTarget::Keys(keys.clone()));
     }
     if !events.is_empty() {
         return Some(TimelineTarget::Events(events.clone()));
     }
     if channels.len() == 1 && channels[0] != TimelineRowId::Events {
+        if let TimelineRowId::Channel(TimelineChannelId::MeshDeform(mesh)) = &channels[0] {
+            return mesh_target(mesh, None);
+        }
         return Some(TimelineTarget::Channel {
             row: channels[0].clone(),
             // Playing samples update the same controls; paused edits retain
@@ -104,6 +141,30 @@ fn presets<const RESTRICTED_ONLY: bool>(_: &Document) -> Vec<Choice> {
 }
 
 impl TimelineTarget {
+    pub(crate) fn choices(&self, document: &Document, id: PropertyKey) -> Option<Vec<Choice>> {
+        let Self::MeshDeform { mesh, .. } = self else {
+            return None;
+        };
+        if id != MESH_VERTEX.key {
+            return None;
+        }
+        let state = document.skeletal_document();
+        Some(
+            state
+                .mesh(mesh)?
+                .vertex_ids
+                .iter()
+                .map(|id| {
+                    let value = id.to_string();
+                    Choice {
+                        label: value.clone().into(),
+                        value,
+                    }
+                })
+                .collect(),
+        )
+    }
+
     fn projection(
         &self,
         editor: &Editor,
@@ -117,6 +178,32 @@ impl TimelineTarget {
             return FormDefinition::default();
         };
         match self {
+            Self::MeshDeform { mesh, key, .. } => {
+                let editable = projection
+                    .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
+                    .is_some_and(|channel| channel.editable);
+                if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
+                    let mut time =
+                        TIME.range(0., projection.duration, 1. / f64::from(projection.fps));
+                    time.readonly = !key.time_editable;
+                    fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
+                }
+                let mut vertex =
+                    FieldSpec::new(MESH_VERTEX, "timeline.mesh_vertex", FieldEditor::Select);
+                vertex.searchable = true;
+                fields.push(vertex);
+                for (mut spec, label) in [
+                    (MESH_X, "timeline.mesh_local_x"),
+                    (MESH_Y, "timeline.mesh_local_y"),
+                ] {
+                    spec.readonly = !editable
+                        || key
+                            .as_ref()
+                            .and_then(|key| projection.key(key))
+                            .is_some_and(|key| !key.time_editable);
+                    fields.push(FieldSpec::new(spec, label, FieldEditor::Number));
+                }
+            }
             Self::Keys(keys) => {
                 if keys.len() == 1
                     && let Some(key) = projection.key(&keys[0])
@@ -214,7 +301,7 @@ impl TimelineTarget {
                 if let Some(row) = projection.rows.iter().find(|r| &r.id == row)
                     && let Some(channel) =
                         row.channel.as_ref().and_then(|id| projection.channel(id))
-                    && !matches!(channel.id, TimelineChannelId::Skeletal(_))
+                    && channel.id.has_scalar_value()
                     && (row.track_id.is_some() || channel.tracks.len() <= 1)
                 {
                     let (min, max) = channel.range.unwrap_or((-1e9, 1e9));
@@ -235,7 +322,9 @@ impl TimelineTarget {
                 field.drag_distance = Some(400.);
             }
         }
-        let navigation = (!projection.events.is_empty()).then(|| NavigationSpec {
+        let navigation = (!matches!(self, Self::MeshDeform { .. })
+            && !projection.events.is_empty())
+        .then(|| NavigationSpec {
             label: "timeline.event_list",
             choices: projection
                 .events
@@ -256,6 +345,33 @@ impl TimelineTarget {
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
         let mut values = PropertyValues::new();
         match self {
+            Self::MeshDeform {
+                mesh,
+                vertex,
+                key,
+                time,
+            } => {
+                let time = if let Some(reference) = key {
+                    let key = projection
+                        .key(reference)
+                        .ok_or_else(|| anyhow::anyhow!("Key no longer exists"))?;
+                    values.insert(TIME.key, PropertyValue::Float(key.time as f32));
+                    key.time as f32
+                } else {
+                    let time = time
+                        .map(f32::from_bits)
+                        .unwrap_or_else(|| editor.animation().map_or(0., |a| a.edit_time));
+                    zipzi_editor_core::timeline_time(
+                        f64::from(time),
+                        projection.fps,
+                        editor.timeline_view().is_some_and(|view| view.snap),
+                    )?
+                };
+                let position = editor.mesh_deform_position(mesh, *vertex, time)?;
+                values.insert(MESH_VERTEX.key, PropertyValue::Text(vertex.to_string()));
+                values.insert(MESH_X.key, PropertyValue::Float(position.x));
+                values.insert(MESH_Y.key, PropertyValue::Float(position.y));
+            }
             Self::Keys(keys) => {
                 anyhow::ensure!(
                     keys.iter().all(|key| projection.key(key).is_some()),
@@ -339,7 +455,7 @@ impl TimelineTarget {
                     .find(|r| &r.id == row)
                     .ok_or_else(|| anyhow::anyhow!("Channel no longer exists"))?;
                 if let Some(channel) = row.channel.as_ref().and_then(|id| projection.channel(id))
-                    && !matches!(channel.id, TimelineChannelId::Skeletal(_))
+                    && channel.id.has_scalar_value()
                 {
                     let value =
                         projection
@@ -377,6 +493,26 @@ impl TimelineTarget {
         anyhow::ensure!(!spec.binding.readonly, "This property is read only");
         spec.binding.validate(value)?;
         Ok(match self {
+            Self::MeshDeform { key: Some(key), .. } if id == TIME.key => TimelineCommand::SetKey {
+                key: key.clone(),
+                time: value.number().unwrap(),
+                value: 0.,
+            },
+            Self::MeshDeform {
+                mesh, vertex, key, ..
+            } if [MESH_X.key, MESH_Y.key].contains(&id) => TimelineCommand::WriteMeshDeform {
+                mesh: mesh.clone(),
+                vertex: *vertex,
+                selected_key: key.clone(),
+                x: changes
+                    .get(&MESH_X.key)
+                    .and_then(PropertyValue::number)
+                    .map(|value| value as f32),
+                y: changes
+                    .get(&MESH_Y.key)
+                    .and_then(PropertyValue::number)
+                    .map(|value| value as f32),
+            },
             Self::Keys(keys) if id == INTERPOLATION.key => {
                 let PropertyValue::Text(kind) = value else {
                     anyhow::bail!("Invalid interpolation")
@@ -558,6 +694,15 @@ impl TimelineTarget {
     }
     pub(crate) fn title(&self, editor: &Editor) -> SharedString {
         match self {
+            Self::MeshDeform { mesh, .. } => self
+                .projection(editor)
+                .and_then(|projection| {
+                    projection
+                        .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
+                        .map(|channel| channel.name.clone())
+                })
+                .unwrap_or_else(|| t!("timeline.mesh_deforms").into_owned())
+                .into(),
             Self::Keys(keys) => t!("timeline.selected_keys", count = keys.len()).into(),
             Self::Events(events) => t!("properties.selected_events", count = events.len()).into(),
             Self::Channel { row, .. } => self

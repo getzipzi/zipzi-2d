@@ -539,6 +539,7 @@ impl TimelineProjection {
                     .map(|motion| motion.channels.as_ref()),
             );
         }
+        result.append_mesh_deforms(&model, clip);
         Arc::make_mut(&mut result.rows).push(TimelineRow::group(
             TimelineRowId::Events,
             "Events".into(),
@@ -546,6 +547,60 @@ impl TimelineProjection {
         ));
         result.events.sort_by(|a, b| a.time.total_cmp(&b.time));
         Ok(result)
+    }
+
+    fn append_mesh_deforms(&mut self, model: &zipzi_core::state::DocumentState, clip: &MotionClip) {
+        let attached: HashSet<_> = model
+            .rig()
+            .into_iter()
+            .flat_map(|rig| &rig.attachments)
+            .map(|attachment| attachment.mesh_id.as_str())
+            .collect();
+        let meshes = model
+            .mesh_order()
+            .iter()
+            .filter_map(|id| model.mesh(id))
+            .filter(|mesh| !mesh.vertex_ids.is_empty() && !attached.contains(mesh.id.as_str()));
+        for (index, mesh) in meshes.enumerate() {
+            if index == 0 {
+                Arc::make_mut(&mut self.rows).push(TimelineRow::group(
+                    TimelineRowId::Category(TimelineCategory::MeshDeforms),
+                    "Mesh deform".into(),
+                    0,
+                ));
+            }
+            let track = clip
+                .skeletal
+                .as_ref()
+                .and_then(|motion| motion.channels.deforms.get(&mesh.id));
+            let channel = TimelineChannel {
+                id: TimelineChannelId::MeshDeform(mesh.id.clone()),
+                name: mesh.name.clone(),
+                runtime_id: mesh.runtime_id.clone(),
+                range: None,
+                curve_range: None,
+                default_value: 0.,
+                tracks: track.into_iter().map(|track| track.id.clone()).collect(),
+                editable: self.editable
+                    && !model.editor_state().get(&clip.id).locked
+                    && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
+                diagnostics: vec![],
+            };
+            if let Some(track) = track {
+                self.append_projected_skeletal_track(
+                    model,
+                    channel,
+                    &track.id,
+                    true,
+                    None,
+                    track.keys.iter().map(|key| (key.id.as_str(), key.time, 0.)),
+                );
+            } else {
+                let id = channel.id.clone();
+                Arc::make_mut(&mut self.channels).push(channel);
+                self.append_channel(&id, 1);
+            }
+        }
     }
 
     fn append_skeletal_tracks(
@@ -688,6 +743,9 @@ impl TimelineProjection {
             self.append_timed_track(model, format!("{name} · Sequence"), track, false);
         }
         for (id, track) in &channels.deforms {
+            if model.mesh(id).is_some() {
+                continue;
+            }
             let name = attachment_name(id).unwrap_or(id);
             self.append_timed_track(model, format!("{name} · Deform"), track, true);
         }

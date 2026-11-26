@@ -369,7 +369,7 @@ impl PreparedRig {
                 return Err(invalid("Unknown linked attachment", source));
             }
         }
-        super::animation::validate_clips(doc, rig)?;
+        super::animation::validate_clips(doc, Some(rig))?;
         let solvers = rig
             .constraints
             .iter()

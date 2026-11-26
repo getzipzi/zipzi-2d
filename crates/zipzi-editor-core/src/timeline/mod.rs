@@ -4,6 +4,7 @@ pub use projection::*;
 mod editing;
 pub use editing::*;
 mod curve_settings;
+mod mesh_deform;
 pub use curve_settings::*;
 mod curve_geometry;
 mod identity;
@@ -28,6 +29,7 @@ pub enum TimelineChannelId {
         bone_id: String,
         channel: zipzi_core::skeleton::BoneChannel,
     },
+    MeshDeform(String),
     Skeletal(String),
     Unresolved {
         category: String,
@@ -37,7 +39,11 @@ pub enum TimelineChannelId {
 
 impl TimelineChannelId {
     pub(crate) fn visible_in(&self, mode: TimelineDisplayMode) -> bool {
-        mode == TimelineDisplayMode::Overview || !matches!(self, Self::Skeletal(_))
+        mode == TimelineDisplayMode::Overview || self.has_scalar_value()
+    }
+
+    pub fn has_scalar_value(&self) -> bool {
+        !matches!(self, Self::Skeletal(_) | Self::MeshDeform(_))
     }
 
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
@@ -52,7 +58,7 @@ impl TimelineChannelId {
             Self::PartOpacity(id) => T::PartOpacity {
                 part_id: id.clone(),
             },
-            Self::Bone { .. } | Self::Skeletal(_) => return None,
+            Self::Bone { .. } | Self::Skeletal(_) | Self::MeshDeform(_) => return None,
             Self::Unresolved {
                 category,
                 runtime_id,
@@ -89,6 +95,7 @@ pub enum TimelineCategory {
     Parts,
     Unresolved,
     Skeletal,
+    MeshDeforms,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -152,6 +159,7 @@ pub struct TimelineViewState {
     pub keys: BTreeSet<TimelineKeyRef>,
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
+    pub(crate) mesh_deform_vertices: HashMap<String, zipzi_core::VertexId>,
 }
 impl Default for TimelineViewState {
     fn default() -> Self {
@@ -171,6 +179,7 @@ impl Default for TimelineViewState {
             keys: BTreeSet::new(),
             events: BTreeSet::new(),
             reveal_row: None,
+            mesh_deform_vertices: HashMap::default(),
         }
     }
 }

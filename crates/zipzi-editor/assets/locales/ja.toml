@@ -677,6 +677,10 @@ evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
 skeleton = "スケルトン"
+mesh_deforms = "メッシュ変形"
+mesh_vertex = "頂点 ID"
+mesh_local_x = "ローカル X"
+mesh_local_y = "ローカル Y"
 loop_create = "Shift＋ドラッグまたは右クリックでループを作成"
 loop_from_playhead = "再生ヘッドからここまでをループ範囲に設定"
 loop_enable = "クリックしてループを有効化"

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::Status;
 pub use zipzi_contract::skeleton::*;
-mod animation;
+pub(crate) mod animation;
 mod constraints;
 pub use constraints::SkeletalPhysics;
 mod rig;

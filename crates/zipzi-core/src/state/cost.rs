@@ -116,6 +116,7 @@ impl Retained for Value {
 }
 macro_rules! no_extra {($($ty:ty),*$(,)?)=>{$(impl Retained for $ty{const HEAP_FREE:bool=true;fn retained(&self,_:&mut Footprint){}})*};}
 no_extra!(
+    crate::skeleton::MeshVertexOffset,
     f32,
     f64,
     i32,
@@ -153,7 +154,7 @@ fields! {
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [id, slots];
-    crate::skeleton::DeformKey => [id, values, interpolation];
+    crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
     crate::skeleton::Bone => [id, name, parent_id];

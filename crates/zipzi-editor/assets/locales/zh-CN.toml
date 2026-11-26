@@ -691,6 +691,10 @@ evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
 skeleton = "骨架"
+mesh_deforms = "网格形变"
+mesh_vertex = "顶点 ID"
+mesh_local_x = "局部 X"
+mesh_local_y = "局部 Y"
 loop_create = "Shift＋拖动或右键创建循环区间"
 loop_from_playhead = "从播放头到此处创建循环区间"
 loop_enable = "单击启用循环"

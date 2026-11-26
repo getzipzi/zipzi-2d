@@ -11,6 +11,7 @@ pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &PreparedEvaluation,
     bone_worlds: &[crate::skeleton::BoneWorld],
+    channels: Option<&crate::skeleton::RigPoseChannels>,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let asset_slots = &prepared.assets;
@@ -137,6 +138,15 @@ pub(super) fn evaluate(
                 }
             }
 
+            if let Some(offsets) = channels.and_then(|channels| channels.deforms.get(id)) {
+                if offsets.len() != d.positions.len() * 2 {
+                    return Status::error("INVALID_MESH_DEFORM_SIZE", id);
+                }
+                for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
+                    point.x += offset[0];
+                    point.y += offset[1];
+                }
+            }
             if let super::prepared::SpaceParent::Bone(slot) = parent {
                 bone_worlds[slot].apply_points(&mut d.positions);
             }

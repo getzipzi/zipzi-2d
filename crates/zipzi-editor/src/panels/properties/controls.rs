@@ -1102,6 +1102,13 @@ impl PropertiesPanel {
                         self.target
                             .as_ref()
                             .and_then(|target| {
+                                if let Some(choices) = target
+                                    .timeline
+                                    .as_ref()
+                                    .and_then(|timeline| timeline.choices(document, id))
+                                {
+                                    return Some(choices);
+                                }
                                 (properties::provider(target.object.kind).choices)(
                                     document,
                                     &target.object,

@@ -87,6 +87,14 @@ Timeline 以当前键时刻的动作编辑预览为基准，将输入换算为�
 
 建模显示、动作编辑预览与播放共享基础姿势。播放的每个物理子步使用当时的参数和动作贡献求解。骨姿势关键形的修改会使旧输入的回放失效。测试覆盖共用参数的前臂和袖口 Warp、首键前与精确键时、交叉淡化、倒带、Spine 加权路径与有序约束、连续与重放物理，并验证 Cubism 导入后补骨的 SDK 和 Timeline 结果一致，复制动作并保存重开后仍可编辑。[Editor 回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) · [Spine 约束与物理回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
 
+### 阶段 4 普通 Mesh 的 deform 轨道
+
+v32 在原有动作 deform 轨道中加入普通 Mesh 目标。SDK 可按稳定顶点 ID 在空动作写入偏移，一次编辑创建轨道与首键。同刻更新保留原键 ID，并保留该键中其他顶点的偏移。两键间按线性插值合成，首键前使用零偏移。参数采样和 BlendShape 得到基础形状后，在 Mesh 局部空间加上动作偏移，再应用父空间变换。[SDK、求值与存档回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
+
+普通 Mesh 改变顶点存储顺序时，动作键仍指向同一顶点。若编辑移除了动作仍引用的顶点，候选会原子失败。Animation 中可从对象列表或 Timeline 选中 Mesh，在属性面板按顶点 ID 选择顶点并输入局部 X 或 Y。时间轴的菱形按钮可写入当前姿势。新键按吸附后的时刻取基础形状，选中已有键时按键时刻取样并保留其 ID。时间轴也支持改时和删除。[写键与保存重开回归](../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs) · [时间轴改时回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
+
+加权键、独立蒙皮绑定和拓扑重映射留在本阶段后续工作中。
+
 ## 格式升级与验收
 
 - **版本策略。** 从 v22 起保留打开能力。第一阶段在可无损投影时继续写 v27；首个 v27 无法承载的载荷随新的文档版本一起发布。按旧版本先恢复其语义，例如 v22 动作段和 v25/v26 刚性附件隐式槽骨父级，再转入新模型。每个受支持版本均测试打开、以当前版本保存、重开。[版本分派与隐式父级升级](../../crates/zipzi-project/src/codec/state_decode.rs) · [兼容性用例](../../crates/zipzi-project/tests/native_compatibility.rs)

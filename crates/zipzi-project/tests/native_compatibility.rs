@@ -657,17 +657,19 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
     wire["format_version"] = 29.into();
     assert_eq!(wire, historical);
 
-    let mut v30 = project_json(&archive);
-    v30["format_version"] = 30.into();
-    let file = temp.path().join("timed-tracks-v30.zipzi");
-    fs::write(&file, replace_project_json(&archive, &v30)).unwrap();
-    let loaded = io.load(&file, || true).unwrap();
-    let current = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    assert_eq!(
-        project_json(&current)["format_version"],
-        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
-    );
-    assert_eq!(load_native(&current).unwrap().motion(id), Some(motion));
+    for version in [30, 31] {
+        let mut older = project_json(&archive);
+        older["format_version"] = version.into();
+        let file = temp.path().join(format!("timed-tracks-v{version}.zipzi"));
+        fs::write(&file, replace_project_json(&archive, &older)).unwrap();
+        let loaded = io.load(&file, || true).unwrap();
+        let current = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        assert_eq!(
+            project_json(&current)["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
+        assert_eq!(load_native(&current).unwrap().motion(id), Some(motion));
+    }
 }
 
 #[test]

@@ -39,21 +39,48 @@ pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
     Ok(last)
 }
 
-pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<(), Status> {
-    let bones: HashSet<_> = rig.bones.iter().map(|b| &b.id).collect();
-    let slots: HashMap<_, _> = rig.slots.iter().map(|s| (&s.id, s)).collect();
-    let attachments: HashMap<_, _> = rig.attachments.iter().map(|a| (&a.id, a)).collect();
+pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> Result<(), Status> {
+    let bones: HashSet<_> = rig
+        .into_iter()
+        .flat_map(|r| &r.bones)
+        .map(|b| &b.id)
+        .collect();
+    let slots: HashMap<_, _> = rig
+        .into_iter()
+        .flat_map(|r| &r.slots)
+        .map(|s| (&s.id, s))
+        .collect();
+    let attachments: HashMap<_, _> = rig
+        .into_iter()
+        .flat_map(|r| &r.attachments)
+        .map(|a| (&a.id, a))
+        .collect();
+    let attached_meshes: HashSet<_> = attachments.values().map(|a| a.mesh_id.as_str()).collect();
     let mut names = HashSet::new();
     for motion in doc.skeletal_motions() {
         if !names.insert(&motion.binding_name) {
             return Err(invalid("Invalid motion binding identity"));
         }
         let clip = &motion.channels;
+        if rig.is_none()
+            && (!clip.scalars.is_empty()
+                || !clip.attachments.is_empty()
+                || !clip.physics_resets.is_empty()
+                || !clip.draw_order.keys.is_empty()
+                || !clip.sequences.is_empty())
+        {
+            return Err(Status::error(
+                "MISSING_RIG",
+                "Skeletal motion requires a skeleton",
+            ));
+        }
         let mut channels = HashSet::new();
         for t in &clip.scalars {
             let valid = match t.channel {
                 Channel::Bone(_) => bones.contains(&t.target),
-                Channel::Constraint(_) => rig.constraints.iter().any(|c| c.id == t.target),
+                Channel::Constraint(_) => {
+                    rig.is_some_and(|r| r.constraints.iter().any(|c| c.id == t.target))
+                }
                 _ => slots.contains_key(&t.target),
             };
             if !valid || !channels.insert((&t.target, t.channel)) {
@@ -77,11 +104,11 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
             times(t.keys.iter().map(|k| k.time))?;
         }
         for (id, track) in &clip.physics_resets {
-            if !rig
-                .constraints
-                .iter()
-                .any(|c| c.id == *id && matches!(c.kind, ConstraintKind::Physics(_)))
-            {
+            if !rig.is_some_and(|r| {
+                r.constraints
+                    .iter()
+                    .any(|c| c.id == *id && matches!(c.kind, ConstraintKind::Physics(_)))
+            }) {
                 return Err(invalid("Invalid physics reset target"));
             }
             times(track.keys.iter().map(|key| key.time))?;
@@ -111,10 +138,18 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
         }
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
+            if let Some(mesh) = doc.get_mesh(id) {
+                if attached_meshes.contains(id.as_str()) {
+                    return Err(Status::error("ATTACHMENT_DEFORM_TARGET", id));
+                }
+                validate_mesh_deform_keys(mesh, keys)?;
+                continue;
+            }
             let a = attachments
                 .get(id)
                 .ok_or_else(|| invalid("Unknown deform target"))?;
             let n = rig
+                .expect("attachment has a rig")
                 .controls
                 .get(id)
                 .map(|c| c.vertices.len())
@@ -126,9 +161,10 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
                 .map_or(n, |w| w.iter().map(|v| v.influences.len()).sum());
             times(keys.iter().map(|k| k.time))?;
             for (i, k) in keys.iter().enumerate() {
-                if k.offset
-                    .checked_add(k.values.len())
-                    .is_none_or(|v| v > count)
+                if k.vertex_offsets.is_some()
+                    || k.offset
+                        .checked_add(k.values.len())
+                        .is_none_or(|v| v > count)
                     || !k.values.iter().all(|v| v.is_finite())
                 {
                     return Err(invalid("Invalid deform range"));
@@ -140,6 +176,41 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: &Rig) -> Result<()
                         return Err(invalid("Invalid deform interpolation interval"));
                     }
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_mesh_deform_keys(mesh: &crate::Mesh, keys: &[DeformKey]) -> Result<(), Status> {
+    times(keys.iter().map(|key| key.time))?;
+    if keys.is_empty() || keys.windows(2).any(|pair| pair[0].time == pair[1].time) {
+        return Err(invalid("Mesh deform tracks require ordered distinct keys"));
+    }
+    let vertices: HashSet<_> = mesh.vertex_ids.iter().copied().collect();
+    for key in keys {
+        let offsets = key
+            .vertex_offsets
+            .as_ref()
+            .ok_or_else(|| invalid("Mesh deform keys require stable vertex IDs"))?;
+        if key.offset != 0
+            || !key.values.is_empty()
+            || key.interpolation.is_some()
+            || offsets
+                .windows(2)
+                .any(|pair| pair[0].vertex_id >= pair[1].vertex_id)
+        {
+            return Err(invalid("Invalid Mesh deform payload"));
+        }
+        for offset in offsets {
+            if !vertices.contains(&offset.vertex_id) {
+                return Err(Status::error(
+                    "MISSING_DEFORM_VERTEX",
+                    format!("{}: {}", mesh.id, offset.vertex_id),
+                ));
+            }
+            if !offset.offset.x.is_finite() || !offset.offset.y.is_finite() {
+                return Err(invalid("Non-finite Mesh deform offset"));
             }
         }
     }

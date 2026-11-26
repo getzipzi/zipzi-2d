@@ -543,3 +543,100 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     );
     Ok(())
 }
+#[test]
+fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::Result<()> {
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    use zipzi_editor_core::{TimelineCategory, TimelineRowId};
+    use zipzi_sdk::MotionCurveEdit;
+
+    let (doc, _assets) = crate::support::rectangle_document(false)?;
+    let mesh = doc.layers()[0].id.clone();
+    let vertex_id = doc.skeletal_document().mesh(&mesh).unwrap().vertex_ids[0];
+    let mut editor = crate::support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    let (clip, track, key) = (id(600), id(602), id(603));
+    crate::support::publish_host(
+        &host,
+        client,
+        session,
+        "Create Mesh deform motion",
+        |commands| {
+            commands.edit_motion(MotionEdit::Create {
+                id: clip.clone(),
+                name: "Deform".into(),
+                registration_id: id(601),
+                destination: MotionContainer::Root,
+            })?;
+            commands.edit_motion_curve(
+                &clip,
+                MotionCurveEdit::WriteMeshDeformKey {
+                    mesh: mesh.clone(),
+                    vertex_id,
+                    track_id: track.clone(),
+                    key_id: key.clone(),
+                    time: 0.5,
+                    offset: zipzi_core::Vec2::new(2., 0.),
+                },
+            )
+        },
+    )?;
+    editor.sync_runtime()?;
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: clip.clone(),
+            entry: None,
+        },
+    )?;
+    editor.update_timeline_view(document, |view| view.snap = false)?;
+    let projection = editor.timeline_projection().unwrap();
+    assert!(
+        projection
+            .rows
+            .iter()
+            .any(|row| row.id == TimelineRowId::Category(TimelineCategory::MeshDeforms))
+    );
+    let reference = projection.tracks[&track].keys[0].reference.clone();
+    editor.execute_timeline(
+        document,
+        TimelineCommand::SetKey {
+            key: reference.clone(),
+            time: 0.75,
+            value: 0.,
+        },
+    )?;
+    let projection = editor.timeline_projection().unwrap();
+    assert_eq!(projection.key(&reference).unwrap().time, 0.75);
+    let state = editor.document().unwrap().skeletal_document();
+    let deform = &state
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&mesh];
+    assert_eq!(
+        deform.keys[0].vertex_offsets.as_ref().unwrap()[0].offset.x,
+        2.
+    );
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Delete {
+            keys: vec![reference],
+            events: vec![],
+        },
+    )?;
+    assert!(
+        !editor
+            .timeline_projection()
+            .unwrap()
+            .tracks
+            .contains_key(&track)
+    );
+    Ok(())
+}

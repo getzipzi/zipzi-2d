@@ -692,6 +692,10 @@ evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
 skeleton = "Skeleton"
+mesh_deforms = "Mesh deforms"
+mesh_vertex = "Vertex ID"
+mesh_local_x = "Local X"
+mesh_local_y = "Local Y"
 loop_create = "Shift-drag or right-click to create a loop"
 loop_from_playhead = "Create Loop Range from Playhead"
 loop_enable = "Click to enable loop"

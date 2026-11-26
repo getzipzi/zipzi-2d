@@ -71,6 +71,22 @@ impl MotionEditingPreview {
         &self.snapshot
     }
 
+    /// Read the raw clip's parameters for an authoring calculation that only
+    /// needs the parameter-driven shape.
+    pub fn sample_parameters(
+        document: &DocumentState,
+        clip: &MotionClip,
+        time: f32,
+    ) -> Result<PreviewValues, AnimationError> {
+        let mut preview = Self::new(document);
+        let snapshot = preview.sample_controls(Some(clip), time)?;
+        Ok(snapshot
+            .parameters
+            .iter()
+            .map(|(id, &value)| (id.clone(), value))
+            .collect())
+    }
+
     pub fn sample(
         &mut self,
         clip_id: Option<&str>,
@@ -116,6 +132,18 @@ impl MotionEditingPreview {
         } else {
             self.skeletal = None;
         }
+        self.sample_controls(clip, time)
+    }
+
+    fn sample_controls(
+        &mut self,
+        clip: Option<&MotionClip>,
+        time: f32,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        if !time.is_finite() || time < 0. {
+            return Err(AnimationError::InvalidTime);
+        }
+        let document = &self.document;
         let mut active = HashSet::new();
         if let Some(clip) = clip {
             for track in &clip.tracks {

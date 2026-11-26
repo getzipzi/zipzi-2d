@@ -478,6 +478,7 @@ mod physics_authoring;
 #[path = "physics_editing.rs"]
 mod physics_editing;
 
+mod mesh_deform_motion;
 mod support;
 
 #[path = "motion_library.rs"]

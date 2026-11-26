@@ -1,5 +1,6 @@
 //! Value-only curve algorithms. Commands install the resulting clip through Builder.
 //! No source registry, Session, history or publication state is retained here.
+mod mesh_deform;
 mod retiming;
 mod skeletal;
 use std::collections::{HashMap, HashSet};
@@ -581,19 +582,18 @@ impl CurveWorkspace {
             }
             let restricted = clip.restricted_beziers;
             let mut empty = HashSet::new();
-            let mut removed_bone_key = false;
+            let mut removed_skeletal_key = false;
             for (id, removed) in by_track {
                 if !clip.tracks.iter().any(|track| track.id == id) {
                     let skeletal = clip
                         .skeletal
                         .as_mut()
                         .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
-                    skeletal::delete_bone_keys(
-                        Arc::make_mut(&mut skeletal.channels),
-                        id,
-                        &removed,
-                    )?;
-                    removed_bone_key = true;
+                    let channels = Arc::make_mut(&mut skeletal.channels);
+                    if !mesh_deform::delete_keys(channels, id, &removed)? {
+                        skeletal::delete_bone_keys(channels, id, &removed)?;
+                    }
+                    removed_skeletal_key = true;
                     continue;
                 }
                 let track = track_mut(clip, id)?;
@@ -609,7 +609,7 @@ impl CurveWorkspace {
             }
             clip.tracks.retain(|t| !empty.contains(&t.id));
             clip.track_order.retain(|id| !empty.contains(id));
-            if removed_bone_key
+            if removed_skeletal_key
                 && clip.skeletal.as_ref().is_some_and(|motion| {
                     // An explicit binding name remains addressable even without pose keys.
                     motion.binding_name == clip.id

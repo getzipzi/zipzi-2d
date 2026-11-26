@@ -394,6 +394,9 @@ impl Timeline {
             TimelineRowId::Category(TimelineCategory::Skeletal) => {
                 t!("timeline.skeleton").into_owned()
             }
+            TimelineRowId::Category(TimelineCategory::MeshDeforms) => {
+                t!("timeline.mesh_deforms").into_owned()
+            }
             TimelineRowId::Category(TimelineCategory::Unresolved) => {
                 t!("timeline.unresolved").into_owned()
             }
@@ -574,24 +577,26 @@ impl Timeline {
             .and_then(|id| projection.channel(id))
         {
             if row.track_id.is_some() || channel.tracks.len() <= 1 {
-                let value = projection
-                    .raw_value(&channel.id, row.track_id.as_deref(), time)
-                    .unwrap_or(channel.default_value);
-                element = element.child(
-                    div().w(compact::rem(62.)).flex_shrink_0().child(
-                        self.number(
-                            values::Field::RowValue(row.id.clone()),
-                            value as f64,
-                            channel
-                                .range
-                                .map(|(a, b)| (a as f64, b as f64))
-                                .unwrap_or((-1e9, 1e9)),
-                            !channel.editable || !self.editable(window, cx),
-                            window,
-                            cx,
+                if channel.id.has_scalar_value() {
+                    let value = projection
+                        .raw_value(&channel.id, row.track_id.as_deref(), time)
+                        .unwrap_or(channel.default_value);
+                    element = element.child(
+                        div().w(compact::rem(62.)).flex_shrink_0().child(
+                            self.number(
+                                values::Field::RowValue(row.id.clone()),
+                                value as f64,
+                                channel
+                                    .range
+                                    .map(|(a, b)| (a as f64, b as f64))
+                                    .unwrap_or((-1e9, 1e9)),
+                                !channel.editable || !self.editable(window, cx),
+                                window,
+                                cx,
+                            ),
                         ),
-                    ),
-                );
+                    );
+                }
                 let row = row.clone();
                 let current = row
                     .keys
@@ -611,15 +616,34 @@ impl Timeline {
                         .disabled(!enabled)
                         .tooltip(t!("timeline.insert"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.execute(
-                                TimelineCommand::InsertKey {
-                                    channel: row.channel.clone().unwrap(),
-                                    track_id: row.track_id.clone(),
-                                    selected_key: current.clone(),
-                                },
-                                window,
-                                cx,
-                            );
+                            let channel = row.channel.clone().unwrap();
+                            let command =
+                                if let zipzi_editor_core::TimelineChannelId::MeshDeform(mesh) =
+                                    channel
+                                {
+                                    let Some(vertex) = this.owner.upgrade().and_then(|owner| {
+                                        owner
+                                            .read(cx)
+                                            .editor
+                                            .mesh_deform_vertex(&mesh, current.as_ref())
+                                    }) else {
+                                        return;
+                                    };
+                                    TimelineCommand::WriteMeshDeform {
+                                        mesh,
+                                        vertex,
+                                        selected_key: current.clone(),
+                                        x: None,
+                                        y: None,
+                                    }
+                                } else {
+                                    TimelineCommand::InsertKey {
+                                        channel,
+                                        track_id: row.track_id.clone(),
+                                        selected_key: current.clone(),
+                                    }
+                                };
+                            this.execute(command, window, cx);
                         })),
                 );
             }

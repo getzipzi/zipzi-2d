@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | super::CURRENT_DOCUMENT_VERSION => {
+        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | super::CURRENT_DOCUMENT_VERSION => {
             decode_wire::<MotionClip>(text)
         }
         _ => Err(Status::error(
@@ -119,6 +119,24 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         .iter()
         .filter_map(|clip| clip.skeletal.as_ref())
     {
+        if version < 32
+            && motion
+                .channels
+                .deforms
+                .values()
+                .any(|track| track.keys.iter().any(|key| key.vertex_offsets.is_some()))
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Vertex-addressed Mesh deform keys require document v32",
+            ));
+        }
+        if version < 32 && input.rig.is_none() {
+            return Err(Status::error(
+                "MISSING_RIG",
+                "Skeletal motion requires a skeleton",
+            ));
+        }
         let missing_id = match version {
             29 => motion
                 .channels

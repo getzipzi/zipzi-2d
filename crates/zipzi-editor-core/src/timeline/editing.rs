@@ -23,6 +23,13 @@ pub enum TimelineCommand {
         track_id: Option<String>,
         selected_key: Option<TimelineKeyRef>,
     },
+    WriteMeshDeform {
+        mesh: String,
+        vertex: zipzi_core::VertexId,
+        selected_key: Option<TimelineKeyRef>,
+        x: Option<f32>,
+        y: Option<f32>,
+    },
     MoveKeys {
         keys: Vec<TimelineKeyRef>,
         anchor: TimelineKeyRef,
@@ -99,6 +106,14 @@ impl TimelineCommand {
                 track_id,
                 selected_key,
             } => format!("write:{channel:?}:{track_id:?}:{selected_key:?}"),
+            Self::WriteMeshDeform {
+                mesh,
+                vertex,
+                selected_key,
+                ..
+            } => {
+                format!("mesh-deform:{mesh}:{vertex}:{selected_key:?}")
+            }
             Self::MoveKeys { keys, anchor, .. } => format!("move:{keys:?}:{anchor:?}"),
             Self::SetKey { key, .. } => format!("key:{key:?}"),
             Self::Delete { keys, events } => format!("delete:{keys:?}:{events:?}"),
@@ -162,6 +177,46 @@ impl TimelineEdit {
             Ok(settings.keys.iter().map(TimelineKeyRef::sdk).collect())
         };
         match command {
+            TimelineCommand::WriteMeshDeform {
+                mesh,
+                vertex,
+                selected_key,
+                x,
+                y,
+            } => {
+                let channel = projection
+                    .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
+                    .ok_or_else(|| anyhow::anyhow!("Mesh deform channel no longer exists"))?;
+                ensure!(channel.editable, "Mesh deform track is read only");
+                let time = if let Some(reference) = selected_key {
+                    let key = projection
+                        .key(reference)
+                        .filter(|_| channel.tracks.contains(&reference.track_id))
+                        .ok_or_else(|| anyhow::anyhow!("Mesh deform key no longer exists"))?;
+                    ensure!(key.time_editable, "Mesh deform key is read only");
+                    key.time as f32
+                } else {
+                    timeline_time(self.local_time, projection.fps, snap)?
+                };
+                let sample = super::mesh_deform::sample_mesh_deform(
+                    self.source.document(),
+                    &self.original_candidate,
+                    mesh,
+                    *vertex,
+                    time,
+                )?;
+                curves.push(MotionCurveEdit::WriteMeshDeformKey {
+                    mesh: mesh.clone(),
+                    vertex_id: *vertex,
+                    track_id: self.track_id.clone(),
+                    key_id: self.key_id.clone(),
+                    time,
+                    offset: zipzi_core::Vec2::new(
+                        x.map_or(sample.offset.x, |x| x - sample.base.x),
+                        y.map_or(sample.offset.y, |y| y - sample.base.y),
+                    ),
+                });
+            }
             TimelineCommand::WriteValue {
                 channel,
                 track_id,
@@ -955,7 +1010,9 @@ impl Editor {
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
             let may_insert = matches!(
                 command,
-                TimelineCommand::WriteValue { .. } | TimelineCommand::InsertKey { .. }
+                TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::InsertKey { .. }
+                    | TimelineCommand::WriteMeshDeform { .. }
             );
             let added: Vec<_> = if same_rows || !may_insert {
                 vec![]

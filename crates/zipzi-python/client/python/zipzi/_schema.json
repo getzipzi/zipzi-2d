@@ -3832,7 +3832,7 @@
           "skip": false
         },
         {
-          "doc": "Sparse range in the flattened XY array, in bind-point order.",
+          "doc": "Sparse range in the flattened XY array for an attachment timeline.",
           "name": "offset",
           "rust_name": "offset",
           "shape": {
@@ -3861,6 +3861,23 @@
             "item": {
               "kind": "ref",
               "name": "ScalarCurve"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Mesh-local offsets addressed by stable vertex ID for a Mesh timeline.",
+          "name": "vertex_offsets",
+          "rust_name": "vertex_offsets",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "MeshVertexOffset"
+              },
+              "kind": "sequence"
             },
             "kind": "optional"
           },
@@ -8052,6 +8069,33 @@
       "transparent": false,
       "tuple": false
     },
+    "MeshVertexOffset": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertex_id",
+          "rust_name": "vertex_id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "rust_name": "offset",
+          "shape": {
+            "kind": "ref",
+            "name": "Vec2"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::MeshVertexOffset",
+      "transparent": false,
+      "tuple": false
+    },
     "Model3Settings": {
       "doc": "Optional model3 export metadata, reference registrations and preserved extensions.",
       "fields": [
@@ -8819,6 +8863,69 @@
           "form": "record",
           "name": "write_bone_key",
           "rust_name": "WriteBoneKey"
+        },
+        {
+          "doc": "Write the XY contribution of a vertex in an ordinary Mesh. A key already\nat this time retains its identity and its offsets for other vertices.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "vertex_id",
+              "rust_name": "vertex_id",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "ref",
+                "name": "Vec2"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_mesh_deform_key",
+          "rust_name": "WriteMeshDeformKey"
         },
         {
           "fields": [

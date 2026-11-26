@@ -3,11 +3,11 @@ pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent},
     skeleton::{
-        BoneLocal, Channel, Rig, RigPoseChannels, RigPoseInput, ScalarCurve, SkeletalChannels,
-        SlotSelection,
+        BoneLocal, Channel, DeformKey, MeshVertexOffset, Rig, RigPoseChannels, RigPoseInput,
+        ScalarCurve, SkeletalChannels, SlotSelection,
     },
     state::DocumentState,
-    DrawableFrame, FrameEvaluator, PreviewValues, Status,
+    DrawableFrame, FrameEvaluator, PreviewValues, Status, VertexId,
 };
 
 pub(crate) fn reset_in_range(
@@ -47,6 +47,34 @@ pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) ->
 fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
 }
+
+/// Visit the contributions of both neighboring authored Mesh keyframes. The
+/// caller accumulates them by stable vertex ID, with missing offsets equal to zero.
+pub fn visit_mesh_deform_offsets(
+    keys: &[DeformKey],
+    time: f32,
+    mut visit: impl FnMut(MeshVertexOffset, f32),
+) {
+    let Some(index) = at(keys, time, |key| key.time) else {
+        return;
+    };
+    let a = &keys[index];
+    let b = keys.get(index + 1);
+    let mix = b.map_or(0., |b| (time - a.time) / (b.time - a.time));
+    for (key, weight) in std::iter::once((a, 1. - mix)).chain(b.map(|b| (b, mix))) {
+        if weight != 0. {
+            for offset in key.vertex_offsets.iter().flat_map(|offsets| offsets.iter()) {
+                visit(*offset, weight);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct BoundDeform {
+    size: usize,
+    vertex_slots: Option<std::collections::HashMap<VertexId, usize>>,
+}
 #[derive(Debug, Clone)]
 pub struct SkeletalClip {
     document: DocumentState,
@@ -54,7 +82,7 @@ pub struct SkeletalClip {
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
     targets: Vec<usize>,
-    deform_sizes: std::collections::HashMap<String, usize>,
+    deforms: std::collections::HashMap<String, BoundDeform>,
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
     duration: f32,
     physics: bool,
@@ -67,7 +95,7 @@ pub struct SkeletalSample<'a> {
 impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
-            locals: Some(&self.locals),
+            locals: (!self.locals.is_empty()).then_some(&self.locals),
             skin_id,
             slots: &self.slots,
             channels: Some(&self.channels),
@@ -91,29 +119,27 @@ impl SkeletalClip {
     }
 
     pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClip) -> Result<Self, Status> {
-        let rig = document
-            .rig()
-            .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
+        let rig = document.rig();
         let clip = &motion
             .skeletal
             .as_ref()
             .ok_or_else(|| Status::error("MISSING_CLIP", &motion.id))?
             .channels;
         let bones: std::collections::HashMap<_, _> = rig
-            .bones
-            .iter()
+            .into_iter()
+            .flat_map(|rig| &rig.bones)
             .enumerate()
             .map(|(i, b)| (&b.id, i))
             .collect();
         let slots: std::collections::HashMap<_, _> = rig
-            .slots
-            .iter()
+            .into_iter()
+            .flat_map(|rig| &rig.slots)
             .enumerate()
             .map(|(i, s)| (&s.id, i))
             .collect();
         let constraints: std::collections::HashMap<_, _> = rig
-            .constraints
-            .iter()
+            .into_iter()
+            .flat_map(|rig| &rig.constraints)
             .enumerate()
             .map(|(i, c)| (&c.id, i))
             .collect();
@@ -130,11 +156,35 @@ impl SkeletalClip {
                 .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", &t.target))
             })
             .collect::<Result<_, _>>()?;
-        let deform_sizes = rig
-            .attachments
-            .iter()
-            .filter(|a| clip.deforms.contains_key(&a.id))
-            .map(|a| {
+        let attachments: std::collections::HashMap<_, _> = rig
+            .into_iter()
+            .flat_map(|rig| &rig.attachments)
+            .filter(|attachment| clip.deforms.contains_key(&attachment.id))
+            .map(|attachment| (&attachment.id, attachment))
+            .collect();
+        let deforms = clip
+            .deforms
+            .keys()
+            .map(|id| {
+                if let Some(mesh) = document.mesh(id) {
+                    let slots = mesh
+                        .vertex_ids
+                        .iter()
+                        .enumerate()
+                        .map(|(index, &id)| (id, index))
+                        .collect();
+                    return Ok((
+                        id.clone(),
+                        BoundDeform {
+                            size: 2 * mesh.vertex_ids.len(),
+                            vertex_slots: Some(slots),
+                        },
+                    ));
+                }
+                let rig = rig.ok_or_else(|| Status::error("MISSING_DEFORM_TARGET", id))?;
+                let a = attachments
+                    .get(id)
+                    .ok_or_else(|| Status::error("MISSING_DEFORM_TARGET", id))?;
                 let n = a.weights.as_ref().map_or_else(
                     || {
                         rig.controls.get(&a.id).map_or_else(
@@ -150,9 +200,15 @@ impl SkeletalClip {
                     },
                     |v| v.iter().map(|w| w.influences.len()).sum(),
                 );
-                (a.id.clone(), 2 * n)
+                Ok((
+                    id.clone(),
+                    BoundDeform {
+                        size: 2 * n,
+                        vertex_slots: None,
+                    },
+                ))
             })
-            .collect();
+            .collect::<Result<_, Status>>()?;
         let last_event = motion
             .events
             .iter()
@@ -161,8 +217,8 @@ impl SkeletalClip {
             .fold(0., f32::max);
         let duration = clip.duration().max(last_event);
         let physics = rig
-            .constraints
-            .iter()
+            .into_iter()
+            .flat_map(|rig| &rig.constraints)
             .any(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)));
         Ok(Self {
             physics,
@@ -171,7 +227,7 @@ impl SkeletalClip {
             channels: clip.clone(),
             source_events: motion.events.clone(),
             targets,
-            deform_sizes,
+            deforms,
             events: Default::default(),
             duration,
         })
@@ -245,7 +301,7 @@ impl SkeletalClip {
 
     fn sample_rig(
         &self,
-        rig: &Rig,
+        rig: Option<&Rig>,
         time: f32,
         base: &[BoneLocal],
     ) -> Result<SkeletalSample<'_>, Status> {
@@ -273,7 +329,7 @@ impl SkeletalClip {
                         .insert(p, v);
                 }
                 c => {
-                    let slot = &rig.slots[index];
+                    let slot = &rig.expect("validated slot channel").slots[index];
                     let component = match c {
                         Channel::SlotRed => 0,
                         Channel::SlotGreen => 1,
@@ -307,7 +363,11 @@ impl SkeletalClip {
                 continue;
             };
             let k = &keys[i];
-            let count = rig.sequences.get(id).map_or(1, |s| s.frames.len());
+            let count = rig
+                .expect("validated sequence")
+                .sequences
+                .get(id)
+                .map_or(1, |s| s.frames.len());
             use zipzi_core::skeleton::SequenceMode::*;
             let steps = if k.mode == Hold || k.delay == 0. {
                 0
@@ -341,7 +401,17 @@ impl SkeletalClip {
                 continue;
             };
             let a = &keys[i];
-            let mut offsets = vec![0.; self.deform_sizes[id]];
+            let target = &self.deforms[id];
+            let mut offsets = vec![0.; target.size];
+            if let Some(slots) = &target.vertex_slots {
+                visit_mesh_deform_offsets(keys, time, |vertex, weight| {
+                    let index = slots[&vertex.vertex_id] * 2;
+                    offsets[index] += vertex.offset.x * weight;
+                    offsets[index + 1] += vertex.offset.y * weight;
+                });
+                channels.deforms.insert(id.clone(), offsets);
+                continue;
+            }
             offsets[a.offset..a.offset + a.values.len()].copy_from_slice(&a.values);
             if let Some(b) = keys.get(i + 1) {
                 let mix = a.interpolation.as_ref().map_or_else(
@@ -382,12 +452,9 @@ impl SkeletalClip {
         evaluator: &mut FrameEvaluator,
         out: &mut DrawableFrame,
     ) -> Result<(), Status> {
-        let rig = document
-            .rig()
-            .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
-        let bound = self.document.rig().expect("bound rig");
+        let rig = document.rig();
         if self.document.content_id() != document.content_id() {
-            if rig.id != bound.id {
+            if rig.map(|rig| &rig.id) != self.document.rig().map(|rig| &rig.id) {
                 return Err(Status::error(
                     "STALE_CLIP_BINDING",
                     "Skeleton identity changed",
@@ -467,7 +534,7 @@ impl<'a> SkeletalPlayer<'a> {
                 "Expected nonnegative seconds",
             ));
         }
-        let rig = self.document.rig().expect("bound rig");
+        let rig = self.document.rig();
         if !self.clip.physics {
             return self.clip.sample_rig(rig, time, base);
         }
@@ -512,7 +579,7 @@ impl<'a> SkeletalSample<'a> {
             channels: Default::default(),
         }
     }
-    fn blend(&mut self, rig: &Rig, other: Self, w: f32) {
+    fn blend(&mut self, rig: Option<&Rig>, other: Self, w: f32) {
         if w == 0. {
             return;
         }
@@ -539,7 +606,7 @@ impl<'a> SkeletalSample<'a> {
             a.sequences = b.sequences;
             a.skins = b.skins;
         }
-        for slot in &rig.slots {
+        for slot in rig.into_iter().flat_map(|rig| &rig.slots) {
             let next = b.colors.get(&slot.id);
             if next.is_some() || a.colors.contains_key(&slot.id) {
                 let old = a.colors.entry(slot.id.clone()).or_insert(slot.color);
@@ -565,7 +632,7 @@ impl<'a> SkeletalSample<'a> {
                 *x = lerp(*x, y);
             }
         }
-        for c in &rig.constraints {
+        for c in rig.into_iter().flat_map(|rig| &rig.constraints) {
             let next = b.constraints.get(&c.id);
             if next.is_none() && !a.constraints.contains_key(&c.id) {
                 continue;
@@ -607,9 +674,7 @@ impl SkeletalLibrary {
         weights: &[f32],
         base: &[BoneLocal],
     ) -> Result<Option<SkeletalSample<'a>>, Status> {
-        let Some(rig) = document.rig() else {
-            return Ok(None);
-        };
+        let rig = document.rig();
         let mut selected = Vec::new();
         for (i, p) in positions.iter().enumerate() {
             let id = &p.motion_id;

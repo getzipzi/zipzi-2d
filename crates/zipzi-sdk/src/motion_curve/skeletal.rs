@@ -5,6 +5,32 @@ use zipzi_core::skeleton::{
     SkeletalMotion, SkeletalTimedKey,
 };
 
+pub(super) fn authored_channels<'a>(
+    document: &DocumentBuilder,
+    clip_id: &str,
+    skeletal: &'a mut Option<SkeletalMotion>,
+) -> &'a mut SkeletalChannels {
+    let skeletal = skeletal.get_or_insert_with(|| {
+        let available = |name: &str| {
+            !document.motion_order().iter().any(|id| {
+                document
+                    .motion(id)
+                    .and_then(|clip| clip.skeletal.as_ref())
+                    .is_some_and(|skeletal| skeletal.binding_name == name)
+            })
+        };
+        let binding_name = std::iter::once(clip_id.to_owned())
+            .chain((2..).map(|n| format!("{clip_id} ({n})")))
+            .find(|name| available(name))
+            .unwrap();
+        SkeletalMotion {
+            binding_name,
+            channels: Arc::default(),
+        }
+    });
+    Arc::make_mut(&mut skeletal.channels)
+}
+
 pub(super) fn set_bone_interpolation(
     document: &DocumentBuilder,
     clip: &mut MotionClip,
@@ -73,25 +99,7 @@ impl CurveWorkspace {
             if value.is_some_and(|value| !value.is_finite()) {
                 return Err(error("INVALID_MOTION_VALUE", bone));
             }
-            let binding_name = || {
-                let available = |name: &str| {
-                    !document.motion_order().iter().any(|id| {
-                        document
-                            .motion(id)
-                            .and_then(|clip| clip.skeletal.as_ref())
-                            .is_some_and(|skeletal| skeletal.binding_name == name)
-                    })
-                };
-                std::iter::once(clip.id.clone())
-                    .chain((2..).map(|n| format!("{} ({n})", clip.id)))
-                    .find(|name| available(name))
-                    .unwrap()
-            };
-            let skeletal = clip.skeletal.get_or_insert_with(|| SkeletalMotion {
-                binding_name: binding_name(),
-                channels: Arc::new(SkeletalChannels::default()),
-            });
-            let channels = Arc::make_mut(&mut skeletal.channels);
+            let channels = authored_channels(document, &clip.id, &mut clip.skeletal);
             let target = Channel::Bone(channel);
             let Some(track) = channels
                 .scalars

@@ -277,7 +277,7 @@ fn evaluate_into(
         return status;
     }
     record_stage!(transforms);
-    let status = super::meshes::evaluate(doc, prepared, worlds, &mut state);
+    let status = super::meshes::evaluate(doc, prepared, worlds, pose.channels, &mut state);
     if !status.is_ok() {
         return status;
     }

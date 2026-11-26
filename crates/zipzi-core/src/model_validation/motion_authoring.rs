@@ -113,11 +113,21 @@ fn same_deform_intervals(
     next_at: usize,
 ) -> bool {
     let previous = |index: usize| index.checked_sub(1);
-    fn next_context(key: &DeformKey) -> (&str, f32, usize, &[f32]) {
-        (&key.id, key.time, key.offset, &key.values)
+    fn same_endpoint(before: &DeformKey, after: &DeformKey) -> bool {
+        before.id == after.id
+            && before.time == after.time
+            && before.offset == after.offset
+            && before.values == after.values
+            && before.vertex_offsets == after.vertex_offsets
     }
+    let next = before.get(at + 1);
+    let next_after = after.get(next_at + 1);
     previous(at).map(|index| &before[index]) == previous(next_at).map(|index| &after[index])
-        && before.get(at + 1).map(next_context) == after.get(next_at + 1).map(next_context)
+        && match (next, next_after) {
+            (None, None) => true,
+            (Some(before), Some(after)) => same_endpoint(before, after),
+            _ => false,
+        }
 }
 
 impl Model<'_> {

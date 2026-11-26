@@ -14,6 +14,112 @@ fn fixture() -> (Editor, tempfile::TempDir) {
     editor.select_motion(document, motion).unwrap();
     (editor, assets)
 }
+
+#[test]
+fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
+    let (mut editor, _assets) = fixture();
+    let document = editor.active_id().unwrap();
+    let clip = editor.create_timeline_motion(document).unwrap();
+    let model = editor.document().unwrap().skeletal_document();
+    let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
+    let row = zipzi_editor_core::TimelineRowId::Channel(
+        zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.id.clone()),
+    );
+    let vertex = mesh.vertex_ids[1];
+    editor.seek_timeline(document, 0.5).unwrap();
+    editor
+        .inspect_animation_resource(document, ObjectRef::new(ObjectKind::Mesh, &mesh.id))
+        .unwrap();
+    let initial = target(&editor).unwrap();
+    assert!(initial.editable(&editor));
+    let choices = initial
+        .timeline
+        .as_ref()
+        .unwrap()
+        .choices(editor.document().unwrap(), timeline::MESH_VERTEX.key)
+        .unwrap();
+    assert!(
+        choices
+            .iter()
+            .any(|choice| choice.value == vertex.to_string())
+    );
+
+    let mut form = PropertyForm::default();
+    form.sync_definition(
+        initial.definition(&editor),
+        initial.values(&editor).unwrap(),
+    );
+    form.set_value(
+        &timeline::MESH_VERTEX,
+        PropertyValue::Text(vertex.to_string()),
+    );
+    let select = form
+        .patch(initial.object.kind, timeline::MESH_VERTEX.key)
+        .unwrap();
+    let history = editor.document().unwrap().history_lengths();
+    initial.commit(&mut editor, select).unwrap();
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+
+    let selected = target(&editor).unwrap();
+    let values = selected.values(&editor).unwrap();
+    assert_eq!(
+        values[&timeline::MESH_VERTEX.key],
+        PropertyValue::Text(vertex.to_string())
+    );
+    let position = values[&timeline::MESH_X.key].number().unwrap();
+    form.sync_definition(selected.definition(&editor), values);
+    form.set_value(
+        &timeline::MESH_X,
+        PropertyValue::Float(position as f32 + 2.),
+    );
+    let patch = form
+        .patch(selected.object.kind, timeline::MESH_X.key)
+        .unwrap();
+    let token = begin_edit(&mut editor, &selected, &patch).unwrap();
+    update_edit(&mut editor, &token, &patch).unwrap();
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .rows
+            .iter()
+            .any(|r| r.id == row && r.keys.len() == 1)
+    );
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&clip)
+            .unwrap()
+            .skeletal
+            .is_none()
+    );
+    token.cancel(&mut editor);
+    assert!(editor.timeline_projection().unwrap().tracks.is_empty());
+
+    let selected = target(&editor).unwrap();
+    selected.commit(&mut editor, patch).unwrap();
+    editor.inspect_timeline_selection(document).unwrap();
+    let projection = editor.timeline_projection().unwrap();
+    let reference = projection.rows.iter().find(|r| r.id == row).unwrap().keys[0].clone();
+    editor
+        .reveal_timeline_keys(document, std::slice::from_ref(&reference))
+        .unwrap();
+    let key_target = target(&editor).unwrap();
+    let values = key_target.values(&editor).unwrap();
+    assert_eq!(
+        values[&timeline::MESH_X.key],
+        PropertyValue::Float(position as f32 + 2.)
+    );
+    assert_eq!(values[&timeline::TIME.key], PropertyValue::Float(0.5));
+    assert!(
+        !key_target
+            .definition(&editor)
+            .fields
+            .iter()
+            .any(|spec| spec.binding.key == timeline::INTERPOLATION.key)
+    );
+}
 fn select_key(editor: &mut Editor) -> zipzi_editor_core::TimelineKeyRef {
     let projection = editor.timeline_projection().unwrap();
     let key = projection.tracks.values().next().unwrap().keys[0]

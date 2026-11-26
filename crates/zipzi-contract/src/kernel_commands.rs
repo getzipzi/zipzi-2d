@@ -156,6 +156,16 @@ pub enum MotionCurveEdit {
         /// Additive offset, or a multiplier on scale channels. None samples the current contribution.
         value: Option<f32>,
     },
+    /// Write the XY contribution of a vertex in an ordinary Mesh. A key already
+    /// at this time retains its identity and its offsets for other vertices.
+    WriteMeshDeformKey {
+        mesh: String,
+        vertex_id: crate::model::VertexId,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        offset: crate::model::Vec2,
+    },
     DeleteKeys(Vec<MotionKeyRef>),
     Interpolation {
         keys: Vec<MotionKeyRef>,

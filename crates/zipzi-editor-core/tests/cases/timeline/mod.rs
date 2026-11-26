@@ -4,6 +4,7 @@ mod clips_keys;
 mod commands;
 mod common;
 mod curve_authoring;
+mod mesh_deform;
 mod navigation_scrub;
 mod playback_clipboard;
 mod range_playback;

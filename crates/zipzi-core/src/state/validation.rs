@@ -326,11 +326,8 @@ impl Content {
                 .map(|(i, id)| (id, i))
                 .collect();
             crate::skeleton::PreparedRig::new(&model, rig, &meshes)?;
-        } else if self.motions.shared_map().values().any(|clip| clip.skeletal.is_some()) {
-            return Err(Status::error(
-                "MISSING_RIG",
-                "Skeletal motion requires a skeleton",
-            ));
+        } else {
+            crate::skeleton::animation::validate_clips(&model, None)?;
         }
         Ok(())
     }

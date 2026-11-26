@@ -717,6 +717,31 @@ class Lifecycle:
 
 
 class LocalLifecycle(Lifecycle,unittest.TestCase):
+    def test_write_mesh_deform_key_without_a_rig(self):
+        with zipzi.local() as runtime:
+            session = runtime.sessions.create()
+            mesh, asset, clip, entry, track, key = (str(uuid4()) for _ in range(6))
+            vertices = (42, 7, 99)
+            positions = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
+            offset = v.Vec2(x=2, y=0)
+            with session.draft('Mesh deform') as draft:
+                draft.apply(
+                    v.CommandCreateAsset(id=asset, name='pixel'),
+                    v.CommandCreateMesh(spec=v.MeshCreateSpec(id=mesh, name='Triangle', texture_asset_id=asset,
+                        geometry=v.MeshGeometry(vertex_ids=vertices, positions=positions, uvs=positions,
+                                                triangles=(vertices,)))),
+                    v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name='Deform', registration_id=entry, destination=v.MotionContainerRoot())),
+                    v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteMeshDeformKey(
+                        mesh=mesh, vertex_id=42, track_id=track, key_id=key, time=0.5, offset=offset)),
+                )
+            request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            motion, = session.query(request).records(v.MotionClip)
+            deform = motion.skeletal.channels.deforms[mesh]
+            sample, = deform.keys
+            self.assertEqual((deform.id, sample.id), (track, key))
+            self.assertEqual(sample.vertex_offsets, (v.MeshVertexOffset(vertex_id=42, offset=offset),))
+
     def test_write_bone_keys_in_empty_motion(self):
         with zipzi.local() as runtime:
             session = runtime.sessions.create()

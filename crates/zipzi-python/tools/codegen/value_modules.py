@@ -18,6 +18,7 @@ SPECIAL = {
     "SceneBinding": "bindings",
     "SceneKeyform": "bindings",
     "BoneKeyform": "bindings",
+    "MeshVertexOffset": "motion",
     "SceneTrack": "bindings",
     "SceneReference": "scene",
     "ShapeTarget": "bindings",

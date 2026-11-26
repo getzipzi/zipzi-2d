@@ -54,7 +54,10 @@ impl PropertyTarget {
     pub(crate) fn sample_time(&self, editor: &Editor) -> Option<u32> {
         matches!(
             self.timeline,
-            Some(timeline::TimelineTarget::Channel { .. })
+            Some(
+                timeline::TimelineTarget::Channel { .. }
+                    | timeline::TimelineTarget::MeshDeform { key: None, .. }
+            )
         )
         .then(|| editor.animation().map_or(0., |a| a.edit_time).to_bits())
     }
@@ -156,6 +159,12 @@ impl PropertyTarget {
                 super::target(editor).as_ref() == Some(self),
                 "Selection changed"
             );
+            if let timeline::TimelineTarget::MeshDeform { mesh, .. } = target
+                && let Some(PropertyValue::Text(vertex)) =
+                    patch.changes.get(&timeline::MESH_VERTEX.key)
+            {
+                return editor.select_mesh_deform_vertex(self.document, mesh, vertex.parse()?);
+            }
             let command = target.command(editor, &patch.changes)?;
             editor.execute_timeline(self.document, command)
         } else {
@@ -170,6 +179,16 @@ impl PropertyTarget {
         if self.is_parameter_mapping() {
             return editor.active_id() == Some(self.document)
                 && editor.editing_context() == Some(self.context);
+        }
+        if let Some(timeline::TimelineTarget::MeshDeform { mesh, .. }) = &self.timeline {
+            return editor.animation().is_some_and(|a| !a.playing)
+                && editor.timeline_projection().is_some_and(|projection| {
+                    projection
+                        .channel(&zipzi_editor_core::TimelineChannelId::MeshDeform(
+                            mesh.clone(),
+                        ))
+                        .is_some_and(|channel| channel.editable)
+                });
         }
         if self.object.kind == ObjectKind::Deformer
             && editor

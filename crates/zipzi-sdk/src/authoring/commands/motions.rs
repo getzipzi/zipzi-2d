@@ -45,6 +45,16 @@ impl Commands<'_> {
                     value,
                 } => workspace
                     .write_bone_key(document, &bone, channel, &track_id, &key_id, time, value)?,
+                E::WriteMeshDeformKey {
+                    mesh,
+                    vertex_id,
+                    track_id,
+                    key_id,
+                    time,
+                    offset,
+                } => workspace.write_mesh_deform_key(
+                    document, &mesh, vertex_id, &track_id, &key_id, time, offset,
+                )?,
                 E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
                 E::Interpolation { keys, kind } => {
                     workspace.set_interpolation(document, &keys, kind)?

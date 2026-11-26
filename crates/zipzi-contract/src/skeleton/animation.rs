@@ -132,10 +132,28 @@ pub struct DeformKey {
     #[serde(default)]
     pub id: String,
     pub time: f32,
-    /// Sparse range in the flattened XY array, in bind-point order.
+    /// Sparse range in the flattened XY array for an attachment timeline.
     pub offset: usize,
     pub values: SharedVec<f32>,
     pub interpolation: Option<ScalarCurve>,
+    /// Mesh-local offsets addressed by stable vertex ID for a Mesh timeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertex_offsets: Option<SharedVec<MeshVertexOffset>>,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MeshVertexOffset {
+    pub vertex_id: crate::model::VertexId,
+    pub offset: crate::model::Vec2,
 }
 
 #[derive(
