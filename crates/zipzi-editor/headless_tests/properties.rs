@@ -57,7 +57,7 @@ fn deformer_properties_part_and_parent_choices_use_native_plans(cx: &mut TestApp
         );
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    choose_deformer_reference(&h, "property-select-parent_id", "No deformer", cx);
+    choose_deformer_reference(&h, "property-select-parent_id", "Model space", cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(

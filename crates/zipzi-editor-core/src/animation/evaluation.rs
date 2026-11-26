@@ -15,6 +15,18 @@ pub struct AnimationCanvasGeometry {
     pub(crate) meshes: Option<Arc<crate::CanvasScene>>,
 }
 
+impl AnimationCanvasGeometry {
+    /// Visible vertex identities and positions from the rendered editing pose.
+    pub fn mesh_vertices(&self, id: &str) -> Option<&[(zipzi_core::VertexId, crate::ModelPoint)]> {
+        let scene = self.meshes.as_ref()?;
+        if scene.mesh_visible(id) {
+            Some(&scene.mesh(id)?.vertices)
+        } else {
+            None
+        }
+    }
+}
+
 /// Background-owned SDK adapter. Immutable descriptions make latest-request
 /// coalescing safe: each recipe contains the motion and full expression schedule.
 #[derive(Default)]

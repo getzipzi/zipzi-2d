@@ -10,6 +10,8 @@ mod animation;
 mod canvas;
 #[path = "cases/canvas_objects/mod.rs"]
 mod canvas_objects;
+#[path = "cases/canvas_rig_roundtrip.rs"]
+mod canvas_rig_roundtrip;
 #[path = "cases/commands.rs"]
 mod commands;
 #[path = "cases/document.rs"]

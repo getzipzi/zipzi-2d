@@ -1,8 +1,8 @@
 # Editor 画布创作方案：画骨链、摆姿势与直接打键
 
-**状态：分批实施。** 2026-11-27，以 `474e48cb`、原生文档 v35 为基线。目标是让作者在 Modeling 沿着原画画出肩、肘、腕，将袖口 Warp 挂到前臂；切到 Animation，在两个时刻拖动前臂做出挥手动作，再拖袖口顶点修正轮廓。保存重开后，骨链、参数关键形和动作键均可继续编辑。[原生模型与已有创作能力](unified-native-document.md) · [Bone 与 Warp 的绑定语义](modeling-rig-warp.md)
+**状态：四批已实施。** 2026-11-27，以 `474e48cb`、原生文档 v35 为基线。作者可以在 Modeling 沿着原画画出肩、肘、腕，将袖口 Warp 挂到前臂。切到 Animation，在两个时刻拖动前臂做出挥手动作，再拖袖口顶点修正轮廓。保存重开后，骨链、参数关键形和动作键均可继续编辑。[原生模型与已有创作能力](unified-native-document.md) · [Bone 与 Warp 的绑定语义](modeling-rig-warp.md)
 
-两个视口共用命中测试、骨骼手柄和拖动计算。每个视口保有自己的相机、已显示帧和工具入口，Modeling 与 Animation 各自决定把拖动写到哪里。第一批交付是**在两个视口拖转同一根无约束骨**。后续分批交付建链、换父和顶点动作键。已有蒙皮作为顶点动画的输入；创建蒙皮、刷骨权重、创建约束和编排换装轨道属于后续创作工具。
+两个视口共用命中测试、骨骼手柄和拖动计算。每个视口保有自己的相机、已显示帧和工具入口，Modeling 与 Animation 各自决定把拖动写到哪里。第一批在两个视口接通同一根无约束骨的旋转手柄，随后实现建链、换父和顶点动作键。顶点动画使用文档中已有的蒙皮。创建蒙皮、刷骨权重、创建约束和编排换装轨道属于后续创作工具。
 
 ## 拖动会修改什么
 
@@ -17,9 +17,9 @@
 
 ## 两个 viewport 怎样共用编辑能力
 
-| 现有入口 | 实施改动 |
+| 实施前的入口 | 实施改动 |
 | --- | --- |
-| 两个 GPUI 面板都建立在 `ViewportSurface` 上，已有导航、焦点、指针捕获和工具栏注册。Animation 目前传入空的工具输入处理函数。 | 保留两个面板注册和独立视图状态。让当前工具决定左键用于平移、选取或拖动；中键导航、Esc、失焦和捕获释放沿用公共入口。在 Animation 的编辑模式接入骨与顶点工具，在 Modeling 保留拓扑、Glue 和 Warp 工具。[共用表面](../../crates/zipzi-editor/src/viewports/mod.rs) · [Animation 入口](../../crates/zipzi-editor/src/viewports/animation.rs) |
+| 两个 GPUI 面板都建立在 `ViewportSurface` 上，已有导航、焦点、指针捕获和工具栏注册。Animation 原先传入空的工具输入处理函数。 | 保留两个面板注册和独立视图状态。让当前工具决定左键用于平移、选取或拖动；中键导航、Esc、失焦和捕获释放沿用公共入口。在 Animation 的编辑模式接入骨与顶点工具，在 Modeling 保留拓扑、Glue 和 Warp 工具。[共用表面](../../crates/zipzi-editor/src/viewports/mod.rs) · [Animation 入口](../../crates/zipzi-editor/src/viewports/animation.rs) |
 | Modeling 的已显示 `CanvasFrame` 携带可拾取几何。当前骨叠加从 setup 或建模参数重建骨矩阵。Animation 后台已经求出动作帧，交给面板的已显示对象携带图像、快照、投影和帧身份。 | 为可编辑的显示帧提供只读几何。动作求值时从同次姿势计算取出实际骨矩阵、活动附件和可见顶点；图像与几何使用同一个视口投影并一起发布。避免从建模 setup 重算动画手柄。普通播放无需为每帧准备顶点命中数据，多视口可复用同一姿势的模型空间数据。[建模骨叠加](../../crates/zipzi-editor-core/src/picking/scene.rs) · [动作求值](../../crates/zipzi-editor-core/src/animation/evaluation.rs) · [动作帧交付](../../crates/zipzi-editor/src/animation.rs) |
 | 指针已有绑定到视口实例的交互 token；开始画布编辑时当前只接受 Modeling。Timeline 已有 begin、更新候选、取消和提交。 | 在现有捕获生命周期中增加动画姿势编辑。公共手柄接收按下时的几何与当前指针，给出目标局部值。Modeling 复用属性草稿，Animation 复用 Timeline 草稿。双轴平移若涉及两个骨通道，用一次草稿批量写入，任一通道不可写就取消整次操作。[视口交互所有权](../../crates/zipzi-editor-core/src/viewport/interaction.rs) · [Timeline 草稿](../../crates/zipzi-editor-core/src/timeline/editing.rs) |
 
@@ -53,10 +53,13 @@
 
 每批用 Editor Core 的指针输入和实际呈现的帧验证拾取、预览和提交，再从原生 Editor 走一遍按下、拖动、松手和 Esc。最终验收以“一条手臂、一个袖口、一个挥手动作”保存为 v35 并重开，对照键时刻和中间帧的骨矩阵、顶点及轨道 ID，在重开的画布继续改键。重点观察连续拖动时的输入至呈现耗时，以及两个视口显示同一姿势时的求值次数。手柄绘制和拾取的耗时与姿势求值分别记录。[建模建骨与往返用例](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs) · [工作区切换用例](../../crates/zipzi-editor-core/tests/cases/workspaces.rs)
 
-编写方案时运行了 10 项现有 Editor Core 集成用例，覆盖 Bone/Warp 绑定、骨键、普通与加权 Mesh 键、连续候选帧、多视口和工作区切换，全部通过。上表中的画布手势和换父属于待实施验收。
+编写方案时运行了 10 项现有 Editor Core 集成用例，覆盖 Bone/Warp 绑定、骨键、普通与加权 Mesh 键、连续候选帧、多视口和工作区切换，全部通过。
 
 ## 实施记录
 
 - 第一批接通 Modeling 与 Animation 的骨旋转。Editor Core 以已呈现的帧验证 setup、参数格点、动作偏移、同帧键身份、吸附、Undo/Redo、Esc 和工作区切换。GPUI 事件测试覆盖“摆姿势”入口、拖动、松手结算和 Esc。
-- 第二批加入“画骨链”、关节平移和 setup 骨长手柄。树和 Properties 共用换父预览。测试核对镜像与五种继承、锁定 Y 时整次平移取消，以及换父前后的 setup 子树矩阵与袖口顶点。GPUI 事件测试覆盖连续落点、预览和 Esc。
+- 第二批加入“画骨链”、关节平移和 setup 骨长手柄。树和 Properties 共用换父预览。测试核对镜像与五种继承、锁定 Y 时整次平移取消，以及换父前后的 setup 子树矩阵与袖口顶点。GPUI 事件测试覆盖连续落点、预览、Esc 和从 Properties 改挂模型根。
 - 第三批加入 Animation 的“顶点”工具。与 Timeline 数值写入逐点比对模型根、骨父和 Warp 父的结果。验证折叠 Warp、锁定和停用附件的处理，以及同帧保留键身份。GPUI 事件测试覆盖选取、候选帧和松手后的顶点位置。
+- 第四批加入逐影响顶点拖动。手建、Spine 和 Cubism 样例验证 50% 权重下的两个姿势，并核对其他影响、权重、导入 deform 和其他动作。空白文档往返用例创建骨链、袖口 Warp、参数关键形和挥手动作，在 v35 重开后比对第 0、6、12 帧的骨矩阵、顶点、轨道及键身份，并在画布继续编辑原键。[逐影响回归](../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs) · [v35 往返](../../crates/zipzi-editor-core/tests/cases/canvas_rig_roundtrip.rs)
+
+macOS 调试构建中，往返用例的 8 次指针更新在两个视口共用 8 次姿势求值和 8 次模型空间几何构建，各视口单独更新叠加层。从输入到 Editor Core 交付两个候选帧耗时约 0.46–0.84 ms，拾取、几何、叠加和姿势求值分别计时。原生 Metal 用例另外测量输入到候选帧实际呈现的 8 次更新，耗时约 27–42 ms，同时验证逐影响菜单、末次指针结算和 Esc。[原生 Metal 场景](../../crates/zipzi-editor/acceptance/screenshots/rig_authoring_scene.rs)

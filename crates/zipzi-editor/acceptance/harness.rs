@@ -92,6 +92,11 @@ impl Harness {
     }
 
     pub(super) fn capture(&mut self) -> anyhow::Result<RgbaImage> {
+        self.wait_for_frame()?;
+        self.cx.capture_screenshot(self.window)
+    }
+
+    pub(super) fn wait_for_frame(&mut self) -> anyhow::Result<()> {
         // The preview worker uses real I/O rather than the simulated test clock.
         // Wait for the current accepted revision and thumbnails, with a bounded deadline.
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -117,6 +122,7 @@ impl Harness {
                         view.animation_frame().is_some_and(|frame| {
                             view.editor
                                 .can_display_animation_viewport(frame.state.viewport)
+                                && view.editor.animation_content_valid(frame.state.identity)
                                 && view
                                     .editor
                                     .viewport_state(
@@ -155,7 +161,7 @@ impl Harness {
                 })
             })??;
             if ready {
-                return self.cx.capture_screenshot(self.window);
+                return Ok(());
             }
             anyhow::ensure!(
                 Instant::now() < deadline,

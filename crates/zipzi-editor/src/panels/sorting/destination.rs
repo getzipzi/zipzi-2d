@@ -449,7 +449,9 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if projection == PaletteProjection::Deformation {
+    if projection == PaletteProjection::Deformation
+        && !matches!(sources.as_slice(), [bone] if bone.kind == ObjectKind::Bone)
+    {
         super::reparent::open(owner, document, context, sources, None, window, cx);
         return;
     }

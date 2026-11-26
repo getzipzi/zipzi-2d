@@ -6,6 +6,7 @@ mod interaction;
 mod mesh_pose;
 mod pose;
 pub use interaction::*;
+pub use pose::AnimationMeshInfluence;
 pub(crate) use pose::PoseDrag;
 mod isolation;
 pub use isolation::IsolationDisplay;

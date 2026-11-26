@@ -26,6 +26,7 @@ enum PoseControl {
     },
     Mesh {
         vertex: VertexId,
+        influence: Option<u32>,
         drag: Option<MeshPoseDrag>,
     },
 }
@@ -46,6 +47,20 @@ impl PoseControl {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct AnimationMeshInfluence {
+    pub id: u32,
+    pub bone: String,
+    pub weight: f32,
+    pub selected: bool,
+}
+
+enum MeshInfluence {
+    Unweighted,
+    AwaitingChoice,
+    Selected(u32),
+}
+
 enum PoseTarget {
     Modeling {
         patch: PropertyPatch,
@@ -60,6 +75,37 @@ enum PoseTarget {
 }
 
 impl Editor {
+    pub fn canvas_pose_candidate(&self) -> Option<TimelineCandidateIdentity> {
+        let drag = self.pose_drag.as_ref()?;
+        if self.viewport_interaction_valid(drag.owner)
+            && matches!(drag.target, PoseTarget::Animation { draft: Some(_), .. })
+        {
+            self.animation()?.candidate
+        } else {
+            None
+        }
+    }
+
+    pub fn canvas_modeling_pose_preview(&self) -> bool {
+        self.pose_drag.as_ref().is_some_and(|drag| {
+            self.viewport_interaction_valid(drag.owner)
+                && matches!(drag.target, PoseTarget::Modeling { draft: Some(_), .. })
+        })
+    }
+
+    pub fn canvas_pose_properties(&self, object: &ObjectRef) -> Option<Result<PropertyValues>> {
+        let drag = self.pose_drag.as_ref()?;
+        if drag.object != *object || !self.canvas_modeling_pose_preview() {
+            return None;
+        }
+        let document = self.document()?;
+        Some(Document::property_values_in(
+            &document.model(),
+            object,
+            &document.property_scope(object),
+        ))
+    }
+
     pub fn animation_pose_active(&self) -> bool {
         self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
@@ -199,6 +245,8 @@ impl Editor {
     }
 
     pub fn animation_pose_overlay(&self, identity: AnimationViewportIdentity) -> OverlaySnapshot {
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.animation_pose_overlay");
         let mut out = OverlaySnapshot::default();
         if !self.animation_pose_active() || !self.can_display_animation_viewport(identity) {
             return out;
@@ -230,12 +278,38 @@ impl Editor {
         if let Some(projection) = self.timeline_projection() {
             let clip = document.motion_definition(&projection.clip_id);
             let name = clip.as_ref().map_or("Motion", |m| m.name.as_str());
-            let time = timeline_time(
-                f64::from(animation.edit_time),
-                projection.fps,
-                self.timeline_view().unwrap().snap,
-            )
-            .unwrap_or(animation.edit_time);
+            let view = self.timeline_view().unwrap();
+            let explicit_time = animation.pose_selection.as_ref().is_some_and(|object| {
+                view.keys.iter().any(|key| {
+                    let Some(track) = projection.tracks.get(&key.track_id) else {
+                        return false;
+                    };
+                    let same_object = match &track.channel {
+                        TimelineChannelId::Bone { bone_id, .. }
+                        | TimelineChannelId::MeshDeform(bone_id) => bone_id == &object.id,
+                        _ => false,
+                    };
+                    same_object
+                        && projection
+                            .key(key)
+                            .is_some_and(|key| key.time == f64::from(animation.edit_time))
+                })
+            });
+            let time = self
+                .pose_drag
+                .as_ref()
+                .and_then(|drag| match drag.target {
+                    PoseTarget::Animation { time, .. } => Some(time),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    timeline_time(
+                        f64::from(animation.edit_time),
+                        projection.fps,
+                        view.snap && !explicit_time,
+                    )
+                    .unwrap_or(animation.edit_time)
+                });
             let frame = f64::from(time) * f64::from(projection.fps);
             let selection = animation
                 .pose_selection
@@ -455,18 +529,9 @@ impl Editor {
         let projection = self.timeline_projection().unwrap();
         let view = self.timeline_view().unwrap();
         let selected = |i: usize| {
-            channels.get(i).and_then(|channel| {
-                let channel = projection.channel(channel)?;
-                view.keys
-                    .iter()
-                    .find(|key| {
-                        channel.tracks.contains(&key.track_id)
-                            && projection
-                                .key(key)
-                                .is_some_and(|k| k.time == f64::from(shown_time))
-                    })
-                    .cloned()
-            })
+            channels
+                .get(i)
+                .and_then(|channel| selected_pose_key(&projection, view, channel, shown_time))
         };
         let keys = [selected(0), selected(1)];
         // A selected key at this time allows an explicit unsnapped write.
@@ -511,7 +576,7 @@ impl Editor {
         let drag = drag.transpose()?.flatten();
         if shown_time != time {
             ensure!(
-                f64::from(time) <= projection.display_end,
+                f64::from(time) <= projection.duration,
                 "Write frame is outside the motion"
             );
             self.seek_timeline(binding.document, time)?;
@@ -528,6 +593,82 @@ impl Editor {
                 draft: None,
             },
         )
+    }
+
+    pub fn animation_mesh_influences(&self) -> Vec<AnimationMeshInfluence> {
+        let Some((mesh, vertex)) = self.animation_mesh_vertex() else {
+            return Vec::new();
+        };
+        let document = self.document().unwrap();
+        let model = document.model();
+        let Some(weights) = model
+            .mesh(&mesh.id)
+            .and_then(|mesh| mesh.skinning.as_ref()?.vertex(vertex))
+        else {
+            return Vec::new();
+        };
+        let index = document.object_index();
+        let selected = self.mesh_pose_influence(&mesh.id, vertex);
+        weights
+            .influences
+            .iter()
+            .map(|i| AnimationMeshInfluence {
+                id: i.id,
+                bone: index
+                    .name(&ObjectRef::new(ObjectKind::Bone, &i.bind.bone_id))
+                    .to_owned(),
+                weight: i.bind.weight,
+                selected: matches!(selected, MeshInfluence::Selected(id) if id == i.id),
+            })
+            .collect()
+    }
+
+    pub fn select_animation_mesh_influence(
+        &mut self,
+        document: DocumentId,
+        influence: u32,
+    ) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        let (mesh, vertex) = self
+            .animation_mesh_vertex()
+            .ok_or_else(|| anyhow!("Select a mesh vertex"))?;
+        self.select_mesh_deform_influence(document, &mesh.id, vertex, influence)
+    }
+
+    fn animation_mesh_vertex(&self) -> Option<(ObjectRef, VertexId)> {
+        if self.animation_canvas_tool() != AnimationCanvasTool::Vertices {
+            return None;
+        }
+        let mesh = self
+            .animation()?
+            .pose_selection
+            .as_ref()
+            .filter(|object| object.kind == ObjectKind::Mesh)?;
+        let vertex = self.timeline_view()?.mesh_deform_vertices.get(&mesh.id)?;
+        Some((mesh.clone(), *vertex))
+    }
+
+    fn mesh_pose_influence(&self, mesh: &str, vertex: VertexId) -> MeshInfluence {
+        let model = self.document().unwrap().model();
+        let Some(weighted) = model
+            .mesh(mesh)
+            .and_then(|m| m.skinning.as_ref()?.vertex(vertex))
+        else {
+            return MeshInfluence::Unweighted;
+        };
+        if let [single] = weighted.influences.as_slice() {
+            return MeshInfluence::Selected(single.id);
+        }
+        let explicit = self
+            .timeline_view()
+            .and_then(|view| view.mesh_deform_influences.get(&(mesh.into(), vertex)));
+        weighted
+            .influences
+            .iter()
+            .find(|input| explicit == Some(&input.id))
+            .map_or(MeshInfluence::AwaitingChoice, |input| {
+                MeshInfluence::Selected(input.id)
+            })
     }
 
     fn begin_mesh_pose(
@@ -570,6 +711,8 @@ impl Editor {
                     .map(|id| ObjectRef::new(ObjectKind::Mesh, id))
                     .find(|object| states.state(object).visible())
             });
+        #[cfg(feature = "bench-instrumentation")]
+        drop(_span);
         let Some(object) = hit else {
             self.active_session_mut()
                 .unwrap()
@@ -581,38 +724,42 @@ impl Editor {
         let channel = TimelineChannelId::MeshDeform(object.id.clone());
         let projection = self.timeline_projection().unwrap();
         let view = self.timeline_view().unwrap();
-        let key = projection
-            .channel(&channel)
-            .and_then(|channel| {
-                view.keys.iter().find(|key| {
-                    channel.tracks.contains(&key.track_id)
-                        && projection
-                            .key(key)
-                            .is_some_and(|k| k.time == f64::from(shown_time))
-                })
-            })
-            .cloned();
+        let key = selected_pose_key(&projection, view, &channel, shown_time);
         let time = if key.is_some() {
             shown_time
         } else {
             timeline_time(f64::from(shown_time), projection.fps, view.snap)?
         };
-        let drag = vertex.as_ref().map(|(_, vertex)| {
-            ensure!(
-                !states.is_locked(&object),
-                "{} is locked",
-                document.object_index().name(&object)
-            );
-            validate_pose_channel(&projection, &channel, key.as_ref(), time)?;
-            if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
-                ensure!(key.time_editable, "The selected deform key is read-only");
-            }
-            if time == shown_time {
-                MeshPoseDrag::new(self, scene, *transform, point, &object, *vertex, time).map(Some)
-            } else {
-                Ok(None)
-            }
-        });
+        let influence = vertex
+            .as_ref()
+            .map(|(_, vertex)| self.mesh_pose_influence(&object.id, *vertex));
+        let drag = vertex
+            .as_ref()
+            .zip(influence.as_ref())
+            .map(|((_, vertex), influence)| {
+                let influence = match influence {
+                    MeshInfluence::AwaitingChoice => return Ok(None),
+                    MeshInfluence::Selected(id) => Some(*id),
+                    MeshInfluence::Unweighted => None,
+                };
+                ensure!(
+                    !states.is_locked(&object),
+                    "{} is locked",
+                    document.object_index().name(&object)
+                );
+                validate_pose_channel(&projection, &channel, key.as_ref(), time)?;
+                if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
+                    ensure!(key.time_editable, "The selected deform key is read-only");
+                }
+                if time == shown_time {
+                    MeshPoseDrag::new(
+                        self, scene, *transform, point, &object, *vertex, influence, time,
+                    )
+                    .map(Some)
+                } else {
+                    Ok(None)
+                }
+            });
         let session = self.active_session_mut().unwrap();
         session.animation.playback.pose_selection = Some(object.clone());
         session.animation.playback.inspected = None;
@@ -629,10 +776,15 @@ impl Editor {
         let Some((_, vertex)) = vertex else {
             return Ok(Default::default());
         };
+        let influence = match influence.unwrap() {
+            MeshInfluence::AwaitingChoice => return Ok(Default::default()),
+            MeshInfluence::Selected(id) => Some(id),
+            MeshInfluence::Unweighted => None,
+        };
         let drag = drag.transpose()?.flatten();
         if shown_time != time {
             ensure!(
-                f64::from(time) <= projection.display_end,
+                f64::from(time) <= projection.duration,
                 "Write frame is outside the motion"
             );
             self.seek_timeline(binding.document, time)?;
@@ -641,7 +793,11 @@ impl Editor {
             binding,
             object,
             point,
-            PoseControl::Mesh { vertex, drag },
+            PoseControl::Mesh {
+                vertex,
+                influence,
+                drag,
+            },
             PoseTarget::Animation {
                 motion,
                 time,
@@ -673,6 +829,21 @@ impl Editor {
             .timeline_view()
             .and_then(|view| view.mesh_deform_vertices.get(&object.id))
             .copied();
+        if let Some(selected) = selected
+            && let Some((_, position)) = mesh.vertices.iter().find(|(id, _)| *id == selected)
+        {
+            let influences = self.animation_mesh_influences();
+            let label = if let Some(influence) = influences.iter().find(|i| i.selected) {
+                Some(format!(
+                    "{} · {:.1}%",
+                    influence.bone,
+                    influence.weight * 100.
+                ))
+            } else {
+                (!influences.is_empty()).then_some("Select a bone influence".into())
+            };
+            out.pose_handle_label = label.map(|label| (transform.to_viewport(*position), label));
+        }
         out.vertices
             .extend(mesh.vertices.iter().map(|&(id, position)| OverlayVertex {
                 id,
@@ -904,7 +1075,11 @@ impl PoseDrag {
                         };
                         (command, None)
                     }
-                    PoseControl::Mesh { vertex, drag } => {
+                    PoseControl::Mesh {
+                        vertex,
+                        influence,
+                        drag,
+                    } => {
                         let drag = drag.as_mut().unwrap();
                         let result = drag.target(point);
                         let target = match result {
@@ -921,7 +1096,7 @@ impl PoseDrag {
                             TimelineCommand::WriteMeshDeform {
                                 mesh: self.object.id.clone(),
                                 vertex: *vertex,
-                                influence: None,
+                                influence: *influence,
                                 selected_key: keys[0].clone(),
                                 x: Some(x),
                                 y: Some(y),
@@ -976,7 +1151,11 @@ impl PoseDrag {
                     &editor.document().unwrap().model(),
                 )?);
             }
-            PoseControl::Mesh { vertex, drag } => {
+            PoseControl::Mesh {
+                vertex,
+                influence,
+                drag,
+            } => {
                 let scene = geometry
                     .meshes
                     .as_ref()
@@ -988,6 +1167,7 @@ impl PoseDrag {
                     self.press,
                     &self.object,
                     *vertex,
+                    *influence,
                     editor.animation().unwrap().edit_time,
                 )?);
             }
@@ -1009,6 +1189,23 @@ impl PoseDrag {
             }),
         }
     }
+}
+
+fn selected_pose_key(
+    projection: &TimelineProjection,
+    view: &TimelineViewState,
+    channel: &TimelineChannelId,
+    time: f32,
+) -> Option<TimelineKeyRef> {
+    let channel = projection.channel(channel)?;
+    let mut matching = view.keys.iter().filter(|key| {
+        channel.tracks.contains(&key.track_id)
+            && projection
+                .key(key)
+                .is_some_and(|k| k.time == f64::from(time))
+    });
+    let key = matching.next()?;
+    matching.next().is_none().then(|| key.clone())
 }
 
 fn validate_pose_channel(

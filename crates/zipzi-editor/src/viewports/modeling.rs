@@ -395,7 +395,11 @@ impl ViewportSurface {
                                     && Some(selected) != previous.as_ref()
                             })
                     });
-                    if selected_glue {
+                    if selected_glue
+                        || self.interaction.is_some_and(|token| {
+                            token.kind == zipzi_editor_core::ViewportInteractionKind::Pose
+                        })
+                    {
                         owner.redraw(cx);
                     } else if update.model_changed || release_demand.is_some() {
                         if moving {

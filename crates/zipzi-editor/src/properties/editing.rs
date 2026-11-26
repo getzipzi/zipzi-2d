@@ -145,10 +145,16 @@ impl PropertyTarget {
             {
                 animation::values(self, editor)
             }
-            None => editor
-                .document()
-                .ok_or_else(|| anyhow::anyhow!("Document closed"))?
-                .property_values(&self.object),
+            None => {
+                if let Some(values) = editor.canvas_pose_properties(&self.object) {
+                    values
+                } else {
+                    editor
+                        .document()
+                        .ok_or_else(|| anyhow::anyhow!("Document closed"))?
+                        .property_values(&self.object)
+                }
+            }
         }
     }
     pub(crate) fn commit(&self, editor: &mut Editor, patch: PropertyPatch) -> anyhow::Result<()> {

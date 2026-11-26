@@ -1,6 +1,10 @@
 //! Animation presentation, navigation and the pose tool.
 use super::*;
-use gpui_kit::component::{Disableable, Sizable, button::Button};
+use gpui_kit::component::{
+    Disableable, Sizable,
+    button::Button,
+    menu::{DropdownMenu, PopupMenuItem},
+};
 use zipzi_editor_core::{AnimationCanvasTool, ViewportInteractionKind};
 
 pub struct AnimationViewport {
@@ -77,6 +81,54 @@ impl AnimationViewport {
             .map_or(AnimationCanvasTool::Navigate, |owner| {
                 owner.read(cx).editor.animation_canvas_tool()
             });
+        let influences = owner
+            .upgrade()
+            .map(|owner| owner.read(cx).editor.animation_mesh_influences())
+            .unwrap_or_default();
+        let influence_button = (influences.len() > 1).then(|| {
+            let owner = owner.clone();
+            let label = influences.iter().find(|i| i.selected).map_or_else(
+                || t!("editor.pose_choose_influence").into_owned(),
+                |i| i.bone.clone(),
+            );
+            toolbar::button_style(
+                Button::new("animation-mesh-influence")
+                    .xsmall()
+                    .label(label)
+                    .disabled(modal),
+                cx,
+            )
+            .dropdown_menu(move |mut menu, _, _| {
+                for influence in &influences {
+                    let owner = owner.clone();
+                    let influence_id = influence.id;
+                    menu = menu.item(
+                        PopupMenuItem::new(format!(
+                            "{} · {:.1}%",
+                            influence.bone,
+                            influence.weight * 100.
+                        ))
+                        .checked(influence.selected)
+                        .disabled(influence.weight == 0.)
+                        .on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |owner, cx| {
+                                if let Some(document) = owner.editor.active_id() {
+                                    match owner
+                                        .editor
+                                        .select_animation_mesh_influence(document, influence_id)
+                                    {
+                                        Ok(()) => owner.clear_edit_error(cx),
+                                        Err(error) => owner.set_edit_error(error.to_string(), cx),
+                                    }
+                                    owner.redraw(cx);
+                                }
+                            });
+                        }),
+                    );
+                }
+                menu
+            })
+        });
         div()
             .absolute()
             .top_2()
@@ -131,6 +183,7 @@ impl AnimationViewport {
                     )
                 }),
             )
+            .children(influence_button)
             .into_any_element()
     }
 

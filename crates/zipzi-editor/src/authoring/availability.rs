@@ -28,7 +28,11 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
         "OFFSCREEN_REQUIRES_PART" => "authoring.move_requires_part",
         "DUPLICATE_OWNER" => "authoring.move_offscreen_owner",
         "OFFSCREEN_REBIND_REQUIRES_CONVERSION" => "authoring.move_requires_conversion",
-        "CDI_GROUP_CYCLE" | "PART_CYCLE" | "RELATION_CYCLE" => "authoring.move_cycle",
+        "CDI_GROUP_CYCLE" | "PART_CYCLE" | "RELATION_CYCLE" | "BONE_CYCLE" => {
+            "authoring.move_cycle"
+        }
+        "BONE_PARENT_PART_MISMATCH" => "authoring.bone_parent_part",
+        "BONE_SETUP_NOT_PRESERVED" => "authoring.bone_parent_setup",
         "SUBTREE_CONVERSION_UNPROVEN" => "reparent.subtree_unproven",
         "NONLINEAR_PARENT_UNPROVEN" => "reparent.nonlinear_unproven",
         "PARAMETER_DOMAIN_UNPROVEN" => "reparent.domain_unproven",

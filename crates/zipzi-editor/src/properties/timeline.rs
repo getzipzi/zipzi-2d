@@ -65,7 +65,7 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         return None;
     };
     let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
-        let projection = editor.timeline_baseline_projection()?;
+        let projection = inspector_projection(editor)?;
         projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
         let (vertex, influence) = editor.mesh_deform_target(mesh, key.as_ref())?;
         let animation = editor.animation()?;
@@ -91,7 +91,7 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     }
     if !keys.is_empty() {
         if let [key] = keys.as_slice()
-            && let Some(projection) = editor.timeline_baseline_projection()
+            && let Some(projection) = inspector_projection(editor)
             && let Some(track) = projection.tracks.get(&key.track_id)
             && let TimelineChannelId::MeshDeform(mesh) = &track.channel
         {
@@ -114,6 +114,16 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         });
     }
     (!channels.is_empty()).then(|| TimelineTarget::Rows(channels.clone()))
+}
+
+fn inspector_projection(
+    editor: &Editor,
+) -> Option<std::sync::Arc<zipzi_editor_core::TimelineProjection>> {
+    if editor.canvas_pose_candidate().is_some() {
+        editor.timeline_projection()
+    } else {
+        editor.timeline_baseline_projection()
+    }
 }
 
 fn interpolations<const BONE: bool>(_: &Document) -> Vec<Choice> {
@@ -198,8 +208,7 @@ impl TimelineTarget {
         &self,
         editor: &Editor,
     ) -> Option<std::sync::Arc<zipzi_editor_core::TimelineProjection>> {
-        // Draft baselines must remain committed while a candidate is rendered.
-        editor.timeline_baseline_projection()
+        inspector_projection(editor)
     }
     pub(super) fn definition(&self, editor: &Editor) -> FormDefinition {
         let mut fields = Vec::new();

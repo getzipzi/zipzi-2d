@@ -410,6 +410,7 @@ impl Render for ViewportSurface {
             .pose_label
             .clone()
             .or_else(|| overlay.hovered_object_label.clone());
+        let pose_handle_label = overlay.pose_handle_label.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
         let body = div()
@@ -467,6 +468,20 @@ impl Render for ViewportSurface {
             })
             .children(error.map(|e| div().absolute().p_4().child(e)))
             .child(self.overlay_element(overlay, palette, capture, cx))
+            .children(pose_handle_label.map(|(position, label)| {
+                div()
+                    .id("pose-handle-label")
+                    .test_support()
+                    .absolute()
+                    .left(px(position.x + 10.))
+                    .top(px(position.y - 16.))
+                    .px_1()
+                    .rounded_sm()
+                    .bg(cx.theme().background)
+                    .text_color(cx.theme().foreground)
+                    .text_xs()
+                    .child(label)
+            }))
             .children(move_handles)
             .children(glue_controls)
             .children(hover_name.map(|name| {

@@ -50,7 +50,7 @@ pub struct PropertiesPanel {
     preview: Option<(PropertyKey, properties::PreviewToken)>,
     epoch: u64,
     context: Option<zipzi_editor_core::EditingContextToken>,
-    snapshot: Option<(PropertyTarget, u64, Option<u32>)>,
+    snapshot: Option<PropertySnapshot>,
     disabled: bool,
     visible: bool,
     scroll: ListState,
@@ -71,6 +71,15 @@ pub struct PropertiesPanel {
     focus: FocusHandle,
     observed: Option<observe::ObservedState>,
     _observe: Subscription,
+}
+
+#[derive(PartialEq, Eq)]
+struct PropertySnapshot {
+    target: PropertyTarget,
+    model_generation: u64,
+    sample_time: Option<u32>,
+    modeling_pose: Option<u64>,
+    animation_pose: Option<zipzi_editor_core::TimelineCandidateIdentity>,
 }
 
 impl PropertiesPanel {

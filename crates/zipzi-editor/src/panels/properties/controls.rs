@@ -265,12 +265,15 @@ impl PropertiesPanel {
             || state.editor.is_busy()
             || state.editor.exiting()
             || !target.editable(&state.editor);
-        let snapshot = state.editor.document().map(|doc| {
-            (
-                target.clone(),
-                doc.model_generation(),
-                target.sample_time(&state.editor),
-            )
+        let snapshot = state.editor.document().map(|doc| super::PropertySnapshot {
+            target: target.clone(),
+            model_generation: doc.model_generation(),
+            sample_time: target.sample_time(&state.editor),
+            modeling_pose: state
+                .editor
+                .canvas_modeling_pose_preview()
+                .then(|| doc.properties_revision()),
+            animation_pose: state.editor.canvas_pose_candidate(),
         });
         if snapshot == self.snapshot {
             if let Some(form) = state.property_forms.entries.get(&target) {

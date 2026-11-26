@@ -1406,3 +1406,83 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn canvas_chain_continues_at_the_displayed_tip_of_a_parameter_driven_parent() -> anyhow::Result<()>
+{
+    use zipzi_core::skeleton::BoneLocal;
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
+    };
+    use zipzi_editor_core::*;
+    let mut doc = Document::new_blank()?;
+    let root = create(&mut doc, T::Bone, &[])?;
+    let root_length = doc.skeletal_document().bone(&root.id).unwrap().length;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 400.,
+        height: 400.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(binding, 1., None)?;
+    editor.execute(EditorCommand::SelectObject(root.clone()))?;
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    let session = editor.document().unwrap().runtime_session_id();
+    support::publish_host(&host, client, session, "Drive the parent", |commands| {
+        let parameter = uuid::Uuid::new_v4().to_string();
+        commands.create_parameter(Parameter {
+            id: parameter.clone(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 1.,
+            ..Default::default()
+        })?;
+        let axis = BindingAxis::new(&parameter, vec![0., 1.]);
+        commands.create_scene_binding(SceneBinding {
+            id: uuid::Uuid::new_v4().to_string(),
+            track: SceneTrack::Bone {
+                target_id: root.id.clone(),
+                keyforms: axis
+                    .samples
+                    .iter()
+                    .map(|sample| BoneKeyform {
+                        samples: vec![sample.id.clone()],
+                        local: BoneLocal {
+                            rotation: 90. * sample.value,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+            axes: vec![axis],
+        })
+    })?;
+    editor.sync_runtime()?;
+    editor.set_bone_chain_tool(binding, true)?;
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    let tip = frame.transform.to_viewport(ModelPoint {
+        x: 0.,
+        y: root_length,
+    });
+    let target = ViewportPoint {
+        x: tip.x + 30.,
+        y: tip.y,
+    };
+    assert!(editor.present_frame(frame));
+    assert!(
+        editor
+            .begin_canvas_gesture(binding, target, false, false, false)?
+            .model_changed
+    );
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay_for_viewport(binding);
+    let next = &overlay.bones[1];
+    let near = |a: ViewportPoint, b: ViewportPoint| (a.x - b.x).hypot(a.y - b.y) < 0.001;
+    assert!(near(next.origin, tip));
+    assert!(near(next.tip, target));
+    Ok(())
+}

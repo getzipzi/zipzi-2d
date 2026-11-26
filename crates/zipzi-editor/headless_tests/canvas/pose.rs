@@ -130,6 +130,15 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
         );
         window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
         assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        let editor = &h.view.read(cx).editor;
+        let properties = crate::properties::target(editor)
+            .unwrap()
+            .values(editor)
+            .unwrap();
+        let rotation = properties[&crate::properties::timeline::VALUE.key]
+            .number()
+            .unwrap();
+        assert!((rotation - 26.565).abs() < 0.002);
         window.dispatch_event(release(origin + point(px(0.), px(-24.))), cx);
         assert!(h.view.read(cx).editor.timeline_edit().is_none());
         let history = h.view.read(cx).editor.document().unwrap().history_lengths();
@@ -160,7 +169,7 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 }
 
 #[gpui_kit::test]
-fn modeling_chain_tool_previews_and_commits_each_canvas_segment(cx: &mut TestAppContext) {
+fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditorCommand, ViewportPoint};
     let (document, assets) = document_fixture::rectangle_document(false).unwrap();
     let h = setup_with_document(cx, document, assets);
@@ -273,13 +282,149 @@ fn modeling_chain_tool_previews_and_commits_each_canvas_segment(cx: &mut TestApp
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
     })
     .unwrap();
+    let (forearm, before) = h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let forearm = model.bone_order()[1].clone();
+        assert!(model.bone(&forearm).unwrap().parent_id.is_some());
+        let rig = model.prepared_rig().unwrap().unwrap();
+        (forearm, rig.setup_worlds()[1])
+    });
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("property-bone-parent", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| {
+        window.within("move-destination-select").click("input", cx);
+        window.input("Root collection", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(160));
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
+        .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert_eq!(doc.history_lengths().0, history + 2);
+        assert!(
+            doc.skeletal_document()
+                .bone(&forearm)
+                .unwrap()
+                .parent_id
+                .is_some()
+        );
+    });
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("move-destination-submit", cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert_eq!(doc.history_lengths().0, history + 3);
+        let model = doc.skeletal_document();
+        let bone_index = model
+            .bone_order()
+            .iter()
+            .position(|id| id == &forearm)
+            .unwrap();
+        assert!(model.bone(&forearm).unwrap().parent_id.is_none());
+        let rig = model.prepared_rig().unwrap().unwrap();
+        let after = rig.setup_worlds()[bone_index];
+        for (a, b) in [
+            (before.origin, after.origin),
+            (before.x_axis, after.x_axis),
+            (before.y_axis, after.y_axis),
+        ] {
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-5);
+        }
+    });
 }
 
 #[gpui_kit::test]
 fn animation_vertices_tool_picks_the_presented_mesh_and_writes_deform(cx: &mut TestAppContext) {
+    animation_vertices_with_optional_weights(cx, false);
+}
+
+#[gpui_kit::test]
+fn animation_vertices_tool_chooses_one_weighted_influence(cx: &mut TestAppContext) {
+    animation_vertices_with_optional_weights(cx, true);
+}
+
+fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: bool) {
     use zipzi_editor_core::{AnimationCanvasTool, ModelPoint, TimelineChannelId};
     let (document, assets) = document_fixture::cropped_alpha_document().unwrap();
     let h = setup_with_document(cx, document, assets);
+    if weighted {
+        h.view.update(cx, |view, _| {
+            use zipzi_core::skeleton::{
+                Bone, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+            };
+            let document = view.editor.document().unwrap();
+            let state = document.skeletal_document();
+            let mesh = state.mesh(&state.mesh_order()[0]).unwrap();
+            let host = view.editor.runtime_host();
+            let session = document.runtime_session_id();
+            let client = host.write().register_client().unwrap();
+            document_fixture::publish_host(
+                &host,
+                client,
+                session,
+                "Two cuff influences",
+                |commands| {
+                    let mut bones = Vec::new();
+                    for name in ["Upper arm", "Forearm"] {
+                        let id = uuid::Uuid::new_v4().to_string();
+                        commands.create_bone(
+                            mesh.part_id.clone().into(),
+                            Bone {
+                                id: id.clone(),
+                                name: name.into(),
+                                parent_id: None,
+                                length: 12.,
+                                inherit: Default::default(),
+                                setup: Default::default(),
+                            },
+                        )?;
+                        bones.push(id);
+                    }
+                    commands.set_mesh_skinning(
+                        &mesh.id,
+                        Some(MeshSkinning {
+                            vertices: mesh
+                                .vertex_ids
+                                .iter()
+                                .zip(&mesh.base_positions)
+                                .map(|(&vertex_id, &local)| MeshSkinVertex {
+                                    vertex_id,
+                                    influences: bones
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, bone_id)| MeshSkinInfluence {
+                                            id: i as u32,
+                                            bind: BoneInfluence {
+                                                bone_id: bone_id.clone(),
+                                                local,
+                                                weight: 0.5,
+                                            },
+                                        })
+                                        .collect(),
+                                })
+                                .collect(),
+                        }),
+                    )
+                },
+            )
+            .unwrap();
+            view.editor.sync_runtime().unwrap();
+        });
+    }
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         h.view.update(cx, |view, cx| {
@@ -335,6 +480,31 @@ fn animation_vertices_tool_picks_the_presented_mesh_and_writes_deform(cx: &mut T
         let from = canvas + point(px(grip.x), px(grip.y));
         let to = from + point(px(9.), px(-7.));
         window.render_frame(cx);
+        if weighted {
+            window.dispatch_event(press(from), cx);
+            window.dispatch_event(release(from), cx);
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .current_viewport_interaction()
+                    .is_none()
+            );
+            window.render_frame(cx);
+            window.click("animation-mesh-influence", cx);
+            window.press("down", cx);
+            window.press("enter", cx);
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .animation_mesh_influences()
+                    .iter()
+                    .any(|i| i.selected)
+            );
+            window.render_frame(cx);
+            assert!(window.try_find("pose-handle-label").is_some());
+        }
         window.dispatch_event(press(from), cx);
         window.dispatch_event(
             MouseMoveEvent {
@@ -346,6 +516,20 @@ fn animation_vertices_tool_picks_the_presented_mesh_and_writes_deform(cx: &mut T
             cx,
         );
         assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        let editor = &h.view.read(cx).editor;
+        let properties = crate::properties::target(editor)
+            .unwrap()
+            .values(editor)
+            .unwrap();
+        let x = properties[&crate::properties::timeline::MESH_X.key]
+            .number()
+            .unwrap();
+        let expected = if weighted {
+            8. / f64::from(transform.scale)
+        } else {
+            f64::from(a.x) + 4. / f64::from(transform.scale)
+        };
+        assert!((x - expected).abs() < 0.001);
         window.dispatch_event(release(to), cx);
         assert!(h.view.read(cx).editor.timeline_edit().is_none());
         let projection = h.view.read(cx).editor.timeline_projection().unwrap();

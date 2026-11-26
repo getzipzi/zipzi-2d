@@ -22,6 +22,7 @@ mod parameter_pad_scene;
 mod parameter_toolbar_scene;
 mod physics_scene;
 mod properties_scene;
+mod rig_authoring_scene;
 mod rotation_scene;
 mod themes_scene;
 mod timeline_scene;
@@ -42,6 +43,9 @@ pub(super) fn run() -> anyhow::Result<()> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/headless-screenshots")
         });
     std::fs::create_dir_all(&directory)?;
+    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("rig-authoring") {
+        return rig_authoring_scene::run(&directory);
+    }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("curve-authoring") {
         curve_authoring_scene::run(&directory)?;
         return Ok(());

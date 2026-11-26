@@ -222,8 +222,12 @@ impl Editor {
             .document()
             .ok_or_else(|| anyhow::anyhow!("Document closed"))?
             .skeletal_document();
-        let clip = model
-            .motion(&projection.clip_id)
+        let clip = self
+            .canvas_pose_candidate()
+            .and_then(|_| self.timeline_edit())
+            .map(|edit| &edit.candidate)
+            .filter(|clip| clip.id == projection.clip_id)
+            .or_else(|| model.motion(&projection.clip_id))
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
         let sample = sample_mesh_deform(&model, clip, mesh, vertex, influence, time)?;
         Ok(Vec2::new(

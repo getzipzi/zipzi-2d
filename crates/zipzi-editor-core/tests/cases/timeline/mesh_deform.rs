@@ -839,3 +839,382 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
     }
     Ok(())
 }
+
+#[test]
+fn canvas_weighted_mesh_moves_only_the_selected_influence_in_native_and_imported_rigs()
+-> anyhow::Result<()> {
+    use zipzi_core::Vec2;
+    use zipzi_core::skeleton::{
+        Bone, BoneChannel, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+    };
+
+    fn spine_document() -> anyhow::Result<(Document, tempfile::TempDir)> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("weighted.json");
+        let positions = [[-15., -15.], [15., -15.], [15., 15.], [-15., 15.]];
+        let vertices: Vec<_> = positions
+            .into_iter()
+            .flat_map(|[x, y]| [2., 0., x, y, 0.5, 1., x, y, 0.5])
+            .collect();
+        let source = serde_json::json!({
+            "skeleton": {"spine": "4.3.26"},
+            "bones": [{"name":"upper"}, {"name":"forearm", "parent":"upper"}],
+            "slots": [{"name":"cuff", "bone":"forearm", "attachment":"tile"}],
+            "skins": [{"name":"default", "attachments":{"cuff":{"tile":{
+                "type":"mesh", "uvs":[0,0,1,0,1,1,0,1],
+                "triangles":[0,1,2,0,2,3], "vertices":vertices, "hull":4
+            }}}}],
+            "animations":{"wave":{"attachments":{"default":{"cuff":{"tile":{"deform":[
+                {"vertices":[2,1,1,2]}, {"time":0.4,"vertices":[3,2,3,2]}
+            ]}}}}}}
+        });
+        std::fs::write(&path, serde_json::to_vec(&source)?)?;
+        std::fs::write(
+            dir.path().join("weighted.atlas"),
+            "tile.png\nsize: 2,2\ntile\nbounds: 0,0,2,2\n",
+        )?;
+        let tile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/spine_compat/dating/tile.png");
+        std::fs::copy(tile, dir.path().join("tile.png"))?;
+        let (document, _) = Document::import_spine(&path)?;
+        Ok((document, dir))
+    }
+
+    for source in ["native", "Spine", "Cubism"] {
+        let (document, _assets) = match source {
+            "Spine" => spine_document()?,
+            "Cubism" => {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/external_v42/model.model3.json");
+                let (document, _) = Document::import_model3(&path)?;
+                (document, tempfile::tempdir()?)
+            }
+            _ => crate::support::cropped_alpha_document()?,
+        };
+        let mut editor = crate::support::editor_from_document(document);
+        let document = editor.active_id().unwrap();
+        let model = editor.document().unwrap().skeletal_document();
+        let mesh_id = model
+            .mesh_order()
+            .iter()
+            .find(|id| !model.mesh(id).unwrap().vertex_ids.is_empty())
+            .unwrap()
+            .clone();
+        let host = editor.runtime_host();
+        let client = host.write().register_client()?;
+        let session = editor.document().unwrap().runtime_session_id();
+        if source != "Spine" {
+            let mut mesh = model.mesh(&mesh_id).unwrap().clone();
+            let native = source == "native";
+            crate::support::publish_host(&host, client, session, "Add cuff bones", |commands| {
+                for (bone, parent, name) in
+                    [(110, None, "Upper arm"), (111, Some(id(110)), "Forearm")]
+                {
+                    commands.create_bone(
+                        mesh.part_id.clone().into(),
+                        Bone {
+                            id: id(bone),
+                            name: name.into(),
+                            parent_id: parent,
+                            length: 16.,
+                            inherit: Default::default(),
+                            setup: Default::default(),
+                        },
+                    )?;
+                }
+                if native {
+                    for point in &mut mesh.base_positions {
+                        point.x = point.x * 0.12 - 15.;
+                        point.y = point.y * 0.12 - 15.;
+                    }
+                } else {
+                    // Keep this imported artwork but use the same setup-space
+                    // rectangle as the native and Spine weighting examples.
+                    let [a, b, c, d, ..] = mesh.base_positions.as_mut_slice() else {
+                        panic!("Expected a rectangular Cubism fixture mesh");
+                    };
+                    *a = Vec2::new(-15., -15.);
+                    *b = Vec2::new(15., -15.);
+                    *c = Vec2::new(15., 15.);
+                    *d = Vec2::new(-15., 15.);
+                }
+                mesh.parent_id = None;
+                mesh.double_sided = true;
+                commands.replace_mesh(mesh.clone())?;
+                commands.set_mesh_skinning(
+                    &mesh_id,
+                    Some(MeshSkinning {
+                        vertices: mesh
+                            .vertex_ids
+                            .iter()
+                            .zip(&mesh.base_positions)
+                            .map(|(&vertex_id, &local)| MeshSkinVertex {
+                                vertex_id,
+                                influences: [110, 111]
+                                    .into_iter()
+                                    .map(|n| MeshSkinInfluence {
+                                        id: n,
+                                        bind: BoneInfluence {
+                                            bone_id: id(n.into()),
+                                            local,
+                                            weight: 0.5,
+                                        },
+                                    })
+                                    .collect(),
+                            })
+                            .collect(),
+                    }),
+                )
+            })?;
+            editor.sync_runtime()?;
+        }
+        let model = editor.document().unwrap().skeletal_document();
+        let mesh = model.mesh(&mesh_id).unwrap();
+        let vertex = mesh.vertex_ids[0];
+        let weights = mesh.skinning.as_ref().unwrap().vertex(vertex).unwrap();
+        assert_eq!(weights.influences.len(), 2, "{source}");
+        let [other, selected] = [&weights.influences[0], &weights.influences[1]];
+        assert_eq!(selected.bind.weight, 0.5, "{source}");
+        let bone_id = selected.bind.bone_id.clone();
+        let other_id = other.id;
+        let influence_id = selected.id;
+        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 500.,
+            height: 480.,
+            scale_factor: 1.,
+        });
+        let binding = editor.primary_viewport_binding().unwrap();
+        editor.set_viewport_zoom(binding, 4., None)?;
+        let other_motion = editor.create_timeline_motion(document)?;
+        let wave = if source == "Spine" {
+            let imported = editor
+                .document()
+                .unwrap()
+                .motion_resources()
+                .into_iter()
+                .find(|m| m.selection.clip_id != other_motion)
+                .unwrap()
+                .selection;
+            let id = imported.clip_id.clone();
+            editor.select_motion(document, imported)?;
+            id
+        } else {
+            editor.create_timeline_motion(document)?
+        };
+        let rotate = |value| TimelineCommand::WriteValue {
+            channel: TimelineChannelId::Bone {
+                bone_id: bone_id.clone(),
+                channel: BoneChannel::Rotation,
+            },
+            track_id: None,
+            selected_key: None,
+            value,
+        };
+        editor.execute_timeline(document, rotate(90.))?;
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteMeshDeform {
+                mesh: mesh_id.clone(),
+                vertex,
+                influence: Some(other_id),
+                selected_key: None,
+                x: Some(3.),
+                y: Some(4.),
+            },
+        )?;
+        editor.seek_timeline(document, 12. / 30.)?;
+        editor.execute_timeline(document, rotate(180.))?;
+        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+        let saved_baseline = editor.document().unwrap().skeletal_document();
+        let saved_motion = saved_baseline.motion(&wave).unwrap();
+        let imported_before = saved_motion
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .deforms
+            .iter()
+            .filter(|(id, _)| **id != mesh_id)
+            .map(|(id, track)| (id.clone(), track.clone()))
+            .collect::<Vec<_>>();
+        if source == "Spine" {
+            assert!(!imported_before.is_empty());
+        }
+        let mut evaluator = AnimationEvaluator::default();
+        let mut show = |editor: &mut Editor| -> anyhow::Result<_> {
+            let evaluated =
+                evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
+            let (identity, transform) = editor
+                .animation_viewport_request(binding, evaluated.identity)
+                .unwrap();
+            let frame = evaluated.scene.viewport_frame.clone();
+            assert!(editor.present_animation_canvas(
+                identity,
+                evaluated.snapshot,
+                Some((evaluated.geometry.unwrap(), transform))
+            ));
+            Ok((identity, transform, frame))
+        };
+        for (time, expected) in [(0., Vec2::new(0., -2.)), (0.4, Vec2::new(-2., 0.))] {
+            editor.seek_timeline(document, time)?;
+            let (identity, transform, frame) = show(&mut editor)?;
+            let draw = frame.drawables.iter().find(|d| d.id == mesh_id).unwrap();
+            let choose = |editor: &mut Editor, point| {
+                editor.begin_canvas_gesture(binding, point, false, false, false)
+            };
+            if editor.animation_pose_overlay(identity).vertices.is_empty() {
+                let (a, b, c) = (
+                    draw.positions[draw.indices[0] as usize],
+                    draw.positions[draw.indices[1] as usize],
+                    draw.positions[draw.indices[2] as usize],
+                );
+                choose(
+                    &mut editor,
+                    transform.to_viewport(ModelPoint {
+                        x: (a.x + b.x + c.x) / 3.,
+                        y: (a.y + b.y + c.y) / 3.,
+                    }),
+                )?;
+            }
+            let presented = editor.animation_pose_overlay(identity);
+            let point = presented
+                .vertices
+                .iter()
+                .find(|p| p.id == vertex)
+                .unwrap_or_else(|| panic!("{source} cuff was not picked"))
+                .position;
+            if time == 0. {
+                assert!(choose(&mut editor, point)?.capture.is_none(), "{source}");
+                assert_eq!(editor.animation_mesh_influences().len(), 2);
+                assert!(
+                    editor
+                        .animation_mesh_influences()
+                        .iter()
+                        .all(|i| !i.selected)
+                );
+                editor.select_animation_mesh_influence(document, influence_id)?;
+            }
+            let baseline =
+                editor.mesh_deform_position(&mesh_id, vertex, Some(influence_id), time)?;
+            let other = editor.mesh_deform_position(&mesh_id, vertex, Some(other_id), time)?;
+            let target = ViewportPoint {
+                x: point.x + transform.scale,
+                y: point.y,
+            };
+            let token = choose(&mut editor, point)?.capture.unwrap();
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point: target,
+                    left_down: true,
+                },
+            )?;
+            let (candidate, _, _) = show(&mut editor)?;
+            let shown = editor.animation_pose_overlay(candidate);
+            let shown = shown
+                .vertices
+                .iter()
+                .find(|p| p.id == vertex)
+                .unwrap()
+                .position;
+            assert!(
+                (shown.x - target.x).hypot(shown.y - target.y) < 0.001,
+                "{source}"
+            );
+            editor.update_canvas_gesture(token, CanvasInput::Up { point: target })?;
+            let result = editor.mesh_deform_position(&mesh_id, vertex, Some(influence_id), time)?;
+            assert!(
+                (result.x - baseline.x - expected.x).hypot(result.y - baseline.y - expected.y)
+                    < 1e-4,
+                "{source} @{time}: {result:?} from {baseline:?}"
+            );
+            assert_eq!(
+                editor.mesh_deform_position(&mesh_id, vertex, Some(other_id), time)?,
+                other
+            );
+        }
+        if source == "native" {
+            let (identity, _, _) = show(&mut editor)?;
+            let prior = editor.document().unwrap().history_lengths();
+            let point = editor.animation_pose_overlay(identity).vertices[0].position;
+            let token = editor
+                .begin_canvas_gesture(binding, point, false, false, false)?
+                .capture
+                .unwrap();
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point: ViewportPoint {
+                        x: point.x + 8.,
+                        y: point.y,
+                    },
+                    left_down: true,
+                },
+            )?;
+            let candidate = editor.timeline_edit().unwrap().identity;
+            let invalid = ViewportPoint {
+                x: f32::NAN,
+                y: point.y,
+            };
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point: invalid,
+                    left_down: true,
+                },
+            )?;
+            assert_eq!(editor.timeline_edit().unwrap().identity, candidate);
+            assert!(
+                editor
+                    .update_canvas_gesture(token, CanvasInput::Up { point: invalid })
+                    .is_err()
+            );
+            assert!(editor.timeline_edit().is_none());
+            assert_eq!(editor.document().unwrap().history_lengths(), prior);
+        }
+        let final_model = editor.document().unwrap().skeletal_document();
+        assert_eq!(final_model.mesh(&mesh_id).unwrap().skinning, mesh.skinning);
+        assert_eq!(
+            final_model.motion(&other_motion),
+            saved_baseline.motion(&other_motion)
+        );
+        for (id, track) in &imported_before {
+            assert_eq!(
+                &final_model
+                    .motion(&wave)
+                    .unwrap()
+                    .skeletal
+                    .as_ref()
+                    .unwrap()
+                    .channels
+                    .deforms[id],
+                track
+            );
+        }
+        if source == "native" {
+            let mut binding_data = mesh.skinning.as_ref().unwrap().as_ref().clone();
+            for v in &mut binding_data.vertices {
+                for input in &mut v.influences {
+                    input.bind.weight = if input.id == influence_id { 0. } else { 1. };
+                }
+            }
+            crate::support::publish_host(
+                &host,
+                client,
+                session,
+                "Set zero influence",
+                |commands| commands.set_mesh_skinning(&mesh_id, Some(binding_data)),
+            )?;
+            editor.sync_runtime()?;
+            let (identity, _, _) = show(&mut editor)?;
+            let point = editor.animation_pose_overlay(identity).vertices[0].position;
+            let error = editor
+                .begin_canvas_gesture(binding, point, false, false, false)
+                .unwrap_err();
+            assert!(error.to_string().contains("zero weight"));
+            assert!(editor.timeline_edit().is_none());
+        }
+    }
+    Ok(())
+}

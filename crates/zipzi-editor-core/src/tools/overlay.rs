@@ -146,6 +146,7 @@ pub struct OverlaySnapshot {
     pub handles: Vec<OverlayHandle>,
     pub interaction_label: Option<String>,
     pub pose_label: Option<String>,
+    pub pose_handle_label: Option<(ViewportPoint, String)>,
     pub active_handle: Option<crate::DeformerHandle>,
     /// A component under the pointer, or captured by the current edit.
     pub active_component: Option<ComponentRef>,

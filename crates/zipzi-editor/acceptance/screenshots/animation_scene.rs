@@ -6,6 +6,16 @@ use std::{path::PathBuf, time::Duration};
 use zipzi_editor_core::Editor;
 
 pub(crate) fn animation_replacement_keeps_canvas(harness: &mut Harness) -> anyhow::Result<()> {
+    let center = |image: image::RgbaImage| {
+        image::imageops::crop_imm(
+            &image,
+            image.width() / 4,
+            image.height() / 4,
+            image.width() / 2,
+            image.height() / 2,
+        )
+        .to_image()
+    };
     let (document, assets) = fixture::animation_document()?;
     harness.cx.update_window(harness.window, |_, _, cx| {
         harness.view.update(cx, |view, cx| {
@@ -50,8 +60,10 @@ pub(crate) fn animation_replacement_keeps_canvas(harness: &mut Harness) -> anyho
             window.render_frame(cx);
         })?;
         let waiting = harness.cx.capture_screenshot(harness.window)?;
+        // The editing controls at the canvas edge may follow the new recipe
+        // before its render is available.
         anyhow::ensure!(
-            harness.canvas_image(&before)? == harness.canvas_image(&waiting)?,
+            center(harness.canvas_image(&before)?) == center(harness.canvas_image(&waiting)?),
             "Animation change {change} cleared the canvas while waiting for a replacement"
         );
         let previous = harness.view.read_with(&harness.cx, |view, _| {
@@ -95,16 +107,6 @@ pub(crate) fn animation_replacement_keeps_canvas(harness: &mut Harness) -> anyho
         save
     })?;
     let saving = harness.cx.capture_screenshot(harness.window)?;
-    let center = |image: image::RgbaImage| {
-        image::imageops::crop_imm(
-            &image,
-            image.width() / 4,
-            image.height() / 4,
-            image.width() / 2,
-            image.height() / 2,
-        )
-        .to_image()
-    };
     anyhow::ensure!(
         center(harness.canvas_image(&before)?) == center(harness.canvas_image(&saving)?),
         "Saving cleared the frozen Animation viewport image"
