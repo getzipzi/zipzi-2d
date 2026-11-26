@@ -266,6 +266,14 @@ impl CanvasOverlayCache {
     }
 }
 impl CanvasDrawList {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub(crate) fn uses_skeletal_shader(&self) -> bool {
+        // Tags 5 and up are the skeletal primitives in both native shaders.
+        self.primitives
+            .iter()
+            .any(|primitive| primitive.parameters[0] >= 5.)
+    }
+
     pub fn new(
         overlay: &OverlaySnapshot,
         extent: Point,

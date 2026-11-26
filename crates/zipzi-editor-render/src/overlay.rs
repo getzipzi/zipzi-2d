@@ -164,13 +164,7 @@ impl MetalOverlayRenderer {
         color.set_clear_color(MTLClearColor::new(0., 0., 0., 0.));
         color.set_store_action(MTLStoreAction::MultisampleResolve);
         let encoder = command.new_render_command_encoder(pass);
-        // Metal tags from 5 onward are skeletal primitives. Specializing the
-        // ordinary pipeline keeps their shader code out of dense mesh overlays.
-        let pipeline = if list
-            .primitives
-            .iter()
-            .any(|primitive| primitive.parameters[0] >= 5.)
-        {
+        let pipeline = if list.uses_skeletal_shader() {
             &self.skeletal_canvas
         } else {
             &self.canvas

@@ -15,8 +15,8 @@ pub struct WindowsOverlayRenderer {
     markers: ID3D11VertexShader,
     solid: ID3D11PixelShader,
     marker_fill: ID3D11PixelShader,
-    canvas: ID3D11VertexShader,
-    canvas_fill: ID3D11PixelShader,
+    canvas: (ID3D11VertexShader, ID3D11PixelShader),
+    skeletal_canvas: (ID3D11VertexShader, ID3D11PixelShader),
     canvas_stats: CanvasRenderStats,
     canvas_cached: Option<(
         OverlayViewport,
@@ -94,8 +94,11 @@ impl WindowsOverlayRenderer {
             markers: vertex("marker_vertex")?,
             solid: pixel("solid_fragment")?,
             marker_fill: pixel("marker_fragment")?,
-            canvas: vertex("canvas_vertex")?,
-            canvas_fill: pixel("canvas_fragment")?,
+            canvas: (
+                vertex("mesh_canvas_vertex")?,
+                pixel("mesh_canvas_fragment")?,
+            ),
+            skeletal_canvas: (vertex("canvas_vertex")?, pixel("canvas_fragment")?),
             canvas_stats: CanvasRenderStats::default(),
             canvas_cached: None,
             immediate,
@@ -178,8 +181,13 @@ impl WindowsOverlayRenderer {
             c.VSSetConstantBuffers(0, Some(&[Some(constants)]));
             c.ClearRenderTargetView(&rtv, &[0.; 4]);
             c.OMSetRenderTargets(Some(&[Some(rtv)]), None);
-            c.VSSetShader(&self.canvas, None);
-            c.PSSetShader(&self.canvas_fill, None);
+            let (vertex, pixel) = if list.uses_skeletal_shader() {
+                &self.skeletal_canvas
+            } else {
+                &self.canvas
+            };
+            c.VSSetShader(vertex, None);
+            c.PSSetShader(pixel, None);
             c.VSSetShaderResources(1, Some(&[view]));
             c.DrawInstanced(6, list.primitives.len() as u32, 0, 0);
             c.OMSetRenderTargets(None, None);

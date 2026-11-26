@@ -182,7 +182,7 @@ fn full_canvas_controls_share_metal_layout_and_keep_immutable_surfaces() -> Resu
 
 #[test]
 fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> Result<()> {
-    use zipzi_editor_core::OverlayRotationBone;
+    use zipzi_editor_core::{OverlayBone, OverlayRotationBone};
     use zipzi_editor_render::canvas_overlay::*;
     let device = device()?;
     let mut renderer = WindowsOverlayRenderer::new(device.clone())?;
@@ -195,6 +195,20 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
             selected: false,
             hovered: false,
             scale: 1.,
+        }],
+        bones: vec![OverlayBone {
+            origin: p(10., 39.5),
+            tip: p(90., 39.5),
+            icon_angle: 0.,
+            icon_size: 1.,
+            icon_order: 0,
+            constrained: false,
+            zoom: 1.,
+            foreground: false,
+            icon: String::new(),
+            color: Some(0xffdd42ff),
+            selected: false,
+            hovered: false,
         }],
         vertices: vec![OverlayVertex {
             id: 1,
@@ -223,7 +237,10 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
             list,
         )?
         .unwrap();
+    assert_eq!(renderer.canvas_stats().draw_calls, 1);
     let pixels = gpui.render(&scene(image), [100, 100], [1.; 4])?;
+    let [r, g, b, _] = pixels.get_pixel(30, 39).0;
+    assert!(r > 245 && g > 205 && b < 120, "skeletal shaft: {r},{g},{b}");
     assert_eq!(
         pixels.get_pixel(30, 20).0,
         [255; 4],
