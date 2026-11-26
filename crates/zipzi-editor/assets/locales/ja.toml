@@ -113,6 +113,7 @@ import_spine = "Spine (.json, .skel)…"
 import_psd = "PSD…"
 
 [editor]
+pose_tool = "ポーズ"
 warp_frame_done = "完了"
 warp_frame_adjust_notice = "枠を調整 · 形状は維持"
 general_properties = "一般"

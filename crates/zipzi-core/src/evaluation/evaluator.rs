@@ -44,6 +44,15 @@ pub struct FrameEvaluator {
     active_offscreens: Vec<usize>,
 }
 
+/// Author-order rig data captured by the same evaluation as the drawables.
+#[derive(Debug, Default)]
+pub struct EvaluatedRigPose {
+    pub worlds: Vec<crate::skeleton::BoneWorld>,
+    pub locals: Vec<crate::skeleton::BoneLocal>,
+    pub constrained: Vec<bool>,
+    pub attachments: Vec<Option<usize>>,
+}
+
 /// Wall-clock stages of one successful core frame evaluation. Durations are
 /// measured only when `evaluate_timed` is called.
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,6 +87,21 @@ impl FrameEvaluator {
         self.evaluate_with_hidden_geometry(doc, preview, out, false, pose, None)
     }
 
+    pub fn evaluate_rig_with_pose(
+        &mut self,
+        doc: &impl EvaluationModel,
+        preview: &PreviewValues,
+        pose: RigPoseInput<'_>,
+        out: &mut DrawableFrame,
+        capture: &mut EvaluatedRigPose,
+    ) -> Status {
+        let status = evaluate_into(doc, preview, self, false, pose, None, Some(capture));
+        if status.is_ok() {
+            std::mem::swap(out, &mut self.scratch);
+        }
+        status
+    }
+
     pub fn evaluate_timed(
         &mut self,
         doc: &impl EvaluationModel,
@@ -105,7 +129,15 @@ impl FrameEvaluator {
         pose: RigPoseInput<'_>,
         timings: Option<&mut EvaluationTimings>,
     ) -> Status {
-        let status = evaluate_into(doc, preview, self, include_hidden_geometry, pose, timings);
+        let status = evaluate_into(
+            doc,
+            preview,
+            self,
+            include_hidden_geometry,
+            pose,
+            timings,
+            None,
+        );
         if status.is_ok() {
             std::mem::swap(out, &mut self.scratch);
         }
@@ -169,6 +201,7 @@ fn evaluate_into(
     include_hidden_geometry: bool,
     pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
+    capture: Option<&mut EvaluatedRigPose>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
     let _benchmark_span = crate::benchmark::span("core.evaluate");
@@ -305,5 +338,24 @@ fn evaluate_into(
     record_stage!(glue);
     let status = super::render::evaluate(doc, prepared, &mut state);
     record_stage!(render);
+    if let (true, Some(capture)) = (status.is_ok(), capture) {
+        *capture = if let Some(rig) = &prepared.rig {
+            let constrained = match rig.constrained_bones(pose) {
+                Ok(constrained) => constrained,
+                Err(error) => return error,
+            };
+            EvaluatedRigPose {
+                worlds: worlds.to_vec(),
+                locals: pose
+                    .locals
+                    .unwrap_or_else(|| rig.bone_tree().setup())
+                    .to_vec(),
+                constrained,
+                attachments: rig_workspace.selected.clone(),
+            }
+        } else {
+            EvaluatedRigPose::default()
+        };
+    }
     status
 }

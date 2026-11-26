@@ -10,6 +10,7 @@
 - [Editor development](../crates/zipzi-editor/README.md) and [dependencies](../vendor/README.md#dependencies)
 - [Zipzi 原生骨骼动画与 Spine 数据导入方案](plans/native-skeletal-animation.md)记录实施前的求值设计、首版编辑范围与样本验收标准。
 - [Modeling 骨骼与 Warp 融合方案](plans/modeling-rig-warp.md)描述目标工作流、文档关系、求值顺序、兼容范围与分阶段验收。
+- [Editor 画布建骨与动作编辑方案](plans/editor-canvas-rig-authoring.md)覆盖 Modeling 画骨链、Animation 拖骨与顶点打键，以及两个视口共用手柄的交付顺序。
 - [Zipzi 统一原生创作模型重构方案](plans/unified-native-document.md)定义骨骼对象、动作轨道与几何绑定的所有权，以及从 v22 起的迁移与验收路径。
 - [Test domains and CI](../tools/README.md#test-coverage)
 - [Source, wheel and app artifacts](../tools/README.md#local-distribution-artifacts)

@@ -5,7 +5,8 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use zipzi_core::evaluation::{GlueOperation, RenderCommand};
+use zipzi_core::evaluation::{EvaluatedRigPose, GlueOperation, RenderCommand};
+use zipzi_core::skeleton::RigPoseInput;
 
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
@@ -17,6 +18,7 @@ pub(crate) struct CanvasSkeleton {
 #[derive(Debug)]
 pub(crate) struct CanvasBone {
     pub object: ObjectRef,
+    pub local: zipzi_core::skeleton::BoneLocal,
     pub origin: ModelPoint,
     pub tip: ModelPoint,
     pub display: zipzi_core::skeleton::BoneDisplay,
@@ -35,6 +37,70 @@ impl CanvasSkeleton {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
+        let inputs: HashMap<_, _> = frame
+            .parameters
+            .iter()
+            .map(|p| (p.id.as_str(), p.requested))
+            .collect();
+        let sampled = model.scene_binding_order().iter().any(|id| {
+            matches!(
+                model.scene_binding(id).map(|binding| &binding.track),
+                Some(zipzi_core::SceneTrack::Bone { .. })
+            )
+        });
+        let locals = sampled
+            .then(|| zipzi_core::evaluation::sample_bone_base(model, |id| inputs.get(id).copied()))
+            .and_then(Result::ok);
+        let pose = RigPoseInput {
+            locals: locals.as_deref(),
+            ..Default::default()
+        };
+        let sampled_worlds = locals
+            .as_ref()
+            .and_then(|_| prepared.pose_worlds(pose).ok());
+        let Ok(constrained) = prepared.constrained_bones(pose) else {
+            return Self::default();
+        };
+        let selected = prepared.pose_attachments(pose).unwrap_or_default();
+        Self::from_pose(
+            rig,
+            prepared,
+            sampled_worlds
+                .as_deref()
+                .unwrap_or_else(|| prepared.setup_worlds()),
+            locals
+                .as_deref()
+                .unwrap_or_else(|| prepared.bone_tree().setup()),
+            &constrained,
+            &selected,
+        )
+    }
+
+    pub(crate) fn from_evaluated(
+        model: &zipzi_core::state::DocumentState,
+        pose: &EvaluatedRigPose,
+    ) -> Self {
+        let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
+            return Self::default();
+        };
+        Self::from_pose(
+            rig,
+            prepared,
+            &pose.worlds,
+            &pose.locals,
+            &pose.constrained,
+            &pose.attachments,
+        )
+    }
+
+    fn from_pose(
+        rig: &zipzi_core::skeleton::Skeleton,
+        prepared: &zipzi_core::skeleton::PreparedRig,
+        worlds: &[zipzi_core::skeleton::BoneWorld],
+        locals: &[zipzi_core::skeleton::BoneLocal],
+        constrained: &[bool],
+        selected: &[Option<usize>],
+    ) -> Self {
         let point = |[x, y]: [f64; 2]| ModelPoint {
             x: x as f32,
             y: y as f32,
@@ -49,34 +115,6 @@ impl CanvasSkeleton {
         for (rank, &index) in prepared.bone_tree().preorder().iter().rev().enumerate() {
             icon_order[index] = rank;
         }
-        let Ok(constrained) = prepared.constrained_bones(Default::default()) else {
-            return Self::default();
-        };
-        let sampled_worlds = if model.scene_binding_order().iter().any(|id| {
-            matches!(
-                model.scene_binding(id).map(|binding| &binding.track),
-                Some(zipzi_core::SceneTrack::Bone { .. })
-            )
-        }) {
-            let inputs: HashMap<_, _> = frame
-                .parameters
-                .iter()
-                .map(|p| (p.id.as_str(), p.requested))
-                .collect();
-            zipzi_core::evaluation::sample_bone_base(model, |id| inputs.get(id).copied())
-                .and_then(|locals| {
-                    prepared.pose_worlds(zipzi_core::skeleton::RigPoseInput {
-                        locals: Some(&locals),
-                        ..Default::default()
-                    })
-                })
-                .ok()
-        } else {
-            None
-        };
-        let worlds = sampled_worlds
-            .as_deref()
-            .unwrap_or_else(|| prepared.setup_worlds());
         let bones = rig
             .bones
             .iter()
@@ -90,6 +128,7 @@ impl CanvasSkeleton {
                 let [x, y] = world.x_axis;
                 Some(CanvasBone {
                     object: ObjectRef::new(K::Bone, &bone.id),
+                    local: locals[body_order],
                     origin: point(world.origin),
                     tip: point(world.point([f64::from(bone.length), 0.])),
                     icon_angle: (-y).atan2(x) as f32 - display.icon_rotation.to_radians(),
@@ -101,9 +140,6 @@ impl CanvasSkeleton {
                 })
             })
             .collect();
-        let selected = prepared
-            .pose_attachments(Default::default())
-            .unwrap_or_default();
         let slots = rig
             .slots
             .iter()

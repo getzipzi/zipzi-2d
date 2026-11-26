@@ -8,23 +8,24 @@ use crate::{
 };
 use std::collections::HashSet;
 
-impl CanvasScene {
-    fn bone_hits<'a>(
+impl super::CanvasSkeleton {
+    pub(crate) fn hits<'a>(
         &'a self,
         point: ViewportPoint,
         transform: ViewportTransform,
-        locks: &'a crate::ObjectStateIndex,
+        locks: &crate::ObjectStateIndex,
+        in_scope: impl Fn(&ObjectRef) -> bool,
+        include_locked: bool,
     ) -> impl Iterator<Item = (&'a super::scene::CanvasBone, u8, f32, bool)> {
         let mut handles_at_pointer = Vec::new();
         let mut hits: Vec<_> = self
-            .skeleton
             .bones
             .iter()
             .rev()
             .filter_map(|bone| {
                 let object = &bone.object;
                 let state = locks.state(object);
-                if !self.in_isolation_scope(object)
+                if !in_scope(object)
                     || !state.visible()
                     || bone.display.icon_size <= 0.
                     || bone.display.color.is_some_and(|rgba| rgba as u8 == 0)
@@ -42,7 +43,7 @@ impl CanvasScene {
                 if clip_radius > 0. && joint <= clip_radius.powi(2) {
                     handles_at_pointer.push((a, clip_radius.powi(2)));
                 }
-                if state.locked() {
+                if state.locked() && !include_locked {
                     return None;
                 }
                 let radius = size.joint_radius;
@@ -144,6 +145,23 @@ impl CanvasScene {
                 })
         });
         hits.into_iter()
+    }
+}
+
+impl CanvasScene {
+    pub(crate) fn bone_hits(
+        &self,
+        point: ViewportPoint,
+        transform: ViewportTransform,
+        locks: &crate::ObjectStateIndex,
+    ) -> impl Iterator<Item = (&super::CanvasBone, u8, f32, bool)> {
+        self.skeleton.hits(
+            point,
+            transform,
+            locks,
+            |object| self.in_isolation_scope(object),
+            false,
+        )
     }
 
     fn warp_outline_hits(

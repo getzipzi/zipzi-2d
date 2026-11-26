@@ -298,9 +298,12 @@ impl ViewportSurface {
     }
     pub fn hand_tool(&self, cx: &App) -> bool {
         self.owner.upgrade().is_some_and(|owner| {
-            self.kind == zipzi_editor_core::ViewportKind::Animation
-                || benchmark::parameter_overlay::animation_viewport_style()
-                || owner.read(cx).editor.active_tool() == ToolId::Hand
+            if self.kind == zipzi_editor_core::ViewportKind::Animation {
+                !owner.read(cx).editor.animation_pose_active()
+            } else {
+                benchmark::parameter_overlay::animation_viewport_style()
+                    || owner.read(cx).editor.active_tool() == ToolId::Hand
+            }
         })
     }
     pub(super) fn sync_status_bar(&self, cx: &mut App) {
@@ -403,7 +406,10 @@ impl Render for ViewportSurface {
         let muted = cx.theme().muted_foreground;
         let menu_owner = owner.downgrade();
         let menu_canvas = cx.weak_entity();
-        let hover_name = overlay.hovered_object_label.clone();
+        let hover_name = overlay
+            .pose_label
+            .clone()
+            .or_else(|| overlay.hovered_object_label.clone());
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
         let body = div()

@@ -145,6 +145,7 @@ pub struct OverlaySnapshot {
     pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub handles: Vec<OverlayHandle>,
     pub interaction_label: Option<String>,
+    pub pose_label: Option<String>,
     pub active_handle: Option<crate::DeformerHandle>,
     /// A component under the pointer, or captured by the current edit.
     pub active_component: Option<ComponentRef>,
@@ -372,20 +373,11 @@ impl ToolController {
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
                 if scene.in_isolation_scope(object) && states.state(object).visible() {
-                    out.bones.push(OverlayBone {
-                        icon_angle: bone.icon_angle,
-                        icon_size: bone.display.icon_size,
-                        icon_order: bone.icon_order,
-                        constrained: bone.constrained,
-                        zoom: t.scale,
-                        foreground: bone.foreground,
-                        color: bone.display.color,
-                        icon: bone.display.icon.clone(),
-                        origin: t.to_viewport(bone.origin),
-                        tip: t.to_viewport(bone.tip),
-                        selected: selected_bones.contains(object),
-                        hovered: hovered_target.as_ref().map(HitTarget::object) == Some(object),
-                    });
+                    out.bones.push(bone.overlay(
+                        t,
+                        selected_bones.contains(object),
+                        hovered_target.as_ref().map(HitTarget::object) == Some(object),
+                    ));
                 }
             }
         }

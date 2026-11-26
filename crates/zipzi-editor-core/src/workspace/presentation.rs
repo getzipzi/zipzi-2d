@@ -106,7 +106,11 @@ impl Editor {
     pub fn overlay_for_viewport(&self, binding: ViewportBinding) -> crate::OverlaySnapshot {
         self.displayed_modeling_frame(binding)
             .zip(self.active_session())
-            .map_or_else(Default::default, |(frame, session)| session.overlay(frame))
+            .map_or_else(Default::default, |(frame, session)| {
+                let mut overlay = session.overlay(frame);
+                self.add_modeling_pose_overlay(frame, &mut overlay);
+                overlay
+            })
     }
     pub fn canvas_hover_hint(&self) -> Option<String> {
         let session = self.active_session()?;

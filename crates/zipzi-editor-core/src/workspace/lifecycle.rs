@@ -119,7 +119,11 @@ impl Editor {
     pub fn end_editing(&mut self, document: DocumentId, reason: EditingLifecycle) -> Result<()> {
         if let Some(token) = self.viewport_interaction.filter(|token| {
             token.binding.document == document
-                && token.kind == crate::ViewportInteractionKind::CursorPreview
+                && matches!(
+                    token.kind,
+                    crate::ViewportInteractionKind::CursorPreview
+                        | crate::ViewportInteractionKind::Pose
+                )
         }) {
             self.cancel_viewport_interaction(token);
         }

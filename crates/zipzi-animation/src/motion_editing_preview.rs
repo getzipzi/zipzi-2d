@@ -214,6 +214,21 @@ impl MotionEditingPreview {
     }
 
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
+        self.evaluate_geometry(None)
+    }
+
+    pub fn evaluate_drawables_with_pose(
+        &self,
+    ) -> Result<(DrawableFrame, zipzi_core::evaluation::EvaluatedRigPose), AnimationError> {
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let frame = self.evaluate_geometry(Some(&mut pose))?;
+        Ok((frame, pose))
+    }
+
+    fn evaluate_geometry(
+        &self,
+        capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
+    ) -> Result<DrawableFrame, AnimationError> {
         let mut workspace = self
             .geometry
             .lock()
@@ -239,12 +254,12 @@ impl MotionEditingPreview {
             })
             .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        let status = evaluator.evaluate_rig(
-            &self.document,
-            values,
-            pose.as_ref().map(|p| p.pose(None)).unwrap_or_default(),
-            &mut frame,
-        );
+        let pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
+        let status = if let Some(capture) = capture {
+            evaluator.evaluate_rig_with_pose(&self.document, values, pose, &mut frame, capture)
+        } else {
+            evaluator.evaluate_rig(&self.document, values, pose, &mut frame)
+        };
         if !status.is_ok() {
             return Err(AnimationError::Evaluation(status.message));
         }

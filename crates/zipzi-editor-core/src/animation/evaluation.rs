@@ -6,6 +6,12 @@ pub struct AnimationEvaluated {
     pub identity: AnimationIdentity,
     pub scene: SceneSnapshot,
     pub snapshot: Arc<MotionSnapshot>,
+    pub geometry: Option<Arc<AnimationCanvasGeometry>>,
+}
+
+/// Model-space controls shared by every projection of an editing frame.
+pub struct AnimationCanvasGeometry {
+    pub(crate) skeleton: crate::picking::CanvasSkeleton,
 }
 
 /// Background-owned SDK adapter. Immutable descriptions make latest-request
@@ -94,7 +100,19 @@ impl AnimationEvaluator {
                 })
                 .transpose()?;
             preview.sample_clip(clip, id.time)?;
-            let frame = Arc::new(preview.evaluate_drawables()?);
+            let (frame, geometry) = if request.capture_pose && clip.is_some() {
+                #[cfg(feature = "bench-instrumentation")]
+                let _span = zipzi_core::benchmark::span("editor.animation_geometry");
+                let (frame, pose) = preview.evaluate_drawables_with_pose()?;
+                let skeleton = crate::picking::CanvasSkeleton::from_evaluated(
+                    request.source.document(),
+                    &pose,
+                );
+                (frame, Some(Arc::new(AnimationCanvasGeometry { skeleton })))
+            } else {
+                (preview.evaluate_drawables()?, None)
+            };
+            let frame = Arc::new(frame);
             if !progress(1, 1) {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
@@ -111,6 +129,7 @@ impl AnimationEvaluator {
                     model_opacity: snapshot.model_opacity,
                 },
                 snapshot,
+                geometry,
             });
         }
         // Runtime/manual evaluation updates the shared source identity. Any
@@ -239,6 +258,7 @@ impl AnimationEvaluator {
                 model_opacity: snapshot.model_opacity,
             },
             snapshot,
+            geometry: None,
         })
     }
 }

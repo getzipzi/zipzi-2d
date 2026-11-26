@@ -63,6 +63,7 @@ pub struct AnimationIdentity {
 
 #[derive(Clone)]
 pub struct AnimationRequest {
+    pub capture_pose: bool,
     pub physics: crate::PhysicsPreviewSettings,
     pub eye_blink_seed: Option<u32>,
     pub identity: AnimationIdentity,
@@ -83,6 +84,7 @@ impl AnimationRequest {
             ..self.identity
         } == other.identity
             && Arc::ptr_eq(&self.source, &other.source)
+            && self.capture_pose == other.capture_pose
             && self.motion == other.motion
             && self.expressions == other.expressions
             && self.physics == other.physics
@@ -278,6 +280,18 @@ impl Editor {
         identity: crate::AnimationViewportIdentity,
         snapshot: Arc<MotionSnapshot>,
     ) -> bool {
+        self.present_animation_canvas(identity, snapshot, None)
+    }
+
+    pub fn present_animation_canvas(
+        &mut self,
+        identity: crate::AnimationViewportIdentity,
+        snapshot: Arc<MotionSnapshot>,
+        geometry: Option<(
+            Arc<super::AnimationCanvasGeometry>,
+            crate::ViewportTransform,
+        )>,
+    ) -> bool {
         let binding = identity.binding;
         if !self.viewport_binding_valid(binding)
             || binding.kind != crate::ViewportKind::Animation
@@ -300,9 +314,9 @@ impl Editor {
         {
             return false;
         }
-        self.viewport_presentation_mut(binding.viewport)
-            .unwrap()
-            .animation = Some(identity);
+        let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
+        presentation.animation = Some(identity);
+        presentation.animation_geometry = geometry;
         // Inspectors follow the newest presented content, while each viewport
         // can continue consuming its own intermediate frame without starvation.
         if self

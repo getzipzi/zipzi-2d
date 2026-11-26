@@ -6,6 +6,7 @@ use anyhow::{Result, ensure};
 pub enum ViewportInteractionKind {
     Navigation,
     Modeling,
+    Pose,
     CursorPreview,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,7 @@ impl Editor {
             && match token.kind {
                 ViewportInteractionKind::Navigation => true,
                 ViewportInteractionKind::Modeling => self.gesture_active_for(token.binding),
+                ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
             }
     }
@@ -111,6 +113,9 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
+        if token.kind == ViewportInteractionKind::Pose {
+            self.cancel_pose_drag(token);
+        }
         if token.kind == ViewportInteractionKind::CursorPreview {
             self.release_cursor_preview(token.binding.document);
         }
@@ -135,7 +140,7 @@ impl Editor {
         }
         match token.kind {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
-            ViewportInteractionKind::CursorPreview => &[],
+            ViewportInteractionKind::CursorPreview | ViewportInteractionKind::Pose => &[],
             ViewportInteractionKind::Modeling => self
                 .active_session()
                 .map_or(&[], |s| s.modeling.tools.interaction_hints()),
@@ -188,8 +193,28 @@ impl Editor {
         binding: ViewportBinding,
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
+        self.sync_runtime()?;
+        if let CanvasInput::Down { point, .. } = input {
+            ensure!(
+                point.x.is_finite() && point.y.is_finite(),
+                "Invalid pointer position"
+            );
+            if binding.kind == ViewportKind::Animation {
+                return self.begin_animation_pose(binding, point);
+            }
+        }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
+        if let CanvasInput::Down {
+            point,
+            shift: false,
+            alt: false,
+            primary: false,
+        } = input
+            && let Some(update) = self.begin_modeling_pose(binding, point)?
+        {
+            return Ok(update);
+        }
         let token =
             self.acquire_viewport_interaction(binding, ViewportInteractionKind::Modeling)?;
         self.process_canvas_gesture(token, input)
@@ -201,6 +226,10 @@ impl Editor {
         token: ViewportInteractionToken,
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
+        if token.kind == ViewportInteractionKind::Pose {
+            self.sync_runtime()?;
+            return self.update_pose_gesture(token, input);
+        }
         self.validate_canvas_gesture_update(token, input)?;
         self.process_canvas_gesture(token, input)
     }
@@ -214,6 +243,9 @@ impl Editor {
         shift: bool,
         alt: bool,
     ) -> Result<ViewportInputUpdate> {
+        if token.kind == ViewportInteractionKind::Pose {
+            return self.update_canvas_gesture(token, input);
+        }
         self.validate_canvas_gesture_update(token, input)?;
         ensure!(
             matches!(input, CanvasInput::Move { .. } | CanvasInput::Up { .. }),

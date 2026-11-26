@@ -111,6 +111,7 @@ minimize = "最小化"
 zoom_window = "缩放窗口"
 
 [editor]
+pose_tool = "摆姿势"
 warp_frame_done = "完成"
 warp_frame_adjust_notice = "调整边框 · 不改变形状"
 edit_original_points = "编辑原始点"

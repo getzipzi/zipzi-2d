@@ -858,3 +858,330 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     assert!((vertex(&editing)?.x - base.x - 10.).abs() < 2e-5);
     Ok(())
 }
+
+#[test]
+fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Result<()> {
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
+    };
+    use zipzi_editor_core::property::bone::ROTATION;
+
+    fn ring(origin: ViewportPoint, angle: f32) -> ViewportPoint {
+        let (s, c) = angle.to_radians().sin_cos();
+        ViewportPoint {
+            x: origin.x + 24. * c,
+            y: origin.y - 24. * s,
+        }
+    }
+
+    fn present_motion(
+        editor: &mut Editor,
+        evaluator: &mut AnimationEvaluator,
+        binding: ViewportBinding,
+    ) -> anyhow::Result<AnimationViewportIdentity> {
+        let request = editor.animation_request().unwrap();
+        let pose = evaluator.evaluate(&request, |_, _| true)?;
+        let (identity, transform) = editor
+            .animation_viewport_request(binding, pose.identity)
+            .unwrap();
+        assert!(editor.present_animation_canvas(
+            identity,
+            pose.snapshot,
+            Some((pose.geometry.unwrap(), transform))
+        ));
+        Ok(identity)
+    }
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("canvas-forearm.zipzi");
+    let mut sdk =
+        crate::support::fixture_session(&id(1), Canvas::new(100., 100., Vec2::default(), 1.))?;
+    crate::support::publish_fixture(&mut sdk, "Forearm and empty motion", |edit| {
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id(2),
+                ..Default::default()
+            },
+        )?;
+        edit.create_bone(
+            id(2).into(),
+            Bone {
+                id: id(3),
+                name: "Forearm".into(),
+                length: 20.,
+                setup: BoneLocal {
+                    rotation: 20.,
+                    ..Default::default()
+                },
+                parent_id: None,
+                inherit: Default::default(),
+            },
+        )?;
+        edit.create_parameter(Parameter {
+            id: id(4),
+            name: "AngleX".into(),
+            maximum: 30.,
+            default_value: 30.,
+            ..Default::default()
+        })?;
+        edit.edit_motion(MotionEdit::Create {
+            id: id(5),
+            name: "Wave".into(),
+            registration_id: id(6),
+            destination: MotionContainer::Root,
+        })
+    })?;
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 400.,
+        height: 400.,
+        scale_factor: 1.,
+    });
+    let modeling = editor.primary_viewport_binding().unwrap();
+    let doc = modeling.document;
+    let bone = ObjectRef::new(ObjectKind::Bone, id(3));
+    let angle = |editor: &Editor| {
+        editor.document().unwrap().property_values(&bone).unwrap()[&ROTATION.key]
+            .number()
+            .unwrap()
+    };
+    let down = |editor: &mut Editor, binding, point| {
+        editor.begin_canvas_gesture(binding, point, false, false, false)
+    };
+    let release = |editor: &mut Editor, token, point| {
+        editor.update_canvas_gesture(token, CanvasInput::Up { point })
+    };
+    let near = |actual: f64, expected: f64| {
+        assert!((actual - expected).abs() < 0.001, "{actual} != {expected}")
+    };
+
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    editor.set_viewport_zoom(modeling, 2.5, None)?;
+    let setup_frame = editor.preview_for(modeling)?.canvas.unwrap();
+    assert!(editor.present_frame(setup_frame));
+    let origin = editor.overlay_for_viewport(modeling).bones[0].origin;
+    let token = down(&mut editor, modeling, ring(origin, 20.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 45.))?;
+    near(angle(&editor), 45.);
+    editor.execute(EditorCommand::Undo)?;
+    near(angle(&editor), 20.);
+    editor.execute(EditorCommand::Redo)?;
+    near(angle(&editor), 45.);
+    editor.execute(EditorCommand::Undo)?;
+
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    let session = editor.document().unwrap().runtime_session_id();
+    crate::support::publish_host(&host, client, session, "Bind AngleX", |edit| {
+        let axis = BindingAxis::new(id(4), vec![0., 30.]);
+        let keyforms = axis
+            .samples
+            .iter()
+            .map(|sample| BoneKeyform {
+                samples: vec![sample.id.clone()],
+                keys: vec![sample.value],
+                local: BoneLocal {
+                    rotation: 20. + sample.value / 3.,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .collect();
+        edit.create_scene_binding(SceneBinding {
+            id: id(7),
+            axes: vec![axis],
+            track: SceneTrack::Bone {
+                target_id: id(3),
+                keyforms,
+            },
+        })
+    })?;
+    editor.sync_runtime()?;
+    let frame = editor.preview_for(modeling)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    near(angle(&editor), 30.);
+    let token = down(&mut editor, modeling, ring(origin, 30.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 45.))?;
+    near(angle(&editor), 45.);
+    near(
+        f64::from(
+            editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .bone(&id(3))
+                .unwrap()
+                .setup
+                .rotation,
+        ),
+        20.,
+    );
+    editor.execute(EditorCommand::Undo)?;
+    near(angle(&editor), 30.);
+
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 600.,
+        height: 350.,
+        scale_factor: 1.,
+    });
+    let animation = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(animation, 1.5, None)?;
+    editor.select_motion(
+        doc,
+        MotionSelection {
+            clip_id: id(5),
+            entry: None,
+        },
+    )?;
+    editor.set_animation_pose_enabled(doc, true)?;
+    let mut evaluator = AnimationEvaluator::default();
+    let channel = TimelineChannelId::Bone {
+        bone_id: id(3),
+        channel: BoneChannel::Rotation,
+    };
+    let keys = |editor: &Editor| {
+        let projection = editor.timeline_projection().unwrap();
+        let track = &projection.channel(&channel).unwrap().tracks[0];
+        projection.tracks[track].keys.clone()
+    };
+    let first = present_motion(&mut editor, &mut evaluator, animation)?;
+    let bone_overlay = editor.animation_pose_overlay(first).bones[0].clone();
+    let origin = bone_overlay.origin;
+    assert!(down(&mut editor, animation, origin)?.capture.is_none());
+    let token = down(&mut editor, animation, ring(origin, 30.))?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: ring(origin, 40.),
+            left_down: true,
+        },
+    )?;
+    let candidate = present_motion(&mut editor, &mut evaluator, animation)?;
+    let overlay = editor.animation_pose_overlay(candidate);
+    let b = &overlay.bones[0];
+    near(
+        f64::from(
+            (b.origin.y - b.tip.y)
+                .atan2(b.tip.x - b.origin.x)
+                .to_degrees(),
+        ),
+        40.,
+    );
+    release(&mut editor, token, ring(origin, 45.))?;
+    near(f64::from(keys(&editor)[0].value), 15.);
+
+    editor.seek_timeline(doc, 12. / 30.)?;
+    assert!(editor.can_display_animation_viewport(candidate));
+    assert!(down(&mut editor, animation, ring(origin, 45.)).is_err());
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    let token = down(&mut editor, animation, ring(origin, 45.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 65.))?;
+    let written = keys(&editor);
+    assert_eq!(written.len(), 2);
+    near(written[1].time, 0.4);
+    near(f64::from(written[1].value), 35.);
+
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    let token = down(&mut editor, animation, ring(origin, 65.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 60.))?;
+    let changed = keys(&editor);
+    assert_eq!(changed[1].reference, written[1].reference);
+    near(f64::from(changed[1].value), 30.);
+    editor.execute(EditorCommand::Undo)?;
+    near(f64::from(keys(&editor)[1].value), 35.);
+    editor.execute(EditorCommand::Redo)?;
+    near(f64::from(keys(&editor)[1].value), 30.);
+
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    let token = down(&mut editor, animation, ring(origin, 60.))?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: ring(origin, 90.),
+            left_down: true,
+        },
+    )?;
+    editor.dispatch(editor.command_for_viewport(
+        CommandId::CancelGesture,
+        animation,
+        CommandSource::Shortcut,
+    ))?;
+    assert!(editor.timeline_edit().is_none());
+    assert_eq!(keys(&editor)[1].reference, written[1].reference);
+    near(f64::from(keys(&editor)[1].value), 30.);
+
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    let token = down(&mut editor, animation, ring(origin, 60.))?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: ring(origin, 75.),
+            left_down: true,
+        },
+    )?;
+    editor.set_workspace(WorkspaceKind::Modeling)?;
+    release(&mut editor, token, ring(origin, 80.))?;
+    let modeling = editor.primary_viewport_binding().unwrap();
+    near(
+        f64::from(
+            editor
+                .viewport_state(doc, modeling.viewport)
+                .unwrap()
+                .view
+                .zoom,
+        ),
+        2.5,
+    );
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let animation = editor.primary_viewport_binding().unwrap();
+    near(
+        f64::from(
+            editor
+                .viewport_state(doc, animation.viewport)
+                .unwrap()
+                .view
+                .zoom,
+        ),
+        1.5,
+    );
+    near(f64::from(keys(&editor)[1].value), 30.);
+    // At a fractional playhead time, the same capture waits for the snapped
+    // pose. A move against the stale image never creates a candidate.
+    editor.seek_timeline(doc, 11.6 / 30.)?;
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    let token = down(&mut editor, animation, ring(origin, 60.))?
+        .capture
+        .unwrap();
+    near(f64::from(editor.animation().unwrap().edit_time), 0.4);
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: ring(origin, 75.),
+            left_down: true,
+        },
+    )?;
+    assert!(editor.timeline_edit().is_none());
+    present_motion(&mut editor, &mut evaluator, animation)?;
+    release(&mut editor, token, ring(origin, 75.))?;
+    let snapped = keys(&editor);
+    assert_eq!(snapped[1].reference, written[1].reference);
+    near(f64::from(snapped[1].value), 45.);
+    Ok(())
+}

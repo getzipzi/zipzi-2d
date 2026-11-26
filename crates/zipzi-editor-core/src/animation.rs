@@ -10,7 +10,7 @@ use crate::{
     SceneTexture, TimelineCandidateIdentity, WorkspaceKind,
 };
 use anyhow::{Result, ensure};
-pub use evaluation::{AnimationEvaluated, AnimationEvaluator};
+pub use evaluation::{AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator};
 pub use provenance::{AnimationIdentity, AnimationRequest};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};
 pub use resources::{ExpressionResource, ExpressionTrigger, MotionResource, MotionSelection};
@@ -55,6 +55,8 @@ pub struct AnimationSession {
     pub edit_time: f32,
     pub(crate) head_located: bool,
     pub preview_mode: AnimationPreviewMode,
+    pub(crate) pose_tool: bool,
+    pub(crate) pose_selection: Option<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.
     pub playback_speed: f32,

@@ -210,6 +210,38 @@ pub(crate) struct TimelineClipState {
     pub generation: u64,
 }
 impl TimelineClipState {
+    pub(crate) fn reveal_channel(&mut self, channel: &TimelineChannelId) {
+        let mut ancestors = Vec::<&TimelineRow>::new();
+        for row in self.projection.rows.iter() {
+            while ancestors.last().is_some_and(|p| p.depth >= row.depth) {
+                ancestors.pop();
+            }
+            if row.channel.as_ref() == Some(channel) {
+                for parent in &ancestors {
+                    self.view.collapsed.remove(&parent.id);
+                }
+                self.view.channels = [row.id.clone()].into();
+                self.view.reveal_row = Some(row.id.clone());
+                self.view.curve_focus = Some(channel.clone());
+                if !channel.visible_in(self.view.mode) {
+                    self.view.mode = TimelineDisplayMode::Overview;
+                }
+                if !self
+                    .projection
+                    .visible_rows(&self.view)
+                    .iter()
+                    .any(|r| r.id == row.id)
+                {
+                    self.view.filter = TimelineFilter::All;
+                    self.view.search.clear();
+                }
+                self.refresh_visible();
+                return;
+            }
+            ancestors.push(row);
+        }
+    }
+
     fn reveal(&mut self, keys: &[TimelineKeyRef]) {
         let tracks: HashSet<_> = keys.iter().map(|key| &key.track_id).collect();
         let mut ancestors: Vec<&TimelineRow> = Vec::new();

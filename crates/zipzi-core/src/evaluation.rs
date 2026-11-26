@@ -19,7 +19,8 @@ mod types;
 pub use types::DrawableFrameBounds;
 
 pub use evaluator::{
-    evaluate_frame, evaluate_frame_including_hidden, EvaluationTimings, FrameEvaluator,
+    evaluate_frame, evaluate_frame_including_hidden, EvaluatedRigPose, EvaluationTimings,
+    FrameEvaluator,
 };
 pub use glue_controls::{
     evaluated_glue_intensity, evaluated_glue_operations, ordinary_glue_intensity, GlueOperation,

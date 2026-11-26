@@ -1,6 +1,8 @@
 mod identity;
 mod interaction;
+mod pose;
 pub use interaction::*;
+pub(crate) use pose::PoseDrag;
 mod isolation;
 pub use isolation::IsolationDisplay;
 mod presentation;

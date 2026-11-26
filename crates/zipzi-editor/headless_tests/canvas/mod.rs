@@ -4,6 +4,7 @@ mod inflation;
 mod lasso;
 mod object_frames;
 mod pan_gestures;
+mod pose;
 mod tools_selection;
 mod warp;
 mod zoom_navigation;

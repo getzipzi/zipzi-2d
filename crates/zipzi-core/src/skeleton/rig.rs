@@ -961,5 +961,5 @@ pub(crate) struct RigWorkspace {
     ranks: Vec<usize>,
     pub(crate) inactive_meshes: Vec<bool>,
     empty_indices: std::sync::Arc<[u32]>,
-    selected: Vec<Option<usize>>,
+    pub(crate) selected: Vec<Option<usize>>,
 }

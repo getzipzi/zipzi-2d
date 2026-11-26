@@ -112,6 +112,7 @@ minimize = "Minimize"
 zoom_window = "Zoom Window"
 
 [editor]
+pose_tool = "Pose"
 warp_frame_done = "Done"
 warp_frame_adjust_notice = "Adjust frame · shape unchanged"
 edit_original_points = "Edit original points"

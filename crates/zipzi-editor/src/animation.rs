@@ -198,6 +198,7 @@ pub struct Presentation {
     pub viewport: zipzi_editor_core::AnimationViewportIdentity,
     pub snapshot: Arc<zipzi_animation::MotionSnapshot>,
     pub transform: zipzi_editor_core::ViewportTransform,
+    pub geometry: Option<Arc<zipzi_editor_core::AnimationCanvasGeometry>>,
 }
 #[derive(Clone)]
 pub struct Presented {
@@ -269,6 +270,7 @@ impl EditorView {
                 viewport,
                 snapshot: evaluated.snapshot.clone(),
                 transform,
+                geometry: evaluated.geometry.clone(),
             };
             self.send_viewport_request(preview::Request {
                 binding,

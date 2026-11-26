@@ -236,16 +236,13 @@ impl Editor {
             .active_id()
             .filter(|_| !self.is_busy() && !self.exiting());
         self.viewports.refresh(document);
-        if let Some(token) = self
-            .viewport_interaction
-            .filter(|token| !self.viewport_binding_valid(token.binding))
-        {
+        if let Some(token) = self.viewport_interaction.filter(|token| {
+            !self.viewport_binding_valid(token.binding)
+                || (token.kind == ViewportInteractionKind::Pose
+                    && !self.pose_interaction_valid(*token))
+        }) {
             // Context transitions cancel the domain operation before rebinding.
-            if token.kind == ViewportInteractionKind::CursorPreview {
-                self.cancel_viewport_interaction(token);
-            } else {
-                self.viewport_interaction = None;
-            }
+            self.cancel_viewport_interaction(token);
         }
     }
 }

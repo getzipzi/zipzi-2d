@@ -200,10 +200,14 @@ impl EditorView {
             }
             match frame.image {
                 Ok(image) => {
-                    if !self
-                        .editor
-                        .present_animation_viewport(state.viewport, state.snapshot.clone())
-                    {
+                    if !self.editor.present_animation_canvas(
+                        state.viewport,
+                        state.snapshot.clone(),
+                        state
+                            .geometry
+                            .clone()
+                            .map(|geometry| (geometry, state.transform)),
+                    ) {
                         frame_trace::emit(frame.trace_id, "rejected", &[]);
                         return;
                     }
