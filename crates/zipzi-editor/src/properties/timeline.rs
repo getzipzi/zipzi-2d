@@ -18,6 +18,7 @@ pub(crate) enum TimelineTarget {
     MeshDeform {
         mesh: String,
         vertex: zipzi_core::VertexId,
+        influence: Option<u32>,
         key: Option<TimelineKeyRef>,
         time: Option<u32>,
     },
@@ -38,6 +39,7 @@ pub(crate) const TIME: PropertySpec = field("selection_time", PropertyType::Floa
     .preview();
 pub(crate) const VALUE: PropertySpec = field("selection_value", PropertyType::Float).preview();
 pub(crate) const MESH_VERTEX: PropertySpec = field("mesh_vertex", PropertyType::Text);
+pub(crate) const MESH_INFLUENCE: PropertySpec = field("mesh_influence", PropertyType::Text);
 pub(crate) const MESH_X: PropertySpec = field("mesh_local_x", PropertyType::Float).preview();
 pub(crate) const MESH_Y: PropertySpec = field("mesh_local_y", PropertyType::Float).preview();
 pub(crate) const INTERPOLATION: PropertySpec = field("interpolation", PropertyType::Text);
@@ -65,12 +67,13 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
         let projection = editor.timeline_baseline_projection()?;
         projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
-        let vertex = editor.mesh_deform_vertex(mesh, key.as_ref())?;
+        let (vertex, influence) = editor.mesh_deform_target(mesh, key.as_ref())?;
         let animation = editor.animation()?;
         let time = (!animation.playing && key.is_none()).then_some(animation.edit_time.to_bits());
         Some(TimelineTarget::MeshDeform {
             mesh: mesh.into(),
             vertex,
+            influence,
             key,
             time,
         })
@@ -142,13 +145,39 @@ fn presets<const RESTRICTED_ONLY: bool>(_: &Document) -> Vec<Choice> {
 
 impl TimelineTarget {
     pub(crate) fn choices(&self, document: &Document, id: PropertyKey) -> Option<Vec<Choice>> {
-        let Self::MeshDeform { mesh, .. } = self else {
+        let Self::MeshDeform { mesh, vertex, .. } = self else {
             return None;
         };
+        let state = document.skeletal_document();
+        if id == MESH_INFLUENCE.key {
+            return Some(
+                state
+                    .mesh(mesh)?
+                    .skinning
+                    .as_ref()?
+                    .vertex(*vertex)?
+                    .influences
+                    .iter()
+                    .map(|influence| {
+                        let bone = state
+                            .bone(&influence.bind.bone_id)
+                            .map_or(influence.bind.bone_id.as_str(), |bone| bone.name.as_str());
+                        Choice {
+                            value: influence.id.to_string(),
+                            label: format!(
+                                "{bone} · {} ({:.1}%)",
+                                influence.id,
+                                influence.bind.weight * 100.
+                            )
+                            .into(),
+                        }
+                    })
+                    .collect(),
+            );
+        }
         if id != MESH_VERTEX.key {
             return None;
         }
-        let state = document.skeletal_document();
         Some(
             state
                 .mesh(mesh)?
@@ -178,7 +207,12 @@ impl TimelineTarget {
             return FormDefinition::default();
         };
         match self {
-            Self::MeshDeform { mesh, key, .. } => {
+            Self::MeshDeform {
+                mesh,
+                key,
+                influence,
+                ..
+            } => {
                 let editable = projection
                     .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
                     .is_some_and(|channel| channel.editable);
@@ -192,10 +226,19 @@ impl TimelineTarget {
                     FieldSpec::new(MESH_VERTEX, "timeline.mesh_vertex", FieldEditor::Select);
                 vertex.searchable = true;
                 fields.push(vertex);
-                for (mut spec, label) in [
-                    (MESH_X, "timeline.mesh_local_x"),
-                    (MESH_Y, "timeline.mesh_local_y"),
-                ] {
+                let labels = if influence.is_some() {
+                    let mut influence = FieldSpec::new(
+                        MESH_INFLUENCE,
+                        "timeline.mesh_influence",
+                        FieldEditor::Select,
+                    );
+                    influence.searchable = true;
+                    fields.push(influence);
+                    ["timeline.mesh_bind_x", "timeline.mesh_bind_y"]
+                } else {
+                    ["timeline.mesh_local_x", "timeline.mesh_local_y"]
+                };
+                for (mut spec, label) in [MESH_X, MESH_Y].into_iter().zip(labels) {
                     spec.readonly = !editable
                         || key
                             .as_ref()
@@ -348,6 +391,7 @@ impl TimelineTarget {
             Self::MeshDeform {
                 mesh,
                 vertex,
+                influence,
                 key,
                 time,
             } => {
@@ -367,7 +411,13 @@ impl TimelineTarget {
                         editor.timeline_view().is_some_and(|view| view.snap),
                     )?
                 };
-                let position = editor.mesh_deform_position(mesh, *vertex, time)?;
+                let position = editor.mesh_deform_position(mesh, *vertex, *influence, time)?;
+                if let Some(influence) = influence {
+                    values.insert(
+                        MESH_INFLUENCE.key,
+                        PropertyValue::Text(influence.to_string()),
+                    );
+                }
                 values.insert(MESH_VERTEX.key, PropertyValue::Text(vertex.to_string()));
                 values.insert(MESH_X.key, PropertyValue::Float(position.x));
                 values.insert(MESH_Y.key, PropertyValue::Float(position.y));
@@ -499,10 +549,15 @@ impl TimelineTarget {
                 value: 0.,
             },
             Self::MeshDeform {
-                mesh, vertex, key, ..
+                mesh,
+                vertex,
+                influence,
+                key,
+                ..
             } if [MESH_X.key, MESH_Y.key].contains(&id) => TimelineCommand::WriteMeshDeform {
                 mesh: mesh.clone(),
                 vertex: *vertex,
+                influence: *influence,
                 selected_key: key.clone(),
                 x: changes
                     .get(&MESH_X.key)

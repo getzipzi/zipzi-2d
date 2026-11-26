@@ -218,3 +218,268 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
         .skeletal
         .is_none());
 }
+
+#[test]
+fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachment() {
+    use zipzi_core::skeleton::{
+        Bone, BoneChannel, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+    };
+
+    let mut session = session();
+    let resources = ResourceStore::default();
+    image(&mut session, &resources, [255; 4]);
+    let mesh = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    let binding = MeshSkinning {
+        vertices: mesh
+            .vertex_ids
+            .iter()
+            .zip(&mesh.base_positions)
+            .map(|(&vertex_id, &local)| MeshSkinVertex {
+                vertex_id,
+                influences: [(82, 5), (24, 6)]
+                    .into_iter()
+                    .map(|(influence_id, bone)| MeshSkinInfluence {
+                        id: influence_id,
+                        bind: BoneInfluence {
+                            bone_id: id(bone),
+                            local,
+                            weight: 0.5,
+                        },
+                    })
+                    .collect(),
+            })
+            .collect(),
+    };
+    let write = |influence_id, time, x, key| MotionCurveEdit::WriteMeshInfluenceDeformKey {
+        mesh: mesh.id.clone(),
+        vertex_id: 1,
+        influence_id,
+        track_id: id(20),
+        key_id: id(key),
+        time,
+        offset: Vec2::new(x, 0.),
+    };
+    edit(&mut session, |commands| {
+        for n in [5, 6] {
+            commands.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(n),
+                    name: format!("Bone {n}"),
+                    parent_id: (n != 5).then(|| id(5)),
+                    length: 1.,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+        }
+        commands.set_mesh_skinning(&mesh.id, Some(binding.clone()))?;
+        commands.create_parameter(Parameter {
+            id: id(31),
+            name: "Shape".into(),
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        let axis = BindingAxis::new(id(31), vec![0., 1.]);
+        let keyforms = axis
+            .samples
+            .iter()
+            .map(|sample| {
+                let mut positions = mesh.base_positions.clone();
+                positions[0].x += 3. * sample.value;
+                MeshKeyform {
+                    samples: vec![sample.id.clone()],
+                    positions,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        commands.create_binding(MeshBinding {
+            id: id(32),
+            mesh_id: mesh.id.clone(),
+            axes: vec![axis],
+            keyforms,
+        })?;
+        commands.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Weighted deform".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        commands.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteBoneKey {
+                bone: id(6),
+                channel: BoneChannel::Rotation,
+                track_id: id(12),
+                key_id: id(13),
+                time: 0.,
+                value: Some(90.),
+            },
+        )?;
+        for intent in [
+            write(82, 0.5, 1., 21),
+            write(24, 0.5, 1., 22),
+            write(82, 1., 3., 23),
+            write(24, 1., 3., 24),
+            write(82, 0.75, 4., 25),
+        ] {
+            commands.edit_motion_curve(&id(10), intent)?;
+        }
+        Ok(())
+    });
+    let document = session.snapshot().document().clone();
+    assert!(document.rig().unwrap().attachments.is_empty());
+    let track = &document
+        .motion(&id(10))
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&mesh.id];
+    assert_eq!(
+        track
+            .keys
+            .iter()
+            .map(|key| key.id.as_str())
+            .collect::<Vec<_>>(),
+        [id(21), id(25), id(23)]
+    );
+    let inserted = track.keys[1].influence_offsets.as_ref().unwrap();
+    assert_eq!((inserted[0].influence_id, inserted[0].offset.x), (24, 2.));
+    assert_eq!((inserted[1].influence_id, inserted[1].offset.x), (82, 4.));
+
+    let assert_positions = |document: &zipzi_core::state::DocumentState| {
+        let clip = SkeletalClip::bind_motion(document, &id(10)).unwrap();
+        let index = document
+            .mesh(&mesh.id)
+            .unwrap()
+            .vertex_ids
+            .iter()
+            .position(|&id| id == 1)
+            .unwrap();
+        let mut evaluator = FrameEvaluator::default();
+        let mut frame = DrawableFrame::default();
+        for (time, shape, x, y) in [
+            (0.25, 1., 1.5, 1.5),
+            (0.5, 1., 2., 2.),
+            (0.5, 0., 0.5, 0.5),
+            (0.75, 0., 2., 1.),
+            (0.25, 0., 0., 0.),
+        ] {
+            clip.evaluate(
+                time,
+                None,
+                &[(id(31), shape)].into(),
+                &mut evaluator,
+                &mut frame,
+            )
+            .unwrap();
+            let p = vertex(&frame, index);
+            assert!(
+                (p.x - x).abs() < 1e-5 && (p.y - y).abs() < 1e-5,
+                "{time}: {p:?}"
+            );
+        }
+    };
+    assert_positions(&document);
+
+    let mut draft = session.begin_draft();
+    assert_eq!(
+        draft
+            .batch(draft.source(), |commands| commands
+                .set_mesh_skinning(&mesh.id, None))
+            .unwrap_err()
+            .code,
+        "INVALID_SKELETAL_CLIP"
+    );
+    assert_eq!(
+        session.snapshot().document().content_id(),
+        document.content_id()
+    );
+
+    let mut reordered = document.mesh(&mesh.id).unwrap().clone();
+    reordered.vertex_ids.rotate_left(1);
+    reordered.base_positions.rotate_left(1);
+    reordered.uvs.rotate_left(1);
+    let skin = std::sync::Arc::make_mut(reordered.skinning.as_mut().unwrap());
+    skin.vertices[0].influences.reverse();
+    let mut keyforms = document.binding_for_mesh(&mesh.id).unwrap().clone();
+    for shape in &mut keyforms.keyforms {
+        shape.positions.rotate_left(1);
+    }
+    edit(&mut session, |commands| {
+        commands.replace_mesh(reordered.clone())?;
+        commands.replace_binding(keyforms)
+    });
+    assert_positions(session.snapshot().document());
+
+    let directory = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(directory.path().join("cache"), resources);
+    let path = directory.path().join("weighted.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap().document;
+    assert_eq!(reopened.mesh(&mesh.id), Some(&reordered));
+    assert_eq!(reopened.motion(&id(10)), document.motion(&id(10)));
+    assert_positions(&reopened);
+
+    use zipzi_sdk::{RigEdit, SkinMappingTarget};
+    edit(&mut session, |commands| {
+        commands.edit_rig(RigEdit::CreateSlot {
+            id: id(40),
+            bone: id(6),
+            name: "Slot".into(),
+            placeholder: id(41),
+        })?;
+        commands.edit_rig(RigEdit::CreateSkin {
+            id: id(42),
+            name: "Default".into(),
+        })?;
+        commands.edit_rig(RigEdit::SetSkinMapping {
+            skin: id(42),
+            slot: id(40),
+            placeholder: id(41),
+            target: Some(SkinMappingTarget::Mesh(mesh.id.clone())),
+        })
+    });
+    let attached = session.snapshot().document();
+    assert_eq!(attached.mesh(&mesh.id), Some(&reordered));
+    assert!(attached.rig().unwrap().attachments[0].weights.is_none());
+    assert_positions(attached);
+    edit(&mut session, |commands| {
+        commands.edit_rig(RigEdit::SetSlotPlaceholder {
+            slot: id(40),
+            placeholder: None,
+        })
+    });
+    let hidden = session.snapshot().document();
+    let mut frame = DrawableFrame::default();
+    let status = FrameEvaluator::default().evaluate(hidden, &Default::default(), &mut frame);
+    assert!(status.is_ok());
+    assert_eq!(frame.drawables.len(), 1);
+    assert!(!frame.drawables[0].enabled && frame.drawables[0].indices.is_empty());
+
+    edit(&mut session, |commands| {
+        commands.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::DeleteKeys(
+                [21, 25, 23]
+                    .into_iter()
+                    .map(|key| MotionKeyRef {
+                        track_id: id(20),
+                        key_id: id(key),
+                    })
+                    .collect(),
+            ),
+        )?;
+        commands.set_mesh_skinning(&mesh.id, None)
+    });
+    assert!(session
+        .snapshot()
+        .document()
+        .mesh(&mesh.id)
+        .unwrap()
+        .skinning
+        .is_none());
+}

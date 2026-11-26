@@ -208,7 +208,7 @@ impl Commands<'_> {
                 "Choose a mesh in the rig Part",
             ));
         }
-        if m.deformer_id.is_empty() {
+        if m.deformer_id.is_empty() && m.skinning.is_none() {
             let parameters: Vec<_> = model
                 .parameter_order()
                 .iter()

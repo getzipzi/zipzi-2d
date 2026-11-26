@@ -40,6 +40,10 @@ impl Commands<'_> {
                     this.replace_mesh(value)?;
                     None
                 }
+                Command::SetMeshSkinning { mesh, binding } => {
+                    this.set_mesh_skinning(&mesh, binding)?;
+                    None
+                }
                 Command::CreateAsset { id, name } => {
                     this.create_empty_asset(id, name)?;
                     None

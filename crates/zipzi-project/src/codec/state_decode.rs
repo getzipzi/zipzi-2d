@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | super::CURRENT_DOCUMENT_VERSION => {
+        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | super::CURRENT_DOCUMENT_VERSION => {
             decode_wire::<MotionClip>(text)
         }
         _ => Err(Status::error(
@@ -64,6 +64,31 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         }
     }
     let version = wire.format_version;
+    if version < 33
+        && wire
+            .document
+            .meshes
+            .iter()
+            .any(|mesh| mesh.skinning.is_some())
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Mesh skinning requires document v33",
+        ));
+    }
+    if version >= 33
+        && wire
+            .document
+            .rig
+            .iter()
+            .flat_map(|rig| rig.attachments.iter())
+            .any(|attachment| !attachment.mesh_id.is_empty() && attachment.weights.is_some())
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Renderable weights belong to Mesh skinning",
+        ));
+    }
     let implicit_slot_parents = version < 27;
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
@@ -114,23 +139,37 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Skeletal channels must belong to a motion in document v28",
         ));
     }
-    for motion in input
+    let motions = input
         .motions
         .iter()
-        .filter_map(|clip| clip.skeletal.as_ref())
-    {
-        if version < 32
-            && motion
-                .channels
-                .deforms
-                .values()
-                .any(|track| track.keys.iter().any(|key| key.vertex_offsets.is_some()))
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Vertex-addressed Mesh deform keys require document v32",
-            ));
+        .filter_map(|clip| clip.skeletal.as_ref());
+    if version < 33 {
+        let keys = motions
+            .clone()
+            .flat_map(|motion| motion.channels.deforms.values())
+            .flat_map(|track| track.keys.iter());
+        let legacy_keys = input
+            .rig
+            .iter()
+            .flat_map(|rig| rig.clips.values())
+            .flat_map(|clip| clip.deforms.values())
+            .flatten();
+        for key in keys.chain(legacy_keys) {
+            if key.influence_offsets.is_some() {
+                return Err(Status::error(
+                    "INVALID_PROJECT",
+                    "Influence-addressed Mesh deform keys require document v33",
+                ));
+            }
+            if version < 32 && key.vertex_offsets.is_some() {
+                return Err(Status::error(
+                    "INVALID_PROJECT",
+                    "Vertex-addressed Mesh deform keys require document v32",
+                ));
+            }
         }
+    }
+    for motion in motions {
         if version < 32 && input.rig.is_none() {
             return Err(Status::error(
                 "MISSING_RIG",

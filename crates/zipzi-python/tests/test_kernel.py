@@ -742,6 +742,52 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             self.assertEqual((deform.id, sample.id), (track, key))
             self.assertEqual(sample.vertex_offsets, (v.MeshVertexOffset(vertex_id=42, offset=offset),))
 
+    def test_write_weighted_mesh_key_with_independent_skinning(self):
+        with zipzi.local() as runtime:
+            session = runtime.sessions.create()
+            part, bone, mesh, asset, clip, entry, track, key = (str(uuid4()) for _ in range(8))
+            vertices = (42, 7, 99)
+            positions = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
+            with session.draft('Mesh and bone') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part, name='Actor', runtime_id=part, parent_id='', enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name='Root', length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    v.CommandCreateAsset(id=asset, name='pixel'),
+                    v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                        id=mesh, name='Triangle', texture_asset_id=asset,
+                        geometry=v.MeshGeometry(vertex_ids=vertices, positions=positions, uvs=positions,
+                                                triangles=(vertices,)))),
+                )
+            mesh_request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
+            geometry, = session.query(mesh_request).records(v.Mesh)
+            binding = v.MeshSkinning(vertices=tuple(
+                v.MeshSkinVertex(vertex_id=vertex, influences=(v.MeshSkinInfluence(
+                    id=82, bind=v.BoneInfluence(bone_id=bone, local=point, weight=1)),))
+                for vertex, point in zip(vertices, positions, strict=True)
+            ))
+            offset = v.Vec2(x=1, y=2)
+            with session.draft('Weighted deform') as draft:
+                draft.apply(
+                    v.CommandPutMesh(value=replace(geometry, part_id=part)),
+                    v.CommandSetMeshSkinning(mesh=mesh, binding=binding),
+                    v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name='Deform', registration_id=entry, destination=v.MotionContainerRoot())),
+                    v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteMeshInfluenceDeformKey(
+                        mesh=mesh, vertex_id=42, influence_id=82, track_id=track, key_id=key,
+                        time=0.5, offset=offset)),
+                )
+            geometry, = session.query(mesh_request).records(v.Mesh)
+            self.assertEqual(geometry.skinning, binding)
+            request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            motion, = session.query(request).records(v.MotionClip)
+            sample, = motion.skeletal.channels.deforms[mesh].keys
+            self.assertEqual(sample.id, key)
+            self.assertEqual(sample.influence_offsets, (v.MeshInfluenceOffset(
+                vertex_id=42, influence_id=82, offset=offset),))
+
     def test_write_bone_keys_in_empty_motion(self):
         with zipzi.local() as runtime:
             session = runtime.sessions.create()

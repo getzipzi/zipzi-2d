@@ -84,6 +84,8 @@ pub(super) struct MeshWire {
     pub(super) triangles: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) meshing: Option<zipzi_core::MeshMeshing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) skinning: Option<std::sync::Arc<zipzi_core::skeleton::MeshSkinning>>,
     pub(super) properties: MeshPropertiesWire,
 }
 

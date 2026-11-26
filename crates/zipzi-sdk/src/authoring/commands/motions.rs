@@ -53,7 +53,25 @@ impl Commands<'_> {
                     time,
                     offset,
                 } => workspace.write_mesh_deform_key(
-                    document, &mesh, vertex_id, &track_id, &key_id, time, offset,
+                    document, &mesh, vertex_id, None, &track_id, &key_id, time, offset,
+                )?,
+                E::WriteMeshInfluenceDeformKey {
+                    mesh,
+                    vertex_id,
+                    influence_id,
+                    track_id,
+                    key_id,
+                    time,
+                    offset,
+                } => workspace.write_mesh_deform_key(
+                    document,
+                    &mesh,
+                    vertex_id,
+                    Some(influence_id),
+                    &track_id,
+                    &key_id,
+                    time,
+                    offset,
                 )?,
                 E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
                 E::Interpolation { keys, kind } => {

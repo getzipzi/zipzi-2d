@@ -48,6 +48,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             uvs,
             triangles: triangles_flat,
             meshing: m.meshing.clone(),
+            skinning: m.skinning.clone(),
             properties: MeshPropertiesWire {
                 part_id: m.part_id.clone(),
                 deformer_id: parent(&m.deformer_id),

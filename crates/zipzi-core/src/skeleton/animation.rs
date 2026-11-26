@@ -139,7 +139,7 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> R
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
             if let Some(mesh) = doc.get_mesh(id) {
-                if attached_meshes.contains(id.as_str()) {
+                if mesh.skinning.is_none() && attached_meshes.contains(id.as_str()) {
                     return Err(Status::error("ATTACHMENT_DEFORM_TARGET", id));
                 }
                 validate_mesh_deform_keys(mesh, keys)?;
@@ -155,13 +155,20 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> R
                 .map(|c| c.vertices.len())
                 .or_else(|| doc.get_mesh(&a.mesh_id).map(|m| m.vertex_ids.len()))
                 .ok_or_else(|| invalid("Missing deform target"))?;
-            let count = 2 * a
-                .weights
-                .as_ref()
-                .map_or(n, |w| w.iter().map(|v| v.influences.len()).sum());
+            let count = 2 * if let Some(skinning) = doc
+                .get_mesh(&a.mesh_id)
+                .and_then(|mesh| mesh.skinning.as_deref())
+            {
+                skinning.influence_count()
+            } else {
+                a.weights
+                    .as_ref()
+                    .map_or(n, |w| w.iter().map(|v| v.influences.len()).sum())
+            };
             times(keys.iter().map(|k| k.time))?;
             for (i, k) in keys.iter().enumerate() {
                 if k.vertex_offsets.is_some()
+                    || k.influence_offsets.is_some()
                     || k.offset
                         .checked_add(k.values.len())
                         .is_none_or(|v| v > count)
@@ -188,31 +195,62 @@ fn validate_mesh_deform_keys(mesh: &crate::Mesh, keys: &[DeformKey]) -> Result<(
         return Err(invalid("Mesh deform tracks require ordered distinct keys"));
     }
     let vertices: HashSet<_> = mesh.vertex_ids.iter().copied().collect();
+    let influences: HashSet<_> = mesh
+        .skinning
+        .iter()
+        .flat_map(|skin| skin.vertices.iter())
+        .flat_map(|vertex| {
+            vertex
+                .influences
+                .iter()
+                .map(|influence| (vertex.vertex_id, influence.id))
+        })
+        .collect();
     for key in keys {
-        let offsets = key
-            .vertex_offsets
-            .as_ref()
-            .ok_or_else(|| invalid("Mesh deform keys require stable vertex IDs"))?;
-        if key.offset != 0
-            || !key.values.is_empty()
-            || key.interpolation.is_some()
-            || offsets
-                .windows(2)
-                .any(|pair| pair[0].vertex_id >= pair[1].vertex_id)
-        {
+        if key.offset != 0 || !key.values.is_empty() || key.interpolation.is_some() {
             return Err(invalid("Invalid Mesh deform payload"));
         }
-        for offset in offsets {
-            if !vertices.contains(&offset.vertex_id) {
-                return Err(Status::error(
-                    "MISSING_DEFORM_VERTEX",
-                    format!("{}: {}", mesh.id, offset.vertex_id),
-                ));
-            }
-            if !offset.offset.x.is_finite() || !offset.offset.y.is_finite() {
-                return Err(invalid("Non-finite Mesh deform offset"));
-            }
+        match (&mesh.skinning, &key.vertex_offsets, &key.influence_offsets) {
+            (None, Some(offsets), None) => validate_offsets(
+                offsets
+                    .iter()
+                    .map(|offset| (offset.vertex_id, offset.offset)),
+                &vertices,
+                "MISSING_DEFORM_VERTEX",
+                &mesh.id,
+            )?,
+            (Some(_), None, Some(offsets)) => validate_offsets(
+                offsets
+                    .iter()
+                    .map(|offset| ((offset.vertex_id, offset.influence_id), offset.offset)),
+                &influences,
+                "MISSING_DEFORM_INFLUENCE",
+                &mesh.id,
+            )?,
+            _ => return Err(invalid("Mesh deform keys must match the Mesh binding")),
         }
+    }
+    Ok(())
+}
+
+fn validate_offsets<K: Copy + Ord + std::hash::Hash + std::fmt::Debug>(
+    offsets: impl Iterator<Item = (K, crate::Vec2)>,
+    targets: &HashSet<K>,
+    missing: &str,
+    mesh: &str,
+) -> Result<(), Status> {
+    let mut previous = None;
+    for (target, offset) in offsets {
+        if previous.is_some_and(|id| id >= target) {
+            return Err(invalid("Mesh deform offsets must be ordered and distinct"));
+        }
+        if !targets.contains(&target) {
+            return Err(Status::error(missing, format!("{mesh}: {target:?}")));
+        }
+        if !offset.x.is_finite() || !offset.y.is_finite() {
+            return Err(invalid("Non-finite Mesh deform offset"));
+        }
+        previous = Some(target);
     }
     Ok(())
 }

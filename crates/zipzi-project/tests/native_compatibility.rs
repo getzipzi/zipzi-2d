@@ -352,7 +352,41 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     }
 }
 
+fn move_skinning_to_legacy_attachments(wire: &mut Value) {
+    let document = wire["document"].as_object_mut().unwrap();
+    let mut bindings = std::collections::HashMap::new();
+    for mesh in document.get_mut("meshes").unwrap().as_array_mut().unwrap() {
+        if let Some(skinning) = mesh.as_object_mut().unwrap().remove("skinning") {
+            let weights = skinning["vertices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|vertex| {
+                    let influences: Vec<_> = vertex["influences"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|influence| influence["bind"].clone())
+                        .collect();
+                    json!({"vertex_id": vertex["vertex_id"], "influences": influences})
+                })
+                .collect::<Vec<_>>();
+            bindings.insert(mesh["id"].as_str().unwrap().to_owned(), json!(weights));
+        }
+    }
+    for attachment in document.get_mut("rig").unwrap()["attachments"]
+        .as_array_mut()
+        .unwrap()
+    {
+        if let Some(weights) = bindings.remove(attachment["mesh_id"].as_str().unwrap()) {
+            attachment["weights"] = weights;
+        }
+    }
+    assert!(bindings.is_empty());
+}
+
 fn move_channels_to_legacy_rig(wire: &mut Value) {
+    move_skinning_to_legacy_attachments(wire);
     let mut clips = serde_json::Map::new();
     for motion in wire["document"]["animation_assets"]["motions"]
         .as_array_mut()
@@ -539,6 +573,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
             .code,
         "INVALID_PROJECT"
     );
+    move_skinning_to_legacy_attachments(&mut wire);
     wire["format_version"] = 28.into();
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("legacy.zipzi");
@@ -561,6 +596,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
         }
     }
     assert!(!ids.is_empty());
+    move_skinning_to_legacy_attachments(&mut upgraded);
     upgraded["format_version"] = 28.into();
     for motion in upgraded["document"]["animation_assets"]["motions"]
         .as_array_mut()
@@ -604,6 +640,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
             .code,
         "INVALID_PROJECT",
     );
+    move_skinning_to_legacy_attachments(&mut historical);
     historical["format_version"] = 29.into();
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("timed-tracks-v29.zipzi");
@@ -654,11 +691,13 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
         assert_eq!(actual.channels.physics, expected.channels.physics);
     }
     flatten_timed_tracks(wire.pointer_mut(channels_path).unwrap());
+    move_skinning_to_legacy_attachments(&mut wire);
     wire["format_version"] = 29.into();
     assert_eq!(wire, historical);
 
-    for version in [30, 31] {
+    for version in [30, 31, 32] {
         let mut older = project_json(&archive);
+        move_skinning_to_legacy_attachments(&mut older);
         older["format_version"] = version.into();
         let file = temp.path().join(format!("timed-tracks-v{version}.zipzi"));
         fs::write(&file, replace_project_json(&archive, &older)).unwrap();
@@ -747,4 +786,122 @@ fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
             .code,
         "OPAQUE_CONTENT_CHANGED"
     );
+}
+
+#[test]
+fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::skeleton::{DeformKey, MeshInfluenceOffset, SkeletalKeyTrack};
+    use zipzi_core::{DrawableFrame, FrameEvaluator, Vec2};
+
+    let temp = tempfile::tempdir().unwrap();
+    let importer = zipzi_project::ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(1, 1, vec![255; 4].into())
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(temp.path().join("p.png"), png).unwrap();
+    fs::write(
+        temp.path().join("actor.atlas"),
+        "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )
+    .unwrap();
+    let source = json!({
+        "skeleton": {"spine":"4.3.26"},
+        "bones": [{"name":"root"}, {"name":"child","parent":"root"}],
+        "slots": [{"name":"sprite","bone":"child","attachment":"tile"}],
+        "skins": [{"name":"default","attachments":{"sprite":{"tile":{
+            "type":"mesh", "uvs":[0,0,1,0,0,1], "triangles":[0,1,2],
+            "vertices":[2,0,0,0,0.5,1,0,0,0.5,1,0,1,0,1,1,0,0,1,1]
+        }}}}],
+        "animations": {"shift":{"attachments":{"default":{"sprite":{"tile":{"deform":[
+            {"vertices":[1,0,3,0]}, {"time":1,"vertices":[3,0,5,0]}
+        ]}}}}}}
+    });
+    let path = temp.path().join("actor.json");
+    fs::write(&path, source.to_string()).unwrap();
+    let imported = importer.import_spine(&path).unwrap();
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
+    let mut historical = project_json(&archive);
+    move_skinning_to_legacy_attachments(&mut historical);
+    historical["format_version"] = 32.into();
+    assert!(historical["document"]["rig"]["attachments"][0]["weights"].is_array());
+    let path = temp.path().join("weighted-v32.zipzi");
+    fs::write(&path, replace_project_json(&archive, &historical)).unwrap();
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let loaded = io.load(&path, || true).unwrap();
+    let binding = loaded
+        .document
+        .mesh(&loaded.document.mesh_order()[0])
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap();
+    let mesh = loaded.document.mesh_order()[0].clone();
+    let vertex = loaded.document.mesh(&mesh).unwrap().vertex_ids[0];
+    let influence = binding.vertex(vertex).unwrap().influences[1].id;
+    assert_eq!(influence, 1);
+
+    let motion = &loaded.document.motion_order()[0];
+    let sample = |doc: &DocumentState, time| {
+        let mut frame = DrawableFrame::default();
+        SkeletalClip::bind_motion(doc, motion)
+            .unwrap()
+            .evaluate(
+                time,
+                None,
+                &Default::default(),
+                &mut FrameEvaluator::default(),
+                &mut frame,
+            )
+            .unwrap();
+        frame.drawables[0].positions[0]
+    };
+    assert_eq!(sample(&loaded.document, 0.), Vec2::new(2., 0.));
+    assert_eq!(sample(&loaded.document, 0.5), Vec2::new(3., 0.));
+    let current = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let wire = project_json(&current);
+    assert_eq!(
+        wire["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    assert!(wire["document"]["rig"]["attachments"][0]["weights"].is_null());
+    assert!(wire["document"]["meshes"][0]["skinning"].is_object());
+
+    let reopened = load_native(&current).unwrap();
+    assert_eq!(reopened.mesh(&mesh), loaded.document.mesh(&mesh));
+    assert_eq!(sample(&reopened, 0.5), Vec2::new(3., 0.));
+    let mut changed = reopened.motion(motion).unwrap().clone();
+    let channels = std::sync::Arc::make_mut(&mut changed.skeletal.as_mut().unwrap().channels);
+    channels.deforms.insert(
+        mesh,
+        SkeletalKeyTrack {
+            id: uuid::Uuid::new_v4().to_string(),
+            keys: vec![DeformKey {
+                id: uuid::Uuid::new_v4().to_string(),
+                time: 0.5,
+                offset: 0,
+                values: Default::default(),
+                interpolation: None,
+                vertex_offsets: None,
+                influence_offsets: Some(
+                    vec![MeshInfluenceOffset {
+                        vertex_id: vertex,
+                        influence_id: influence,
+                        offset: Vec2::new(2., 0.),
+                    }]
+                    .into(),
+                ),
+            }]
+            .into(),
+        },
+    );
+    let mut draft = reopened.builder();
+    draft.replace_motion(changed).unwrap();
+    let updated = draft.freeze().unwrap().state;
+    assert_eq!(sample(&updated, 0.), Vec2::new(2., 0.));
+    assert_eq!(sample(&updated, 0.5), Vec2::new(4., 0.));
 }

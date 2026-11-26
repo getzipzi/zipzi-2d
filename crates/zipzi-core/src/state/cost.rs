@@ -117,6 +117,7 @@ impl Retained for Value {
 macro_rules! no_extra {($($ty:ty),*$(,)?)=>{$(impl Retained for $ty{const HEAP_FREE:bool=true;fn retained(&self,_:&mut Footprint){}})*};}
 no_extra!(
     crate::skeleton::MeshVertexOffset,
+    crate::skeleton::MeshInfluenceOffset,
     f32,
     f64,
     i32,
@@ -154,7 +155,10 @@ fields! {
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [id, slots];
-    crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets];
+    crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
+    crate::skeleton::MeshSkinning => [vertices];
+    crate::skeleton::MeshSkinVertex => [influences];
+    crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
     crate::skeleton::Bone => [id, name, parent_id];
@@ -269,7 +273,7 @@ fields! {
  AssetRecord=>[id,name,content];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,glues];
- Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,runtime_id,part_id,deformer_id,masks];
+ Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,deformer_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
  Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];
  crate::WarpTransform=>[points,bezier];

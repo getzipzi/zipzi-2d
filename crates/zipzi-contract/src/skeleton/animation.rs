@@ -139,6 +139,25 @@ pub struct DeformKey {
     /// Mesh-local offsets addressed by stable vertex ID for a Mesh timeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertex_offsets: Option<SharedVec<MeshVertexOffset>>,
+    /// Bone-local offsets addressed by stable vertex and influence IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub influence_offsets: Option<SharedVec<MeshInfluenceOffset>>,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MeshInfluenceOffset {
+    pub vertex_id: crate::model::VertexId,
+    pub influence_id: u32,
+    pub offset: crate::model::Vec2,
 }
 
 #[derive(

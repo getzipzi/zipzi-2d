@@ -68,9 +68,14 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
     let mut edit = builder();
     import_mesh_setup(&mut edit, PART.into(), &source.to_string(), &regions).unwrap();
     // Bindings keep their vertex IDs when their authoring order changes.
-    let mut rig = edit.rig().unwrap().clone();
-    rig.attachments[0].weights.as_mut().unwrap().reverse();
-    edit.set_rig(Some(rig)).unwrap();
+    let mut mesh = edit
+        .mesh(&edit.rig().unwrap().attachments[0].mesh_id)
+        .unwrap()
+        .clone();
+    std::sync::Arc::make_mut(mesh.skinning.as_mut().unwrap())
+        .vertices
+        .reverse();
+    edit.replace_mesh(mesh).unwrap();
     let doc = edit.freeze().unwrap().state;
     let mut frame = DrawableFrame::default();
     let mut evaluator = FrameEvaluator::default();
@@ -102,10 +107,10 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
         )
         .is_ok());
     assert!((frame.drawables[0].positions[0].x - 13.5).abs() < 1e-5);
-    let mut rig = doc.rig().unwrap().clone();
-    rig.attachments[0].weights.as_mut().unwrap()[0].vertex_id = 999;
+    let mut mesh = doc.mesh(&frame.drawables[0].id).unwrap().clone();
+    std::sync::Arc::make_mut(mesh.skinning.as_mut().unwrap()).vertices[0].vertex_id = 999;
     let mut edit = doc.builder();
-    edit.set_rig(Some(rig)).unwrap();
+    edit.replace_mesh(mesh).unwrap();
     assert_eq!(edit.freeze().unwrap_err().code, "INVALID_SKINNING");
 }
 
@@ -231,8 +236,8 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
     let influence_counts: Vec<_> = rig
         .attachments
         .iter()
-        .filter_map(|a| a.weights.as_ref())
-        .flatten()
+        .filter_map(|a| doc.mesh(&a.mesh_id)?.skinning.as_deref())
+        .flat_map(|skin| skin.vertices.iter())
         .map(|v| v.influences.len())
         .collect();
     assert_eq!(
@@ -288,7 +293,11 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
                     .iter()
                     .find(|a| a.id == entry.attachment_id)
                     .unwrap();
-                assert_eq!(att.weights.is_some(), m.weighted);
+                assert!(att.weights.is_none());
+                assert_eq!(
+                    doc.mesh(&att.mesh_id).unwrap().skinning.is_some(),
+                    m.weighted
+                );
                 selections.push(SlotSelection {
                     slot_id: &slot.id,
                     placeholder_id: Some(&key.id),

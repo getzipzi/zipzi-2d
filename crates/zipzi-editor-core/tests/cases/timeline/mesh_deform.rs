@@ -79,6 +79,7 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
     let write = |x, key| TimelineCommand::WriteMeshDeform {
         mesh: mesh_id.clone(),
         vertex,
+        influence: None,
         selected_key: key,
         x: Some(x),
         y: None,
@@ -104,7 +105,10 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
     assert_eq!(draw.positions[0].x, 15.);
     assert!(model.motion(&clip).unwrap().skeletal.is_none());
     editor.cancel_timeline_edit();
-    assert_eq!(editor.mesh_deform_position(&mesh_id, vertex, 0.5)?.x, 13.);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        13.
+    );
 
     editor.execute_timeline(document, write(15., None))?;
     let projection = editor.timeline_projection().unwrap();
@@ -127,19 +131,31 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
             .len(),
         1
     );
-    assert_eq!(editor.mesh_deform_position(&mesh_id, vertex, 0.5)?.x, 16.);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        16.
+    );
     editor.execute(EditorCommand::Undo)?;
-    assert_eq!(editor.mesh_deform_position(&mesh_id, vertex, 0.5)?.x, 15.);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        15.
+    );
     editor.execute(EditorCommand::Redo)?;
-    assert_eq!(editor.mesh_deform_position(&mesh_id, vertex, 0.5)?.x, 16.);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        16.
+    );
     editor.execute(EditorCommand::Undo)?;
 
     editor.seek_timeline(document, 0.5)?;
     editor.execute_timeline(document, parameter_key(0.))?;
-    assert_eq!(editor.mesh_deform_position(&mesh_id, vertex, 0.5)?.x, 12.);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        12.
+    );
     let other = mesh.vertex_ids[1];
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, other, 0.5)?,
+        editor.mesh_deform_position(&mesh_id, other, None, 0.5)?,
         mesh.base_positions[1]
     );
     let assets = tempfile::tempdir()?;
@@ -158,5 +174,158 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
         .find(|draw| draw.id == mesh_id)
         .unwrap();
     assert_eq!(draw.positions[0].x, 12.);
+    Ok(())
+}
+
+#[test]
+fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::{
+        Bone, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+    };
+
+    let (doc, _asset) = crate::support::rectangle_document(false)?;
+    let model = doc.skeletal_document();
+    let mesh = model.mesh(&model.mesh_order()[0]).unwrap().clone();
+    let vertex = mesh.vertex_ids[0];
+    let mut editor = crate::support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    crate::support::publish_host(&host, client, session, "Skin Mesh", |commands| {
+        for n in [110, 111] {
+            commands.create_bone(
+                mesh.part_id.clone().into(),
+                Bone {
+                    id: id(n),
+                    name: format!("Bind {n}"),
+                    parent_id: (n != 110).then(|| id(110)),
+                    length: 1.,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+        }
+        commands.set_mesh_skinning(
+            &mesh.id,
+            Some(MeshSkinning {
+                vertices: mesh
+                    .vertex_ids
+                    .iter()
+                    .zip(&mesh.base_positions)
+                    .map(|(&vertex_id, &local)| MeshSkinVertex {
+                        vertex_id,
+                        influences: [110, 111]
+                            .into_iter()
+                            .map(|n| MeshSkinInfluence {
+                                id: n,
+                                bind: BoneInfluence {
+                                    bone_id: id(n),
+                                    local,
+                                    weight: 0.5,
+                                },
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }),
+        )
+    })?;
+    editor.sync_runtime()?;
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let clip = editor.create_timeline_motion(document)?;
+    editor.seek_timeline(document, 0.51)?;
+    let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .channel(&channel)
+            .unwrap()
+            .editable
+    );
+    assert_eq!(
+        editor.mesh_deform_target(&mesh.id, None),
+        Some((vertex, Some(110)))
+    );
+    editor.select_mesh_deform_influence(document, &mesh.id, vertex, 111)?;
+    assert_eq!(
+        editor.mesh_deform_target(&mesh.id, None),
+        Some((vertex, Some(111)))
+    );
+    let write = |influence, x, y, key| TimelineCommand::WriteMeshDeform {
+        mesh: mesh.id.clone(),
+        vertex,
+        influence: Some(influence),
+        selected_key: key,
+        x,
+        y,
+    };
+    let token = editor.begin_timeline_edit(document, "Write bind point")?;
+    editor.update_timeline_edit(document, token, write(111, Some(2.), Some(3.), None))?;
+    let candidate = &editor.timeline_edit().unwrap().candidate;
+    let track = &candidate.skeletal.as_ref().unwrap().channels.deforms[&mesh.id];
+    assert_eq!(track.keys[0].time, 0.5);
+    let model = editor.document().unwrap().skeletal_document();
+    let mut playback = MotionEditingPreview::new(&model);
+    playback.sample_clip(Some(candidate), 0.5)?;
+    let draw = playback
+        .evaluate_drawables()?
+        .drawables
+        .into_iter()
+        .find(|draw| draw.id == mesh.id)
+        .unwrap();
+    assert_eq!(draw.positions[0].x, mesh.base_positions[0].x + 1.);
+    assert!(model.motion(&clip).unwrap().skeletal.is_none());
+    editor.cancel_timeline_edit();
+    editor.execute_timeline(document, write(111, Some(2.), Some(3.), None))?;
+    let key = editor
+        .timeline_projection()
+        .unwrap()
+        .tracks
+        .values()
+        .find(|track| track.channel == channel)
+        .unwrap()
+        .keys[0]
+        .reference
+        .clone();
+    editor.seek_timeline(document, 0.8)?;
+    editor.execute_timeline(document, write(110, Some(4.), None, Some(key.clone())))?;
+    editor.execute_timeline(document, write(111, Some(8.), None, Some(key.clone())))?;
+    let model = editor.document().unwrap().skeletal_document();
+    let track = &model
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&mesh.id];
+    assert_eq!(track.keys[0].id, key.key_id);
+    assert_eq!(track.keys[0].time, 0.5);
+    assert_eq!(
+        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.5)?,
+        zipzi_core::Vec2::new(8., 3.)
+    );
+    assert_eq!(
+        editor.mesh_deform_position(&mesh.id, vertex, Some(110), 0.5)?,
+        zipzi_core::Vec2::new(4., 0.)
+    );
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Delete {
+            keys: vec![key],
+            events: vec![],
+        },
+    )?;
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .channel(&channel)
+            .unwrap()
+            .tracks
+            .is_empty()
+    );
     Ok(())
 }

@@ -8,6 +8,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)
 - [zipzi.values.GlueVertexPair](values-meshes.md#zipzi-values-gluevertexpair)
 - [zipzi.values.ManualMeshOperation](values-meshes.md#zipzi-values-manualmeshoperation)
 - [zipzi.values.ManualMeshOperationInsertVertex](values-meshes.md#zipzi-values-manualmeshoperationinsertvertex)
@@ -23,11 +24,32 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MeshCreateSpec](values-meshes.md#zipzi-values-meshcreatespec)
 - [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 - [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing)
+- [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
+- [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
+- [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning)
 - [zipzi.values.NewMeshVertex](values-meshes.md#zipzi-values-newmeshvertex)
 - [zipzi.values.VertexSeed](values-meshes.md#zipzi-values-vertexseed)
 - [zipzi.values.VertexSeedBase](values-meshes.md#zipzi-values-vertexseedbase)
 - [zipzi.values.VertexSeedInterpolate](values-meshes.md#zipzi-values-vertexseedinterpolate)
 - [zipzi.values.VertexWeight](values-meshes.md#zipzi-values-vertexweight)
+
+<a id="zipzi-values-boneinfluence"></a>
+
+## zipzi.values.BoneInfluence
+
+```python
+class BoneInfluence(Value)
+```
+
+BoneInfluence contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone_id` | `str` | Required |  |
+| `local` | `common.Vec2` | Required |  |
+| `weight` | `float` | Required |  |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-gluevertexpair"></a>
 
@@ -230,6 +252,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle triples of stable vertex IDs; preserve winding and do not substitute position-<br>array offsets. |
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
+| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
 | `deformer_id` | `str` | Required | Space parent ID (deformer or bone). An empty string denotes model space. |
@@ -242,7 +265,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `masks` | `tuple[str, ...]` | Required | Ordered stable mesh IDs used as clipping-mask sources, not texture IDs. |
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-meshcreatespec"></a>
 
@@ -303,6 +326,56 @@ A canonical counterclockwise outer boundary and the internal edges retained by r
 | `constraints` | `tuple[bindings.MeshConstraint, ...]` | Required | Internal constraints sorted by their canonical endpoint pairs; excludes boundary edges. |
 
 Related: [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
+
+<a id="zipzi-values-meshskininfluence"></a>
+
+## zipzi.values.MeshSkinInfluence
+
+```python
+class MeshSkinInfluence(Value)
+```
+
+MeshSkinInfluence contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `int` | Required | Stable within its vertex, including for multiple influences from the same bone. |
+| `bind` | `BoneInfluence` | Required |  |
+
+Related: [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)
+
+<a id="zipzi-values-meshskinvertex"></a>
+
+## zipzi.values.MeshSkinVertex
+
+```python
+class MeshSkinVertex(Value)
+```
+
+MeshSkinVertex contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertex_id` | `int` | Required |  |
+| `influences` | `tuple[MeshSkinInfluence, ...]` | Required |  |
+
+Related: [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
+
+<a id="zipzi-values-meshskinning"></a>
+
+## zipzi.values.MeshSkinning
+
+```python
+class MeshSkinning(Value)
+```
+
+One ordered set of bone influences for every stable mesh vertex.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertices` | `tuple[MeshSkinVertex, ...]` | Required |  |
+
+Related: [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
 
 <a id="zipzi-values-newmeshvertex"></a>
 

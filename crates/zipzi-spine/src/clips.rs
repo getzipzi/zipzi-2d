@@ -572,6 +572,7 @@ pub fn import_animation(
                                 values: k.vertices.into(),
                                 interpolation,
                                 vertex_offsets: None,
+                                influence_offsets: None,
                             });
                         }
                         tracks

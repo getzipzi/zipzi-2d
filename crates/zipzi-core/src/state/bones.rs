@@ -81,6 +81,25 @@ impl DocumentBuilder {
             let mut ids = BTreeSet::new();
             let mut remainder = value;
             if let Some(rig) = &mut remainder {
+                for attachment in &mut rig.attachments {
+                    if attachment.mesh_id.is_empty() {
+                        continue;
+                    }
+                    if let Some(weights) = attachment.weights.take() {
+                        let mesh = this
+                            .meshes_mut(&attachment.mesh_id)
+                            .ok_or_else(|| Status::error("MISSING_MESH", &attachment.mesh_id))?;
+                        let skinning = crate::skeleton::MeshSkinning::from(weights);
+                        if mesh
+                            .skinning
+                            .as_deref()
+                            .is_some_and(|existing| *existing != skinning)
+                        {
+                            return Err(Status::error("DUPLICATE_MESH_SKINNING", &mesh.id));
+                        }
+                        mesh.skinning = Some(Arc::new(skinning));
+                    }
+                }
                 for (id, display) in &rig.bone_display {
                     validate_bone_display(id, display)?;
                 }

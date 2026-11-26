@@ -821,6 +821,7 @@ fn test_zero_triangle_mesh_editing_and_lifecycle() {
         raw_blend_mode: None,
         texture_repeat: None,
         meshing: None,
+        skinning: None,
     };
     doc = prepare(&doc, |builder| builder.create_mesh(base_mesh.clone()));
 

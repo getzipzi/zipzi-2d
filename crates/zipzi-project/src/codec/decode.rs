@@ -83,6 +83,7 @@ pub(super) fn mesh_from_wire(mesh: &MeshWire, masks: Vec<String>) -> Result<Mesh
         uvs: mesh.uvs.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
         triangles: mesh.triangles.as_chunks::<3>().0.to_vec(),
         meshing: mesh.meshing.clone(),
+        skinning: mesh.skinning.clone(),
         draw_order: mesh.properties.draw_order,
         raw_blend_mode: mesh.properties.raw_blend_mode,
         texture_repeat: mesh.properties.texture_repeat,

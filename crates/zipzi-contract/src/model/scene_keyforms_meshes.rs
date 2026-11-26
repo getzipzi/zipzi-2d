@@ -192,6 +192,9 @@ pub struct Mesh {
     /// Optional single-region modeling topology in UV space; independent of posed positions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meshing: Option<MeshMeshing>,
+    /// Bone-local bindings for this geometry, independent of slot and skin selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skinning: Option<std::sync::Arc<crate::skeleton::MeshSkinning>>,
     /// External format/runtime identifier retained for import/export; not the document object ID.
     pub runtime_id: String,
     /// Organizational Part owner ID; independent of the deformation parent. An empty string
@@ -231,6 +234,7 @@ impl Default for Mesh {
             texture_repeat: None,
             triangles: Vec::new(),
             meshing: None,
+            skinning: None,
             runtime_id: String::new(),
             part_id: String::new(),
             deformer_id: String::new(),

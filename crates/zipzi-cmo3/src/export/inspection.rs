@@ -39,11 +39,11 @@ pub(crate) fn inspect_with_animation(
             "Cubism cannot store the native skeleton or its mesh bindings",
         );
     }
-    for id in doc.bone_parented_geometry() {
+    for id in doc.bone_driven_geometry() {
         loss(
             id,
             "BONE_PARENT_NOT_REPRESENTABLE",
-            "Cubism cannot store this object's bone-local geometry",
+            "Cubism cannot store this object's bone-driven geometry",
         );
     }
     for (id, binding) in doc.editor_state().cursor_preview_bindings.iter().flatten() {

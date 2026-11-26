@@ -493,6 +493,14 @@ impl Model<'_> {
             .filter(|id| parent_of(id) != edit.parent_id)
             .cloned()
             .collect();
+        for id in &changing {
+            if self
+                .get_mesh(id)
+                .is_some_and(|mesh| mesh.skinning.is_some())
+            {
+                return Err(Status::error("SKINNING_REQUIRES_MODEL_SPACE", id));
+            }
+        }
         if let Some(rig) = self.content.rig {
             for a in &rig.attachments {
                 if changing.contains(&a.mesh_id)

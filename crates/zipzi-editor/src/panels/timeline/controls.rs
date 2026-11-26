@@ -621,17 +621,20 @@ impl Timeline {
                                 if let zipzi_editor_core::TimelineChannelId::MeshDeform(mesh) =
                                     channel
                                 {
-                                    let Some(vertex) = this.owner.upgrade().and_then(|owner| {
-                                        owner
-                                            .read(cx)
-                                            .editor
-                                            .mesh_deform_vertex(&mesh, current.as_ref())
-                                    }) else {
+                                    let Some((vertex, influence)) =
+                                        this.owner.upgrade().and_then(|owner| {
+                                            owner
+                                                .read(cx)
+                                                .editor
+                                                .mesh_deform_target(&mesh, current.as_ref())
+                                        })
+                                    else {
                                         return;
                                     };
                                     TimelineCommand::WriteMeshDeform {
                                         mesh,
                                         vertex,
+                                        influence,
                                         selected_key: current.clone(),
                                         x: None,
                                         y: None,

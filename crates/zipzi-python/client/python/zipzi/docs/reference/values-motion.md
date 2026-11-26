@@ -21,6 +21,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel)
 - [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
 - [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
+- [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset)
 - [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset)
 - [zipzi.values.MotionBezierHandle](values-motion.md#zipzi-values-motionbezierhandle)
 - [zipzi.values.MotionClip](values-motion.md#zipzi-values-motionclip)
@@ -38,6 +39,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
+- [zipzi.values.MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey)
 - [zipzi.values.MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys)
 - [zipzi.values.MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation)
 - [zipzi.values.MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset)
@@ -301,8 +303,9 @@ DeformKey contract value.
 | `values` | `tuple[float, ...]` | Required |  |
 | `interpolation` | `ScalarCurve \| None` | `null` (`None`) |  |
 | `vertex_offsets` | `tuple[MeshVertexOffset, ...] \| None` | `null` (`None`) | Mesh-local offsets addressed by stable vertex ID for a Mesh timeline. |
+| `influence_offsets` | `tuple[MeshInfluenceOffset, ...] \| None` | `null` (`None`) | Bone-local offsets addressed by stable vertex and influence IDs. |
 
-Related: [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset), [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+Related: [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset), [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
 
 <a id="zipzi-values-draworderkey"></a>
 
@@ -319,6 +322,24 @@ DrawOrderKey contract value.
 | `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `slots` | `tuple[str, ...]` | Required | Slot IDs back to front. An empty list restores setup order. |
+
+<a id="zipzi-values-meshinfluenceoffset"></a>
+
+## zipzi.values.MeshInfluenceOffset
+
+```python
+class MeshInfluenceOffset(Value)
+```
+
+MeshInfluenceOffset contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertex_id` | `int` | Required |  |
+| `influence_id` | `int` | Required |  |
+| `offset` | `common.Vec2` | Required |  |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-meshvertexoffset"></a>
 
@@ -512,7 +533,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -587,6 +608,28 @@ at this time retains its identity and its offsets for other vertices.
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
 | `vertex_id` | `int` | Required |  |
+| `track_id` | `str` | Required |  |
+| `key_id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `offset` | `common.Vec2` | Required |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-motioncurveeditwritemeshinfluencedeformkey"></a>
+
+## zipzi.values.MotionCurveEditWriteMeshInfluenceDeformKey
+
+```python
+class MotionCurveEditWriteMeshInfluenceDeformKey(MotionCurveEdit)
+```
+
+Write a bone-local bind-point offset. Influence IDs are scoped to their vertex.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+| `vertex_id` | `int` | Required |  |
+| `influence_id` | `int` | Required |  |
 | `track_id` | `str` | Required |  |
 | `key_id` | `str` | Required |  |
 | `time` | `float` | Required |  |

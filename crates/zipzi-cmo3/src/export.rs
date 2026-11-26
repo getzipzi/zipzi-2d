@@ -639,7 +639,7 @@ pub(crate) fn encode_with_animation(
     let original = doc;
     let doc = projection.as_ref().unwrap_or(doc);
     let mut report = inspect_with_animation(original, animation)?;
-    if original.bone_parented_geometry().next().is_some()
+    if original.bone_driven_geometry().next().is_some()
         || !original.scene_export_omissions().is_empty()
         || (options.loss_policy == LossPolicy::Reject && report.has_loss())
     {

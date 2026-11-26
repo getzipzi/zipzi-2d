@@ -177,14 +177,15 @@ pub struct SkinEntry {
     pub attachment_id: String,
 }
 
-/// Rigid geometry uses the referenced mesh’s space parent. Weighted geometry is
-/// defined by its per-influence bind points; the imported mesh base shape is in model space.
+/// Associates drawable geometry or a control shape with a slot.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Attachment {
     pub id: String,
     pub name: String,
     pub slot_id: String,
     pub mesh_id: String,
+    /// Control shape weights. Older imports may also supply drawable weights here
+    /// for migration to the referenced Mesh.
     pub weights: Option<Vec<WeightedVertex>>,
 }
 
@@ -194,11 +195,98 @@ pub struct WeightedVertex {
     pub influences: Vec<BoneInfluence>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct BoneInfluence {
     pub bone_id: String,
     pub local: Vec2,
     pub weight: f32,
+}
+
+/// One ordered set of bone influences for every stable mesh vertex.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MeshSkinning {
+    pub vertices: crate::SharedVec<MeshSkinVertex>,
+}
+
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MeshSkinVertex {
+    pub vertex_id: VertexId,
+    pub influences: Vec<MeshSkinInfluence>,
+}
+
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MeshSkinInfluence {
+    /// Stable within its vertex, including for multiple influences from the same bone.
+    pub id: u32,
+    pub bind: BoneInfluence,
+}
+
+impl MeshSkinning {
+    pub fn vertex(&self, id: VertexId) -> Option<&MeshSkinVertex> {
+        self.vertices.iter().find(|vertex| vertex.vertex_id == id)
+    }
+
+    pub fn influence_count(&self) -> usize {
+        self.vertices
+            .iter()
+            .map(|vertex| vertex.influences.len())
+            .sum()
+    }
+}
+
+impl From<Vec<WeightedVertex>> for MeshSkinning {
+    fn from(weights: Vec<WeightedVertex>) -> Self {
+        Self {
+            vertices: weights
+                .into_iter()
+                .map(|vertex| MeshSkinVertex {
+                    vertex_id: vertex.vertex_id,
+                    influences: vertex
+                        .influences
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, bind)| MeshSkinInfluence {
+                            id: index as u32,
+                            bind,
+                        })
+                        .collect(),
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]

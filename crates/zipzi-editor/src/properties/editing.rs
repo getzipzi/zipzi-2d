@@ -165,6 +165,17 @@ impl PropertyTarget {
             {
                 return editor.select_mesh_deform_vertex(self.document, mesh, vertex.parse()?);
             }
+            if let timeline::TimelineTarget::MeshDeform { mesh, vertex, .. } = target
+                && let Some(PropertyValue::Text(influence)) =
+                    patch.changes.get(&timeline::MESH_INFLUENCE.key)
+            {
+                return editor.select_mesh_deform_influence(
+                    self.document,
+                    mesh,
+                    *vertex,
+                    influence.parse()?,
+                );
+            }
             let command = target.command(editor, &patch.changes)?;
             editor.execute_timeline(self.document, command)
         } else {

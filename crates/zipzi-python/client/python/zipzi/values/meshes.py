@@ -9,6 +9,15 @@ from . import common as common
 from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class BoneInfluence(Value):
+    """BoneInfluence contract value.
+    """
+    _type = 'BoneInfluence'
+    bone_id: str
+    local: common.Vec2
+    weight: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class GlueVertexPair(Value):
     """Stable pair of optional endpoint vertices and their Glue weights.
 
@@ -151,6 +160,7 @@ class Mesh(Value):
     triangles: Triangle triples of stable vertex IDs; preserve winding and do not substitute position-
     array offsets.
     meshing: Optional single-region modeling topology in UV space; independent of posed positions.
+    skinning: Bone-local bindings for this geometry, independent of slot and skin selection.
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
@@ -175,6 +185,7 @@ class Mesh(Value):
     texture_repeat: bool | None = None
     triangles: tuple[tuple[int, ...], ...]
     meshing: MeshMeshing | None = None
+    skinning: MeshSkinning | None = None
     runtime_id: str
     part_id: str
     deformer_id: str
@@ -242,6 +253,32 @@ class MeshMeshing(Value):
     constraints: tuple[bindings.MeshConstraint, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSkinInfluence(Value):
+    """MeshSkinInfluence contract value.
+
+    Fields:
+    id: Stable within its vertex, including for multiple influences from the same bone.
+    """
+    _type = 'MeshSkinInfluence'
+    id: int
+    bind: BoneInfluence
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSkinVertex(Value):
+    """MeshSkinVertex contract value.
+    """
+    _type = 'MeshSkinVertex'
+    vertex_id: int
+    influences: tuple[MeshSkinInfluence, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSkinning(Value):
+    """One ordered set of bone influences for every stable mesh vertex.
+    """
+    _type = 'MeshSkinning'
+    vertices: tuple[MeshSkinVertex, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class NewMeshVertex(Value):
     """New stable mesh vertex, its base position and UV, and the policy for dependent shapes.
 
@@ -292,9 +329,10 @@ class VertexWeight(Value):
     weight: float
 
 __all__ = [
-    'GlueVertexPair', 'ManualMeshOperation', 'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex',
-    'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices', 'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge',
-    'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect', 'ManualVertexTarget', 'Mesh',
-    'MeshCreateSpec', 'MeshGeometry', 'MeshMeshing', 'NewMeshVertex',
+    'BoneInfluence', 'GlueVertexPair', 'ManualMeshOperation', 'ManualMeshOperationInsertVertex',
+    'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices', 'ManualMeshOperationDeleteVertices',
+    'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect', 'ManualVertexTarget',
+    'Mesh', 'MeshCreateSpec', 'MeshGeometry', 'MeshMeshing',
+    'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
     'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
 ]

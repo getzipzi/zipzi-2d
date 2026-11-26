@@ -3,6 +3,23 @@ use super::*;
 // Replacements guard both the existing object's inherited locks and every new
 // owning endpoint. Builder remains responsible for structural validation/tracking.
 impl Commands<'_> {
+    pub fn set_mesh_skinning(
+        &mut self,
+        mesh: &str,
+        binding: Option<zipzi_core::skeleton::MeshSkinning>,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            this.unlocked(mesh)?;
+            let mut geometry = this
+                .builder
+                .mesh(mesh)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
+            geometry.skinning = binding.map(std::sync::Arc::new);
+            this.builder.replace_mesh(geometry)
+        })
+    }
+
     pub fn replace_mesh(&mut self, value: zipzi_core::Mesh) -> Result<(), Status> {
         self.run(|this| {
             this.unlocked(&value.id)?;

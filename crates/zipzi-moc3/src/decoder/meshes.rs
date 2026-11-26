@@ -303,6 +303,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 masks: Vec::new(),
                 raw_blend_mode,
                 meshing: None,
+                skinning: None,
             }));
 
             if !masks.is_empty() {

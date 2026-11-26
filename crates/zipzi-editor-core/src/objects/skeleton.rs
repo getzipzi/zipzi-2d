@@ -2,9 +2,15 @@
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
 use serde_json::{Value, json};
 use zipzi_core::skeleton::{ConstraintKind, PreparedRig, Rig};
+use zipzi_core::state::DocumentState;
 
 impl ObjectIndex {
-    pub(super) fn add_skeleton(&mut self, rig: &Rig, prepared: Option<&PreparedRig>) {
+    pub(super) fn add_skeleton(
+        &mut self,
+        model: &DocumentState,
+        rig: &Rig,
+        prepared: Option<&PreparedRig>,
+    ) {
         let root = ObjectRef::new(K::Rig, &rig.id);
         self.add(
             root.clone(),
@@ -83,7 +89,7 @@ impl ObjectIndex {
                 K::RigAttachment,
                 &attachment.id,
                 &attachment.name,
-                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":attachment.weights.is_some()}),
+                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":attachment.weights.is_some() || model.mesh(&attachment.mesh_id).is_some_and(|mesh| mesh.skinning.is_some())}),
                 ObjectRef::new(K::Slot, &attachment.slot_id),
             );
             self.ref_edge(&obj, R::Resource, K::Mesh, &attachment.mesh_id);

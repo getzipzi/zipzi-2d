@@ -142,7 +142,7 @@ impl ObjectIndex {
         let doc = ObjectRef::new(K::Document, m.id());
         s.add(doc.clone(), "Document", json!({"export_settings":m.setup().export,"source_canvas":m.setup().source_canvas,"model_settings":m.model3_settings(),"display_info":m.display_info(),"missing_attachments":m.missing_attachments(),"draw_groups":m.draw_order_groups()}), None);
         if let Some(rig) = m.rig() {
-            s.add_skeleton(rig, m.prepared_rig().ok().flatten());
+            s.add_skeleton(m, rig, m.prepared_rig().ok().flatten());
         }
         for group in s.draw_groups.clone().iter() {
             let role = ObjectRef::new(

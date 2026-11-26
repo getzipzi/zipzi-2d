@@ -62,8 +62,24 @@ impl Model<'_> {
         }
         for id in self.mesh_order() {
             control.checkpoint()?;
-            let parent = &self.get_mesh(id).unwrap().deformer_id;
-            if bones.contains(parent.as_str()) && !meshes.contains(id.as_str()) {
+            if meshes.contains(id.as_str()) {
+                continue;
+            }
+            let mesh = self.get_mesh(id).unwrap();
+            let parent = &mesh.deformer_id;
+            if let Some(influence) = mesh
+                .skinning
+                .iter()
+                .flat_map(|skin| skin.vertices.iter())
+                .flat_map(|vertex| &vertex.influences)
+                .find(|influence| bones.contains(influence.bind.bone_id.as_str()))
+            {
+                block(
+                    id,
+                    format!("Mesh {id} is weighted to bone {}", influence.bind.bone_id),
+                );
+            }
+            if bones.contains(parent.as_str()) {
                 block(
                     id,
                     format!("Mesh {id} uses bone {parent} as its space parent"),

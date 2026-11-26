@@ -1558,6 +1558,42 @@
       "transparent": false,
       "tuple": false
     },
+    "BoneInfluence": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "bone_id",
+          "rust_name": "bone_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "local",
+          "rust_name": "local",
+          "shape": {
+            "kind": "ref",
+            "name": "Vec2"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "weight",
+          "rust_name": "weight",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::BoneInfluence",
+      "transparent": false,
+      "tuple": false
+    },
     "BoneKeyform": {
       "doc": "Bone-local pose at one combination of ordinary parameter samples.",
       "fields": [
@@ -2551,6 +2587,37 @@
           "form": "record",
           "name": "put_mesh",
           "rust_name": "PutMesh"
+        },
+        {
+          "doc": "Replace or remove a Mesh's skinning independently of attachments and slots.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MeshSkinning"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_mesh_skinning",
+          "rust_name": "SetMeshSkinning"
         },
         {
           "fields": [
@@ -3876,6 +3943,23 @@
               "item": {
                 "kind": "ref",
                 "name": "MeshVertexOffset"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Bone-local offsets addressed by stable vertex and influence IDs.",
+          "name": "influence_offsets",
+          "rust_name": "influence_offsets",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "MeshInfluenceOffset"
               },
               "kind": "sequence"
             },
@@ -7443,6 +7527,23 @@
           "skip": false
         },
         {
+          "default": null,
+          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.",
+          "name": "skinning",
+          "rust_name": "skinning",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "MeshSkinning"
+              },
+              "kind": "shared"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
           "doc": "External format/runtime identifier retained for import/export; not the document object ID.",
           "name": "runtime_id",
           "rust_name": "runtime_id",
@@ -7873,6 +7974,42 @@
       "kind": "record",
       "name": "zipzi_contract::authoring::MeshGeometry"
     },
+    "MeshInfluenceOffset": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertex_id",
+          "rust_name": "vertex_id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "influence_id",
+          "rust_name": "influence_id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "rust_name": "offset",
+          "shape": {
+            "kind": "ref",
+            "name": "Vec2"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::MeshInfluenceOffset",
+      "transparent": false,
+      "tuple": false
+    },
     "MeshKeyform": {
       "doc": "Ordinary mesh shape at a combination of binding sample identities; positions are absolute.",
       "fields": [
@@ -8066,6 +8203,85 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::MeshMeshing",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshSkinInfluence": {
+      "fields": [
+        {
+          "doc": "Stable within its vertex, including for multiple influences from the same bone.",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "bind",
+          "rust_name": "bind",
+          "shape": {
+            "kind": "ref",
+            "name": "BoneInfluence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::MeshSkinInfluence",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshSkinVertex": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertex_id",
+          "rust_name": "vertex_id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "influences",
+          "rust_name": "influences",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MeshSkinInfluence"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::MeshSkinVertex",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshSkinning": {
+      "doc": "One ordered set of bone influences for every stable mesh vertex.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertices",
+          "rust_name": "vertices",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MeshSkinVertex"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::MeshSkinning",
       "transparent": false,
       "tuple": false
     },
@@ -8926,6 +9142,78 @@
           "form": "record",
           "name": "write_mesh_deform_key",
           "rust_name": "WriteMeshDeformKey"
+        },
+        {
+          "doc": "Write a bone-local bind-point offset. Influence IDs are scoped to their vertex.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "vertex_id",
+              "rust_name": "vertex_id",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "influence_id",
+              "rust_name": "influence_id",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "ref",
+                "name": "Vec2"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_mesh_influence_deform_key",
+          "rust_name": "WriteMeshInfluenceDeformKey"
         },
         {
           "fields": [

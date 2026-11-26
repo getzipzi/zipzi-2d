@@ -160,6 +160,7 @@ pub struct TimelineViewState {
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
     pub(crate) mesh_deform_vertices: HashMap<String, zipzi_core::VertexId>,
+    pub(crate) mesh_deform_influences: HashMap<(String, zipzi_core::VertexId), u32>,
 }
 impl Default for TimelineViewState {
     fn default() -> Self {
@@ -180,6 +181,7 @@ impl Default for TimelineViewState {
             events: BTreeSet::new(),
             reveal_row: None,
             mesh_deform_vertices: HashMap::default(),
+            mesh_deform_influences: HashMap::default(),
         }
     }
 }

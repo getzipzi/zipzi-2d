@@ -119,6 +119,7 @@ fn same_deform_intervals(
             && before.offset == after.offset
             && before.values == after.values
             && before.vertex_offsets == after.vertex_offsets
+            && before.influence_offsets == after.influence_offsets
     }
     let next = before.get(at + 1);
     let next_after = after.get(next_at + 1);

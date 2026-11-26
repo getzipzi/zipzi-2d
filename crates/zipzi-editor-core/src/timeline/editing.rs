@@ -26,6 +26,7 @@ pub enum TimelineCommand {
     WriteMeshDeform {
         mesh: String,
         vertex: zipzi_core::VertexId,
+        influence: Option<u32>,
         selected_key: Option<TimelineKeyRef>,
         x: Option<f32>,
         y: Option<f32>,
@@ -109,10 +110,11 @@ impl TimelineCommand {
             Self::WriteMeshDeform {
                 mesh,
                 vertex,
+                influence,
                 selected_key,
                 ..
             } => {
-                format!("mesh-deform:{mesh}:{vertex}:{selected_key:?}")
+                format!("mesh-deform:{mesh}:{vertex}:{influence:?}:{selected_key:?}")
             }
             Self::MoveKeys { keys, anchor, .. } => format!("move:{keys:?}:{anchor:?}"),
             Self::SetKey { key, .. } => format!("key:{key:?}"),
@@ -180,6 +182,7 @@ impl TimelineEdit {
             TimelineCommand::WriteMeshDeform {
                 mesh,
                 vertex,
+                influence,
                 selected_key,
                 x,
                 y,
@@ -203,19 +206,33 @@ impl TimelineEdit {
                     &self.original_candidate,
                     mesh,
                     *vertex,
+                    *influence,
                     time,
                 )?;
-                curves.push(MotionCurveEdit::WriteMeshDeformKey {
-                    mesh: mesh.clone(),
-                    vertex_id: *vertex,
-                    track_id: self.track_id.clone(),
-                    key_id: self.key_id.clone(),
-                    time,
-                    offset: zipzi_core::Vec2::new(
-                        x.map_or(sample.offset.x, |x| x - sample.base.x),
-                        y.map_or(sample.offset.y, |y| y - sample.base.y),
-                    ),
-                });
+                let offset = zipzi_core::Vec2::new(
+                    x.map_or(sample.offset.x, |x| x - sample.base.x),
+                    y.map_or(sample.offset.y, |y| y - sample.base.y),
+                );
+                if let Some(influence_id) = influence {
+                    curves.push(MotionCurveEdit::WriteMeshInfluenceDeformKey {
+                        mesh: mesh.clone(),
+                        vertex_id: *vertex,
+                        influence_id: *influence_id,
+                        track_id: self.track_id.clone(),
+                        key_id: self.key_id.clone(),
+                        time,
+                        offset,
+                    });
+                } else {
+                    curves.push(MotionCurveEdit::WriteMeshDeformKey {
+                        mesh: mesh.clone(),
+                        vertex_id: *vertex,
+                        track_id: self.track_id.clone(),
+                        key_id: self.key_id.clone(),
+                        time,
+                        offset,
+                    });
+                }
             }
             TimelineCommand::WriteValue {
                 channel,

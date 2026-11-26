@@ -560,7 +560,10 @@ impl TimelineProjection {
             .mesh_order()
             .iter()
             .filter_map(|id| model.mesh(id))
-            .filter(|mesh| !mesh.vertex_ids.is_empty() && !attached.contains(mesh.id.as_str()));
+            .filter(|mesh| {
+                !mesh.vertex_ids.is_empty()
+                    && (mesh.skinning.is_some() || !attached.contains(mesh.id.as_str()))
+            });
         for (index, mesh) in meshes.enumerate() {
             if index == 0 {
                 Arc::make_mut(&mut self.rows).push(TimelineRow::group(

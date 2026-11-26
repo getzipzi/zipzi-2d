@@ -166,6 +166,16 @@ pub enum MotionCurveEdit {
         time: f32,
         offset: crate::model::Vec2,
     },
+    /// Write a bone-local bind-point offset. Influence IDs are scoped to their vertex.
+    WriteMeshInfluenceDeformKey {
+        mesh: String,
+        vertex_id: crate::model::VertexId,
+        influence_id: u32,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        offset: crate::model::Vec2,
+    },
     DeleteKeys(Vec<MotionKeyRef>),
     Interpolation {
         keys: Vec<MotionKeyRef>,
@@ -269,6 +279,11 @@ pub enum Command {
     },
     PutMesh {
         value: Mesh,
+    },
+    /// Replace or remove a Mesh's skinning independently of attachments and slots.
+    SetMeshSkinning {
+        mesh: String,
+        binding: Option<crate::skeleton::MeshSkinning>,
     },
     CreateAsset {
         id: String,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::evaluation::EvaluationModel;
 use crate::model_validation::{AssetIds, ImageAvailability, Model, ModelContent, RecordView};
 impl Content {
     pub(super) fn model(&self) -> Model<'_> {
@@ -317,6 +318,49 @@ impl Content {
             crate::draw_order::validate_groups(&model, groups)?;
         }
         if let Some(rig) = model.content.rig {
+            for attachment in rig
+                .attachments
+                .iter()
+                .filter(|attachment| !attachment.mesh_id.is_empty())
+            {
+                let id = &attachment.mesh_id;
+                let Some((old, new)) = base.meshes.get(id).zip(self.meshes.get(id)) else {
+                    continue;
+                };
+                if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
+                    continue;
+                }
+                let packed = model.attachment_has_animated_positions(rig, attachment);
+                let sequence = rig.sequences.contains_key(&attachment.id);
+                if (packed || sequence) && old.vertex_ids != new.vertex_ids {
+                    return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
+                }
+                if packed && old.skinning != new.skinning {
+                    let order = |binding: Option<&crate::skeleton::MeshSkinning>| {
+                        binding.map(|binding| {
+                            binding
+                                .vertices
+                                .iter()
+                                .map(|vertex| {
+                                    (
+                                        vertex.vertex_id,
+                                        vertex
+                                            .influences
+                                            .iter()
+                                            .map(|influence| {
+                                                (influence.id, influence.bind.bone_id.clone())
+                                            })
+                                            .collect::<Vec<_>>(),
+                                    )
+                                })
+                                .collect::<BTreeMap<_, _>>()
+                        })
+                    };
+                    if order(old.skinning.as_deref()) != order(new.skinning.as_deref()) {
+                        return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
+                    }
+                }
+            }
             let meshes = self
                 .meshes
                 .order()
@@ -327,6 +371,14 @@ impl Content {
                 .collect();
             crate::skeleton::PreparedRig::new(&model, rig, &meshes)?;
         } else {
+            if let Some(mesh) = model
+                .mesh_order()
+                .iter()
+                .filter_map(|id| model.get_mesh(id))
+                .find(|mesh| mesh.skinning.is_some())
+            {
+                return Err(Status::error("MISSING_RIG", &mesh.id));
+            }
             crate::skeleton::animation::validate_clips(&model, None)?;
         }
         Ok(())
