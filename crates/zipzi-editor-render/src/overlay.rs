@@ -13,6 +13,7 @@ pub struct MetalOverlayRenderer {
     edges: RenderPipelineState,
     markers: RenderPipelineState,
     canvas: RenderPipelineState,
+    skeletal_canvas: RenderPipelineState,
     canvas_stats: CanvasRenderStats,
     canvas_cached: Option<(OverlayViewport, Arc<CanvasDrawList>, Texture)>,
     cached: [Option<(Key, Texture)>; 3],
@@ -33,13 +34,17 @@ impl MetalOverlayRenderer {
                 &options,
             )
             .map_err(anyhow::Error::msg)?;
-        let pipeline = |vertex: &str, fragment: &str, samples| -> Result<RenderPipelineState> {
+        let pipeline = |vertex: &str,
+                        fragment: &str,
+                        samples,
+                        constants: Option<FunctionConstantValues>|
+         -> Result<RenderPipelineState> {
             let desc = RenderPipelineDescriptor::new();
             let v = library
-                .get_function(vertex, None)
+                .get_function(vertex, constants.clone())
                 .map_err(anyhow::Error::msg)?;
             let f = library
-                .get_function(fragment, None)
+                .get_function(fragment, constants)
                 .map_err(anyhow::Error::msg)?;
             desc.set_vertex_function(Some(&v));
             desc.set_fragment_function(Some(&f));
@@ -55,15 +60,26 @@ impl MetalOverlayRenderer {
                 .new_render_pipeline_state(&desc)
                 .map_err(anyhow::Error::msg)
         };
-        let edges = pipeline("edge_vertex", "solid_fragment", 4)?;
-        let markers = pipeline("marker_vertex", "marker_fragment", 1)?;
-        let canvas = pipeline("canvas_vertex", "canvas_fragment", 4)?;
+        let edges = pipeline("edge_vertex", "solid_fragment", 4, None)?;
+        let markers = pipeline("marker_vertex", "marker_fragment", 1, None)?;
+        let canvas_pipeline = |bones: bool| {
+            let constants = FunctionConstantValues::new();
+            constants.set_constant_value_at_index(
+                std::ptr::from_ref(&bones).cast(),
+                MTLDataType::Bool,
+                0,
+            );
+            pipeline("canvas_vertex", "canvas_fragment", 4, Some(constants))
+        };
+        let canvas = canvas_pipeline(false)?;
+        let skeletal_canvas = canvas_pipeline(true)?;
         Ok(Self {
             device,
             queue: None,
             edges,
             markers,
             canvas,
+            skeletal_canvas,
             canvas_stats: CanvasRenderStats::default(),
             canvas_cached: None,
             cached: [None, None, None],
@@ -148,7 +164,18 @@ impl MetalOverlayRenderer {
         color.set_clear_color(MTLClearColor::new(0., 0., 0., 0.));
         color.set_store_action(MTLStoreAction::MultisampleResolve);
         let encoder = command.new_render_command_encoder(pass);
-        encoder.set_render_pipeline_state(&self.canvas);
+        // Metal tags from 5 onward are skeletal primitives. Specializing the
+        // ordinary pipeline keeps their shader code out of dense mesh overlays.
+        let pipeline = if list
+            .primitives
+            .iter()
+            .any(|primitive| primitive.parameters[0] >= 5.)
+        {
+            &self.skeletal_canvas
+        } else {
+            &self.canvas
+        };
+        encoder.set_render_pipeline_state(pipeline);
         encoder.set_vertex_bytes(
             1,
             std::mem::size_of_val(&uniforms) as u64,
