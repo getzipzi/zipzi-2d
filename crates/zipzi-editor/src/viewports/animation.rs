@@ -1,7 +1,7 @@
 //! Animation presentation, navigation and the pose tool.
 use super::*;
 use gpui_kit::component::{Disableable, Sizable, button::Button};
-use zipzi_editor_core::ViewportInteractionKind;
+use zipzi_editor_core::{AnimationCanvasTool, ViewportInteractionKind};
 
 pub struct AnimationViewport {
     pub(crate) surface: Entity<ViewportSurface>,
@@ -61,47 +61,76 @@ impl AnimationViewport {
             content.hand_tool = false;
             content.controls = Some(Self::cursor_preview_hint);
         } else if owner.editor.animation().is_some_and(|a| a.motion.is_some()) {
-            content.controls = Some(Self::pose_tool_button);
+            content.controls = Some(Self::editing_tools);
         }
         content
     }
 
-    fn pose_tool_button(
+    fn editing_tools(
         surface: &ViewportSurface,
         modal: bool,
         cx: &mut Context<ViewportSurface>,
     ) -> AnyElement {
         let owner = surface.owner.clone();
-        let enabled = owner
+        let active = owner
             .upgrade()
-            .is_some_and(|owner| owner.read(cx).editor.animation_pose_active());
-        let focus = surface.focus.clone();
+            .map_or(AnimationCanvasTool::Navigate, |owner| {
+                owner.read(cx).editor.animation_canvas_tool()
+            });
         div()
             .absolute()
             .top_2()
             .left_2()
             .occlude()
+            .flex()
+            .gap_1()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-            .child(toolbar::button_style(
-                crate::ui::compact::toggle(Button::new("animation-pose-tool"), enabled)
-                    .xsmall()
-                    .label(t!("editor.pose_tool"))
-                    .disabled(modal)
-                    .on_click(move |_, window, cx| {
-                        window.focus(&focus, cx);
-                        let _ = owner.update(cx, |owner, cx| {
-                            if let Some(document) = owner.editor.active_id() {
-                                match owner.editor.set_animation_pose_enabled(document, !enabled) {
-                                    Ok(()) => owner.clear_edit_error(cx),
-                                    Err(err) => owner.set_edit_error(err.to_string(), cx),
-                                }
-                                owner.redraw(cx);
-                            }
-                        });
-                    }),
-                cx,
-            ))
+            .children(
+                [
+                    (
+                        "animation-pose-tool",
+                        t!("editor.pose_tool"),
+                        AnimationCanvasTool::Bones,
+                    ),
+                    (
+                        "animation-vertices-tool",
+                        t!("editor.pose_vertices"),
+                        AnimationCanvasTool::Vertices,
+                    ),
+                ]
+                .into_iter()
+                .map(|(id, label, tool)| {
+                    let enabled = active == tool;
+                    let owner = owner.clone();
+                    let focus = surface.focus.clone();
+                    toolbar::button_style(
+                        crate::ui::compact::toggle(Button::new(id), enabled)
+                            .xsmall()
+                            .label(label)
+                            .disabled(modal)
+                            .on_click(move |_, window, cx| {
+                                window.focus(&focus, cx);
+                                let _ = owner.update(cx, |owner, cx| {
+                                    if let Some(document) = owner.editor.active_id() {
+                                        let tool = if enabled {
+                                            AnimationCanvasTool::Navigate
+                                        } else {
+                                            tool
+                                        };
+                                        match owner.editor.set_animation_canvas_tool(document, tool)
+                                        {
+                                            Ok(()) => owner.clear_edit_error(cx),
+                                            Err(err) => owner.set_edit_error(err.to_string(), cx),
+                                        }
+                                        owner.redraw(cx);
+                                    }
+                                });
+                            }),
+                        cx,
+                    )
+                }),
+            )
             .into_any_element()
     }
 

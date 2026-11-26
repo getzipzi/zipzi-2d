@@ -1,10 +1,11 @@
 //! Presented bone controls and pointer-owned drafts shared by both viewports.
 use super::bone_handles::{BoneDrag, BoneHandle};
+use super::mesh_pose::MeshPoseDrag;
 use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::{SceneTrackEvaluation, skeleton::BoneChannel};
+use zipzi_core::{SceneTrackEvaluation, Vec2, VertexId, skeleton::BoneChannel};
 use zipzi_sdk::Version;
 
 pub(crate) struct PoseDrag {
@@ -12,10 +13,37 @@ pub(crate) struct PoseDrag {
     version: Version,
     preview_revision: u64,
     object: ObjectRef,
-    handle: BoneHandle,
     press: ViewportPoint,
-    drag: Option<BoneDrag>,
+    control: PoseControl,
+    notice: Option<String>,
     target: PoseTarget,
+}
+
+enum PoseControl {
+    Bone {
+        handle: BoneHandle,
+        drag: Option<BoneDrag>,
+    },
+    Mesh {
+        vertex: VertexId,
+        drag: Option<MeshPoseDrag>,
+    },
+}
+
+impl PoseControl {
+    fn gesture(&self) -> CanvasGestureKind {
+        match self {
+            Self::Bone { handle, .. } => handle.gesture(),
+            Self::Mesh { .. } => CanvasGestureKind::Move,
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Bone { handle, .. } => handle.label(),
+            Self::Mesh { .. } => "Vertex deform",
+        }
+    }
 }
 
 enum PoseTarget {
@@ -35,7 +63,7 @@ impl Editor {
     pub fn animation_pose_active(&self) -> bool {
         self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
-                a.pose_tool
+                a.canvas_tool != AnimationCanvasTool::Navigate
                     && !a.playing
                     && !a.is_scrubbing()
                     && !a.physics_preview.manual
@@ -49,8 +77,31 @@ impl Editor {
         document: DocumentId,
         enabled: bool,
     ) -> Result<()> {
+        self.set_animation_canvas_tool(
+            document,
+            if enabled {
+                AnimationCanvasTool::Bones
+            } else {
+                AnimationCanvasTool::Navigate
+            },
+        )
+    }
+
+    pub fn animation_canvas_tool(&self) -> AnimationCanvasTool {
+        self.animation()
+            .filter(|_| self.animation_pose_active())
+            .map_or(AnimationCanvasTool::Navigate, |animation| {
+                animation.canvas_tool
+            })
+    }
+
+    pub fn set_animation_canvas_tool(
+        &mut self,
+        document: DocumentId,
+        tool: AnimationCanvasTool,
+    ) -> Result<()> {
         self.ensure_animation_target(document)?;
-        if enabled {
+        if tool != AnimationCanvasTool::Navigate {
             ensure!(
                 self.animation().unwrap().motion.is_some(),
                 "Select a motion to pose"
@@ -60,7 +111,7 @@ impl Editor {
         }
         self.cancel_pose_interaction();
         let session = self.active_session_mut().unwrap();
-        session.animation.playback.pose_tool = enabled;
+        session.animation.playback.canvas_tool = tool;
         session.animation.playback.barrier();
         Ok(())
     }
@@ -143,7 +194,7 @@ impl Editor {
             .as_ref()
             .filter(|drag| drag.owner.binding == frame.version.binding)
         {
-            out.active_gesture = Some(drag.handle.gesture());
+            out.active_gesture = Some(drag.control.gesture());
         }
     }
 
@@ -161,12 +212,18 @@ impl Editor {
         let document = self.document().unwrap();
         let states = document.object_state_index();
         let animation = self.animation().unwrap();
-        for bone in &geometry.skeleton.bones {
-            if states.state(&bone.object).visible() {
-                let selected = animation.pose_selection.as_ref() == Some(&bone.object);
-                out.bones.push(bone.overlay(*transform, selected, false));
-                if selected {
-                    bone.rotation_ring(*transform, &mut out);
+        if animation.canvas_tool == AnimationCanvasTool::Vertices {
+            if let (Some(scene), Some(object)) = (&geometry.meshes, &animation.pose_selection) {
+                self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
+            }
+        } else {
+            for bone in &geometry.skeleton.bones {
+                if states.state(&bone.object).visible() {
+                    let selected = animation.pose_selection.as_ref() == Some(&bone.object);
+                    out.bones.push(bone.overlay(*transform, selected, false));
+                    if selected {
+                        bone.rotation_ring(*transform, &mut out);
+                    }
                 }
             }
         }
@@ -184,10 +241,16 @@ impl Editor {
                 .pose_selection
                 .as_ref()
                 .map(|object| {
-                    let handle = self
-                        .pose_drag
-                        .as_ref()
-                        .map_or("Rotation / X / Y", |drag| drag.handle.label());
+                    let handle = self.pose_drag.as_ref().map_or_else(
+                        || {
+                            if object.kind == ObjectKind::Mesh {
+                                "Vertex deform"
+                            } else {
+                                "Rotation / X / Y"
+                            }
+                        },
+                        |drag| drag.control.label(),
+                    );
                     format!(" · {} · {handle}", document.object_index().name(object))
                 })
                 .unwrap_or_default();
@@ -198,7 +261,10 @@ impl Editor {
             .as_ref()
             .filter(|d| d.owner.binding == identity.binding)
         {
-            out.active_gesture = Some(drag.handle.gesture());
+            out.active_gesture = Some(drag.control.gesture());
+            if let Some(notice) = &drag.notice {
+                out.pose_label = Some(notice.clone());
+            }
         }
         out
     }
@@ -308,9 +374,11 @@ impl Editor {
         self.start_pose_drag(
             binding,
             object,
-            handle,
             point,
-            Some(drag),
+            PoseControl::Bone {
+                handle,
+                drag: Some(drag),
+            },
             PoseTarget::Modeling { patch, draft: None },
         )
         .map(Some)
@@ -330,6 +398,9 @@ impl Editor {
             "Viewport binding changed"
         );
         let animation = self.animation().unwrap();
+        if animation.canvas_tool == AnimationCanvasTool::Vertices {
+            return self.begin_mesh_pose(binding, point);
+        }
         let motion = animation.motion.as_ref().unwrap().clip_id.clone();
         let shown_time = animation.edit_time;
         let (geometry, transform) = self
@@ -448,9 +519,8 @@ impl Editor {
         self.start_pose_drag(
             binding,
             object,
-            handle,
             point,
-            drag,
+            PoseControl::Bone { handle, drag },
             PoseTarget::Animation {
                 motion,
                 time,
@@ -458,6 +528,166 @@ impl Editor {
                 draft: None,
             },
         )
+    }
+
+    fn begin_mesh_pose(
+        &mut self,
+        binding: ViewportBinding,
+        point: ViewportPoint,
+    ) -> Result<ViewportInputUpdate> {
+        let animation = self.animation().unwrap();
+        let shown_time = animation.edit_time;
+        let motion = animation.motion.as_ref().unwrap().clip_id.clone();
+        let (geometry, transform) = self
+            .current_pose_geometry(binding)
+            .ok_or_else(|| anyhow!("Wait for the current motion frame"))?;
+        let scene = geometry
+            .meshes
+            .as_ref()
+            .ok_or_else(|| anyhow!("Wait for mesh controls"))?;
+        let document = self.document().unwrap();
+        let states = document.object_state_index();
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.animation_pick");
+        let vertex = animation.pose_selection.as_ref().and_then(|object| {
+            scene
+                .mesh(&object.id)
+                .filter(|_| scene.mesh_visible(&object.id) && states.state(object).visible())?
+                .vertices
+                .iter()
+                .map(|(id, vertex)| (*id, distance2(point, transform.to_viewport(*vertex))))
+                .filter(|(_, distance)| *distance <= crate::picking::CONTROL_RADIUS.powi(2))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(vertex, _)| (object.clone(), vertex))
+        });
+        let hit = vertex
+            .as_ref()
+            .map(|(object, _)| object.clone())
+            .or_else(|| {
+                scene
+                    .mesh_hits(transform.to_model(point))
+                    .into_iter()
+                    .map(|id| ObjectRef::new(ObjectKind::Mesh, id))
+                    .find(|object| states.state(object).visible())
+            });
+        let Some(object) = hit else {
+            self.active_session_mut()
+                .unwrap()
+                .animation
+                .playback
+                .pose_selection = None;
+            return Ok(Default::default());
+        };
+        let channel = TimelineChannelId::MeshDeform(object.id.clone());
+        let projection = self.timeline_projection().unwrap();
+        let view = self.timeline_view().unwrap();
+        let key = projection
+            .channel(&channel)
+            .and_then(|channel| {
+                view.keys.iter().find(|key| {
+                    channel.tracks.contains(&key.track_id)
+                        && projection
+                            .key(key)
+                            .is_some_and(|k| k.time == f64::from(shown_time))
+                })
+            })
+            .cloned();
+        let time = if key.is_some() {
+            shown_time
+        } else {
+            timeline_time(f64::from(shown_time), projection.fps, view.snap)?
+        };
+        let drag = vertex.as_ref().map(|(_, vertex)| {
+            ensure!(
+                !states.is_locked(&object),
+                "{} is locked",
+                document.object_index().name(&object)
+            );
+            validate_pose_channel(&projection, &channel, key.as_ref(), time)?;
+            if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
+                ensure!(key.time_editable, "The selected deform key is read-only");
+            }
+            if time == shown_time {
+                MeshPoseDrag::new(self, scene, *transform, point, &object, *vertex, time).map(Some)
+            } else {
+                Ok(None)
+            }
+        });
+        let session = self.active_session_mut().unwrap();
+        session.animation.playback.pose_selection = Some(object.clone());
+        session.animation.playback.inspected = None;
+        let timeline = session.animation.timeline.current_mut().unwrap();
+        timeline.view.keys = key.iter().cloned().collect();
+        timeline.view.events.clear();
+        if let Some((_, vertex)) = vertex {
+            timeline
+                .view
+                .mesh_deform_vertices
+                .insert(object.id.clone(), vertex);
+        }
+        timeline.reveal_channels(&[channel]);
+        let Some((_, vertex)) = vertex else {
+            return Ok(Default::default());
+        };
+        let drag = drag.transpose()?.flatten();
+        if shown_time != time {
+            ensure!(
+                f64::from(time) <= projection.display_end,
+                "Write frame is outside the motion"
+            );
+            self.seek_timeline(binding.document, time)?;
+        }
+        self.start_pose_drag(
+            binding,
+            object,
+            point,
+            PoseControl::Mesh { vertex, drag },
+            PoseTarget::Animation {
+                motion,
+                time,
+                keys: [key, None],
+                draft: None,
+            },
+        )
+    }
+
+    fn add_animation_mesh_overlay(
+        &self,
+        scene: &CanvasScene,
+        transform: ViewportTransform,
+        object: &ObjectRef,
+        out: &mut OverlaySnapshot,
+    ) {
+        if object.kind != ObjectKind::Mesh || !scene.mesh_visible(&object.id) {
+            return;
+        }
+        let document = self.document().unwrap();
+        let state = document.object_state(object);
+        if !state.visible() {
+            return;
+        }
+        let Some(mesh) = scene.mesh(&object.id) else {
+            return;
+        };
+        let selected = self
+            .timeline_view()
+            .and_then(|view| view.mesh_deform_vertices.get(&object.id))
+            .copied();
+        out.vertices
+            .extend(mesh.vertices.iter().map(|&(id, position)| OverlayVertex {
+                id,
+                position: transform.to_viewport(position),
+                selected: selected == Some(id),
+                hovered: false,
+                kind: OverlayVertexKind::Mesh,
+                editable: !state.locked() && !scene.glue_moves_vertex(&object.id, id),
+            }));
+        out.lines.extend(mesh.edges.iter().map(|&(a, b)| {
+            (
+                transform.to_viewport(mesh.vertices[a].1),
+                transform.to_viewport(mesh.vertices[b].1),
+            )
+        }));
     }
 
     fn current_pose_geometry(
@@ -484,9 +714,8 @@ impl Editor {
         &mut self,
         binding: ViewportBinding,
         object: ObjectRef,
-        handle: BoneHandle,
         press: ViewportPoint,
-        drag: Option<BoneDrag>,
+        control: PoseControl,
         target: PoseTarget,
     ) -> Result<ViewportInputUpdate> {
         ensure!(self.pose_drag.is_none(), "Finish the captured pose gesture");
@@ -496,9 +725,9 @@ impl Editor {
             version: self.document().unwrap().session.version(),
             preview_revision: self.document().unwrap().preview_revision(),
             object,
-            handle,
             press,
-            drag,
+            control,
+            notice: None,
             target,
         });
         Ok(ViewportInputUpdate {
@@ -615,34 +844,22 @@ impl Editor {
 
 impl PoseDrag {
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
-        if self.drag.is_none() {
-            let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding)
-            else {
-                return Ok(false);
-            };
-            let bone = geometry
-                .skeleton
-                .bones
-                .iter()
-                .find(|b| b.object == self.object)
-                .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
-            self.drag = Some(BoneDrag::new(
-                self.handle,
-                self.press,
-                *transform,
-                bone,
-                &geometry.skeleton,
-                &editor.document().unwrap().model(),
-            )?);
+        let is_pending = match &self.control {
+            PoseControl::Bone { drag, .. } => drag.is_none(),
+            PoseControl::Mesh { drag, .. } => drag.is_none(),
+        };
+        if is_pending && !self.initialize_from_write_frame(editor)? {
+            return Ok(false);
         }
-        let values = self.drag.as_mut().unwrap().changes(point)?;
-        if values.iter().all(Option::is_none) {
-            return Ok(self.cancel(editor));
-        }
-        match &mut self.target {
-            PoseTarget::Modeling { patch, draft } => {
-                patch.changes = self
-                    .handle
+        let document = self.owner.binding.document;
+        self.notice = None;
+        match (&mut self.control, &mut self.target) {
+            (PoseControl::Bone { handle, drag }, PoseTarget::Modeling { patch, draft }) => {
+                let values = drag.as_mut().unwrap().changes(point)?;
+                if values.iter().all(Option::is_none) {
+                    return Ok(self.cancel(editor));
+                }
+                patch.changes = handle
                     .properties()
                     .iter()
                     .zip(values)
@@ -661,34 +878,118 @@ impl PoseDrag {
                     *draft = None;
                 }
             }
-            PoseTarget::Animation { keys, draft, .. } => {
-                let document = self.owner.binding.document;
-                if draft.is_none() {
-                    *draft = Some(editor.begin_timeline_edit(document, "Pose bone")?);
-                }
-                let id = draft.unwrap();
-                let command = if self.handle == BoneHandle::Joint {
-                    TimelineCommand::WriteBoneTranslation {
-                        bone: self.object.id.clone(),
-                        selected_keys: keys.clone(),
-                        values,
+            (control, PoseTarget::Animation { keys, draft, .. }) => {
+                let (command, mesh_target) = match control {
+                    PoseControl::Bone { handle, drag } => {
+                        let values = drag.as_mut().unwrap().changes(point)?;
+                        if values.iter().all(Option::is_none) {
+                            return Ok(self.cancel(editor));
+                        }
+                        let command = if *handle == BoneHandle::Joint {
+                            TimelineCommand::WriteBoneTranslation {
+                                bone: self.object.id.clone(),
+                                selected_keys: keys.clone(),
+                                values,
+                            }
+                        } else {
+                            TimelineCommand::WriteValue {
+                                channel: TimelineChannelId::Bone {
+                                    bone_id: self.object.id.clone(),
+                                    channel: BoneChannel::Rotation,
+                                },
+                                track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
+                                selected_key: keys[0].clone(),
+                                value: values[0].unwrap(),
+                            }
+                        };
+                        (command, None)
                     }
-                } else {
-                    TimelineCommand::WriteValue {
-                        channel: TimelineChannelId::Bone {
-                            bone_id: self.object.id.clone(),
-                            channel: BoneChannel::Rotation,
-                        },
-                        track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
-                        selected_key: keys[0].clone(),
-                        value: values[0].unwrap(),
+                    PoseControl::Mesh { vertex, drag } => {
+                        let drag = drag.as_mut().unwrap();
+                        let result = drag.target(point);
+                        let target = match result {
+                            Err(error) if !finish => {
+                                self.notice = Some(error.to_string());
+                                return Ok(false);
+                            }
+                            result => result?,
+                        };
+                        let Some((Vec2 { x, y }, desired)) = target else {
+                            return Ok(self.cancel(editor));
+                        };
+                        (
+                            TimelineCommand::WriteMeshDeform {
+                                mesh: self.object.id.clone(),
+                                vertex: *vertex,
+                                influence: None,
+                                selected_key: keys[0].clone(),
+                                x: Some(x),
+                                y: Some(y),
+                            },
+                            Some((drag, desired)),
+                        )
                     }
                 };
+                if draft.is_none() {
+                    *draft = Some(editor.begin_timeline_edit(
+                        document,
+                        if mesh_target.is_some() {
+                            "Pose vertex"
+                        } else {
+                            "Pose bone"
+                        },
+                    )?);
+                }
+                let id = draft.unwrap();
                 editor.update_timeline_edit(document, id, command)?;
                 if finish {
+                    if let Some((drag, desired)) = mesh_target {
+                        drag.verify_candidate(editor, &self.object.id, desired)?;
+                    }
                     editor.finish_timeline_edit(document, id)?;
                     *draft = None;
                 }
+            }
+            _ => unreachable!("Mesh deforms use a motion draft"),
+        }
+        Ok(true)
+    }
+
+    fn initialize_from_write_frame(&mut self, editor: &Editor) -> Result<bool> {
+        let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding) else {
+            return Ok(false);
+        };
+        match &mut self.control {
+            PoseControl::Bone { handle, drag } => {
+                let bone = geometry
+                    .skeleton
+                    .bones
+                    .iter()
+                    .find(|b| b.object == self.object)
+                    .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
+                *drag = Some(BoneDrag::new(
+                    *handle,
+                    self.press,
+                    *transform,
+                    bone,
+                    &geometry.skeleton,
+                    &editor.document().unwrap().model(),
+                )?);
+            }
+            PoseControl::Mesh { vertex, drag } => {
+                let scene = geometry
+                    .meshes
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Wait for mesh editing controls"))?;
+                *drag = Some(MeshPoseDrag::new(
+                    editor,
+                    scene,
+                    *transform,
+                    self.press,
+                    &self.object,
+                    *vertex,
+                    editor.animation().unwrap().edit_time,
+                )?);
             }
         }
         Ok(true)

@@ -671,7 +671,9 @@ impl Editor {
         };
         animation.frames.record(identity);
         Some(AnimationRequest {
-            capture_pose: animation.pose_tool && !animation.playing,
+            capture_pose: animation.canvas_tool != AnimationCanvasTool::Navigate
+                && !animation.playing,
+            capture_meshes: animation.canvas_tool == AnimationCanvasTool::Vertices,
             physics: animation.physics_preview.clone(),
             eye_blink_seed: animation
                 .cursor_physics

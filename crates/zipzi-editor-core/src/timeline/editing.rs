@@ -242,6 +242,15 @@ impl TimelineEdit {
                 } else {
                     timeline_time(self.local_time, projection.fps, snap)?
                 };
+                if selected_key.is_none()
+                    && let Some(track) = channel.tracks.first()
+                    && let Some(key) = projection.tracks[track]
+                        .keys
+                        .iter()
+                        .find(|key| key.time == f64::from(time))
+                {
+                    ensure!(key.time_editable, "Mesh deform key is read only");
+                }
                 let sample = super::mesh_deform::sample_mesh_deform(
                     self.source.document(),
                     &self.original_candidate,

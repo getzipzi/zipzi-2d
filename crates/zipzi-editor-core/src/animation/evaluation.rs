@@ -11,7 +11,8 @@ pub struct AnimationEvaluated {
 
 /// Model-space controls shared by every projection of an editing frame.
 pub struct AnimationCanvasGeometry {
-    pub(crate) skeleton: crate::picking::CanvasSkeleton,
+    pub(crate) skeleton: Arc<crate::picking::CanvasSkeleton>,
+    pub(crate) meshes: Option<Arc<crate::CanvasScene>>,
 }
 
 /// Background-owned SDK adapter. Immutable descriptions make latest-request
@@ -23,6 +24,7 @@ pub struct AnimationEvaluator {
     motion: Option<MotionSelection>,
     source: Option<Arc<AnimationSource>>,
     editing: Option<zipzi_animation::MotionEditingPreview>,
+    mesh_geometry: Option<Arc<crate::CanvasScene>>,
     completed: Option<(AnimationRequest, AnimationEvaluated)>,
     physics: crate::PhysicsPreviewSettings,
     eye_blink_seed: Option<u32>,
@@ -74,6 +76,7 @@ impl AnimationEvaluator {
                             .is_some_and(|source| source.same_document(&request.source))
                 })
             {
+                self.mesh_geometry = None;
                 self.editing = Some({
                     #[cfg(feature = "bench-instrumentation")]
                     let _benchmark_preview =
@@ -100,34 +103,47 @@ impl AnimationEvaluator {
                 })
                 .transpose()?;
             preview.sample_clip(clip, id.time)?;
-            let (frame, geometry) = if request.capture_pose && clip.is_some() {
-                #[cfg(feature = "bench-instrumentation")]
-                let _span = zipzi_core::benchmark::span("editor.animation_geometry");
+            let (frame, pose) = if request.capture_pose && clip.is_some() {
                 let (frame, pose) = preview.evaluate_drawables_with_pose()?;
-                let skeleton = crate::picking::CanvasSkeleton::from_evaluated(
-                    request.source.document(),
-                    &pose,
-                );
-                (frame, Some(Arc::new(AnimationCanvasGeometry { skeleton })))
+                (frame, Some(pose))
             } else {
                 (preview.evaluate_drawables()?, None)
             };
             let frame = Arc::new(frame);
+            let snapshot = Arc::new(preview.snapshot().clone());
+            let scene = SceneSnapshot {
+                runtime_frame: frame.clone(),
+                viewport_frame: frame,
+                textures: request.source.textures.clone(),
+                model_opacity: snapshot.model_opacity,
+            };
+            let geometry = pose.map(|pose| {
+                #[cfg(feature = "bench-instrumentation")]
+                let _span = zipzi_core::benchmark::span("editor.animation_geometry");
+                let model = request.source.document();
+                let skeleton =
+                    Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
+                let meshes = request.capture_meshes.then(|| {
+                    let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
+                        model,
+                        scene.clone(),
+                        skeleton.clone(),
+                        self.mesh_geometry.as_deref(),
+                    ));
+                    self.mesh_geometry = Some(meshes.clone());
+                    meshes
+                });
+                Arc::new(AnimationCanvasGeometry { skeleton, meshes })
+            });
             if !progress(1, 1) {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
-            let snapshot = Arc::new(preview.snapshot().clone());
             self.identity = Some(id);
             self.source = Some(request.source.clone());
             self.preview = None;
             return Ok(AnimationEvaluated {
                 identity: id,
-                scene: SceneSnapshot {
-                    runtime_frame: frame.clone(),
-                    viewport_frame: frame,
-                    textures: request.source.textures.clone(),
-                    model_opacity: snapshot.model_opacity,
-                },
+                scene,
                 snapshot,
                 geometry,
             });
@@ -135,6 +151,7 @@ impl AnimationEvaluator {
         // Runtime/manual evaluation updates the shared source identity. Any
         // editing cache retained here would no longer have its own provenance.
         self.editing = None;
+        self.mesh_geometry = None;
         let same_recipe = self.identity.is_some_and(|previous| {
             self.preview.is_some()
                 && previous.document == id.document

@@ -1123,6 +1123,10 @@ impl ControlEdit {
 }
 
 impl ControlSpace {
+    pub(crate) fn warp_lattice(&self) -> Option<((usize, usize, bool), &[f32])> {
+        Some((self.parent_shape?, &self.parent_points))
+    }
+
     pub fn new(document: &Document, scene: &CanvasScene, parent_id: &str) -> Result<Self> {
         let parent_shape = document
             .model()

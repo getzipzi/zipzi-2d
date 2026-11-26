@@ -40,7 +40,7 @@ impl AnimationSession {
             edit_time: 0.,
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
-            pose_tool: false,
+            canvas_tool: AnimationCanvasTool::Navigate,
             pose_selection: None,
             preview_loop: true,
             playback_speed: 1.,

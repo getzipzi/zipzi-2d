@@ -1,7 +1,7 @@
 //! Shared editor visibility and protection policy for trees, canvas, and tools.
 use super::Document;
 use crate::{ObjectKind as K, ObjectRef};
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -48,7 +48,7 @@ impl ObjectStateIndex {
         self.states.contains_key(object)
     }
 
-    fn build(model: &zipzi_core::state::DocumentState) -> Self {
+    pub(crate) fn build(model: &zipzi_core::state::DocumentState) -> Self {
         let mut organization = HashMap::new();
         let mut add = |kind, id: &str, part: &str| {
             let object = ObjectRef::new(kind, id);

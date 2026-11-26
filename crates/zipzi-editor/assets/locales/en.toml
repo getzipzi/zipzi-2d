@@ -113,6 +113,7 @@ zoom_window = "Zoom Window"
 
 [editor]
 pose_tool = "Pose"
+pose_vertices = "Vertices"
 draw_bone_chain = "Draw Bone Chain"
 warp_frame_done = "Done"
 warp_frame_adjust_notice = "Adjust frame · shape unchanged"

@@ -481,3 +481,361 @@ fn imported_geometry_uses_the_same_local_vertex_target_in_timeline_and_sdk() -> 
     }
     Ok(())
 }
+
+#[test]
+fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
+    use zipzi_core::{SpaceParentId, Transform, TransformData, Vec2, WarpTransform};
+    use zipzi_sdk::{RigEdit, SkinMappingTarget};
+
+    for space in ["root", "bone", "warp", "folded"] {
+        let (doc, _asset) = crate::support::cropped_alpha_document()?;
+        let mut editor = crate::support::editor_from_document(doc);
+        let document = editor.active_id().unwrap();
+        let host = editor.runtime_host();
+        let session = editor.document().unwrap().runtime_session_id();
+        let client = host.write().register_client()?;
+        let native = editor.document().unwrap().skeletal_document();
+        let mut mesh = native.mesh(&native.mesh_order()[0]).unwrap().clone();
+        let mesh_id = mesh.id.clone();
+        let vertex = mesh.vertex_ids[0];
+        let deform = TimelineChannelId::MeshDeform(mesh_id.clone());
+        crate::support::publish_host(&host, client, session, "Sleeve pose", |commands| {
+            commands.create_bone(
+                mesh.part_id.clone().into(),
+                Bone {
+                    id: id(3),
+                    name: "Forearm".into(),
+                    parent_id: None,
+                    inherit: Default::default(),
+                    length: 100.,
+                    setup: BoneLocal {
+                        rotation: 0.,
+                        ..Default::default()
+                    },
+                },
+            )?;
+            let parameter = id(4);
+            commands.create_parameter(Parameter {
+                id: parameter.clone(),
+                name: "Cuff shape".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 1.,
+                ..Default::default()
+            })?;
+            if space == "bone" {
+                mesh.parent_id = Some(SpaceParentId::Bone(id(3)));
+            }
+            let use_warp = matches!(space, "warp" | "folded");
+            if use_warp {
+                for p in &mut mesh.base_positions {
+                    p.x /= 256.;
+                    p.y /= 256.;
+                }
+                let bottom = if space == "warp" { 256. } else { 0. };
+                crate::support::insert_transform(
+                    commands,
+                    Transform {
+                        id: id(5),
+                        name: "Cuff Warp".into(),
+                        part_id: Some(mesh.part_id.clone().into()),
+                        parent_id: Some(SpaceParentId::Bone(id(3))),
+                        data: TransformData::Warp(WarpTransform {
+                            rows: 1,
+                            columns: 1,
+                            quad: true,
+                            points: vec![
+                                Vec2::new(0., 0.),
+                                Vec2::new(256., 0.),
+                                Vec2::new(256. - bottom, 256.),
+                                Vec2::new(bottom, 256.),
+                            ],
+                            bezier: None,
+                        }),
+                        ..Default::default()
+                    },
+                )?;
+                mesh.parent_id = SpaceParentId::transform(id(5));
+            } else {
+                let shift = 10. - mesh.base_positions[0].x;
+                for p in &mut mesh.base_positions {
+                    p.x += shift;
+                }
+            }
+            mesh.double_sided = true;
+            commands.replace_mesh(mesh.clone())?;
+            if space == "bone" {
+                commands.edit_rig(RigEdit::CreateSlot {
+                    id: id(8),
+                    bone: id(3),
+                    name: "Cuff slot".into(),
+                    placeholder: id(9),
+                })?;
+                commands.edit_rig(RigEdit::CreateSkin {
+                    id: id(10),
+                    name: "Cuff skin".into(),
+                })?;
+                commands.edit_rig(RigEdit::SetDefaultSkin { skin: Some(id(10)) })?;
+                commands.edit_rig(RigEdit::SetSkinMapping {
+                    skin: id(10),
+                    slot: id(8),
+                    placeholder: id(9),
+                    target: Some(SkinMappingTarget::Mesh(mesh_id.clone())),
+                })?;
+            }
+            let scale = if use_warp { 256. } else { 1. };
+            let axis = BindingAxis::new(&parameter, vec![0., 1.]);
+            commands.create_binding(MeshBinding {
+                id: id(7),
+                mesh_id: mesh.id.clone(),
+                keyforms: axis
+                    .samples
+                    .iter()
+                    .map(|sample| MeshKeyform {
+                        samples: vec![sample.id.clone()],
+                        positions: mesh
+                            .base_positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + sample.value * 3. / scale, p.y))
+                            .collect(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                axes: vec![axis],
+            })
+        })?;
+        editor.sync_runtime()?;
+        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 1000.,
+            height: 1000.,
+            scale_factor: 1.,
+        });
+        let binding = editor.primary_viewport_binding().unwrap();
+        editor.set_viewport_zoom(binding, 1.3, None)?;
+        let clip = editor.create_timeline_motion(document)?;
+        let bone_channel = TimelineChannelId::Bone {
+            bone_id: id(3),
+            channel: BoneChannel::Rotation,
+        };
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteValue {
+                channel: bone_channel.clone(),
+                track_id: None,
+                selected_key: None,
+                value: 15.,
+            },
+        )?;
+        let track = editor
+            .timeline_projection()
+            .unwrap()
+            .channel(&bone_channel)
+            .unwrap()
+            .tracks[0]
+            .clone();
+        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+        let mut evaluator = AnimationEvaluator::default();
+        let mut show = |editor: &mut Editor| -> anyhow::Result<_> {
+            editor.invalidate_animation_requests();
+            let evaluated =
+                evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
+            let (identity, transform) = editor
+                .animation_viewport_request(binding, evaluated.identity)
+                .unwrap();
+            let frame = evaluated.scene.viewport_frame.clone();
+            assert!(editor.present_animation_canvas(
+                identity,
+                evaluated.snapshot,
+                Some((evaluated.geometry.unwrap(), transform))
+            ));
+            Ok((identity, transform, frame))
+        };
+        let (identity, transform, frame) = show(&mut editor)?;
+        let positions = |frame: &zipzi_core::DrawableFrame| {
+            frame
+                .drawables
+                .iter()
+                .find(|p| p.id == mesh_id)
+                .unwrap()
+                .positions
+                .clone()
+        };
+        let baseline = positions(&frame);
+        let select = Vec2::new(
+            baseline[0].x * 0.7 + (baseline[1].x + baseline[3].x) * 0.15,
+            baseline[0].y * 0.7 + (baseline[1].y + baseline[3].y) * 0.15,
+        );
+        let down = |editor: &mut Editor, point| {
+            editor.begin_canvas_gesture(binding, point, false, false, false)
+        };
+        down(
+            &mut editor,
+            transform.to_viewport(ModelPoint {
+                x: select.x,
+                y: select.y,
+            }),
+        )?;
+        let overlay = editor.animation_pose_overlay(identity);
+        assert_eq!(overlay.vertices.len(), mesh.vertex_ids.len(), "{space}");
+        let point = overlay
+            .vertices
+            .iter()
+            .find(|v| v.id == vertex)
+            .unwrap()
+            .position;
+        if space == "folded" {
+            assert!(
+                down(&mut editor, point)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Warp")
+            );
+            assert!(
+                editor
+                    .timeline_projection()
+                    .unwrap()
+                    .channel(&deform)
+                    .unwrap()
+                    .tracks
+                    .is_empty()
+            );
+            continue;
+        }
+        let token = down(&mut editor, point)?.capture.unwrap();
+        let (dy, dx) = if space == "root" {
+            (0., 2.)
+        } else {
+            let (sin, cos) = 15_f32.to_radians().sin_cos();
+            (-2. * sin, 2. * cos)
+        };
+        let (dx, dy) = (dx * transform.scale, dy * transform.scale);
+        let target = ViewportPoint {
+            x: point.x + dx,
+            y: point.y + dy,
+        };
+        editor.update_canvas_gesture(
+            token,
+            CanvasInput::Move {
+                point: target,
+                left_down: true,
+            },
+        )?;
+        let (candidate, _, _) = show(&mut editor)?;
+        let overlay = editor.animation_pose_overlay(candidate);
+        let current = overlay
+            .vertices
+            .iter()
+            .find(|v| v.id == vertex)
+            .unwrap()
+            .position;
+        assert!(
+            (current.x - target.x).hypot(current.y - target.y) < 0.001,
+            "{space}"
+        );
+        editor.update_canvas_gesture(token, CanvasInput::Up { point: target })?;
+        let state = editor.document().unwrap().skeletal_document();
+        let channels = &state
+            .motion(&clip)
+            .unwrap()
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels;
+        assert!(channels.scalars.iter().any(|t| t.id == track));
+        let deform = &channels.deforms[&mesh_id];
+        let offset = deform.keys[0].vertex_offsets.as_ref().unwrap()[0].offset;
+        let local_step = if space == "warp" { 2. / 256. } else { 2. };
+        assert!(
+            (offset.x - local_step).abs() < 0.0001,
+            "{space}: {offset:?}"
+        );
+        assert!(offset.y.abs() < 0.0001);
+        assert_eq!(state.mesh(&mesh_id).unwrap().vertex_ids, mesh.vertex_ids);
+        assert_eq!(state.mesh(&mesh_id).unwrap().uvs, mesh.uvs);
+        let (_, _, canvas_frame) = show(&mut editor)?;
+        let expected_positions = positions(&canvas_frame);
+        editor.execute(EditorCommand::Undo)?;
+        let base = editor.mesh_deform_position(&mesh_id, vertex, None, 0.)?;
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteMeshDeform {
+                mesh: mesh_id.clone(),
+                vertex,
+                influence: None,
+                selected_key: None,
+                x: Some(base.x + local_step),
+                y: None,
+            },
+        )?;
+        let (identity, _, numeric_frame) = show(&mut editor)?;
+        for (a, b) in positions(&numeric_frame).iter().zip(expected_positions) {
+            assert!((a.x - b.x).hypot(a.y - b.y) < 0.0001);
+        }
+        let proj = editor.timeline_projection().unwrap();
+        let first_track = &proj
+            .channel(&TimelineChannelId::MeshDeform(mesh_id.clone()))
+            .unwrap()
+            .tracks[0];
+        let key_id = proj.tracks[first_track].keys[0].reference.key_id.clone();
+        let point = editor.animation_pose_overlay(identity).vertices[0].position;
+        let new_token = down(&mut editor, point)?.capture.unwrap();
+        editor.update_canvas_gesture(
+            new_token,
+            CanvasInput::Up {
+                point: ViewportPoint {
+                    x: point.x + 2. * dx,
+                    y: point.y + 2. * dy,
+                },
+            },
+        )?;
+        let proj = editor.timeline_projection().unwrap();
+        let track = &proj
+            .channel(&TimelineChannelId::MeshDeform(mesh_id.clone()))
+            .unwrap()
+            .tracks[0];
+        assert_eq!(proj.tracks[track].keys.len(), 1);
+        assert_eq!(proj.tracks[track].keys[0].reference.key_id, key_id);
+        if space == "bone" {
+            crate::support::publish_host(&host, client, session, "Lock cuff", |commands| {
+                let model = commands.read_document()?;
+                let mut flags = model.editor_state().clone();
+                flags.objects.entry(mesh_id.clone()).or_default().locked = true;
+                commands.replace_editor_state(flags)
+            })?;
+            editor.sync_runtime()?;
+            let (identity, _, _) = show(&mut editor)?;
+            let grip = editor.animation_pose_overlay(identity).vertices[0].position;
+            assert!(
+                down(&mut editor, grip)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("locked")
+            );
+            crate::support::publish_host(
+                &host,
+                client,
+                session,
+                "Hide cuff attachment",
+                |commands| {
+                    commands.edit_rig(RigEdit::SetSlotPlaceholder {
+                        slot: id(8),
+                        placeholder: None,
+                    })
+                },
+            )?;
+            editor.sync_runtime()?;
+            let (identity, _, frame) = show(&mut editor)?;
+            assert!(
+                frame
+                    .drawables
+                    .iter()
+                    .all(|draw| draw.id != mesh_id || !draw.visible)
+            );
+            assert!(editor.animation_pose_overlay(identity).vertices.is_empty());
+            assert!(down(&mut editor, grip)?.capture.is_none());
+        }
+    }
+    Ok(())
+}

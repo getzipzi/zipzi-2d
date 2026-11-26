@@ -264,6 +264,7 @@ fn model(
         } {
             let mut request = zipzi_editor_core::AnimationRequest {
                 capture_pose: false,
+                capture_meshes: false,
                 physics: Default::default(),
                 eye_blink_seed: None,
                 identity: request.identity,

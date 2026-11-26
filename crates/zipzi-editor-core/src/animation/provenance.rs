@@ -64,6 +64,7 @@ pub struct AnimationIdentity {
 #[derive(Clone)]
 pub struct AnimationRequest {
     pub capture_pose: bool,
+    pub capture_meshes: bool,
     pub physics: crate::PhysicsPreviewSettings,
     pub eye_blink_seed: Option<u32>,
     pub identity: AnimationIdentity,
@@ -85,6 +86,7 @@ impl AnimationRequest {
         } == other.identity
             && Arc::ptr_eq(&self.source, &other.source)
             && self.capture_pose == other.capture_pose
+            && self.capture_meshes == other.capture_meshes
             && self.motion == other.motion
             && self.expressions == other.expressions
             && self.physics == other.physics

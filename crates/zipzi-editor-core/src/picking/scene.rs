@@ -337,11 +337,46 @@ impl CanvasScene {
         Self::build(document, source, Some(self))
     }
     fn build(document: &Document, source: SceneSnapshot, previous: Option<&Self>) -> Self {
+        Self::build_from(
+            &document.model(),
+            document.canvas_topology(),
+            &document.object_state_index(),
+            source,
+            previous,
+            None,
+        )
+    }
+
+    pub(crate) fn from_evaluated_animation(
+        model: &zipzi_core::state::DocumentState,
+        source: SceneSnapshot,
+        skeleton: Arc<CanvasSkeleton>,
+        previous: Option<&Self>,
+    ) -> Self {
+        let topology = previous.map_or_else(
+            || Arc::new(crate::canvas_topology::CanvasTopology::new(model)),
+            |scene| scene.topology.clone(),
+        );
+        Self::build_from(
+            model,
+            topology,
+            &crate::ObjectStateIndex::build(model),
+            source,
+            previous,
+            Some(skeleton),
+        )
+    }
+
+    fn build_from(
+        model: &zipzi_core::state::DocumentState,
+        topology: Arc<crate::canvas_topology::CanvasTopology>,
+        object_state: &crate::ObjectStateIndex,
+        source: SceneSnapshot,
+        previous: Option<&Self>,
+        skeleton: Option<Arc<CanvasSkeleton>>,
+    ) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.canvas_geometry_build");
-        let topology = document.canvas_topology();
-        let model = document.model();
-        let object_state = document.object_state_index();
         let index = topology.index.clone();
         let previous = previous.filter(|previous| previous.topology.same_geometry(&topology));
         let visible_meshes = visible_meshes(&source.viewport_frame);
@@ -501,7 +536,7 @@ impl CanvasScene {
             });
         let parameter_values = Self::capture_parameter_values(&source, previous);
         let glue_operations =
-            zipzi_core::evaluation::evaluated_glue_operations(&*model, &parameter_values);
+            zipzi_core::evaluation::evaluated_glue_operations(model, &parameter_values);
         // The inverse depends on ordered Glue weights and pairs, not posed positions.
         let (glue_operations, glue_map) = if let Some(previous) = previous.filter(|old| {
             old.glue_operations.len() == glue_operations.len()
@@ -532,7 +567,9 @@ impl CanvasScene {
             (glue_operations.into(), map)
         };
         let mut scene = Self {
-            skeleton: Arc::new(CanvasSkeleton::capture(&model, &source.viewport_frame)),
+            skeleton: skeleton.unwrap_or_else(|| {
+                Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame))
+            }),
             parameter_values,
             beziers: HashMap::new(),
             meshes,
@@ -557,8 +594,7 @@ impl CanvasScene {
             .collect();
         for c in &scene.controls {
             if c.kind == ControlKind::Warp {
-                if let Some(authoring) =
-                    crate::warp_bezier::authored(&model, &c.object, &parameters)
+                if let Some(authoring) = crate::warp_bezier::authored(model, &c.object, &parameters)
                 {
                     scene
                         .beziers

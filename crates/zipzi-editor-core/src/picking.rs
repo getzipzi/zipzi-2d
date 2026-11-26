@@ -141,6 +141,14 @@ impl CanvasScene {
     pub fn mesh_visible(&self, id: &str) -> bool {
         self.visible_meshes.contains(id)
     }
+    pub(crate) fn glue_moves_vertex(&self, mesh: &str, vertex: u32) -> bool {
+        self.glue_operations.iter().any(|operation| {
+            (operation.mesh_a == mesh && operation.vertex_a == vertex && operation.amount_a != 0.)
+                || (operation.mesh_b == mesh
+                    && operation.vertex_b == vertex
+                    && operation.amount_b != 0.)
+        })
+    }
     pub fn ancestors(&self, object: &ObjectRef) -> &[ObjectRef] {
         self.index.ancestors.get(object).map_or(&[], Vec::as_slice)
     }

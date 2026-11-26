@@ -8,6 +8,44 @@ use zipzi_editor_core::{
     AnimationEvaluator, PaletteProjection, SceneObjectType, ViewportInteractionKind,
 };
 
+fn present_motion(
+    view: &mut crate::EditorView,
+    cx: &mut gpui_kit::Context<crate::EditorView>,
+    evaluator: &mut AnimationEvaluator,
+) -> (
+    zipzi_editor_core::AnimationViewportIdentity,
+    zipzi_editor_core::ViewportTransform,
+    std::sync::Arc<zipzi_core::DrawableFrame>,
+) {
+    view.editor.invalidate_animation_requests();
+    let request = view.editor.animation_request().unwrap();
+    let content = evaluator.evaluate(&request, |_, _| true).unwrap();
+    let binding = view.editor.primary_viewport_binding().unwrap();
+    let (viewport, transform) = view
+        .editor
+        .animation_viewport_request(binding, content.identity)
+        .unwrap();
+    view.receive_viewport_frame(
+        crate::preview::Frame {
+            binding: Some(binding),
+            trace_id: 0,
+            revision: viewport.request,
+            canvas: None,
+            animation: Some(crate::animation::Presentation {
+                identity: content.identity,
+                viewport,
+                snapshot: content.snapshot,
+                transform,
+                geometry: content.geometry,
+            }),
+            stats: Default::default(),
+            image: Ok(crate::preview::test_image()),
+        },
+        cx,
+    );
+    (viewport, transform, content.scene.viewport_frame)
+}
+
 #[gpui_kit::test]
 fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
@@ -41,32 +79,7 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 
         let mut evaluator = AnimationEvaluator::default();
         let mut present = |view: &mut crate::EditorView, cx: &mut gpui_kit::Context<_>| {
-            view.editor.invalidate_animation_requests();
-            let request = view.editor.animation_request().unwrap();
-            let content = evaluator.evaluate(&request, |_, _| true).unwrap();
-            let binding = view.editor.primary_viewport_binding().unwrap();
-            let (viewport, transform) = view
-                .editor
-                .animation_viewport_request(binding, content.identity)
-                .unwrap();
-            view.receive_viewport_frame(
-                crate::preview::Frame {
-                    binding: Some(binding),
-                    trace_id: 0,
-                    revision: viewport.request,
-                    canvas: None,
-                    animation: Some(crate::animation::Presentation {
-                        identity: content.identity,
-                        viewport,
-                        snapshot: content.snapshot,
-                        transform,
-                        geometry: content.geometry,
-                    }),
-                    stats: Default::default(),
-                    image: Ok(crate::preview::test_image()),
-                },
-                cx,
-            );
+            let (viewport, _, _) = present_motion(view, cx, &mut evaluator);
             view.editor.animation_pose_overlay(viewport).bones[0].clone()
         };
         let bone = h.view.update(cx, &mut present);
@@ -258,6 +271,100 @@ fn modeling_chain_tool_previews_and_commits_each_canvas_segment(cx: &mut TestApp
         let editor = &h.view.read(cx).editor;
         assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn animation_vertices_tool_picks_the_presented_mesh_and_writes_deform(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{AnimationCanvasTool, ModelPoint, TimelineChannelId};
+    let (document, assets) = document_fixture::cropped_alpha_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |view, cx| {
+            view.editor
+                .create_timeline_motion(view.editor.active_id().unwrap())
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        window.click("animation-vertices-tool", cx);
+        assert_eq!(
+            h.view.read(cx).editor.animation_canvas_tool(),
+            AnimationCanvasTool::Vertices
+        );
+        let mut evaluator = AnimationEvaluator::default();
+        let (identity, transform, frame) = h
+            .view
+            .update(cx, |view, cx| present_motion(view, cx, &mut evaluator));
+        window.render_frame(cx);
+        let canvas = window.find("canvas-body").bounds().origin;
+        let target = &frame.drawables[0];
+        let [a, b, c, ..] = target.positions.as_slice() else {
+            panic!("missing fixture mesh")
+        };
+        let inside = transform.to_viewport(ModelPoint {
+            x: (a.x + b.x + c.x) / 3.,
+            y: (a.y + b.y + c.y) / 3.,
+        });
+        let press = |position| {
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input()
+        };
+        let release = |position| {
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input()
+        };
+        let select = canvas + point(px(inside.x), px(inside.y));
+        window.dispatch_event(press(select), cx);
+        window.dispatch_event(release(select), cx);
+        let overlay = h.view.read(cx).editor.animation_pose_overlay(identity);
+        let grip = overlay.vertices[0].position;
+        let from = canvas + point(px(grip.x), px(grip.y));
+        let to = from + point(px(9.), px(-7.));
+        window.render_frame(cx);
+        window.dispatch_event(press(from), cx);
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: from + point(px(4.), px(-3.)),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Default::default(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        window.dispatch_event(release(to), cx);
+        assert!(h.view.read(cx).editor.timeline_edit().is_none());
+        let projection = h.view.read(cx).editor.timeline_projection().unwrap();
+        let id = &projection
+            .channel(&TimelineChannelId::MeshDeform(target.id.clone()))
+            .unwrap()
+            .tracks[0];
+        assert_eq!(projection.tracks[id].keys.len(), 1);
+        let (identity, _, _) = h
+            .view
+            .update(cx, |view, cx| present_motion(view, cx, &mut evaluator));
+        let moved = h
+            .view
+            .read(cx)
+            .editor
+            .animation_pose_overlay(identity)
+            .vertices[0]
+            .position;
+        assert!((moved.x - grip.x - 9.).hypot(moved.y - grip.y + 7.) < 0.001);
     })
     .unwrap();
 }

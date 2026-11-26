@@ -114,6 +114,7 @@ import_psd = "PSD…"
 
 [editor]
 pose_tool = "ポーズ"
+pose_vertices = "頂点"
 draw_bone_chain = "ボーンチェーンを描く"
 warp_frame_done = "完了"
 warp_frame_adjust_notice = "枠を調整 · 形状は維持"

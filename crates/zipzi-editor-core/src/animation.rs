@@ -43,6 +43,14 @@ impl AnimationSource {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnimationCanvasTool {
+    #[default]
+    Navigate,
+    Bones,
+    Vertices,
+}
+
 pub struct AnimationSession {
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) cursor_physics: Option<crate::CursorPhysicsPreview>,
@@ -55,7 +63,7 @@ pub struct AnimationSession {
     pub edit_time: f32,
     pub(crate) head_located: bool,
     pub preview_mode: AnimationPreviewMode,
-    pub(crate) pose_tool: bool,
+    pub(crate) canvas_tool: AnimationCanvasTool,
     pub(crate) pose_selection: Option<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.

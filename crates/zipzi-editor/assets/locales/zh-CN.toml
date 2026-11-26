@@ -112,6 +112,7 @@ zoom_window = "缩放窗口"
 
 [editor]
 pose_tool = "摆姿势"
+pose_vertices = "顶点"
 draw_bone_chain = "画骨链"
 warp_frame_done = "完成"
 warp_frame_adjust_notice = "调整边框 · 不改变形状"
