@@ -90,6 +90,41 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
         );
     }
 
+    edit(&mut session, |commands| {
+        commands.remesh(
+            &mesh.id,
+            zipzi_sdk::MeshGeometry {
+                vertex_ids: vec![9, 2, 3],
+                positions: mesh.base_positions.clone(),
+                uvs: mesh.uvs.clone(),
+                triangles: vec![[9, 2, 3]],
+                meshing: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let remapped = session.snapshot().document().clone();
+    let track = &remapped
+        .motion(&id(10))
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&id(3)];
+    assert_eq!(track.keys[0].id, id(21));
+    assert_eq!(
+        track.keys[0].vertex_offsets.as_ref().unwrap()[1].vertex_id,
+        9
+    );
+    let mut preview = MotionEditingPreview::new(&remapped);
+    preview.sample(Some(&id(10)), 0.75).unwrap();
+    assert_eq!(vertex(&preview.evaluate_drawables().unwrap(), 0).x, 14.);
+
+    session.undo(session.version()).unwrap();
+
     let mut invalid = mesh.clone();
     invalid.vertex_ids[0] = 4;
     invalid.triangles = vec![[4, 2, 3]];
@@ -482,4 +517,245 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
         .unwrap()
         .skinning
         .is_none());
+}
+
+#[test]
+fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
+    use std::collections::HashMap;
+    use zipzi_core::document::{NewMeshVertex, SceneContentEdit, VertexDeletePolicy, VertexSeed};
+    use zipzi_sdk::{ManualMeshOperation, Version};
+
+    let mut session = session();
+    let resources = ResourceStore::default();
+    image(&mut session, &resources, [255; 4]);
+    let source = serde_json::json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root"},{"name":"child","parent":"root"}],
+        "slots":[{"name":"sprite","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"sprite":{"tile":{
+            "type":"mesh", "uvs":[0,0,1,0,0,1], "triangles":[0,1,2],
+            "vertices":[2,0,0,0,0.5,1,0,0,0.5,1,1,1,0,1,1,0,0,1,1]
+        }}}}],
+        "animations":{"move":{
+            "bones":{"child":{"rotate":[{"value":90}]}},
+            "attachments":{"default":{"sprite":{"tile":{"deform":[
+                {"vertices":[1,0,3,0]},{"time":1,"vertices":[2,0,5,0]}
+            ]}}}}
+        }}
+    });
+    edit(&mut session, |commands| {
+        commands.import_spine_fk(
+            id(2).into(),
+            &source.to_string(),
+            "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+            &HashMap::from([("p.png".into(), id(4))]),
+        )?;
+        Ok(())
+    });
+    let document = session.snapshot().document();
+    let attachment = document.rig().unwrap().attachments[0].id.clone();
+    let mesh = document.rig().unwrap().attachments[0].mesh_id.clone();
+    let clip = document.motion_order()[0].clone();
+    let first = document.mesh(&mesh).unwrap().vertex_ids[0];
+    edit(&mut session, |commands| {
+        commands.edit_motion_curve(
+            &clip,
+            MotionCurveEdit::WriteMeshInfluenceDeformKey {
+                mesh: mesh.clone(),
+                vertex_id: first,
+                influence_id: 1,
+                track_id: id(50),
+                key_id: id(51),
+                time: 0.5,
+                offset: Vec2::new(4., 0.),
+            },
+        )
+    });
+    let baseline = session.snapshot().document().clone();
+    let old_geometry = baseline.mesh(&mesh).unwrap();
+    let old_motion = baseline.motion(&clip).unwrap();
+    let frame = |doc: &zipzi_core::state::DocumentState, time| {
+        let mut frame = DrawableFrame::default();
+        SkeletalClip::bind_motion(doc, &clip)
+            .unwrap()
+            .evaluate(
+                time,
+                None,
+                &Default::default(),
+                &mut FrameEvaluator::default(),
+                &mut frame,
+            )
+            .unwrap();
+        frame
+            .drawables
+            .into_iter()
+            .find(|drawable| drawable.id == mesh)
+            .unwrap()
+    };
+    let uv = Vec2::new(
+        old_geometry.uvs.iter().map(|v| v.x).sum::<f32>() / 3.,
+        old_geometry.uvs.iter().map(|v| v.y).sum::<f32>() / 3.,
+    );
+    let inserted = 9001;
+    let mut draft = session.begin_draft();
+    let failed = draft
+        .batch(draft.source(), |commands| {
+            commands.edit_scene_content(
+                SceneContentEdit::InsertMeshVertices {
+                    mesh_id: mesh.clone(),
+                    before: None,
+                    vertices: vec![NewMeshVertex {
+                        vertex_id: inserted,
+                        uv,
+                        position: Vec2::new(1., 1.),
+                        seed: VertexSeed::Base,
+                    }],
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap_err();
+    assert_eq!(failed.code, "SKINNING_SOURCE_REQUIRED");
+    assert_eq!(
+        session.snapshot().document().content_id(),
+        baseline.content_id()
+    );
+
+    edit(&mut session, |commands| {
+        commands.edit_manual_mesh(
+            &mesh,
+            ManualMeshOperation::InsertVertex { id: inserted, uv },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let edited = session.snapshot().document().clone();
+    let updated = edited.mesh(&mesh).unwrap();
+    let slot = updated
+        .vertex_ids
+        .iter()
+        .position(|&id| id == inserted)
+        .unwrap();
+    let skin = updated.skinning.as_ref().unwrap().vertex(inserted).unwrap();
+    assert_eq!(skin.influences.len(), 4);
+    assert!((skin.influences.iter().map(|i| i.bind.weight).sum::<f32>() - 1.).abs() < 1e-6);
+    let channels = &edited
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    let old_channels = &old_motion.skeletal.as_ref().unwrap().channels;
+    for target in [&mesh, &attachment] {
+        let new = &channels.deforms[target];
+        let old = &old_channels.deforms[target];
+        assert_eq!(new.id, old.id);
+        for (new, old) in new.keys.iter().zip(&old.keys) {
+            assert_eq!(
+                (&new.id, new.time, &new.interpolation),
+                (&old.id, old.time, &old.interpolation)
+            );
+        }
+    }
+    for time in [0., 0.5, 0.75, 1.] {
+        let previous = frame(&baseline, time);
+        let current = frame(&edited, time);
+        let expected = Vec2::new(
+            previous.positions.iter().map(|v| v.x).sum::<f32>() / 3.,
+            previous.positions.iter().map(|v| v.y).sum::<f32>() / 3.,
+        );
+        let actual = current.positions[slot];
+        assert!(
+            (actual.x - expected.x).hypot(actual.y - expected.y) < 1e-5,
+            "{time}: {actual:?}, {expected:?}"
+        );
+        for (i, vertex) in old_geometry.vertex_ids.iter().enumerate() {
+            let current_slot = updated.vertex_ids.iter().position(|v| v == vertex).unwrap();
+            assert_eq!(current.positions[current_slot], previous.positions[i]);
+        }
+    }
+    let version: Version = session.version();
+    session.undo(version).unwrap();
+    assert_eq!(
+        session.snapshot().document().motion(&clip),
+        Some(old_motion)
+    );
+    assert_eq!(
+        session.snapshot().document().mesh(&mesh),
+        Some(old_geometry)
+    );
+    session.redo(session.version()).unwrap();
+    assert_eq!(session.snapshot().document().mesh(&mesh), Some(updated));
+
+    let temp = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(temp.path().join("cache"), resources);
+    let path = temp.path().join("topology.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap().document;
+    assert_eq!(reopened.mesh(&mesh), Some(updated));
+    assert_eq!(reopened.motion(&clip), edited.motion(&clip));
+    assert_eq!(
+        frame(&reopened, 0.75).positions,
+        frame(&edited, 0.75).positions
+    );
+
+    let mut draft = session.begin_draft();
+    let failure = draft
+        .batch(draft.source(), |commands| {
+            commands.edit_manual_mesh(
+                &mesh,
+                ManualMeshOperation::DeleteVertices {
+                    ids: vec![inserted],
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap_err();
+    assert_eq!(failure.code, "VERTEX_REFERENCED");
+    assert_eq!(
+        session.snapshot().document().motion(&clip),
+        edited.motion(&clip)
+    );
+    session.undo(session.version()).unwrap();
+    edit(&mut session, |commands| {
+        commands.edit_scene_content(
+            SceneContentEdit::DeleteMeshVertices {
+                mesh_id: mesh.clone(),
+                vertices: vec![first],
+                policy: VertexDeletePolicy::RemoveDependentContent,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let deleted = session.snapshot().document();
+    assert!(deleted
+        .mesh(&mesh)
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertex(first)
+        .is_none());
+    let channels = &deleted
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    assert_eq!(channels.deforms[&mesh].keys[0].id, id(51));
+    assert!(channels.deforms[&mesh].keys[0]
+        .influence_offsets
+        .as_ref()
+        .unwrap()
+        .iter()
+        .all(|offset| offset.vertex_id != first));
+    let current = frame(deleted, 0.75);
+    assert_eq!(current.positions, frame(&baseline, 0.75).positions[1..]);
 }

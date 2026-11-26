@@ -20,8 +20,10 @@ pub trait EvaluationModel {
             .timeline_sources
             .get(&attachment.id)
             .unwrap_or(&attachment.id);
-        self.skeletal_motions()
-            .any(|motion| motion.channels.deforms.contains_key(source))
+        self.skeletal_motions().any(|motion| {
+            motion.channels.deforms.contains_key(source)
+                || motion.channels.deforms.contains_key(&attachment.id)
+        })
     }
     fn get_parameter(&self, id: &str) -> Option<&Parameter>;
     fn get_part(&self, id: &str) -> Option<&Part>;

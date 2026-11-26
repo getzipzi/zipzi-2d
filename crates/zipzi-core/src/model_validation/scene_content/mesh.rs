@@ -1,10 +1,12 @@
 use super::*;
+use crate::model_validation::mesh_topology::MeshTopologyTransfer;
 use crate::{BlendShapeTargetKind, DeltaKeyforms};
 impl Model<'_> {
     pub(super) fn plan_mesh_content(
         &self,
         plan: &mut ContentChanges,
         edit: SceneContentEdit,
+        limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<(), Status> {
         use SceneContentEdit as E;
@@ -118,6 +120,7 @@ impl Model<'_> {
         }
         let mut indices: Vec<Option<usize>> = (0..old.vertex_ids.len()).map(Some).collect();
         let mut added = vec![];
+        let mut remove_content = false;
         match edit {
             E::InsertMeshVertices {
                 vertices, before, ..
@@ -146,6 +149,7 @@ impl Model<'_> {
             E::DeleteMeshVertices {
                 vertices, policy, ..
             } => {
+                remove_content = policy == VertexDeletePolicy::RemoveDependentContent;
                 distinct(&vertices)?;
                 if vertices.iter().any(|v| !old.vertex_ids.contains(v)) {
                     return Err(Status::error("MISSING_VERTEX", id));
@@ -277,8 +281,48 @@ impl Model<'_> {
                 plan.domain.affected.push(b.id.clone());
                 plan.domain.delta.blends.push(b);
             }
+            let kept: HashSet<_> = mesh.vertex_ids.iter().copied().collect();
+            let transfer = MeshTopologyTransfer {
+                mapping: old
+                    .vertex_ids
+                    .iter()
+                    .map(|&id| (id, kept.contains(&id).then_some(id)))
+                    .collect(),
+                seeds: added
+                    .iter()
+                    .filter_map(|v| {
+                        let VertexSeed::Interpolate { weights } = &v.seed else {
+                            return None;
+                        };
+                        Some((
+                            v.vertex_id,
+                            weights
+                                .iter()
+                                .map(|w| (w.vertex_id, f64::from(w.weight)))
+                                .collect(),
+                        ))
+                    })
+                    .collect(),
+            };
+            let topology = self.plan_mesh_topology(
+                old,
+                mesh,
+                &transfer,
+                remove_content,
+                limits,
+                &mut plan.cost,
+                control,
+            )?;
+            plan.domain
+                .affected
+                .extend(topology.motions.iter().map(|clip| clip.id.clone()));
+            if let Some((attachment, _)) = &topology.sequence {
+                plan.domain.affected.push(attachment.clone());
+            }
+            plan.topology = Some(topology);
+        } else {
+            plan.domain.delta.meshes.push(mesh);
         }
-        plan.domain.delta.meshes.push(mesh);
         Ok(())
     }
 }

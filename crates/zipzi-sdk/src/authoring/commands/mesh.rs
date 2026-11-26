@@ -4,14 +4,19 @@ use crate::{ManualMeshOperation, ManualMeshOutcome, MeshCreateSpec, MeshGeometry
 impl Commands<'_> {
     fn install_mesh_transfer(
         &mut self,
-        changes: MeshTransfer,
+        mut changes: MeshTransfer,
+        limits: ConversionLimits,
+        control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.builder.replace_mesh_topology(
+        self.builder.replace_mesh_topology_with_sources(
             changes.mesh,
             changes.binding,
             changes.blend_bindings,
             changes.glues,
-            changes.vertex_mapping,
+            changes.topology,
+            limits,
+            control,
+            &mut changes.report.cost,
         )?;
         Ok(ManualMeshOutcome {
             report: changes.report,
@@ -30,7 +35,7 @@ impl Commands<'_> {
             let state = this.builder.preview()?;
             let source = ManualMeshSource::new(&state, id, limits)?;
             let changes = source.plan(operation, limits, control)?;
-            this.install_mesh_transfer(changes)
+            this.install_mesh_transfer(changes, limits, control)
         })
     }
     pub fn remesh(
@@ -44,7 +49,7 @@ impl Commands<'_> {
             let state = this.builder.preview()?;
             let source = ManualMeshSource::new(&state, id, limits)?;
             let changes = source.plan_geometry(geometry, limits, control)?;
-            this.install_mesh_transfer(changes)
+            this.install_mesh_transfer(changes, limits, control)
         })
     }
     pub fn remesh_with_texture_uvs(
@@ -60,7 +65,7 @@ impl Commands<'_> {
             let source = ManualMeshSource::new(&state, id, limits)?;
             let changes =
                 source.plan_geometry_with_texture_uvs(geometry, texture_uvs, limits, control)?;
-            this.install_mesh_transfer(changes)
+            this.install_mesh_transfer(changes, limits, control)
         })
     }
     pub fn create_mesh_spec(&mut self, spec: MeshCreateSpec) -> Result<String, Status> {
@@ -92,7 +97,7 @@ impl Commands<'_> {
             let source = ManualMeshSource::new(&state, id, limits)?;
             let geometry = crate::rectangle_grid_geometry(source.geometry(), columns, rows)?;
             let changes = source.plan_geometry(geometry, limits, control)?;
-            this.install_mesh_transfer(changes)
+            this.install_mesh_transfer(changes, limits, control)
         })
     }
 }

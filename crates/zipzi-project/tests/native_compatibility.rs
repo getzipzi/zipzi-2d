@@ -904,4 +904,96 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
     let updated = draft.freeze().unwrap().state;
     assert_eq!(sample(&updated, 0.), Vec2::new(2., 0.));
     assert_eq!(sample(&updated, 0.5), Vec2::new(4., 0.));
+
+    let mesh_id = &updated.mesh_order()[0];
+    let previous = updated.mesh(mesh_id).unwrap();
+    let mut mesh = previous.clone();
+    let next_vertex = 100;
+    mesh.vertex_ids[0] = next_vertex;
+    for corner in mesh.triangles.iter_mut().flatten() {
+        if *corner == vertex {
+            *corner = next_vertex;
+        }
+    }
+    mesh.vertex_ids.rotate_left(1);
+    mesh.base_positions.rotate_left(1);
+    mesh.uvs.rotate_left(1);
+    let mapping: std::collections::HashMap<_, _> = previous
+        .vertex_ids
+        .iter()
+        .map(|&id| (id, Some(if id == vertex { next_vertex } else { id })))
+        .collect();
+    let attachment = updated.rig().unwrap().attachments[0].id.clone();
+    let old_motion = updated.motion(motion).unwrap();
+    let old_track = &old_motion.skeletal.as_ref().unwrap().channels.deforms[&attachment];
+
+    let mut editor = updated.editor_state().clone();
+    editor
+        .objects
+        .entry(old_track.keys[0].id.clone())
+        .or_default()
+        .locked = true;
+    let mut locked = updated.builder();
+    locked.set_editor_state(editor).unwrap();
+    assert_eq!(
+        locked
+            .replace_mesh_topology(mesh.clone(), None, vec![], vec![], mapping.clone())
+            .unwrap_err()
+            .code,
+        "OBJECT_LOCKED"
+    );
+
+    let mut edit = updated.builder();
+    edit.replace_mesh_topology(mesh.clone(), None, vec![], vec![], mapping.clone())
+        .unwrap();
+    let reindexed = edit.freeze().unwrap().state;
+    let deforms = &reindexed
+        .motion(motion)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms;
+    assert_eq!(
+        deforms[mesh_id].keys[0].influence_offsets.as_ref().unwrap()[0].vertex_id,
+        next_vertex
+    );
+    assert_eq!(deforms[&attachment].id, old_track.id);
+    assert_eq!(deforms[&attachment].keys[0].id, old_track.keys[0].id);
+    let mut frame = DrawableFrame::default();
+    SkeletalClip::bind_motion(&reindexed, motion)
+        .unwrap()
+        .evaluate(
+            0.5,
+            None,
+            &Default::default(),
+            &mut FrameEvaluator::default(),
+            &mut frame,
+        )
+        .unwrap();
+    assert_eq!(frame.drawables[0].positions[2], Vec2::new(4., 0.));
+
+    let mut other = previous.clone();
+    other.id = uuid::Uuid::new_v4().to_string();
+    other.runtime_id = other.id.clone();
+    let mut rig = updated.rig().unwrap().clone();
+    let mut linked = rig.attachments[0].clone();
+    linked.id = uuid::Uuid::new_v4().to_string();
+    linked.mesh_id = other.id.clone();
+    rig.timeline_sources
+        .insert(linked.id.clone(), attachment.clone());
+    rig.attachments.push(linked);
+    let mut edit = updated.builder();
+    edit.create_mesh(other).unwrap();
+    edit.set_rig(Some(rig)).unwrap();
+    let linked = edit.freeze().unwrap().state;
+    let mut edit = linked.builder();
+    assert_eq!(
+        edit.replace_mesh_topology(mesh, None, vec![], vec![], mapping)
+            .unwrap_err()
+            .code,
+        "SHARED_ATTACHMENT_DEFORM_LAYOUT"
+    );
+    assert_eq!(linked.motion(motion), Some(old_motion));
 }

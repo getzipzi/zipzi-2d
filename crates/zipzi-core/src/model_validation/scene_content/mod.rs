@@ -12,6 +12,7 @@ mod deformer_original;
 mod effects;
 mod mesh;
 mod warp;
+use super::mesh_topology::MeshTopologyChanges;
 
 pub use zipzi_contract::document::{
     NewMeshVertex, OffscreenDeletePolicy, OffscreenMappingPatch, PartKeyformSlot, SceneContentEdit,
@@ -24,6 +25,7 @@ pub struct ContentChanges {
     pub(crate) domain: OrganizationChanges,
     pub(crate) report: SceneContentReport,
     pub(crate) cost: ConversionWork,
+    pub(crate) topology: Option<MeshTopologyChanges>,
 }
 impl Model<'_> {
     pub fn plan_scene_content_with_control(
@@ -49,6 +51,7 @@ impl Model<'_> {
             },
             report: Default::default(),
             cost,
+            topology: None,
         };
         match &edit {
             SceneContentEdit::DeformerOriginal {
@@ -100,7 +103,7 @@ impl Model<'_> {
             | SceneContentEdit::PatchTriangle { .. }
             | SceneContentEdit::DeleteTriangles { .. }
             | SceneContentEdit::ReplaceTriangles { .. } => {
-                self.plan_mesh_content(&mut plan, edit, control)?
+                self.plan_mesh_content(&mut plan, edit, limits, control)?
             }
             SceneContentEdit::WarpPoints { .. }
             | SceneContentEdit::WarpBezier { .. }
@@ -142,7 +145,7 @@ impl Model<'_> {
             .delta
             .offscreens
             .retain(|v| self.get_offscreen(&v.id) != Some(v));
-        plan.domain.no_op = !plan.domain.delta.changed(self);
+        plan.domain.no_op = plan.topology.is_none() && !plan.domain.delta.changed(self);
         plan.domain.affected.sort();
         plan.domain.affected.dedup();
         control.check()?;

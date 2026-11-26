@@ -1,0 +1,630 @@
+//! Transfer per-vertex skeletal data using the same identities and sources as geometry.
+use super::*;
+use crate::evaluation::EvaluationModel;
+use crate::model_validation::conversion::{ConversionControl, ConversionLimits, ConversionWork};
+use crate::skeleton::{
+    AttachmentSequence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence, MeshSkinVertex,
+    MeshSkinning, MeshVertexOffset, Rig, SequenceFrame,
+};
+
+/// Complete identity map and optional interpolation sources for new vertices.
+#[derive(Clone, Debug, Default)]
+pub struct MeshTopologyTransfer {
+    pub mapping: HashMap<VertexId, Option<VertexId>>,
+    pub seeds: HashMap<VertexId, Vec<(VertexId, f64)>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct MeshTopologyChanges {
+    pub(crate) mesh: Mesh,
+    pub(crate) motions: Vec<MotionClip>,
+    pub(crate) sequence: Option<(String, AttachmentSequence)>,
+}
+
+type InfluenceAddress = (VertexId, u32);
+
+struct VertexSources<'a> {
+    transfer: &'a MeshTopologyTransfer,
+    retained: HashMap<VertexId, VertexId>,
+    old_slots: HashMap<VertexId, usize>,
+}
+
+impl<'a> VertexSources<'a> {
+    fn prepare(
+        old: &Mesh,
+        mesh: &Mesh,
+        transfer: &'a MeshTopologyTransfer,
+    ) -> Result<Self, Status> {
+        let old_slots: HashMap<_, _> = old
+            .vertex_ids
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| (id, i))
+            .collect();
+        let new_ids: HashSet<_> = mesh.vertex_ids.iter().copied().collect();
+        let retained: HashMap<_, _> = transfer
+            .mapping
+            .iter()
+            .filter_map(|(&previous, &next)| next.map(|next| (next, previous)))
+            .collect();
+        if transfer.mapping.len() != old_slots.len()
+            || transfer
+                .mapping
+                .keys()
+                .any(|id| !old_slots.contains_key(id))
+            || transfer.mapping.values().flatten().count() != retained.len()
+            || retained.keys().any(|id| !new_ids.contains(id))
+            || new_ids.len() != mesh.vertex_ids.len()
+        {
+            return Err(Status::error("INVALID_VERTEX_MAPPING", &mesh.id));
+        }
+        for (&id, seed) in &transfer.seeds {
+            let mut seen = HashSet::new();
+            if !new_ids.contains(&id)
+                || retained.contains_key(&id)
+                || seed.iter().any(|&(source, weight)| {
+                    !old_slots.contains_key(&source) || !weight.is_finite() || !seen.insert(source)
+                })
+                || (seed.iter().map(|&(_, w)| w).sum::<f64>() - 1.).abs() > 1e-5
+            {
+                return Err(Status::error("INVALID_VERTEX_SOURCE", id.to_string()));
+            }
+        }
+        Ok(Self {
+            transfer,
+            retained,
+            old_slots,
+        })
+    }
+
+    fn seed(&self, id: VertexId) -> &[(VertexId, f64)] {
+        self.transfer.seeds.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    fn map(&self, id: VertexId) -> Option<VertexId> {
+        self.transfer.mapping.get(&id).copied().flatten()
+    }
+
+    fn same_addresses(&self) -> bool {
+        self.retained.len() == self.old_slots.len()
+            && self
+                .retained
+                .iter()
+                .all(|(next, previous)| next == previous)
+    }
+
+    fn iter(&self, id: VertexId) -> impl Iterator<Item = (VertexId, f64)> + '_ {
+        self.retained
+            .get(&id)
+            .map(|&previous| (previous, 1.))
+            .into_iter()
+            .chain(self.seed(id).iter().copied().filter(|&(_, w)| w != 0.))
+    }
+}
+
+/// New influences carry distinct identities, including when two inputs use the
+/// same bone. Their mass is scaled by the vertex interpolation coefficient.
+fn skinning(
+    old: &Mesh,
+    mesh: &Mesh,
+    sources: &VertexSources<'_>,
+    control: &ConversionControl,
+) -> Result<
+    (
+        Option<Arc<MeshSkinning>>,
+        HashMap<InfluenceAddress, InfluenceAddress>,
+    ),
+    Status,
+> {
+    let Some(binding) = &old.skinning else {
+        return Ok((None, HashMap::new()));
+    };
+    let vertices: HashMap<_, _> = binding.vertices.iter().map(|v| (v.vertex_id, v)).collect();
+    if vertices.len() != binding.vertices.len()
+        || vertices.len() != old.vertex_ids.len()
+        || old.vertex_ids.iter().any(|id| !vertices.contains_key(id))
+    {
+        return Err(Status::error("INVALID_SKINNING", &old.id));
+    }
+    if sources.same_addresses() && old.vertex_ids.len() == mesh.vertex_ids.len() {
+        return Ok((Some(binding.clone()), HashMap::new()));
+    }
+    let mut result = Vec::with_capacity(mesh.vertex_ids.len());
+    let mut seeded = HashMap::new();
+    for (index, &id) in mesh.vertex_ids.iter().enumerate() {
+        if index % 256 == 0 {
+            control.check()?;
+        }
+        if let Some(previous) = sources.retained.get(&id) {
+            let mut vertex = vertices[previous].clone();
+            vertex.vertex_id = id;
+            result.push(vertex);
+            continue;
+        }
+        let seed = sources.seed(id);
+        if seed.is_empty() || seed.iter().any(|&(_, weight)| weight < 0.) {
+            return Err(Status::error(
+                "SKINNING_SOURCE_REQUIRED",
+                format!("{}: {id}", mesh.id),
+            ));
+        }
+        let mut influences = Vec::new();
+        for (previous, weight) in sources.iter(id) {
+            for old_influence in &vertices[&previous].influences {
+                let next = u32::try_from(influences.len())
+                    .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &mesh.id))?;
+                let mut bind = old_influence.bind.clone();
+                bind.weight = (f64::from(bind.weight) * weight) as f32;
+                seeded.insert((id, next), (previous, old_influence.id));
+                influences.push(MeshSkinInfluence { id: next, bind });
+            }
+        }
+        result.push(MeshSkinVertex {
+            vertex_id: id,
+            influences,
+        });
+    }
+    Ok((
+        Some(Arc::new(MeshSkinning {
+            vertices: result.into(),
+        })),
+        seeded,
+    ))
+}
+
+fn remap_sequence(
+    original: &AttachmentSequence,
+    mesh: &Mesh,
+    sources: &VertexSources<'_>,
+    control: &ConversionControl,
+) -> Result<AttachmentSequence, Status> {
+    let slots: Vec<Vec<_>> = mesh
+        .vertex_ids
+        .iter()
+        .map(|&id| {
+            let weights: Vec<_> = sources
+                .iter(id)
+                .map(|(v, w)| (sources.old_slots[&v], w))
+                .collect();
+            if weights.is_empty() {
+                return Err(Status::error(
+                    "SEQUENCE_VERTEX_SOURCE_REQUIRED",
+                    format!("{}: {id}", mesh.id),
+                ));
+            }
+            Ok(weights)
+        })
+        .collect::<Result<_, _>>()?;
+    let remap = |values: &[Vec2]| -> Result<Vec<Vec2>, Status> {
+        slots
+            .iter()
+            .enumerate()
+            .map(|(i, weights)| {
+                if i % 256 == 0 {
+                    control.check()?;
+                }
+                crate::geometry::sample_vertex_channel(values, weights)
+            })
+            .collect()
+    };
+    let frames = original
+        .frames
+        .iter()
+        .map(|old| {
+            Ok(SequenceFrame {
+                asset: old.asset.clone(),
+                uvs: remap(&old.uvs)?,
+                positions: old.positions.as_deref().map(remap).transpose()?,
+            })
+        })
+        .collect::<Result<_, Status>>()?;
+    Ok(AttachmentSequence {
+        setup: original.setup,
+        frames,
+    })
+}
+
+fn referenced(key: &DeformKey, vertex_id: VertexId) -> Status {
+    Status::error(
+        "VERTEX_REFERENCED",
+        format!("Vertex {vertex_id} is used by deform key {}", key.id),
+    )
+}
+
+fn remap_addressed(
+    key: &mut DeformKey,
+    sources: &VertexSources<'_>,
+    seeded_influences: &HashMap<InfluenceAddress, InfluenceAddress>,
+    remove_content: bool,
+) -> Result<(), Status> {
+    if let Some(samples) = &key.vertex_offsets {
+        let mut next = Vec::with_capacity(samples.len());
+        for &sample in samples {
+            match sources.map(sample.vertex_id) {
+                Some(vertex_id) => next.push(MeshVertexOffset {
+                    vertex_id,
+                    ..sample
+                }),
+                None if !remove_content => return Err(referenced(key, sample.vertex_id)),
+                None => (),
+            }
+        }
+        for (&vertex_id, seed) in &sources.transfer.seeds {
+            let mut xy = [0., 0.];
+            let mut present = false;
+            for &(source, weight) in seed.iter().filter(|&&(_, w)| w != 0.) {
+                if let Ok(index) = samples.binary_search_by_key(&source, |v| v.vertex_id) {
+                    let p = samples[index].offset;
+                    xy[0] += f64::from(p.x) * weight;
+                    xy[1] += f64::from(p.y) * weight;
+                    present = true;
+                }
+            }
+            if present {
+                next.push(MeshVertexOffset {
+                    vertex_id,
+                    offset: Vec2::new(xy[0] as f32, xy[1] as f32),
+                });
+            }
+        }
+        next.sort_unstable_by_key(|p| p.vertex_id);
+        if samples.as_slice() != next {
+            key.vertex_offsets = Some(next.into());
+        }
+    }
+    if let Some(samples) = &key.influence_offsets {
+        let mut next = Vec::with_capacity(samples.len());
+        for &sample in samples {
+            match sources.map(sample.vertex_id) {
+                Some(vertex_id) => next.push(MeshInfluenceOffset {
+                    vertex_id,
+                    ..sample
+                }),
+                None if !remove_content => return Err(referenced(key, sample.vertex_id)),
+                None => (),
+            }
+        }
+        for (&(vertex_id, influence_id), address) in seeded_influences {
+            if let Ok(index) =
+                samples.binary_search_by_key(address, |p| (p.vertex_id, p.influence_id))
+            {
+                next.push(MeshInfluenceOffset {
+                    vertex_id,
+                    influence_id,
+                    offset: samples[index].offset,
+                });
+            }
+        }
+        next.sort_unstable_by_key(|p| (p.vertex_id, p.influence_id));
+        if samples.as_slice() != next {
+            key.influence_offsets = Some(next.into());
+        }
+    }
+    Ok(())
+}
+
+/// A packed Spine deform layout is the geometry's vertex order, with an XY
+/// pair per influence for weighted meshes. Its interpolation curve is untouched.
+struct PackedLayout {
+    old_vertices: Vec<VertexId>,
+    new_slots: Vec<Vec<(usize, f64)>>,
+}
+
+impl PackedLayout {
+    fn prepare(
+        old: &Mesh,
+        mesh: &Mesh,
+        sources: &VertexSources<'_>,
+        seeded: &HashMap<InfluenceAddress, InfluenceAddress>,
+    ) -> Self {
+        if let (Some(old_binding), Some(new_binding)) = (&old.skinning, &mesh.skinning) {
+            let old_by_vertex: HashMap<_, _> = old_binding
+                .vertices
+                .iter()
+                .map(|v| (v.vertex_id, v))
+                .collect();
+            let new_by_vertex: HashMap<_, _> = new_binding
+                .vertices
+                .iter()
+                .map(|v| (v.vertex_id, v))
+                .collect();
+            let old_order = old
+                .vertex_ids
+                .iter()
+                .flat_map(|id| old_by_vertex[id].influences.iter().map(|i| (*id, i.id)));
+            let (old_vertices, indices): (Vec<_>, HashMap<_, _>) = old_order
+                .enumerate()
+                .map(|(index, addr)| (addr.0, (addr, index)))
+                .unzip();
+            let new_slots = mesh
+                .vertex_ids
+                .iter()
+                .flat_map(|id| {
+                    new_by_vertex[id].influences.iter().map(|i| {
+                        let input = seeded
+                            .get(&(*id, i.id))
+                            .copied()
+                            .unwrap_or_else(|| (sources.retained[id], i.id));
+                        vec![(indices[&input], 1.)]
+                    })
+                })
+                .collect();
+            Self {
+                old_vertices,
+                new_slots,
+            }
+        } else {
+            let new_slots = mesh
+                .vertex_ids
+                .iter()
+                .map(|&id| {
+                    sources
+                        .iter(id)
+                        .map(|(v, w)| (sources.old_slots[&v], w))
+                        .collect()
+                })
+                .collect();
+            Self {
+                old_vertices: old.vertex_ids.clone(),
+                new_slots,
+            }
+        }
+    }
+
+    fn unchanged(&self) -> bool {
+        self.new_slots.len() == self.old_vertices.len()
+            && self
+                .new_slots
+                .iter()
+                .enumerate()
+                .all(|(i, slots)| slots.as_slice() == [(i, 1.)])
+    }
+
+    fn remap(
+        &self,
+        key: &mut DeformKey,
+        sources: &VertexSources<'_>,
+        remove_content: bool,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        let end = key
+            .offset
+            .checked_add(key.values.len())
+            .filter(|end| *end <= self.old_vertices.len() * 2)
+            .ok_or_else(|| Status::error("INVALID_DEFORM", &key.id))?;
+        if !remove_content {
+            for (axis, &value) in (key.offset..end).zip(&key.values) {
+                let vertex = self.old_vertices[axis / 2];
+                if value != 0. && sources.map(vertex).is_none() {
+                    return Err(referenced(key, vertex));
+                }
+            }
+        }
+        let sample = |index: usize| {
+            index
+                .checked_sub(key.offset)
+                .and_then(|i| key.values.get(i))
+                .copied()
+                .unwrap_or(0.)
+        };
+        let mut values = Vec::with_capacity(self.new_slots.len() * 2);
+        for (i, weights) in self.new_slots.iter().enumerate() {
+            if i % 256 == 0 {
+                control.check()?;
+            }
+            for axis in 0..2 {
+                values.push(
+                    weights
+                        .iter()
+                        .map(|&(slot, weight)| f64::from(sample(slot * 2 + axis)) * weight)
+                        .sum::<f64>() as f32,
+                );
+            }
+        }
+        let first = values.iter().position(|&value| value != 0.);
+        let last = values.iter().rposition(|&value| value != 0.);
+        if let Some((first, last)) = first.zip(last) {
+            key.offset = first;
+            key.values = values[first..=last].to_vec().into();
+        } else {
+            key.offset = 0;
+            key.values = Default::default();
+        }
+        Ok(())
+    }
+}
+
+fn deform_source<'a>(rig: &'a Rig, attachment: &'a str) -> &'a str {
+    rig.timeline_sources
+        .get(attachment)
+        .map_or(attachment, String::as_str)
+}
+
+impl Model<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn plan_mesh_topology(
+        &self,
+        old: &Mesh,
+        mut mesh: Mesh,
+        transfer: &MeshTopologyTransfer,
+        remove_content: bool,
+        limits: ConversionLimits,
+        work: &mut ConversionWork,
+        control: &ConversionControl,
+    ) -> Result<MeshTopologyChanges, Status> {
+        let sources = VertexSources::prepare(old, &mesh, transfer)?;
+        if old.vertex_ids == mesh.vertex_ids && sources.same_addresses() {
+            if mesh.skinning != old.skinning {
+                return Err(Status::error("INVALID_SKINNING_TRANSFER", &mesh.id));
+            }
+            return Ok(MeshTopologyChanges {
+                mesh,
+                motions: vec![],
+                sequence: None,
+            });
+        }
+        let rig = self.rig();
+        let attachment = rig.and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh.id));
+        let sequence = rig
+            .zip(attachment)
+            .and_then(|(rig, a)| rig.sequences.get(&a.id));
+        let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+        if let Some((rig, attachment)) = rig.zip(attachment) {
+            for target in [attachment.id.as_str(), deform_source(rig, &attachment.id)] {
+                packed_tracks.entry(target).or_insert_with(|| {
+                    self.skeletal_motions()
+                        .filter_map(|motion| motion.channels.deforms.get(target))
+                        .collect()
+                });
+            }
+            packed_tracks.retain(|_, tracks| !tracks.is_empty());
+        }
+        let native_tracks: Vec<_> = if sources.same_addresses() && transfer.seeds.is_empty() {
+            Vec::new()
+        } else {
+            self.skeletal_motions()
+                .filter_map(|motion| motion.channels.deforms.get(&mesh.id))
+                .collect()
+        };
+        if old.skinning.is_none()
+            && mesh.skinning.is_none()
+            && sequence.is_none()
+            && packed_tracks.is_empty()
+            && native_tracks.is_empty()
+        {
+            return Ok(MeshTopologyChanges {
+                mesh,
+                motions: vec![],
+                sequence: None,
+            });
+        }
+        let old_counts: HashMap<_, _> = old
+            .skinning
+            .iter()
+            .flat_map(|b| b.vertices.iter())
+            .map(|v| (v.vertex_id, v.influences.len()))
+            .collect();
+        let influences = |id| {
+            sources
+                .iter(id)
+                .map(|(source, _)| old_counts.get(&source).copied().unwrap_or(0))
+                .fold(0usize, usize::saturating_add)
+        };
+        let next_influences = mesh
+            .vertex_ids
+            .iter()
+            .map(|&id| influences(id))
+            .fold(0usize, usize::saturating_add);
+        let seeded_influences = transfer
+            .seeds
+            .keys()
+            .map(|&id| influences(id))
+            .fold(0usize, usize::saturating_add);
+        let packed_slots = mesh.vertex_ids.len().max(next_influences);
+        let packed_bytes = packed_tracks
+            .values()
+            .flatten()
+            .map(|t| t.keys.len())
+            .sum::<usize>()
+            .saturating_mul(packed_slots.saturating_mul(8));
+        let native_bytes =
+            native_tracks
+                .iter()
+                .flat_map(|t| t.keys.iter())
+                .fold(0usize, |bytes, key| {
+                    let entries = key
+                        .vertex_offsets
+                        .as_ref()
+                        .map_or(0, |v| v.len().saturating_add(transfer.seeds.len()))
+                        .saturating_add(
+                            key.influence_offsets
+                                .as_ref()
+                                .map_or(0, |v| v.len().saturating_add(seeded_influences)),
+                        );
+                    bytes.saturating_add(entries.saturating_mul(16))
+                });
+        *work = limits.check_conversion(
+            work.sample_combinations,
+            work.payload_bytes
+                .saturating_add(packed_bytes)
+                .saturating_add(native_bytes)
+                .saturating_add(next_influences.saturating_mul(128))
+                .saturating_add(mesh.vertex_ids.len().saturating_mul(64))
+                .saturating_add(sequence.map_or(0, |s| {
+                    s.frames
+                        .len()
+                        .saturating_mul(mesh.vertex_ids.len().saturating_mul(16))
+                })),
+        )?;
+        control.check()?;
+        let (binding, seeded) = skinning(old, &mesh, &sources, control)?;
+        if mesh.skinning != old.skinning && mesh.skinning != binding {
+            return Err(Status::error("INVALID_SKINNING_TRANSFER", &mesh.id));
+        }
+        mesh.skinning = binding;
+        let packed = (!packed_tracks.is_empty())
+            .then(|| PackedLayout::prepare(old, &mesh, &sources, &seeded))
+            .filter(|p| !p.unchanged());
+        if let Some((rig, attachment)) = rig.zip(attachment).filter(|_| packed.is_some()) {
+            if rig.attachments.iter().any(|a| {
+                a.id != attachment.id && packed_tracks.contains_key(deform_source(rig, &a.id))
+            }) {
+                return Err(Status::error("SHARED_ATTACHMENT_DEFORM_LAYOUT", &mesh.id));
+            }
+        }
+        let mut motions = Vec::new();
+        if packed.is_some() || !native_tracks.is_empty() {
+            for id in self.motion_order() {
+                let clip = self.get_motion(id).expect("ordered motion");
+                let Some(channels) = clip.skeletal.as_ref().map(|m| &m.channels) else {
+                    continue;
+                };
+                let mut changed = Vec::new();
+                let native = (!native_tracks.is_empty()).then_some((mesh.id.as_str(), None));
+                let packed_targets = packed_tracks
+                    .keys()
+                    .copied()
+                    .filter_map(|target| Some((target, Some(packed.as_ref()?))));
+                for (target, layout) in native.into_iter().chain(packed_targets) {
+                    let Some(track) = channels.deforms.get(target) else {
+                        continue;
+                    };
+                    let mut remapped = track.clone();
+                    for key in &mut remapped.keys {
+                        control.check()?;
+                        if let Some(layout) = layout {
+                            layout.remap(key, &sources, remove_content, control)?;
+                        } else {
+                            remap_addressed(key, &sources, &seeded, remove_content)?;
+                        }
+                    }
+                    if &remapped != track {
+                        changed.push((target.to_owned(), remapped));
+                    }
+                }
+                if !changed.is_empty() {
+                    let mut clip = clip.clone();
+                    Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+                        .deforms
+                        .extend(changed);
+                    self.validate_motion_unlocked(&clip)?;
+                    motions.push(clip);
+                }
+            }
+        }
+        let mut sequence_update = None;
+        if let Some((attachment, sequence)) = attachment.zip(sequence) {
+            let remapped = remap_sequence(sequence, &mesh, &sources, control)?;
+            if &remapped != sequence {
+                self.authoring_unlocked(&attachment.id)?;
+                sequence_update = Some((attachment.id.clone(), remapped));
+            }
+        }
+        control.check()?;
+        Ok(MeshTopologyChanges {
+            mesh,
+            motions,
+            sequence: sequence_update,
+        })
+    }
+}

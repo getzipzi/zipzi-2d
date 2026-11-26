@@ -903,3 +903,128 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
     let uv_only = builder.freeze().unwrap().state;
     assert!(bind_preserving(&uv_only, &[20], 5).is_ok());
 }
+
+#[test]
+fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
+    use zipzi_core::document::{NewMeshVertex, SceneContentEdit, VertexSeed, VertexWeight};
+    use zipzi_core::skeleton::{AttachmentSequence, RigPoseChannels, SequenceFrame};
+    let mut owned = setup();
+    let frame = |x| SequenceFrame {
+        asset: id(3),
+        positions: Some(vec![
+            Vec2::new(x, 0.),
+            Vec2::new(x + 4., 0.),
+            Vec2::new(x, 4.),
+        ]),
+        uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+    };
+    std::sync::Arc::make_mut(&mut owned.rig.as_mut().unwrap().sequences).insert(
+        id(15),
+        AttachmentSequence {
+            setup: 0,
+            frames: vec![frame(0.), frame(10.)],
+        },
+    );
+    let state = DocumentState::from_owned(owned).unwrap();
+    let edit = |builder: &mut zipzi_core::state::DocumentBuilder, edit| {
+        builder.edit_scene_content(edit, Default::default(), &Default::default())
+    };
+    let more = |seed| SceneContentEdit::InsertMeshVertices {
+        mesh_id: id(20),
+        before: Some(1),
+        vertices: vec![NewMeshVertex {
+            vertex_id: 90,
+            position: Vec2::new(1.5, 0.),
+            uv: Vec2::new(0.5, 0.),
+            seed,
+        }],
+    };
+    let mut builder = state.builder();
+    assert_eq!(
+        edit(&mut builder, more(VertexSeed::Base)).unwrap_err().code,
+        "SEQUENCE_VERTEX_SOURCE_REQUIRED"
+    );
+    assert!(builder.freeze().is_err());
+
+    let mut builder = state.builder();
+    edit(
+        &mut builder,
+        SceneContentEdit::ReorderMeshVertices {
+            mesh_id: id(20),
+            order: vec![3, 1, 2],
+        },
+    )
+    .unwrap();
+    let outcome = edit(
+        &mut builder,
+        more(VertexSeed::Interpolate {
+            weights: vec![
+                VertexWeight {
+                    vertex_id: 1,
+                    weight: 0.5,
+                },
+                VertexWeight {
+                    vertex_id: 2,
+                    weight: 0.5,
+                },
+            ],
+        }),
+    )
+    .unwrap();
+    assert!(outcome.affected.contains(&id(15)));
+    let updated = builder.freeze().unwrap().state;
+    assert_eq!(updated.mesh(&id(20)).unwrap().vertex_ids, [3, 90, 1, 2]);
+    let sequence = &updated.rig().unwrap().sequences[&id(15)];
+    assert_eq!(
+        sequence.frames[1].positions.as_ref().unwrap(),
+        &[
+            Vec2::new(10., 4.),
+            Vec2::new(12., 0.),
+            Vec2::new(10., 0.),
+            Vec2::new(14., 0.)
+        ]
+    );
+    assert_eq!(
+        sequence.frames[1].uvs,
+        [
+            Vec2::new(0., 1.),
+            Vec2::new(0.5, 0.),
+            Vec2::new(0., 0.),
+            Vec2::new(1., 0.)
+        ]
+    );
+    let channels = RigPoseChannels {
+        sequences: [(id(15), 1)].into(),
+        ..Default::default()
+    };
+    let mut result = DrawableFrame::default();
+    let pose = RigPoseInput {
+        channels: Some(&channels),
+        ..Default::default()
+    };
+    let status =
+        FrameEvaluator::default().evaluate_rig(&updated, &Default::default(), pose, &mut result);
+    assert!(status.is_ok(), "{status:?}");
+    assert_eq!(draw(&result, 20).positions[1], Vec2::new(17., 0.));
+
+    let mut raw = updated.mesh(&id(20)).unwrap().clone();
+    raw.vertex_ids.swap(0, 1);
+    raw.base_positions.swap(0, 1);
+    raw.uvs.swap(0, 1);
+    let mut builder = updated.builder();
+    builder.replace_mesh(raw.clone()).unwrap();
+    assert_eq!(
+        builder.freeze().unwrap_err().code,
+        "ATTACHMENT_TOPOLOGY_IN_USE"
+    );
+    let mut builder = updated.builder();
+    builder.replace_mesh(raw).unwrap();
+    let result = edit(
+        &mut builder,
+        SceneContentEdit::ReorderMeshVertices {
+            mesh_id: id(20),
+            order: vec![90, 1, 2, 3],
+        },
+    );
+    assert_eq!(result.unwrap_err().code, "ATTACHMENT_TOPOLOGY_IN_USE");
+}

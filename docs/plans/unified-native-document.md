@@ -95,7 +95,11 @@ v32 在原有动作 deform 轨道中加入普通 Mesh 目标。SDK 可按稳定�
 
 v33 将渲染网格的蒙皮绑定迁入 Mesh。SDK 可设置独立蒙皮绑定，并按顶点 ID 与骨影响 ID 输入绑定点偏移。Timeline 选择同一 Mesh 轨道中的顶点和骨影响，可以写入与修改 X、Y 偏移。参数关键形和 BlendShape 的偏移先从模型空间换算到各骨的 setup 局部基底，再与每个骨影响的动作偏移叠加，经过当帧骨姿势蒙皮。槽位负责切换 Mesh 并控制显示。历史 Spine 附件的 packed deform 继续按原来的顶点和影响顺序采样，可以与新写的 Mesh 键叠加。[SDK 与持久化回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs) · [Timeline 回归](../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs)
 
-原生加权键按稳定 ID 跟随顶点和影响的重排。改写稳定 ID、增删绑定顶点的依赖重映射，以及 Slot、Skin、控制附件和绘制组的对象写入仍在本阶段后续。
+拓扑编辑沿旧顶点到新顶点的映射迁移蒙皮、deform 和序列几何。重排及明确的一对一改 ID 保留骨影响、轨道和键的身份。插值新增顶点时，按几何来源缩放各骨影响的权重，并保留各影响独立的绑定点和偏移；序列位置与 UV 使用相同的顶点来源采样。手动或自动重网格遇到新旧 UV 精确重合且来源唯一时，可沿用原顶点的依赖。
+
+普通重网格拒绝移除仍有 deform 数据的顶点。显式选择移除依赖内容时，可随顶点移除对应的偏移记录，保留动作轨道与键。缺少可用的蒙皮或序列来源，或者旧 Spine 轨道还供其他附件共用且所需的采样布局发生变化时，编辑原子失败。锁定的轨道和键继续受保护。原生文档继续写入 v33。[加权插点与重开回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs) · [序列位置与 UV 回归](../../crates/zipzi-core/tests/skeletal_rig.rs)
+
+Slot、Skin、控制附件和绘制组的对象写入仍在本阶段后续。
 
 ## 格式升级与验收
 

@@ -23,6 +23,14 @@ impl DocumentBuilder {
     ) -> Result<SceneContentOutcome, Status> {
         let mut result = None;
         self.write(|this| {
+            if matches!(
+                &edit,
+                SceneContentEdit::InsertMeshVertices { .. }
+                    | SceneContentEdit::DeleteMeshVertices { .. }
+                    | SceneContentEdit::ReorderMeshVertices { .. }
+            ) {
+                this.validate_attachment_layouts()?;
+            }
             let changes = this
                 .content
                 .model()
@@ -33,6 +41,9 @@ impl DocumentBuilder {
                 work: changes.cost,
             });
             this.install_scene_delta(changes.domain.delta)?;
+            if let Some(topology) = changes.topology {
+                this.install_mesh_topology(topology)?;
+            }
             control.check()
         })?;
         Ok(result.unwrap())

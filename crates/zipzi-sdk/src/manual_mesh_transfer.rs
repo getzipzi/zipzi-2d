@@ -387,6 +387,7 @@ pub(crate) struct ManualMeshSource<'a> {
     workspace_bytes: usize,
     dependency_bytes: usize,
     affine_extension: Option<AffineUvMap>,
+    skeletal: bool,
     pub referenced_vertices: Vec<VertexId>,
 }
 impl<'a> ManualMeshSource<'a> {
@@ -444,7 +445,9 @@ impl<'a> ManualMeshSource<'a> {
             .collect();
         referenced_vertices.sort_unstable();
         referenced_vertices.dedup();
+        let skeletal = document.mesh_has_skeletal_topology(mesh_id);
         let dependent = !mesh.deformer_id.is_empty()
+            || skeletal
             || document.binding_for_mesh(mesh_id).is_some()
             || document
                 .blend_binding_order()
@@ -482,6 +485,7 @@ impl<'a> ManualMeshSource<'a> {
                 .then(|| AffineUvMap::from_geometry(&geometry).ok())
                 .flatten(),
             geometry,
+            skeletal,
             referenced_vertices,
         })
     }
@@ -707,11 +711,47 @@ impl<'a> ManualMeshSource<'a> {
             .filter(|g| g.mesh_a_id == *id || g.mesh_b_id == *id)
             .cloned()
             .collect();
-        let mapping: HashMap<_, _> = old
+        let mut mapping: HashMap<_, _> = old
             .vertex_ids
             .iter()
             .map(|&v| (v, kept.contains(&v).then_some(v)))
             .collect();
+        let mut seeds = HashMap::new();
+        if self.skeletal {
+            for ((&vertex, &uv), origin) in geometry
+                .vertex_ids
+                .iter()
+                .zip(&geometry.uvs)
+                .zip(&provenance)
+            {
+                if self.slots.contains_key(&vertex) {
+                    continue;
+                }
+                let (VertexProvenance::Sampled { weights, .. }
+                | VertexProvenance::Extrapolated { weights, .. }) = origin
+                else {
+                    continue;
+                };
+                // An exact UV sample from a retired vertex supplies an identity
+                // mapping even when a generator assigned a fresh vertex ID.
+                let mut nonzero = weights.iter().copied().filter(|&(_, weight)| weight != 0.);
+                if let (Some((slot, 1.)), None) = (nonzero.next(), nonzero.next()) {
+                    let target = mapping.get_mut(&old.vertex_ids[slot]).unwrap();
+                    if target.is_none() && old.uvs[slot] == uv {
+                        *target = Some(vertex);
+                        added -= 1;
+                        continue;
+                    }
+                }
+                seeds.insert(
+                    vertex,
+                    weights
+                        .iter()
+                        .map(|&(slot, weight)| (old.vertex_ids[slot], weight))
+                        .collect(),
+                );
+            }
+        }
         let removed = old.vertex_ids.len() - mapping.values().flatten().count();
         let glue_endpoints = geometry.vertex_ids.iter().zip(&provenance).any(|(id, p)| {
             self.referenced_vertices.contains(id) && !matches!(p, VertexProvenance::Retained(_))
@@ -751,7 +791,7 @@ impl<'a> ManualMeshSource<'a> {
             binding,
             blend_bindings,
             glues,
-            vertex_mapping: mapping,
+            topology: zipzi_core::state::MeshTopologyTransfer { mapping, seeds },
             provenance,
             report: ManualMeshTransferReport {
                 added,
@@ -812,7 +852,7 @@ pub(crate) struct MeshTransfer {
     pub binding: Option<zipzi_core::MeshBinding>,
     pub blend_bindings: Vec<zipzi_core::BlendShapeBinding>,
     pub glues: Vec<zipzi_core::Glue>,
-    pub vertex_mapping: HashMap<VertexId, Option<VertexId>>,
+    pub topology: zipzi_core::state::MeshTopologyTransfer,
     pub provenance: Vec<VertexProvenance>,
     pub report: ManualMeshTransferReport,
     pub affected_edges: Vec<[VertexId; 2]>,

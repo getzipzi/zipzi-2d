@@ -9,6 +9,7 @@ mod document_edit;
 pub use document_edit::DocumentOutcome;
 pub(crate) mod deletion;
 mod topology;
+pub use crate::model_validation::mesh_topology::MeshTopologyTransfer;
 pub use deletion::DeletionOutcome;
 mod references;
 mod tracked;
@@ -249,6 +250,7 @@ pub struct DocumentBuilder {
     touched: BTreeMap<RecordDomain, BTreeSet<String>>,
     roots_touched: BTreeSet<RootDomain>,
     scene_initializations: BTreeSet<String>,
+    remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     validation: CandidateValidation,
     failure: Option<Status>,
 }
@@ -271,6 +273,7 @@ impl DocumentBuilder {
             touched: BTreeMap::new(),
             roots_touched: BTreeSet::new(),
             scene_initializations: BTreeSet::new(),
+            remapped_mesh_layouts: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
             failure: None,
         }
@@ -597,6 +600,7 @@ impl DocumentBuilder {
                 || this.validate_frame_payload()?;
             if !share_layout {
                 this.normalize_touched()?;
+                this.validate_attachment_layouts()?;
                 this.content.validate(&this.base.content)?;
             }
             if this.finish_scene_initializations()? {
