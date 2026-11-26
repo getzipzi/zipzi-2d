@@ -581,7 +581,21 @@ impl CurveWorkspace {
             }
             let restricted = clip.restricted_beziers;
             let mut empty = HashSet::new();
+            let mut removed_bone_key = false;
             for (id, removed) in by_track {
+                if !clip.tracks.iter().any(|track| track.id == id) {
+                    let skeletal = clip
+                        .skeletal
+                        .as_mut()
+                        .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+                    skeletal::delete_bone_keys(
+                        Arc::make_mut(&mut skeletal.channels),
+                        id,
+                        &removed,
+                    )?;
+                    removed_bone_key = true;
+                    continue;
+                }
                 let track = track_mut(clip, id)?;
                 let existing: HashSet<_> = track.keys().map(|key| key.id.as_str()).collect();
                 for &id in &removed {
@@ -595,6 +609,15 @@ impl CurveWorkspace {
             }
             clip.tracks.retain(|t| !empty.contains(&t.id));
             clip.track_order.retain(|id| !empty.contains(id));
+            if removed_bone_key
+                && clip
+                    .skeletal
+                    .as_ref()
+                    .is_some_and(|motion| !motion.channels.has_pose_channels())
+                && clip.events.iter().all(|event| event.skeletal.is_none())
+            {
+                clip.skeletal = None;
+            }
             Ok(())
         })
     }

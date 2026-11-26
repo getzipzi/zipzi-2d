@@ -1,3 +1,4 @@
+mod bone_authoring;
 mod candidates_gestures;
 mod clips_keys;
 mod commands;

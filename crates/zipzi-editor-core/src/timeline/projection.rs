@@ -7,6 +7,7 @@ use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, MotionSegment, supported_model_motion_channel,
 };
+use zipzi_core::skeleton::{BoneChannel, Channel, ScalarCurve, SkeletalChannels};
 use zipzi_sdk::MotionInterpolation;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +58,7 @@ pub struct TimelineTrack {
     pub keys: Vec<TimelineKey>,
     pub editable: bool,
     pub curve: Option<CompiledCurve>,
+    bone_curve: Option<ScalarCurve>,
     key_indices: HashMap<String, usize>,
 }
 impl TimelineTrack {
@@ -402,6 +404,7 @@ impl TimelineProjection {
                     keys,
                     editable,
                     curve: Some(CompiledCurve::from_track(track, clip.fps)),
+                    bone_curve: None,
                 }),
             );
         }
@@ -454,8 +457,13 @@ impl TimelineProjection {
                 }
             }
         }
-        if let Some(skeletal) = &clip.skeletal {
-            result.append_skeletal_tracks(&model, &skeletal.channels);
+        if model.rig().is_some() {
+            result.append_skeletal_tracks(
+                &model,
+                clip.skeletal
+                    .as_ref()
+                    .map(|motion| motion.channels.as_ref()),
+            );
         }
         Arc::make_mut(&mut result.rows).push(TimelineRow::group(
             TimelineRowId::Events,
@@ -469,21 +477,68 @@ impl TimelineProjection {
     fn append_skeletal_tracks(
         &mut self,
         model: &zipzi_core::state::DocumentState,
-        channels: &zipzi_core::skeleton::SkeletalChannels,
+        channels: Option<&SkeletalChannels>,
     ) {
-        use zipzi_core::skeleton::Channel;
-        if !channels.has_pose_channels() {
-            return;
-        }
         Arc::make_mut(&mut self.rows).push(TimelineRow::group(
             TimelineRowId::Category(TimelineCategory::Skeletal),
             "Skeleton".into(),
             0,
         ));
         let rig = model.rig().expect("validated skeletal motion");
+        let bones: HashMap<_, _> = channels
+            .into_iter()
+            .flat_map(|channels| &channels.scalars)
+            .filter_map(|track| match track.channel {
+                Channel::Bone(channel) => Some(((track.target.as_str(), channel), track)),
+                _ => None,
+            })
+            .collect();
+        for bone in &rig.bones {
+            for channel in BoneChannel::ALL {
+                let track = bones.get(&(bone.id.as_str(), channel)).copied();
+                let id = TimelineChannelId::Bone {
+                    bone_id: bone.id.clone(),
+                    channel,
+                };
+                let channel = TimelineChannel {
+                    id: id.clone(),
+                    name: format!(
+                        "{} · {}",
+                        bone.name,
+                        skeletal_channel_label(Channel::Bone(channel))
+                    ),
+                    runtime_id: String::new(),
+                    range: None,
+                    default_value: channel.value(bone.setup),
+                    tracks: track.into_iter().map(|track| track.id.clone()).collect(),
+                    editable: self.editable
+                        && !model.editor_state().get(&self.clip_id).locked
+                        && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(track) = track {
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &track.id,
+                        true,
+                        Some(track.curve.clone()),
+                        track
+                            .keys()
+                            .map(|(id, point)| (id, point.time, point.value)),
+                    );
+                } else {
+                    Arc::make_mut(&mut self.channels).push(channel);
+                    self.append_channel(&id, 1);
+                }
+            }
+        }
+        let Some(channels) = channels else {
+            return;
+        };
         for track in &channels.scalars {
             let name = match track.channel {
-                Channel::Bone(_) => model.bone(&track.target).map(|bone| &bone.name),
+                Channel::Bone(_) => continue,
                 Channel::Constraint(_) => rig
                     .constraints
                     .iter()
@@ -576,7 +631,34 @@ impl TimelineProjection {
         protect_adjacent_intervals: bool,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
-        let channel = TimelineChannelId::Skeletal(id.into());
+        self.append_projected_skeletal_track(
+            model,
+            TimelineChannel {
+                id: TimelineChannelId::Skeletal(id.into()),
+                name,
+                runtime_id: String::new(),
+                range: None,
+                default_value: 0.,
+                tracks: vec![id.into()],
+                editable: false,
+                diagnostics: vec![],
+            },
+            id,
+            protect_adjacent_intervals,
+            None,
+            points,
+        );
+    }
+
+    fn append_projected_skeletal_track<'a>(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        channel: TimelineChannel,
+        id: &str,
+        protect_adjacent_intervals: bool,
+        bone_curve: Option<ScalarCurve>,
+        points: impl Iterator<Item = (&'a str, f32, f32)>,
+    ) {
         let track_unlocked = self.editable
             && ![self.clip_id.as_str(), id]
                 .into_iter()
@@ -614,28 +696,22 @@ impl TimelineProjection {
             .enumerate()
             .map(|(index, key)| (key.reference.key_id.clone(), index))
             .collect();
-        Arc::make_mut(&mut self.channels).push(TimelineChannel {
-            id: channel.clone(),
-            name,
-            runtime_id: String::new(),
-            range: None,
-            default_value: 0.,
-            tracks: vec![id.into()],
-            editable: false,
-            diagnostics: vec![],
-        });
+        let channel_id = channel.id.clone();
+        let editable = channel.editable;
+        Arc::make_mut(&mut self.channels).push(channel);
         self.tracks.insert(
             id.into(),
             Arc::new(TimelineTrack {
                 id: id.into(),
-                channel: channel.clone(),
+                channel: channel_id.clone(),
                 keys,
                 key_indices,
-                editable: false,
+                editable,
                 curve: None,
+                bone_curve,
             }),
         );
-        self.append_channel(&channel, 1);
+        self.append_channel(&channel_id, 1);
     }
 
     fn add_channel(
@@ -667,7 +743,12 @@ impl TimelineProjection {
         });
     }
     fn append_channel(&mut self, id: &TimelineChannelId, depth: usize) {
-        let channel = self.channel(id).unwrap();
+        let channel = self
+            .channels
+            .last()
+            .filter(|channel| &channel.id == id)
+            .or_else(|| self.channel(id))
+            .unwrap();
         let name = channel.name.clone();
         let tracks = channel.tracks.clone();
         let track_id = (tracks.len() == 1).then(|| tracks[0].clone());
@@ -746,6 +827,31 @@ impl TimelineProjection {
         let track = self.tracks.get(&key.track_id)?;
         track.keys.get(*track.key_indices.get(&key.key_id)?)
     }
+
+    /// Convert an authored contribution into the local value shown by the Timeline.
+    pub fn key_input_value(&self, key: &TimelineKey) -> f32 {
+        let track = &self.tracks[&key.reference.track_id];
+        if let TimelineChannelId::Bone { channel, .. } = track.channel {
+            channel.compose(
+                self.channel(&track.channel).unwrap().default_value,
+                key.value,
+            )
+        } else {
+            key.value
+        }
+    }
+
+    pub fn bone_contribution(&self, channel: &TimelineChannel, value: f32) -> Result<f32> {
+        let TimelineChannelId::Bone {
+            channel: component, ..
+        } = channel.id
+        else {
+            return Ok(value);
+        };
+        component
+            .contribution(channel.default_value, value)
+            .ok_or_else(|| anyhow::anyhow!("Cannot express this value relative to the bone pose"))
+    }
     pub fn raw_value(
         &self,
         channel_id: &TimelineChannelId,
@@ -778,6 +884,21 @@ impl TimelineProjection {
         match track_id {
             None => Ok(channel.default_value),
             Some(id) => {
+                if let TimelineChannelId::Bone {
+                    channel: component, ..
+                } = channel.id
+                {
+                    let curve = self.tracks[id]
+                        .bone_curve
+                        .as_ref()
+                        .expect("bone channel curve");
+                    let sampled = zipzi_animation::skeletal::sample_scalar_curve(
+                        curve,
+                        time as f32,
+                        component.neutral(),
+                    );
+                    return Ok(component.compose(channel.default_value, sampled));
+                }
                 let curve = self.tracks[id]
                     .curve
                     .as_ref()
@@ -798,7 +919,10 @@ impl TimelineProjection {
             .iter()
             .filter(|channel| {
                 view.mode == TimelineDisplayMode::Overview
-                    || !matches!(channel.id, TimelineChannelId::Skeletal(_))
+                    || !matches!(
+                        channel.id,
+                        TimelineChannelId::Bone { .. } | TimelineChannelId::Skeletal(_)
+                    )
             })
             .filter(|channel| {
                 if !search.is_empty() {

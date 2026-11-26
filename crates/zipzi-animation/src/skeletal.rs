@@ -19,7 +19,11 @@ pub(crate) fn reset_in_range(
     keys.get(start).is_some_and(|key| key.time <= through)
 }
 
-fn value(curve: &ScalarCurve, time: f32) -> f32 {
+/// Sample a stored skeletal scalar curve, using the caller's baseline before its first key.
+pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) -> f32 {
+    if time < curve.initial.time {
+        return before_first;
+    }
     let i = curve.segments.partition_point(|s| s.end.time <= time);
     let start = i
         .checked_sub(1)
@@ -245,7 +249,7 @@ impl SkeletalClip {
             if time < t.curve.initial.time {
                 continue;
             }
-            let v = value(&t.curve, time);
+            let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
             match t.channel {
                 Channel::Bone(c) => c.apply(&mut locals[index], v),
                 Channel::Constraint(p) => {
@@ -327,10 +331,10 @@ impl SkeletalClip {
             let mut offsets = vec![0.; self.deform_sizes[id]];
             offsets[a.offset..a.offset + a.values.len()].copy_from_slice(&a.values);
             if let Some(b) = keys.get(i + 1) {
-                let mix = a
-                    .interpolation
-                    .as_ref()
-                    .map_or_else(|| (time - a.time) / (b.time - a.time), |c| value(c, time));
+                let mix = a.interpolation.as_ref().map_or_else(
+                    || (time - a.time) / (b.time - a.time),
+                    |c| sample_scalar_curve(c, time, c.initial.value),
+                );
                 for v in &mut offsets[a.offset..a.offset + a.values.len()] {
                     *v *= 1. - mix;
                 }

@@ -145,6 +145,17 @@ pub enum MotionCurveEdit {
         time: f32,
         value: Option<f32>,
     },
+    /// Write one bone-local contribution. The supplied IDs are used when creating
+    /// a track or key. A key already at this time keeps its identity.
+    WriteBoneKey {
+        bone: String,
+        channel: crate::skeleton::BoneChannel,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        /// Additive offset, or a multiplier on scale channels. None samples the current contribution.
+        value: Option<f32>,
+    },
     DeleteKeys(Vec<MotionKeyRef>),
     Interpolation {
         keys: Vec<MotionKeyRef>,

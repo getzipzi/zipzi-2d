@@ -119,9 +119,10 @@ impl TimelineTarget {
                     time.readonly = !key.time_editable;
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
                     let track = &projection.tracks[&key.reference.track_id];
-                    if track.curve.is_some() {
+                    let bone = matches!(track.channel, TimelineChannelId::Bone { .. });
+                    if track.curve.is_some() || bone {
                         let mut value = VALUE;
-                        value.readonly = !track.editable;
+                        value.readonly = !track.editable || (bone && !key.time_editable);
                         if let Some((min, max)) = projection
                             .channel(&track.channel)
                             .and_then(|channel| channel.range)
@@ -249,7 +250,10 @@ impl TimelineTarget {
                 if keys.len() == 1 {
                     let key = projection.key(&keys[0]).unwrap();
                     values.insert(TIME.key, PropertyValue::Float(key.time as f32));
-                    values.insert(VALUE.key, PropertyValue::Float(key.value));
+                    values.insert(
+                        VALUE.key,
+                        PropertyValue::Float(projection.key_input_value(key)),
+                    );
                 }
                 let settings = projection.curve_settings(keys, false);
                 values.insert(
@@ -466,7 +470,11 @@ impl TimelineTarget {
                         key.time
                     },
                     value: if id == VALUE.key {
-                        value.number().unwrap() as f32
+                        let track = &projection.tracks[&key.reference.track_id];
+                        projection.bone_contribution(
+                            projection.channel(&track.channel).unwrap(),
+                            value.number().unwrap() as f32,
+                        )?
                     } else {
                         key.value
                     },

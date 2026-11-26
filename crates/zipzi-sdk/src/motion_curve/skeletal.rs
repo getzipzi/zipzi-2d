@@ -1,6 +1,211 @@
 use super::*;
 use zipzi_core::document::motion_interval_lock;
-use zipzi_core::skeleton::{DeformKey, SkeletalChannels, SkeletalTimedKey};
+use zipzi_core::skeleton::{
+    BoneChannel, Channel, DeformKey, ScalarCurve, ScalarSegment, ScalarTrack, SkeletalChannels,
+    SkeletalMotion, SkeletalTimedKey,
+};
+
+impl CurveWorkspace {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_bone_key(
+        &mut self,
+        document: &DocumentBuilder,
+        bone: &str,
+        channel: BoneChannel,
+        new_track: &str,
+        new_key: &str,
+        time: f32,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            if document.bone(bone).is_none() {
+                return Err(error("MISSING_BONE", bone));
+            }
+            if value.is_some_and(|value| !value.is_finite()) {
+                return Err(error("INVALID_MOTION_VALUE", bone));
+            }
+            let binding_name = || {
+                let available = |name: &str| {
+                    !document.motion_order().iter().any(|id| {
+                        document
+                            .motion(id)
+                            .and_then(|clip| clip.skeletal.as_ref())
+                            .is_some_and(|skeletal| skeletal.binding_name == name)
+                    })
+                };
+                std::iter::once(clip.id.clone())
+                    .chain((2..).map(|n| format!("{} ({n})", clip.id)))
+                    .find(|name| available(name))
+                    .unwrap()
+            };
+            let skeletal = clip.skeletal.get_or_insert_with(|| SkeletalMotion {
+                binding_name: binding_name(),
+                channels: Arc::new(SkeletalChannels::default()),
+            });
+            let channels = Arc::make_mut(&mut skeletal.channels);
+            let target = Channel::Bone(channel);
+            let Some(track) = channels
+                .scalars
+                .iter_mut()
+                .find(|track| track.target == bone && track.channel == target)
+            else {
+                channels.scalars.push(ScalarTrack {
+                    id: new_track.into(),
+                    initial_key_id: new_key.into(),
+                    target: bone.into(),
+                    channel: target,
+                    curve: ScalarCurve {
+                        initial: MotionPoint {
+                            time,
+                            value: value.unwrap_or_else(|| channel.neutral()),
+                        },
+                        segments: Arc::default(),
+                    },
+                });
+                return Ok(());
+            };
+            let track_id = track.id.clone();
+            let existing = {
+                let mut matching = track.keys().filter(|(_, point)| point.time == time);
+                let existing = matching.next().map(|(id, _)| id.to_owned());
+                if let (Some(first), Some((other, _))) = (&existing, matching.next()) {
+                    return Err(collision(&track_id, first, other));
+                }
+                existing
+            };
+            let key_id = match existing {
+                Some(id) => id,
+                None => {
+                    insert_bone_key(track, new_key, time, channel.neutral())?;
+                    new_key.to_owned()
+                }
+            };
+            if let Some(value) = value {
+                move_track(
+                    document,
+                    &clip.id,
+                    channels,
+                    &track_id,
+                    &HashMap::from([(key_id.as_str(), MotionPoint { time, value })]),
+                )?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn insert_bone_key(
+    track: &mut ScalarTrack,
+    id: &str,
+    time: f32,
+    neutral: f32,
+) -> Result<(), Status> {
+    if track.keys().any(|(existing, _)| existing == id) {
+        return Err(error("DUPLICATE_ID", id));
+    }
+    let curve = &mut track.curve;
+    let value = zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral);
+    let point = MotionPoint { time, value };
+    let segments = Arc::make_mut(&mut curve.segments);
+    if time < curve.initial.time {
+        segments.insert(
+            0,
+            ScalarSegment {
+                key_id: std::mem::replace(&mut track.initial_key_id, id.into()),
+                end: std::mem::replace(&mut curve.initial, point),
+                stepped: false,
+                interior: vec![],
+            },
+        );
+        return Ok(());
+    }
+    let index = segments.partition_point(|segment| segment.end.time < time);
+    let start = index
+        .checked_sub(1)
+        .map_or(curve.initial, |previous| segments[previous].end);
+    let mut incoming = ScalarSegment {
+        key_id: id.into(),
+        end: point,
+        stepped: false,
+        interior: vec![],
+    };
+    if let Some(outgoing) = segments.get_mut(index) {
+        let mut previous = start.time;
+        for sample in &outgoing.interior {
+            if sample.time <= previous || sample.time >= outgoing.end.time {
+                return Err(error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
+            }
+            previous = sample.time;
+        }
+        incoming.stepped = outgoing.stepped;
+        let split = outgoing
+            .interior
+            .partition_point(|sample| sample.time <= time);
+        let right = outgoing.interior.split_off(split);
+        incoming.interior = std::mem::replace(&mut outgoing.interior, right);
+        if incoming
+            .interior
+            .last()
+            .is_some_and(|sample| sample.time == time)
+        {
+            incoming.interior.pop();
+        }
+    }
+    segments.insert(index, incoming);
+    Ok(())
+}
+
+pub(super) fn delete_bone_keys(
+    channels: &mut SkeletalChannels,
+    track_id: &str,
+    removed: &HashSet<&str>,
+) -> Result<(), Status> {
+    let index = channels
+        .scalars
+        .iter()
+        .position(|track| track.id == track_id)
+        .ok_or_else(|| error("MISSING_MOTION_TRACK", track_id))?;
+    let track = &mut channels.scalars[index];
+    if !matches!(track.channel, Channel::Bone(_)) {
+        return Err(error("READ_ONLY_MOTION_TRACK", track_id));
+    }
+    let keys: Vec<_> = track.keys().collect();
+    let existing: HashSet<_> = keys.iter().map(|(id, _)| *id).collect();
+    if let Some(id) = removed.iter().find(|id| !existing.contains(**id)) {
+        return Err(error("MISSING_MOTION_KEY", id));
+    }
+    let mut retained = keys
+        .iter()
+        .enumerate()
+        .filter(|(_, (id, _))| !removed.contains(id));
+    let Some((mut previous, (id, initial))) = retained.next() else {
+        channels.scalars.remove(index);
+        return Ok(());
+    };
+    let segments = retained
+        .map(|(index, (id, end))| {
+            let incoming = &track.curve.segments[index - 1];
+            let segment = if index == previous + 1 {
+                incoming.clone()
+            } else {
+                ScalarSegment {
+                    key_id: (*id).into(),
+                    end: *end,
+                    stepped: track.curve.segments[previous].stepped,
+                    interior: vec![],
+                }
+            };
+            previous = index;
+            segment
+        })
+        .collect();
+    let initial = *initial;
+    track.initial_key_id = (*id).into();
+    track.curve.initial = initial;
+    track.curve.segments = Arc::new(segments);
+    Ok(())
+}
 
 pub(super) fn track_points<'a>(
     clip: &'a MotionClip,
@@ -64,15 +269,18 @@ pub(super) fn move_track(
 ) -> Result<(), Status> {
     let state = document.editor_state();
     let mut matched = 0;
-    let mut time_at = |id: &str, previous: MotionPoint| {
+    let mut point_at = |id: &str, previous: MotionPoint, editable_value: bool| {
         let Some(edit) = edits.get(id) else {
-            return Ok(previous.time);
+            return Ok(previous);
         };
         matched += 1;
-        if edit.value != previous.value {
+        if !edit.value.is_finite() {
+            return Err(error("INVALID_MOTION_VALUE", id));
+        }
+        if !editable_value && edit.value != previous.value {
             return Err(error("SKELETAL_KEY_VALUE_READ_ONLY", id));
         }
-        if edit.time != previous.time {
+        if *edit != previous {
             if let Some(locked) = [clip_id, track_id, id]
                 .into_iter()
                 .find(|id| state.get(id).locked)
@@ -80,7 +288,7 @@ pub(super) fn move_track(
                 return Err(error("OBJECT_LOCKED", locked));
             }
         }
-        Ok(edit.time)
+        Ok(*edit)
     };
     if let Some(track) = channels
         .scalars
@@ -89,14 +297,23 @@ pub(super) fn move_track(
     {
         let original = track.curve.clone();
         let mut start_id = track.initial_key_id.as_str();
-        let mut start = original.initial.time;
-        let mut new_start = time_at(start_id, original.initial)?;
-        track.curve.initial.time = new_start;
+        let editable_value = matches!(track.channel, Channel::Bone(_));
+        let mut start = original.initial;
+        let mut new_start = point_at(start_id, start, editable_value)?;
+        track.curve.initial = new_start;
         for (index, segment) in original.segments.iter().enumerate() {
-            let end = segment.end.time;
+            let end = segment.end;
             let end_id = segment.key_id.as_str();
-            let new_end = time_at(end_id, segment.end)?;
-            check_order(track_id, start_id, end_id, start, end, new_start, new_end)?;
+            let new_end = point_at(end_id, end, editable_value)?;
+            check_order(
+                track_id,
+                start_id,
+                end_id,
+                start.time,
+                end.time,
+                new_start.time,
+                new_end.time,
+            )?;
             if new_start != start || new_end != end {
                 if let Some(locked) =
                     motion_interval_lock(state, clip_id, track_id, start_id, end_id)
@@ -104,50 +321,92 @@ pub(super) fn move_track(
                     return Err(error("OBJECT_LOCKED", locked));
                 }
                 let updated = &mut Arc::make_mut(&mut track.curve.segments)[index];
-                updated.end.time = new_end;
+                updated.end = new_end;
                 let interval = IntervalEdit {
-                    before: [start, end],
-                    after: [new_start, new_end],
+                    before: [start.time, end.time],
+                    after: [new_start.time, new_end.time],
                 };
-                interval.remap_samples(&mut updated.interior, end_id)?;
+                if start.value != new_start.value || end.value != new_end.value {
+                    let width = f64::from(end.time) - f64::from(start.time);
+                    let offset_start = f64::from(new_start.value) - f64::from(start.value);
+                    let offset_end = f64::from(new_end.value) - f64::from(end.value);
+                    for point in &mut updated.interior {
+                        let fraction = if width == 0. {
+                            0.
+                        } else {
+                            ((f64::from(point.time) - f64::from(start.time)) / width).clamp(0., 1.)
+                        };
+                        point.value = (f64::from(point.value)
+                            + offset_start
+                            + (offset_end - offset_start) * fraction)
+                            as f32;
+                        if !point.value.is_finite() {
+                            return Err(error("INVALID_MOTION_VALUE", end_id));
+                        }
+                    }
+                }
+                if interval.before != interval.after {
+                    interval.remap_samples(&mut updated.interior, end_id)?;
+                }
             }
             start_id = end_id;
             start = end;
             new_start = new_end;
         }
-    } else if let Some(track) = channels
+    } else {
+        let mut time_at =
+            |id: &str, previous: MotionPoint| point_at(id, previous, false).map(|point| point.time);
+        move_timed_track(document, clip_id, channels, track_id, &mut time_at)?;
+    }
+    if matched != edits.len() {
+        return Err(error("MISSING_MOTION_KEY", track_id));
+    }
+    Ok(())
+}
+
+fn move_timed_track(
+    document: &DocumentBuilder,
+    clip_id: &str,
+    channels: &mut SkeletalChannels,
+    track_id: &str,
+    time_at: &mut impl FnMut(&str, MotionPoint) -> Result<f32, Status>,
+) -> Result<(), Status> {
+    if let Some(track) = channels
         .attachments
         .iter_mut()
         .find(|track| track.id == track_id)
     {
-        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+        move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else if channels.draw_order.id == track_id && !track_id.is_empty() {
-        move_timed_keys(&mut channels.draw_order.keys, track_id, &mut time_at)?;
+        move_timed_keys(&mut channels.draw_order.keys, track_id, time_at)?;
     } else if let Some(track) = channels
         .sequences
         .values_mut()
         .find(|track| track.id == track_id)
     {
-        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+        move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else if let Some(track) = channels
         .deforms
         .values_mut()
         .find(|track| track.id == track_id)
     {
         let before: Vec<_> = track.keys.iter().map(|key| key.time).collect();
-        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
-        retime_deform_intervals(state, clip_id, track_id, &before, &mut track.keys)?;
+        move_timed_keys(&mut track.keys, track_id, time_at)?;
+        retime_deform_intervals(
+            document.editor_state(),
+            clip_id,
+            track_id,
+            &before,
+            &mut track.keys,
+        )?;
     } else if let Some(track) = channels
         .physics_resets
         .values_mut()
         .find(|track| track.id == track_id)
     {
-        move_timed_keys(&mut track.keys, track_id, &mut time_at)?;
+        move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else {
         return Err(error("MISSING_MOTION_TRACK", track_id));
-    }
-    if matched != edits.len() {
-        return Err(error("MISSING_MOTION_KEY", track_id));
     }
     Ok(())
 }
@@ -269,4 +528,58 @@ fn check_order(
         return Err(collision(track, start_id, end_id));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zipzi_animation::skeletal::sample_scalar_curve;
+
+    #[test]
+    fn sampling_a_new_key_splits_an_imported_interval_without_changing_its_shape() {
+        let mut track = ScalarTrack {
+            id: "track".into(),
+            initial_key_id: "start".into(),
+            target: "forearm".into(),
+            channel: Channel::Bone(BoneChannel::Rotation),
+            curve: ScalarCurve {
+                initial: MotionPoint {
+                    time: 0.,
+                    value: 0.,
+                },
+                segments: Arc::new(vec![ScalarSegment {
+                    key_id: "end".into(),
+                    end: MotionPoint {
+                        time: 1.,
+                        value: 10.,
+                    },
+                    stepped: false,
+                    interior: vec![
+                        MotionPoint {
+                            time: 0.25,
+                            value: 1.,
+                        },
+                        MotionPoint {
+                            time: 0.75,
+                            value: 9.,
+                        },
+                    ],
+                }]),
+            },
+        };
+        let original = track.curve.clone();
+        insert_bone_key(&mut track, "inside", 0.5, 0.).unwrap();
+        assert_eq!(
+            track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
+            ["start", "inside", "end"]
+        );
+        for time in [0., 0.125, 0.25, 0.4, 0.5, 0.6, 0.875, 1.] {
+            assert!(
+                (sample_scalar_curve(&original, time, 0.)
+                    - sample_scalar_curve(&track.curve, time, 0.))
+                .abs()
+                    < 1e-6
+            );
+        }
+    }
 }

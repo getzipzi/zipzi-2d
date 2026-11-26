@@ -717,6 +717,32 @@ class Lifecycle:
 
 
 class LocalLifecycle(Lifecycle,unittest.TestCase):
+    def test_write_bone_keys_in_empty_motion(self):
+        with zipzi.local() as runtime:
+            session = runtime.sessions.create()
+            part, bone, clip, entry, track, first, second = (str(uuid4()) for _ in range(7))
+            with session.draft('Bone motion') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part, name='Arm', runtime_id=part, parent_id='', enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name='Forearm', length=20, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=0, y=0, rotation=20, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name='Wave', registration_id=entry, destination=v.MotionContainerRoot())),
+                )
+                for key, time, offset in [(first, 0.25, 10), (second, 0.5, 30), (str(uuid4()), 0.5, 35)]:
+                    draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteBoneKey(
+                        bone=bone, channel=v.BoneChannel.ROTATION, track_id=track, key_id=key,
+                        time=time, value=offset)))
+            request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            motion, = session.query(request).records(v.MotionClip)
+            self.assertEqual(motion.tracks, ())
+            channel, = motion.skeletal.channels.scalars
+            self.assertEqual((channel.id, channel.initial_key_id, channel.curve.initial.value), (track, first, 10))
+            segment, = channel.curve.segments
+            self.assertEqual((segment.key_id, segment.end.value), (second, 35))
+
     def test_documented_first_local_run_saves_a_reopenable_project(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / 'first.zipzi'

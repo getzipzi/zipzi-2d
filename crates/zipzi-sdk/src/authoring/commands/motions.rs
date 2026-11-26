@@ -36,6 +36,15 @@ impl Commands<'_> {
                     time,
                     value,
                 } => workspace.insert_key(document, &track, &id, time, value)?,
+                E::WriteBoneKey {
+                    bone,
+                    channel,
+                    track_id,
+                    key_id,
+                    time,
+                    value,
+                } => workspace
+                    .write_bone_key(document, &bone, channel, &track_id, &key_id, time, value)?,
                 E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
                 E::Interpolation { keys, kind } => {
                     workspace.set_interpolation(document, &keys, kind)?

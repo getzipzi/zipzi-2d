@@ -387,7 +387,9 @@ pub struct ScalarSegment {
     Debug,
     Eq,
     Hash,
+    Ord,
     PartialEq,
+    PartialOrd,
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
@@ -402,16 +404,64 @@ pub enum BoneChannel {
 }
 
 impl BoneChannel {
-    pub fn apply(self, local: &mut BoneLocal, value: f32) {
+    pub const ALL: [Self; 7] = [
+        Self::X,
+        Self::Y,
+        Self::Rotation,
+        Self::ScaleX,
+        Self::ScaleY,
+        Self::ShearX,
+        Self::ShearY,
+    ];
+
+    pub fn value(self, local: BoneLocal) -> f32 {
         match self {
-            Self::X => local.x += value,
-            Self::Y => local.y += value,
-            Self::Rotation => local.rotation += value,
-            Self::ScaleX => local.scale_x *= value,
-            Self::ScaleY => local.scale_y *= value,
-            Self::ShearX => local.shear_x += value,
-            Self::ShearY => local.shear_y += value,
+            Self::X => local.x,
+            Self::Y => local.y,
+            Self::Rotation => local.rotation,
+            Self::ScaleX => local.scale_x,
+            Self::ScaleY => local.scale_y,
+            Self::ShearX => local.shear_x,
+            Self::ShearY => local.shear_y,
         }
+    }
+
+    pub fn neutral(self) -> f32 {
+        if matches!(self, Self::ScaleX | Self::ScaleY) {
+            1.
+        } else {
+            0.
+        }
+    }
+
+    pub fn compose(self, base: f32, contribution: f32) -> f32 {
+        if matches!(self, Self::ScaleX | Self::ScaleY) {
+            base * contribution
+        } else {
+            base + contribution
+        }
+    }
+
+    pub fn contribution(self, base: f32, local: f32) -> Option<f32> {
+        let raw = if matches!(self, Self::ScaleX | Self::ScaleY) {
+            local / base
+        } else {
+            local - base
+        };
+        raw.is_finite().then_some(raw)
+    }
+
+    pub fn apply(self, local: &mut BoneLocal, value: f32) {
+        let field = match self {
+            Self::X => &mut local.x,
+            Self::Y => &mut local.y,
+            Self::Rotation => &mut local.rotation,
+            Self::ScaleX => &mut local.scale_x,
+            Self::ScaleY => &mut local.scale_y,
+            Self::ShearX => &mut local.shear_x,
+            Self::ShearY => &mut local.shear_y,
+        };
+        *field = self.compose(*field, value);
     }
 }
 

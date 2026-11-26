@@ -250,7 +250,7 @@ impl TimelineEdit {
                                 .channel(&projection.tracks[&key.track_id].channel)
                                 .unwrap()
                                 .range
-                                .unwrap();
+                                .unwrap_or((-f32::MAX, f32::MAX));
                             (f64::from(point.value) + value_delta)
                                 .clamp(f64::from(range.0), f64::from(range.1))
                                 as f32
@@ -423,9 +423,11 @@ impl TimelineEdit {
             .ok_or_else(|| anyhow::anyhow!("Missing channel"))?;
         ensure!(channel.editable, "Channel is read-only");
         if let Some(value) = value {
-            let (min, max) = channel.range.unwrap();
             ensure!(
-                value.is_finite() && (min..=max).contains(&value),
+                value.is_finite()
+                    && channel
+                        .range
+                        .is_none_or(|(min, max)| (min..=max).contains(&value)),
                 "Value outside channel range"
             );
         }
@@ -460,6 +462,33 @@ impl TimelineEdit {
             || timeline_time(self.local_time, projection.fps, snap),
             |key| Ok(key.time as f32),
         )?;
+        if let TimelineChannelId::Bone {
+            bone_id,
+            channel: component,
+        } = channel_id
+        {
+            let value = value
+                .map(|value| projection.bone_contribution(channel, value))
+                .transpose()?;
+            if let Some(key) = selected {
+                if let Some(value) = value {
+                    curves.push(MotionCurveEdit::MoveKeys(vec![MotionKeyMove {
+                        key: key.reference.sdk(),
+                        point: MotionPoint { time, value },
+                    }]));
+                }
+            } else {
+                curves.push(MotionCurveEdit::WriteBoneKey {
+                    bone: bone_id.clone(),
+                    channel: *component,
+                    track_id: self.track_id.clone(),
+                    key_id: self.key_id.clone(),
+                    time,
+                    value,
+                });
+            }
+            return Ok(());
+        }
         if let Some(track_id) = track_id {
             let track = &projection.tracks[track_id];
             if let Some(key) =

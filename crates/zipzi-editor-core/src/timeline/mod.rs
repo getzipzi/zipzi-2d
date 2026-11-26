@@ -24,6 +24,10 @@ pub enum TimelineChannelId {
     Parameter(String),
     Model(String),
     PartOpacity(String),
+    Bone {
+        bone_id: String,
+        channel: zipzi_core::skeleton::BoneChannel,
+    },
     Skeletal(String),
     Unresolved {
         category: String,
@@ -44,7 +48,7 @@ impl TimelineChannelId {
             Self::PartOpacity(id) => T::PartOpacity {
                 part_id: id.clone(),
             },
-            Self::Skeletal(_) => return None,
+            Self::Bone { .. } | Self::Skeletal(_) => return None,
             Self::Unresolved {
                 category,
                 runtime_id,
@@ -203,7 +207,10 @@ impl TimelineClipState {
                 ancestors.pop();
             }
             if row.track_id.as_ref().is_some_and(|id| tracks.contains(id)) {
-                if matches!(row.channel, Some(TimelineChannelId::Skeletal(_))) {
+                if matches!(
+                    row.channel,
+                    Some(TimelineChannelId::Bone { .. } | TimelineChannelId::Skeletal(_))
+                ) {
                     self.view.mode = TimelineDisplayMode::Overview;
                 }
                 channels.insert(row.id.clone());
