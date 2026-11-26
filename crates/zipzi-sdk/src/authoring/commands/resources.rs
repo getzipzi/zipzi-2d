@@ -181,6 +181,11 @@ impl Commands<'_> {
         self.run(|this| this.builder.create_bone(part, bone))
     }
 
+    /// Change a native bone's parent and preserve its setup-space geometry.
+    pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
+        self.run(|this| this.builder.reparent_bone(id, parent))
+    }
+
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {
         self.run(|this| this.builder.set_setup_skins(skins))
     }

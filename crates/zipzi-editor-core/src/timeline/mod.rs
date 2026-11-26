@@ -210,19 +210,21 @@ pub(crate) struct TimelineClipState {
     pub generation: u64,
 }
 impl TimelineClipState {
-    pub(crate) fn reveal_channel(&mut self, channel: &TimelineChannelId) {
+    pub(crate) fn reveal_channels(&mut self, channels: &[TimelineChannelId]) {
+        self.view.channels.clear();
+        self.view.curve_focus = channels.first().cloned();
+        self.view.reveal_row = None;
         let mut ancestors = Vec::<&TimelineRow>::new();
         for row in self.projection.rows.iter() {
             while ancestors.last().is_some_and(|p| p.depth >= row.depth) {
                 ancestors.pop();
             }
-            if row.channel.as_ref() == Some(channel) {
+            if let Some(channel) = row.channel.as_ref().filter(|c| channels.contains(c)) {
                 for parent in &ancestors {
                     self.view.collapsed.remove(&parent.id);
                 }
-                self.view.channels = [row.id.clone()].into();
-                self.view.reveal_row = Some(row.id.clone());
-                self.view.curve_focus = Some(channel.clone());
+                self.view.channels.insert(row.id.clone());
+                self.view.reveal_row.get_or_insert_with(|| row.id.clone());
                 if !channel.visible_in(self.view.mode) {
                     self.view.mode = TimelineDisplayMode::Overview;
                 }
@@ -235,11 +237,10 @@ impl TimelineClipState {
                     self.view.filter = TimelineFilter::All;
                     self.view.search.clear();
                 }
-                self.refresh_visible();
-                return;
             }
             ancestors.push(row);
         }
+        self.refresh_visible();
     }
 
     fn reveal(&mut self, keys: &[TimelineKeyRef]) {

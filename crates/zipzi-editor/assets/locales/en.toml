@@ -113,6 +113,7 @@ zoom_window = "Zoom Window"
 
 [editor]
 pose_tool = "Pose"
+draw_bone_chain = "Draw Bone Chain"
 warp_frame_done = "Done"
 warp_frame_adjust_notice = "Adjust frame · shape unchanged"
 edit_original_points = "Edit original points"
@@ -1209,6 +1210,10 @@ stabilize = "Settle chain"
 rename_group = "Rename group"
 
 [authoring]
+bone_parent = "Change Bone Parent"
+bone_parent_preview = "%{old} → %{new}"
+bone_parent_pose_notice = "The setup pose is preserved. Parameter and motion poses may change."
+bone_parent_affected = "Affected objects"
 new_slot = "New Slot"
 new_skin = "New Skin"
 new_placeholder = "New Placeholder"

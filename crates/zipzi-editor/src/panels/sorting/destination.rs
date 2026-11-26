@@ -32,6 +32,7 @@ struct MoveDestinationPicker {
     context: AuthoringContext,
     projection: PaletteProjection,
     resource: bool,
+    bone_parent: bool,
     playback: Option<crate::authoring::PlaybackDialogGuard>,
     sources: Vec<ObjectRef>,
     choices: Vec<Choice>,
@@ -68,6 +69,7 @@ impl MoveDestinationPicker {
                     | ObjectKind::ExpressionEntry
             )
         });
+        let bone_parent = matches!(sources.as_slice(), [bone] if bone.kind == ObjectKind::Bone);
         let context = entity.update(cx, |state, cx| {
             anyhow::ensure!(
                 !state.modal
@@ -96,7 +98,9 @@ impl MoveDestinationPicker {
             Ok::<_, anyhow::Error>(AuthoringContext::capture(&state.editor).unwrap())
         })?;
         let doc = entity.read(cx).editor.document().unwrap();
-        let destinations = if resource {
+        let destinations = if bone_parent {
+            doc.bone_parent_destinations(&sources[0])?
+        } else if resource {
             doc.animation_resource_destinations(&sources[0])?
         } else {
             doc.palette_move_destinations(projection)?
@@ -155,6 +159,7 @@ impl MoveDestinationPicker {
                 context,
                 projection,
                 resource,
+                bone_parent,
                 playback,
                 sources,
                 choices,
@@ -171,7 +176,12 @@ impl MoveDestinationPicker {
         form_dialog::open(
             view.clone(),
             FormDialogOptions {
-                title: t!("authoring.move_to").into_owned(),
+                title: if bone_parent {
+                    t!("authoring.bone_parent")
+                } else {
+                    t!("authoring.move_to")
+                }
+                .into_owned(),
                 submit_label: t!("authoring.move_submit").into(),
                 footer_id: "move-destination-footer",
                 cancel_id: "move-destination-cancel",
@@ -215,7 +225,10 @@ impl MoveDestinationPicker {
             self.plans_built += 1;
         }
         let doc = state.editor.document().unwrap();
-        if self.resource {
+        if self.bone_parent {
+            doc.plan_bone_reparent(self.sources[0].clone(), request.target)
+                .map(SortPlan::BoneParent)
+        } else if self.resource {
             doc.plan_animation_resource_move(
                 &self.sources[0],
                 request.target.as_ref(),
@@ -259,8 +272,11 @@ impl FormDialogView for MoveDestinationPicker {
         move_error(error)
     }
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        // Replan once at execution, even if the footer was previously enabled.
-        let plan = self.plan(cx)?;
+        let plan = if let Ok(SortPlan::BoneParent(plan)) = &self.validation {
+            SortPlan::BoneParent(plan.clone())
+        } else {
+            self.plan(cx)?
+        };
         anyhow::ensure!(!plan.is_noop(), t!("authoring.move_noop"));
         let entity = self.owner.upgrade().unwrap();
         entity.update(cx, |state, cx| {
@@ -269,6 +285,19 @@ impl FormDialogView for MoveDestinationPicker {
                 t!("authoring.move_stale")
             );
             match plan {
+                SortPlan::BoneParent(plan) => {
+                    let result = state.editor.execute_bone_reparent(self.document, &plan)?;
+                    state.present_authoring_result(
+                        self.document,
+                        &result,
+                        crate::authoring::AuthoringPresentation::Moved {
+                            object: plan.outcome.bone.clone(),
+                            projection: PaletteProjection::Deformation,
+                        },
+                        window,
+                        cx,
+                    )?;
+                }
                 SortPlan::Business(plan) => {
                     state.editor.execute_business(self.document, &plan)?;
                 }
@@ -330,6 +359,44 @@ impl Render for MoveDestinationPicker {
                 Ok(plan) if plan.is_noop() => Some(t!("authoring.move_noop").into_owned()),
                 _ => None,
             });
+        let bone_impact =
+            match (&self.validation, self.owner.upgrade()) {
+                (Ok(SortPlan::BoneParent(plan)), Some(owner)) if !plan.is_noop() => {
+                    let document = owner.read(cx).editor.document().unwrap();
+                    let index = document.object_index();
+                    let impact = &plan.outcome;
+                    let parent = |object: Option<&ObjectRef>| {
+                        object
+                            .map(|o| index.name(o).to_owned())
+                            .unwrap_or_else(|| t!("authoring.move_root").into_owned())
+                    };
+                    Some(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_xs()
+                            .child(t!(
+                                "authoring.bone_parent_preview",
+                                old = parent(impact.prior.as_ref()),
+                                new = parent(impact.parent.as_ref())
+                            ))
+                            .child(t!("authoring.bone_parent_pose_notice"))
+                            .when(!impact.affected.is_empty(), |element| {
+                                element.child(t!("authoring.bone_parent_affected")).child(
+                                    div()
+                                        .id("bone-reparent-affected")
+                                        .max_h(px(160.))
+                                        .overflow_y_scroll()
+                                        .children(impact.affected.iter().map(|object| {
+                                            div().child(index.name(object).to_owned())
+                                        })),
+                                )
+                            }),
+                    )
+                }
+                _ => None,
+            };
         div()
             .id("move-destination-picker")
             .test_support()
@@ -359,7 +426,7 @@ impl Render for MoveDestinationPicker {
                 )
             })
             .when(
-                self.validation.as_ref().is_ok_and(|plan| !plan.is_noop()),
+                !self.bone_parent && self.validation.as_ref().is_ok_and(|plan| !plan.is_noop()),
                 |element| {
                     element.child(
                         div()
@@ -369,6 +436,7 @@ impl Render for MoveDestinationPicker {
                     )
                 },
             )
+            .children(bone_impact)
     }
 }
 

@@ -33,6 +33,7 @@ impl Editor {
             || self.editing_context() != Some(crate::EditingContext::Modeling)
             || self.active_tool() != crate::ToolId::Select
             || self.manual_active()
+            || self.bone_chain_active_for(binding)
         {
             return Ok(false);
         }
@@ -205,6 +206,14 @@ impl Editor {
         }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
+        if let CanvasInput::Down { point, .. } = input
+            && self.bone_chain_active_for(binding)
+        {
+            return Ok(ViewportInputUpdate {
+                model_changed: self.draw_bone_chain_at(binding, point)?,
+                capture: None,
+            });
+        }
         if let CanvasInput::Down {
             point,
             shift: false,
@@ -286,6 +295,10 @@ impl Editor {
         point: Option<crate::ViewportPoint>,
     ) -> Result<()> {
         self.validate_modeling_binding(binding)?;
+        if self.bone_chain_active_for(binding) {
+            self.hover_bone_chain(point);
+            return Ok(());
+        }
         if self.viewport_interaction_active() {
             return Ok(());
         }

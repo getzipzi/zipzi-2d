@@ -217,17 +217,17 @@ mod authoring;
 pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
-    BusinessAction, BusinessDestination, BusinessPlan, CollectionTarget, EditPreview,
-    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, MotionCopyKind,
-    MotionCopyPlan, ObjectAuthoringCapabilities, OperationResult, OrdinaryBindingAction,
-    OrdinaryBindingCapture, OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove,
-    PaletteMoveDestination, PaletteMovePlan, PaletteMovePlanningError, PalettePosition,
-    PalettePreservation, PaletteProjection, PaletteReparentCapture, PaletteReparentPlan,
-    ParameterKeyformAction, PhysicsAuthoringCapabilities, PhysicsChannelAction,
-    PoseAuthoringCapabilities, ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities,
-    SceneAuthoringCapabilities, SceneContentAuthoringCapabilities, SceneObjectCreationPlan,
-    SceneObjectType, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
-    TreeDeletionPlan, TreeDeletionTask,
+    BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
+    CollectionTarget, EditPreview, ExpressionAuthoringCapabilities, ExpressionEntryEditToken,
+    FieldCapture, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, OperationResult,
+    OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
+    OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
+    PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
+    PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
+    PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
+    ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
+    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType, TextureInfo,
+    TreeDeletionCancellation, TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask,
 };
 mod edits;
 mod glue;

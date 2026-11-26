@@ -288,6 +288,94 @@ impl DocumentBuilder {
         })
     }
 
+    /// Preserve the bind and setup geometry when changing a native bone parent.
+    pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
+        self.write(|this| {
+            let mut record = this
+                .content
+                .bones
+                .get(id)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+            this.authoring_unlocked(id)?;
+            if record.bone.parent_id == parent {
+                return Ok(());
+            }
+            if let Some(parent) = &parent {
+                let target = this
+                    .content
+                    .bones
+                    .get(parent)
+                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
+                if target.part_id != record.part_id {
+                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
+                }
+                this.authoring_unlocked(parent)?;
+            }
+            let baseline = this.preview()?;
+            let rig = baseline.rig().expect("ordered bone");
+            let prepared = baseline
+                .prepared_rig()
+                .map_err(Clone::clone)?
+                .expect("bone rig");
+            let tree = prepared.bone_tree();
+            let bind = tree.evaluate(tree.setup())?;
+            let index = rig
+                .bones
+                .iter()
+                .position(|bone| bone.id == id)
+                .expect("ordered bone");
+            let mut subtree = BTreeSet::from([id]);
+            for &slot in tree.preorder() {
+                let bone = &rig.bones[slot];
+                if bone
+                    .parent_id
+                    .as_deref()
+                    .is_some_and(|p| subtree.contains(p))
+                {
+                    this.authoring_unlocked(&bone.id)?;
+                    subtree.insert(&bone.id);
+                }
+            }
+            if parent.as_deref().is_some_and(|p| subtree.contains(p)) {
+                return Err(Status::error("BONE_CYCLE", id));
+            }
+            let new_parent = parent.as_ref().map(|id| {
+                bind[rig
+                    .bones
+                    .iter()
+                    .position(|bone| bone.id == *id)
+                    .expect("validated parent")]
+            });
+            let cannot_preserve = || Status::error("BONE_SETUP_NOT_PRESERVED", id);
+            record.bone.setup = bind[index]
+                .setup_under(new_parent, record.bone.inherit, record.bone.setup)
+                .ok_or_else(cannot_preserve)?;
+            record.bone.parent_id = parent;
+            this.put_bone_record(record);
+            let candidate = this.preview()?;
+            let candidate = candidate
+                .prepared_rig()
+                .map_err(Clone::clone)?
+                .expect("bone rig");
+            let candidate_bind = candidate
+                .bone_tree()
+                .evaluate(candidate.bone_tree().setup())?;
+            let matches = |old: &[crate::skeleton::BoneWorld],
+                           new: &[crate::skeleton::BoneWorld]| {
+                old.iter()
+                    .zip(new)
+                    .all(|(&old, &new)| new.matches_authoring_pose(old))
+            };
+            if !matches(&bind, &candidate_bind)
+                || !matches(prepared.setup_worlds(), candidate.setup_worlds())
+            {
+                return Err(cannot_preserve());
+            }
+            Ok(())
+        })
+    }
+
     pub(super) fn bone_presentation_only(&self, id: &str) -> bool {
         self.base
             .bone_record(id)

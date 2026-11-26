@@ -18,6 +18,11 @@ pub enum TimelineCommand {
         selected_key: Option<TimelineKeyRef>,
         value: f32,
     },
+    WriteBoneTranslation {
+        bone: String,
+        selected_keys: [Option<TimelineKeyRef>; 2],
+        values: [Option<f32>; 2],
+    },
     InsertKey {
         channel: TimelineChannelId,
         track_id: Option<String>,
@@ -107,6 +112,13 @@ impl TimelineCommand {
                 track_id,
                 selected_key,
             } => format!("write:{channel:?}:{track_id:?}:{selected_key:?}"),
+            Self::WriteBoneTranslation {
+                bone,
+                selected_keys,
+                ..
+            } => {
+                format!("bone-translation:{bone}:{selected_keys:?}")
+            }
             Self::WriteMeshDeform {
                 mesh,
                 vertex,
@@ -151,6 +163,7 @@ pub struct TimelineEdit {
     target: Option<String>,
     track_id: String,
     key_id: String,
+    secondary_bone_ids: [String; 2],
     event_id: String,
 }
 impl TimelineEdit {
@@ -179,6 +192,34 @@ impl TimelineEdit {
             Ok(settings.keys.iter().map(TimelineKeyRef::sdk).collect())
         };
         match command {
+            TimelineCommand::WriteBoneTranslation {
+                bone,
+                selected_keys,
+                values,
+            } => {
+                use zipzi_core::skeleton::BoneChannel;
+                for ((channel, selected), value) in [BoneChannel::X, BoneChannel::Y]
+                    .into_iter()
+                    .zip(selected_keys)
+                    .zip(values)
+                {
+                    if let Some(value) = value {
+                        self.write(
+                            projection,
+                            &mut clip,
+                            &mut curves,
+                            &TimelineChannelId::Bone {
+                                bone_id: bone.clone(),
+                                channel,
+                            },
+                            None,
+                            selected.as_ref(),
+                            Some(*value),
+                            false,
+                        )?;
+                    }
+                }
+            }
             TimelineCommand::WriteMeshDeform {
                 mesh,
                 vertex,
@@ -550,11 +591,16 @@ impl TimelineEdit {
                     }]));
                 }
             } else {
+                let (track_id, key_id) = if *component == zipzi_core::skeleton::BoneChannel::Y {
+                    (&self.secondary_bone_ids[0], &self.secondary_bone_ids[1])
+                } else {
+                    (&self.track_id, &self.key_id)
+                };
                 curves.push(MotionCurveEdit::WriteBoneKey {
                     bone: bone_id.clone(),
                     channel: *component,
-                    track_id: self.track_id.clone(),
-                    key_id: self.key_id.clone(),
+                    track_id: track_id.clone(),
+                    key_id: key_id.clone(),
                     time,
                     value,
                 });
@@ -924,6 +970,7 @@ impl Editor {
             target: None,
             track_id: uuid::Uuid::new_v4().to_string(),
             key_id: uuid::Uuid::new_v4().to_string(),
+            secondary_bone_ids: std::array::from_fn(|_| uuid::Uuid::new_v4().to_string()),
             event_id: uuid::Uuid::new_v4().to_string(),
         });
         session.animation.playback.set_candidate(Some(identity));
@@ -1018,9 +1065,12 @@ impl Editor {
                 textures: edit.source.textures.clone(),
                 candidate: Some(Arc::new(snapshot)),
             });
-            let incremental = matches!(command, TimelineCommand::WriteValue { .. })
-                .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
-                .flatten();
+            let incremental = matches!(
+                command,
+                TimelineCommand::WriteValue { .. } | TimelineCommand::WriteBoneTranslation { .. }
+            )
+            .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
+            .flatten();
             let projection = Arc::new(match incremental {
                 Some(projection) => projection,
                 None => TimelineProjection::from_clip(&session.document, &candidate)?,
@@ -1029,6 +1079,7 @@ impl Editor {
             let may_insert = matches!(
                 command,
                 TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::WriteBoneTranslation { .. }
                     | TimelineCommand::InsertKey { .. }
                     | TimelineCommand::WriteMeshDeform { .. }
             );

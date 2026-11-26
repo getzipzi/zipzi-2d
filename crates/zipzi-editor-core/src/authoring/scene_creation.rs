@@ -229,7 +229,7 @@ impl Document {
             });
         }
         if kind == SceneObjectType::Bone {
-            return self.plan_bone_creation(projection, name, selection, empty_origin);
+            return self.plan_bone_creation(projection, name, selection, empty_origin, None);
         }
         if projection == PaletteProjection::Deformation {
             anyhow::ensure!(
@@ -409,6 +409,7 @@ impl Document {
         name: String,
         selection: &[ObjectRef],
         empty_origin: Option<crate::ModelPoint>,
+        endpoints: Option<[[f64; 2]; 2]>,
     ) -> anyhow::Result<SceneObjectCreationPlan> {
         let name = name.trim();
         anyhow::ensure!(!name.is_empty(), "Object name is required");
@@ -426,7 +427,7 @@ impl Document {
             }
         }
         let origin = empty_origin.unwrap_or_default();
-        let setup = match &parent {
+        let mut setup = match &parent {
             Some((_, length)) => zipzi_core::skeleton::BoneLocal {
                 x: *length,
                 ..Default::default()
@@ -437,11 +438,26 @@ impl Document {
                 ..Default::default()
             },
         };
+        let length = if let Some([start, end]) = endpoints {
+            let dx = end[0] - start[0];
+            let dy = end[1] - start[1];
+            setup.x = start[0] as f32;
+            setup.y = start[1] as f32;
+            setup.rotation = dy.atan2(dx).to_degrees() as f32;
+            let length = dx.hypot(dy) as f32;
+            anyhow::ensure!(
+                length.is_finite() && length > 0. && setup.is_finite(),
+                "Bone endpoints must define a finite segment"
+            );
+            length
+        } else {
+            crate::deformer::ROTATION_BONE_LENGTH
+        };
         let bone = zipzi_core::skeleton::Bone {
             id: Uuid::new_v4().to_string(),
             name: display_name,
             parent_id: parent.map(|(id, _)| id),
-            length: crate::deformer::ROTATION_BONE_LENGTH,
+            length,
             inherit: Default::default(),
             setup,
         };
@@ -469,6 +485,32 @@ impl Document {
             projection,
             plan: CreationPlan::Skeleton(preview),
         })
+    }
+
+    pub(crate) fn plan_drawn_bone(
+        &self,
+        selection: &ObjectRef,
+        start: crate::ModelPoint,
+        end: crate::ModelPoint,
+        parent_world: Option<zipzi_core::skeleton::BoneWorld>,
+    ) -> anyhow::Result<SceneObjectCreationPlan> {
+        self.ensure_authoring_idle()?;
+        let to_local = |point: crate::ModelPoint| -> anyhow::Result<[f64; 2]> {
+            let point = [f64::from(point.x), f64::from(point.y)];
+            match parent_world {
+                Some(parent) => parent
+                    .inverse_point(point)
+                    .ok_or_else(|| anyhow::anyhow!("Cannot draw in the parent bone's pose space")),
+                None => Ok(point),
+            }
+        };
+        self.plan_bone_creation(
+            PaletteProjection::Organization,
+            "Bone".into(),
+            std::slice::from_ref(selection),
+            None,
+            Some([to_local(start)?, to_local(end)?]),
+        )
     }
 
     /// A selected bone supplies local space. Selecting a Part creates a model-space root.

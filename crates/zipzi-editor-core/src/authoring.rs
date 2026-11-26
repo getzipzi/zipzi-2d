@@ -5,6 +5,9 @@ use super::*;
 mod preview;
 use crate::{ObjectKind, ObjectRef};
 pub use preview::{EditPreview, FieldCapture};
+#[path = "authoring/bone_parent.rs"]
+mod bone_parent;
+pub use bone_parent::{BoneReparentImpact, BoneReparentPlan};
 #[path = "authoring/creation.rs"]
 mod creation;
 #[path = "authoring/scene_creation.rs"]

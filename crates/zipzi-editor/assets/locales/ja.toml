@@ -114,6 +114,7 @@ import_psd = "PSD…"
 
 [editor]
 pose_tool = "ポーズ"
+draw_bone_chain = "ボーンチェーンを描く"
 warp_frame_done = "完了"
 warp_frame_adjust_notice = "枠を調整 · 形状は維持"
 general_properties = "一般"
@@ -1133,6 +1134,10 @@ stabilize = "チェーンを安定させる"
 rename_group = "グループ名を変更"
 
 [authoring]
+bone_parent = "ボーンの親を変更"
+bone_parent_preview = "%{old} → %{new}"
+bone_parent_pose_notice = "セットアップ姿勢を維持します。パラメータやモーションの姿勢は変わる場合があります。"
+bone_parent_affected = "影響を受けるオブジェクト"
 new_slot = "スロットを作成"
 new_skin = "スキンを作成"
 new_placeholder = "プレースホルダーを作成"

@@ -19,6 +19,7 @@ pub(crate) struct CanvasSkeleton {
 pub(crate) struct CanvasBone {
     pub object: ObjectRef,
     pub local: zipzi_core::skeleton::BoneLocal,
+    pub length: f32,
     pub origin: ModelPoint,
     pub tip: ModelPoint,
     pub display: zipzi_core::skeleton::BoneDisplay,
@@ -129,6 +130,7 @@ impl CanvasSkeleton {
                 Some(CanvasBone {
                     object: ObjectRef::new(K::Bone, &bone.id),
                     local: locals[body_order],
+                    length: bone.length,
                     origin: point(world.origin),
                     tip: point(world.point([f64::from(bone.length), 0.])),
                     icon_angle: (-y).atan2(x) as f32 - display.icon_rotation.to_radians(),

@@ -1532,6 +1532,7 @@ impl Editor {
             CancelGesture => {
                 let exit_manual = self.manual_active() && !self.gesture_active();
                 let binding = viewport.unwrap();
+                self.cancel_bone_chain_for(binding);
                 if let Some(token) = self
                     .viewport_interaction
                     .filter(|token| token.binding == binding)

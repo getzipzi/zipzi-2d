@@ -1194,3 +1194,215 @@ fn cubism_import_can_author_native_bones_slots_skins_and_motion() -> anyhow::Res
     assert_eq!(clip.sample(0.5)?.locals[0].rotation, 45.);
     Ok(())
 }
+
+#[test]
+fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::{BoneLocal, Inherit};
+    use zipzi_editor_core::*;
+    let (mut doc, _assets) = support::rectangle_document(false)?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    let part = create(&mut doc, T::Part, &[])?;
+    doc.set_object_property(&mesh, "part_id", serde_json::json!(part.id))?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 480.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    let document = binding.document;
+    editor.set_viewport_zoom(binding, 2., None)?;
+    editor.execute(EditorCommand::SelectObject(part.clone()))?;
+    editor.set_bone_chain_tool(binding, true)?;
+    let draw = |editor: &mut Editor, point: ModelPoint| -> anyhow::Result<_> {
+        let frame = editor.preview_for(binding)?.canvas.unwrap();
+        let point = frame.transform.to_viewport(point);
+        assert!(editor.present_frame(frame));
+        Ok(editor.begin_canvas_gesture(binding, point, false, false, false)?)
+    };
+    let history = editor.document().unwrap().history_lengths().0;
+    assert!(!draw(&mut editor, ModelPoint { x: -20., y: -5. })?.model_changed);
+    assert!(draw(&mut editor, ModelPoint { x: 0., y: -5. })?.model_changed);
+    let arm = editor
+        .document()
+        .unwrap()
+        .context()
+        .selection
+        .clone()
+        .unwrap();
+    assert!(draw(&mut editor, ModelPoint { x: 0., y: 15. })?.model_changed);
+    let forearm = editor
+        .document()
+        .unwrap()
+        .context()
+        .selection
+        .clone()
+        .unwrap();
+    assert!(draw(&mut editor, ModelPoint { x: 10., y: 20. })?.model_changed);
+    let wrist = editor
+        .document()
+        .unwrap()
+        .context()
+        .selection
+        .clone()
+        .unwrap();
+    editor.dispatch(editor.command_for_viewport(
+        CommandId::CancelGesture,
+        binding,
+        CommandSource::Shortcut,
+    ))?;
+    assert!(!editor.bone_chain_active_for(binding));
+    assert_eq!(editor.document().unwrap().history_lengths().0, history + 3);
+    let model = editor.document().unwrap().skeletal_document();
+    assert_eq!(model.bone(&forearm.id).unwrap().setup.x, 20.);
+    assert_eq!(
+        model.bone(&forearm.id).unwrap().parent_id.as_deref(),
+        Some(arm.id.as_str())
+    );
+    assert!((model.bone(&wrist.id).unwrap().setup.x - 20.).abs() < 1e-5);
+
+    editor.execute(EditorCommand::SelectObject(forearm.clone()))?;
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    let tip = frame.transform.to_viewport(ModelPoint { x: 0., y: 15. });
+    assert!(editor.present_frame(frame));
+    let grip = editor
+        .begin_canvas_gesture(binding, tip, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        grip,
+        CanvasInput::Up {
+            point: ViewportPoint {
+                x: tip.x,
+                y: tip.y - 12.,
+            },
+        },
+    )?;
+    let model = editor.document().unwrap().skeletal_document();
+    assert!((model.bone(&forearm.id).unwrap().length - 26.).abs() < 1e-4);
+    assert!((model.bone(&wrist.id).unwrap().setup.x - 20.).abs() < 1e-5);
+
+    let warp = editor.plan_scene_object_creation_in(
+        PaletteProjection::Deformation,
+        T::Warp,
+        "Cuff Warp".into(),
+        std::slice::from_ref(&forearm),
+    )?;
+    let warp = editor
+        .execute_scene_object_creation(document, &warp)?
+        .suggested_selection[0]
+        .clone();
+    let move_mesh = editor.document().unwrap().plan_palette_move(PaletteMove {
+        projection: PaletteProjection::Deformation,
+        sources: vec![mesh.clone()],
+        target: Some(warp.clone()),
+        position: PalettePosition::Inside,
+    })?;
+    editor.execute_palette_move(document, &move_mesh)?;
+    let alternative = editor.plan_scene_object_creation_in(
+        PaletteProjection::Organization,
+        T::Bone,
+        "Other parent".into(),
+        std::slice::from_ref(&part),
+    )?;
+    let alternative = editor
+        .execute_scene_object_creation(document, &alternative)?
+        .suggested_selection[0]
+        .clone();
+    let source = editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .bone(&alternative.id)
+        .unwrap()
+        .clone();
+    let expected_revision = editor.document().unwrap().model_generation();
+    editor.execute(EditorCommand::SetBoneSetup {
+        bone: zipzi_core::skeleton::Bone {
+            inherit: Inherit::Normal,
+            setup: BoneLocal {
+                x: 8.,
+                y: -7.,
+                scale_x: -1.2,
+                scale_y: 1.5,
+                rotation: 37.,
+                shear_x: 13.,
+                ..Default::default()
+            },
+            ..source
+        },
+        expected_revision,
+    })?;
+
+    let before = editor.preview_for(binding)?.scene.runtime_frame;
+    let before_model = editor.document().unwrap().skeletal_document();
+    let plan = editor
+        .document()
+        .unwrap()
+        .plan_bone_reparent(forearm.clone(), Some(alternative.clone()))?;
+    assert_eq!(plan.outcome.prior, Some(arm.clone()));
+    assert!(plan.outcome.affected.contains(&wrist));
+    assert!(plan.outcome.affected.contains(&warp));
+    assert!(plan.outcome.affected.contains(&mesh));
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&forearm.id)
+            .unwrap()
+            .parent_id,
+        Some(arm.id)
+    );
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .plan_bone_reparent(forearm.clone(), Some(wrist.clone()))
+            .is_err()
+    );
+    editor.execute_bone_reparent(document, &plan)?;
+    let after = editor.preview_for(binding)?.scene.runtime_frame;
+    let after_model = editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        after_model.bone(&forearm.id).unwrap().parent_id,
+        Some(alternative.id)
+    );
+    for (a, b) in before_model
+        .prepared_rig()
+        .unwrap()
+        .unwrap()
+        .setup_worlds()
+        .iter()
+        .zip(after_model.prepared_rig().unwrap().unwrap().setup_worlds())
+    {
+        for (u, v) in [
+            (a.origin, b.origin),
+            (a.x_axis, b.x_axis),
+            (a.y_axis, b.y_axis),
+        ] {
+            assert!((u[0] - v[0]).hypot(u[1] - v[1]) < 1e-5);
+        }
+    }
+    let before_mesh = before.drawables.iter().find(|d| d.id == mesh.id).unwrap();
+    let after_mesh = after.drawables.iter().find(|d| d.id == mesh.id).unwrap();
+    for (a, b) in before_mesh.positions.iter().zip(&after_mesh.positions) {
+        assert!((a.x - b.x).hypot(a.y - b.y) < 0.0001);
+    }
+    let root = editor
+        .document()
+        .unwrap()
+        .plan_bone_reparent(forearm.clone(), None)?;
+    editor.execute_bone_reparent(document, &root)?;
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&forearm.id)
+            .unwrap()
+            .parent_id
+            .is_none()
+    );
+    Ok(())
+}

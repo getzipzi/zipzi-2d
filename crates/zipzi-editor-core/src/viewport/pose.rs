@@ -1,25 +1,20 @@
 //! Presented bone controls and pointer-owned drafts shared by both viewports.
+use super::bone_handles::{BoneDrag, BoneHandle};
 use super::*;
-use crate::picking::{CanvasBone, CanvasSkeleton, distance2};
-use crate::property::bone::ROTATION;
+use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::{
-    SceneTrackEvaluation,
-    skeleton::{BoneChannel, BoneRotationBasis},
-};
+use zipzi_core::{SceneTrackEvaluation, skeleton::BoneChannel};
 use zipzi_sdk::Version;
-
-const ROTATION_RING: f32 = 24.;
-const RING_HIT_WIDTH: f32 = 4.;
-const DRAG_THRESHOLD: f32 = 2.;
 
 pub(crate) struct PoseDrag {
     pub(crate) owner: ViewportInteractionToken,
     version: Version,
     preview_revision: u64,
     object: ObjectRef,
-    rotation: PoseRotation,
+    handle: BoneHandle,
+    press: ViewportPoint,
+    drag: Option<BoneDrag>,
     target: PoseTarget,
 }
 
@@ -31,141 +26,9 @@ enum PoseTarget {
     Animation {
         motion: String,
         time: f32,
-        channel: TimelineChannelId,
-        track: Option<String>,
-        key: Option<TimelineKeyRef>,
+        keys: [Option<TimelineKeyRef>; 2],
         draft: Option<TimelineCandidateIdentity>,
     },
-}
-
-struct RotationDrag {
-    press: ViewportPoint,
-    origin: ViewportPoint,
-    basis: BoneRotationBasis,
-    start_pointer: f64,
-    start_value: f32,
-    delta: f64,
-    moving: bool,
-}
-
-enum PoseRotation {
-    Ready(RotationDrag),
-    WaitingForFrame { press: ViewportPoint },
-}
-
-impl RotationDrag {
-    fn direction(origin: ViewportPoint, point: ViewportPoint) -> [f64; 2] {
-        [f64::from(point.x - origin.x), f64::from(origin.y - point.y)]
-    }
-
-    fn new(
-        point: ViewportPoint,
-        transform: ViewportTransform,
-        bone: &CanvasBone,
-        skeleton: &CanvasSkeleton,
-        model: &zipzi_core::state::DocumentState,
-    ) -> Result<Self> {
-        let record = model
-            .bone(&bone.object.id)
-            .ok_or_else(|| anyhow!("Bone no longer exists"))?;
-        let name = &record.name;
-        ensure!(
-            !bone.constrained,
-            "{name}: rotation is driven by a constraint"
-        );
-        let basis = BoneRotationBasis::new(
-            bone.local,
-            record.parent_id.as_ref().map(|id| skeleton.worlds[id]),
-            record.inherit,
-            skeleton.worlds[&bone.object.id],
-        )
-        .ok_or_else(|| anyhow!("{name}: cannot recover rotation from the displayed bone basis"))?;
-        let origin = transform.to_viewport(bone.origin);
-        let start_pointer = basis
-            .angle(Self::direction(origin, point))
-            .ok_or_else(|| anyhow!("{name}: drag away from the joint to rotate"))?;
-        Ok(Self {
-            press: point,
-            origin,
-            basis,
-            start_pointer,
-            start_value: bone.local.rotation,
-            delta: 0.,
-            moving: false,
-        })
-    }
-
-    fn value(&mut self, point: ViewportPoint) -> Result<f32> {
-        ensure!(
-            point.x.is_finite() && point.y.is_finite(),
-            "Invalid pointer position"
-        );
-        if !self.moving && distance2(point, self.press) < DRAG_THRESHOLD.powi(2) {
-            return Ok(self.start_value);
-        }
-        self.moving = true;
-        if distance2(point, self.origin) >= 1.
-            && let Some(angle) = self.basis.angle(Self::direction(self.origin, point))
-        {
-            let delta = angle - self.start_pointer;
-            self.delta = delta + ((self.delta - delta) / 360.).round() * 360.;
-        }
-        let value = (f64::from(self.start_value) + self.delta) as f32;
-        ensure!(value.is_finite(), "Invalid bone rotation");
-        Ok(if self.delta.abs() < 1e-4 {
-            self.start_value
-        } else {
-            value
-        })
-    }
-}
-
-impl CanvasBone {
-    fn ring_hit(&self, transform: ViewportTransform, point: ViewportPoint) -> bool {
-        (distance2(transform.to_viewport(self.origin), point).sqrt() - ROTATION_RING).abs()
-            <= RING_HIT_WIDTH
-    }
-
-    fn rotation_ring(&self, transform: ViewportTransform, overlay: &mut OverlaySnapshot) {
-        let origin = transform.to_viewport(self.origin);
-        let points = (0..=32).map(|i| {
-            let angle = (i as f32) * std::f32::consts::TAU / 32.;
-            let (sin, cos) = angle.sin_cos();
-            ViewportPoint {
-                x: origin.x + cos * ROTATION_RING,
-                y: origin.y + sin * ROTATION_RING,
-            }
-        });
-        let mut previous = None;
-        for point in points {
-            if let Some(a) = previous {
-                overlay.gizmo_lines.push((a, point));
-            }
-            previous = Some(point);
-        }
-    }
-
-    pub(crate) fn overlay(
-        &self,
-        transform: ViewportTransform,
-        selected: bool,
-        hovered: bool,
-    ) -> OverlayBone {
-        OverlayBone {
-            icon_angle: self.icon_angle,
-            icon_size: self.display.icon_size,
-            icon_order: self.icon_order,
-            constrained: self.constrained,
-            zoom: transform.scale,
-            foreground: self.foreground,
-            color: self.display.color,
-            icon: self.display.icon.clone(),
-            origin: transform.to_viewport(self.origin),
-            tip: transform.to_viewport(self.tip),
-            selected,
-            hovered,
-        }
-    }
 }
 
 impl Editor {
@@ -222,7 +85,25 @@ impl Editor {
         };
         bone.rotation_ring(frame.transform, out);
         let label = match document.property_scope(&bone.object) {
-            PropertyScope::Object => "Setup pose".into(),
+            PropertyScope::Object => {
+                if let Some(position) = bone.length_handle(
+                    frame.transform,
+                    frame.geometry.skeleton.worlds[&bone.object.id],
+                ) {
+                    out.handles.push(OverlayHandle {
+                        movement: false,
+                        tangent: false,
+                        rotation: false,
+                        position,
+                        round: false,
+                        hovered: false,
+                        selected: false,
+                        editable: !bone.constrained
+                            && !document.object_state_index().is_locked(&bone.object),
+                    });
+                }
+                "Setup pose".into()
+            }
             PropertyScope::BoneKeyform { binding, samples } => {
                 let model = document.model();
                 model
@@ -257,12 +138,12 @@ impl Editor {
             "{label} · {}",
             document.object_index().name(&bone.object)
         ));
-        if self
+        if let Some(drag) = self
             .pose_drag
             .as_ref()
-            .is_some_and(|drag| drag.owner.binding == frame.version.binding)
+            .filter(|drag| drag.owner.binding == frame.version.binding)
         {
-            out.active_gesture = Some(CanvasGestureKind::Rotate);
+            out.active_gesture = Some(drag.handle.gesture());
         }
     }
 
@@ -302,16 +183,22 @@ impl Editor {
             let selection = animation
                 .pose_selection
                 .as_ref()
-                .map(|object| format!(" · {} · Rotation", document.object_index().name(object)))
+                .map(|object| {
+                    let handle = self
+                        .pose_drag
+                        .as_ref()
+                        .map_or("Rotation / X / Y", |drag| drag.handle.label());
+                    format!(" · {} · {handle}", document.object_index().name(object))
+                })
                 .unwrap_or_default();
             out.pose_label = Some(format!("{name} · Frame {:.3}{selection}", frame));
         }
-        if self
+        if let Some(drag) = self
             .pose_drag
             .as_ref()
-            .is_some_and(|d| d.owner.binding == identity.binding)
+            .filter(|d| d.owner.binding == identity.binding)
         {
-            out.active_gesture = Some(CanvasGestureKind::Rotate);
+            out.active_gesture = Some(drag.handle.gesture());
         }
         out
     }
@@ -337,21 +224,46 @@ impl Editor {
                 && scene.in_isolation_scope(&bone.object)
                 && states.state(&bone.object).visible()
         };
-        let picked = || {
-            let hit = session.modeling.tools.canvas_hit(document, frame, point)?;
-            let HitTarget::Object(object) = hit else {
-                return None;
-            };
-            let (bone, class, _, _) = scene.bone_hits(point, frame.transform, &states).next()?;
-            (class == 1 && bone.object == object && selected(bone)).then_some(bone)
-        };
-        let Some(bone) = scene
+        let length = scene
             .skeleton
             .bones
             .iter()
-            .find(|bone| selected(bone) && bone.ring_hit(frame.transform, point))
-            .or_else(picked)
-        else {
+            .filter(|bone| selected(bone))
+            .find(|bone| {
+                document.property_scope(&bone.object) == PropertyScope::Object
+                    && bone
+                        .length_handle(frame.transform, scene.skeleton.worlds[&bone.object.id])
+                        .is_some_and(|handle| distance2(point, handle) <= 5_f32.powi(2))
+            })
+            .map(|bone| (bone, BoneHandle::Length));
+        let ring = || {
+            scene
+                .skeleton
+                .bones
+                .iter()
+                .find(|bone| selected(bone) && bone.ring_hit(frame.transform, point))
+                .map(|bone| (bone, BoneHandle::Rotation))
+        };
+        let picked = || {
+            let HitTarget::Object(object) =
+                session.modeling.tools.canvas_hit(document, frame, point)?
+            else {
+                return None;
+            };
+            let (bone, class, _, _) = scene.bone_hits(point, frame.transform, &states).next()?;
+            if bone.object != object || !selected(bone) {
+                return None;
+            }
+            let handle = if bone.joint_hit(frame.transform, point) {
+                BoneHandle::Joint
+            } else if class == 1 {
+                BoneHandle::Rotation
+            } else {
+                return None;
+            };
+            Some((bone, handle))
+        };
+        let Some((bone, handle)) = length.or_else(ring).or_else(picked) else {
             return Ok(None);
         };
         let object = bone.object.clone();
@@ -373,13 +285,20 @@ impl Editor {
             "{}: locate or create a parameter keyform",
             document.object_index().name(&object)
         );
+        let expected: PropertyValues = handle
+            .properties()
+            .iter()
+            .zip(handle.baseline(bone))
+            .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
+            .collect();
         let patch = PropertyPatch {
             scope,
-            expected: [(ROTATION.key, PropertyValue::Float(bone.local.rotation))].into(),
-            changes: [(ROTATION.key, PropertyValue::Float(bone.local.rotation))].into(),
+            changes: expected.clone(),
+            expected,
         };
         document.validate_property_preview(&object, &patch)?;
-        let rotation = RotationDrag::new(
+        let drag = BoneDrag::new(
+            handle,
             point,
             frame.transform,
             bone,
@@ -389,7 +308,9 @@ impl Editor {
         self.start_pose_drag(
             binding,
             object,
-            PoseRotation::Ready(rotation),
+            handle,
+            point,
+            Some(drag),
             PoseTarget::Modeling { patch, draft: None },
         )
         .map(Some)
@@ -416,24 +337,33 @@ impl Editor {
             .ok_or_else(|| anyhow!("Wait for the current motion frame"))?;
         let document = self.document().unwrap();
         let states = document.object_state_index();
+        let selected = |bone: &CanvasBone| {
+            animation.pose_selection.as_ref() == Some(&bone.object)
+                && states.state(&bone.object).visible()
+        };
         let picked = geometry
             .skeleton
             .bones
             .iter()
-            .find(|bone| {
-                animation.pose_selection.as_ref() == Some(&bone.object)
-                    && states.state(&bone.object).visible()
-                    && bone.ring_hit(*transform, point)
-            })
-            .map(|bone| (bone, true))
+            .find(|bone| selected(bone) && bone.ring_hit(*transform, point))
+            .map(|bone| (bone, Some(BoneHandle::Rotation)))
             .or_else(|| {
                 geometry
                     .skeleton
                     .hits(point, *transform, &states, |_| true, true)
                     .next()
-                    .map(|(bone, class, _, _)| (bone, class == 1))
+                    .map(|(bone, class, _, _)| {
+                        let handle = if bone.joint_hit(*transform, point) && selected(bone) {
+                            Some(BoneHandle::Joint)
+                        } else if class == 1 {
+                            Some(BoneHandle::Rotation)
+                        } else {
+                            None
+                        };
+                        (bone, handle)
+                    })
             });
-        let Some((bone, rotate)) = picked else {
+        let Some((bone, handle)) = picked else {
             self.active_session_mut()
                 .unwrap()
                 .animation
@@ -442,60 +372,72 @@ impl Editor {
             return Ok(Default::default());
         };
         let object = bone.object.clone();
-        let channel = TimelineChannelId::Bone {
-            bone_id: object.id.clone(),
-            channel: BoneChannel::Rotation,
-        };
+        let channels: Vec<_> = handle
+            .unwrap_or(BoneHandle::Rotation)
+            .channels()
+            .iter()
+            .map(|channel| TimelineChannelId::Bone {
+                bone_id: object.id.clone(),
+                channel: *channel,
+            })
+            .collect();
         let projection = self.timeline_projection().unwrap();
         let view = self.timeline_view().unwrap();
-        let key_target = pose_key_target(&projection, view, &channel, animation.edit_time);
-        let selected = key_target.as_ref().ok().and_then(|(_, key)| key.clone());
-        // An explicitly selected key at the current time retains Timeline's
-        // unsnapped time. All other writes follow the frame grid.
-        let time = if selected.is_some() {
-            animation.edit_time
-        } else {
-            timeline_time(f64::from(animation.edit_time), projection.fps, view.snap)?
+        let selected = |i: usize| {
+            channels.get(i).and_then(|channel| {
+                let channel = projection.channel(channel)?;
+                view.keys
+                    .iter()
+                    .find(|key| {
+                        channel.tracks.contains(&key.track_id)
+                            && projection
+                                .key(key)
+                                .is_some_and(|k| k.time == f64::from(shown_time))
+                    })
+                    .cloned()
+            })
         };
-        let rotation = rotate.then(|| {
+        let keys = [selected(0), selected(1)];
+        // A selected key at this time allows an explicit unsnapped write.
+        let time = if keys.iter().any(Option::is_some) {
+            shown_time
+        } else {
+            timeline_time(f64::from(shown_time), projection.fps, view.snap)?
+        };
+        let drag = handle.map(|handle| {
             ensure!(
                 !states.is_locked(&object),
                 "{} is locked",
                 document.object_index().name(&object)
             );
-            let row = projection
-                .channel(&channel)
-                .ok_or_else(|| anyhow!("Missing rotation channel"))?;
-            ensure!(
-                row.editable,
-                "{}: rotation channel is read-only",
-                document.object_index().name(&object)
-            );
+            for (channel, key) in channels.iter().zip(&keys) {
+                validate_pose_channel(&projection, channel, key.as_ref(), time)?;
+            }
             if time == shown_time {
-                RotationDrag::new(
+                BoneDrag::new(
+                    handle,
                     point,
                     *transform,
                     bone,
                     &geometry.skeleton,
                     &document.model(),
                 )
-                .map(PoseRotation::Ready)
+                .map(Some)
             } else {
-                Ok(PoseRotation::WaitingForFrame { press: point })
+                Ok(None)
             }
         });
         let session = self.active_session_mut().unwrap();
         session.animation.playback.pose_selection = Some(object.clone());
         session.animation.playback.inspected = None;
         let timeline = session.animation.timeline.current_mut().unwrap();
-        timeline.view.keys = selected.into_iter().collect();
+        timeline.view.keys = keys.iter().flatten().cloned().collect();
         timeline.view.events.clear();
-        timeline.reveal_channel(&channel);
-        let Some(rotation) = rotation else {
+        timeline.reveal_channels(&channels);
+        let Some(handle) = handle else {
             return Ok(Default::default());
         };
-        let rotation = rotation?;
-        let (track, key) = key_target?;
+        let drag = drag.transpose()?.flatten();
         if shown_time != time {
             ensure!(
                 f64::from(time) <= projection.display_end,
@@ -506,13 +448,13 @@ impl Editor {
         self.start_pose_drag(
             binding,
             object,
-            rotation,
+            handle,
+            point,
+            drag,
             PoseTarget::Animation {
                 motion,
                 time,
-                channel,
-                track,
-                key,
+                keys,
                 draft: None,
             },
         )
@@ -542,7 +484,9 @@ impl Editor {
         &mut self,
         binding: ViewportBinding,
         object: ObjectRef,
-        rotation: PoseRotation,
+        handle: BoneHandle,
+        press: ViewportPoint,
+        drag: Option<BoneDrag>,
         target: PoseTarget,
     ) -> Result<ViewportInputUpdate> {
         ensure!(self.pose_drag.is_none(), "Finish the captured pose gesture");
@@ -552,7 +496,9 @@ impl Editor {
             version: self.document().unwrap().session.version(),
             preview_revision: self.document().unwrap().preview_revision(),
             object,
-            rotation,
+            handle,
+            press,
+            drag,
             target,
         });
         Ok(ViewportInputUpdate {
@@ -669,7 +615,7 @@ impl Editor {
 
 impl PoseDrag {
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
-        if let PoseRotation::WaitingForFrame { press } = self.rotation {
+        if self.drag.is_none() {
             let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding)
             else {
                 return Ok(false);
@@ -680,26 +626,28 @@ impl PoseDrag {
                 .iter()
                 .find(|b| b.object == self.object)
                 .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
-            self.rotation = PoseRotation::Ready(RotationDrag::new(
-                press,
+            self.drag = Some(BoneDrag::new(
+                self.handle,
+                self.press,
                 *transform,
                 bone,
                 &geometry.skeleton,
                 &editor.document().unwrap().model(),
             )?);
         }
-        let PoseRotation::Ready(rotation) = &mut self.rotation else {
-            unreachable!("A displayed write frame initializes rotation");
-        };
-        let value = rotation.value(point)?;
-        if value == rotation.start_value {
+        let values = self.drag.as_mut().unwrap().changes(point)?;
+        if values.iter().all(Option::is_none) {
             return Ok(self.cancel(editor));
         }
         match &mut self.target {
             PoseTarget::Modeling { patch, draft } => {
-                patch
-                    .changes
-                    .insert(ROTATION.key, PropertyValue::Float(value));
+                patch.changes = self
+                    .handle
+                    .properties()
+                    .iter()
+                    .zip(values)
+                    .filter_map(|(spec, value)| Some((spec.key, PropertyValue::Float(value?))))
+                    .collect();
                 if draft.is_none() {
                     *draft = Some(editor.begin_property_edit(
                         editor.editing_context_token().unwrap(),
@@ -713,28 +661,30 @@ impl PoseDrag {
                     *draft = None;
                 }
             }
-            PoseTarget::Animation {
-                channel,
-                track,
-                key,
-                draft,
-                ..
-            } => {
+            PoseTarget::Animation { keys, draft, .. } => {
                 let document = self.owner.binding.document;
                 if draft.is_none() {
                     *draft = Some(editor.begin_timeline_edit(document, "Pose bone")?);
                 }
                 let id = draft.unwrap();
-                editor.update_timeline_edit(
-                    document,
-                    id,
+                let command = if self.handle == BoneHandle::Joint {
+                    TimelineCommand::WriteBoneTranslation {
+                        bone: self.object.id.clone(),
+                        selected_keys: keys.clone(),
+                        values,
+                    }
+                } else {
                     TimelineCommand::WriteValue {
-                        channel: channel.clone(),
-                        track_id: track.clone(),
-                        selected_key: key.clone(),
-                        value,
-                    },
-                )?;
+                        channel: TimelineChannelId::Bone {
+                            bone_id: self.object.id.clone(),
+                            channel: BoneChannel::Rotation,
+                        },
+                        track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
+                        selected_key: keys[0].clone(),
+                        value: values[0].unwrap(),
+                    }
+                };
+                editor.update_timeline_edit(document, id, command)?;
                 if finish {
                     editor.finish_timeline_edit(document, id)?;
                     *draft = None;
@@ -760,44 +710,28 @@ impl PoseDrag {
     }
 }
 
-fn pose_key_target(
+fn validate_pose_channel(
     projection: &TimelineProjection,
-    view: &TimelineViewState,
     channel: &TimelineChannelId,
-    local_time: f32,
-) -> Result<(Option<String>, Option<TimelineKeyRef>)> {
-    let track = projection
+    selected: Option<&TimelineKeyRef>,
+    time: f32,
+) -> Result<()> {
+    let channel = projection
         .channel(channel)
-        .and_then(|c| c.tracks.first())
-        .cloned();
-    let selected = track
-        .as_ref()
-        .and_then(|track| {
-            view.keys.iter().find(|key| {
-                key.track_id == *track
-                    && projection
-                        .key(key)
-                        .is_some_and(|k| k.time == f64::from(local_time))
-            })
-        })
-        .cloned();
-    let write_time = if selected.is_some() {
-        local_time
-    } else {
-        timeline_time(f64::from(local_time), projection.fps, view.snap)?
-    };
-    if let Some(track) = track.as_ref() {
+        .ok_or_else(|| anyhow!("Missing bone channel"))?;
+    ensure!(channel.editable, "{} is read-only", channel.name);
+    if let Some(track) = channel.tracks.first() {
         ensure!(
             selected.is_some()
                 || projection.tracks[track]
                     .keys
                     .iter()
-                    .filter(|key| key.time == f64::from(write_time))
+                    .filter(|key| key.time == f64::from(time))
                     .take(2)
                     .count()
                     < 2,
             "Select a specific key at this time in the Timeline"
         );
     }
-    Ok((track, selected))
+    Ok(())
 }

@@ -108,7 +108,11 @@ impl Editor {
             .zip(self.active_session())
             .map_or_else(Default::default, |(frame, session)| {
                 let mut overlay = session.overlay(frame);
-                self.add_modeling_pose_overlay(frame, &mut overlay);
+                if self.bone_chain_active_for(binding) {
+                    self.add_bone_chain_overlay(frame, &mut overlay);
+                } else {
+                    self.add_modeling_pose_overlay(frame, &mut overlay);
+                }
                 overlay
             })
     }

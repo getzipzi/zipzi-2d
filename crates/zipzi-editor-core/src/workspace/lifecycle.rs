@@ -117,6 +117,13 @@ impl Editor {
         self.editing_context_token() == Some(token)
     }
     pub fn end_editing(&mut self, document: DocumentId, reason: EditingLifecycle) -> Result<()> {
+        if self
+            .bone_chain
+            .as_ref()
+            .is_some_and(|chain| chain.binding.document == document)
+        {
+            self.bone_chain = None;
+        }
         if let Some(token) = self.viewport_interaction.filter(|token| {
             token.binding.document == document
                 && matches!(

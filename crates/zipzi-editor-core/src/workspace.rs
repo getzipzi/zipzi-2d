@@ -55,6 +55,7 @@ pub struct Editor {
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
     pub(crate) viewport_interaction: Option<crate::ViewportInteractionToken>,
     pub(crate) pose_drag: Option<crate::viewport::PoseDrag>,
+    pub(crate) bone_chain: Option<crate::viewport::BoneChain>,
     pub(crate) next_viewport_interaction: u64,
     workspace_revision: u64,
     pub(crate) context_generation: u64,
@@ -131,6 +132,7 @@ impl Editor {
             timeline_scrub_owner: None,
             viewport_interaction: None,
             pose_drag: None,
+            bone_chain: None,
             next_viewport_interaction: 0,
             workspace_revision: 0,
             context_generation: 0,
@@ -337,6 +339,14 @@ impl Editor {
     }
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
+        if matches!(command, EditorCommand::SetTool(_))
+            && self
+                .bone_chain
+                .as_ref()
+                .is_some_and(|chain| chain.binding.document == id)
+        {
+            self.bone_chain = None;
+        }
         ensure!(
             self.entry(id)?.context == crate::EditingContext::Modeling
                 || matches!(

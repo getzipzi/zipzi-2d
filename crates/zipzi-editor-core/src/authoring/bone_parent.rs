@@ -1,0 +1,186 @@
+//! Frozen Bone parent previews shared by the tree and Properties.
+use super::*;
+use crate::{EditPreview, RelationKind};
+use anyhow::{Result, anyhow, ensure};
+use std::collections::HashSet;
+
+#[derive(Clone, Debug)]
+pub struct BoneReparentImpact {
+    pub bone: ObjectRef,
+    pub prior: Option<ObjectRef>,
+    pub parent: Option<ObjectRef>,
+    pub affected: Vec<ObjectRef>,
+}
+
+pub type BoneReparentPlan = EditPreview<BoneReparentImpact>;
+
+impl Document {
+    pub fn bone_parent_destinations(
+        &self,
+        bone: &ObjectRef,
+    ) -> Result<Vec<PaletteMoveDestination>> {
+        let model = self.model();
+        let record = model
+            .bone_record(&bone.id)
+            .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+        let mut destinations = self.palette_move_destinations(PaletteProjection::Deformation)?;
+        destinations.retain(|destination| {
+            destination.object.as_ref().is_none_or(|object| {
+                object.kind == ObjectKind::Bone
+                    && object != bone
+                    && model
+                        .bone_record(&object.id)
+                        .is_some_and(|parent| parent.part_id == record.part_id)
+            })
+        });
+        Ok(destinations)
+    }
+
+    pub fn plan_bone_reparent(
+        &self,
+        bone: ObjectRef,
+        parent: Option<ObjectRef>,
+    ) -> Result<BoneReparentPlan> {
+        self.ensure_authoring_idle()?;
+        ensure!(
+            bone.kind == ObjectKind::Bone
+                && parent.as_ref().is_none_or(|o| o.kind == ObjectKind::Bone),
+            "Choose a bone or the model root"
+        );
+        let model = self.model();
+        let record = model
+            .bone(&bone.id)
+            .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+        let index = self.object_index();
+        let prior = record
+            .parent_id
+            .as_ref()
+            .map(|id| ObjectRef::new(ObjectKind::Bone, id));
+        let mut affected = HashSet::new();
+        let mut tree = HashSet::new();
+        let mut pending = vec![bone.clone()];
+        while let Some(parent) = pending.pop() {
+            if !tree.insert(parent.clone()) {
+                continue;
+            }
+            for relation in index.incoming(&parent) {
+                let object = &relation.source;
+                affected.insert(object.clone());
+                if matches!(
+                    relation.kind,
+                    RelationKind::RigParent | RelationKind::DeformParent
+                ) {
+                    pending.push(object.clone());
+                }
+            }
+        }
+        let bones: HashSet<_> = tree
+            .iter()
+            .filter(|o| o.kind == ObjectKind::Bone)
+            .map(|o| o.id.as_str())
+            .collect();
+        let weighted_by_subtree = |skin: &zipzi_core::skeleton::MeshSkinning| {
+            skin.vertices.iter().any(|v| {
+                v.influences
+                    .iter()
+                    .any(|i| bones.contains(i.bind.bone_id.as_str()))
+            })
+        };
+        for id in model.mesh_order() {
+            if model
+                .mesh(id)
+                .and_then(|m| m.skinning.as_deref())
+                .is_some_and(weighted_by_subtree)
+            {
+                affected.insert(ObjectRef::new(ObjectKind::Mesh, id));
+            }
+        }
+        if let Some(rig) = model.rig() {
+            for (id, control) in rig.controls.iter() {
+                if control.skinning.as_ref().is_some_and(weighted_by_subtree) {
+                    affected.insert(ObjectRef::new(ObjectKind::RigAttachment, id));
+                }
+            }
+        }
+        let affected_ids: HashSet<_> = affected
+            .iter()
+            .chain(&tree)
+            .map(|o| o.id.as_str())
+            .collect();
+        let motions: Vec<_> = model
+            .motion_order()
+            .iter()
+            .filter(|id| {
+                model
+                    .motion(id)
+                    .and_then(|m| m.skeletal.as_ref())
+                    .is_some_and(|motion| {
+                        let channels = &motion.channels;
+                        channels
+                            .scalars
+                            .iter()
+                            .any(|track| affected_ids.contains(track.target.as_str()))
+                            || channels
+                                .attachments
+                                .iter()
+                                .any(|track| affected_ids.contains(track.slot.as_str()))
+                            || channels
+                                .deforms
+                                .keys()
+                                .chain(channels.sequences.keys())
+                                .any(|target| affected_ids.contains(target.as_str()))
+                    })
+            })
+            .map(|id| ObjectRef::new(ObjectKind::Motion, id))
+            .collect();
+        affected.extend(motions);
+        affected.remove(&bone);
+        let mut affected: Vec<_> = affected.into_iter().collect();
+        affected
+            .sort_by(|a, b| (a.kind, index.name(a), &a.id).cmp(&(b.kind, index.name(b), &b.id)));
+        let impact = BoneReparentImpact {
+            bone,
+            prior,
+            parent,
+            affected,
+        };
+        let id = impact.bone.id.clone();
+        let parent = impact.parent.as_ref().map(|o| o.id.clone());
+        Ok(EditPreview::prepare(
+            &self.session,
+            "Change bone parent",
+            None,
+            move |commands| {
+                commands.reparent_bone(&id, parent)?;
+                Ok(impact)
+            },
+        )?)
+    }
+
+    fn execute_bone_reparent(&mut self, plan: &BoneReparentPlan) -> Result<OperationResult> {
+        self.ensure_authoring_idle()?;
+        let receipt = plan.publish(&mut self.session)?;
+        self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+        self.context.reconcile(&self.object_index());
+        let mut result = self.authoring_result(receipt);
+        result.suggested_selection = vec![plan.outcome.bone.clone()];
+        Ok(result)
+    }
+}
+
+impl crate::Editor {
+    pub fn execute_bone_reparent(
+        &mut self,
+        document: crate::DocumentId,
+        plan: &BoneReparentPlan,
+    ) -> Result<OperationResult> {
+        self.ensure_authoring_target(document, "Change bone parent")?;
+        ensure!(
+            self.editing_context() == Some(crate::EditingContext::Modeling),
+            "Modeling context changed"
+        );
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|document| document.execute_bone_reparent(plan))
+    }
+}

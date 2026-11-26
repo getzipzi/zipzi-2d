@@ -531,8 +531,7 @@ impl PropertyPatch {
                 .all(|key| document::is_motion_effect_field(*key))
     }
 
-    /// Grid dimensions form one atomic authoring operation; ordinary controls
-    /// retain their single-field candidate ownership.
+    /// Coupled grid dimensions and bone translation share candidate ownership.
     pub(crate) fn preview_key(&self) -> Option<PropertyKey> {
         let first = *self.changes.keys().next()?;
         if self.changes.keys().all(|key| {
@@ -550,6 +549,12 @@ impl PropertyPatch {
             .all(|key| [deformer::BEZIER_COLUMNS.key, deformer::BEZIER_ROWS.key].contains(key))
         {
             Some(deformer::BEZIER_COLUMNS.key)
+        } else if self
+            .changes
+            .keys()
+            .all(|key| [bone::X.key, bone::Y.key].contains(key))
+        {
+            Some(bone::X.key)
         } else {
             (self.changes.len() == 1).then_some(first)
         }

@@ -1185,3 +1185,144 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     near(f64::from(snapped[1].value), 45.);
     Ok(())
 }
+
+#[test]
+fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("joint.zipzi");
+    let mut sdk =
+        crate::support::fixture_session(&id(1), Canvas::new(160., 160., Vec2::default(), 1.))?;
+    crate::support::publish_fixture(&mut sdk, "Two bones and an empty motion", |commands| {
+        crate::support::insert_fixture_part(
+            commands,
+            Part {
+                id: id(2),
+                ..Default::default()
+            },
+        )?;
+        for (id_num, parent, pose) in [
+            (
+                3,
+                None,
+                BoneLocal {
+                    rotation: 90.,
+                    scale_x: -2.,
+                    scale_y: 3.,
+                    ..Default::default()
+                },
+            ),
+            (
+                4,
+                Some(id(3)),
+                BoneLocal {
+                    x: 8.,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            commands.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(id_num),
+                    name: format!("Bone {id_num}"),
+                    length: 10.,
+                    parent_id: parent,
+                    inherit: Default::default(),
+                    setup: pose,
+                },
+            )?;
+        }
+        commands.edit_motion(MotionEdit::Create {
+            id: id(5),
+            name: "Wave".into(),
+            registration_id: id(6),
+            destination: MotionContainer::Root,
+        })
+    })?;
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 420.,
+        height: 360.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    let document = binding.document;
+    editor.set_viewport_zoom(binding, 1., None)?;
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: id(5),
+            entry: None,
+        },
+    )?;
+    editor.set_animation_pose_enabled(document, true)?;
+    let mut evaluator = AnimationEvaluator::default();
+    let mut show = |editor: &mut Editor| -> anyhow::Result<ViewportPoint> {
+        editor.invalidate_animation_requests();
+        let request = editor.animation_request().unwrap();
+        let evaluated = evaluator.evaluate(&request, |_, _| true)?;
+        let (identity, transform) = editor
+            .animation_viewport_request(binding, evaluated.identity)
+            .unwrap();
+        assert!(editor.present_animation_canvas(
+            identity,
+            evaluated.snapshot,
+            Some((evaluated.geometry.unwrap(), transform))
+        ));
+        Ok(editor.animation_pose_overlay(identity).bones[1].origin)
+    };
+    let joint = show(&mut editor)?;
+    let down = |editor: &mut Editor, point| {
+        editor.begin_canvas_gesture(binding, point, false, false, false)
+    };
+    assert!(down(&mut editor, joint)?.capture.is_none());
+    let history = editor.document().unwrap().history_lengths();
+    let token = down(&mut editor, joint)?.capture.unwrap();
+    let target = ViewportPoint {
+        x: joint.x - 9.,
+        y: joint.y + 8.,
+    };
+    editor.update_canvas_gesture(token, CanvasInput::Up { point: target })?;
+    let joint = show(&mut editor)?;
+    assert!((joint.x - target.x).hypot(joint.y - target.y) < 0.0001);
+    assert_eq!(
+        editor.document().unwrap().history_lengths().0,
+        history.0 + 1
+    );
+    let baseline = editor.timeline_projection().unwrap();
+    let track = |channel| {
+        baseline
+            .channel(&TimelineChannelId::Bone {
+                bone_id: id(4),
+                channel,
+            })
+            .unwrap()
+            .tracks[0]
+            .clone()
+    };
+    let x = track(BoneChannel::X);
+    let y = track(BoneChannel::Y);
+    assert_ne!(x, y);
+    assert!((baseline.tracks[&x].keys[0].value - 4.).abs() < 0.0001);
+    assert!((baseline.tracks[&y].keys[0].value - 3.).abs() < 0.0001);
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    let session = editor.document().unwrap().runtime_session_id();
+    crate::support::publish_host(&host, client, session, "Lock the Y channel", |commands| {
+        let state = commands.read_document()?;
+        let mut flags = state.editor_state().clone();
+        flags.objects.entry(y.clone()).or_default().locked = true;
+        commands.replace_editor_state(flags)
+    })?;
+    editor.sync_runtime()?;
+    let joint = show(&mut editor)?;
+    assert!(down(&mut editor, joint).is_err());
+    assert!(editor.timeline_edit().is_none());
+    assert_eq!(
+        editor.timeline_projection().unwrap().tracks[&x].keys[0].value,
+        baseline.tracks[&x].keys[0].value
+    );
+    Ok(())
+}

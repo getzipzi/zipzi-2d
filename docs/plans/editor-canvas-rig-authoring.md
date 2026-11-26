@@ -58,3 +58,4 @@
 ## 实施记录
 
 - 第一批接通 Modeling 与 Animation 的骨旋转。Editor Core 以已呈现的帧验证 setup、参数格点、动作偏移、同帧键身份、吸附、Undo/Redo、Esc 和工作区切换。GPUI 事件测试覆盖“摆姿势”入口、拖动、松手结算和 Esc。
+- 第二批加入“画骨链”、关节平移和 setup 骨长手柄。树和 Properties 共用换父预览。测试核对镜像与五种继承、锁定 Y 时整次平移取消，以及换父前后的 setup 子树矩阵与袖口顶点。GPUI 事件测试覆盖连续落点、预览和 Esc。

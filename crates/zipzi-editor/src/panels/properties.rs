@@ -840,8 +840,33 @@ impl Render for PropertiesPanel {
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();
         let panel = cx.entity();
+        let parent_button = self
+            .target
+            .as_ref()
+            .filter(|target| {
+                target.object.kind == zipzi_editor_core::ObjectKind::Bone
+                    && state.editor.editing_context()
+                        == Some(zipzi_editor_core::EditingContext::Modeling)
+            })
+            .map(|target| {
+                let object = target.object.clone();
+                let owner = self.owner.clone();
+                Button::new("property-bone-parent")
+                    .xsmall()
+                    .label(t!("authoring.bone_parent"))
+                    .disabled(self.disabled || doc.object_state(&object).locked())
+                    .on_click(move |_, window, cx| {
+                        super::sorting::open_bone_parent_picker(
+                            owner.clone(),
+                            object.clone(),
+                            window,
+                            cx,
+                        );
+                    })
+            });
         let summary = self.summary(cx);
         root.child(summary)
+            .children(parent_button)
             .child(
                 div()
                     .id("object-properties")

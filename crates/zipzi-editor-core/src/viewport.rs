@@ -1,4 +1,7 @@
+mod bone_chain;
+mod bone_handles;
 mod identity;
+pub(crate) use bone_chain::BoneChain;
 mod interaction;
 mod pose;
 pub use interaction::*;

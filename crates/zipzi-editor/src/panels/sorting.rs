@@ -118,6 +118,7 @@ struct PaletteDrag {
 
 enum SortPlan {
     Palette(PaletteMovePlan),
+    BoneParent(zipzi_editor_core::BoneReparentPlan),
     Resource(zipzi_editor_core::AnimationLibraryPlan),
     Business(zipzi_editor_core::BusinessPlan),
 }
@@ -125,6 +126,7 @@ impl SortPlan {
     fn is_noop(&self) -> bool {
         match self {
             Self::Palette(p) => p.is_noop(),
+            Self::BoneParent(p) => p.is_noop(),
             Self::Resource(p) => p.is_noop(),
             Self::Business(p) => p.noop,
         }
@@ -1027,6 +1029,15 @@ pub(super) fn move_menu(
         return menu;
     }
     let context = AuthoringContext::capture(&state.editor);
+    if object.kind == ObjectKind::Bone {
+        return menu.item(
+            PopupMenuItem::new(crate::t!("authoring.bone_parent"))
+                .disabled(context.is_none())
+                .on_click(move |_, window, cx| {
+                    open_bone_parent_picker(owner.clone(), object.clone(), window, cx);
+                }),
+        );
+    }
     let sources = state
         .editor
         .document()
@@ -1054,6 +1065,35 @@ pub(super) fn move_menu(
                 }
             }),
     )
+}
+
+pub(super) fn open_bone_parent_picker(
+    owner: WeakEntity<EditorView>,
+    bone: ObjectRef,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(entity) = owner.upgrade() else {
+        return;
+    };
+    let state = entity.read(cx);
+    let Some(context) = AuthoringContext::capture(&state.editor) else {
+        return;
+    };
+    let Some(document) = state.editor.active_id() else {
+        return;
+    };
+    window.defer(cx, move |window, cx| {
+        destination::open(
+            owner,
+            document,
+            context,
+            PaletteProjection::Deformation,
+            vec![bone],
+            window,
+            cx,
+        );
+    });
 }
 
 fn move_error(error: &anyhow::Error) -> String {

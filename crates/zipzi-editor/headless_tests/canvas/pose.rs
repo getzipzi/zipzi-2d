@@ -145,3 +145,119 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn modeling_chain_tool_previews_and_commits_each_canvas_segment(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{EditorCommand, ViewportPoint};
+    let (document, assets) = document_fixture::rectangle_document(false).unwrap();
+    let h = setup_with_document(cx, document, assets);
+    h.view.update(cx, |view, cx| {
+        let document = view.editor.active_id().unwrap();
+        let plan = view
+            .editor
+            .plan_scene_object_creation_in(
+                PaletteProjection::Organization,
+                SceneObjectType::Part,
+                "Sleeve".into(),
+                &[],
+            )
+            .unwrap();
+        let result = view
+            .editor
+            .execute_scene_object_creation(document, &plan)
+            .unwrap();
+        view.editor
+            .execute(EditorCommand::SelectObject(
+                result.suggested_selection[0].clone(),
+            ))
+            .unwrap();
+        view.redraw(cx);
+    });
+    super::common::present_canvas(&h, cx);
+    let (center, elbow, wrist, history) = cx
+        .update_window(h.window, |_, window, cx| {
+            window.click("draw-bone-chain", cx);
+            window.render_frame(cx);
+            let model = &h.view.read(cx).editor;
+            assert!(model.bone_chain_active_for(model.primary_viewport_binding().unwrap()));
+            let history = model.document().unwrap().history_lengths().0;
+            let center = window.find("canvas-body").bounds().center();
+            let elbow = center + point(px(36.), px(-19.));
+            let wrist = elbow + point(px(31.), px(11.));
+            for input in [
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: center,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: center,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                MouseMoveEvent {
+                    position: elbow,
+                    pressed_button: None,
+                    modifiers: Default::default(),
+                }
+                .to_platform_input(),
+            ] {
+                window.dispatch_event(input, cx);
+            }
+            assert!(!h.view.read(cx).editor.overlay().gizmo_lines.is_empty());
+            (center, elbow, wrist, history)
+        })
+        .unwrap();
+    for position in [elbow, wrist] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        })
+        .unwrap();
+        super::common::present_canvas(&h, cx);
+    }
+    cx.update_window(h.window, |_, window, cx| {
+        let editor = &h.view.read(cx).editor;
+        let overlay = editor.overlay();
+        assert_eq!(overlay.bones.len(), 2);
+        let canvas = window.find("canvas-body").bounds().origin;
+        let project = |p: gpui_kit::Point<gpui_kit::Pixels>| ViewportPoint {
+            x: (p.x - canvas.x).as_f32(),
+            y: (p.y - canvas.y).as_f32(),
+        };
+        let close = |a: ViewportPoint, b: ViewportPoint| (a.x - b.x).hypot(a.y - b.y) < 0.001;
+        assert!(close(overlay.bones[0].origin, project(center)));
+        assert!(close(overlay.bones[0].tip, project(elbow)));
+        assert!(close(overlay.bones[1].tip, project(wrist)));
+        assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
+        window.press("escape", cx);
+        let editor = &h.view.read(cx).editor;
+        assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
+        assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
+    })
+    .unwrap();
+}

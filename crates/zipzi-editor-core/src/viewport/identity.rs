@@ -236,6 +236,13 @@ impl Editor {
             .active_id()
             .filter(|_| !self.is_busy() && !self.exiting());
         self.viewports.refresh(document);
+        if self
+            .bone_chain
+            .as_ref()
+            .is_some_and(|chain| !self.bone_chain_active_for(chain.binding))
+        {
+            self.bone_chain = None;
+        }
         if let Some(token) = self.viewport_interaction.filter(|token| {
             !self.viewport_binding_valid(token.binding)
                 || (token.kind == ViewportInteractionKind::Pose
