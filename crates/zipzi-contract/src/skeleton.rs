@@ -231,7 +231,16 @@ pub enum Inherit {
 }
 
 /// Translation in model units, angles in counterclockwise degrees, scales as factors.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, zipzi_api_derive::ApiShape)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct BoneLocal {
     pub x: f32,
     pub y: f32,

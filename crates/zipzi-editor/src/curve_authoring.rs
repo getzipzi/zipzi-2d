@@ -67,6 +67,9 @@ pub(crate) fn settings_hint(settings: &TimelineCurveSettings) -> String {
         trailing = settings.trailing_keys
     )
     .into_owned();
+    if settings.sampled {
+        hint.push_str(&format!(" · {}", t!("timeline.sampled_curve")));
+    }
     if settings.constant()
         && matches!(
             settings.frame_step,

@@ -97,6 +97,9 @@ impl PropertyTarget {
         if self.object.kind == ObjectKind::Deformer {
             return deformer::definition(self, editor);
         }
+        if self.object.kind == ObjectKind::Bone {
+            return bone::definition(&self.scope);
+        }
         if self.object.kind == ObjectKind::PhysicsGroup {
             return physics::definition(editor, &self.object);
         }

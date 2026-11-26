@@ -375,6 +375,17 @@ impl Model<'_> {
                         }
                     }
                 }
+                SceneTrack::Bone {
+                    target_id,
+                    keyforms,
+                } => {
+                    *target_id = mapped(map, target_id);
+                    for form in keyforms {
+                        for sample in &mut form.samples {
+                            *sample = mapped(map, sample);
+                        }
+                    }
+                }
             }
             plan.delta.scene_bindings.push(b);
         }

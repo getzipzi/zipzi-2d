@@ -1,8 +1,8 @@
 use super::*;
 use anyhow::{Result, ensure};
-use zipzi_animation::CompiledCurve;
 use zipzi_animation::motion_bezier_time_is_monotonic;
 use zipzi_animation::sample_motion_curve;
+use zipzi_animation::{CompiledCurve, MotionEditingPreview};
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, MotionSegment, supported_model_motion_channel,
@@ -37,6 +37,7 @@ pub struct TimelineKey {
     pub time: f64,
     pub value: f32,
     pub outgoing: Option<MotionInterpolation>,
+    pub outgoing_sampled: bool,
     pub preset: Option<zipzi_core::document::MotionEasingPreset>,
     pub frame_step: zipzi_core::document::MotionFrameStep,
     pub outgoing_locked: bool,
@@ -62,6 +63,9 @@ pub struct TimelineTrack {
     key_indices: HashMap<String, usize>,
 }
 impl TimelineTrack {
+    pub fn bone_curve(&self) -> Option<&ScalarCurve> {
+        self.bone_curve.as_ref()
+    }
     pub fn visible_keys(&self, start: f64, end: f64) -> &[TimelineKey] {
         let left = self.keys.partition_point(|key| key.time < start);
         let right = self.keys.partition_point(|key| key.time <= end);
@@ -110,6 +114,71 @@ pub struct TimelineProjection {
     pub tracks: HashMap<String, Arc<TimelineTrack>>,
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
+    bone_preview: Option<Arc<TimelineBonePreview>>,
+}
+
+struct TimelineBonePreview {
+    model: zipzi_core::state::DocumentState,
+    bone_slots: HashMap<String, usize>,
+    clip: MotionClip,
+    sample: std::sync::Mutex<BonePreviewSample>,
+}
+
+impl std::fmt::Debug for TimelineBonePreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TimelineBonePreview")
+            .field("motion", &self.clip.id)
+            .finish_non_exhaustive()
+    }
+}
+
+struct BonePreviewSample {
+    preview: MotionEditingPreview,
+    time: Option<f32>,
+    locals: Vec<zipzi_core::skeleton::BoneLocal>,
+}
+
+impl TimelineBonePreview {
+    fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClip) -> Option<Self> {
+        let rig = model.rig()?;
+        if !model.scene_binding_order().iter().any(|id| {
+            let binding = model.scene_binding(id).expect("ordered scene binding");
+            matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
+                && !binding.track.is_empty()
+        }) {
+            return None;
+        }
+        Some(Self {
+            model: model.clone(),
+            bone_slots: rig
+                .bones
+                .iter()
+                .enumerate()
+                .map(|(index, bone)| (bone.id.clone(), index))
+                .collect(),
+            clip: clip.clone(),
+            sample: std::sync::Mutex::new(BonePreviewSample {
+                preview: MotionEditingPreview::new(model),
+                time: None,
+                locals: vec![],
+            }),
+        })
+    }
+
+    fn local(&self, bone: &str, time: f32) -> Result<zipzi_core::skeleton::BoneLocal> {
+        let mut sample = self
+            .sample
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Bone preview lock poisoned"))?;
+        if sample.time != Some(time) {
+            let snapshot = sample.preview.sample_clip(Some(&self.clip), time)?;
+            sample.locals = zipzi_core::evaluation::sample_bone_base(&self.model, |id| {
+                snapshot.parameters.get(id).copied()
+            })?;
+            sample.time = Some(time);
+        }
+        Ok(sample.locals[self.bone_slots[bone]])
+    }
 }
 
 impl TimelineProjection {
@@ -122,7 +191,8 @@ impl TimelineProjection {
     ) -> Option<Self> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_incremental_projection");
-        if previous.id != next.id
+        if self.bone_preview.is_some()
+            || previous.id != next.id
             || previous.tracks.len() != next.tracks.len()
             || previous.track_order != next.track_order
             || previous.restricted_beziers != next.restricted_beziers
@@ -212,6 +282,7 @@ impl TimelineProjection {
             tracks: HashMap::new(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
+            bone_preview: TimelineBonePreview::new(&model, clip).map(Arc::new),
         };
         // Preserve execution order within a channel while grouping targets once.
         let mut tracks_by_channel = HashMap::<_, Vec<_>>::new();
@@ -329,6 +400,7 @@ impl TimelineProjection {
                 .iter()
                 .enumerate()
                 .map(|(i, key)| TimelineKey {
+                    outgoing_sampled: false,
                     reference: TimelineKeyRef {
                         clip_id: clip.id.clone(),
                         track_id: track.id.clone(),
@@ -673,6 +745,7 @@ impl TimelineProjection {
                 time: f64::from(time),
                 value,
                 outgoing: None,
+                outgoing_sampled: false,
                 preset: None,
                 frame_step: Default::default(),
                 outgoing_locked: false,
@@ -680,6 +753,22 @@ impl TimelineProjection {
                 outgoing_split_editable: false,
             })
             .collect();
+        if let Some(curve) = &bone_curve {
+            for (index, segment) in curve.segments.iter().enumerate() {
+                let [key, end] = &mut keys[index..index + 2] else {
+                    unreachable!()
+                };
+                key.outgoing_locked = !key.time_editable || !end.time_editable;
+                key.outgoing_sampled = !segment.stepped && !segment.interior.is_empty();
+                key.outgoing = if key.outgoing_sampled {
+                    None
+                } else if segment.stepped {
+                    Some(MotionInterpolation::Stepped)
+                } else {
+                    Some(MotionInterpolation::Linear)
+                };
+            }
+        }
         if protect_adjacent_intervals && track_unlocked {
             let mut previous_locked = false;
             let mut iter = keys.iter_mut().peekable();
@@ -829,19 +918,31 @@ impl TimelineProjection {
     }
 
     /// Convert an authored contribution into the local value shown by the Timeline.
-    pub fn key_input_value(&self, key: &TimelineKey) -> f32 {
+    pub fn key_input_value(&self, key: &TimelineKey) -> Result<f32> {
         let track = &self.tracks[&key.reference.track_id];
         if let TimelineChannelId::Bone { channel, .. } = track.channel {
-            channel.compose(
-                self.channel(&track.channel).unwrap().default_value,
-                key.value,
-            )
+            let base = self.bone_base(self.channel(&track.channel).unwrap(), key.time as f32)?;
+            Ok(channel.compose(base, key.value))
         } else {
-            key.value
+            Ok(key.value)
         }
     }
 
-    pub fn bone_contribution(&self, channel: &TimelineChannel, value: f32) -> Result<f32> {
+    fn bone_base(&self, channel: &TimelineChannel, time: f32) -> Result<f32> {
+        match (&channel.id, &self.bone_preview) {
+            (TimelineChannelId::Bone { bone_id, channel }, Some(preview)) => {
+                Ok(channel.value(preview.local(bone_id, time)?))
+            }
+            _ => Ok(channel.default_value),
+        }
+    }
+
+    pub fn bone_contribution(
+        &self,
+        channel: &TimelineChannel,
+        time: f32,
+        value: f32,
+    ) -> Result<f32> {
         let TimelineChannelId::Bone {
             channel: component, ..
         } = channel.id
@@ -849,7 +950,7 @@ impl TimelineProjection {
             return Ok(value);
         };
         component
-            .contribution(channel.default_value, value)
+            .contribution(self.bone_base(channel, time)?, value)
             .ok_or_else(|| anyhow::anyhow!("Cannot express this value relative to the bone pose"))
     }
     pub fn raw_value(
@@ -882,7 +983,7 @@ impl TimelineProjection {
             }
         };
         match track_id {
-            None => Ok(channel.default_value),
+            None => self.bone_base(channel, time as f32),
             Some(id) => {
                 if let TimelineChannelId::Bone {
                     channel: component, ..
@@ -897,7 +998,7 @@ impl TimelineProjection {
                         time as f32,
                         component.neutral(),
                     );
-                    return Ok(component.compose(channel.default_value, sampled));
+                    return Ok(component.compose(self.bone_base(channel, time as f32)?, sampled));
                 }
                 let curve = self.tracks[id]
                     .curve

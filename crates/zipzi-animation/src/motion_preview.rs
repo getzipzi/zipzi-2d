@@ -695,33 +695,6 @@ impl MotionPreview {
             skeletal_physics,
             &mut self.snapshot,
         )?;
-        if skeletal_physics {
-            let library = &mut self
-                .geometry
-                .get_mut()
-                .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
-                .skeletal;
-            let sample = library
-                .sample(
-                    &self.document,
-                    &self.snapshot.motion_positions,
-                    &self.motion.pose_weights,
-                )
-                .map_err(|s| AnimationError::Evaluation(s.message))?;
-            let prepared = self
-                .document
-                .prepared_rig()
-                .map_err(|s| AnimationError::Evaluation(s.message.clone()))?
-                .expect("physics rig");
-            self.motion.spring_clock += f64::from(dt);
-            self.motion.spring_pose = prepared
-                .advance_physics(
-                    sample.as_ref().map(|p| p.pose(None)).unwrap_or_default(),
-                    self.motion.spring_clock,
-                    &mut self.motion.springs,
-                )
-                .map_err(|s| AnimationError::Evaluation(s.message))?;
-        }
         self.expressions
             .evaluate(&self.document, time, &mut self.snapshot.parameters);
         self.snapshot.active_expressions = self.expressions.active_ids();
@@ -756,6 +729,39 @@ impl MotionPreview {
                 self.physics
                     .reapply_outputs(&self.document, &mut self.snapshot.parameters);
             }
+        }
+        if skeletal_physics {
+            let library = &mut self
+                .geometry
+                .get_mut()
+                .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
+                .skeletal;
+            let base = zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
+                self.snapshot.parameters.get(id).copied()
+            })
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+            let sample = library
+                .sample(
+                    &self.document,
+                    &self.snapshot.motion_positions,
+                    &self.motion.pose_weights,
+                    &base,
+                )
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            let sample = sample.unwrap_or_else(|| crate::skeletal::SkeletalSample::from_base(base));
+            let prepared = self
+                .document
+                .prepared_rig()
+                .map_err(|s| AnimationError::Evaluation(s.message.clone()))?
+                .expect("physics rig");
+            self.motion.spring_clock += f64::from(dt);
+            self.motion.spring_pose = prepared
+                .advance_physics(
+                    sample.pose(None),
+                    self.motion.spring_clock,
+                    &mut self.motion.springs,
+                )
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
         }
         self.pose.update(
             &self.document,
@@ -1046,17 +1052,21 @@ impl MotionPreview {
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
+        let base = zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
+            values.get(id).copied()
+        })
+        .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut sampled = skeletal
             .sample(
                 &self.document,
                 &self.snapshot.motion_positions,
                 &self.motion.pose_weights,
+                &base,
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         if self.physics_enabled && self.skeletal_physics {
-            let rig = self.document.rig().expect("physics rig");
             sampled
-                .get_or_insert_with(|| crate::skeletal::SkeletalSample::setup(rig))
+                .get_or_insert_with(|| crate::skeletal::SkeletalSample::from_base(base))
                 .channels
                 .physics
                 .clone_from(&self.motion.spring_pose);

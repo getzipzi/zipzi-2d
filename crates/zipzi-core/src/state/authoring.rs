@@ -96,6 +96,7 @@ impl DocumentBuilder {
                 SceneKeyform::Warp(f) => (&mut f.keys, &mut f.samples),
                 SceneKeyform::Rotation(f) => (&mut f.keys, &mut f.samples),
                 SceneKeyform::Part(f) => (&mut f.keys, &mut f.samples),
+                SceneKeyform::Bone(f) => (&mut f.keys, &mut f.samples),
             };
             coordinates(&binding.axes, keys, samples)?;
 

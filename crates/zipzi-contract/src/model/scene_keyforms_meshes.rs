@@ -107,6 +107,27 @@ pub struct PartKeyform {
     /// Drawing-order coordinate; distinct from the final evaluated render_order.
     pub draw_order: f32,
 }
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    Default,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+/// Bone-local pose at one combination of ordinary parameter samples.
+pub struct BoneKeyform {
+    /// Numeric coordinates derived from samples when admitting the binding.
+    #[serde(skip)]
+    pub keys: Vec<f32>,
+    /// Stable sample IDs in active binding-axis order.
+    pub samples: Vec<String>,
+    /// Absolute local pose evaluated before motion contributions and constraints.
+    pub local: crate::skeleton::BoneLocal,
+}
 /// A single typed replacement; a track only accepts its matching variant.
 #[derive(
     Debug,
@@ -134,6 +155,8 @@ pub enum SceneKeyform {
         /// Complete Part ordinary-binding keyform; samples identify the active axis combination.
         PartKeyform,
     ),
+    /// Replace a Bone track sample.
+    Bone(BoneKeyform),
 }
 
 #[derive(

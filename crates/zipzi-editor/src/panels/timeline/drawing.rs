@@ -2,6 +2,7 @@ use super::*;
 use zipzi_animation::CompiledSegment;
 use zipzi_animation::sample_motion_curve;
 use zipzi_contract::kernel_commands::MotionBezierHandle;
+use zipzi_editor_core::TimelineChannelId;
 
 #[derive(Clone)]
 pub(super) enum Hit {
@@ -86,9 +87,15 @@ impl Scene {
                             self.key.time,
                             self.key.size.width.as_f32(),
                         ) as f32;
-                        let curve = track.curve.as_ref()?;
-                        let index = curve.segment_index(time);
-                        (index < curve.segments.len()).then(|| track.keys[index].reference.clone())
+                        let index = if let Some(curve) = &track.curve {
+                            curve.segment_index(time)
+                        } else {
+                            track
+                                .keys
+                                .partition_point(|key| key.time <= f64::from(time))
+                                .checked_sub(1)?
+                        };
+                        (index + 1 < track.keys.len()).then(|| track.keys[index].reference.clone())
                     });
                     closest = Some(Hit::Curve(channel.clone(), key));
                 }
@@ -139,7 +146,7 @@ fn hit_markers_scaled(
 
 #[cfg(test)]
 mod hit_tests {
-    use super::{Hit, Marker, hit_markers, tick_label, ticks};
+    use super::{Hit, Marker, bone_curve_points, hit_markers, tick_label, ticks};
     use gpui_kit::{point, px};
     fn marker(x: f32, id: &str) -> Marker {
         Marker {
@@ -164,6 +171,42 @@ mod hit_tests {
         assert!(hit_markers(&markers, point(px(10.), px(10.))).is_err());
         assert!(
             matches!(hit_markers(&markers, point(px(14.), px(10.))), Ok(Some(Hit::Event(id))) if id == "c")
+        );
+    }
+    #[test]
+    fn sampled_bone_plot_preserves_both_step_edges_and_interior_points() {
+        use zipzi_core::document::MotionPoint;
+        use zipzi_core::skeleton::{ScalarCurve, ScalarSegment};
+        let point = |time, value| MotionPoint { time, value };
+        let curve = ScalarCurve {
+            initial: point(1., 3.),
+            segments: vec![
+                ScalarSegment {
+                    key_id: "last-step".into(),
+                    end: point(2., 7.),
+                    stepped: true,
+                    interior: vec![],
+                },
+                ScalarSegment {
+                    key_id: "end".into(),
+                    end: point(3., 10.),
+                    stepped: false,
+                    interior: vec![point(2.5, 8.)],
+                },
+            ]
+            .into(),
+        };
+        assert_eq!(
+            bone_curve_points(&curve, 0., 0., 2.75),
+            vec![
+                point(0., 0.),
+                point(1., 0.),
+                point(1., 3.),
+                point(2., 3.),
+                point(2., 7.),
+                point(2.5, 8.),
+                point(2.75, 9.),
+            ]
         );
     }
     #[test]
@@ -199,16 +242,29 @@ pub(super) fn curve_height(height: f32, row_height: f32) -> f32 {
     (height - row_height.min(height * 0.2) - 16. * row_height / ROW).max(1.)
 }
 pub(super) fn track_range(projection: &TimelineProjection, track: &str) -> (f64, f64) {
+    let track = &projection.tracks[track];
+    if let (Some(curve), TimelineChannelId::Bone { channel, .. }) =
+        (track.bone_curve(), &track.channel)
+    {
+        let neutral = f64::from(channel.neutral());
+        let (min, max) =
+            std::iter::once(&curve.initial)
+                .chain(curve.segments.iter().flat_map(|segment| {
+                    segment.interior.iter().chain(std::iter::once(&segment.end))
+                }))
+                .map(|point| f64::from(point.value))
+                .fold((neutral, neutral), |(min, max), value| {
+                    (min.min(value), max.max(value))
+                });
+        return if min < max {
+            (min, max)
+        } else {
+            (min - 0.5, max + 0.5)
+        };
+    }
     projection
-        .channel(&projection.tracks[track].channel)
-        .and_then(|channel| channel.range)
-        .map_or((0., 1.), |(a, b)| {
-            if a < b {
-                (a as f64, b as f64)
-            } else {
-                (a as f64 - 0.5, b as f64 + 0.5)
-            }
-        })
+        .channel(&track.channel)
+        .map_or((0., 1.), channel_range)
 }
 pub(super) fn display_value(value: f64, normalized: bool, range: (f64, f64)) -> f64 {
     if normalized {
@@ -271,19 +327,25 @@ impl Timeline {
         let mut min = f64::INFINITY;
         let mut max = f64::NEG_INFINITY;
         for track in selected_tracks(projection, state) {
-            let Some(curve) = track.curve.as_ref() else {
+            if track.curve.is_none() && track.bone_curve().is_none() {
                 continue;
-            };
+            }
             let range = track_range(projection, &track.id);
             for value in [range.0, range.1]
                 .into_iter()
                 .chain(track.keys.iter().map(|key| key.value as f64))
-                .chain(curve.segments.iter().flat_map(|segment| match segment {
-                    CompiledSegment::Bezier {
-                        control1, control2, ..
-                    } => vec![control1.value as f64, control2.value as f64],
-                    _ => vec![],
-                }))
+                .chain(
+                    track
+                        .curve
+                        .iter()
+                        .flat_map(|curve| curve.segments.iter())
+                        .flat_map(|segment| match segment {
+                            CompiledSegment::Bezier {
+                                control1, control2, ..
+                            } => vec![control1.value as f64, control2.value as f64],
+                            _ => vec![],
+                        }),
+                )
             {
                 let value = display_value(value, state.normalized, range);
                 min = min.min(value);
@@ -292,7 +354,7 @@ impl Timeline {
         }
         for channel in unanimated_channels(projection, state) {
             let scale = channel_range(channel);
-            for value in [scale.0, scale.1, channel.default_value as f64] {
+            for value in [scale.0, scale.1, f64::from(curve_default(channel))] {
                 let value = display_value(value, state.normalized, scale);
                 min = min.min(value);
                 max = max.max(value);
@@ -371,9 +433,9 @@ fn build_scene(
         }
     } else {
         for track in selected_tracks(projection, state) {
-            let Some(curve) = track.curve.as_ref() else {
+            if track.curve.is_none() && track.bone_curve().is_none() {
                 continue;
-            };
+            }
             let color = channel_color(projection, &track.channel);
             let scale = track_range(projection, &track.id);
             let y = |value: f32| {
@@ -385,11 +447,32 @@ fn build_scene(
                 ))
             };
             let position = |time: f64, value: f32| point(x(time), y(value));
+            let (start, end) = state.time_range;
+            if let (Some(curve), TimelineChannelId::Bone { channel, .. }) =
+                (track.bone_curve(), &track.channel)
+            {
+                let points = bone_curve_points(curve, channel.neutral(), start, end)
+                    .into_iter()
+                    .map(|p| position(f64::from(p.time), p.value))
+                    .collect();
+                scene.strokes.push(Stroke {
+                    points,
+                    color,
+                    channel: Some(track.channel.clone()),
+                    track: Some(track.id.clone()),
+                });
+                scene
+                    .markers
+                    .extend(track.visible_keys(start, end).iter().map(|key| Marker {
+                        position: position(key.time, key.value),
+                        hit: Hit::Key(key.reference.clone()),
+                    }));
+                continue;
+            }
+            let Some(curve) = &track.curve else { continue };
             // Read through the runtime sampler, including its non-monotonic branch.
             // Step segments get explicit vertical edges rather than diagonal approximations.
             let mut points = vec![];
-            let start = state.time_range.0;
-            let end = state.time_range.1;
             points.push(position(
                 start,
                 sample_motion_curve(curve, start as f32, projection.restricted_beziers),
@@ -523,7 +606,7 @@ fn build_scene(
         }
         for channel in unanimated_channels(projection, state) {
             let value = display_value(
-                channel.default_value as f64,
+                f64::from(curve_default(channel)),
                 state.normalized,
                 channel_range(channel),
             );
@@ -546,6 +629,79 @@ fn build_scene(
     }
     scene
 }
+
+fn curve_default(channel: &TimelineChannel) -> f32 {
+    match channel.id {
+        TimelineChannelId::Bone { channel, .. } => channel.neutral(),
+        _ => channel.default_value,
+    }
+}
+
+fn bone_curve_points(
+    curve: &zipzi_core::skeleton::ScalarCurve,
+    neutral: f32,
+    start: f64,
+    end: f64,
+) -> Vec<zipzi_core::document::MotionPoint> {
+    use zipzi_core::document::MotionPoint;
+    let (start, end) = (start as f32, end as f32);
+    let sample = |time| MotionPoint {
+        time,
+        value: zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral),
+    };
+    let mut points = vec![sample(start)];
+    if curve.initial.time > start && curve.initial.time <= end {
+        points.push(MotionPoint {
+            time: curve.initial.time,
+            value: neutral,
+        });
+        points.push(curve.initial);
+    }
+    let first = curve
+        .segments
+        .partition_point(|segment| segment.end.time < start);
+    let mut left = first
+        .checked_sub(1)
+        .map_or(curve.initial, |i| curve.segments[i].end);
+    for segment in &curve.segments[first..] {
+        if left.time > end {
+            break;
+        }
+        if segment.stepped {
+            points.push(MotionPoint {
+                time: segment.end.time.min(end),
+                value: left.value,
+            });
+        } else {
+            let mut previous = left.time;
+            let ordered = segment.interior.iter().all(|point| {
+                let ordered = point.time > previous && point.time < segment.end.time;
+                previous = point.time;
+                ordered
+            });
+            if ordered {
+                points.extend(
+                    segment
+                        .interior
+                        .iter()
+                        .copied()
+                        .filter(|point| (start..=end).contains(&point.time)),
+                );
+            } else {
+                let a = left.time.max(start);
+                let b = segment.end.time.min(end);
+                points.extend((0..16).map(|index| sample(a + (b - a) * (index as f32 / 16.))));
+            }
+        }
+        if segment.end.time <= end {
+            points.push(segment.end);
+        }
+        left = segment.end;
+    }
+    points.push(sample(end));
+    points
+}
+
 pub(super) fn channel_color(
     projection: &TimelineProjection,
     channel: &zipzi_editor_core::TimelineChannelId,

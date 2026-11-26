@@ -28,7 +28,10 @@ pub(crate) struct CanvasBone {
 }
 
 impl CanvasSkeleton {
-    fn capture(model: &zipzi_core::state::DocumentState) -> Self {
+    fn capture(
+        model: &zipzi_core::state::DocumentState,
+        frame: &zipzi_core::DrawableFrame,
+    ) -> Self {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
@@ -49,10 +52,35 @@ impl CanvasSkeleton {
         let Ok(constrained) = prepared.constrained_bones(Default::default()) else {
             return Self::default();
         };
+        let sampled_worlds = if model.scene_binding_order().iter().any(|id| {
+            matches!(
+                model.scene_binding(id).map(|binding| &binding.track),
+                Some(zipzi_core::SceneTrack::Bone { .. })
+            )
+        }) {
+            let inputs: HashMap<_, _> = frame
+                .parameters
+                .iter()
+                .map(|p| (p.id.as_str(), p.requested))
+                .collect();
+            zipzi_core::evaluation::sample_bone_base(model, |id| inputs.get(id).copied())
+                .and_then(|locals| {
+                    prepared.pose_worlds(zipzi_core::skeleton::RigPoseInput {
+                        locals: Some(&locals),
+                        ..Default::default()
+                    })
+                })
+                .ok()
+        } else {
+            None
+        };
+        let worlds = sampled_worlds
+            .as_deref()
+            .unwrap_or_else(|| prepared.setup_worlds());
         let bones = rig
             .bones
             .iter()
-            .zip(prepared.setup_worlds())
+            .zip(worlds)
             .enumerate()
             .filter_map(|(body_order, (bone, world))| {
                 let display = rig.bone_display.get(&bone.id).cloned().unwrap_or_default();
@@ -95,7 +123,7 @@ impl CanvasSkeleton {
             .bones
             .iter()
             .map(|b| b.id.clone())
-            .zip(prepared.setup_worlds().iter().copied())
+            .zip(worlds.iter().copied())
             .collect();
         Self {
             bones,
@@ -466,7 +494,7 @@ impl CanvasScene {
             (glue_operations.into(), map)
         };
         let mut scene = Self {
-            skeleton: Arc::new(CanvasSkeleton::capture(&model)),
+            skeleton: Arc::new(CanvasSkeleton::capture(&model, &source.viewport_frame)),
             parameter_values,
             beziers: HashMap::new(),
             meshes,

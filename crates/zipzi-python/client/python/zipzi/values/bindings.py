@@ -137,6 +137,18 @@ class BindingSample(Value):
     value: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class BoneKeyform(Value):
+    """Bone-local pose at one combination of ordinary parameter samples.
+
+    Fields:
+    samples: Stable sample IDs in active binding-axis order.
+    local: Absolute local pose evaluated before motion contributions and constraints.
+    """
+    _type = 'BoneKeyform'
+    samples: tuple[str, ...]
+    local: scene.BoneLocal
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ConversionDomain(Value):
     """Parameter range captured for a binding conversion or reparenting plan.
 
@@ -431,13 +443,13 @@ class RotationKeyform(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneBinding(Value):
-    """Ordinary parameter grid driving a Warp, Rotation or Part track.
+    """Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
 
     Fields:
     id: Stable document object ID used by references; it is distinct from the exported runtime_id.
     axes: Ordered parameter axes; keyform coordinates follow this order and samples retain their
     own identities.
-    track: Typed Warp, Rotation or Part keyform track; the track target determines shape
+    track: Typed keyform track; the track target determines shape
     interpretation.
     """
     _type = 'SceneBinding'
@@ -481,6 +493,13 @@ class SceneKeyformPart(SceneKeyform):
     _variant = 'Part'
     value: PartKeyform
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SceneKeyformBone(SceneKeyform):
+    """Replace a Bone track sample.
+    """
+    _variant = 'Bone'
+    value: BoneKeyform
+
 class SceneTrack(Value):
     """Target and ordinary keyforms driven by a scene binding.
     """
@@ -521,6 +540,18 @@ class SceneTrackPart(SceneTrack):
     _variant = 'Part'
     target_id: scene.PartId
     keyforms: tuple[PartKeyform, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SceneTrackBone(SceneTrack):
+    """Drive a bone's local pose before animation and constraints.
+
+    Fields:
+    target_id: Stable ID of the bone driven by this ordinary binding.
+    keyforms: Ordered local poses whose samples refer to this binding's active axes.
+    """
+    _variant = 'Bone'
+    target_id: str
+    keyforms: tuple[BoneKeyform, ...]
 
 class ShapeTarget(Value):
     """Select the base, an ordinary binding sample or a BlendShape sample for a content edit.
@@ -578,14 +609,15 @@ __all__ = [
     'AxisReduction', 'AxisReductionSlice', 'AxisReductionResample', 'BindingAxis',
     'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
     'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
-    'BindingSample', 'ConversionDomain', 'GridOperation', 'GridOperationAddAxis',
-    'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes', 'GridOperationInsertSample',
-    'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBinding',
-    'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshConstraint', 'MeshConstraintKind',
-    'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform', 'PartKeyform',
-    'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform',
-    'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation',
-    'SceneKeyformPart', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
-    'SceneTrackPart', 'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary',
-    'ShapeTargetBlend', 'WarpKeyform',
+    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridOperation',
+    'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes',
+    'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
+    'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshConstraint',
+    'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
+    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
+    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
+    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
+    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
+    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
+    'WarpKeyform',
 ]

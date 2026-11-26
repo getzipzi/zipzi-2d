@@ -226,7 +226,7 @@ impl DocumentPanel {
             if let Some(target) = context.selection.as_ref().filter(|o| {
                 matches!(
                     o.kind,
-                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone
                 )
             }) {
                 body = body.child(

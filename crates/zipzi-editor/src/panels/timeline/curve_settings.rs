@@ -407,16 +407,19 @@ impl Timeline {
             button.on_click(move |_, window, cx| apply(window, cx))
         };
         let choose = |radio, choice| radio_choice(radio, &selection, choice, cx);
-        let kinds = labels::INTERPOLATIONS.into_iter().map(|(kind, id)| {
-            choose(
-                radio(
-                    SharedString::from(format!("timeline-interpolation-{id}")),
-                    labels::kind_label(kind),
-                    settings.interpolation == TimelineMixed::Uniform(kind),
-                ),
-                Choice::Interpolation(kind),
-            )
-        });
+        let kinds = labels::INTERPOLATIONS
+            .into_iter()
+            .filter(|(kind, _)| settings.supports_interpolation(*kind))
+            .map(|(kind, id)| {
+                choose(
+                    radio(
+                        SharedString::from(format!("timeline-interpolation-{id}")),
+                        labels::kind_label(kind),
+                        settings.interpolation == TimelineMixed::Uniform(kind),
+                    ),
+                    Choice::Interpolation(kind),
+                )
+            });
         let steps = [1, 2, 3].into_iter().map(|n| {
             let step = MotionFrameStep::from_frames(n).unwrap();
             choose(
@@ -497,6 +500,9 @@ impl Timeline {
                     .children(kinds),
                 cx,
             ));
+        if settings.includes_bone {
+            return popover;
+        }
         if settings.bezier() {
             let current = match settings.preset {
                 TimelineMixed::Uniform(Some(preset)) => labels::preset_label(preset),

@@ -17,6 +17,7 @@ SPECIAL = {
     "CollectionTarget": "operations",
     "SceneBinding": "bindings",
     "SceneKeyform": "bindings",
+    "BoneKeyform": "bindings",
     "SceneTrack": "bindings",
     "SceneReference": "scene",
     "ShapeTarget": "bindings",

@@ -89,6 +89,7 @@ pub struct PreparedEvaluation {
     pub(super) selections: Vec<Vec<SelectionAxis>>,
     pub(super) mesh_selections: Vec<Option<usize>>,
     pub(super) scene_selections: HashMap<String, usize>,
+    pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     pub(super) blend_binding_selections: HashMap<String, usize>,
     pub(super) glue_vertices: Vec<Vec<Option<GlueVertexSlots>>>,
@@ -262,10 +263,15 @@ impl PreparedEvaluation {
             })
             .collect();
         let mut scene_selections = HashMap::new();
+        let mut bone_selections = Vec::new();
         for id in doc.scene_binding_order() {
             let binding = doc.get_scene_binding(id).unwrap();
             if binding.axes.iter().any(|a| !a.parameter_id.is_empty()) {
-                scene_selections.insert(binding.target_id().to_owned(), intern(&binding.axes));
+                let slot = intern(&binding.axes);
+                scene_selections.insert(binding.target_id().to_owned(), slot);
+                if let crate::SceneTrack::Bone { target_id, .. } = &binding.track {
+                    bone_selections.push((bone_slots[target_id.as_str()], id.clone(), slot));
+                }
             }
         }
         for id in doc.glue_order() {
@@ -355,6 +361,7 @@ impl PreparedEvaluation {
             selections,
             mesh_selections,
             scene_selections,
+            bone_selections,
             blend_selections,
             blend_binding_selections,
         })

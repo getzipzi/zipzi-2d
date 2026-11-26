@@ -4,9 +4,9 @@ pub use zipzi_contract::model::{
 };
 
 pub use zipzi_contract::model::{
-    DeformerOriginal, DeformerOriginalAction, DeformerOriginalShape, DeformerOriginalSnapshot,
-    DeformerOriginalSource, Part, PartKeyform, RotationKeyform, RotationTransform, SceneKeyform,
-    Transform, TransformData, WarpKeyform, WarpTransform,
+    BoneKeyform, DeformerOriginal, DeformerOriginalAction, DeformerOriginalShape,
+    DeformerOriginalSnapshot, DeformerOriginalSource, Part, PartKeyform, RotationKeyform,
+    RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpTransform,
 };
 
 /// Borrowed projection for interpolation and external formats. Neutral values
@@ -151,6 +151,13 @@ impl SceneTrackEvaluation for SceneTrack {
                     draw_order: f.draw_order,
                 }
             }
+            Self::Bone { keyforms, .. } => SceneSample {
+                keys: &keyforms[index].keys,
+                positions: &[],
+                rotation: RotationPose::default(),
+                appearance: Appearance::default(),
+                draw_order: 0.,
+            },
         }
     }
     fn reorder(&mut self, order: &[usize]) {
@@ -162,6 +169,7 @@ impl SceneTrackEvaluation for SceneTrack {
             Self::Warp { keyforms, .. } => apply(keyforms, order),
             Self::Rotation { keyforms, .. } => apply(keyforms, order),
             Self::Part { keyforms, .. } => apply(keyforms, order),
+            Self::Bone { keyforms, .. } => apply(keyforms, order),
         }
     }
     fn replace(&mut self, form: SceneKeyform) -> Status {
@@ -181,6 +189,9 @@ impl SceneTrackEvaluation for SceneTrack {
                 update(keyforms, f, |f| &f.keys)
             }
             (Self::Part { keyforms, .. }, SceneKeyform::Part(f)) => {
+                update(keyforms, f, |f| &f.keys)
+            }
+            (Self::Bone { keyforms, .. }, SceneKeyform::Bone(f)) => {
                 update(keyforms, f, |f| &f.keys)
             }
             _ => Status::error("INVALID_KEYFORM_TYPE", "Keyform must match its track"),

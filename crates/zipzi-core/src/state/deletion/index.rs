@@ -236,10 +236,7 @@ impl IndexBuilder {
             index.checkpoint(control)?;
             let b = d.get_scene_binding(id).unwrap();
             let owner = object(DeletionKind::SceneBinding, id);
-            index.own(
-                d.deletion_scene_object(b.target_id()).unwrap(),
-                owner.clone(),
-            );
+            index.own(d.deletion_scene_binding_target(b), owner.clone());
             index.axes(owner, &b.axes, control)?;
         }
         for id in d.blend_binding_order() {

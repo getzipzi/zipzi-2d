@@ -21,7 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | 28 | 29 | super::CURRENT_DOCUMENT_VERSION => {
+        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | super::CURRENT_DOCUMENT_VERSION => {
             decode_wire::<MotionClip>(text)
         }
         _ => Err(Status::error(
@@ -124,7 +124,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
                 .channels
                 .scalar_and_attachment_ids()
                 .any(str::is_empty),
-            30 => motion.channels.timeline_ids().any(str::is_empty),
+            30.. => motion.channels.timeline_ids().any(str::is_empty),
             _ => false,
         };
         if missing_id {
@@ -197,6 +197,21 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
 
     for sb in doc.scene_bindings {
         let axes = sb.axes.into_iter().map(BindingAxis::from).collect();
+        let bone = input
+            .rig
+            .as_ref()
+            .is_some_and(|rig| rig.bone(&sb.target_id).is_some());
+        if (bone && version < 31)
+            || sb
+                .keyforms
+                .iter()
+                .any(|form| form.bone_local.is_some() != bone)
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                format!("Invalid bone keyforms for {}", sb.target_id),
+            ));
+        }
         let track = match input
             .transforms
             .iter()
@@ -231,6 +246,18 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
                         keys: vec![],
                         rotation: f.rotation.into(),
                         appearance: f.appearance.map(Appearance::from).unwrap_or_default(),
+                    })
+                    .collect(),
+            },
+            None if bone => SceneTrack::Bone {
+                target_id: sb.target_id,
+                keyforms: sb
+                    .keyforms
+                    .into_iter()
+                    .map(|form| zipzi_core::BoneKeyform {
+                        samples: form.samples,
+                        keys: vec![],
+                        local: form.bone_local.expect("admitted bone keyform"),
                     })
                     .collect(),
             },

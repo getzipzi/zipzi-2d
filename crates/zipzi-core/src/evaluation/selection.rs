@@ -78,6 +78,14 @@ pub(super) fn select_prepared(
     axes: &[super::prepared::SelectionAxis],
     out: &mut Selection,
 ) {
+    select_prepared_with(axes, out, |slot| parameters[slot].value);
+}
+
+pub(super) fn select_prepared_with(
+    axes: &[super::prepared::SelectionAxis],
+    out: &mut Selection,
+    values: impl Fn(usize) -> f32,
+) {
     out.indices.clear();
     out.weights.clear();
     out.indices.push(0);
@@ -86,7 +94,7 @@ pub(super) fn select_prepared(
     let mut stride = 1;
     for axis in axes {
         let segment = find_key_segment(
-            parameters[axis.parameter].value,
+            values(axis.parameter),
             &axis.keys,
             axis.epsilon,
             axis.epsilon * 1.5,

@@ -235,7 +235,20 @@ impl SkeletalClip {
     pub fn sample(&self, time: f32) -> Result<SkeletalSample<'_>, Status> {
         self.player().advance_to(time, None)
     }
-    fn sample_rig(&self, rig: &Rig, time: f32) -> Result<SkeletalSample<'_>, Status> {
+    pub(crate) fn sample_on_base(
+        &self,
+        time: f32,
+        base: &[BoneLocal],
+    ) -> Result<SkeletalSample<'_>, Status> {
+        self.player().advance_on_base(time, None, base)
+    }
+
+    fn sample_rig(
+        &self,
+        rig: &Rig,
+        time: f32,
+        base: &[BoneLocal],
+    ) -> Result<SkeletalSample<'_>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
                 "INVALID_TIME",
@@ -243,7 +256,7 @@ impl SkeletalClip {
             ));
         }
         let data = &self.channels;
-        let mut locals: Vec<_> = rig.bones.iter().map(|b| b.setup).collect();
+        let mut locals = base.to_vec();
         let mut channels = RigPoseChannels::default();
         for (t, &index) in data.scalars.iter().zip(&self.targets) {
             if time < t.curve.initial.time {
@@ -383,10 +396,12 @@ impl SkeletalClip {
             return Self::bind_motion(document, &self.motion_id)?
                 .evaluate(time, skin_id, preview, evaluator, out);
         }
+        let base =
+            zipzi_core::evaluation::sample_bone_base(document, |id| preview.get(id).copied())?;
         let sample = if self.physics {
-            SkeletalPlayer::new(self, document).advance_to(time, skin_id)?
+            SkeletalPlayer::new(self, document).advance_on_base(time, skin_id, &base)?
         } else {
-            self.sample_rig(rig, time)?
+            self.sample_rig(rig, time, &base)?
         };
         let status = evaluator.evaluate_rig(document, preview, sample.pose(skin_id), out);
         if status.is_ok() {
@@ -436,6 +451,16 @@ impl<'a> SkeletalPlayer<'a> {
         time: f32,
         skin: Option<&str>,
     ) -> Result<SkeletalSample<'a>, Status> {
+        let base = zipzi_core::evaluation::sample_bone_base(self.document, |_| None)?;
+        self.advance_on_base(time, skin, &base)
+    }
+
+    fn advance_on_base(
+        &mut self,
+        time: f32,
+        skin: Option<&str>,
+        base: &[BoneLocal],
+    ) -> Result<SkeletalSample<'a>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
                 "INVALID_TIME",
@@ -444,7 +469,7 @@ impl<'a> SkeletalPlayer<'a> {
         }
         let rig = self.document.rig().expect("bound rig");
         if !self.clip.physics {
-            return self.clip.sample_rig(rig, time);
+            return self.clip.sample_rig(rig, time, base);
         }
         let end = f64::from(time.min(self.clip.duration()));
         crate::replay::ReplaySteps::new(end as f32)
@@ -466,12 +491,12 @@ impl<'a> SkeletalPlayer<'a> {
                 }
             }
             let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
-            let sample = self.clip.sample_rig(rig, next as f32)?;
+            let sample = self.clip.sample_rig(rig, next as f32, base)?;
             self.output = prepared.advance_physics(sample.pose(skin), clock, &mut self.history)?;
             self.clock = clock;
             self.time = Some(next);
         }
-        let mut sample = self.clip.sample_rig(rig, time)?;
+        let mut sample = self.clip.sample_rig(rig, time, base)?;
         sample.channels.physics.clone_from(&self.output);
         Ok(sample)
     }
@@ -480,9 +505,9 @@ impl<'a> SkeletalPlayer<'a> {
 /// Blend complete sampled local poses before solving constraints and skinning.
 /// Angles take the shorter arc, and discrete state changes at the midpoint.
 impl<'a> SkeletalSample<'a> {
-    pub(crate) fn setup(rig: &Rig) -> Self {
+    pub(crate) fn from_base(locals: Vec<BoneLocal>) -> Self {
         Self {
-            locals: rig.bones.iter().map(|b| b.setup).collect(),
+            locals,
             slots: vec![],
             channels: Default::default(),
         }
@@ -580,6 +605,7 @@ impl SkeletalLibrary {
         document: &DocumentState,
         positions: &[crate::MotionPlaybackPosition],
         weights: &[f32],
+        base: &[BoneLocal],
     ) -> Result<Option<SkeletalSample<'a>>, Status> {
         let Some(rig) = document.rig() else {
             return Ok(None);
@@ -607,11 +633,11 @@ impl SkeletalLibrary {
         }
         if let [(id, time, 1.)] = selected.as_slice() {
             let clip = &self.clips[*id];
-            return clip.sample_rig(rig, *time).map(Some);
+            return clip.sample_rig(rig, *time, base).map(Some);
         }
-        let mut result = SkeletalSample::setup(rig);
+        let mut result = SkeletalSample::from_base(base.to_vec());
         for (id, time, w) in selected {
-            result.blend(rig, self.clips[id].sample_rig(rig, time)?, w);
+            result.blend(rig, self.clips[id].sample_rig(rig, time, base)?, w);
         }
         Ok(Some(result))
     }

@@ -743,6 +743,37 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             segment, = channel.curve.segments
             self.assertEqual((segment.key_id, segment.end.value), (second, 35))
 
+    def test_author_and_reopen_bone_parameter_binding(self):
+        with zipzi.local() as runtime, tempfile.TemporaryDirectory() as directory:
+            session = runtime.sessions.create()
+            part, bone, parameter, binding, axis, first, last = (str(uuid4()) for _ in range(7))
+            setup = v.BoneLocal(x=0, y=0, rotation=20, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
+            initial = v.BoneKeyform(samples=(first,), local=setup)
+            final = v.BoneKeyform(samples=(last,), local=replace(setup, rotation=30))
+            with session.draft('Bone parameter binding') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part, name='Arm', runtime_id=part, parent_id='', enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name='Forearm', length=20, inherit=v.Inherit.NORMAL, setup=setup)),
+                    create(parameter, 'Sleeve'),
+                    v.CommandCreateSceneBinding(value=v.SceneBinding(
+                        id=binding,
+                        axes=(v.BindingAxis(id=axis, parameter_id=parameter, samples=(
+                            v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1))),),
+                        track=v.SceneTrackBone(target_id=bone, keyforms=(initial, replace(final, local=setup))))),
+                    v.CommandSceneKeyform(binding=binding, value=v.SceneKeyformBone(value=final)),
+                )
+            path = Path(directory) / 'bone.zipzi'
+            with session.save(path) as job:
+                job.wait()
+            with session.open(path) as job:
+                job.wait()
+            request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.SCENE_BINDING, id=binding),))
+            saved, = session.query(request).records(v.SceneBinding)
+            self.assertEqual(saved.track, v.SceneTrackBone(target_id=bone, keyforms=(initial, final)))
+            self.assertEqual(saved.axes[0].id, axis)
+
     def test_documented_first_local_run_saves_a_reopenable_project(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / 'first.zipzi'

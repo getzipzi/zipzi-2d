@@ -161,12 +161,20 @@ pub enum SceneTrack {
         /// Ordered Part shape records whose samples refer to this binding's active axes.
         keyforms: Vec<PartKeyform>,
     },
+    /// Drive a bone's local pose before animation and constraints.
+    Bone {
+        /// Stable ID of the bone driven by this ordinary binding.
+        target_id: String,
+        /// Ordered local poses whose samples refer to this binding's active axes.
+        keyforms: Vec<BoneKeyform>,
+    },
 }
 impl SceneTrack {
     pub fn target_id(&self) -> &str {
         match self {
             Self::Warp { target_id, .. } | Self::Rotation { target_id, .. } => target_id.as_str(),
             Self::Part { target_id, .. } => target_id.as_str(),
+            Self::Bone { target_id, .. } => target_id,
         }
     }
     pub fn len(&self) -> usize {
@@ -174,6 +182,7 @@ impl SceneTrack {
             Self::Warp { keyforms, .. } => keyforms.len(),
             Self::Rotation { keyforms, .. } => keyforms.len(),
             Self::Part { keyforms, .. } => keyforms.len(),
+            Self::Bone { keyforms, .. } => keyforms.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -184,6 +193,7 @@ impl SceneTrack {
             Self::Warp { keyforms, .. } => &keyforms[index].samples,
             Self::Rotation { keyforms, .. } => &keyforms[index].samples,
             Self::Part { keyforms, .. } => &keyforms[index].samples,
+            Self::Bone { keyforms, .. } => &keyforms[index].samples,
         }
     }
     pub fn part_keyforms_mut(&mut self) -> Option<&mut Vec<PartKeyform>> {
@@ -203,14 +213,14 @@ impl SceneTrack {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-/// Ordinary parameter grid driving a Warp, Rotation or Part track.
+/// Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
 pub struct SceneBinding {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,
     /// Ordered parameter axes; keyform coordinates follow this order and samples retain their
     /// own identities.
     pub axes: Vec<BindingAxis>,
-    /// Typed Warp, Rotation or Part keyform track; the track target determines shape
+    /// Typed keyform track; the track target determines shape
     /// interpretation.
     pub track: SceneTrack,
 }

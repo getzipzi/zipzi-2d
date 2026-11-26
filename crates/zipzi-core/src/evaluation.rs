@@ -1,5 +1,7 @@
 use zipzi_core::SceneTrackEvaluation;
+pub(crate) mod bones;
 mod evaluator;
+pub use bones::sample_bone_base;
 mod model;
 mod projection;
 pub use model::EvaluationModel;

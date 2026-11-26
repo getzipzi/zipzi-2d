@@ -281,7 +281,11 @@ impl Model<'_> {
         }
         let t = self.get_transform(b.target_id());
         let p = self.get_part(b.target_id());
-        if t.is_none() && p.is_none() {
+        let is_bone = self
+            .content
+            .rig
+            .is_some_and(|rig| rig.bone(b.target_id()).is_some());
+        if t.is_none() && p.is_none() && !is_bone {
             return Status::error("MISSING_OBJECT", b.target_id());
         }
         if let Some(old) = self.binding_for_scene(b.target_id()) {
@@ -293,6 +297,7 @@ impl Model<'_> {
             SceneTrack::Warp { .. } => t.is_some_and(|t| t.kind() == TransformKind::Warp),
             SceneTrack::Rotation { .. } => t.is_some_and(|t| t.kind() == TransformKind::Rotation),
             SceneTrack::Part { .. } => p.is_some(),
+            SceneTrack::Bone { .. } => is_bone,
         };
         if !target_matches {
             return Status::error("INVALID_BINDING_TARGET", &b.id);
@@ -337,16 +342,6 @@ impl Model<'_> {
         if total != b.track.len() {
             return Status::error("INCOMPLETE_KEYFORMS", &b.id);
         }
-        let matches_target = match &b.track {
-            crate::SceneTrack::Warp { .. } => t.is_some_and(|t| t.kind() == TransformKind::Warp),
-            crate::SceneTrack::Rotation { .. } => {
-                t.is_some_and(|t| t.kind() == TransformKind::Rotation)
-            }
-            crate::SceneTrack::Part { .. } => p.is_some(),
-        };
-        if !matches_target {
-            return Status::error("INVALID_BINDING_TARGET", &b.id);
-        }
         match &b.track {
             crate::SceneTrack::Warp { keyforms, .. } => {
                 let target = t.unwrap();
@@ -373,6 +368,11 @@ impl Model<'_> {
                     }
                 }
             }
+            SceneTrack::Bone { keyforms, .. } => {
+                if keyforms.iter().any(|form| !form.local.is_finite()) {
+                    return Status::error("INVALID_BONE_KEYFORM", &b.id);
+                }
+            }
         }
         let normalize = |keys: &mut Vec<f32>, samples: &mut Vec<String>| {
             crate::model_validation::binding_coordinates::coordinates(&b.axes, keys, samples)
@@ -385,6 +385,9 @@ impl Model<'_> {
                 .iter_mut()
                 .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
             SceneTrack::Part { keyforms, .. } => keyforms
+                .iter_mut()
+                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+            SceneTrack::Bone { keyforms, .. } => keyforms
                 .iter_mut()
                 .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
         };

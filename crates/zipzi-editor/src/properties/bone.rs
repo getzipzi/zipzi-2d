@@ -12,6 +12,10 @@ pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
 };
 
 fn fields() -> FormDefinition {
+    definition(&Default::default())
+}
+
+pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefinition {
     use FieldEditor::*;
     let mut form = FormDefinition::new(&[
         (NAME, "properties.name", Text),
@@ -35,7 +39,17 @@ fn fields() -> FormDefinition {
     ]);
     form.fields
         .extend(transform.fields.into_iter().map(|mut field| {
-            field.section = Some(TRANSFORM_SECTION);
+            field.section = Some(match scope {
+                zipzi_editor_core::PropertyScope::BoneKeyform { .. } => {
+                    "skeletal.bone_pose_keyform"
+                }
+                zipzi_editor_core::PropertyScope::InterpolatedBone => "skeletal.bone_pose_preview",
+                _ => TRANSFORM_SECTION,
+            });
+            if !scope.shape_editable() {
+                field.binding.readonly = true;
+                field.binding.keyframed = false;
+            }
             field
         }));
 

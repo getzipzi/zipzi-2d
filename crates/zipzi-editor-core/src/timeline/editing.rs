@@ -468,7 +468,7 @@ impl TimelineEdit {
         } = channel_id
         {
             let value = value
-                .map(|value| projection.bone_contribution(channel, value))
+                .map(|value| projection.bone_contribution(channel, time, value))
                 .transpose()?;
             if let Some(key) = selected {
                 if let Some(value) = value {

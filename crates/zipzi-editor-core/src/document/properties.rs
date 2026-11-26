@@ -133,6 +133,20 @@ impl Document {
         let _benchmark_span = zipzi_core::benchmark::span("editor.property_values");
         let model = self.session.document();
         let scope = self.property_scope(object);
+        if scope == PropertyScope::InterpolatedBone {
+            let pose = zipzi_core::evaluation::sample_bone_base(&*model, |id| {
+                self.session.preview_values().get(id).copied()
+            })?;
+            let index = model
+                .bone_order()
+                .iter()
+                .position(|id| id == &object.id)
+                .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+            return crate::property::bone::values(
+                crate::property::bone::scoped_payload(&model, &object.id, &scope)?,
+                Some(pose[index]),
+            );
+        }
         let mut values = Self::property_values_in(&model, object, &scope)?;
         if matches!(
             scope,
@@ -191,6 +205,16 @@ impl Document {
                     scope => scope,
                 };
             }
+        }
+        if object.kind == ObjectKind::Bone {
+            return match self.scene_property_scope(&self.session.document(), &object.id, &object.id)
+            {
+                PropertyScope::DeformerKeyform { binding, samples } => {
+                    PropertyScope::BoneKeyform { binding, samples }
+                }
+                PropertyScope::InterpolatedDeformer => PropertyScope::InterpolatedBone,
+                scope => scope,
+            };
         }
         if !matches!(object.kind, ObjectKind::Mesh | ObjectKind::Deformer) {
             return PropertyScope::Object;
@@ -269,6 +293,12 @@ impl Document {
         }
         if object.kind == ObjectKind::Glue {
             return crate::property::glue::values(model, object, scope);
+        }
+        if object.kind == ObjectKind::Bone {
+            return crate::property::bone::values(
+                crate::property::bone::scoped_payload(model, &object.id, scope)?,
+                None,
+            );
         }
         if object.kind != ObjectKind::Mesh {
             return crate::property::values_from(model, object);
@@ -431,6 +461,12 @@ impl Document {
         }
         let mut payload = if object.kind == ObjectKind::Part {
             crate::property::part::payload(&self.session.document(), &object.id, &patch.scope)?
+        } else if object.kind == ObjectKind::Bone {
+            crate::property::bone::scoped_payload(
+                &self.session.document(),
+                &object.id,
+                &patch.scope,
+            )?
         } else if object.kind == ObjectKind::Deformer {
             crate::property::deformer::inspector_payload(
                 &self.session.document(),
@@ -628,6 +664,9 @@ impl Document {
         }
         if object.kind == ObjectKind::Deformer {
             return crate::property::deformer::apply(edit, &object.id, patch, &payload);
+        }
+        if object.kind == ObjectKind::Bone {
+            return crate::property::bone::apply(edit, patch, payload);
         }
         if object.kind == ObjectKind::Part
             && patch
@@ -1250,7 +1289,6 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
         ObjectKind::Deformer => replace!(replace_transform),
         ObjectKind::Glue => replace!(replace_glue),
         ObjectKind::Offscreen => replace!(replace_offscreen),
-        ObjectKind::Bone => crate::property::bone::apply(edit, payload)?,
         ObjectKind::Texture => replace!(replace_asset),
         ObjectKind::Expression => replace!(replace_expression),
         _ => bail!("This property is read only"),

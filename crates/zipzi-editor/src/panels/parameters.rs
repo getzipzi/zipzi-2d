@@ -494,6 +494,7 @@ impl ParametersPanel {
                     zipzi_editor_core::ObjectKind::Mesh
                         | zipzi_editor_core::ObjectKind::Deformer
                         | zipzi_editor_core::ObjectKind::Part
+                        | zipzi_editor_core::ObjectKind::Bone
                 )
             })
             .cloned()

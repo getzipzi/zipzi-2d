@@ -1558,6 +1558,47 @@
       "transparent": false,
       "tuple": false
     },
+    "BoneKeyform": {
+      "doc": "Bone-local pose at one combination of ordinary parameter samples.",
+      "fields": [
+        {
+          "doc": "Numeric coordinates derived from samples when admitting the binding.",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "kind": "opaque",
+            "name": "__skipped"
+          },
+          "skip": true
+        },
+        {
+          "doc": "Stable sample IDs in active binding-axis order.",
+          "name": "samples",
+          "rust_name": "samples",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Absolute local pose evaluated before motion contributions and constraints.",
+          "name": "local",
+          "rust_name": "local",
+          "shape": {
+            "kind": "ref",
+            "name": "BoneLocal"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::model::BoneKeyform",
+      "transparent": false,
+      "tuple": false
+    },
     "BoneLocal": {
       "doc": "Translation in model units, angles in counterclockwise degrees, scales as factors.",
       "fields": [
@@ -18127,7 +18168,7 @@
       "tuple": false
     },
     "SceneBinding": {
-      "doc": "Ordinary parameter grid driving a Warp, Rotation or Part track.",
+      "doc": "Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.",
       "fields": [
         {
           "doc": "Stable document object ID used by references; it is distinct from the exported runtime_id.",
@@ -18152,7 +18193,7 @@
           "skip": false
         },
         {
-          "doc": "Typed Warp, Rotation or Part keyform track; the track target determines shape\ninterpretation.",
+          "doc": "Typed keyform track; the track target determines shape\ninterpretation.",
           "name": "track",
           "rust_name": "track",
           "shape": {
@@ -20668,6 +20709,24 @@
           "form": "newtype",
           "name": "Part",
           "rust_name": "Part"
+        },
+        {
+          "doc": "Replace a Bone track sample.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneKeyform"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "Bone",
+          "rust_name": "Bone"
         }
       ]
     },
@@ -20820,6 +20879,36 @@
           "form": "record",
           "name": "Part",
           "rust_name": "Part"
+        },
+        {
+          "doc": "Drive a bone's local pose before animation and constraints.",
+          "fields": [
+            {
+              "doc": "Stable ID of the bone driven by this ordinary binding.",
+              "name": "target_id",
+              "rust_name": "target_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Ordered local poses whose samples refer to this binding's active axes.",
+              "name": "keyforms",
+              "rust_name": "keyforms",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "BoneKeyform"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Bone",
+          "rust_name": "Bone"
         }
       ]
     },

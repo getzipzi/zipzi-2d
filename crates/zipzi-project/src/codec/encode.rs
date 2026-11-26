@@ -140,6 +140,10 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             .samples()
             .enumerate()
             .map(|(i, f)| SceneKeyformWire {
+                bone_local: match &sb.track {
+                    zipzi_core::SceneTrack::Bone { keyforms, .. } => Some(keyforms[i].local),
+                    _ => None,
+                },
                 bezier: match &sb.track {
                     zipzi_core::SceneTrack::Warp { keyforms, .. } => keyforms[i].bezier.clone(),
                     _ => None,

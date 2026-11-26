@@ -331,6 +331,7 @@ impl ObjectIndex {
             if let Some(x) = m.scene_binding(id) {
                 let kind = match &x.track {
                     SceneTrack::Part { .. } => K::Part,
+                    SceneTrack::Bone { .. } => K::Bone,
                     _ => K::Deformer,
                 };
                 s.add_binding(BindingInfo {

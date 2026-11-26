@@ -5,6 +5,54 @@ use zipzi_core::skeleton::{
     SkeletalMotion, SkeletalTimedKey,
 };
 
+pub(super) fn set_bone_interpolation(
+    document: &DocumentBuilder,
+    clip: &mut MotionClip,
+    keys: &[MotionKeyRef],
+    kind: MotionInterpolation,
+) -> Result<(), Status> {
+    let Some(motion) = &mut clip.skeletal else {
+        return Err(error("MISSING_MOTION_TRACK", &keys[0].track_id));
+    };
+    let tracks = &mut Arc::make_mut(&mut motion.channels).scalars;
+    for key in keys {
+        let track = tracks
+            .iter_mut()
+            .find(|track| track.id == key.track_id)
+            .ok_or_else(|| error("MISSING_MOTION_TRACK", &key.track_id))?;
+        let index = track
+            .keys()
+            .position(|(id, _)| id == key.key_id)
+            .ok_or_else(|| error("MISSING_MOTION_KEY", &key.key_id))?;
+        let Some(segment) = track.curve.segments.get(index) else {
+            continue;
+        };
+        if !matches!(track.channel, Channel::Bone(_)) {
+            return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
+        }
+        if let Some(locked) = motion_interval_lock(
+            document.editor_state(),
+            &clip.id,
+            &track.id,
+            &key.key_id,
+            &segment.key_id,
+        ) {
+            return Err(error("OBJECT_LOCKED", locked));
+        }
+        let stepped = match kind {
+            MotionInterpolation::Linear => false,
+            MotionInterpolation::Stepped => true,
+            _ => return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id)),
+        };
+        if segment.stepped != stepped || !segment.interior.is_empty() {
+            let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
+            segment.stepped = stepped;
+            segment.interior.clear();
+        }
+    }
+    Ok(())
+}
+
 impl CurveWorkspace {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_bone_key(

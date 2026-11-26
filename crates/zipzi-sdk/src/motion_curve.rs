@@ -631,7 +631,14 @@ impl CurveWorkspace {
         kind: MotionInterpolation,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let targets = outgoing_targets(document, clip, keys)?;
+            let (ordinary, skeletal): (Vec<_>, Vec<_>) = keys
+                .iter()
+                .cloned()
+                .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
+            let targets = outgoing_targets(document, clip, &ordinary)?;
+            if !skeletal.is_empty() {
+                skeletal::set_bone_interpolation(document, clip, &skeletal, kind)?;
+            }
             let mut compiled = HashMap::new();
             if kind == MotionInterpolation::Bezier {
                 for &(track, _) in &targets {

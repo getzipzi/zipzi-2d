@@ -452,6 +452,10 @@ impl BoneChannel {
     }
 
     pub fn apply(self, local: &mut BoneLocal, value: f32) {
+        self.set(local, self.compose(self.value(*local), value));
+    }
+
+    pub fn set(self, local: &mut BoneLocal, value: f32) {
         let field = match self {
             Self::X => &mut local.x,
             Self::Y => &mut local.y,
@@ -461,7 +465,7 @@ impl BoneChannel {
             Self::ShearX => &mut local.shear_x,
             Self::ShearY => &mut local.shear_y,
         };
-        *field = self.compose(*field, value);
+        *field = value;
     }
 }
 

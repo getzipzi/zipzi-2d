@@ -202,7 +202,13 @@ impl MotionEditingPreview {
         let pose = self
             .skeletal
             .as_ref()
-            .map(|clip| clip.sample(self.snapshot.time))
+            .map(|clip| {
+                let base =
+                    zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
+                        values.get(id).copied()
+                    })?;
+                clip.sample_on_base(self.snapshot.time, &base)
+            })
             .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let status = evaluator.evaluate_rig(

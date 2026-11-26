@@ -186,6 +186,8 @@ pub(super) struct MeshKeyformWire {
 #[derive(Serialize, Deserialize)]
 pub(super) struct SceneKeyformWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) bone_local: Option<zipzi_core::skeleton::BoneLocal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bezier: Option<zipzi_core::WarpBezier>,
     pub(super) samples: Vec<String>,
     pub(super) positions: Vec<[f32; 2]>,

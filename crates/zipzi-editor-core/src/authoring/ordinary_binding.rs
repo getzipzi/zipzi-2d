@@ -156,7 +156,7 @@ impl Document {
             .filter(|target| {
                 matches!(
                     target.kind,
-                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone
                 )
             })
             .cloned()
@@ -200,7 +200,7 @@ impl Document {
                         ObjectKind::Mesh => document
                             .binding_for_mesh(&target.id)
                             .map(|binding| (binding.id.clone(), binding.axes.clone())),
-                        ObjectKind::Deformer | ObjectKind::Part => document
+                        ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone => document
                             .binding_for_scene(&target.id)
                             .map(|binding| (binding.id.clone(), binding.axes.clone())),
                         _ => None,
@@ -380,7 +380,7 @@ impl Document {
         ensure!(
             matches!(
                 object.kind,
-                ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part
+                ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone
             ),
             "Expected ordinary binding target"
         );

@@ -64,6 +64,11 @@ impl CapturedAuthoring {
                         form.keys = coordinates(&binding.axes, &form.samples)?;
                     }
                 }
+                SceneTrack::Bone { keyforms, .. } => {
+                    for form in keyforms {
+                        form.keys = coordinates(&binding.axes, &form.samples)?;
+                    }
+                }
             }
         }
         for glue in &mut self.glues {

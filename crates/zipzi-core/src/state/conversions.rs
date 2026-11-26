@@ -126,6 +126,11 @@ impl DocumentBuilder {
                                     map(&mut f.keys[dimension]);
                                 }
                             }
+                            crate::SceneTrack::Bone { keyforms, .. } => {
+                                for f in keyforms {
+                                    map(&mut f.keys[dimension]);
+                                }
+                            }
                         }
                         this.replace_scene_binding(b)?;
                     }
@@ -191,6 +196,7 @@ impl DocumentBuilder {
                 binding,
                 transform,
                 part,
+                bone,
                 offscreen,
                 create,
             } => {
@@ -204,6 +210,9 @@ impl DocumentBuilder {
                 }
                 if let Some(v) = part {
                     self.replace_part(v)?;
+                }
+                if let Some(v) = bone {
+                    self.replace_bone(v, None)?;
                 }
                 if let Some(v) = offscreen {
                     self.replace_offscreen(v)?;

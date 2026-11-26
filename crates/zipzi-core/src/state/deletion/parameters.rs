@@ -43,7 +43,7 @@ impl Model<'_> {
             out.push((
                 object(DeletionKind::SceneBinding, id),
                 b.axes.as_slice(),
-                self.deletion_scene_object(b.target_id()).unwrap(),
+                self.deletion_scene_binding_target(b),
             ));
         }
         for id in self.glue_order() {

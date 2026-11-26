@@ -61,9 +61,15 @@ v29 为骨骼、约束、槽颜色与换装轨道及其键持久化 ID。旧项�
 
 v30 将槽序、序列、网格变形和物理重置纳入相同的轨道改时操作。单键拖动和选区伸缩保留序列的每帧间隔，重新映射变形插值的时间坐标，并在新时点切换槽序和重置物理。旧版打开时为这些轨道分配 ID，已有轨道和键保留原 ID。骨骼曲线的值与插值编辑留在后续阶段。[v29 迁移回归](../../crates/zipzi-project/tests/native_compatibility.rs)
 
-### 阶段 3 骨骼直接打键
+### 阶段 3 骨骼直接打键与参数驱动（已完成）
 
-Timeline 可在空动作中为骨局部通道写首键，后续可选中键改值或删除。Timeline 数值以骨局部姿势为单位，按 setup 换算为偏移或缩放倍率，再调用共享的动作编辑命令。SDK 可直接指定偏移或倍率。轨道和首键在一次 Draft 中创建，同一时刻改值保留原 ID。新增区间默认采用线性插值，导入的采样曲线继续用于求值。参数关键形、插值界面和 Mesh deform 写键仍待接入。[无参数写键回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs)
+Timeline 可在空动作中为骨局部通道写首键，后续可选中键改值或删除。SDK 可直接指定偏移或倍率。轨道和首键在一次 Draft 中创建，同一时刻改值保留原 ID。新增区间默认采用线性插值，导入的采样曲线继续用于求值。[骨骼写键回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs)
+
+v31 将骨姿势关键形存入普通 `SceneBinding`，沿用 Warp 的参数轴、样本 ID 和网格求值。关键形保存绝对骨局部姿势。Modeling 中选中 Bone 后，可以在参数面板加删格点，在属性面板编辑格点对应的七个局部通道。格点之间显示求值姿势，局部字段只读。SDK 通过同一个绑定和关键形操作写入。[建模与动作叠加回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs)
+
+Timeline 以当前键时刻的动作编辑预览为基准，将输入换算为相对基础姿势的动作偏移或缩放倍率。曲线视图显示动作贡献，选中起始键可将出区间切换为线性或阶梯。切换只替换选定区间的插值，沿用轨道与键 ID，其他区间继续采样导入曲线。[插值与稳定 ID 回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
+
+建模显示、动作编辑预览与播放共享基础姿势。播放的每个物理子步使用当时的参数和动作贡献求解。骨姿势关键形的修改会使旧输入的回放失效。测试覆盖共用参数的前臂和袖口 Warp、首键前与精确键时、交叉淡化、倒带、Spine 加权路径与有序约束、连续与重放物理，并验证 Cubism 导入后补骨的 SDK 和 Timeline 结果一致，复制动作并保存重开后仍可编辑。[Editor 回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) · [Spine 约束与物理回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
 
 ## 格式升级与验收
 
@@ -72,7 +78,7 @@ Timeline 可在空动作中为骨局部通道写首键，后续可选中键改�
 - **导出边界。** MOC3、CMO3、motion3 等导出器按实际使用的父空间、绑定、轨道和约束判断可表达性，并指出受影响的对象。保留可表达的旧工程往返，覆盖独立普通动作与混合动作的不同导出结果。[MOC3 预检](../../crates/zipzi-moc3/src/encoder/validation.rs) · [CMO3 损失报告](../../crates/zipzi-cmo3/src/export/inspection.rs)
 - **对照数据。** 用手建角色与结构等价的导入角色执行同一组 SDK 操作。比较编辑前后与保存重开后的对象引用、骨矩阵、顶点、活动附件、绘制顺序和事件。阶段 1 额外记录改图标、拖骨 setup 的写集、缓存失效与耗时；后续阶段补编辑器时间轴和 Python 公共操作用例。
 
-基线代码上已运行以下三个集成目标，共 19 项通过，并复现上述数值反例。各阶段表中的完成条件属于待实现的验收项。复核基线可在仓库根目录运行：
+基线代码上已运行以下三个集成目标，共 19 项通过，并复现上述数值反例。复核基线可在仓库根目录运行：
 
 ```sh
 cargo test --locked -p zipzi-core --test skeletal_rig

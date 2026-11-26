@@ -76,9 +76,16 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     (!channels.is_empty()).then(|| TimelineTarget::Rows(channels.clone()))
 }
 
-fn interpolations(_: &Document) -> Vec<Choice> {
+fn interpolations<const BONE: bool>(_: &Document) -> Vec<Choice> {
     curves::INTERPOLATIONS
         .into_iter()
+        .filter(|(kind, _)| {
+            !BONE
+                || matches!(
+                    kind,
+                    MotionInterpolation::Linear | MotionInterpolation::Stepped
+                )
+        })
         .map(|(kind, value)| Choice {
             value: value.into(),
             label: curves::kind_label(kind).into(),
@@ -133,9 +140,14 @@ impl TimelineTarget {
                     }
                 }
                 let settings = projection.curve_settings(keys, false);
+                let choices = if settings.includes_bone {
+                    interpolations::<true>
+                } else {
+                    interpolations::<false>
+                };
                 let mut specs = vec![
                     FieldSpec::new(INTERPOLATION, "timeline.interpolation", FieldEditor::Select)
-                        .choices(false, interpolations),
+                        .choices(false, choices),
                 ];
                 if settings.bezier() {
                     let choices = if settings.restricted_conversion_locked {
@@ -148,11 +160,13 @@ impl TimelineTarget {
                             .choices(false, choices),
                     );
                 }
-                specs.push(FieldSpec::new(
-                    FRAME_STEP,
-                    "timeline.frame_step_n",
-                    FieldEditor::Number,
-                ));
+                if !settings.includes_bone {
+                    specs.push(FieldSpec::new(
+                        FRAME_STEP,
+                        "timeline.frame_step_n",
+                        FieldEditor::Number,
+                    ));
+                }
                 if settings.keys.len() == 1 {
                     let track = &projection.tracks[&settings.keys[0].track_id];
                     if let Some(index) = track
@@ -252,7 +266,7 @@ impl TimelineTarget {
                     values.insert(TIME.key, PropertyValue::Float(key.time as f32));
                     values.insert(
                         VALUE.key,
-                        PropertyValue::Float(projection.key_input_value(key)),
+                        PropertyValue::Float(projection.key_input_value(key)?),
                     );
                 }
                 let settings = projection.curve_settings(keys, false);
@@ -261,6 +275,9 @@ impl TimelineTarget {
                     PropertyValue::Text(match settings.interpolation {
                         TimelineMixed::Uniform(kind) => curves::kind_id(kind).into(),
                         TimelineMixed::Mixed => t!("properties.mixed").into_owned(),
+                        TimelineMixed::Empty if settings.sampled => {
+                            t!("timeline.sampled_curve").into_owned()
+                        }
                         TimelineMixed::Empty => "—".into(),
                     }),
                 );
@@ -473,6 +490,7 @@ impl TimelineTarget {
                         let track = &projection.tracks[&key.reference.track_id];
                         projection.bone_contribution(
                             projection.channel(&track.channel).unwrap(),
+                            key.time as f32,
                             value.number().unwrap() as f32,
                         )?
                     } else {

@@ -4,7 +4,7 @@ use zipzi_core::document::{MotionContainer, MotionEdit};
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
-use zipzi_sdk::MotionCurveEdit;
+use zipzi_sdk::{MotionCurveEdit, MotionInterpolation};
 
 #[test]
 fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Result<()> {
@@ -151,7 +151,8 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let projection = editor.timeline_projection().unwrap();
     let track = &projection.tracks[&projection.channel(&channel).unwrap().tracks[0]];
     assert_eq!((track.keys[0].value, track.keys[1].value), (10., 30.));
-    assert_eq!(projection.key_input_value(&track.keys[1]), 50.);
+    assert_eq!(projection.key_input_value(&track.keys[1])?, 50.);
+    let first = track.keys[0].reference.clone();
     let key = track.keys[1].reference.clone();
     editor.execute_timeline(document, write(55.))?;
     let updated = editor.timeline_projection().unwrap();
@@ -177,6 +178,45 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
             .value,
         35.
     );
+
+    let interpolate = |kind| TimelineCommand::Interpolation {
+        keys: vec![first.clone(), key.clone()],
+        kind,
+    };
+    let midpoint = |editor: &Editor| -> anyhow::Result<f32> {
+        let projection = editor.timeline_projection().unwrap();
+        projection.raw_value(&channel, Some(&key.track_id), 0.5)
+    };
+    assert!(
+        editor
+            .execute_timeline(document, interpolate(MotionInterpolation::Bezier))
+            .is_err()
+    );
+    assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
+    editor.execute_timeline(document, interpolate(MotionInterpolation::Stepped))?;
+    assert_eq!(midpoint(&editor)?, 30.);
+    let stepped = editor.timeline_projection().unwrap();
+    let settings = stepped.curve_settings([&first, &key], false);
+    assert!(settings.enabled());
+    assert_eq!(settings.trailing_keys, 1);
+    assert_eq!(
+        settings.interpolation,
+        TimelineMixed::Uniform(MotionInterpolation::Stepped)
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(midpoint(&editor)?, 30.);
+
+    let staged_path = temp.path().join("bone-stepped.zipzi");
+    let save = editor.prepare_save(document, &staged_path, false)?;
+    editor.finish_save(&mut save.run())?;
+    let saved = Document::open(&staged_path)?.skeletal_document();
+    let clip = SkeletalClip::bind_motion(&saved, &id(4))?;
+    assert_eq!(clip.sample(0.5)?.locals[0].rotation, 30.);
+    assert_eq!(clip.sample(20. / 30.)?.locals[0].rotation, 55.);
+    editor.execute_timeline(document, interpolate(MotionInterpolation::Linear))?;
+    assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
 
     let path = temp.path().join("bone-authored.zipzi");
     let save = editor.prepare_save(document, &path, false)?;
@@ -228,5 +268,539 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
             .skeletal
             .is_none()
     );
+    Ok(())
+}
+
+#[test]
+fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result<()> {
+    use zipzi_animation::{MotionEditingPreview, MotionPreview};
+    use zipzi_core::document::{AxisReduction, BindingGridEdit, GridOperation};
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, DrawableFrame, Parameter, SceneBinding, SceneTrack,
+        Transform, TransformData, WarpKeyform, WarpTransform,
+    };
+
+    let temp = tempfile::tempdir()?;
+    let asset = temp.path().join("accent.png");
+    std::fs::write(&asset, include_bytes!("../../fixtures/accent.png"))?;
+    let image = crate::support::image_fixture(&id(9), "Sleeve", &asset)?;
+    let mut sdk =
+        crate::support::fixture_session(&id(1), Canvas::new(100., 100., Vec2::default(), 1.))?;
+    let setup = BoneLocal {
+        rotation: 20.,
+        ..Default::default()
+    };
+    let grid = vec![
+        Vec2::new(0., 0.),
+        Vec2::new(1., 0.),
+        Vec2::new(0., 1.),
+        Vec2::new(1., 1.),
+    ];
+    crate::support::publish_fixture(&mut sdk, "Bone and sleeve bindings", |edit| {
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id(2),
+                ..Default::default()
+            },
+        )?;
+        edit.create_bone(
+            id(2).into(),
+            Bone {
+                id: id(3),
+                name: "Forearm".into(),
+                parent_id: None,
+                length: 2.,
+                inherit: Default::default(),
+                setup,
+            },
+        )?;
+        crate::support::insert_fixture_parameter(
+            edit,
+            Parameter {
+                id: id(4),
+                name: "Sleeve".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            edit,
+            Transform {
+                id: id(5),
+                name: "Sleeve Warp".into(),
+                part_id: Some(id(2).into()),
+                parent_id: Some(id(3).into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: false,
+                    points: grid.clone(),
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_image(edit, image)?;
+        let mut mesh = zipzi_sdk::rectangle_mesh(
+            &id(6),
+            "Sleeve",
+            &id(9),
+            Vec2::new(0.5, 0.),
+            Vec2::new(0.75, 0.5),
+        )?;
+        mesh.part_id = id(2);
+        mesh.deformer_id = id(5);
+        edit.create_mesh(mesh)?;
+
+        let axis = BindingAxis::new(id(4), vec![0., 1.]);
+        let keyforms = [1., 2.]
+            .into_iter()
+            .zip(&axis.samples)
+            .map(|(scale, sample)| WarpKeyform {
+                samples: vec![sample.id.clone()],
+                positions: grid
+                    .iter()
+                    .map(|point| Vec2::new(point.x * scale, point.y * scale))
+                    .collect(),
+                ..Default::default()
+            })
+            .collect();
+        edit.create_scene_binding(SceneBinding {
+            id: id(8),
+            axes: vec![axis],
+            track: SceneTrack::Warp {
+                target_id: id(5).into(),
+                keyforms,
+            },
+        })?;
+        edit.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Wave".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        edit.edit_motion(MotionEdit::Create {
+            id: id(12),
+            name: "Return".into(),
+            registration_id: id(13),
+            destination: MotionContainer::Root,
+        })?;
+        edit.edit_motion_curve(
+            &id(12),
+            MotionCurveEdit::WriteBoneKey {
+                bone: id(3),
+                channel: BoneChannel::Rotation,
+                track_id: id(14),
+                key_id: id(15),
+                time: 0.,
+                value: Some(-15.),
+            },
+        )?;
+        let document = edit.read_document()?;
+        let mut wave = document.motion(&id(10)).unwrap().clone();
+        let mut return_clip = document.motion(&id(12)).unwrap().clone();
+        wave.fade_out = Some(1.);
+        return_clip.fade_in = Some(1.);
+        edit.replace_motion(wave)?;
+        edit.replace_motion(return_clip)
+    })?;
+
+    #[track_caller]
+    fn assert_vertex(frame: &DrawableFrame, radius: f32, degrees: f32) {
+        let p = frame
+            .drawables
+            .iter()
+            .find(|mesh| mesh.id == id(6))
+            .unwrap()
+            .positions[0];
+        let angle = degrees.to_radians();
+        assert!(
+            (p.x - radius * angle.cos()).hypot(p.y - radius * angle.sin()) < 2e-5,
+            "{p:?}, expected radius {radius} at {degrees}°"
+        );
+    }
+    let path = temp.path().join("parameter-warp.zipzi");
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let mut modeling = Document::open(&path)?;
+    let bone = ObjectRef::new(ObjectKind::Bone, id(3));
+    let angle = property::bone::ROTATION;
+    modeling.select_object(bone.clone())?;
+    modeling.edit_selected_parameter_keyforms(&id(4), ParameterKeyformAction::AddEndpoints)?;
+    modeling.set_preview_parameter(&id(4), 1.)?;
+    let scope = modeling.property_scope(&bone);
+    let PropertyScope::BoneKeyform {
+        binding: bone_binding,
+        ..
+    } = &scope
+    else {
+        anyhow::bail!("Expected bone keyform scope, got {scope:?}");
+    };
+    modeling.set_object_property(&bone, angle.path, serde_json::json!(30.))?;
+    modeling.undo()?;
+    assert_eq!(
+        modeling.property_values(&bone)?[&angle.key],
+        PropertyValue::Float(20.)
+    );
+    modeling.redo()?;
+    assert_eq!(modeling.property_scope(&bone), scope);
+    assert_eq!(
+        modeling.skeletal_document().bone(&id(3)).unwrap().setup,
+        setup
+    );
+
+    for (value, radius, angle) in [(0., 0.5, 20.), (0.5, 0.75, 25.), (1., 1., 30.)] {
+        modeling.set_preview_parameter(&id(4), value)?;
+        assert_vertex(&modeling.snapshot()?.runtime_frame, radius, angle);
+    }
+    modeling.set_preview_parameter(&id(4), 0.5)?;
+    assert_eq!(
+        modeling.property_scope(&bone),
+        PropertyScope::InterpolatedBone
+    );
+    assert_eq!(
+        modeling.property_values(&bone)?[&angle.key],
+        PropertyValue::Float(25.)
+    );
+    assert!(
+        modeling
+            .set_object_property(&bone, angle.path, serde_json::json!(80.))
+            .is_err()
+    );
+
+    let path = temp.path().join("parameter-bone.zipzi");
+    modeling.save(&path)?;
+    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: id(10),
+            entry: None,
+        },
+    )?;
+    let parameter = TimelineChannelId::Parameter(id(4));
+    let rotation = TimelineChannelId::Bone {
+        bone_id: id(3),
+        channel: BoneChannel::Rotation,
+    };
+    let write = |channel, value| TimelineCommand::WriteValue {
+        channel,
+        track_id: None,
+        selected_key: None,
+        value,
+    };
+    editor.execute_timeline(document, write(parameter.clone(), 1.))?;
+    editor.seek_timeline(document, 0.5)?;
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .raw_value(&rotation, None, 0.5)?,
+        30.
+    );
+    editor.execute_timeline(document, write(rotation.clone(), 45.))?;
+    let motion = editor
+        .document()
+        .unwrap()
+        .motion_definition(&id(10))
+        .unwrap();
+    assert_eq!(
+        motion.skeletal.as_ref().unwrap().channels.scalars[0]
+            .curve
+            .initial
+            .value,
+        15.
+    );
+    let state = editor.document().unwrap().skeletal_document();
+    let mut editing = MotionEditingPreview::new(&state);
+    let mut result = MotionPreview::new(&state);
+    let start = 0.5;
+    result.schedule_motion(&id(10), start)?;
+    for (time, angle) in [(0.25, 30.), (0.5, 45.), (0.75, 45.), (0.25, 30.)] {
+        editing.sample(Some(&id(10)), time)?;
+        assert_vertex(&editing.evaluate_drawables()?, 1., angle);
+        let frame = result.seek(start + time)?;
+        assert_eq!(frame.motion_positions[0].local_time, time);
+        assert_vertex(&result.evaluate_drawables()?, 1., angle);
+    }
+    result.schedule_motion(&id(12), 1.)?;
+    result.advance_to_with_progress(1.5, |_, _| true)?;
+    let blended = result.evaluate_drawables()?;
+    assert_vertex(&blended, 1., 26.25);
+    result.seek(2.25)?;
+    assert_vertex(&result.evaluate_drawables()?, 1., 15.);
+    result.seek(1.5)?;
+    assert_vertex(&result.evaluate_drawables()?, 1., 26.25);
+
+    editor.seek_timeline(document, 0.)?;
+    editor.execute_timeline(document, write(parameter, 0.))?;
+    let projection = editor.timeline_projection().unwrap();
+    assert_eq!(projection.raw_value(&rotation, None, 0.25)?, 20.);
+    assert_eq!(projection.raw_value(&rotation, None, 0.5)?, 35.);
+    let path = temp.path().join("parameter-bone-authored.zipzi");
+    let save = editor.prepare_save(document, &path, false)?;
+    editor.finish_save(&mut save.run())?;
+    let reopened = Document::open(&path)?.skeletal_document();
+    assert_eq!(
+        reopened.scene_binding(bone_binding),
+        state.scene_binding(bone_binding)
+    );
+    let mut editing = MotionEditingPreview::new(&reopened);
+    editing.sample(Some(&id(10)), 0.5)?;
+    assert_vertex(&editing.evaluate_drawables()?, 0.5, 35.);
+
+    let binding = reopened.scene_binding(bone_binding).unwrap();
+    let mut collapsed = reopened.builder();
+    collapsed.edit_binding_grid(
+        BindingGridEdit::Edit {
+            owner: binding.id.clone(),
+            operation: GridOperation::RemoveAxis {
+                axis_id: binding.axes[0].id.clone(),
+                reduction: Some(AxisReduction::Resample(0.5)),
+                keep_pending: false,
+            },
+        },
+        Default::default(),
+        &Default::default(),
+    )?;
+    let collapsed = collapsed.freeze()?.state;
+    assert_eq!(collapsed.bone(&id(3)).unwrap().setup.rotation, 25.);
+    let mut editing = MotionEditingPreview::new(&collapsed);
+    editing.sample(Some(&id(10)), 0.5)?;
+    assert_vertex(&editing.evaluate_drawables()?, 0.5, 40.);
+    Ok(())
+}
+
+#[test]
+fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow::Result<()> {
+    use zipzi_animation::MotionEditingPreview;
+    use zipzi_core::document::{MotionPoint, MotionTrackTarget};
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
+    };
+    use zipzi_sdk::MotionKeyMove;
+
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/external_v42/model.model3.json");
+    let (doc, _) = Document::import_model3(&source)?;
+    let mut editor = crate::support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    let native = editor.document().unwrap().skeletal_document();
+    let mut mesh = native.mesh(&native.mesh_order()[0]).unwrap().clone();
+    let mesh_id = mesh.id.clone();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    crate::support::publish_host(
+        &host,
+        client,
+        session,
+        "Add a bone to the imported mesh",
+        |edit| {
+            edit.create_bone(
+                mesh.part_id.as_str().into(),
+                Bone {
+                    id: id(3),
+                    name: "Mesh driver".into(),
+                    parent_id: None,
+                    length: 10.,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+            mesh.deformer_id = id(3);
+            edit.replace_mesh(mesh)?;
+            edit.create_parameter(Parameter {
+                id: id(4),
+                name: "Bone reach".into(),
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            let axis = BindingAxis::new(id(4), vec![0., 1.]);
+            let keyforms = axis
+                .samples
+                .iter()
+                .map(|sample| BoneKeyform {
+                    samples: vec![sample.id.clone()],
+                    local: BoneLocal {
+                        x: sample.value * 6.,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .collect();
+            edit.create_scene_binding(SceneBinding {
+                id: id(7),
+                axes: vec![axis],
+                track: SceneTrack::Bone {
+                    target_id: id(3),
+                    keyforms,
+                },
+            })?;
+            for (clip, entry, name) in [(10, 11, "Timeline"), (12, 13, "SDK")] {
+                edit.edit_motion(MotionEdit::Create {
+                    id: id(clip),
+                    name: name.into(),
+                    registration_id: id(entry),
+                    destination: MotionContainer::Root,
+                })?;
+            }
+            edit.edit_motion(MotionEdit::CreateTrack {
+                clip: id(12),
+                id: id(16),
+                key_id: id(17),
+                time: 0.,
+            })?;
+            edit.edit_motion(MotionEdit::SetTrackTarget {
+                id: id(16),
+                target: MotionTrackTarget::Parameter {
+                    parameter_id: id(4),
+                },
+            })?;
+            edit.edit_motion_curve(
+                &id(12),
+                MotionCurveEdit::MoveKeys(vec![MotionKeyMove {
+                    key: zipzi_sdk::MotionKeyRef {
+                        track_id: id(16),
+                        key_id: id(17),
+                    },
+                    point: MotionPoint {
+                        time: 0.,
+                        value: 1.,
+                    },
+                }]),
+            )?;
+            edit.edit_motion_curve(
+                &id(12),
+                MotionCurveEdit::WriteBoneKey {
+                    bone: id(3),
+                    channel: BoneChannel::X,
+                    track_id: id(14),
+                    key_id: id(15),
+                    time: 0.5,
+                    value: Some(3.),
+                },
+            )?;
+            Ok(())
+        },
+    )?;
+    editor.sync_runtime()?;
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: id(10),
+            entry: None,
+        },
+    )?;
+    let write = |channel, value| TimelineCommand::WriteValue {
+        channel,
+        value,
+        track_id: None,
+        selected_key: None,
+    };
+    editor.execute_timeline(document, write(TimelineChannelId::Parameter(id(4)), 1.))?;
+    editor.seek_timeline(document, 0.5)?;
+    editor.execute_timeline(
+        document,
+        write(
+            TimelineChannelId::Bone {
+                bone_id: id(3),
+                channel: BoneChannel::X,
+            },
+            9.,
+        ),
+    )?;
+    let state = editor.document().unwrap().skeletal_document();
+    let mut editing = MotionEditingPreview::new(&state);
+    let vertex = |editing: &MotionEditingPreview| -> anyhow::Result<Vec2> {
+        let frame = editing.evaluate_drawables()?;
+        Ok(frame
+            .drawables
+            .iter()
+            .find(|draw| draw.id == mesh_id)
+            .unwrap()
+            .positions[0])
+    };
+    editing.sample(None, 0.)?;
+    let base = vertex(&editing)?;
+    editing.sample(Some(&id(12)), 0.5)?;
+    let sdk_vertex = vertex(&editing)?;
+    assert!((sdk_vertex.x - base.x - 9.).abs() < 2e-5);
+    editing.sample(Some(&id(10)), 0.25)?;
+    assert!((vertex(&editing)?.x - base.x - 6.).abs() < 2e-5);
+    editing.sample(Some(&id(10)), 0.5)?;
+    let timeline_vertex = vertex(&editing)?;
+    assert_eq!(timeline_vertex, sdk_vertex);
+    assert_eq!(timeline_vertex.y, base.y);
+
+    let copied = id(18);
+    crate::support::publish_host(
+        &host,
+        client,
+        session,
+        "Duplicate and remove original motion",
+        |edit| {
+            edit.edit_motion(MotionEdit::DuplicateClip {
+                source: id(10),
+                id: copied.clone(),
+                name: "Copy".into(),
+                registration_id: id(19),
+                destination: MotionContainer::Root,
+            })?;
+            edit.edit_motion(MotionEdit::DeleteClip { id: id(10) })
+        },
+    )?;
+    editor.sync_runtime()?;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("cubism-with-bone.zipzi");
+    let save = editor.prepare_save(document, &path, false)?;
+    editor.finish_save(&mut save.run())?;
+    let doc = Document::open(&path)?;
+    let reopened = doc.skeletal_document();
+    assert!(reopened.motion(&id(10)).is_none());
+    let track = |clip: &zipzi_core::document::MotionClip| {
+        let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
+        (track.id.clone(), track.initial_key_id.clone())
+    };
+    assert_ne!(
+        track(state.motion(&id(10)).unwrap()),
+        track(reopened.motion(&copied).unwrap())
+    );
+    let mut editing = MotionEditingPreview::new(&reopened);
+    editing.sample(Some(&copied), 0.5)?;
+    assert_eq!(vertex(&editing)?, timeline_vertex);
+
+    let original_key = track(reopened.motion(&copied).unwrap());
+    let mut editor = crate::support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: copied.clone(),
+            entry: None,
+        },
+    )?;
+    editor.seek_timeline(document, 0.5)?;
+    editor.execute_timeline(
+        document,
+        write(
+            TimelineChannelId::Bone {
+                bone_id: id(3),
+                channel: BoneChannel::X,
+            },
+            10.,
+        ),
+    )?;
+    let updated = editor.document().unwrap().skeletal_document();
+    assert_eq!(track(updated.motion(&copied).unwrap()), original_key);
+    let mut editing = MotionEditingPreview::new(&updated);
+    editing.sample(Some(&copied), 0.5)?;
+    assert!((vertex(&editing)?.x - base.x - 10.).abs() < 2e-5);
     Ok(())
 }

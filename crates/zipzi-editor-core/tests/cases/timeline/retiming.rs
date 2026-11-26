@@ -251,6 +251,12 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
     assert!(scalar_keys[0].time_editable);
     assert!(!scalar_keys[1].time_editable);
     assert!(!scalar_keys[2].time_editable);
+    assert_eq!(
+        locked_projection
+            .curve_settings([&scalar_keys[1].reference], false)
+            .disabled,
+        Some(zipzi_editor_core::TimelineCurveDisabled::Locked),
+    );
     let switches = &locked_projection.tracks[&switch.id].keys;
     assert!(switches[0].time_editable);
     assert!(!switches[1].time_editable);
@@ -290,8 +296,14 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         .clone();
     let initial = projection.tracks[&id(8)].keys[0].reference.clone();
     let parameter = projection.tracks[&id(8)].keys[1].reference.clone();
+    let settings = projection.curve_settings([&initial, &bone], false);
+    assert!(settings.enabled() && settings.includes_bone);
+    assert!(settings.supports_interpolation(zipzi_sdk::MotionInterpolation::Stepped));
+    assert!(!settings.supports_interpolation(zipzi_sdk::MotionInterpolation::Bezier));
     assert_eq!(
-        projection.curve_settings([&initial, &bone], false).disabled,
+        projection
+            .curve_settings([&initial, &attachment], false)
+            .disabled,
         Some(zipzi_editor_core::TimelineCurveDisabled::ReadOnly),
     );
     assert!(

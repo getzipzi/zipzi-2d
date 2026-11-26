@@ -187,6 +187,17 @@ impl Model<'_> {
         Ok(())
     }
 
+    pub(crate) fn deletion_scene_binding_target(
+        &self,
+        binding: &crate::SceneBinding,
+    ) -> DeletionObject {
+        if matches!(binding.track, crate::SceneTrack::Bone { .. }) {
+            return object(DeletionKind::Bone, binding.target_id());
+        }
+        self.deletion_scene_object(binding.target_id())
+            .expect("admitted scene binding target")
+    }
+
     pub(crate) fn deletion_scene_object(&self, id: &str) -> Option<DeletionObject> {
         let kind = if self.get_part(id).is_some() {
             DeletionKind::Part

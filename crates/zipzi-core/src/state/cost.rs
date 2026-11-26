@@ -245,6 +245,7 @@ fields! {
     MeshBinding => [id, mesh_id, axes, keyforms];
     RotationKeyform => [samples, keys];
     PartKeyform => [samples, keys];
+    BoneKeyform => [samples, keys];
     SceneBinding => [id, axes, track];
     DrawOrderGroup => [owner, items];
     BlendShapeKeyTable => [samples, base_sample_id, id, parameter_id, keys];
@@ -368,6 +369,13 @@ impl Retained for SceneTrack {
                 keyforms.retained(cost);
             }
             Self::Part {
+                target_id,
+                keyforms,
+            } => {
+                target_id.retained(cost);
+                keyforms.retained(cost);
+            }
+            Self::Bone {
                 target_id,
                 keyforms,
             } => {

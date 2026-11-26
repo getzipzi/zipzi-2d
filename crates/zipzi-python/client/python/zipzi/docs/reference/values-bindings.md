@@ -21,6 +21,7 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BindingGridTargetScene](values-bindings.md#zipzi-values-bindinggridtargetscene)
 - [zipzi.values.BindingGridTargetGlue](values-bindings.md#zipzi-values-bindinggridtargetglue)
 - [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
+- [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform)
 - [zipzi.values.ConversionDomain](values-bindings.md#zipzi-values-conversiondomain)
 - [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
 - [zipzi.values.GridOperationAddAxis](values-bindings.md#zipzi-values-gridoperationaddaxis)
@@ -49,10 +50,12 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.SceneKeyformWarp](values-bindings.md#zipzi-values-scenekeyformwarp)
 - [zipzi.values.SceneKeyformRotation](values-bindings.md#zipzi-values-scenekeyformrotation)
 - [zipzi.values.SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart)
+- [zipzi.values.SceneKeyformBone](values-bindings.md#zipzi-values-scenekeyformbone)
 - [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
 - [zipzi.values.SceneTrackWarp](values-bindings.md#zipzi-values-scenetrackwarp)
 - [zipzi.values.SceneTrackRotation](values-bindings.md#zipzi-values-scenetrackrotation)
 - [zipzi.values.SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart)
+- [zipzi.values.SceneTrackBone](values-bindings.md#zipzi-values-scenetrackbone)
 - [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget)
 - [zipzi.values.ShapeTargetBase](values-bindings.md#zipzi-values-shapetargetbase)
 - [zipzi.values.ShapeTargetOrdinary](values-bindings.md#zipzi-values-shapetargetordinary)
@@ -257,6 +260,23 @@ Stable identity and numeric coordinate of one sample on a binding axis.
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable sample UUID within the binding axis; distinct from its numeric value. |
 | `value` | `float` | Required | Finite sample coordinate in the driving parameter domain; axis samples are strictly<br>increasing. |
+
+<a id="zipzi-values-bonekeyform"></a>
+
+## zipzi.values.BoneKeyform
+
+```python
+class BoneKeyform(Value)
+```
+
+Bone-local pose at one combination of ordinary parameter samples.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `samples` | `tuple[str, ...]` | Required | Stable sample IDs in active binding-axis order. |
+| `local` | `scene.BoneLocal` | Required | Absolute local pose evaluated before motion contributions and constraints. |
+
+Related: [zipzi.values.BoneLocal](values-scene.md#zipzi-values-bonelocal)
 
 <a id="zipzi-values-conversiondomain"></a>
 
@@ -646,13 +666,13 @@ Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [z
 class SceneBinding(Value)
 ```
 
-Ordinary parameter grid driving a Warp, Rotation or Part track.
+Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable document object ID used by references; it is distinct from the exported runtime_id. |
 | `axes` | `tuple[BindingAxis, ...]` | Required | Ordered parameter axes; keyform coordinates follow this order and samples retain their<br>own identities. |
-| `track` | `SceneTrack` | Required | Typed Warp, Rotation or Part keyform track; the track target determines shape<br>interpretation. |
+| `track` | `SceneTrack` | Required | Typed keyform track; the track target determines shape<br>interpretation. |
 
 Related: [zipzi.values.BindingAxis](values-bindings.md#zipzi-values-bindingaxis), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
 
@@ -666,7 +686,7 @@ class SceneKeyform(Value)
 
 A single typed replacement; a track only accepts its matching variant.
 
-Variants: [SceneKeyformWarp](values-bindings.md#zipzi-values-scenekeyformwarp), [SceneKeyformRotation](values-bindings.md#zipzi-values-scenekeyformrotation), [SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart)
+Variants: [SceneKeyformWarp](values-bindings.md#zipzi-values-scenekeyformwarp), [SceneKeyformRotation](values-bindings.md#zipzi-values-scenekeyformrotation), [SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart), [SceneKeyformBone](values-bindings.md#zipzi-values-scenekeyformbone)
 
 <a id="zipzi-values-scenekeyformwarp"></a>
 
@@ -716,6 +736,22 @@ Replace a Part track sample.
 
 Related: [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
 
+<a id="zipzi-values-scenekeyformbone"></a>
+
+## zipzi.values.SceneKeyformBone
+
+```python
+class SceneKeyformBone(SceneKeyform)
+```
+
+Replace a Bone track sample.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `BoneKeyform` | Required |  |
+
+Related: [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
+
 <a id="zipzi-values-scenetrack"></a>
 
 ## zipzi.values.SceneTrack
@@ -726,7 +762,7 @@ class SceneTrack(Value)
 
 Target and ordinary keyforms driven by a scene binding.
 
-Variants: [SceneTrackWarp](values-bindings.md#zipzi-values-scenetrackwarp), [SceneTrackRotation](values-bindings.md#zipzi-values-scenetrackrotation), [SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart)
+Variants: [SceneTrackWarp](values-bindings.md#zipzi-values-scenetrackwarp), [SceneTrackRotation](values-bindings.md#zipzi-values-scenetrackrotation), [SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart), [SceneTrackBone](values-bindings.md#zipzi-values-scenetrackbone)
 
 <a id="zipzi-values-scenetrackwarp"></a>
 
@@ -778,6 +814,23 @@ Drive a Part with ordinary drawing-order samples.
 | `keyforms` | `tuple[PartKeyform, ...]` | Required | Ordered Part shape records whose samples refer to this binding's active axes. |
 
 Related: [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
+
+<a id="zipzi-values-scenetrackbone"></a>
+
+## zipzi.values.SceneTrackBone
+
+```python
+class SceneTrackBone(SceneTrack)
+```
+
+Drive a bone's local pose before animation and constraints.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `target_id` | `str` | Required | Stable ID of the bone driven by this ordinary binding. |
+| `keyforms` | `tuple[BoneKeyform, ...]` | Required | Ordered local poses whose samples refer to this binding's active axes. |
+
+Related: [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
 
 <a id="zipzi-values-shapetarget"></a>
 

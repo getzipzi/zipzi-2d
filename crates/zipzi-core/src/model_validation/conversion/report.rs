@@ -210,17 +210,10 @@ impl Inventory {
             ConversionLocation::default(),
         );
         self.axes(&b.id, &b.axes);
-        match &b.track {
-            crate::SceneTrack::Warp { keyforms, .. } => {
-                self.forms(&b.id, keyforms.iter().map(|f| f.samples.as_slice()))
-            }
-            crate::SceneTrack::Rotation { keyforms, .. } => {
-                self.forms(&b.id, keyforms.iter().map(|f| f.samples.as_slice()))
-            }
-            crate::SceneTrack::Part { keyforms, .. } => {
-                self.forms(&b.id, keyforms.iter().map(|f| f.samples.as_slice()))
-            }
-        }
+        self.forms(
+            &b.id,
+            (0..b.track.len()).map(|slot| b.track.sample_ids(slot)),
+        );
     }
     pub(crate) fn glue(&mut self, g: &Glue) {
         self.clear(&g.id);
@@ -502,11 +495,7 @@ impl Model<'_> {
             .get_scene_binding(owner)
             .filter(|b| !b.track.is_empty())
         {
-            match &b.track {
-                crate::SceneTrack::Warp { keyforms, .. } => keyforms[slot].samples.clone(),
-                crate::SceneTrack::Rotation { keyforms, .. } => keyforms[slot].samples.clone(),
-                crate::SceneTrack::Part { keyforms, .. } => keyforms[slot].samples.clone(),
-            }
+            b.track.sample_ids(slot).to_vec()
         } else if let Some(b) = self
             .get_glue(owner)
             .and_then(|g| g.binding.as_ref())

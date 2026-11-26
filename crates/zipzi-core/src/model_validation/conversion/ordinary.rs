@@ -1,8 +1,8 @@
 use super::lattice::{self, active};
 use super::*;
 use crate::{
-    GlueBinding, GlueKeyform, MeshKeyform, OffscreenKeyform, PartKeyform, RotationKeyform,
-    SceneTrack, WarpKeyform,
+    BoneKeyform, GlueBinding, GlueKeyform, MeshKeyform, OffscreenKeyform, PartKeyform,
+    RotationKeyform, SceneTrack, WarpKeyform,
 };
 use zipzi_core::OffscreenLookup;
 use zipzi_core::SceneTrackEvaluation;
@@ -24,6 +24,7 @@ pub(crate) enum GridFragment {
         binding: SceneBinding,
         transform: Option<Transform>,
         part: Option<Part>,
+        bone: Option<crate::skeleton::Bone>,
         offscreen: Option<Offscreen>,
         create: bool,
     },
@@ -153,7 +154,10 @@ impl Model<'_> {
                                     b.nodes.len() * std::mem::size_of::<crate::WarpBezierNode>()
                                 }))
                             })
-                        } else if self.get_transform(t).is_some() || self.get_part(t).is_some() {
+                        } else if self.get_transform(t).is_some()
+                            || self.get_part(t).is_some()
+                            || self.content.rig.is_some_and(|rig| rig.bone(t).is_some())
+                        {
                             Some(256)
                         } else {
                             return Err(Status::error("MISSING_OBJECT", t));
@@ -283,6 +287,7 @@ impl Model<'_> {
                 let source = (!create).then(|| self.get_scene_binding(&id).unwrap());
                 let mut transform = None;
                 let mut part = None;
+                let mut bone = None;
                 let track = if let Some(base) = self.get_transform(&t) {
                     if let Some(warp) = base.warp() {
                         let base_form = WarpKeyform {
@@ -387,6 +392,42 @@ impl Model<'_> {
                             target_id: t.clone().into(),
                             keyforms: if driven { forms } else { vec![] },
                         }
+                    }
+                } else if let Some(base) = self.content.rig.and_then(|rig| rig.bone(&t)) {
+                    let form = |slot: usize| {
+                        if old_driven {
+                            let SceneTrack::Bone { keyforms, .. } = &source.unwrap().track else {
+                                unreachable!("admitted bone binding");
+                            };
+                            keyforms[slot].local
+                        } else {
+                            base.setup
+                        }
+                    };
+                    let mut forms = Vec::new();
+                    for (weights, samples) in lattice.weights.iter().zip(&lattice.coordinates) {
+                        control.checkpoint()?;
+                        let local = crate::evaluation::bones::blend_locals(
+                            weights.iter().map(|&(slot, weight)| (form(slot), weight)),
+                        );
+                        if !local.is_finite() {
+                            return Err(Status::error("INVALID_BONE_KEYFORM", &id));
+                        }
+                        forms.push(BoneKeyform {
+                            keys: vec![],
+                            samples: samples.clone(),
+                            local,
+                        });
+                    }
+                    if !driven && old_driven {
+                        bone = Some(crate::skeleton::Bone {
+                            setup: forms[0].local,
+                            ..base.clone()
+                        });
+                    }
+                    SceneTrack::Bone {
+                        target_id: t.clone(),
+                        keyforms: if driven { forms } else { vec![] },
                     }
                 } else {
                     let base = self.get_part(&t).unwrap();
@@ -513,6 +554,7 @@ impl Model<'_> {
                     binding,
                     transform,
                     part,
+                    bone,
                     offscreen,
                     create,
                 }

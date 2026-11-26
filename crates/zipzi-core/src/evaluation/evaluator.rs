@@ -29,6 +29,7 @@ pub(super) struct EvalContext<'a> {
 pub struct FrameEvaluator {
     rig_workspace: RigWorkspace,
     bone_worlds: Vec<crate::skeleton::BoneWorld>,
+    bone_locals: Vec<crate::skeleton::BoneLocal>,
     scratch: DrawableFrame,
     blend_selections: Vec<BlendSelection>,
     enabled_parts: Vec<bool>,
@@ -183,6 +184,7 @@ fn evaluate_into(
     let FrameEvaluator {
         rig_workspace,
         bone_worlds,
+        bone_locals,
         scratch: frame,
         blend_selections,
         enabled_parts,
@@ -254,6 +256,15 @@ fn evaluate_into(
     record_stage!(selections);
     super::parts::evaluate(doc, prepared, &mut state);
     record_stage!(parts);
+    let pose = if pose.locals.is_none() && !prepared.bone_selections.is_empty() {
+        super::bones::apply_prepared(doc, prepared, state.selections, bone_locals);
+        RigPoseInput {
+            locals: Some(bone_locals),
+            ..pose
+        }
+    } else {
+        pose
+    };
     let worlds = match &prepared.rig {
         Some(rig) => match rig.frame_worlds(pose, bone_worlds, rig_workspace) {
             Ok(w) => w,

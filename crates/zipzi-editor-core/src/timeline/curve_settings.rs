@@ -44,10 +44,19 @@ pub struct TimelineCurveSettings {
     pub frame_step: TimelineMixed<MotionFrameStep>,
     pub disabled: Option<TimelineCurveDisabled>,
     pub restricted_conversion_locked: bool,
+    pub includes_bone: bool,
+    pub sampled: bool,
 }
 impl TimelineCurveSettings {
     pub fn enabled(&self) -> bool {
         self.disabled.is_none()
+    }
+    pub fn supports_interpolation(&self, kind: MotionInterpolation) -> bool {
+        !self.includes_bone
+            || matches!(
+                kind,
+                MotionInterpolation::Linear | MotionInterpolation::Stepped
+            )
     }
     pub fn bezier(&self) -> bool {
         self.interpolation == TimelineMixed::Uniform(MotionInterpolation::Bezier)
@@ -79,18 +88,25 @@ impl TimelineProjection {
         let intervals: Vec<_> = selected
             .iter()
             .filter_map(|key| self.key(key))
-            .filter(|key| key.outgoing.is_some())
+            .filter(|key| key.outgoing.is_some() || key.outgoing_sampled)
             .collect();
+        let includes_bone = intervals.iter().any(|key| {
+            matches!(
+                self.tracks[&key.reference.track_id].channel,
+                TimelineChannelId::Bone { .. }
+            )
+        });
+        let sampled = !intervals.is_empty() && intervals.iter().all(|key| key.outgoing_sampled);
         let disabled = if events_selected {
             Some(TimelineCurveDisabled::EventsSelected)
         } else if selected.is_empty() {
             Some(TimelineCurveDisabled::NoSelection)
         } else if missing {
             Some(TimelineCurveDisabled::MissingKey)
-        } else if selected
-            .iter()
-            .any(|key| self.tracks[&key.track_id].curve.is_none())
-        {
+        } else if selected.iter().any(|key| {
+            let track = &self.tracks[&key.track_id];
+            track.curve.is_none() && !matches!(track.channel, TimelineChannelId::Bone { .. })
+        }) {
             Some(TimelineCurveDisabled::ReadOnly)
         } else if intervals.is_empty() {
             Some(TimelineCurveDisabled::NoOutgoing)
@@ -108,9 +124,13 @@ impl TimelineProjection {
         TimelineCurveSettings {
             keys: intervals.iter().map(|key| key.reference.clone()).collect(),
             trailing_keys: selected.len() - intervals.len(),
-            interpolation: TimelineMixed::from_values(
-                intervals.iter().map(|key| key.outgoing.unwrap()),
-            ),
+            interpolation: match TimelineMixed::from_values(
+                intervals.iter().map(|key| key.outgoing),
+            ) {
+                TimelineMixed::Uniform(Some(kind)) => TimelineMixed::Uniform(kind),
+                TimelineMixed::Mixed => TimelineMixed::Mixed,
+                _ => TimelineMixed::Empty,
+            },
             preset: if intervals
                 .iter()
                 .all(|key| key.outgoing == Some(MotionInterpolation::Bezier))
@@ -121,6 +141,8 @@ impl TimelineProjection {
             },
             frame_step: TimelineMixed::from_values(intervals.iter().map(|key| key.frame_step)),
             disabled,
+            includes_bone,
+            sampled,
             restricted_conversion_locked: self.restricted_beziers
                 && self.tracks.values().any(|track| {
                     track.keys.iter().any(|key| {

@@ -458,6 +458,11 @@ pub enum PropertyScope {
         samples: Vec<String>,
     },
     InterpolatedDeformer,
+    BoneKeyform {
+        binding: String,
+        samples: Vec<String>,
+    },
+    InterpolatedBone,
     /// Deformer BlendShapes currently require returning to their base shape.
     DeformerBlendShape,
     OffscreenKeyform {
@@ -491,6 +496,7 @@ impl PropertyScope {
             self,
             Self::InterpolatedMesh
                 | Self::InterpolatedDeformer
+                | Self::InterpolatedBone
                 | Self::DeformerBlendShape
                 | Self::InterpolatedOffscreen
                 | Self::OffscreenBlendShape

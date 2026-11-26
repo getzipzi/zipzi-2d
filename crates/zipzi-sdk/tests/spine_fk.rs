@@ -7,6 +7,80 @@ use zipzi_core::{DrawableFrame, FrameEvaluator};
 use zipzi_project::ResourceStore;
 
 #[test]
+fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
+    use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionInterpolation, MotionKeyRef};
+
+    let source = json!({"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],
+    "animations":{"move":{"bones":{"root":{"translatex":[
+        {"value":0,"curve":[0.2,0,0.8,20]},
+        {"time":1,"value":10,"curve":[1.2,10,1.8,10]},
+        {"time":2,"value":20}
+    ]}}}}});
+    let mut session = session();
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            Ok(())
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Import curve").unwrap())
+        .unwrap();
+    let before = session.snapshot().clone();
+    let clip = before.document().skeletal_motion_by_name("move").unwrap();
+    let original = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
+    assert!(original
+        .curve
+        .segments
+        .iter()
+        .all(|segment| !segment.interior.is_empty()));
+    let key = MotionKeyRef {
+        track_id: original.id.clone(),
+        key_id: original.initial_key_id.clone(),
+    };
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.edit_motion_curve(
+                &clip.id,
+                MotionCurveEdit::Interpolation {
+                    keys: vec![key],
+                    kind: MotionInterpolation::Stepped,
+                },
+            )
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Step first segment").unwrap())
+        .unwrap();
+    let after = session.snapshot();
+    let edited = &after
+        .document()
+        .motion(&clip.id)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .scalars[0];
+    assert_eq!(
+        edited.keys().collect::<Vec<_>>(),
+        original.keys().collect::<Vec<_>>()
+    );
+    assert!(edited.curve.segments[0].stepped && edited.curve.segments[0].interior.is_empty());
+    assert_eq!(edited.curve.segments[1], original.curve.segments[1]);
+    assert_eq!(
+        zipzi_animation::skeletal::sample_scalar_curve(&edited.curve, 0.5, 0.),
+        0.
+    );
+    assert_eq!(
+        zipzi_animation::skeletal::sample_scalar_curve(&edited.curve, 1., 0.),
+        10.
+    );
+}
+
+#[test]
 fn samples_setup_offsets_key_boundaries_events_and_rollback() {
     let source = json!({"skeleton":{"spine":"4.3.26"}, "bones":[{"name":"root","rotation":20,"x":3,"scaleX":-2,"iconSize":2,"iconRotation":30}],
     "events":{"beat":{"int":2,"float":1.5}}, "animations":{"walk":{
@@ -654,6 +728,10 @@ fn native_motion_queue_blends_before_solving_and_rewinds() {
 
 #[test]
 fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneKeyform,
+        SceneTrack,
+    };
     let json = json!({
         "skeleton":{"spine":"4.3.26","referenceScale":100},
         "bones":[{"name":"root"},{"name":"curve","parent":"root"},{"name":"tip","parent":"root","length":2},{"name":"copy","parent":"root"},{"name":"spring","parent":"copy"},{"name":"aim","parent":"root","length":5}],
@@ -685,7 +763,7 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
         .unwrap();
     s.publish(draft.prepare("constraint fixture").unwrap())
         .unwrap();
-    let doc = s.snapshot();
+    let doc = s.snapshot().clone();
     let prepared = doc.document().prepared_rig().unwrap().unwrap();
     let clip = &clips["move"];
     let solve = |p: &zipzi_animation::skeletal::SkeletalSample<'_>| {
@@ -736,6 +814,123 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     assert_eq!(result[0], result[2]);
     assert!(result[1] > result[0]);
     assert!(result[0] < 4.);
+
+    let parameter = id(5);
+    let binding = id(6);
+    let axis = BindingAxis::new(&parameter, vec![0., 1.]);
+    let driver = &rig.bones[1];
+    let forms = [0., 10.]
+        .into_iter()
+        .zip(&axis.samples)
+        .map(|(y, sample)| BoneKeyform {
+            local: zipzi_core::skeleton::BoneLocal { y, ..driver.setup },
+            samples: vec![sample.id.clone()],
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let mut draft = s.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.create_parameter(Parameter {
+                id: parameter.clone(),
+                name: "Path offset".into(),
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            edit.create_scene_binding(SceneBinding {
+                id: binding.clone(),
+                axes: vec![axis.clone()],
+                track: SceneTrack::Bone {
+                    target_id: driver.id.clone(),
+                    keyforms: forms.clone(),
+                },
+            })
+        })
+        .unwrap();
+    assert!(s
+        .publish(
+            draft
+                .prepare("Bind imported path bone to parameter")
+                .unwrap()
+        )
+        .unwrap()
+        .writes
+        .animation_inputs_changed());
+    let bound = s.snapshot().clone();
+    let locals = zipzi_core::evaluation::sample_bone_base(bound.document(), |_| Some(1.)).unwrap();
+    let worlds = bound
+        .document()
+        .prepared_rig()
+        .unwrap()
+        .unwrap()
+        .pose_worlds(zipzi_core::skeleton::RigPoseInput {
+            locals: Some(&locals),
+            ..Default::default()
+        })
+        .unwrap();
+    for n in [2, 3] {
+        assert_eq!(worlds[n].origin, [6., 10.]);
+    }
+    assert!((worlds[5].x_axis[1] / worlds[5].x_axis[0] - 10. / 6.).abs() < 1e-6);
+
+    let new_preview = |document: &zipzi_core::state::DocumentState, at| {
+        let mut preview = zipzi_animation::MotionPreview::new(document);
+        preview
+            .schedule_motion(&document.skeletal_motion_by_name("move").unwrap().id, 0.1)
+            .unwrap();
+        preview
+            .schedule_parameter_input(&parameter, at, 1.)
+            .unwrap();
+        preview
+            .schedule_parameter_input(&parameter, 0.9, 0.5)
+            .unwrap();
+        preview
+    };
+    let vertex = |preview: &zipzi_animation::MotionPreview| {
+        preview
+            .evaluate_drawables()
+            .unwrap()
+            .drawables
+            .into_iter()
+            .find(|d| &d.id == mesh)
+            .unwrap()
+            .positions[0]
+    };
+    let mut continuous = new_preview(bound.document(), 0.2);
+    let mut replay = new_preview(bound.document(), 0.2);
+    continuous.seek(0.1).unwrap();
+    for time in [0.5, 0.85, 0.95, 1.2] {
+        continuous
+            .advance_to_with_progress(time, |_, _| true)
+            .unwrap();
+        replay.seek(time).unwrap();
+        assert_eq!(vertex(&continuous), vertex(&replay));
+    }
+    assert!(replay.seek_cache_stats().checkpoints > 0);
+    replay.seek(0.5).unwrap();
+    let before_edit = vertex(&replay);
+    let mut late = new_preview(bound.document(), 0.45);
+    late.seek(0.5).unwrap();
+    assert!(before_edit.y > vertex(&late).y);
+
+    let mut draft = s.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            let mut updated = forms[1].clone();
+            updated.local.y = 20.;
+            edit.set_scene_keyform(&binding, SceneKeyform::Bone(updated))
+        })
+        .unwrap();
+    assert!(s
+        .publish(draft.prepare("Change bound path pose").unwrap())
+        .unwrap()
+        .writes
+        .animation_inputs_changed());
+    let updated = s.snapshot();
+    let mut preview = new_preview(updated.document(), 0.2);
+    preview.seek(0.5).unwrap();
+    assert!(vertex(&preview).y > before_edit.y);
+    assert_eq!(vertex(&replay), before_edit);
 }
 
 #[cfg(test)]
