@@ -14,15 +14,51 @@ impl Model<'_> {
         }
     }
 
+    /// Resolve untyped selection IDs once, when a reparent/create command enters the model.
+    pub(crate) fn resolve_space_parent(&self, id: &str) -> Option<crate::SpaceParentId> {
+        if self.bone_rig(id).is_some() {
+            Some(crate::SpaceParentId::Bone(id.to_owned()))
+        } else {
+            crate::SpaceParentId::transform(id)
+        }
+    }
+
+    pub(crate) fn validate_space_parent(
+        &self,
+        parent: Option<&crate::SpaceParentId>,
+        part: &str,
+        object: &str,
+        accepts_bone: bool,
+    ) -> Status {
+        match parent {
+            None => Status::ok(),
+            Some(crate::SpaceParentId::Transform(id))
+                if self.content.transforms.contains_key(id) =>
+            {
+                Status::ok()
+            }
+            Some(crate::SpaceParentId::Transform(id)) => Status::error("MISSING_TRANSFORM", id),
+            Some(crate::SpaceParentId::Bone(id)) if self.bone_rig(id).is_none() => {
+                Status::error("MISSING_BONE", id)
+            }
+            Some(crate::SpaceParentId::Bone(id)) => {
+                let status = self.validate_bone_owner(id, part, object);
+                if !status.is_ok() || accepts_bone {
+                    status
+                } else {
+                    Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", object)
+                }
+            }
+        }
+    }
+
     pub(crate) fn validate_mesh_properties(&self, m: &Mesh) -> Status {
         if !m.part_id.is_empty() && !self.content.parts.contains_key(&m.part_id) {
             return Status::error("MISSING_PART", format!("{}.part_id", m.id));
         }
-        if !m.deformer_id.is_empty() && !self.content.transforms.contains_key(&m.deformer_id) {
-            let status = self.validate_bone_owner(&m.deformer_id, &m.part_id, &m.id);
-            if !status.is_ok() {
-                return status;
-            }
+        let status = self.validate_space_parent(m.parent_id.as_ref(), &m.part_id, &m.id, true);
+        if !status.is_ok() {
+            return status;
         }
         let s = validate_appearance(&m.appearance, &m.id);
         if !s.is_ok() {

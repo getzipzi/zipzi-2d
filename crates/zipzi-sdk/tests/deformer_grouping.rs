@@ -362,7 +362,7 @@ fn grouping_preserves_parameter_shapes_blends_nested_selection_and_one_history_s
                 .document()
                 .mesh(&fixture::id(2))
                 .unwrap()
-                .deformer_id,
+                .parent(),
             fixture::id(3)
         );
         assert_eq!(
@@ -378,7 +378,7 @@ fn grouping_preserves_parameter_shapes_blends_nested_selection_and_one_history_s
                 .document()
                 .mesh(&fixture::id(4))
                 .unwrap()
-                .deformer_id,
+                .parent(),
             fixture::id(400)
         );
         same(&before, &samples(&mut s));
@@ -797,7 +797,7 @@ fn mesh_moves_into_and_out_of_rectangular_warp_preserve_ordinary_and_blend_shape
                     .document()
                     .mesh(&fixture::id(2))
                     .unwrap()
-                    .deformer_id,
+                    .parent(),
                 fixture::id(500)
             );
             s.undo(s.version()).unwrap();

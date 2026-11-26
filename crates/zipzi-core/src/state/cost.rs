@@ -275,7 +275,7 @@ fields! {
  AssetRecord=>[id,name,content];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,glues];
- Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,deformer_id,masks];
+ Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
  Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];
  crate::WarpTransform=>[points,bezier];
@@ -320,6 +320,13 @@ impl<T: Retained> Retained for ReferenceEntry<T> {
 impl Retained for crate::SceneReference {
     fn retained(&self, cost: &mut Footprint) {
         cost.add(self.capacity());
+    }
+}
+impl Retained for crate::SpaceParentId {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Transform(id) | Self::Bone(id) => id.retained(cost),
+        }
     }
 }
 impl Retained for crate::TransformId {

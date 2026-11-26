@@ -35,6 +35,14 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
+        Self::from_owned_with_diagnostics(input, |_, _| {})
+    }
+
+    /// Report recoverable legacy-motion ambiguities to the host loading the document.
+    pub fn from_owned_with_diagnostics(
+        input: OwnedDocument,
+        mut report: impl FnMut(&str, Status),
+    ) -> Result<Self, Status> {
         let mut builder = Self::new(input.id, input.setup)?.builder();
         for value in input.assets {
             builder.create_asset(value)?;
@@ -84,7 +92,7 @@ impl DocumentState {
         builder.set_editor_state(input.editor_state)?;
         builder.set_motion_groups(input.motion_groups)?;
         builder.set_motion_roots(input.motion_roots)?;
-        builder.set_rig(input.rig)?;
+        builder.set_rig_with_diagnostics(input.rig, &mut report)?;
         builder.set_pose(input.pose)?;
         builder.set_physics(input.physics)?;
         builder.set_missing_attachments(input.missing_attachments)?;

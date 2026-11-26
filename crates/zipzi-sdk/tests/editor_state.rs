@@ -974,7 +974,7 @@ fn rotation_bone_empty_creation_freezes_fallback_before_later_descendants_and_re
                     e.create_mesh({
                         let mut value = Mesh {
                             id: id(4),
-                            deformer_id: id(3),
+                            parent_id: zipzi_core::SpaceParentId::transform(id(3)),
                             vertex_ids: vec![0, 1, 2],
                             base_positions: vec![
                                 Vec2::new(0., -20.),
@@ -1031,7 +1031,7 @@ fn imported_rotation_bone_freezes_fallback_when_bounds_are_degenerate_or_missed(
             .create_mesh({
                 let mut value = Mesh {
                     id: id(4),
-                    deformer_id: id(3),
+                    parent_id: zipzi_core::SpaceParentId::transform(id(3)),
                     vertex_ids: vec![0, 1, 2],
                     base_positions: points.into(),
                     uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],

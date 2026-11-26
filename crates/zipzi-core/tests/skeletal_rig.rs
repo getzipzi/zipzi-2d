@@ -114,7 +114,7 @@ fn setup() -> OwnedDocument {
         }],
         meshes: [22, 21, 20]
             .map(|n| Mesh {
-                deformer_id: id(6),
+                parent_id: Some(zipzi_core::SpaceParentId::Bone(id(6))),
                 ..mesh(n)
             })
             .to_vec(),
@@ -253,7 +253,7 @@ fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
     let mut edit = changed.state.builder();
     for id in changed.state.mesh_order() {
         let mut mesh = changed.state.mesh(id).unwrap().clone();
-        mesh.deformer_id.clear();
+        mesh.parent_id = None;
         edit.replace_mesh(mesh).unwrap();
     }
     edit.set_rig(None).unwrap();
@@ -530,7 +530,7 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
     });
     owned.meshes.push(mesh(30));
     let mut nested = mesh(31);
-    nested.deformer_id = id(40);
+    nested.parent_id = zipzi_core::SpaceParentId::transform(id(40));
     nested.base_positions = vec![
         Vec2::new(0., 0.),
         Vec2::new(0.6, 0.4),
@@ -579,7 +579,7 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         compare(&grid, &frame.deformers[0].points);
     }
     let reparented = bind_preserving(&base, &[20], 5).unwrap();
-    assert_eq!(reparented.mesh(&id(20)).unwrap().deformer_id, id(5));
+    assert_eq!(reparented.mesh(&id(20)).unwrap().parent(), id(5));
     assert_eq!(reparented.rig(), base.rig());
     assert!(evaluator
         .evaluate(&reparented, &Default::default(), &mut frame)
@@ -618,7 +618,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         id: id(40),
         runtime_id: "sleeve".into(),
         part_id: Some(id(2).into()),
-        parent_id: Some(id(6).into()),
+        parent_id: Some(zipzi_core::SpaceParentId::Bone(id(6))),
         data: zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
             rows: 1,
             columns: 1,
@@ -821,10 +821,13 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
             }),
             ..Default::default()
         });
-        for (n, space) in [(30, 5), (31, 40)] {
+        for (n, space) in [
+            (30, zipzi_core::SpaceParentId::Bone(id(5))),
+            (31, zipzi_core::SpaceParentId::Transform(id(40))),
+        ] {
             let mut m = mesh(n);
             m.base_positions = vec![Vec2::new(-3., 9.), Vec2::new(0.3, 0.4), Vec2::new(13., -2.)];
-            m.deformer_id = id(space);
+            m.parent_id = Some(space);
             owned.meshes.push(m);
         }
         let doc = DocumentState::from_owned(owned).unwrap();
@@ -1037,4 +1040,85 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         },
     );
     assert_eq!(result.unwrap_err().code, "ATTACHMENT_TOPOLOGY_IN_USE");
+}
+
+#[test]
+fn invalid_space_parent_kinds_cannot_resolve_as_another_object_kind() {
+    let mut owned = setup();
+    owned.meshes[0].parent_id = Some(zipzi_core::SpaceParentId::Transform(id(6)));
+    assert_eq!(
+        DocumentState::from_owned(owned).unwrap_err().code,
+        "MISSING_TRANSFORM"
+    );
+    let mut owned = setup();
+    owned.transforms.push(zipzi_core::Transform {
+        id: id(40),
+        runtime_id: "warp".into(),
+        ..Default::default()
+    });
+    owned.meshes[0].parent_id = Some(zipzi_core::SpaceParentId::Bone(id(40)));
+    assert_eq!(
+        DocumentState::from_owned(owned).unwrap_err().code,
+        "MISSING_BONE"
+    );
+}
+
+#[test]
+#[ignore = "manual timing of native authoring and next-frame evaluation"]
+fn measure_bone_display_and_setup_edits() {
+    use std::time::Instant;
+    for display_only in [true, false] {
+        let mut state = DocumentState::from_owned(setup()).unwrap();
+        let id = id(5);
+        let mut frame = DrawableFrame::default();
+        let mut evaluator = FrameEvaluator::default();
+        let values = Default::default();
+        assert!(evaluator.evaluate(&state, &values, &mut frame).is_ok());
+        let mut samples = Vec::new();
+        for n in 0..220 {
+            let mut bone = state.bone(&id).unwrap().clone();
+            let display = if display_only {
+                Some(BoneDisplay {
+                    icon: if n % 2 == 0 { "circle" } else { "star" }.into(),
+                    ..Default::default()
+                })
+            } else {
+                bone.setup.x += 0.125;
+                None
+            };
+            let start = Instant::now();
+            let mut edit = state.builder();
+            edit.replace_bone(bone, display).unwrap();
+            let result = edit.freeze().unwrap();
+            let edit_time = start.elapsed();
+            assert!(evaluator
+                .evaluate(&result.state, &values, &mut frame)
+                .is_ok());
+            let total_time = start.elapsed();
+            assert_eq!(result.writes.records().len(), 1);
+            assert_eq!(result.writes.records()[0].domain, RecordDomain::Bone);
+            assert_eq!(result.writes.records()[0].id, id);
+            assert!(!result.writes.root_changed(RootDomain::Rig));
+            assert_eq!(
+                result.state.evaluation_layout_id() == state.evaluation_layout_id(),
+                display_only
+            );
+            if n >= 20 {
+                samples.push((edit_time.as_nanos(), total_time.as_nanos()));
+            }
+            state = result.state;
+        }
+        let mut edits: Vec<_> = samples.iter().map(|v| v.0).collect();
+        let mut totals: Vec<_> = samples.iter().map(|v| v.1).collect();
+        edits.sort_unstable();
+        totals.sort_unstable();
+        println!(
+            "{} (200 edits, ns): freeze p50={} p95={}, through frame p50={} p95={}",
+            if display_only { "icon" } else { "setup" },
+            edits[99],
+            edits[189],
+            totals[99],
+            totals[189]
+        );
+    }
 }

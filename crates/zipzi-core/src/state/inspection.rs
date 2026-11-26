@@ -120,23 +120,31 @@ impl DocumentState {
     }
     pub fn scene_deformer_parent(&self, id: &str) -> Option<&str> {
         self.mesh(id)
-            .map(|mesh| mesh.deformer_id.as_str())
+            .map(|mesh| mesh.parent())
             .or_else(|| self.transform(id).map(Transform::parent))
     }
+    fn scene_space_parent(&self, id: &str) -> Result<Option<&crate::SpaceParentId>, Status> {
+        self.mesh(id)
+            .map(|m| m.parent_id.as_ref())
+            .or_else(|| self.transform(id).map(|t| t.parent_id.as_ref()))
+            .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))
+    }
+
     /// Meshes and warps whose geometry depends on native bone transforms.
     pub fn bone_driven_geometry(&self) -> impl Iterator<Item = &str> {
-        self.rig().into_iter().flat_map(move |_| {
-            self.mesh_order()
-                .iter()
-                .chain(self.transform_order())
-                .filter_map(|id| {
-                    if self.mesh(id).is_some_and(|mesh| mesh.skinning.is_some()) {
-                        return Some(id.as_str());
-                    }
-                    let parent = self.scene_deformer_parent(id)?;
-                    (!parent.is_empty() && self.transform(parent).is_none()).then_some(id.as_str())
+        self.mesh_order()
+            .iter()
+            .filter(|id| {
+                self.mesh(id).is_some_and(|m| {
+                    m.skinning.is_some()
+                        || matches!(m.parent_id, Some(crate::SpaceParentId::Bone(_)))
                 })
-        })
+            })
+            .chain(self.transform_order().iter().filter(|id| {
+                self.transform(id)
+                    .is_some_and(|t| matches!(t.parent_id, Some(crate::SpaceParentId::Bone(_))))
+            }))
+            .map(String::as_str)
     }
 
     /// Authoring positions of a Mesh or Warp are expressed in its parent's space.
@@ -145,16 +153,15 @@ impl DocumentState {
         id: &str,
     ) -> Result<zipzi_contract::authoring::GeometrySpace, Status> {
         use crate::evaluation::EvaluationModel;
-        use crate::CoordinateSpace;
         use zipzi_contract::authoring::GeometrySpace;
-        let parent = self
-            .scene_deformer_parent(id)
-            .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))?;
-        Ok(match self.coordinate_space(parent)? {
-            CoordinateSpace::Model => GeometrySpace::Model,
-            CoordinateSpace::WarpParameter => GeometrySpace::WarpParameter(parent.to_owned()),
-            CoordinateSpace::RotationLocal => GeometrySpace::RotationLocal(parent.to_owned()),
-            CoordinateSpace::BoneLocal => GeometrySpace::BoneLocal(parent.to_owned()),
+        let parent = self.scene_space_parent(id)?;
+        let space = self.geometry_parent_space(parent)?;
+        let id = parent.map_or("", crate::SpaceParentId::as_str);
+        Ok(match space {
+            crate::CoordinateSpace::Model => GeometrySpace::Model,
+            crate::CoordinateSpace::WarpParameter => GeometrySpace::WarpParameter(id.to_owned()),
+            crate::CoordinateSpace::RotationLocal => GeometrySpace::RotationLocal(id.to_owned()),
+            crate::CoordinateSpace::BoneLocal => GeometrySpace::BoneLocal(id.to_owned()),
         })
     }
     pub fn validate_offscreen(&self, offscreen: &Offscreen) -> Status {

@@ -66,7 +66,7 @@ impl Model<'_> {
                 continue;
             }
             let mesh = self.get_mesh(id).unwrap();
-            let parent = &mesh.deformer_id;
+            let parent = mesh.parent();
             if let Some(influence) = mesh
                 .skinning
                 .iter()
@@ -79,7 +79,7 @@ impl Model<'_> {
                     format!("Mesh {id} is weighted to bone {}", influence.bind.bone_id),
                 );
             }
-            if bones.contains(parent.as_str()) {
+            if bones.contains(parent) {
                 block(
                     id,
                     format!("Mesh {id} uses bone {parent} as its space parent"),

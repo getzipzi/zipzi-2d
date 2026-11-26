@@ -240,7 +240,7 @@ fn part_deletion_cleans_pose_motion_expression_and_cdi_while_preserving_external
         .document()
         .mesh(&id(12))
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     for (a, b) in positions(&s).iter().zip(&pose_before) {
         assert!((a.x - b.x).abs() < 1e-4 && (a.y - b.y).abs() < 1e-4);
@@ -414,7 +414,7 @@ fn readonly_locked_deformation_destination_does_not_block_preservation() {
     let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::Part(id(4))])).unwrap();
     s.publish(plan.1).unwrap();
     assert_eq!(
-        s.snapshot().document().mesh(&id(12)).unwrap().deformer_id,
+        s.snapshot().document().mesh(&id(12)).unwrap().parent(),
         id(92)
     );
     assert!(s.snapshot().document().transform(&id(92)).is_some());
@@ -468,7 +468,7 @@ fn dissolve_part_requires_a_legal_offscreen_owner_and_explicit_state_loss_choice
         .part_id
         .is_none());
     assert_eq!(
-        s.snapshot().document().mesh(&id(12)).unwrap().deformer_id,
+        s.snapshot().document().mesh(&id(12)).unwrap().parent(),
         id(91)
     );
     assert!(s.snapshot().document().part(&id(4)).is_none());

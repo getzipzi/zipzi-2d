@@ -120,7 +120,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> (DocumentState, Res
         id: warp_child.clone(),
         runtime_id: "ChildWarp".to_string(),
         name: "Child Warp".to_string(),
-        parent_id: zipzi_core::TransformId::optional(rot_root.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_root.clone()),
         part_id: zipzi_core::PartId::optional(part_child.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
@@ -212,7 +212,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> (DocumentState, Res
                 asset2.clone().into()
             },
             part_id: part_child.clone(),
-            deformer_id: warp_child.clone(),
+            parent_id: zipzi_core::SpaceParentId::transform(warp_child.clone()),
             draw_order: Some(m as f32),
             ..Default::default()
         };

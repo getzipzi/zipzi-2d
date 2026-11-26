@@ -69,14 +69,14 @@ fn immutable_evaluation_reparent_and_original_display_survive_undo() {
         assert!((a.x - b.x).abs() < 0.001 && (a.y - b.y).abs() < 0.001);
     }
     let moved = s.snapshot().clone();
-    assert_eq!(moved.document().mesh(&id(4)).unwrap().deformer_id, id(10));
+    assert_eq!(moved.document().mesh(&id(4)).unwrap().parent(), id(10));
     s.undo(s.version()).unwrap();
     assert!(s
         .snapshot()
         .document()
         .mesh(&id(4))
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     s.redo(s.version()).unwrap();
     assert_eq!(s.snapshot().content_id(), moved.content_id());

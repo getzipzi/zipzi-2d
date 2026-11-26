@@ -467,7 +467,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 BlendShapeTargetKind::Mesh => {
                     let mesh = self.doc.mesh(&target_id).unwrap();
                     let vc = mesh.vertex_ids.len();
-                    let parent = mesh.deformer_id.as_str();
+                    let parent = mesh.parent();
                     let mut forms = Vec::with_capacity(key_bs_len);
                     for k in 0..key_bs_len {
                         let ki = key_bs_off + k;

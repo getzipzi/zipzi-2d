@@ -105,7 +105,7 @@ pub fn read(
                     Some(std::array::from_fn(|i| a[i] - b[i]))
                 };
                 let (kind, keyforms) = if let Some(mesh) = document.mesh(&target) {
-                    let parent = &mesh.deformer_id;
+                    let parent = mesh.parent();
                     let base_points = base.positions(g, parent, canvas)?;
                     let order = base.number(g, "drawOrder")?.round();
                     let deltas = entries

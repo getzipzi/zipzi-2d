@@ -81,7 +81,7 @@ impl PoseMapping {
         })?;
         Ok(Self {
             mesh_id: mesh_id.into(),
-            space: ControlSpace::new(document, &frame.geometry, &mesh.deformer_id)?,
+            space: ControlSpace::new(document, &frame.geometry, mesh.parent())?,
             local: mesh.vertex_ids.iter().copied().zip(local).collect(),
             uv,
             glue: frame.geometry.glue_map.clone(),

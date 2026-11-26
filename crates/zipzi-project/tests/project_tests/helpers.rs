@@ -124,7 +124,7 @@ pub(crate) fn fixture_doc() -> DocumentState {
         runtime_id: "ArtMeshA".to_string(),
         texture_asset_id: (id(2)).into(),
         part_id: sid(1),
-        deformer_id: sid(2),
+        parent_id: zipzi_core::SpaceParentId::transform(sid(2)),
         vertex_ids: vec![1, 2, 3, 4],
         base_positions: vec![
             Vec2::new(10.0, 10.0),

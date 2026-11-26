@@ -123,7 +123,7 @@ pub fn insert_mesh(c: &mut Commands<'_>, mesh: zipzi_core::Mesh) -> Result<(), S
                 texture: mesh.texture_asset_id.clone(),
             },
             part_id: (!mesh.part_id.is_empty()).then(|| mesh.part_id.clone()),
-            parent_id: (!mesh.deformer_id.is_empty()).then(|| mesh.deformer_id.clone()),
+            parent_id: mesh.parent_id.as_ref().map(|parent| parent.as_str().to_owned()),
             before: None,
             deformation_before: None,
         },

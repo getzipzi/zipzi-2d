@@ -446,7 +446,7 @@ impl<'a> ManualMeshSource<'a> {
         referenced_vertices.sort_unstable();
         referenced_vertices.dedup();
         let skeletal = document.mesh_has_skeletal_topology(mesh_id);
-        let dependent = !mesh.deformer_id.is_empty()
+        let dependent = mesh.parent_id.is_some()
             || skeletal
             || document.binding_for_mesh(mesh_id).is_some()
             || document
@@ -756,7 +756,7 @@ impl<'a> ManualMeshSource<'a> {
         let glue_endpoints = geometry.vertex_ids.iter().zip(&provenance).any(|(id, p)| {
             self.referenced_vertices.contains(id) && !matches!(p, VertexProvenance::Retained(_))
         });
-        let mut parent = mesh.deformer_id.as_str();
+        let mut parent = mesh.parent();
         let mut seen = HashSet::new();
         let mut non_affine_parent = false;
         while !parent.is_empty() && seen.insert(parent) {

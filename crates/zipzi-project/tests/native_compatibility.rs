@@ -302,7 +302,7 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     let mut mesh = old.mesh(&old.mesh_order()[0]).unwrap().clone();
     mesh.id = "00000000-0000-4000-8000-000000000070".into();
     mesh.runtime_id = "hat".into();
-    mesh.deformer_id = bone.clone();
+    mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(bone.clone()));
     let mut builder = old.builder();
     builder.create_mesh(mesh.clone()).unwrap();
     let updated = builder.freeze().unwrap().state;
@@ -526,18 +526,36 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
         {"time":0.1,"name":"pulse","int":2,"float":0.0,"string":""},
         {"time":0.1,"name":"old-name","int":3,"float":0.0,"string":""}
     ]);
-    let legacy = load_native(&replace_project_json(&bytes, &wire)).unwrap();
+    fs::write(&path, replace_project_json(&bytes, &wire)).unwrap();
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let loaded = io.load(&path, || true).unwrap();
+    let ambiguity = loaded
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "AMBIGUOUS_LEGACY_MOTION_EVENT")
+        .unwrap();
+    assert_eq!(&ambiguity.asset_id, id);
+    assert!(ambiguity.message.contains("pulse"));
+    let upgraded = temp.path().join("upgraded.zipzi");
+    io.save(&loaded.document, &loaded.resources, &upgraded, None, || {
+        true
+    })
+    .unwrap();
+    let reopened = io.load(&upgraded, || true).unwrap();
+    assert!(reopened
+        .diagnostics
+        .iter()
+        .all(|d| d.code != "AMBIGUOUS_LEGACY_MOTION_EVENT"));
+    assert_eq!(loaded.document.motion(id), reopened.document.motion(id));
+    let legacy = reopened.document;
     let events = &legacy.motion(id).unwrap().events;
-    assert_eq!(events.len(), 3);
+    assert_eq!(events.len(), 5);
     for (index, event_id) in event_ids.iter().enumerate() {
         assert_eq!(&events[index].id, event_id);
-        assert_eq!(
-            events[index].skeletal.as_ref().unwrap().int,
-            index as i32 + 1
-        );
+        assert!(events[index].skeletal.is_none());
         assert!(events[index].fires_in_motion_preview());
     }
-    assert!(!events[2].fires_in_motion_preview());
+    assert!(events[2..].iter().all(|e| !e.fires_in_motion_preview()));
     let mut preview = zipzi_animation::MotionPreview::new(&legacy);
     preview.schedule_motion(id, 0.).unwrap();
     preview.advance(0.).unwrap();
@@ -550,6 +568,22 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
         .map(|event| event.int)
         .collect();
     assert_eq!(payloads, [1, 2, 3]);
+
+    // An ordinary rename is indistinguishable from unrelated events present in only one stream.
+    wire["document"]["animation_assets"]["motions"][0]["events"][0]["value"] = json!("edited");
+    fs::write(&path, replace_project_json(&bytes, &wire)).unwrap();
+    let changed = io.load(&path, || true).unwrap();
+    assert!(changed
+        .diagnostics
+        .iter()
+        .any(|d| d.asset_id == *id && d.code == "UNMATCHED_LEGACY_MOTION_EVENTS"));
+    assert!(changed
+        .document
+        .motion(id)
+        .unwrap()
+        .events
+        .iter()
+        .any(|e| e.id == event_ids[0] && e.value == "edited"));
 }
 
 #[test]

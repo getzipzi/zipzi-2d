@@ -104,6 +104,57 @@ macro_rules! scene_id {
 scene_id!(TransformId);
 scene_id!(PartId);
 
+/// The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum SpaceParentId {
+    Transform(String),
+    Bone(String),
+}
+
+impl SpaceParentId {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Transform(id) | Self::Bone(id) => id,
+        }
+    }
+
+    pub fn transform(id: impl Into<String>) -> Option<Self> {
+        let id = id.into();
+        (!id.is_empty()).then_some(Self::Transform(id))
+    }
+
+    pub fn remap(&mut self, ids: &std::collections::BTreeMap<String, String>) {
+        let id = match self {
+            Self::Transform(id) | Self::Bone(id) => id,
+        };
+        if let Some(new) = ids.get(id) {
+            id.clone_from(new);
+        }
+    }
+}
+
+impl From<String> for SpaceParentId {
+    fn from(id: String) -> Self {
+        Self::Transform(id)
+    }
+}
+impl From<&str> for SpaceParentId {
+    fn from(id: &str) -> Self {
+        Self::Transform(id.to_owned())
+    }
+}
+
 #[derive(
     Debug,
     Clone,
@@ -126,7 +177,7 @@ pub struct Transform {
     pub part_id: Option<PartId>,
     /// Deformation parent ID. A Warp may reference a bone in its rig Part.
     /// None expresses positions in model space.
-    pub parent_id: Option<TransformId>,
+    pub parent_id: Option<SpaceParentId>,
     /// Typed Warp or Rotation deformation definition; its variant determines lattice versus
     /// rotation-pose interpretation.
     pub data: TransformData,
@@ -246,7 +297,7 @@ impl Transform {
 
     /// Borrow a lookup key; an absent parent uses the root coordinate space.
     pub fn parent(&self) -> &str {
-        self.parent_id.as_ref().map_or("", TransformId::as_str)
+        self.parent_id.as_ref().map_or("", SpaceParentId::as_str)
     }
     pub fn part(&self) -> &str {
         self.part_id.as_ref().map_or("", PartId::as_str)

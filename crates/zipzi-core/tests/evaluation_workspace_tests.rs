@@ -131,7 +131,7 @@ fn workspace_reuses_geometry_and_preserves_output_on_late_failure() {
             ..Default::default()
         })
         .unwrap();
-    overflow.deformer_id = rotation_id;
+    overflow.parent_id = zipzi_core::SpaceParentId::transform(rotation_id);
     builder.replace_mesh(overflow).unwrap();
     let overflow_state = builder.freeze().unwrap().state;
     assert_eq!(

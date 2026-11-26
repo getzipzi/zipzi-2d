@@ -51,7 +51,7 @@ pub(super) fn transform_from_wire(transform: &TransformWire) -> Result<Transform
         runtime_id: transform.runtime_id.clone(),
         name: transform.name.clone(),
         part_id: zipzi_core::PartId::optional(transform.part_id.clone()),
-        parent_id: zipzi_core::TransformId::optional(transform.parent_id.id().to_owned()),
+        parent_id: transform.parent_id.to_parent(),
         enabled: transform.enabled,
         appearance: transform.appearance.clone().into(),
         data,
@@ -73,7 +73,7 @@ pub(super) fn mesh_from_wire(mesh: &MeshWire, masks: Vec<String>) -> Result<Mesh
         name: mesh.name.clone(),
         texture_asset_id: mesh.texture_asset_id.clone(),
         part_id: mesh.properties.part_id.clone(),
-        deformer_id: mesh.properties.deformer_id.id().to_owned(),
+        parent_id: mesh.properties.deformer_id.to_parent(),
         vertex_ids: mesh.vertex_ids.clone(),
         base_positions: mesh
             .base_positions

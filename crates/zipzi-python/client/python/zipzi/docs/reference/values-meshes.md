@@ -255,7 +255,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
-| `deformer_id` | `str` | Required | Space parent ID (deformer or bone). An empty string denotes model space. |
+| `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | Typed Transform or Bone space parent. None denotes model space. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
 | `draw_order` | `float \| None` | `null` (`None`) | Drawing-order coordinate; distinct from the final evaluated render_order. None leaves<br>this channel unspecified for native evaluation. |
 | `blend_mode` | `common.BlendMode` | Required | Compositing mode used when drawing this object. |
@@ -265,7 +265,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `masks` | `tuple[str, ...]` | Required | Ordered stable mesh IDs used as clipping-mask sources, not texture IDs. |
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-meshcreatespec"></a>
 

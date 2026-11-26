@@ -401,7 +401,7 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
         runtime_id: "Rot_Parent".to_string(),
         name: "Rot Parent".to_string(),
         part_id: zipzi_core::PartId::optional(part_id.clone()),
-        parent_id: zipzi_core::TransformId::optional(String::new()),
+        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
         data: TransformData::Rotation(RotationTransform {
             base_angle: 0.0,
             pose: RotationPose {
@@ -422,7 +422,7 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
         runtime_id: "Warp_Child".to_string(),
         name: "Warp Child".to_string(),
         part_id: zipzi_core::PartId::optional(part_id.clone()),
-        parent_id: zipzi_core::TransformId::optional(rot_id.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_id.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 2,
@@ -449,7 +449,7 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
         name: "Deformed Mesh".to_string(),
         texture_asset_id: (id(2)).into(),
         part_id,
-        deformer_id: warp_id,
+        parent_id: zipzi_core::SpaceParentId::transform(warp_id),
         vertex_ids: vec![1, 2, 3, 4],
         base_positions: vec![
             Vec2::new(-20.0, 20.0),

@@ -38,6 +38,27 @@ pub(crate) fn inspect_with_animation(
             "SKELETAL_MODEL_NOT_REPRESENTABLE",
             "Cubism cannot store the native skeleton or its mesh bindings",
         );
+        for constraint in &rig.constraints {
+            loss(
+                &constraint.id,
+                "SKELETAL_CONSTRAINT_NOT_REPRESENTABLE",
+                &format!(
+                    "Cubism cannot store native constraint '{}' on bones {}",
+                    constraint.name,
+                    constraint.bones.join(", ")
+                ),
+            );
+        }
+        for attachment in rig.attachments.iter().filter(|a| !a.mesh_id.is_empty()) {
+            loss(
+                &attachment.id,
+                "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE",
+                &format!(
+                    "Cubism cannot select mesh {} through slot {}",
+                    attachment.mesh_id, attachment.slot_id
+                ),
+            );
+        }
     }
     for id in doc.bone_driven_geometry() {
         loss(

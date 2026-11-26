@@ -165,7 +165,7 @@ fn fixture_with_units(root_warp: bool, nested_warp: bool, flag: u8) -> (Document
         })
         .is_ok());
     let mut mesh = doc.mesh(MESH).unwrap().clone();
-    mesh.deformer_id = id(5);
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(id(5));
     mesh.base_positions = vec![
         Vec2::new(-0.004, -0.003),
         Vec2::new(0.004, -0.003),

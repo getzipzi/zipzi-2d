@@ -1088,7 +1088,7 @@ fn transfer_mixed_shapes_parent_glues_and_identity_in_one_history_step() {
         &before.mesh(&id(2)).unwrap().base_positions,
         &after.mesh(&id(2)).unwrap().base_positions,
     );
-    assert_eq!(after.mesh(&id(2)).unwrap().deformer_id, id(3));
+    assert_eq!(after.mesh(&id(2)).unwrap().parent(), id(3));
     let old = before.binding(&id(6)).unwrap();
     let new = after.binding(&id(6)).unwrap();
     assert_eq!(old.axes, new.axes);
@@ -1743,7 +1743,7 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
                     .transform(&id(3))
                     .unwrap()
                     .clone();
-                rotation.parent_id = zipzi_core::TransformId::optional(id(50));
+                rotation.parent_id = zipzi_core::SpaceParentId::transform(id(50));
                 e.replace_transform(rotation)
             })
             .and_then(|value| {
@@ -1770,7 +1770,7 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
         .iter()
         .any(|r| r.contains("Warp")));
     assert_eq!(
-        s.snapshot().document().mesh(&id(2)).unwrap().deformer_id,
+        s.snapshot().document().mesh(&id(2)).unwrap().parent(),
         id(3)
     );
 }

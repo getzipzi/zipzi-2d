@@ -103,7 +103,7 @@ fn fixture_with_hierarchy(kind: u8, flag: u8) -> (DocumentState, Vec<u8>) {
             })
         });
         let mut mesh = doc.mesh(MESH).unwrap().clone();
-        mesh.deformer_id = child.into();
+        mesh.parent_id = zipzi_core::SpaceParentId::transform(child);
         mesh.base_positions = vec![
             Vec2::new(-0.2, -0.2),
             Vec2::new(0.2, -0.2),

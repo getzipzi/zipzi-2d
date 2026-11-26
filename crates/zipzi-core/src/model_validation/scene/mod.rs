@@ -130,7 +130,7 @@ impl Model<'_> {
     }
     pub fn scene_deformer_parent(&self, id: &str) -> Option<&str> {
         self.get_mesh(id)
-            .map(|m| m.deformer_id.as_str())
+            .map(|m| m.parent())
             .or_else(|| self.get_transform(id).map(Transform::parent))
     }
 

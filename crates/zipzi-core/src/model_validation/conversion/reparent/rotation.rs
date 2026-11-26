@@ -105,7 +105,7 @@ impl Model<'_> {
             require_ok(self.validate_blend_binding(&blend))?;
             blends.push(blend);
         }
-        transform.parent_id = TransformId::optional(parent.to_owned());
+        transform.parent_id = self.resolve_space_parent(parent);
         require_ok(self.validate_transform(&transform))?;
         // Include angle arithmetic in the same float32 envelope as affine Mesh
         // conversion. The subtree's stored channels provide a reference radius;

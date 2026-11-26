@@ -472,7 +472,7 @@ fn deformer_reference_properties_share_organization_and_preserving_tree_plans() 
             Mesh {
                 id: mesh.clone(),
                 name: "Child".into(),
-                deformer_id: object.id.clone(),
+                parent_id: zipzi_core::SpaceParentId::transform(object.id.clone()),
                 vertex_ids: vec![0, 1, 2],
                 base_positions: vec![Vec2::new(1., 2.), Vec2::new(11., 2.), Vec2::new(1., 12.)],
                 uvs: vec![Vec2::default(); 3],

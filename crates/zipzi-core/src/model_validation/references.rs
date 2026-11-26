@@ -46,7 +46,7 @@ impl Model<'_> {
             }
         }
         for (key, m) in &self.content.meshes {
-            if m.part_id == id || m.deformer_id == id || m.masks.iter().any(|mask| mask == id) {
+            if m.part_id == id || m.parent() == id || m.masks.iter().any(|mask| mask == id) {
                 refs.push(key.clone());
             }
         }

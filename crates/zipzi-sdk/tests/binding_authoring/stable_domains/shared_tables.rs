@@ -560,7 +560,7 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
     s.undo(s.version()).unwrap();
     s.redo(s.version()).unwrap();
     assert_eq!(
-        s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
+        s.snapshot().document().mesh(MESH_ID).unwrap().parent(),
         root
     );
 }

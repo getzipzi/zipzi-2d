@@ -114,7 +114,7 @@ impl Model<'_> {
             if !extent.iter().all(|v| v.is_finite()) {
                 continue;
             }
-            let mut parent = mesh.deformer_id.as_str();
+            let mut parent = mesh.parent();
             for _ in 0..self.transform_order().len() {
                 let Some(transform) = self.get_transform(parent) else {
                     break;

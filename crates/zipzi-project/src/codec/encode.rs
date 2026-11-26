@@ -12,20 +12,6 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         ));
     }
 
-    let bones: std::collections::HashSet<_> = document
-        .rig()
-        .into_iter()
-        .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
-        .collect();
-    let parent = |id: &str| {
-        if bones.contains(id) {
-            SpaceParentWire::Bone {
-                bone_id: id.to_owned(),
-            }
-        } else {
-            SpaceParentWire::Transform(id.to_owned())
-        }
-    };
     let mut meshes_wire = Vec::with_capacity(document.mesh_order().len());
     for id in document.mesh_order() {
         let m = document.get_mesh(id).unwrap();
@@ -51,7 +37,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             skinning: m.skinning.clone(),
             properties: MeshPropertiesWire {
                 part_id: m.part_id.clone(),
-                deformer_id: parent(&m.deformer_id),
+                deformer_id: SpaceParentWire::from_parent(m.parent_id.as_ref()),
                 appearance: AppearanceWire::from(&m.appearance),
                 blend_mode: match m.blend_mode {
                     BlendMode::Normal => 0,
@@ -86,7 +72,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             runtime_id: t.runtime_id.clone(),
             name: t.name.clone(),
             part_id: t.part().to_owned(),
-            parent_id: parent(t.parent()),
+            parent_id: SpaceParentWire::from_parent(t.parent_id.as_ref()),
             kind: match t.kind() {
                 TransformKind::Rotation => 1,
                 TransformKind::Warp => 0,

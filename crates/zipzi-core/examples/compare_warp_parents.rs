@@ -16,7 +16,7 @@ fn evaluate(transforms: Vec<Transform>, samples: &[Vec2]) -> DrawableFrame {
         id: id(3),
         runtime_id: "surface".into(),
         texture_asset_id: id(2).into(),
-        deformer_id: transforms.last().unwrap().id.clone(),
+        parent_id: zipzi_core::SpaceParentId::transform(transforms.last().unwrap().id.clone()),
         base_positions: samples.to_vec(),
         uvs: vec![Vec2::default(); samples.len()],
         vertex_ids: (1..=samples.len() as u32).collect(),

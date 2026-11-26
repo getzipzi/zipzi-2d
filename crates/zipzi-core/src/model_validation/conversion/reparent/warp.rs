@@ -87,7 +87,7 @@ impl Model<'_> {
         let warp = transform.warp_mut().unwrap();
         convert(&mut warp.points, false)?;
         keep_children::convert_controller(&mut warp.bezier, convert)?;
-        transform.parent_id = TransformId::optional(parent.to_owned());
+        transform.parent_id = self.resolve_space_parent(parent);
         require_ok(self.validate_transform(&transform))?;
         change.transforms.push(transform);
         if let Some(binding) = self.binding_for_scene(id) {

@@ -591,11 +591,10 @@ pub(super) fn import_normalized_setup(
                     id: mesh_id.clone(),
                     name: name.to_owned(),
                     part_id: rig.part_id.as_str().to_owned(),
-                    deformer_id: if geometry.weights.is_none() {
-                        slot.bone_id.clone()
-                    } else {
-                        String::new()
-                    },
+                    parent_id: geometry
+                        .weights
+                        .is_none()
+                        .then(|| zipzi_core::SpaceParentId::Bone(slot.bone_id.clone())),
                     texture_asset_id: region.asset_id.clone().into(),
                     vertex_ids: (1..=geometry.positions.len() as u32).collect(),
                     uvs: geometry.uvs,

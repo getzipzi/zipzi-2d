@@ -76,7 +76,7 @@ impl Model<'_> {
                     name,
                     texture_asset_id: texture,
                     part_id: part_id.clone().unwrap_or_default(),
-                    deformer_id: parent_id.clone().unwrap_or_default(),
+                    parent_id: self.resolve_space_parent(parent_id.as_deref().unwrap_or_default()),
                     ..Default::default()
                 };
                 check(mesh.texture_asset_id.validate())?;
@@ -161,7 +161,7 @@ impl Model<'_> {
                     runtime_id: id.clone(),
                     name,
                     part_id: part_id.clone().map(Into::into),
-                    parent_id: parent_id.clone().map(Into::into),
+                    parent_id: self.resolve_space_parent(parent_id.as_deref().unwrap_or_default()),
                     data,
                     warp_authoring,
                     ..Default::default()

@@ -35,6 +35,7 @@ SPECIAL = {
     "WeightedVertex": "scene",
     "SceneTrack": "bindings",
     "SceneReference": "scene",
+    "SpaceParentId": "scene",
     "ShapeTarget": "bindings",
     "ConstraintSample": "blend_shapes",
     "ConversionDomain": "bindings",

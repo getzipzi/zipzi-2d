@@ -46,6 +46,22 @@ pub(super) enum SpaceParentWire {
 }
 
 impl SpaceParentWire {
+    pub(super) fn from_parent(parent: Option<&zipzi_core::SpaceParentId>) -> Self {
+        match parent {
+            Some(zipzi_core::SpaceParentId::Bone(id)) => Self::Bone {
+                bone_id: id.clone(),
+            },
+            Some(zipzi_core::SpaceParentId::Transform(id)) => Self::Transform(id.clone()),
+            None => Self::Transform(String::new()),
+        }
+    }
+    pub(super) fn to_parent(&self) -> Option<zipzi_core::SpaceParentId> {
+        match self {
+            Self::Transform(id) => zipzi_core::SpaceParentId::transform(id.clone()),
+            Self::Bone { bone_id } => Some(zipzi_core::SpaceParentId::Bone(bone_id.clone())),
+        }
+    }
+
     pub(super) fn id(&self) -> &str {
         match self {
             Self::Transform(id) => id,

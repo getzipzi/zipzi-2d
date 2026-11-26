@@ -764,13 +764,48 @@ impl SkeletalChannels {
         }
     }
 
+    /// Enumerate tracks that require native pose evaluation, including Mesh tracks without a rig.
+    /// Draw order belongs to the whole motion and has no single target object.
+    pub fn pose_track_targets(&self) -> impl Iterator<Item = (&'static str, &str, Option<&str>)> {
+        self.scalars
+            .iter()
+            .map(|track| {
+                let kind = match track.channel {
+                    Channel::Bone(_) => "bone",
+                    Channel::Constraint(_) => "constraint",
+                    _ => "slot color",
+                };
+                (kind, track.id.as_str(), Some(track.target.as_str()))
+            })
+            .chain(
+                self.attachments
+                    .iter()
+                    .map(|t| ("attachment switch", t.id.as_str(), Some(t.slot.as_str()))),
+            )
+            .chain(
+                self.deforms
+                    .iter()
+                    .map(|(target, t)| ("deform", t.id.as_str(), Some(target.as_str()))),
+            )
+            .chain(
+                self.sequences
+                    .iter()
+                    .map(|(target, t)| ("sequence", t.id.as_str(), Some(target.as_str()))),
+            )
+            .chain(
+                self.physics_resets
+                    .iter()
+                    .map(|(target, t)| ("physics reset", t.id.as_str(), Some(target.as_str()))),
+            )
+            .chain((!self.draw_order.keys.is_empty()).then_some((
+                "draw order",
+                self.draw_order.id.as_str(),
+                None,
+            )))
+    }
+
     pub fn has_pose_channels(&self) -> bool {
-        !self.scalars.is_empty()
-            || !self.attachments.is_empty()
-            || !self.physics_resets.is_empty()
-            || !self.draw_order.keys.is_empty()
-            || !self.sequences.is_empty()
-            || !self.deforms.is_empty()
+        self.pose_track_targets().next().is_some()
     }
 
     pub fn duration(&self) -> f32 {

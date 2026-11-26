@@ -272,8 +272,8 @@ impl Model<'_> {
                 };
                 // An empty drawing owner can map to a Part when copying the
                 // root group. It is not an identity for a deformation parent.
-                if !m.deformer_id.is_empty() {
-                    m.deformer_id = mapped(map, &m.deformer_id);
+                if let Some(parent) = &mut m.parent_id {
+                    parent.remap(map);
                 }
                 for mask in &mut m.masks {
                     *mask = mapped(map, mask);
@@ -295,10 +295,9 @@ impl Model<'_> {
                 } else {
                     t.part_id.as_ref().map(|id| mapped(map, id.as_str()).into())
                 };
-                t.parent_id = t
-                    .parent_id
-                    .as_ref()
-                    .map(|id| mapped(map, id.as_str()).into());
+                if let Some(parent) = &mut t.parent_id {
+                    parent.remap(map);
+                }
                 plan.delta.transforms.push(t);
             } else if let Some(o) = self.get_offscreen(id) {
                 let mut o = o.clone();
@@ -774,7 +773,7 @@ impl Model<'_> {
                     .unwrap_or(self.mesh_order().iter().position(|v| v == id)? as f32),
                 m.enabled,
                 (!m.part_id.is_empty()).then_some(m.part_id.as_str()),
-                (!m.deformer_id.is_empty()).then_some(m.deformer_id.as_str()),
+                m.parent_id.as_ref().map(crate::SpaceParentId::as_str),
             )
         };
         let mut owner = part;

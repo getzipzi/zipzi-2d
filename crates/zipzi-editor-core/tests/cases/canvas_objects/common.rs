@@ -157,7 +157,7 @@ pub(super) fn rich_document_with_canvas(
                 name: "Mesh".into(),
                 texture_asset_id: (id(2)).into(),
                 part_id: id(3),
-                deformer_id: id(4),
+                parent_id: zipzi_core::SpaceParentId::transform(id(4)),
                 vertex_ids: vec![10, 11, 12, 13],
                 base_positions: vec![
                     Vec2::new(0.1, 0.1),

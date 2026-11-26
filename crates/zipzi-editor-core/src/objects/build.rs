@@ -127,17 +127,9 @@ impl ObjectIndex {
             draw_groups: zipzi_core::draw_order::resolved_groups(m).into(),
             ..Default::default()
         };
-        let bone_ids: std::collections::HashSet<_> = m
-            .rig()
-            .into_iter()
-            .flat_map(|r| r.bones.iter().map(|b| b.id.as_str()))
-            .collect();
-        let parent_kind = |id: &str| {
-            if bone_ids.contains(id) {
-                K::Bone
-            } else {
-                K::Deformer
-            }
+        let parent_kind = |parent: Option<&zipzi_core::SpaceParentId>| match parent {
+            Some(zipzi_core::SpaceParentId::Bone(_)) => K::Bone,
+            _ => K::Deformer,
         };
         let doc = ObjectRef::new(K::Document, m.id());
         s.add(doc.clone(), "Document", json!({"export_settings":m.setup().export,"source_canvas":m.setup().source_canvas,"model_settings":m.model3_settings(),"display_info":m.display_info(),"missing_attachments":m.missing_attachments(),"draw_groups":m.draw_order_groups()}), None);
@@ -185,21 +177,26 @@ impl ObjectIndex {
                 let r = ObjectRef::new(K::Deformer, id);
                 s.add(r.clone(), &x.name, deformer_properties(x), Some(x.enabled));
                 s.ref_edge(&r, R::PartOwner, K::Part, x.part());
-                s.ref_edge(&r, R::DeformParent, parent_kind(x.parent()), x.parent());
+                s.ref_edge(
+                    &r,
+                    R::DeformParent,
+                    parent_kind(x.parent_id.as_ref()),
+                    x.parent(),
+                );
             }
         }
         for id in m.mesh_order() {
             if let Some(x) = m.mesh(id) {
                 let r = ObjectRef::new(K::Mesh, id);
-                s.add(r.clone(),&x.name,json!({"id":x.id,"name":x.name,"runtime_id":x.runtime_id,"part_id":x.part_id,"deformer_id":x.deformer_id,"texture_asset_id":x.texture_asset_id.as_str(),"texture_reference":x.texture_asset_id,"appearance":x.appearance,"draw_order":x.draw_order,"blend_mode":x.blend_mode,"enabled":x.enabled,"double_sided":x.double_sided,"inverted_mask":x.inverted_mask,"masks":x.masks,"vertices":x.vertex_ids.len(),"triangles":x.triangles.len()}),Some(x.enabled));
+                s.add(r.clone(),&x.name,json!({"id":x.id,"name":x.name,"runtime_id":x.runtime_id,"part_id":x.part_id,"deformer_id":x.parent(),"texture_asset_id":x.texture_asset_id.as_str(),"texture_reference":x.texture_asset_id,"appearance":x.appearance,"draw_order":x.draw_order,"blend_mode":x.blend_mode,"enabled":x.enabled,"double_sided":x.double_sided,"inverted_mask":x.inverted_mask,"masks":x.masks,"vertices":x.vertex_ids.len(),"triangles":x.triangles.len()}),Some(x.enabled));
                 let slot = *s.structure.slots.get(&r).unwrap();
                 crate::property::mesh::inspector_fields(x, &mut s.objects[slot].properties);
                 s.ref_edge(&r, R::PartOwner, K::Part, &x.part_id);
                 s.ref_edge(
                     &r,
                     R::DeformParent,
-                    parent_kind(&x.deformer_id),
-                    &x.deformer_id,
+                    parent_kind(x.parent_id.as_ref()),
+                    x.parent(),
                 );
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
                 for mask in &x.masks {

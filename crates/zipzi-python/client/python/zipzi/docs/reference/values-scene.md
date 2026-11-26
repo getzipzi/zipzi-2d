@@ -73,6 +73,9 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.SkinMappingTargetMesh](values-scene.md#zipzi-values-skinmappingtargetmesh)
 - [zipzi.values.SkinRecord](values-scene.md#zipzi-values-skinrecord)
 - [zipzi.values.Slot](values-scene.md#zipzi-values-slot)
+- [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
+- [zipzi.values.SpaceParentIdTransform](values-scene.md#zipzi-values-spaceparentidtransform)
+- [zipzi.values.SpaceParentIdBone](values-scene.md#zipzi-values-spaceparentidbone)
 - [zipzi.values.Transform](values-scene.md#zipzi-values-transform)
 - [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata)
 - [zipzi.values.TransformDataWarp](values-scene.md#zipzi-values-transformdatawarp)
@@ -1176,6 +1179,50 @@ Slot contract value.
 
 Related: [zipzi.values.Placeholder](values-scene.md#zipzi-values-placeholder)
 
+<a id="zipzi-values-spaceparentid"></a>
+
+## zipzi.values.SpaceParentId
+
+```python
+class SpaceParentId(Value)
+```
+
+The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+
+Variants: [SpaceParentIdTransform](values-scene.md#zipzi-values-spaceparentidtransform), [SpaceParentIdBone](values-scene.md#zipzi-values-spaceparentidbone)
+
+<a id="zipzi-values-spaceparentidtransform"></a>
+
+## zipzi.values.SpaceParentIdTransform
+
+```python
+class SpaceParentIdTransform(SpaceParentId)
+```
+
+Transform variant of SpaceParentId.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `str` | Required |  |
+
+Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
+
+<a id="zipzi-values-spaceparentidbone"></a>
+
+## zipzi.values.SpaceParentIdBone
+
+```python
+class SpaceParentIdBone(SpaceParentId)
+```
+
+Bone variant of SpaceParentId.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `str` | Required |  |
+
+Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
+
 <a id="zipzi-values-transform"></a>
 
 ## zipzi.values.Transform
@@ -1192,7 +1239,7 @@ Document deformation transform with independent organization and deformation par
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |
 | `part_id` | `PartId \| None` | `null` (`None`) | Organizational Part owner ID; independent of the deformation parent. None selects the<br>root/unassigned container. |
-| `parent_id` | `TransformId \| None` | `null` (`None`) | Deformation parent ID. A Warp may reference a bone in its rig Part.<br>None expresses positions in model space. |
+| `parent_id` | `SpaceParentId \| None` | `null` (`None`) | Deformation parent ID. A Warp may reference a bone in its rig Part.<br>None expresses positions in model space. |
 | `data` | `TransformData` | Required | Typed Warp or Rotation deformation definition; its variant determines lattice versus<br>rotation-pose interpretation. |
 | `enabled` | `bool` | Required | Whether this object participates in evaluation; editor hiding is a separate state. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
@@ -1200,7 +1247,7 @@ Document deformation transform with independent organization and deformation par
 | `rotation_scale_unit` | `float \| None` | `null` (`None`) | Unit multiplier already applied to an imported Rotation's scale channel.<br>Retains its BlendShape clamp limits and export units without multiplying<br>the pose again. None uses native authoring units (1). |
 | `original_shape` | `DeformerOriginal \| None` | `null` (`None`) | Independent original shape and its first-key update policy, retained only by native projects. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.TransformId](values-scene.md#zipzi-values-transformid), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
 
 <a id="zipzi-values-transformdata"></a>
 

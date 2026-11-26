@@ -164,7 +164,7 @@ class Mesh(Value):
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
-    deformer_id: Space parent ID (deformer or bone). An empty string denotes model space.
+    parent_id: Typed Transform or Bone space parent. None denotes model space.
     appearance: Opacity and multiply/screen color factors for this object or shape.
     draw_order: Drawing-order coordinate; distinct from the final evaluated render_order. None leaves
     this channel unspecified for native evaluation.
@@ -188,7 +188,7 @@ class Mesh(Value):
     skinning: MeshSkinning | None = None
     runtime_id: str
     part_id: str
-    deformer_id: str
+    parent_id: scene.SpaceParentId | None = None
     appearance: common.Appearance
     draw_order: float | None = None
     blend_mode: common.BlendMode

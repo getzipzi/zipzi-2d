@@ -204,7 +204,7 @@ fn parts_transforms_and_distinct_parent_relations_publish_atomically() {
             crate::support::insert_transform(c, transform)?;
             let mut mesh = c.read_document()?.mesh(&id(3)).unwrap().clone();
             mesh.part_id = id(11);
-            mesh.deformer_id = id(6);
+            mesh.parent_id = zipzi_core::SpaceParentId::transform(id(6));
             c.replace_mesh(mesh)
         })
         .unwrap();
@@ -213,7 +213,7 @@ fn parts_transforms_and_distinct_parent_relations_publish_atomically() {
     let state = sdk.snapshot().document();
     assert_eq!(state.part_order(), &[id(4), id(11)]);
     assert_eq!(state.transform_order(), &[id(5), id(6)]);
-    assert_eq!(state.mesh(&id(3)).unwrap().deformer_id, id(6));
+    assert_eq!(state.mesh(&id(3)).unwrap().parent(), id(6));
     assert_eq!(state.transform(&id(6)).unwrap().part(), id(11));
     assert_eq!(state.transform(&id(6)).unwrap().parent(), id(5));
     assert_eq!(
@@ -252,7 +252,7 @@ fn parts_transforms_and_distinct_parent_relations_publish_atomically() {
         .document()
         .mesh(&id(3))
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     sdk.redo(sdk.version()).unwrap();
     assert_eq!(

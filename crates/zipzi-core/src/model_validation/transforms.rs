@@ -37,25 +37,20 @@ impl Model<'_> {
         }
         let mut seen = HashSet::new();
         seen.insert(t.id.clone());
-        if !t.parent().is_empty() && self.get_transform(t.parent()).is_none() {
-            let status = self.validate_bone_owner(t.parent(), t.part(), &t.id);
-            if !status.is_ok() {
-                return status;
-            }
-            if t.warp().is_none() {
-                return Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", &t.id);
-            }
+        let status =
+            self.validate_space_parent(t.parent_id.as_ref(), t.part(), &t.id, t.warp().is_some());
+        if !status.is_ok() {
+            return status;
         }
-        let mut parent_id = t.parent().to_owned();
-        while !parent_id.is_empty() {
-            if !seen.insert(parent_id.clone()) {
+        let mut parent = t.parent_id.as_ref();
+        while let Some(crate::SpaceParentId::Transform(id)) = parent {
+            if !seen.insert(id.clone()) {
                 return Status::error("RELATION_CYCLE", format!("{}.parent_id", t.id));
             }
-            match self.get_transform(&parent_id) {
-                Some(parent) => parent_id = parent.parent().to_owned(),
-                None if self.bone_rig(&parent_id).is_some() => break,
-                None => return Status::error("MISSING_TRANSFORM", parent_id),
-            }
+            let Some(transform) = self.get_transform(id) else {
+                return Status::error("MISSING_TRANSFORM", id);
+            };
+            parent = transform.parent_id.as_ref();
         }
         match &t.data {
             crate::TransformData::Rotation(r) => {

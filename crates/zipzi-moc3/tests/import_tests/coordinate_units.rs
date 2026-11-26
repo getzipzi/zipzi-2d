@@ -119,7 +119,7 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
         })
     });
     let mut mesh = doc.mesh(&doc.mesh_order()[0]).unwrap().clone();
-    mesh.deformer_id = child_id.clone();
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(child_id.clone());
     // Keep even the upper-clamped pose within normal pixel magnitudes, so the
     // numerical tolerance measures conversion rather than large-coordinate ULPs.
     for point in &mut mesh.base_positions {

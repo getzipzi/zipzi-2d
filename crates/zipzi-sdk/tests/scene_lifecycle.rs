@@ -649,7 +649,7 @@ fn deformation_palette_order_is_separate_from_reparent_and_organization() {
     );
     assert_eq!(s.snapshot().document().hierarchy_order().organization, org);
     assert_ne!(s.snapshot().content_id(), eval);
-    assert_eq!(s.snapshot().document().mesh(&m).unwrap().deformer_id, a);
+    assert_eq!(s.snapshot().document().mesh(&m).unwrap().parent(), a);
     assert_eq!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands.edit_scene(
             E::Move {
@@ -673,7 +673,7 @@ fn deformation_palette_order_is_separate_from_reparent_and_organization() {
             edit: ReparentEdit::keep_local(vec![m.clone()], b.clone()),
         },
     );
-    assert_eq!(s.snapshot().document().mesh(&m).unwrap().deformer_id, b);
+    assert_eq!(s.snapshot().document().mesh(&m).unwrap().parent(), b);
 }
 #[test]
 fn selected_and_deformation_subtree_copies_have_explicit_distinct_closures() {
@@ -724,11 +724,7 @@ fn selected_and_deformation_subtree_copies_have_explicit_distinct_closures() {
         ids[&parent]
     );
     assert_eq!(
-        s.snapshot()
-            .document()
-            .mesh(&ids[&mesh])
-            .unwrap()
-            .deformer_id,
+        s.snapshot().document().mesh(&ids[&mesh]).unwrap().parent(),
         ids[&child]
     );
 }
@@ -874,7 +870,7 @@ fn field_addresses_do_not_revive_after_edit_undo_or_context_roundtrips() {
         },
     );
     s.undo(s.version()).unwrap();
-    assert_eq!(s.snapshot().document().mesh(&mesh).unwrap().deformer_id, a);
+    assert_eq!(s.snapshot().document().mesh(&mesh).unwrap().parent(), a);
     assert_eq!(
         s.publish(stale.prepare("old context").unwrap())
             .unwrap_err()
@@ -954,10 +950,7 @@ fn deletion_is_atomic_for_external_users_and_retires_owned_handles() {
     assert!(s.snapshot().document().mesh(&mesh).is_none());
     s.undo(s.version()).unwrap();
     assert!((s.read_snapshot().source != handle.2));
-    assert_eq!(
-        s.snapshot().document().mesh(&mesh).unwrap().deformer_id,
-        root
-    );
+    assert_eq!(s.snapshot().document().mesh(&mesh).unwrap().parent(), root);
 }
 #[test]
 fn lock_destinations_reject_create_copy_and_stale_or_cancelled_plans() {
@@ -1391,7 +1384,7 @@ fn drawing_root_copy_preserves_absent_deformation_parent() {
     s.publish(p.1).unwrap();
     let copied = s.snapshot().document().mesh(&copy).unwrap();
     assert_eq!(copied.part_id, target);
-    assert!(copied.deformer_id.is_empty());
+    assert!(copied.parent().is_empty());
     assert!(s.snapshot().document().builder().freeze().is_ok());
     s.undo(s.version()).unwrap();
     assert!(s.snapshot().document().mesh(&copy).is_none());
@@ -1401,7 +1394,7 @@ fn drawing_root_copy_preserves_absent_deformation_parent() {
         .document()
         .mesh(&copy)
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
 }
 #[test]

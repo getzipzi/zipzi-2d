@@ -281,7 +281,7 @@ pub(crate) fn create_m1_fixture_doc() -> DocumentState {
             Vec2::new(0.0, 1.0),
         ],
         triangles: vec![[1, 2, 3], [1, 3, 4]],
-        deformer_id: id(4),
+        parent_id: zipzi_core::SpaceParentId::transform(id(4)),
         appearance: Appearance {
             opacity: 1.0,
             multiply: [0.9, 0.8, 0.7],

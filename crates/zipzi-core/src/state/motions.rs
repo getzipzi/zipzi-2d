@@ -1,6 +1,6 @@
 use super::*;
 use crate::skeleton::{LegacyRigClip, SkeletalEvent, SkeletalMotion};
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 
 pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
     std::iter::once(clip.id.as_str())
@@ -103,21 +103,40 @@ fn migrate_skeletal_events(
     events: &mut crate::SharedVec<MotionEvent>,
     legacy: Vec<SkeletalEvent>,
     registered: bool,
+    mut report: impl FnMut(Status),
 ) -> Result<(), Status> {
     if legacy.is_empty() {
         return Ok(());
     }
-    // Match repeated keys in occurrence order while preserving the existing
-    // event IDs and any edits in the ordinary timeline.
+    // Old ordinary keys have IDs, but old skeletal payloads only have a time and name.
     let key =
         |time: f32, name: &str| (if time == 0. { 0 } else { time.to_bits() }, name.to_owned());
-    let mut existing: HashMap<_, VecDeque<_>> = HashMap::new();
+    let mut ordinary = BTreeMap::new();
     for (index, event) in events.iter().enumerate() {
-        existing
+        ordinary
             .entry(key(event.time, &event.value))
-            .or_default()
-            .push_back(index);
+            .and_modify(|index| *index = None)
+            .or_insert(Some(index));
     }
+    let mut counts = HashMap::<_, usize>::new();
+    for event in &legacy {
+        *counts.entry(key(event.time, &event.name)).or_default() += 1;
+    }
+    let unmatched_ordinary = ordinary.keys().any(|key| !counts.contains_key(key));
+    let unmatched_legacy = counts.keys().any(|key| !ordinary.contains_key(key));
+    // Merge only unique pairs. Preserve each stream's order and delivery when ambiguous.
+    ordinary.retain(|key, index| match counts.get(key) {
+        None => false,
+        Some(1) if index.is_some() => true,
+        Some(_) => {
+            let (time, name) = key;
+            report(Status::error(
+                "AMBIGUOUS_LEGACY_MOTION_EVENT",
+                format!("Repeated event '{name}' at {}s has no unique match. Original motion keys and skeletal payloads were retained separately.", f32::from_bits(*time)),
+            ));
+            false
+        }
+    });
     let mut previous_time = 0.;
     for (order, event) in legacy.into_iter().enumerate() {
         if !event.time.is_finite() || event.time < previous_time {
@@ -127,9 +146,7 @@ fn migrate_skeletal_events(
             ));
         }
         previous_time = event.time;
-        let matched = existing
-            .get_mut(&key(event.time, &event.name))
-            .and_then(VecDeque::pop_front);
+        let matched = ordinary.remove(&key(event.time, &event.name)).flatten();
         let mut record = event.into_motion_event(String::new(), registered && matched.is_none());
         record.skeletal.as_mut().unwrap().legacy_order = Some(order);
         if let Some(index) = matched {
@@ -138,6 +155,10 @@ fn migrate_skeletal_events(
             record.id = uuid::Uuid::new_v4().to_string();
             events.push(record);
         }
+    }
+    if registered && unmatched_ordinary && unmatched_legacy {
+        report(Status::error("UNMATCHED_LEGACY_MOTION_EVENTS",
+            "The ordinary and skeletal event lists both contain unmatched keys. Their original values and delivery paths were preserved."));
     }
     Ok(())
 }
@@ -158,6 +179,7 @@ impl DocumentBuilder {
     pub(super) fn admit_legacy_skeletal_motions(
         &mut self,
         clips: Arc<BTreeMap<String, LegacyRigClip>>,
+        report: &mut dyn FnMut(&str, Status),
     ) -> Result<(), Status> {
         for (binding_name, mut legacy) in Arc::unwrap_or_clone(clips) {
             let target = legacy.motion_id.take().and_then(|id| self.motion(&id));
@@ -172,14 +194,16 @@ impl DocumentBuilder {
             });
             if let Some(target) = target.filter(|motion| motion.skeletal.is_none()) {
                 let mut motion = target.clone();
-                migrate_skeletal_events(&mut motion.events, legacy_events, true)?;
+                migrate_skeletal_events(&mut motion.events, legacy_events, true, |status| {
+                    report(&motion.id, status)
+                })?;
                 motion.skeletal = skeletal;
                 self.replace_motion(motion)?;
             } else {
                 let name = self.available_legacy_motion_name(&binding_name);
                 let fps = 30.;
                 let mut events = Default::default();
-                migrate_skeletal_events(&mut events, legacy_events, false)?;
+                migrate_skeletal_events(&mut events, legacy_events, false, |_| {})?;
                 self.create_authored_motion(MotionClip {
                     id: uuid::Uuid::new_v4().to_string(),
                     name,

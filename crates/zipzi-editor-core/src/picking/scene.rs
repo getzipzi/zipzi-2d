@@ -215,7 +215,7 @@ impl CanvasScene {
                 continue;
             };
             let mesh = doc.mesh(id).unwrap();
-            let space = crate::control_edit::ControlSpace::new(document, self, &mesh.deformer_id)?;
+            let space = crate::control_edit::ControlSpace::new(document, self, mesh.parent())?;
             let local = zipzi_core::evaluation::authoring_mesh_positions(&*doc, id, values)
                 .map_err(|e| anyhow::anyhow!("{}", e.message))?;
             let m = Arc::make_mut(&mut meshes[slot]);

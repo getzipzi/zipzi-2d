@@ -167,10 +167,7 @@ fn independent_creation_anchors_publish_one_history_and_survive_save_and_undo() 
         [new.clone(), a.clone(), b.clone()]
     );
     assert_eq!(s.snapshot().document().mesh(&new).unwrap().part_id, q);
-    assert_eq!(
-        s.snapshot().document().mesh(&new).unwrap().deformer_id,
-        parent
-    );
+    assert_eq!(s.snapshot().document().mesh(&new).unwrap().parent(), parent);
     assert_eq!(s.history_state().undo_steps, history.undo_steps + 1);
     s.undo(s.version()).unwrap();
     assert_eq!(members(&s, org.clone()), [a.clone(), b.clone()]);

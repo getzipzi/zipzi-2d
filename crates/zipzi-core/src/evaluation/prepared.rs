@@ -145,15 +145,19 @@ impl PreparedEvaluation {
                     .map(|(i, b)| (b.id.as_str(), i))
             })
             .collect();
-        let parents = |part: &str, parent: &str| {
-            let space = if parent.is_empty() {
-                SpaceParent::Model
-            } else if let Some(&slot) = transform_slots.get(parent) {
-                SpaceParent::Transform(slot)
-            } else if let Some(&slot) = bone_slots.get(parent) {
-                SpaceParent::Bone(slot)
-            } else {
-                return Err(Status::error("MISSING_TRANSFORM", parent));
+        let parents = |part: &str, parent: Option<&crate::SpaceParentId>| {
+            let space = match parent {
+                None => SpaceParent::Model,
+                Some(crate::SpaceParentId::Transform(id)) => SpaceParent::Transform(
+                    *transform_slots
+                        .get(id)
+                        .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?,
+                ),
+                Some(crate::SpaceParentId::Bone(id)) => SpaceParent::Bone(
+                    *bone_slots
+                        .get(id.as_str())
+                        .ok_or_else(|| Status::error("MISSING_BONE", id))?,
+                ),
             };
             Ok((part_slots.get(part).copied(), space))
         };
@@ -161,7 +165,7 @@ impl PreparedEvaluation {
             .iter()
             .map(|id| {
                 let t = doc.get_transform(id).unwrap();
-                parents(t.part(), t.parent())
+                parents(t.part(), t.parent_id.as_ref())
             })
             .collect::<Result<_, _>>()?;
         let mesh_parents = doc
@@ -169,7 +173,7 @@ impl PreparedEvaluation {
             .iter()
             .map(|id| {
                 let m = doc.get_mesh(id).unwrap();
-                parents(&m.part_id, &m.deformer_id)
+                parents(&m.part_id, m.parent_id.as_ref())
             })
             .collect::<Result<_, _>>()?;
         let meshes: HashMap<_, _> = doc

@@ -65,6 +65,12 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
     });
     let first = session.snapshot().document().clone();
     assert!(first.rig().is_none() && first.parameter_order().is_empty());
+    let error = zipzi_project::export_motion3(&first, &id(10)).unwrap_err();
+    assert_eq!(error.code, "SKELETAL_MOTION_NOT_REPRESENTABLE");
+    assert_eq!(error.path, format!("motion/{}/track/{}", id(10), id(20)));
+    assert!(error
+        .message
+        .contains(&format!("deform track {} on {}", id(20), id(3))));
     let track = &first
         .motion(&id(10))
         .unwrap()
@@ -144,7 +150,7 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
     mesh.vertex_ids.rotate_left(1);
     mesh.base_positions.rotate_left(1);
     mesh.uvs.rotate_left(1);
-    mesh.deformer_id = id(30);
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(id(30));
     edit(&mut session, |commands| {
         crate::support::insert_transform(
             commands,

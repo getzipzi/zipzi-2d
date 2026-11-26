@@ -200,8 +200,8 @@ pub struct Mesh {
     /// Organizational Part owner ID; independent of the deformation parent. An empty string
     /// represents the root/unassigned container.
     pub part_id: String,
-    /// Space parent ID (deformer or bone). An empty string denotes model space.
-    pub deformer_id: String,
+    /// Typed Transform or Bone space parent. None denotes model space.
+    pub parent_id: Option<SpaceParentId>,
     /// Opacity and multiply/screen color factors for this object or shape.
     pub appearance: Appearance,
     /// Drawing-order coordinate; distinct from the final evaluated render_order. None leaves
@@ -222,6 +222,12 @@ pub struct Mesh {
     pub raw_blend_mode: Option<u32>,
 }
 
+impl Mesh {
+    pub fn parent(&self) -> &str {
+        self.parent_id.as_ref().map_or("", SpaceParentId::as_str)
+    }
+}
+
 impl Default for Mesh {
     fn default() -> Self {
         Self {
@@ -237,7 +243,7 @@ impl Default for Mesh {
             skinning: None,
             runtime_id: String::new(),
             part_id: String::new(),
-            deformer_id: String::new(),
+            parent_id: None,
             appearance: Appearance::default(),
             draw_order: None,
             blend_mode: BlendMode::Normal,

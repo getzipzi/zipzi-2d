@@ -141,7 +141,7 @@ fn late_geometry_failure_preserves_request_and_published_snapshot() {
         })
         .is_ok());
     let mut overflow_mesh = doc.mesh(&id(4)).unwrap().clone();
-    overflow_mesh.deformer_id = rotation_id;
+    overflow_mesh.parent_id = zipzi_core::SpaceParentId::transform(rotation_id);
     assert!(doc.replace_mesh(overflow_mesh).is_ok());
     let mut doc = doc.freeze().unwrap().state;
     assert_eq!(

@@ -72,10 +72,7 @@ impl Exporter<'_> {
                                 .positions
                                 .iter()
                                 .map(|&p| {
-                                    self.source_delta(
-                                        &self.doc.mesh(target).unwrap().deformer_id,
-                                        p,
-                                    )
+                                    self.source_delta(self.doc.mesh(target).unwrap().parent(), p)
                                 })
                                 .collect::<Vec<_>>(),
                         );

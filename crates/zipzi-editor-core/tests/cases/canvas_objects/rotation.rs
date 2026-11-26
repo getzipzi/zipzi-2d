@@ -270,7 +270,7 @@ fn imported_rotation_editor_in_space(
             model.create_mesh(zipzi_core::Mesh {
                 id: id(n),
                 runtime_id: id(n),
-                deformer_id: id(5),
+                parent_id: zipzi_core::SpaceParentId::transform(id(5)),
                 enabled,
                 vertex_ids: vec![0, 1, 2],
                 base_positions: vec![

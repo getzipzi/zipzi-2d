@@ -77,7 +77,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Rot_L1".to_string(),
         name: "L1 Root Rotation".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(String::new()),
+        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
         data: TransformData::Rotation(RotationTransform {
             base_angle: 0.0,
             pose: RotationPose {
@@ -98,7 +98,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L2".to_string(),
         name: "L2 Parent Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(rot_l1.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_l1.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 3,
@@ -124,7 +124,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Rot_L3".to_string(),
         name: "L3 Mid Rotation".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(warp_l2.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(warp_l2.clone()),
         data: TransformData::Rotation(RotationTransform {
             base_angle: 0.0,
             pose: RotationPose {
@@ -145,7 +145,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L4".to_string(),
         name: "L4 Mid Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(rot_l3.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_l3.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 3,
@@ -172,7 +172,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L5".to_string(),
         name: "L5 Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(warp_l4.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(warp_l4.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 3,
@@ -208,7 +208,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
             name: format!("Mesh {m}"),
             texture_asset_id: asset_id.into(),
             part_id: root_part.clone(),
-            deformer_id: def_id,
+            parent_id: zipzi_core::SpaceParentId::transform(def_id),
             draw_order: Some(m as f32 * 0.1),
             ..Default::default()
         };

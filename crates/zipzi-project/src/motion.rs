@@ -544,16 +544,24 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
-    if clip
-        .skeletal
-        .as_ref()
-        .is_some_and(|skeletal| skeletal.channels.has_pose_channels())
-    {
-        return Err(error(
-            "SKELETAL_MOTION_NOT_REPRESENTABLE",
-            "$.Curves",
-            format!("Motion '{}' contains skeletal animation channels that Cubism motion3 cannot represent", clip.name),
-        ));
+    if let Some(channels) = clip.skeletal.as_ref().map(|s| &s.channels) {
+        let mut tracks = channels.pose_track_targets().peekable();
+        if let Some(&(_, first, _)) = tracks.peek() {
+            let details = tracks
+                .map(|(kind, track, target)| {
+                    format!("{kind} track {track} on {}", target.unwrap_or(&clip.id))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(error(
+                "SKELETAL_MOTION_NOT_REPRESENTABLE",
+                format!("motion/{}/track/{first}", clip.id),
+                format!(
+                    "Cubism motion3 cannot represent the following tracks in '{}' ({}): {details}",
+                    clip.name, clip.id
+                ),
+            ));
+        }
     }
     let mut estimate = bake::estimate(clip, limits)?;
     for track in &clip.tracks {

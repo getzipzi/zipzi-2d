@@ -556,7 +556,7 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
         id: sid(4),
         runtime_id: "ChildTransform".to_string(),
         name: "child_tfm".to_string(),
-        parent_id: zipzi_core::TransformId::optional(root.id.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(root.id.clone()),
         part_id: zipzi_core::PartId::optional(sid(2)),
         appearance: Appearance {
             opacity: 0.77,
@@ -666,7 +666,7 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
 
     let mut mesh = doc.mesh(&id(4)).unwrap().clone();
     mesh.part_id = sid(2);
-    mesh.deformer_id = child.id.clone();
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(child.id.clone());
     mesh.base_positions = vec![
         Vec2::new(-0.25, 0.15),
         Vec2::new(1.23, 0.31),

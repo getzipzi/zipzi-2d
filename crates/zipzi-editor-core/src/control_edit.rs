@@ -432,9 +432,9 @@ impl ControlEdit {
                 let mesh = doc
                     .mesh(&object.id)
                     .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
-                if !mesh.deformer_id.is_empty()
-                    && !scene.skeleton.worlds.contains_key(&mesh.deformer_id)
-                    && !scene.control(&mesh.deformer_id).is_some_and(|c| c.enabled)
+                if mesh.parent_id.is_some()
+                    && !scene.skeleton.worlds.contains_key(mesh.parent())
+                    && !scene.control(mesh.parent()).is_some_and(|c| c.enabled)
                 {
                     return Ok(ControlDescription::ReadOnly(
                         "Parent space is unavailable".into(),
@@ -624,7 +624,7 @@ impl ControlEdit {
                         mesh.vertex_ids.clone(),
                         forms[slot].positions.clone(),
                         Some(slot),
-                        mesh.deformer_id.clone(),
+                        mesh.parent().to_owned(),
                         false,
                     )
                 } else if let Some(binding) = doc
@@ -640,7 +640,7 @@ impl ControlEdit {
                         mesh.vertex_ids.clone(),
                         binding.keyforms[slot].positions.clone(),
                         Some(slot),
-                        mesh.deformer_id.clone(),
+                        mesh.parent().to_owned(),
                         false,
                     )
                 } else {
@@ -649,7 +649,7 @@ impl ControlEdit {
                         mesh.vertex_ids.clone(),
                         mesh.base_positions.clone(),
                         None,
-                        mesh.deformer_id.clone(),
+                        mesh.parent().to_owned(),
                         false,
                     )
                 }

@@ -7798,11 +7798,16 @@
           "skip": false
         },
         {
-          "doc": "Space parent ID (deformer or bone). An empty string denotes model space.",
-          "name": "deformer_id",
-          "rust_name": "deformer_id",
+          "default": null,
+          "doc": "Typed Transform or Bone space parent. None denotes model space.",
+          "name": "parent_id",
+          "rust_name": "parent_id",
           "shape": {
-            "kind": "string"
+            "item": {
+              "kind": "ref",
+              "name": "SpaceParentId"
+            },
+            "kind": "optional"
           },
           "skip": false
         },
@@ -22999,6 +23004,47 @@
       "transparent": false,
       "tuple": false
     },
+    "SpaceParentId": {
+      "content": "value",
+      "doc": "The object whose local space contains a Mesh or Warp. An absent parent uses model space.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::model::SpaceParentId",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "transform",
+          "rust_name": "Transform"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "bone",
+          "rust_name": "Bone"
+        }
+      ]
+    },
     "SpatialQuery": {
       "content": null,
       "doc": "CPU geometric queries; masks, textures and occlusion are not pixel-tested.",
@@ -23342,7 +23388,7 @@
           "shape": {
             "item": {
               "kind": "ref",
-              "name": "TransformId"
+              "name": "SpaceParentId"
             },
             "kind": "optional"
           },

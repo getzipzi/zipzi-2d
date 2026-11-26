@@ -211,7 +211,7 @@ pub(super) fn read(
                 id: target,
                 runtime_id: g.runtime(n)?,
                 name: g.text(n, "localName")?,
-                parent_id: TransformId::optional(parent),
+                parent_id: zipzi_core::SpaceParentId::transform(parent),
                 part_id: PartId::optional(part_parent(n)?),
                 data,
                 enabled: g.optional(n, "isVisible", true)?,
@@ -438,7 +438,7 @@ pub(super) fn read(
                     .map(|v| [v[0], v[2], v[1]])
                     .collect(),
                 part_id: part_parent(n)?,
-                deformer_id: parent.clone(),
+                parent_id: zipzi_core::SpaceParentId::transform(parent.clone()),
                 appearance: appearance(g, base.1)?,
                 draw_order: Some(g.number(base.1, "drawOrder")?),
                 blend_mode: blend,

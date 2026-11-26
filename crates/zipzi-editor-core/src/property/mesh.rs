@@ -216,7 +216,7 @@ pub(crate) fn inspector_payload(
         .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
     let mut payload = json!({
         "name": mesh.name, "runtime_id": mesh.runtime_id,
-        "part_id": mesh.part_id, "deformer_id": mesh.deformer_id,
+        "part_id": mesh.part_id, "deformer_id": mesh.parent(),
         "masks": mesh.masks, "inverted_mask": mesh.inverted_mask,
         "appearance": mesh.appearance, "draw_order": mesh.draw_order,
         "enabled": mesh.enabled,

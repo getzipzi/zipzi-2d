@@ -710,8 +710,8 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     let state = doc.skeletal_document();
     let rig = state.rig().unwrap();
     assert_eq!(rig.attachments.len(), 2);
-    assert_eq!(state.mesh(blue).unwrap().deformer_id, head.id);
-    assert_eq!(state.mesh(brown).unwrap().deformer_id, warp.id);
+    assert_eq!(state.mesh(blue).unwrap().parent(), head.id);
+    assert_eq!(state.mesh(brown).unwrap().parent(), warp.id);
     let active = frame(doc);
     close(&draw(&active, blue).positions, &blue_setup);
     assert!(draw(&active, brown).indices.is_empty());
@@ -865,7 +865,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
             .iter()
             .any(|a| a.id == old_attachment && a.slot_id == second_slot.id)
     );
-    assert_eq!(moved.mesh(brown).unwrap().deformer_id, warp.id);
+    assert_eq!(moved.mesh(brown).unwrap().parent(), warp.id);
     editor.execute(EditorCommand::Undo)?;
     editor.execute(EditorCommand::Undo)?;
     let expected_frame = frame(editor.document().unwrap());

@@ -235,7 +235,7 @@ impl<'a> Moc3EncoderContext<'a> {
                             &mut self.l,
                             self.doc,
                             "art_mesh_key_src",
-                            &mesh.deformer_id,
+                            mesh.parent(),
                             &f.positions,
                             pt_count,
                         )?;

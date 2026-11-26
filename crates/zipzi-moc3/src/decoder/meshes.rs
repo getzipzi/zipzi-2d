@@ -293,7 +293,7 @@ impl<'a> Moc3DecoderContext<'a> {
                     runtime_id
                 },
                 part_id,
-                deformer_id,
+                parent_id: zipzi_core::SpaceParentId::transform(deformer_id),
                 appearance: base.appearance,
                 draw_order: base.draw_order,
                 blend_mode,

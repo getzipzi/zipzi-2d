@@ -171,7 +171,7 @@ impl<'a> Moc3DecoderContext<'a> {
                         runtime_id
                     },
                     part_id: zipzi_core::PartId::optional(part_id),
-                    parent_id: zipzi_core::TransformId::optional(parent_id),
+                    parent_id: zipzi_core::SpaceParentId::transform(parent_id),
                     enabled,
                     appearance: base.appearance,
                     data: TransformData::Warp(WarpTransform {
@@ -309,7 +309,7 @@ impl<'a> Moc3DecoderContext<'a> {
                         runtime_id
                     },
                     part_id: zipzi_core::PartId::optional(part_id),
-                    parent_id: zipzi_core::TransformId::optional(parent_id),
+                    parent_id: zipzi_core::SpaceParentId::transform(parent_id),
                     enabled,
                     appearance: base.appearance,
                     data: TransformData::Rotation(RotationTransform {

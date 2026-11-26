@@ -71,7 +71,7 @@ Bone 和可选显示属性已进入同一条按 ID 写入的记录。Editor 属�
 
 v28 将连续骨骼和约束通道、换装、槽序、sequence、deform 与物理 reset 保存在 `MotionClip.skeletal`。事件名称、时间、ID 和可选音频等载荷保存在同一条 MotionEvent。动作复制、删除、播放和整体时间伸缩使用同一份记录。原有导入绑定名可以继续查找，动作队列按 Motion ID 绑定。
 
-打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称、时间和出现顺序合并。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
+打开旧版时，按原 motion_id 关联轨道，为无可用关联的片段建立独立动作。旧事件按名称和时间合并唯一配对。有多个候选时保留两侧记录与各自顺序，并在打开工程时提示。未匹配的旧事件保留其载荷与骨骼事件查询行为，普通动作队列继续遵循原来的事件派发。[兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs) · [Spine 动作回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
 
 v29 为骨骼、约束、槽颜色与换装轨道及其键持久化 ID。旧项目打开时补齐 ID，复制动作时为副本重新分配。时间轴概览中可选择这些键，与参数键和事件一起调整时间范围，也可以横向拖动这些键。连续通道按相邻键的新区间缩放内部采样点，换装键保留原来的附件选择。[时间轴回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
 
@@ -115,6 +115,31 @@ v34 将稳定顶点 ID 和蒙皮一起保存在控制形状上。若已有动作
 - **动作迁移。** 优先按已存 motion_id 关联并沿用原有 Motion、轨道、键和事件 ID。为无注册的 RigClip 创建独立动作身份，保留原有可发现方式；对原来没有 ID 的键分配并持久化 ID。两份旧事件以顺序、时间和载荷核对，覆盖同名同刻、仅存在一侧及编辑后不一致的样本；有歧义时保留原始数据并给出诊断，避免误合并或重复派发。[RigClip 结构](../../crates/zipzi-contract/src/skeleton/animation.rs) · [复制后重开用例](../../crates/zipzi-project/tests/spine_workflows.rs)
 - **导出边界。** MOC3、CMO3、motion3 等导出器按实际使用的父空间、绑定、轨道和约束判断可表达性，并指出受影响的对象。保留可表达的旧工程往返，覆盖独立普通动作与混合动作的不同导出结果。[MOC3 预检](../../crates/zipzi-moc3/src/encoder/validation.rs) · [CMO3 损失报告](../../crates/zipzi-cmo3/src/export/inspection.rs)
 - **对照数据。** 用手建角色与结构等价的导入角色执行同一组 SDK 操作。比较编辑前后与保存重开后的对象引用、骨矩阵、顶点、活动附件、绘制顺序和事件。阶段 1 额外记录改图标、拖骨 setup 的写集、缓存失效与耗时；后续阶段补编辑器时间轴和 Python 公共操作用例。
+
+### 收尾验收记录
+
+Mesh 和 Warp 的 `parent_id` 共用 `SpaceParentId`，取值为 Transform、Bone 或空。编辑器对象关系、几何空间查询和帧求值都按记录上的类型定位父级。若声明为 Transform 的 ID 实际属于 Bone，或声明为 Bone 的 ID 实际属于 Transform，提交会失败。v34 已能保存这两种引用。兼容测试覆盖从 v22 起的受支持工程，并单独验证 v25/v26 的刚性附件恢复槽骨父级后再保存重开。[父级契约](../../crates/zipzi-contract/src/model/parameters_transforms.rs) · [格式兼容回归](../../crates/zipzi-project/tests/native_compatibility.rs)
+
+旧工程将同一事件存在普通动作和骨架动作两处时，打开工程按时间和名称合并唯一配对，沿用普通键的 ID。同名同刻有多个候选时，加载诊断给出动作 ID、名称和时间，两侧分别保留顺序、键及载荷。两边都有无法配对的事件时也会提示。回归验证普通预览的派发次数、骨架事件的载荷顺序，以及存成 v34 后再次打开的结果。[迁移实现](../../crates/zipzi-core/src/state/motions.rs) · [事件回归](../../crates/zipzi-project/tests/native_compatibility.rs)
+
+motion3 拒绝含原生姿势轨的动作时，错误路径给出动作和第一条轨道的 ID，消息列出其余受影响轨道及目标。这也涵盖无骨架的手建 Mesh deform。CAN3 按轨道报告损失，CMO3 的模型报告可定位骨驱动几何、附件和约束。导出另一个仅含 Cubism 可表达轨道的动作仍可成功。[混合工程导出](../../crates/zipzi-project/tests/spine_workflows.rs) · [无骨架的 deform](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
+
+Timeline 端到端用例在同一动作中选中参数、骨骼、Mesh deform、换装四类键并改时，随后单独移动骨骼和换装键，撤销并重做。复制动作、删除原件、保存重开后，在五个时刻对照参数值、骨世界矩阵、当前附件、绘制顺序、显隐和顶点位置。最后在 Timeline 修改副本已有的 deform 键并验证键 ID。[混合改时与重开回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
+
+骨骼编辑耗时在 Apple M4、Cargo 默认 test 配置下测得。样例包含两根骨、三个 Mesh、三个 Slot 和两个 Skin，每种编辑预热 20 次后取 200 次样本。“至下一帧”从开始建草稿计到 CPU 完成该帧的几何求值。两类编辑均只写目标 Bone，Rig 根写集为空。[测量与写集断言](../../crates/zipzi-core/tests/skeletal_rig.rs)
+
+| 单次编辑 | 求值布局 | 构建并冻结草稿 p50 / p95 | 至下一帧 p50 / p95 |
+| --- | --- | --- | --- |
+| 切换骨图标 | 复用 | 13.7 / 18.5 µs | 23.0 / 39.2 µs |
+| 修改根骨 setup X | 重新准备 | 72.3 / 89.5 µs | 139.8 / 182.4 µs |
+
+可用以下命令在本机重复测量。
+
+```sh
+cargo test --locked -p zipzi-core --test skeletal_rig measure_bone_display_and_setup_edits -- --ignored --nocapture
+```
+
+### v27 基线复核
 
 基线代码上已运行以下三个集成目标，共 19 项通过，并复现上述数值反例。复核基线可在仓库根目录运行：
 

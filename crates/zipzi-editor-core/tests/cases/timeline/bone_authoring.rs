@@ -386,7 +386,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 id: id(5),
                 name: "Sleeve Warp".into(),
                 part_id: Some(id(2).into()),
-                parent_id: Some(id(3).into()),
+                parent_id: Some(zipzi_core::SpaceParentId::Bone(id(3))),
                 data: TransformData::Warp(WarpTransform {
                     rows: 1,
                     columns: 1,
@@ -406,7 +406,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
             Vec2::new(0.75, 0.5),
         )?;
         mesh.part_id = id(2);
-        mesh.deformer_id = id(5);
+        mesh.parent_id = zipzi_core::SpaceParentId::transform(id(5));
         edit.create_mesh(mesh)?;
 
         let axis = BindingAxis::new(id(4), vec![0., 1.]);
@@ -666,7 +666,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                     setup: Default::default(),
                 },
             )?;
-            mesh.deformer_id = id(3);
+            mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(id(3)));
             edit.replace_mesh(mesh)?;
             edit.create_parameter(Parameter {
                 id: id(4),

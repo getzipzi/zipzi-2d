@@ -79,7 +79,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "RootRotation".to_string(),
         name: "Root Rotation".to_string(),
         part_id: zipzi_core::PartId::optional(part_child.clone()),
-        parent_id: zipzi_core::TransformId::optional(String::new()),
+        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
         data: TransformData::Rotation(RotationTransform {
             base_angle: 0.0,
             pose: RotationPose {
@@ -101,7 +101,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "ChildWarp".to_string(),
         name: "Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(part_child.clone()),
-        parent_id: zipzi_core::TransformId::optional(rot_root.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_root.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 3,
@@ -192,7 +192,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
                 asset2.clone().into()
             },
             part_id: part_child.clone(),
-            deformer_id: warp_child.clone(),
+            parent_id: zipzi_core::SpaceParentId::transform(warp_child.clone()),
             draw_order: Some(m as f32),
             ..Default::default()
         };

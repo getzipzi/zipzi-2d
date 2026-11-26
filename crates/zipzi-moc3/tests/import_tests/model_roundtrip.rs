@@ -793,7 +793,7 @@ fn test_zero_triangle_mesh_editing_and_lifecycle() {
         runtime_id: "ZeroTriMesh".into(),
         name: "ZeroTriMesh".into(),
         part_id: String::new(),
-        deformer_id: id(4),
+        parent_id: zipzi_core::SpaceParentId::transform(id(4)),
         texture_asset_id: doc
             .mesh(&doc.mesh_order()[0])
             .unwrap()
@@ -937,7 +937,7 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                 builder.create_transform(Transform {
                     id: transform_id.clone(),
                     runtime_id: format!("Transform{depth}"),
-                    parent_id: zipzi_core::TransformId::optional(parent),
+                    parent_id: zipzi_core::SpaceParentId::transform(parent),
                     data,
                     ..Default::default()
                 })
@@ -956,7 +956,7 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                     id: id(820 + depth),
                     runtime_id: format!("Mesh{depth}"),
                     texture_asset_id: (id(801)).into(),
-                    deformer_id: transform_id.clone(),
+                    parent_id: zipzi_core::SpaceParentId::transform(transform_id.clone()),
                     vertex_ids: vec![1, 2, 3],
                     base_positions: positions,
                     uvs: vec![

@@ -25,8 +25,8 @@ impl Commands<'_> {
             this.unlocked(&value.id)?;
             this.unlocked(&value.part_id)?;
             let previous = this.builder.mesh(&value.id);
-            if previous.is_some_and(|mesh| mesh.deformer_id != value.deformer_id) {
-                this.unlocked(&value.deformer_id)?;
+            if previous.is_some_and(|mesh| mesh.parent_id != value.parent_id) {
+                this.unlocked(value.parent())?;
             }
             if value.meshing.is_none() && previous.is_some_and(|mesh| mesh.meshing.is_some()) {
                 return Err(Status::error(

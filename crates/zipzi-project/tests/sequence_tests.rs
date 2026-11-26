@@ -122,7 +122,7 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
             runtime_id: "RotTransform".to_string(),
             name: "Rot Transform".to_string(),
             part_id: zipzi_core::PartId::optional(root_part.clone()),
-            parent_id: zipzi_core::TransformId::optional(String::new()),
+            parent_id: zipzi_core::SpaceParentId::transform(String::new()),
             data: TransformData::Rotation(RotationTransform {
                 base_angle: 0.0,
                 pose: RotationPose {
@@ -143,7 +143,7 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
         runtime_id: "WarpTransform".to_string(),
         name: "Warp Transform".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::TransformId::optional(rot_id.clone()),
+        parent_id: zipzi_core::SpaceParentId::transform(rot_id.clone()),
         data: TransformData::Warp(WarpTransform {
             bezier: None,
             rows: 2,
@@ -170,7 +170,7 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
         name: "Mesh 1".to_string(),
         texture_asset_id: (asset1).into(),
         part_id: root_part,
-        deformer_id: warp_id,
+        parent_id: zipzi_core::SpaceParentId::transform(warp_id),
         vertex_ids: vec![1, 2, 3, 4],
         base_positions: vec![
             Vec2::new(-20.0, 20.0),
@@ -273,25 +273,19 @@ fn verify_invariants(doc: &DocumentState, resources: &ResourceView, label: &str)
             "Transform {t_id} points to missing part {}",
             t.part()
         );
-        if !t.parent_id.is_none() {
-            assert!(
-                doc.transform(t.parent()).is_some(),
-                "Transform {t_id} points to missing transform parent {}",
-                t.parent()
-            );
-        }
-        let mut visited = HashSet::new();
-        visited.insert(t_id.clone());
-        let mut curr = t.parent();
-        while !curr.is_empty() {
-            assert!(
-                visited.insert(curr.to_owned()),
-                "Cycle in transform hierarchy at {label}"
-            );
-            curr = doc
-                .transform(curr)
-                .expect("transform ancestor must exist")
-                .parent();
+        let mut visited = HashSet::from([t_id.as_str()]);
+        let mut parent = t.parent_id.as_ref();
+        while let Some(reference) = parent {
+            match reference {
+                zipzi_core::SpaceParentId::Transform(id) => {
+                    assert!(visited.insert(id), "Cycle in transform hierarchy at {label}");
+                    parent = doc.transform(id).expect("transform ancestor must exist").parent_id.as_ref();
+                }
+                zipzi_core::SpaceParentId::Bone(id) => {
+                    assert!(doc.bone(id).is_some(), "Missing bone parent {id} at {label}");
+                    break;
+                }
+            }
         }
     }
 
@@ -308,12 +302,12 @@ fn verify_invariants(doc: &DocumentState, resources: &ResourceView, label: &str)
             "Mesh {m_id} has invalid part {}",
             m.part_id
         );
-        if !m.deformer_id.is_empty() {
-            assert!(
-                doc.transform(&m.deformer_id).is_some(),
-                "Mesh {m_id} has invalid deformer {}",
-                m.deformer_id
-            );
+        if let Some(parent) = &m.parent_id {
+            let exists = match parent {
+                zipzi_core::SpaceParentId::Transform(id) => doc.transform(id).is_some(),
+                zipzi_core::SpaceParentId::Bone(id) => doc.bone(id).is_some(),
+            };
+            assert!(exists, "Mesh {m_id} has invalid parent {parent:?}");
         }
         for mask_id in &m.masks {
             assert!(
@@ -519,7 +513,7 @@ fn test_random_operation_sequences_and_invariants() {
                         runtime_id: format!("Rot_{id_counter}"),
                         name: format!("Rot {id_counter}"),
                         part_id: zipzi_core::PartId::optional(part_id),
-                        parent_id: zipzi_core::TransformId::optional(parent_id),
+                        parent_id: zipzi_core::SpaceParentId::transform(parent_id),
                         data: TransformData::Rotation(RotationTransform {
                             base_angle: 0.0,
                             pose: RotationPose {
@@ -605,7 +599,7 @@ fn test_random_operation_sequences_and_invariants() {
                         name: format!("Mesh {id_counter}"),
                         texture_asset_id: (asset_id).into(),
                         part_id,
-                        deformer_id,
+                        parent_id: zipzi_core::SpaceParentId::transform(deformer_id),
                         vertex_ids: vec![10, 20, 30],
                         base_positions: vec![
                             Vec2::new(0.0, 0.0),
@@ -629,11 +623,13 @@ fn test_random_operation_sequences_and_invariants() {
                         let m_id = rng.choose(doc.mesh_order()).cloned().unwrap();
                         let mut m = doc.mesh(&m_id).unwrap().clone();
                         m.part_id = rng.choose(doc.part_order()).cloned().unwrap();
-                        m.deformer_id = if rng.next_bool() && !doc.transform_order().is_empty() {
-                            rng.choose(doc.transform_order()).cloned().unwrap()
-                        } else {
-                            String::new()
-                        };
+                        m.parent_id = zipzi_core::SpaceParentId::transform(
+                            if rng.next_bool() && !doc.transform_order().is_empty() {
+                                rng.choose(doc.transform_order()).cloned().unwrap()
+                            } else {
+                                String::new()
+                            },
+                        );
                         let res = builder.replace_mesh(m);
                         edit_result = Some(res);
                     }
@@ -747,7 +743,7 @@ fn test_random_operation_sequences_and_invariants() {
                     }
                 }
                 16 => {
-                    // Negative check: Add invalid opacity
+                    // Negative check: Write a non-finite keyform value
                     if !doc.scene_binding_order().is_empty() {
                         let sb_id = rng.choose(doc.scene_binding_order()).cloned().unwrap();
                         let sb = doc.scene_binding(&sb_id).unwrap();
@@ -761,6 +757,11 @@ fn test_random_operation_sequences_and_invariants() {
                                 let mut f = keyforms[0].clone();
                                 f.appearance.opacity = f32::NAN;
                                 zipzi_core::SceneKeyform::Rotation(f)
+                            }
+                            zipzi_core::SceneTrack::Bone { keyforms, .. } => {
+                                let mut f = keyforms[0].clone();
+                                f.local.rotation = f32::NAN;
+                                zipzi_core::SceneKeyform::Bone(f)
                             }
                             zipzi_core::SceneTrack::Part { keyforms, .. } => {
                                 let mut f = keyforms[0].clone();

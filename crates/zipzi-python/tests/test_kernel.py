@@ -763,6 +763,11 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                 )
             mesh_request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
             geometry, = session.query(mesh_request).records(v.Mesh)
+            bone_parent = v.SpaceParentIdBone(value=bone)
+            with session.draft('Rigid bone parent') as draft:
+                draft.apply(v.CommandPutMesh(value=replace(geometry, part_id=part, parent_id=bone_parent)))
+            geometry, = session.query(mesh_request).records(v.Mesh)
+            self.assertEqual(geometry.parent_id, bone_parent)
             binding = v.MeshSkinning(vertices=tuple(
                 v.MeshSkinVertex(vertex_id=vertex, influences=(v.MeshSkinInfluence(
                     id=82, bind=v.BoneInfluence(bone_id=bone, local=point, weight=1)),))
@@ -771,7 +776,7 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             offset = v.Vec2(x=1, y=2)
             with session.draft('Weighted deform') as draft:
                 draft.apply(
-                    v.CommandPutMesh(value=replace(geometry, part_id=part)),
+                    v.CommandPutMesh(value=replace(geometry, parent_id=None)),
                     v.CommandSetMeshSkinning(mesh=mesh, binding=binding),
                     v.CommandMotion(edit=v.MotionEditCreate(
                         id=clip, name='Deform', registration_id=entry, destination=v.MotionContainerRoot())),

@@ -170,7 +170,7 @@ fn sample_parameters_mao(doc: &DocumentState) -> Vec<Vec<f32>> {
         }
         let mut target = binding.target_id.as_str();
         if let Some(mesh) = doc.mesh(target) {
-            target = &mesh.deformer_id;
+            target = mesh.parent();
         }
         while let Some(transform) = doc.transform(target) {
             if let Some(b) = doc.binding_for_scene(target) {

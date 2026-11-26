@@ -115,6 +115,26 @@ pub trait EvaluationModel {
         Ok(prepared.rig.as_ref().map(|rig| rig.setup_worlds()[slot]))
     }
 
+    fn geometry_parent_space(
+        &self,
+        parent: Option<&SpaceParentId>,
+    ) -> Result<CoordinateSpace, Status> {
+        match parent {
+            None => Ok(CoordinateSpace::Model),
+            Some(SpaceParentId::Transform(id)) => match self.get_transform(id) {
+                Some(t) if t.warp().is_some() => Ok(CoordinateSpace::WarpParameter),
+                Some(_) => Ok(CoordinateSpace::RotationLocal),
+                None => Err(Status::error("MISSING_TRANSFORM", id)),
+            },
+            Some(SpaceParentId::Bone(id))
+                if self.rig().is_some_and(|rig| rig.bone(id).is_some()) =>
+            {
+                Ok(CoordinateSpace::BoneLocal)
+            }
+            Some(SpaceParentId::Bone(id)) => Err(Status::error("MISSING_BONE", id)),
+        }
+    }
+
     fn coordinate_space(&self, parent: &str) -> Result<CoordinateSpace, Status> {
         if parent.is_empty() {
             return Ok(CoordinateSpace::Model);

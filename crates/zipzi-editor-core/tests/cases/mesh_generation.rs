@@ -2677,7 +2677,7 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
                 },
             )?;
             let mut m = e.read_document()?.mesh(&mesh().id).unwrap().clone();
-            m.deformer_id = id(990);
+            m.parent_id = zipzi_core::SpaceParentId::transform(id(990));
             e.replace_mesh(m)
         })?;
         editor.sync_runtime()?;
@@ -3040,7 +3040,7 @@ fn manual_mesh_model_drag_and_insertion_invert_nonlinear_parent() -> anyhow::Res
         )?;
         let mut m = e.read_document()?.mesh(&mesh().id).unwrap().clone();
         m.base_positions = m.uvs.clone();
-        m.deformer_id = id(990);
+        m.parent_id = zipzi_core::SpaceParentId::transform(id(990));
         e.replace_mesh(m)
     })?;
     editor.sync_runtime()?;

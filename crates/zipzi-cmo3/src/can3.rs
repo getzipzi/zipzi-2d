@@ -519,20 +519,19 @@ fn prepare(
         BTreeMap::new()
     };
     for clip in clips {
-        if clip
-            .skeletal
-            .as_ref()
-            .is_some_and(|skeletal| skeletal.channels.has_pose_channels())
-        {
-            loss(
-                &mut report,
-                &clip.id,
-                "SKELETAL_MOTION_NOT_REPRESENTABLE",
-                &format!(
-                    "Cubism cannot store the skeletal animation channels in motion '{}'",
-                    clip.name
-                ),
-            );
+        if let Some(skeletal) = &clip.skeletal {
+            for (kind, track, target) in skeletal.channels.pose_track_targets() {
+                loss(
+                    &mut report,
+                    &clip.id,
+                    "SKELETAL_MOTION_NOT_REPRESENTABLE",
+                    &format!(
+                        "Motion '{}': Cubism cannot store {kind} track {track} on {}",
+                        clip.name,
+                        target.unwrap_or(&clip.id)
+                    ),
+                );
+            }
         }
         let inferred = grids.contains_key(&clip.fps.to_bits());
         let fps = grids.get(&clip.fps.to_bits()).copied().unwrap_or(clip.fps);

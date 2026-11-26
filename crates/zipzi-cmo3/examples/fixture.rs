@@ -87,13 +87,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             runtime_id: "ArtMesh".into(),
             name: "可编辑 & <网格>".into(),
             texture_asset_id: asset.into(),
-            deformer_id: if nested {
+            parent_id: zipzi_core::SpaceParentId::transform(if nested {
                 child.into()
             } else if rotation {
                 deformer.into()
             } else {
                 String::new()
-            },
+            }),
             vertex_ids: vec![10, 20, 30, 40],
             base_positions: positions.clone(),
             uvs: vec![

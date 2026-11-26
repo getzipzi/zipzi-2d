@@ -67,7 +67,7 @@ fn fixture() -> AuthoringSession {
                     e.create_mesh({
                         let mut value = Mesh {
                             id: id(n),
-                            deformer_id: id(parent),
+                            parent_id: zipzi_core::SpaceParentId::transform(id(parent)),
                             vertex_ids: vec![1, 2, 3],
                             base_positions: vec![
                                 Vec2::new(0.1, 0.2),

@@ -55,11 +55,11 @@ pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
         Vec2::new(1.8, 1.7),
     ];
     mesh.triangles = vec![[10, 30, 120], [30, 70, 120], [70, 90, 120], [90, 10, 120]];
-    mesh.deformer_id = id(3);
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(id(3));
     e.create_mesh(mesh.clone())?;
     mesh.id = id(4);
     mesh.runtime_id = id(4);
-    mesh.deformer_id.clear();
+    mesh.parent_id = None;
     e.create_mesh(mesh)?;
     e.create_parameter({
         let mut value = Parameter {

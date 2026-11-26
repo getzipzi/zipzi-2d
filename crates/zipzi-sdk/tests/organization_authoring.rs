@@ -677,7 +677,7 @@ fn scene() -> (
                             id: id.clone(),
                             texture_asset_id: (asset.clone()).into(),
                             part_id: owner.clone(),
-                            deformer_id: parent.into(),
+                            parent_id: zipzi_core::SpaceParentId::transform(parent),
                             draw_order: Some(0.),
                             ..Default::default()
                         };
@@ -713,8 +713,8 @@ fn part_moves_preserve_mixed_order_deformation_and_drawing_and_reject_cycles() {
         .document()
         .mesh(&m)
         .unwrap()
-        .deformer_id
-        .clone();
+        .parent()
+        .to_owned();
     let r = run(
         &mut s,
         E::Move {
@@ -729,7 +729,7 @@ fn part_moves_preserve_mixed_order_deformation_and_drawing_and_reject_cycles() {
     assert_eq!(s.snapshot().document().part(&p).unwrap().parent_id, q);
     s.snapshot().document().require_object(h.0, &h.1).unwrap();
     assert_eq!(
-        s.snapshot().document().mesh(&m).unwrap().deformer_id,
+        s.snapshot().document().mesh(&m).unwrap().parent(),
         binding_parent
     );
     assert_eq!(s.snapshot().document().transform(&t).unwrap().parent(), "");
@@ -807,7 +807,7 @@ fn part_copies_remap_owned_scene_bindings_axes_samples_masks_and_internal_deform
         map[&p]
     );
     assert_eq!(
-        s.snapshot().document().mesh(&map[&m]).unwrap().deformer_id,
+        s.snapshot().document().mesh(&map[&m]).unwrap().parent(),
         map[&t]
     );
     assert_eq!(
@@ -842,7 +842,7 @@ fn part_delete_closure_excludes_deformer_descendants_from_another_organization()
             .batch(draft.source(), |e| {
                 let mut m = e.read_document().unwrap().mesh(&n).unwrap().clone();
                 m.part_id = q.clone();
-                m.deformer_id = t.clone();
+                m.parent_id = zipzi_core::SpaceParentId::transform(t.clone());
                 e.replace_mesh(m)
             })
             .and_then(|value| {

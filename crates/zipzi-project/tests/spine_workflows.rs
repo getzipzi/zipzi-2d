@@ -262,7 +262,7 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
                 id: id.clone(),
                 runtime_id: "Warp".into(),
                 part_id: Some(rig.part_id.clone()),
-                parent_id: Some(bone.clone().into()),
+                parent_id: Some(zipzi_core::SpaceParentId::Bone(bone.clone())),
                 data: TransformData::Warp(WarpTransform {
                     rows: 1,
                     columns: 1,
@@ -277,10 +277,10 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
                 }),
                 ..Default::default()
             });
-            mesh.deformer_id = id.clone();
+            mesh.parent_id = zipzi_core::SpaceParentId::transform(id.clone());
             id
         } else {
-            mesh.deformer_id = bone.clone();
+            mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(bone.clone()));
             mesh.id.clone()
         };
         input.meshes.push(mesh);
@@ -318,6 +318,18 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
         zipzi_moc3::encode_moc3(document).unwrap_err().code,
         "SKELETAL_MODEL_NOT_REPRESENTABLE"
     );
+    let channels = &document
+        .motion(source)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    let track = &channels.scalars[0];
+    let error = zipzi_project::export_motion3(document, source).unwrap_err();
+    assert_eq!(error.code, "SKELETAL_MOTION_NOT_REPRESENTABLE");
+    assert!(error.path.contains(&track.id));
+    assert!(error.message.contains(&track.target));
     let dest = dir.path().join("package");
     fs::create_dir(&dest).unwrap();
     fs::write(dest.join("sentinel"), b"keep").unwrap();
@@ -333,11 +345,22 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
         .diagnostics
         .iter()
         .any(|d| d.code == "SKELETAL_MODEL_NOT_REPRESENTABLE"));
+    let attachment = &document.rig().unwrap().attachments[0];
+    assert!(losses
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE"
+            && d.object_id == attachment.id
+            && d.message.contains(&attachment.mesh_id)
+            && d.message.contains(&attachment.slot_id)));
     let losses = zipzi_cmo3::inspect_can3(document).unwrap();
     assert!(losses
         .diagnostics
         .iter()
-        .any(|d| d.code == "SKELETAL_MOTION_NOT_REPRESENTABLE" && &d.object_id == source));
+        .any(|d| d.code == "SKELETAL_MOTION_NOT_REPRESENTABLE"
+            && &d.object_id == source
+            && d.message.contains(&track.id)
+            && d.message.contains(&track.target)));
 
     let mut ordinary: Value = serde_json::from_str(include_str!(
         "../../../fixtures/animation_cpu/typed.motion3.json"

@@ -108,7 +108,7 @@ impl OffscreenLookup for Offscreen {
     }
 }
 
-pub use zipzi_contract::model::{PartId, TransformId};
+pub use zipzi_contract::model::{PartId, SpaceParentId, TransformId};
 
 pub use zipzi_contract::model::SceneTrack;
 

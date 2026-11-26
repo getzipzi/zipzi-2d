@@ -17,13 +17,16 @@ pub(super) fn validate_preflight(
             format!("Cubism MOC3 cannot represent the bone-driven geometry of {id}"),
         ));
     }
-    if doc
+    if let Some(attachment) = doc
         .rig()
-        .is_some_and(|rig| rig.attachments.iter().any(|a| !a.mesh_id.is_empty()))
+        .and_then(|rig| rig.attachments.iter().find(|a| !a.mesh_id.is_empty()))
     {
         return Err(Status::error(
             "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            "This model uses a skeleton to pose its meshes. Cubism MOC3 cannot represent skeletal rigs.",
+            format!(
+                "Cubism MOC3 cannot represent attachment {} selecting mesh {} in slot {}",
+                attachment.id, attachment.mesh_id, attachment.slot_id
+            ),
         ));
     }
     if let Some(omission) = doc.scene_export_omissions().first() {

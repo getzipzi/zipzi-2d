@@ -559,22 +559,21 @@ fn upgrade_slot_parents(doc: &mut OwnedDocument) -> Result<(), Status> {
     let mut meshes: HashMap<_, _> = doc
         .meshes
         .iter_mut()
-        .map(|m| (m.id.as_str(), &mut m.deformer_id))
+        .map(|m| (m.id.as_str(), &mut m.parent_id))
         .collect();
     for a in &rig.attachments {
         if let Some(parent) = meshes.get_mut(a.mesh_id.as_str()) {
-            if !parent.is_empty() {
+            if parent.is_some() {
                 return Err(Status::error(
                     "INVALID_PROJECT",
                     "Legacy slot attachment has an explicit geometry parent",
                 ));
             }
             if a.weights.is_none() {
-                parent.clone_from(
-                    slots
-                        .get(&a.slot_id)
-                        .ok_or_else(|| Status::error("INVALID_RIG", &a.slot_id))?,
-                );
+                let bone = slots
+                    .get(&a.slot_id)
+                    .ok_or_else(|| Status::error("INVALID_RIG", &a.slot_id))?;
+                **parent = Some(zipzi_core::SpaceParentId::Bone((*bone).clone()));
             }
         }
     }

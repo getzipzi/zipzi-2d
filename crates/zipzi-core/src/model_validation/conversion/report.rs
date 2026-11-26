@@ -397,7 +397,7 @@ impl Model<'_> {
                     ConversionLocation::default(),
                 );
             } else if let Some(m) = self.get_mesh(id) {
-                out.scene_base(id, &m.deformer_id);
+                out.scene_base(id, m.parent());
             } else if let Some(t) = self.get_transform(id) {
                 out.scene_base(id, t.parent());
             } else if self.contains_id(id) {

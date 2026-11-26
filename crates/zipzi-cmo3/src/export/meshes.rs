@@ -59,13 +59,13 @@ impl Exporter<'_> {
                     ),
                     *a,
                 )
-                .field("coordType", coord(&m.deformer_id));
+                .field("coordType", coord(m.parent()));
                 forms.push(
-                    self.graph
-                        .add(N::new("CArtMeshForm").field("super", base).field(
-                            "positions",
-                            self.source_positions(&m.deformer_id, positions),
-                        )),
+                    self.graph.add(
+                        N::new("CArtMeshForm")
+                            .field("super", base)
+                            .field("positions", self.source_positions(m.parent(), positions)),
+                    ),
                 );
             }
             let grid = self.grid(
@@ -172,7 +172,7 @@ impl Exporter<'_> {
                 .field("super", controllable)
                 .field("id", ident("CDrawableId", &m.runtime_id))
                 .field("guid", guid("CDrawableGuid", id))
-                .field("targetDeformerGuid", self.parent_deformer(&m.deformer_id))
+                .field("targetDeformerGuid", self.parent_deformer(m.parent()))
                 .field(
                     "clipGuidList",
                     N::list(

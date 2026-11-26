@@ -49,7 +49,7 @@ impl<'a> Moc3EncoderContext<'a> {
             )?;
             self.l.integer(
                 "art_mesh_src.parent_deformer_idx",
-                index_of(&self.transform_indices, &mesh.deformer_id),
+                index_of(&self.transform_indices, mesh.parent()),
             )?;
             self.l.integer("art_mesh_src.texture_no", d.texture_slot)?;
 
@@ -121,7 +121,7 @@ impl<'a> Moc3EncoderContext<'a> {
                     &mut self.l,
                     self.doc,
                     "art_mesh_key_src",
-                    &mesh.deformer_id,
+                    mesh.parent(),
                     positions,
                 )?;
                 write_colors(&mut self.l, "art_mesh_key_src", appearance)?;

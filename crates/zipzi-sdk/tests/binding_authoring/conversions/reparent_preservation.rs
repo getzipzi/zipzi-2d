@@ -209,7 +209,7 @@ fn rounded_warp_fixture(into_warp: bool, end: f32, quad: bool) -> AuthoringSessi
     binding.keyforms[0].positions = positions(0.1);
     binding.keyforms[1].positions = positions(end);
     mesh.base_positions = binding.keyforms[0].positions.clone();
-    mesh.deformer_id = if into_warp { "" } else { R }.into();
+    mesh.parent_id = zipzi_core::SpaceParentId::transform(if into_warp { "" } else { R });
     {
         let mut draft = s.begin_draft();
         draft
@@ -644,7 +644,7 @@ fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotati
         let mut mesh = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
         mesh.id = peer.into();
         mesh.runtime_id = "rotation-child-mesh".into();
-        mesh.deformer_id = Q.into();
+        mesh.parent_id = zipzi_core::SpaceParentId::transform(Q);
         let controller = warp.bezier.clone();
         {
             let mut draft = s.begin_draft();
@@ -997,10 +997,7 @@ fn nonlinear_subtrees_bake_current_pose_without_flattening_on_delete_and_reparen
                 s.snapshot().document().binding_for_scene(T).unwrap().id,
                 binding_id
             );
-            assert_eq!(
-                s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-                T
-            );
+            assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), T);
             s.undo(s.version()).unwrap();
             assert_geometry(&before, &frame(&s, 0.5, 0.));
             s.redo(s.version()).unwrap();

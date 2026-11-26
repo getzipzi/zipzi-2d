@@ -218,7 +218,7 @@ impl CanvasTopology {
             let Some(m) = model.mesh(id) else {
                 continue;
             };
-            index.add(K::Mesh, id, &m.name, &m.part_id, &m.deformer_id);
+            index.add(K::Mesh, id, &m.name, &m.part_id, m.parent());
             let old = previous.and_then(|p| p.meshes.get(id));
             let reuse =
                 old.filter(|old| changed.is_some_and(|set| !set.contains(id)) || old.matches(m));

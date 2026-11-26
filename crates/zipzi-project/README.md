@@ -71,7 +71,10 @@ v30 stores stable IDs for every skeletal timeline and key,
 including draw order, sequences, deforms, and physics resets. Older documents
 receive missing IDs on open. v28 introduced skeletal tracks and event payloads
 in the owning motion. Versions 25 through 27 migrate skeletal clips from the
-rig when opened.
+rig when opened. Events with a unique time/name match keep the ordinary key ID
+and acquire the skeletal payload. Ambiguous occurrences retain their original
+delivery paths and order. Load diagnostics identify the affected motion.
+Mesh and Warp parents retain the Transform or Bone identity encoded on disk.
 Per-mesh texture addressing was introduced in v24.
 Meshes without an override retain the legacy sampler behavior. The compatibility gate is
 `cargo test --locked -p zipzi-project --test native_compatibility`.

@@ -57,7 +57,7 @@ fn fixture(bound: bool) -> DocumentState {
             id: id(6),
             runtime_id: "mesh".into(),
             texture_asset_id: id(2).into(),
-            deformer_id: id(5),
+            parent_id: crate::SpaceParentId::transform(id(5)),
             vertex_ids: vec![0, 1, 2],
             base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
             uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
@@ -602,7 +602,7 @@ fn admitted_keyform_drag_keeps_prior_structural_changes_and_new_layout() {
     let base = fixture(true);
     let mut builder = base.builder();
     let mut mesh = builder.mesh(&id(6)).unwrap().clone();
-    mesh.deformer_id = id(4);
+    mesh.parent_id = crate::SpaceParentId::transform(id(4));
     builder.replace_mesh(mesh).unwrap();
     builder.validate_candidate().unwrap();
     assert_eq!(

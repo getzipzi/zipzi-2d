@@ -159,7 +159,7 @@ impl PreparedRig {
         for (slot, id) in doc.mesh_order().iter().enumerate() {
             let mesh = doc.get_mesh(id).expect("ordered Mesh");
             if let Some(binding) = &mesh.skinning {
-                if mesh.part_id != rig.part_id.as_str() || !mesh.deformer_id.is_empty() {
+                if mesh.part_id != rig.part_id.as_str() || mesh.parent_id.is_some() {
                     return Err(invalid(
                         "Skinned Mesh needs model space in the rig Part",
                         id,
@@ -280,7 +280,7 @@ impl PreparedRig {
             if !meshes.insert(id) || mesh.part_id != rig.part_id.as_str() {
                 return Err(invalid("Attachment needs its own mesh in the rig Part", id));
             }
-            let uses_slot_space = mesh.deformer_id == rig.slots[slot].bone_id;
+            let uses_slot_space = mesh.parent() == rig.slots[slot].bone_id;
             let timeline = rig
                 .timeline_sources
                 .get(&attachment.id)

@@ -651,6 +651,25 @@ class Slot(Value):
     setup_placeholder_id: str | None = None
     color: tuple[float, ...]
 
+class SpaceParentId(Value):
+    """The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+    """
+    _type = 'SpaceParentId'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SpaceParentIdTransform(SpaceParentId):
+    """Transform variant of SpaceParentId.
+    """
+    _variant = 'transform'
+    value: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SpaceParentIdBone(SpaceParentId):
+    """Bone variant of SpaceParentId.
+    """
+    _variant = 'bone'
+    value: str
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Transform(Value):
     """Document deformation transform with independent organization and deformation parents.
@@ -678,7 +697,7 @@ class Transform(Value):
     runtime_id: str
     name: str
     part_id: PartId | None = None
-    parent_id: TransformId | None = None
+    parent_id: SpaceParentId | None = None
     data: TransformData
     enabled: bool
     appearance: common.Appearance
@@ -858,8 +877,9 @@ __all__ = [
     'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
     'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Skin', 'SkinEntry',
     'SkinMappingTarget', 'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'Transform', 'TransformData', 'TransformDataWarp',
-    'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings', 'WarpBezier',
-    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
-    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'Slot', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
+    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
+    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
+    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
+    'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
 ]

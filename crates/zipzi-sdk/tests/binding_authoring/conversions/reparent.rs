@@ -31,10 +31,7 @@ fn static_affine_reparent_preserves_unbound_and_bound_mesh_over_domain() {
             assert!(!p.effects.is_empty());
             let receipt = s.publish(plan.1).unwrap();
             assert!(!receipt.writes.is_empty());
-            assert_eq!(
-                s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-                R
-            );
+            assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
             for (i, positions) in original.iter().enumerate() {
                 for (a, b) in frame(&s, i as f32 / 16., 0.).drawables[0]
                     .positions
@@ -53,17 +50,14 @@ fn static_affine_reparent_preserves_unbound_and_bound_mesh_over_domain() {
                 assert!((a.x - b.x).hypot(a.y - b.y) < 0.001);
             }
             s.undo(s.version()).unwrap();
-            assert_eq!(
-                s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-                R
-            );
+            assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
             s.undo(s.version()).unwrap();
             assert!(s
                 .snapshot()
                 .document()
                 .mesh(MESH_ID)
                 .unwrap()
-                .deformer_id
+                .parent()
                 .is_empty());
             grid_roundtrip(&s);
         }
@@ -310,17 +304,14 @@ fn grid_and_parent_changes_are_directional_on_undo_redo() {
         parent_edit(ReparentStrategy::PreserveParameterDomain, R),
     );
     assert!(receipt.writes.records().iter().any(|w| w.id == MESH_ID));
-    assert_eq!(
-        s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-        R
-    );
+    assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     s.undo(s.version()).unwrap();
     assert!(s
         .snapshot()
         .document()
         .mesh(MESH_ID)
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     let events = s.take_events();
     assert_eq!(
@@ -386,10 +377,7 @@ fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
     assert_eq!(receipt.version.revision, before.revision + 1);
     assert!(receipt.writes.records().iter().any(|w| w.id == R));
     assert_eq!(s.snapshot().document().transform(R).unwrap().parent(), T);
-    assert_eq!(
-        s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-        R
-    );
+    assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     assert_eq!(
         s.snapshot()
             .document()
@@ -407,10 +395,7 @@ fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
         .unwrap()
         .parent()
         .is_empty());
-    assert_eq!(
-        s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-        R
-    );
+    assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     assert!(s.snapshot().document().builder().freeze().is_ok());
 }
 
@@ -999,7 +984,7 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
     let mut sibling = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
     sibling.id = T.into();
     sibling.runtime_id = "sibling".into();
-    sibling.deformer_id = R.into();
+    sibling.parent_id = zipzi_core::SpaceParentId::transform(R);
     {
         let mut draft = s.begin_draft();
         draft
@@ -1051,7 +1036,7 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
         .document()
         .mesh(MESH_ID)
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     s.publish(plan.1).unwrap();
     let order = || C::Deformation {
@@ -1087,7 +1072,7 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
         .document()
         .mesh(MESH_ID)
         .unwrap()
-        .deformer_id
+        .parent()
         .is_empty());
     assert_eq!(
         s.snapshot()
@@ -1105,10 +1090,7 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
     assert!(s.publish(old).is_err());
     assert_eq!(s.history_state(), undone);
     s.redo(s.version()).unwrap();
-    assert_eq!(
-        s.snapshot().document().mesh(MESH_ID).unwrap().deformer_id,
-        R
-    );
+    assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     assert!(s.history_state() != history);
     grid_roundtrip(&s);
 }

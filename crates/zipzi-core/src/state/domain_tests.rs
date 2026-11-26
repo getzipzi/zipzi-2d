@@ -21,7 +21,7 @@ fn mesh(n: u32) -> Mesh {
         id: id(n),
         runtime_id: format!("mesh{n}"),
         part_id: id(2),
-        deformer_id: id(3),
+        parent_id: crate::SpaceParentId::transform(id(3)),
         vertex_ids: vec![1, 2, 3],
         base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],

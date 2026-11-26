@@ -75,7 +75,7 @@ fn hierarchical_transforms_and_warp(flag: u8) {
         runtime_id: "RootRot".to_string(),
         name: "Root Rotation".to_string(),
         part_id: zipzi_core::PartId::optional(id(3)),
-        parent_id: zipzi_core::TransformId::optional(String::new()),
+        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
         appearance: Appearance {
             opacity: 1.0,
             multiply: [1.0, 1.0, 1.0],
@@ -101,7 +101,7 @@ fn hierarchical_transforms_and_warp(flag: u8) {
         runtime_id: "ChildWarp".to_string(),
         name: "Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(id(3)),
-        parent_id: zipzi_core::TransformId::optional(id(4)),
+        parent_id: zipzi_core::SpaceParentId::transform(id(4)),
         appearance: Appearance {
             opacity: 0.8,
             multiply: [0.9, 0.9, 0.9],
@@ -135,7 +135,7 @@ fn hierarchical_transforms_and_warp(flag: u8) {
         name: "Test Mesh".to_string(),
         texture_asset_id: id(2).into(),
         part_id: id(3),
-        deformer_id: id(5),
+        parent_id: zipzi_core::SpaceParentId::transform(id(5)),
         vertex_ids: vec![0, 1, 2, 3],
         base_positions: vec![
             Vec2::new(0.0, 0.0),

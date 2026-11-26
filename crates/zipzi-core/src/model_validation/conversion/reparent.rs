@@ -1,6 +1,5 @@
 use super::*;
 use crate::deformers::{rotation_parent_angle, rotation_points, PsmVec2};
-use crate::TransformId;
 use std::collections::HashSet;
 mod bake;
 mod keep_children;
@@ -243,7 +242,7 @@ impl Model<'_> {
                 }
             }
             if let Some(m) = self.get_mesh(id) {
-                pending.push(&m.deformer_id);
+                pending.push(m.parent());
             }
             if let Some(t) = self.get_transform(id) {
                 pending.push(t.parent());
@@ -429,7 +428,7 @@ impl Model<'_> {
         }
         let parent_of = |id: &str| {
             self.get_mesh(id)
-                .map(|m| m.deformer_id.as_str())
+                .map(|m| m.parent())
                 .or_else(|| self.get_transform(id).map(Transform::parent))
                 .unwrap_or("")
         };
@@ -755,7 +754,7 @@ impl Model<'_> {
                 }
                 parent = self
                     .get_mesh(parent)
-                    .map(|m| m.deformer_id.as_str())
+                    .map(|m| m.parent())
                     .or_else(|| self.get_transform(parent).map(Transform::parent))
                     .unwrap_or("");
             }
@@ -803,7 +802,7 @@ impl Model<'_> {
                 let mut mesh = m.clone();
                 if let Some(new_map) = new_map {
                     let old_map = match self.reparent_parent_map(
-                        &m.deformer_id,
+                        m.parent(),
                         context.as_ref().unwrap(),
                         edit.strategy == ReparentStrategy::PreserveParameterDomain,
                         true,
@@ -914,7 +913,7 @@ impl Model<'_> {
                     }
                     require_ok(crate::geometry::validate_positions(&mesh.base_positions))?;
                 }
-                mesh.deformer_id.clone_from(&edit.parent_id);
+                mesh.parent_id = self.resolve_space_parent(&edit.parent_id);
                 require_ok(self.validate_mesh_properties(&mesh))?;
                 meshes.push(mesh);
             } else {
@@ -976,7 +975,7 @@ impl Model<'_> {
                     continue;
                 }
                 let mut t = self.get_transform(id).unwrap().clone();
-                t.parent_id = TransformId::optional(edit.parent_id.clone());
+                t.parent_id = self.resolve_space_parent(&edit.parent_id);
                 require_ok(self.validate_transform(&t))?;
                 transforms.push(t);
             }
@@ -1014,7 +1013,7 @@ impl Model<'_> {
         let before = self.conversion_inventory(&affected, control);
         let mut after = self.conversion_inventory(&affected, control);
         for m in &meshes {
-            after.scene_base(&m.id, &m.deformer_id);
+            after.scene_base(&m.id, m.parent());
         }
         for t in &transforms {
             after.scene_base(&t.id, t.parent());

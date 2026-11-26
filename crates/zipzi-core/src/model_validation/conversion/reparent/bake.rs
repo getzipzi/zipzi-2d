@@ -151,7 +151,7 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<BakedMesh, Status> {
         let mesh = self.get_mesh(id).unwrap();
-        let old = OriginalParentSpace::new(self, &mesh.deformer_id, &context.parameter_values)?;
+        let old = OriginalParentSpace::new(self, mesh.parent(), &context.parameter_values)?;
         let reference =
             crate::evaluation::authoring_mesh_positions(self, id, &context.parameter_values)?;
         let point = |p| new.inverse(old.point(p));
@@ -173,7 +173,7 @@ impl Model<'_> {
         };
         let mut mesh = mesh.clone();
         convert(&mut mesh.base_positions)?;
-        mesh.deformer_id = parent.to_owned();
+        mesh.parent_id = self.resolve_space_parent(parent);
         let mut binding = self.binding_for_mesh(id).cloned();
         if let Some(b) = &mut binding {
             for form in &mut b.keyforms {

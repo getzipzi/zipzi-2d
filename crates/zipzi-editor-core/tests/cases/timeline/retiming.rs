@@ -144,7 +144,8 @@ fn retiming_candidates_use_the_baseline_and_publish_one_mixed_edit() -> anyhow::
 }
 
 #[test]
-fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow::Result<()> {
+fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reopen(
+) -> anyhow::Result<()> {
     use std::sync::Arc;
     use zipzi_core::document::{
         MotionCurve, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
@@ -170,7 +171,7 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
             "skins":[{"name":"default","attachments":{"face":{"tile":{"width":2,"height":2}}}}],
             "animations":{"wave":{
                 "bones":{"root":{"translatex":[{"curve":[0.18,1.1,0.31,14]},{"time":0.5,"value":10},{"time":1,"value":20}]}},
-                "slots":{"face":{"attachment":[{"name":"tile"},{"time":0.5}]}}
+                "slots":{"face":{"attachment":[{"name":"tile"},{"time":0.5},{"time":1,"name":"tile"}]}}
             }}
         }"#,
     )?;
@@ -285,9 +286,37 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         },
     )?;
     editor.update_timeline_view(document, |view| view.snap = false)?;
+    let mesh_id = state.mesh_order()[0].clone();
+    let vertex = state.mesh(&mesh_id).unwrap().vertex_ids[0];
+    editor.seek_timeline(document, 0.5)?;
+    let base = editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::WriteMeshDeform {
+            mesh: mesh_id.clone(),
+            vertex,
+            influence: None,
+            selected_key: None,
+            x: Some(base.x + 2.),
+            y: None,
+        },
+    )?;
+    let before_retime = editor.document().unwrap().history_lengths();
 
     let channels = &clip.skeletal.as_ref().unwrap().channels;
     let projection = editor.timeline_projection().unwrap();
+    let recorded = editor.document().unwrap().skeletal_document();
+    let deform_track = &recorded
+        .motion(&motion_id)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&mesh_id];
+    let deform = projection.tracks[&deform_track.id].keys[0]
+        .reference
+        .clone();
     let bone = projection.tracks[&channels.scalars[0].id].keys[1]
         .reference
         .clone();
@@ -327,8 +356,13 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
     );
     editor.update_timeline_view(document, |view| view.mode = TimelineDisplayMode::Overview)?;
     editor.update_timeline_view(document, |view| {
-        view.keys
-            .extend([initial, parameter.clone(), bone.clone(), attachment.clone()]);
+        view.keys.extend([
+            initial,
+            parameter.clone(),
+            bone.clone(),
+            deform.clone(),
+            attachment.clone(),
+        ]);
         view.events.insert(id(40));
     })?;
     let selection = projection
@@ -340,14 +374,14 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         collision.downcast_ref::<zipzi_core::Status>().unwrap().code,
         "MOTION_KEY_COLLISION",
     );
-    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    assert_eq!(editor.document().unwrap().history_lengths(), before_retime);
     let selected_keys = editor.timeline_view().unwrap().keys.clone();
     let selected_events = editor.timeline_view().unwrap().events.clone();
     editor.execute_timeline(document, retime(0.75))?;
     assert_eq!(editor.timeline_view().unwrap().keys, selected_keys);
     assert_eq!(editor.timeline_view().unwrap().events, selected_events);
     let projection = editor.timeline_projection().unwrap();
-    for key in [&parameter, &bone, &attachment] {
+    for key in [&parameter, &bone, &deform, &attachment] {
         assert_eq!(projection.key(key).unwrap().time, 0.75);
     }
     assert_eq!(projection.events[0].time, 0.375);
@@ -381,14 +415,114 @@ fn skeletal_keys_share_timeline_retiming_with_parameters_and_events() -> anyhow:
         0.75
     );
     editor.execute(EditorCommand::Redo)?;
-    let path = temp.path().join("retimed-skeleton.zipzi");
+    let pose = |doc: &zipzi_core::state::DocumentState, clip: &str| -> anyhow::Result<Vec<_>> {
+        let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
+        let skeletal = zipzi_animation::skeletal::SkeletalClip::bind_motion(doc, clip)?;
+        let rig = doc.prepared_rig().map_err(Clone::clone)?.unwrap();
+        [0., 0.375, 0.625, 0.75, 1.]
+            .into_iter()
+            .map(|time| {
+                let sample = skeletal.sample(time)?;
+                let bones = rig.pose_worlds(sample.pose(None))?;
+                let attachments = rig.pose_attachments(sample.pose(None))?;
+                let parameters = preview.sample(Some(clip), time)?.parameters.clone();
+                let draw = preview
+                    .evaluate_drawables()?
+                    .drawables
+                    .into_iter()
+                    .find(|d| d.id == mesh_id)
+                    .unwrap();
+                Ok((
+                    parameters,
+                    bones,
+                    attachments,
+                    draw.visible,
+                    draw.render_order,
+                    draw.positions,
+                ))
+            })
+            .collect()
+    };
+    let source = editor.document().unwrap().skeletal_document();
+    let expected = pose(&source, &motion_id)?;
+    let copy = id(601);
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    crate::support::publish_host(
+        &host,
+        client,
+        session,
+        "Copy the retimed motion",
+        |commands| {
+            use zipzi_core::document::{MotionContainer, MotionEdit};
+            commands.edit_motion(MotionEdit::DuplicateClip {
+                source: motion_id.clone(),
+                id: copy.clone(),
+                name: "Copy".into(),
+                registration_id: id(602),
+                destination: MotionContainer::Root,
+            })?;
+            commands.edit_motion(MotionEdit::DeleteClip {
+                id: motion_id.clone(),
+            })
+        },
+    )?;
+    editor.sync_runtime()?;
+    let path = temp.path().join("retimed-copy.zipzi");
     let save = editor.prepare_save(document, &path, false)?;
     editor.finish_save(&mut save.run())?;
     let reopened = Document::open(&path)?;
-    assert_eq!(
-        reopened.motion_definition(&motion_id),
-        editor.document().unwrap().motion_definition(&motion_id),
-    );
+    let state = reopened.skeletal_document();
+    assert!(state.motion(&motion_id).is_none());
+    assert_eq!(pose(&state, &copy)?, expected);
+    let copied = state.motion(&copy).unwrap();
+    let data = &copied.skeletal.as_ref().unwrap().channels;
+    assert_eq!(copied.tracks[0].segments[0].end.time, 0.75);
+    assert_eq!(data.scalars[0].curve.segments[0].end.time, 0.625);
+    assert_eq!(data.attachments[0].keys[1].time, 0.625);
+    assert_eq!(copied.events[0].time, 0.375);
+    let copied_key = &data.deforms[&mesh_id].keys[0];
+    assert_eq!(copied_key.time, 0.75);
+    assert_ne!(copied_key.id, deform.key_id);
+    let mut editor = Editor::from_document(reopened);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: copy.clone(),
+            entry: None,
+        },
+    )?;
+    let key = editor.timeline_projection().unwrap().tracks[&data.deforms[&mesh_id].id].keys[0]
+        .reference
+        .clone();
+    let position = editor.mesh_deform_position(&mesh_id, vertex, None, 0.75)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::WriteMeshDeform {
+            mesh: mesh_id.clone(),
+            vertex,
+            influence: None,
+            selected_key: Some(key),
+            x: Some(position.x + 1.),
+            y: None,
+        },
+    )?;
+    let final_state = editor.document().unwrap().skeletal_document();
+    let keys = &final_state
+        .motion(&copy)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .deforms[&mesh_id]
+        .keys;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].id, copied_key.id);
+    assert_eq!(keys[0].vertex_offsets.as_ref().unwrap()[0].offset.x, 3.);
     Ok(())
 }
 

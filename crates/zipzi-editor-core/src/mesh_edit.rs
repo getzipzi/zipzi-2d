@@ -521,11 +521,11 @@ mod tests {
                         } else {
                             positions.clone()
                         },
-                        deformer_id: if parent && n == 1 {
+                        parent_id: zipzi_core::SpaceParentId::transform(if parent && n == 1 {
                             id(12)
                         } else {
                             String::new()
-                        },
+                        }),
                         uvs: vec![Vec2::default(); 3],
                         triangles: vec![[10, 20, 30]],
                         ..Default::default()

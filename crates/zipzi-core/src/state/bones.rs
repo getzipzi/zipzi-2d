@@ -79,6 +79,14 @@ impl DocumentBuilder {
 
     /// Install imported skeletal data, splitting its bones into native records.
     pub fn set_rig(&mut self, value: Option<Rig>) -> Result<(), Status> {
+        self.set_rig_with_diagnostics(value, &mut |_, _| {})
+    }
+
+    pub(super) fn set_rig_with_diagnostics(
+        &mut self,
+        value: Option<Rig>,
+        report: &mut dyn FnMut(&str, Status),
+    ) -> Result<(), Status> {
         self.write(|this| {
             let mut order = Vec::new();
             let mut ids = BTreeSet::new();
@@ -106,7 +114,7 @@ impl DocumentBuilder {
                 for (id, display) in &rig.bone_display {
                     validate_bone_display(id, display)?;
                 }
-                this.admit_legacy_skeletal_motions(std::mem::take(&mut rig.clips))?;
+                this.admit_legacy_skeletal_motions(std::mem::take(&mut rig.clips), report)?;
                 for bone in std::mem::take(&mut rig.bones) {
                     if !ids.insert(bone.id.clone()) {
                         return Err(Status::error("DUPLICATE_ID", &bone.id));
