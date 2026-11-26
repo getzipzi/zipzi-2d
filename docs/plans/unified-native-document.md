@@ -1,6 +1,6 @@
 # Zipzi 统一原生创作模型重构方案
 
-**阶段 1–4 已完成，当前原生格式为 v34。** 本文以 `9d440bf3`、原生文档 v27 为基线。目标是让手工创建、Cubism 导入和 Spine 导入的角色都进入同一套 Zipzi 原生文档模型。来源格式的版本差异由导入器处理，导出器按目标格式的表达能力检查具体对象。
+**阶段 1–5 的原生模型已实现，当前格式为 v35。** 本文以 `9d440bf3`、原生文档 v27 为基线。目标是让手工创建、Cubism 导入和 Spine 导入的角色都进入同一套 Zipzi 原生文档模型。来源格式的版本差异由导入器处理，导出器按目标格式的表达能力检查具体对象。
 
 验收时可以让作者导入一个带挥手动作的 Spine 角色，在前臂骨下添加袖口 Warp。从一个空动作开始，作者可直接在 Timeline 给前臂旋转和袖口 Mesh 的顶点形变打键，无需先建参数或绑定参数。随后加一个控制前臂和袖口的参数，原有动作键仍在参数驱动的基础上生效。参数键、骨骼键、deform 键和换装键可以一起改时。复制动作、删除原件、保存重开，副本应保留完整动画。手建同样的角色或给 Cubism 角色添加同样的骨骼后，编辑器和 SDK 应提供相同的操作。[Modeling 骨骼与 Warp](modeling-rig-warp.md) · [骨骼动画与导入基线](native-skeletal-animation.md)
 
@@ -17,7 +17,7 @@
 
 | 原生对象或关系 | 持久化职责 |
 | --- | --- |
-| Document、Part 与骨架分组 | 文档按稳定 ID 持有创作对象。Part 表达组织、启用与绘制分组的相应规则。Rig 收缩为骨架分组与求解范围，保留组身份、所属 Part 和必要的成员顺序。第一阶段沿用一个 Rig、同 Part 挂骨的有效范围；多骨架可以单独设计。 |
+| Document 与 Part | 文档按稳定 ID 持有骨、槽、皮肤、附件和有序约束。Part 表达组织归属，Bone 显式引用所属 Part。阶段 5 移除阶段 1–4 暂留的 Rig 分组及其对象 ID。骨链、几何空间父级和约束顺序继续分别表达。 |
 | Bone、Warp、Rotation 与空间父级 | Bone 保存局部 setup、父骨和继承模式。Warp 保存格点，Rotation 保存其原点、角度、镜像和外观继承语义。带类型的空间父引用说明坐标由谁解释。树上的组织归属、空间父级、绘制顺序分别编辑。 |
 | Mesh、控制形状与蒙皮绑定 | 几何持有拓扑和稳定顶点身份。蒙皮绑定指向目标几何，记录每个顶点有序的骨 ID、权重和骨局部绑定点。加权 Mesh 可以直接创建绑定；路径控制形状也可消费同一种绑定数据。 |
 | Slot、Skin 与 Attachment | Slot 保存骨引用、占位符、颜色与默认槽序。Skin 保存占位符映射、激活骨与激活约束。Attachment 引用 Mesh 或控制形状。保留源序列帧、共享 deform 来源及其作用空间，使换肤、路径约束和 linked mesh 可以正确求值。 |
@@ -42,6 +42,7 @@ Core 继续使用不可变 DocumentState、DocumentBuilder 和 WriteSet。SDK Dr
 | 2 · 动作拥有全部轨道 | 将 RigClip 的轨道及完整事件迁入 MotionClip。时间轴、播放、复制、改时、删除和脚本使用同一份记录。曲线可复用采样实现，保留 Spine 的有序内部采样点、同时间键顺序、首键前行为和离散切换规则。 | 同一动作的参数、骨骼和换图键可一起改时、撤销。复制后删除原件并重开，副本姿势、当前附件、绘制顺序和事件载荷与原件相符。事件每次越过边界只触发一次。 |
 | 3 · 骨骼直接打键与参数驱动 | 接通骨局部通道的 Timeline 和 SDK 写键操作。复用参数网格实现骨姿势关键形。建模预览、动作编辑预览和播放共享基础姿势计算，接入有序约束及物理检查点失效。 | 无参数时可从空动作给前臂打键。加入参数后，用同一参数驱动前臂和袖口 Warp，骨骼动作继续叠加。在首键前、精确键时、交叉淡化和倒带时核对骨矩阵及袖口顶点。给定相同输入和历史，连续播放与重放结果一致。 |
 | 4 · Mesh deform 直接打键与独立几何绑定 | 接通以 Mesh 几何为目标的 Timeline 和 SDK deform 写键操作。将蒙皮从 Attachment 提取成几何绑定，将权重、deform 与序列位置加入拓扑编辑的依赖集合。Slot、Skin、控制附件和绘制组迁入相应对象操作，逐项移除整份 set_rig 写回。 | 手建 Mesh 可直接打 deform 键，可与参数关键形叠加，也可加权并参与动画。添加换装后只绘制一次。增删或重排顶点时，顶点 ID 和逐影响偏移得到一致重映射，无法无损映射的编辑原子失败。加权路径、皮肤激活、Glue 和槽序回归通过。 |
+| 5 · 移除文档一级 `rig` | 将剩余字段交给相应对象或文档设置，移除 Rig 的身份、树节点和针对该 ID 的锁检查。v35 写出原生对象，兼容读取 v22–v34。 | 作者可在模型空间建立多条独立骨链，按对象 ID 打键和换肤。保存重开后，父子关系和动画姿势保持一致。 |
 
 每阶段只保留一份可写数据。过渡期的旧 API 可从新对象生成只读投影，旧格式通过 codec 组装。各阶段落地后，导入器、原生保存、快照求值和公开编辑入口均须读取同一批对象，避免靠同步两个可写模型维持一致。
 
@@ -109,6 +110,62 @@ v34 将稳定顶点 ID 和蒙皮一起保存在控制形状上。若已有动作
 
 清除皮肤映射后，可以在 Modeling 的附件属性面板或通过 SDK 解除 Mesh 与 Slot 的关联。若仍有皮肤映射、其他附件共享它的轨道或动作直接引用附件，操作会报告依赖。解除后，Mesh 本身、几何绑定及其原生动作键继续生效，空 Slot 可以删除。[解除换装与动作回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
 
+### 阶段 5 移除文档一级 `rig`
+
+**创建骨骼。** 选了父骨，新骨挂在它下面，姿势用父骨的局部坐标表示。没选父骨，新骨的 `parent_id` 为空，姿势直接用模型坐标表示。每根无父骨的 Bone 都可以作为一条独立骨链的起点。Part 表示组织归属。对象树在所属 Part 下并列展示这些起点，再按父骨展开子骨。[创建目标解析](../../crates/zipzi-editor-core/src/authoring/scene_creation.rs) · [骨层级与坐标求值](../../crates/zipzi-core/src/skeleton.rs)
+
+Slot 引用 Bone，Attachment 引用 Slot，Skin 直接在文档中创建。Editor、SDK、Runtime 和 Python 按同一组对象 ID 操作。移除 Rig 节点、针对 Rig 的锁检查和整份骨架写回入口。Core 可从原生记录构建只读的 `PreparedRig`，沿每条骨链分别计算 FK，再按文档既有顺序求解约束。[当前对象树](../../crates/zipzi-editor-core/src/objects/skeleton.rs) · [骨架求值](../../crates/zipzi-core/src/skeleton/rig.rs)
+
+#### 字段归属
+
+| v34 字段 | v35 所属对象及迁移规则 |
+| --- | --- |
+| `rig.id`、`rig.part_id` | 退役 Rig ID。旧工程的每根 Bone 沿用原 Part ID 和 `parent_id`。父骨引用须指向同 Part 内已有的骨，骨链须无环。Mesh/Warp 挂骨沿用同 Part 校验。删除 Part 的依赖报告列出具体 Bone。 |
+| `bones`、`bone_display`、`skin_required` | 文档有序 Bone 记录保存 ID、父骨、setup、长度、继承模式、可选显示属性和按皮肤激活标记。保留骨的原始顺序。 |
+| `slots` | 文档有序 Slot 记录。骨引用、占位符及其 ID、默认占位符和颜色归 Slot。记录顺序沿用原始的从后到前槽序，动作中的换装键和槽序键仍归 MotionClip。 |
+| `skins`、`skin_bones`、`skin_constraints` | 每个 Skin 保存自己的映射、激活骨和激活约束 ID。文档皮肤设置保存原 `default_skin_id` 和按优先级排列的 `setup_skins`。 |
+| `attachments`、`controls`、`sequences`、`timeline_sources`、`region_attachments` | 文档附件记录保存槽引用、渲染 Mesh 引用或控制形状、序列帧、共享动画来源引用和 Region 标记。按附件 ID 关联。蒙皮继续归对应 Mesh 或控制形状，保留顶点 ID、骨影响 ID 和顺序。 |
+| `constraints` | 文档有序骨骼约束记录，每条保留 ID、类型、目标、作用骨、setup、全局通道和皮肤激活条件。沿用原求解顺序，按 ID 修改其中一条。现有 BlendShape 约束继续使用自己的记录及语义。 |
+| 历史 `rig.clips` | v25–v27 读入时沿用已有动作和事件迁移。v35 的骨、换装、deform、序列、槽序和物理 reset 轨道均由 MotionClip 持有。 |
+
+以上字段按现有类型逐项核对。骨、槽、皮肤和附件在 v34 内存中已有记录，阶段 5 复用其 ID 和编辑路径，并将磁盘所有权与其对齐。[v34 字段定义](../../crates/zipzi-contract/src/skeleton.rs) · [当前原生记录](../../crates/zipzi-core/src/state.rs) · [当前存档写入](../../crates/zipzi-project/src/codec/encode.rs)
+
+#### 蒙皮与动作绑定
+
+**几何所属 Part。** 独立加权 Mesh 使用模型空间（空间父级为空），其 Part 须与每个骨影响的 Bone 相同。渲染附件沿 Slot → Bone 确定所属 Part，引用的 Mesh 须归该 Part，且只能被一个渲染附件引用。文档启用显式绘制组时，该 Mesh 还须列在这个 Part 的绘制组中。创建绑定、修改归属和读取 v35 文件都使用这些规则。[现有蒙皮与附件校验](../../crates/zipzi-core/src/skeleton/rig.rs)
+
+**已绑定动作跨快照求值。** `SkeletalClip::evaluate_on` 用持久化文档 ID、Motion ID 和轨道目标的类型及 ID 识别绑定。同一文档产生新快照后，按新快照的动作内容和对象顺序重新解析目标索引，采样新的 setup、键值和几何。换到另一文档时返回 `STALE_CLIP_BINDING`。同一文档中先按 Motion ID 查找，原动作已删除时返回 `MISSING_CLIP`。若动作仍在，但原目标已删除，或同一轨道改指其他类型或 ID，旧绑定返回 `STALE_CLIP_BINDING`，即使新对象同名。使用 `evaluate` 在绑定自带的快照上求值时，仍得到绑定时的结果。[动作绑定与求值](../../crates/zipzi-animation/src/skeletal.rs)
+
+#### 旧工程读取与保存
+
+目前没有实际使用的 v23–v34 工程。v22 的兼容性用已发布版本写出的工程验证。v23–v34 继续按受支持版本读取，用仓库中的格式样例和导入用例验证。[v22 发布版工程样例](../../fixtures/animation_curves/v22-motion.zipzi) · [原生格式兼容用例](../../crates/zipzi-project/tests/native_compatibility.rs)
+
+1. **按版本读取。** v22–v24 沿用各版本的读取规则，骨骼相关集合为空。v25–v34 按源版本校验并执行既有升级，包括 v25/v26 刚性附件的隐式槽骨父级、旧动作和事件、缺失的轨道与键 ID、加权 Mesh 及控制形状。随后按上表分配字段，保留已有对象及动画的 ID、成员顺序和有效引用。[版本分派](../../crates/zipzi-project/src/codec/state_decode.rs)
+2. **处理旧骨架字段。** 骨显示属性和 Region 标记随对应的 Bone 和 Attachment 迁移，Skin 的激活约束列表保留能解析到约束的 ID 及其顺序。旧读器容许的缺失目标条目（孤立的骨显示属性、Region 标记或激活约束 ID）在转换时略过。缺失父骨、槽骨等原校验已拒绝的业务引用继续报错。[骨记录拆分](../../crates/zipzi-core/src/state/bones.rs) · [骨架校验](../../crates/zipzi-core/src/skeleton/rig.rs)
+3. **退役 Rig ID。** 从对象树、选择和能力查询中移除 Rig，旧句柄再次寻址时返回目标已失效。按源版本读取有效的编辑器状态，保留各对象显式设置的锁和隐藏标记，以及 Part 原有的锁定范围。v34 已将指向 Rig 或 Slot 的编辑器状态条目判为 `INVALID_EDITOR_STATE`，读取 v34 时沿用该结果。[编辑器状态校验](../../crates/zipzi-core/src/model_validation/editor_state.rs)
+4. **写入和重开。** 打开时只迁移内存，用户保存或另存时原子写出 v35。新文档省略整个 `document.rig` 键。v35 输入若仍带旧的一级 `rig`，按格式错误拒绝。再次打开 v35 时，ID、锁、顺序和引用稳定。
+
+#### 阶段 5 验收条件
+
+| 场景 | 操作和通过条件 |
+| --- | --- |
+| 创作入口与身份 | 手建、Cubism 导入后补骨、Spine 导入各走一遍建骨、建槽、创建 Skin、换装和打键。检查对象树、SDK/Runtime 对象查询和 Python 创建命令，全程无需 Rig ID，枚举中没有 Rig 对象。编辑一根骨或一条约束的属性，写集只含实际变化的记录，可撤销和重做。 |
+| 两条独立骨链 | 通过 SDK 以空 `parent_id` 建骨 A。已有 A 时，在 Editor 中只选同一 Part 建骨 B，再分别选中 A、B 各建一根子骨。文档中应恰有这四根骨，A、B 均在模型空间。在没有约束的样例中给 A 打旋转键，仅 A 及其子骨随之转动。另存 v35 并重开，逐骨核对 ID、父骨引用和同一帧的世界矩阵。 |
+| 删除骨骼 | 删除被引用的骨时列出具体依赖，失败不产生部分写入。删除最后一根无引用的骨，撤销后核对原骨 ID 和 Part 归属。重做、保存并重开，骨集合为空，独立 Mesh、动作和空 Skin 仍在，参数动画和 Mesh deform 照常播放。 |
+| 蒙皮与附件绘制组 | 在 Part A 创建骨，让 Part B 中无空间父级的 Mesh 绑定该骨，提交失败。把 Mesh 移到 A 后绑定成功。将 A 的槽关联到 B 中的另一个 Mesh，或把已关联的 Mesh 从 A 的显式绘制组移到 B 的组，均应原子失败。逐次核对失败前后的权重、槽关联和绘制顺序。 |
+| 文件往返 | 对 v22 发布版样例及 v23–v34 每个版本的样例执行“打开 → 另存 v35 → 重开 → 再保存”。v22 对照原动作的键 ID、曲线采样和 motion3 导出。骨骼样例覆盖旧事件歧义、加权控制形状及共享附件动画来源，检查对象 ID、显式父级、动作载荷和顺序。重开后可继续编辑。另测含旧一级字段的 v35 文件被拒绝且当前工程保持可用。 |
+| 对象锁与隐藏标记 | 用 v34 能保存的 Bone 锁和 Part 锁分别往返，比较显式锁和隐藏标记。只锁 Bone 时，修改该骨 setup 被拒，同 Part 的独立 Mesh 仍可编辑。只锁 Part 时，修改所属骨的 setup 和同 Part 的 Mesh 均被拒。 |
+| 帧与时间轴一致 | 对照同一旧工程在 v34 和迁移后 v35 的结果。样本含顺序敏感的约束、叠加皮肤、Bone → Warp → Mesh、加权 deform 和物理 reset。在相同输入及播放历史下检查首键前、键时、中间帧和倒带重放。比较骨世界矩阵与顶点坐标（沿用既有浮点容差），以及活动附件、绘制顺序、事件顺序和次数（精确相同）。在副本中混合改时参数、骨、deform 和换装键，删除原动作并重开，再用 Timeline 和 SDK 修改同一个已有键。Animation viewport 继续承担预览。 |
+| 持有动作绑定后编辑 | 保留同一个 SDK 动作绑定，修改目标末端骨的 setup 和 Mesh 显隐后，对新快照调用 `evaluate_on`，跟随该骨的顶点坐标和 Mesh 显隐应与在新快照重新绑定的结果一致。用旧绑定调用 `evaluate`，结果仍与原帧一致。再将骨轨改指同名但 ID 不同的新骨并移除旧骨，旧绑定应报 `STALE_CLIP_BINDING`，重新绑定后能采样新骨。换到另一个文档 ID，旧绑定也应报 `STALE_CLIP_BINDING`。在原文档复制动作再删除原件，旧绑定应报 `MISSING_CLIP`。[现有跨快照求值用例](../../crates/zipzi-sdk/tests/spine_fk.rs) |
+
+SDK 创建第一条骨链，Editor 在同一 Part 添加第二条骨链后，用原生旋转键确认只有第一条骨链改变。相同创作入口已在 Cubism 导入结果上验证。v34 样例迁移后，记录 ID、对象状态、动作、世界矩阵和包括倒带在内的预览帧保持一致。删除最后一根骨的用例覆盖撤销、重做，以及空 Skin 和独立 Mesh deform 的保存重开。[Editor 创作与往返](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs) · [原生版本往返](../../crates/zipzi-project/tests/native_compatibility.rs) · [独立 Mesh deform](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
+
+跨 Part 蒙皮、附件引用和绘制组由 Core 在发布前校验。约束属性编辑只替换指定 ID 的记录。绑定中的动作可在同一文档的新快照重新求值，轨道换目标、换文档和删除原动作均有各自的错误断言。[骨骼与皮肤求值](../../crates/zipzi-core/tests/skeletal_rig.rs) · [跨快照求值](../../crates/zipzi-sdk/tests/spine_fk.rs) · [混合改时回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
+
+同一 Skin 可引用多个 Part。增删激活成员时，检查变动骨骼及约束所涉及的 Part 锁。保留锁定成员时，仍可编辑其他 Part 的成员。空选择建骨时，菜单按实际目标 Part 判断可用性。复用轨道 ID 将骨轨改为 Part 透明度轨，或反向转换，旧绑定均返回 `STALE_CLIP_BINDING`。[Skin 激活](../../crates/zipzi-core/tests/skeletal_rig.rs) · [建骨入口](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs) · [轨道换目标](../../crates/zipzi-sdk/tests/spine_fk.rs)
+
+Python 可按类型读取导入的 IK 约束，修改后写回并再次查询。仅有 Skin 的文档导出 CMO3 时，严格模式按 Skin ID 报告格式损失。原生文件批量读入时，Slot 和占位符参与同一轮 ID 去重。空文档请求移动缺失的附件时返回 `MISSING_RIG_ATTACHMENT`。[Python 约束读写](../../crates/zipzi-python/tests/test_kernel.py) · [CMO3 严格导出](../../crates/zipzi-cmo3/tests/export.rs) · [原生记录校验](../../crates/zipzi-core/tests/skeletal_rig.rs)
+
 ## 格式升级与验收
 
 - **版本策略。** 从 v22 起保留打开能力。第一阶段在可无损投影时继续写 v27；首个 v27 无法承载的载荷随新的文档版本一起发布。按旧版本先恢复其语义，例如 v22 动作段和 v25/v26 刚性附件隐式槽骨父级，再转入新模型。每个受支持版本均测试打开、以当前版本保存、重开。[版本分派与隐式父级升级](../../crates/zipzi-project/src/codec/state_decode.rs) · [兼容性用例](../../crates/zipzi-project/tests/native_compatibility.rs)
@@ -116,7 +173,7 @@ v34 将稳定顶点 ID 和蒙皮一起保存在控制形状上。若已有动作
 - **导出边界。** MOC3、CMO3、motion3 等导出器按实际使用的父空间、绑定、轨道和约束判断可表达性，并指出受影响的对象。保留可表达的旧工程往返，覆盖独立普通动作与混合动作的不同导出结果。[MOC3 预检](../../crates/zipzi-moc3/src/encoder/validation.rs) · [CMO3 损失报告](../../crates/zipzi-cmo3/src/export/inspection.rs)
 - **对照数据。** 用手建角色与结构等价的导入角色执行同一组 SDK 操作。比较编辑前后与保存重开后的对象引用、骨矩阵、顶点、活动附件、绘制顺序和事件。阶段 1 额外记录改图标、拖骨 setup 的写集、缓存失效与耗时；后续阶段补编辑器时间轴和 Python 公共操作用例。
 
-### 收尾验收记录
+### 阶段 1–4 收尾验收记录
 
 Mesh 和 Warp 的 `parent_id` 共用 `SpaceParentId`，取值为 Transform、Bone 或空。编辑器对象关系、几何空间查询和帧求值都按记录上的类型定位父级。若声明为 Transform 的 ID 实际属于 Bone，或声明为 Bone 的 ID 实际属于 Transform，提交会失败。v34 已能保存这两种引用。兼容测试覆盖从 v22 起的受支持工程，并单独验证 v25/v26 的刚性附件恢复槽骨父级后再保存重开。[父级契约](../../crates/zipzi-contract/src/model/parameters_transforms.rs) · [格式兼容回归](../../crates/zipzi-project/tests/native_compatibility.rs)
 

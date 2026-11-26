@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use zipzi_core::{document::*, draw_order::DrawOrderGroup, *};
 pub(super) trait EncodeModel {
-    fn rig(&self) -> Option<&zipzi_core::skeleton::Rig>;
+    fn skeletal(&self) -> zipzi_core::skeleton::SkeletalRecords;
     fn get_asset(&self, id: &str) -> Option<&ImageAsset>;
     fn asset_order(&self) -> &[String];
     fn get_mesh(&self, id: &str) -> Option<&Mesh>;
@@ -50,8 +50,37 @@ pub(super) struct StateProjection<'a> {
     pub images: HashMap<String, ImageAsset>,
 }
 impl EncodeModel for StateProjection<'_> {
-    fn rig(&self) -> Option<&zipzi_core::skeleton::Rig> {
-        self.state.rig()
+    fn skeletal(&self) -> zipzi_core::skeleton::SkeletalRecords {
+        let state = self.state;
+        let skin_settings = state.skin_settings();
+        zipzi_core::skeleton::SkeletalRecords {
+            bones: state
+                .bone_order()
+                .iter()
+                .map(|id| state.bone_record(id).unwrap().clone())
+                .collect(),
+            slots: state
+                .slot_order()
+                .iter()
+                .map(|id| state.slot(id).unwrap().clone())
+                .collect(),
+            skins: state
+                .skin_order()
+                .iter()
+                .map(|id| state.skin_record(id).unwrap().clone())
+                .collect(),
+            attachments: state
+                .rig_attachment_order()
+                .iter()
+                .map(|id| state.rig_attachment_record(id).unwrap().clone())
+                .collect(),
+            skeletal_constraints: state
+                .skeletal_constraint_order()
+                .iter()
+                .map(|id| state.skeletal_constraint(id).unwrap().clone())
+                .collect(),
+            skin_settings: (*skin_settings != Default::default()).then(|| skin_settings.clone()),
+        }
     }
     fn get_asset(&self, id: &str) -> Option<&ImageAsset> {
         self.images.get(id)

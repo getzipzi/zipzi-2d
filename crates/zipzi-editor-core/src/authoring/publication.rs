@@ -67,7 +67,7 @@ impl Document {
             || ALL_RECORD_DOMAINS
                 .iter()
                 .any(|d| scene_record(*d) && writes.order_changed(*d))
-            || writes.root_changed(RootDomain::Rig)
+            || writes.root_changed(RootDomain::SkinSettings)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.root_changed(RootDomain::HierarchyOrder);
         if scene {
@@ -393,10 +393,11 @@ const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
     RecordDomain::Slot,
     RecordDomain::Skin,
     RecordDomain::RigAttachment,
+    RecordDomain::SkeletalConstraint,
     RecordDomain::DrawingGroup,
 ];
 const ALL_CONTENT_ROOTS: &[RootDomain] = &[
-    RootDomain::Rig,
+    RootDomain::SkinSettings,
     RootDomain::DrawOrderGroups,
     RootDomain::DisplayInfo,
     RootDomain::HierarchyOrder,
@@ -424,6 +425,7 @@ fn scene_record(domain: RecordDomain) -> bool {
             | RecordDomain::Slot
             | RecordDomain::Skin
             | RecordDomain::RigAttachment
+            | RecordDomain::SkeletalConstraint
             | RecordDomain::DrawingGroup
     )
 }
@@ -438,8 +440,8 @@ mod tests {
     use zipzi_core::Vec2;
 
     #[test]
-    fn manual_mesh_constraint_only_receipt_invalidates_canvas_topology_through_history()
-    -> anyhow::Result<()> {
+    fn manual_mesh_constraint_only_receipt_invalidates_canvas_topology_through_history(
+    ) -> anyhow::Result<()> {
         let mut document = Document::new_blank()?;
         let id = Uuid::new_v4().to_string();
         let other = Uuid::new_v4().to_string();
@@ -485,19 +487,17 @@ mod tests {
         let before = document.canvas_topology();
         assert_eq!(before.meshes[&id].automatic_edges.len(), 1);
         let before_frame = document.snapshot()?.viewport_frame;
-        assert!(
-            document
-                .validate_mesh_grid(
-                    &ObjectRef::new(ObjectKind::Mesh, &id),
-                    crate::MeshGridOptions {
-                        columns: 1,
-                        rows: 1
-                    },
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("modeling topology")
-        );
+        assert!(document
+            .validate_mesh_grid(
+                &ObjectRef::new(ObjectKind::Mesh, &id),
+                crate::MeshGridOptions {
+                    columns: 1,
+                    rows: 1
+                },
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("modeling topology"));
         let mut mesh = document.session.document().mesh(&id).unwrap().clone();
         mesh.meshing
             .as_mut()
@@ -526,17 +526,15 @@ mod tests {
         );
         document.undo()?;
         assert!(!Arc::ptr_eq(&constrained, &document.canvas_topology()));
-        assert!(
-            document
-                .model()
-                .mesh(&id)
-                .unwrap()
-                .meshing
-                .as_ref()
-                .unwrap()
-                .constraints
-                .is_empty()
-        );
+        assert!(document
+            .model()
+            .mesh(&id)
+            .unwrap()
+            .meshing
+            .as_ref()
+            .unwrap()
+            .constraints
+            .is_empty());
         document.redo()?;
         assert_eq!(
             document
@@ -674,15 +672,13 @@ mod tests {
         );
         assert!(previous.index.get(&object).unwrap().part_id.is_empty());
         document.undo()?;
-        assert!(
-            document
-                .canvas_topology()
-                .index
-                .get(&object)
-                .unwrap()
-                .part_id
-                .is_empty()
-        );
+        assert!(document
+            .canvas_topology()
+            .index
+            .get(&object)
+            .unwrap()
+            .part_id
+            .is_empty());
         document.redo()?;
         assert_eq!(
             document

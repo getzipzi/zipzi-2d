@@ -121,13 +121,23 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
         .enumerate()
         .map(|(i, id)| (id.as_str(), i))
         .collect();
+    let slot_range = doc.rig().map(|rig| {
+        let owners: HashSet<_> = rig
+            .slots
+            .iter()
+            .filter_map(|slot| rig.bone_part(&slot.bone_id))
+            .collect();
+        (owners, rig.slots.len().saturating_sub(1) as f32)
+    });
     for group in &mut groups {
         let mut lo = group.min_order as f32;
         let mut hi = group.max_order as f32;
-        if let Some(rig) = doc.rig().filter(|rig| rig.part_id.as_str() == group.owner) {
-            // Empty slots still occupy a draw-order position in the skeleton.
-            lo = lo.min(0.);
-            hi = hi.max(rig.slots.len().saturating_sub(1) as f32);
+        if let Some((owners, last)) = &slot_range {
+            if owners.contains(group.owner.as_str()) {
+                // An animated slot can occupy any rank in the document's slot order.
+                lo = lo.min(0.);
+                hi = hi.max(*last);
+            }
         }
         for id in &group.items {
             let mut add = |value: f32| {

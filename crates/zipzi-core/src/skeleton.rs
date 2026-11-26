@@ -160,14 +160,9 @@ impl BoneTree {
             };
             parents.push(parent);
         }
-        if traversal.len() != 1 {
-            return Err(Status::error(
-                "INVALID_BONE_ROOT",
-                "A skeleton requires exactly one root bone",
-            ));
-        }
         // Iterative to accommodate long chains and source files in arbitrary author order.
         let mut stack = std::mem::take(&mut traversal);
+        stack.reverse();
         while let Some(i) = stack.pop() {
             traversal.push(i);
             stack.extend(children[i].iter().rev());

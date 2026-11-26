@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
+from . import common as common
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PhysicsAsset(Value):
@@ -85,6 +86,20 @@ class PhysicsCollectionNodes(PhysicsCollection):
     """
     _variant = 'nodes'
     group_id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PhysicsConfig(Value):
+    """PhysicsConfig contract value.
+    """
+    _type = 'PhysicsConfig'
+    translation: tuple[float, ...]
+    rotate: float
+    shear: float
+    scale: float
+    scale_y: common.ScaleYMode
+    limit: float
+    fps: float
+    reference_scale: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PhysicsDefinition(Value):
@@ -741,17 +756,17 @@ class PhysicsVector(Value):
 __all__ = [
     'PhysicsAsset', 'PhysicsAssetProperty', 'PhysicsAssetPropertyFps', 'PhysicsAxis',
     'PhysicsCollection', 'PhysicsCollectionGroups', 'PhysicsCollectionInputs', 'PhysicsCollectionOutputs',
-    'PhysicsCollectionNodes', 'PhysicsDefinition', 'PhysicsDictionaryEntry', 'PhysicsEdit',
-    'PhysicsEditCreateGroup', 'PhysicsEditCreateInput', 'PhysicsEditCreateOutput', 'PhysicsEditInsertNode',
-    'PhysicsEditMoveNode', 'PhysicsEditDuplicateNode', 'PhysicsEditPatch', 'PhysicsEditMoveInputs',
-    'PhysicsEditMoveOutputs', 'PhysicsEditReorderGroups', 'PhysicsEditDuplicate', 'PhysicsEditDelete',
-    'PhysicsForces', 'PhysicsInput', 'PhysicsMeta', 'PhysicsNode',
-    'PhysicsNormalization', 'PhysicsOutput', 'PhysicsPatch', 'PhysicsProperty',
-    'PhysicsPropertyName', 'PhysicsPropertyInputWeight', 'PhysicsPropertyInputAxis', 'PhysicsPropertyInputReflect',
-    'PhysicsPropertyInputParameter', 'PhysicsPropertyOutputWeight', 'PhysicsPropertyOutputScale', 'PhysicsPropertyOutputAxis',
-    'PhysicsPropertyOutputReflect', 'PhysicsPropertyOutputParameter', 'PhysicsPropertyOutputNode', 'PhysicsPropertyVertexPosition',
-    'PhysicsPropertyVertexRadius', 'PhysicsPropertyVertexMobility', 'PhysicsPropertyVertexDelay', 'PhysicsPropertyVertexAcceleration',
-    'PhysicsPropertyPositionNormalization', 'PhysicsPropertyAngleNormalization', 'PhysicsPropertyEnabled', 'PhysicsRange',
-    'PhysicsRigPatch', 'PhysicsSetting', 'PhysicsTarget', 'PhysicsTargetUnspecified',
-    'PhysicsTargetResolved', 'PhysicsTargetUnresolved', 'PhysicsVector',
+    'PhysicsCollectionNodes', 'PhysicsConfig', 'PhysicsDefinition', 'PhysicsDictionaryEntry',
+    'PhysicsEdit', 'PhysicsEditCreateGroup', 'PhysicsEditCreateInput', 'PhysicsEditCreateOutput',
+    'PhysicsEditInsertNode', 'PhysicsEditMoveNode', 'PhysicsEditDuplicateNode', 'PhysicsEditPatch',
+    'PhysicsEditMoveInputs', 'PhysicsEditMoveOutputs', 'PhysicsEditReorderGroups', 'PhysicsEditDuplicate',
+    'PhysicsEditDelete', 'PhysicsForces', 'PhysicsInput', 'PhysicsMeta',
+    'PhysicsNode', 'PhysicsNormalization', 'PhysicsOutput', 'PhysicsPatch',
+    'PhysicsProperty', 'PhysicsPropertyName', 'PhysicsPropertyInputWeight', 'PhysicsPropertyInputAxis',
+    'PhysicsPropertyInputReflect', 'PhysicsPropertyInputParameter', 'PhysicsPropertyOutputWeight', 'PhysicsPropertyOutputScale',
+    'PhysicsPropertyOutputAxis', 'PhysicsPropertyOutputReflect', 'PhysicsPropertyOutputParameter', 'PhysicsPropertyOutputNode',
+    'PhysicsPropertyVertexPosition', 'PhysicsPropertyVertexRadius', 'PhysicsPropertyVertexMobility', 'PhysicsPropertyVertexDelay',
+    'PhysicsPropertyVertexAcceleration', 'PhysicsPropertyPositionNormalization', 'PhysicsPropertyAngleNormalization', 'PhysicsPropertyEnabled',
+    'PhysicsRange', 'PhysicsRigPatch', 'PhysicsSetting', 'PhysicsTarget',
+    'PhysicsTargetUnspecified', 'PhysicsTargetResolved', 'PhysicsTargetUnresolved', 'PhysicsVector',
 ]

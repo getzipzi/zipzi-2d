@@ -56,7 +56,7 @@ impl Model<'_> {
         if let SceneCollection::Deformation { parent_id } = c {
             if let Some(id) = parent_id
                 .as_ref()
-                .filter(|id| self.get_transform(id).is_none() && self.bone_rig(id).is_none())
+                .filter(|id| self.get_transform(id).is_none() && self.bone_part(id).is_none())
             {
                 return Err(Status::error("MISSING_TRANSFORM", id));
             }

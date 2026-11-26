@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
+from . import physics as physics
+from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Appearance(Value):
@@ -27,6 +29,47 @@ class BlendMode(StrEnum):
     NORMAL = 'normal'
     ADDITIVE = 'additive'
     MULTIPLICATIVE = 'multiplicative'
+
+class ConstraintKind(Value):
+    """ConstraintKind variants; inspect subclasses for constructors.
+    """
+    _type = 'ConstraintKind'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindPhysics(ConstraintKind):
+    """Physics variant of ConstraintKind.
+    """
+    _variant = 'Physics'
+    value: physics.PhysicsConfig
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindPath(ConstraintKind):
+    """Path variant of ConstraintKind.
+    """
+    _variant = 'Path'
+    position_percent: bool
+    spacing: PathSpacing
+    rotation: PathRotation
+    offset: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindIk(ConstraintKind):
+    """Ik variant of ConstraintKind.
+    """
+    _variant = 'Ik'
+    scale_y: ScaleYMode
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindTransform(ConstraintKind):
+    """Transform variant of ConstraintKind.
+    """
+    _variant = 'Transform'
+    local_source: bool
+    local_target: bool
+    additive: bool
+    clamp: bool
+    offsets: tuple[float, ...]
+    mappings: tuple[scene.TransformMapping, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DraftSource(Value):
@@ -92,6 +135,7 @@ class ObjectKind(StrEnum):
     SLOT = 'slot'
     SKIN = 'skin'
     RIG_ATTACHMENT = 'rig_attachment'
+    SKELETAL_CONSTRAINT = 'skeletal_constraint'
 
 class ObjectTarget(Value):
     """A mesh or Part selected by its stable authoring ID.
@@ -119,6 +163,21 @@ class ObjectTargetPart(ObjectTarget):
     """
     _variant = 'part'
     value: str
+
+class PathRotation(StrEnum):
+    """PathRotation choices.
+    """
+    TANGENT = 'tangent'
+    CHAIN = 'chain'
+    CHAIN_SCALE = 'chainScale'
+
+class PathSpacing(StrEnum):
+    """PathSpacing choices.
+    """
+    LENGTH = 'length'
+    FIXED = 'fixed'
+    PERCENT = 'percent'
+    PROPORTIONAL = 'proportional'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PreciseVec2(Value):
@@ -153,6 +212,13 @@ class QuerySourceDraft(QuerySource):
     _variant = 'draft'
     value: DraftSource
 
+class ScaleYMode(StrEnum):
+    """ScaleYMode choices.
+    """
+    NONE = 'none'
+    UNIFORM = 'uniform'
+    VOLUME = 'volume'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceFrame(Value):
     """SequenceFrame contract value.
@@ -185,8 +251,10 @@ class Version(Value):
     revision: int
 
 __all__ = [
-    'Appearance', 'BlendMode', 'DraftSource', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'Appearance', 'BlendMode', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'DraftSource',
+    'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
+    'ObjectTargetPart', 'PathRotation', 'PathSpacing', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'ScaleYMode',
     'SequenceFrame', 'Vec2', 'Version',
 ]

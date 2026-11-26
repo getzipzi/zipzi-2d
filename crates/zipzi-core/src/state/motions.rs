@@ -157,8 +157,10 @@ fn migrate_skeletal_events(
         }
     }
     if registered && unmatched_ordinary && unmatched_legacy {
-        report(Status::error("UNMATCHED_LEGACY_MOTION_EVENTS",
-            "The ordinary and skeletal event lists both contain unmatched keys. Their original values and delivery paths were preserved."));
+        report(Status::error(
+            "UNMATCHED_LEGACY_MOTION_EVENTS",
+            "The ordinary and skeletal event lists both contain unmatched keys. Their original values and delivery paths were preserved.",
+        ));
     }
     Ok(())
 }
@@ -166,7 +168,7 @@ fn migrate_skeletal_events(
 impl DocumentBuilder {
     pub fn attachment_has_animated_positions(
         &self,
-        rig: &crate::skeleton::Rig,
+        rig: &crate::skeleton::Skeleton,
         attachment: &crate::skeleton::Attachment,
     ) -> bool {
         crate::evaluation::EvaluationModel::attachment_has_animated_positions(

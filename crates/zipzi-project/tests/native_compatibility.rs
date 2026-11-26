@@ -352,7 +352,91 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     }
 }
 
+/// Rebuild the v34 layout before applying a test's version-specific downgrades.
+fn move_records_to_legacy_rig(wire: &mut Value) {
+    let document = wire["document"].as_object_mut().unwrap();
+    if document.contains_key("rig") {
+        return;
+    }
+    let mut rig = json!({
+        "id": "00000000-0000-4000-8000-000000000099",
+        "bone_display": {}, "bones": [], "skin_required": [],
+        "slots": document.remove("slots").unwrap_or(json!([])),
+        "skins": [], "skin_bones": {}, "skin_constraints": {},
+        "attachments": [], "controls": {}, "sequences": {}, "timeline_sources": {},
+        "constraints": document.remove("skeletal_constraints").unwrap_or(json!([])),
+        "region_attachments": [],
+    });
+    let mut settings = document.remove("skin_settings").unwrap_or_default();
+    rig["default_skin_id"] = settings["default_skin_id"].take();
+    if settings.get("setup_skins").is_some() {
+        rig["setup_skins"] = settings["setup_skins"].take();
+    }
+    for mut record in document
+        .remove("bones")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .drain(..)
+    {
+        let bone = record["bone"].take();
+        let id = bone["id"].as_str().unwrap();
+        rig["part_id"] = record["part_id"].take();
+        if record["skin_required"] == true {
+            rig["skin_required"].as_array_mut().unwrap().push(id.into());
+        }
+        if !record["display"].is_null() {
+            rig["bone_display"][id] = record["display"].take();
+        }
+        rig["bones"].as_array_mut().unwrap().push(bone);
+    }
+    for mut record in document
+        .remove("skins")
+        .unwrap_or(json!([]))
+        .as_array_mut()
+        .unwrap()
+        .drain(..)
+    {
+        let skin = record["skin"].take();
+        let id = skin["id"].as_str().unwrap();
+        for (field, dest) in [("bones", "skin_bones"), ("constraints", "skin_constraints")] {
+            if !record[field].is_null() {
+                rig[dest][id] = record[field].take();
+            }
+        }
+        rig["skins"].as_array_mut().unwrap().push(skin);
+    }
+    for mut record in document
+        .remove("attachments")
+        .unwrap_or(json!([]))
+        .as_array_mut()
+        .unwrap()
+        .drain(..)
+    {
+        let attachment = record["attachment"].take();
+        let id = attachment["id"].as_str().unwrap();
+        for (field, dest) in [
+            ("control", "controls"),
+            ("sequence", "sequences"),
+            ("timeline_source", "timeline_sources"),
+        ] {
+            if !record[field].is_null() {
+                rig[dest][id] = record[field].take();
+            }
+        }
+        if record.get("region") == Some(&json!(true)) {
+            rig["region_attachments"]
+                .as_array_mut()
+                .unwrap()
+                .push(id.into());
+        }
+        rig["attachments"].as_array_mut().unwrap().push(attachment);
+    }
+    document.insert("rig".into(), rig);
+}
+
 fn move_skinning_to_legacy_attachments(wire: &mut Value) {
+    move_records_to_legacy_rig(wire);
     let document = wire["document"].as_object_mut().unwrap();
     let mut bindings = std::collections::HashMap::new();
     for mesh in document.get_mut("meshes").unwrap().as_array_mut().unwrap() {
@@ -495,7 +579,6 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
         .unwrap();
     let moved = loaded.document;
     assert_eq!(moved.motion(id), Some(original));
-    assert!(moved.rig().unwrap().clips.is_empty());
     let standalone = moved.skeletal_motion_by_name("legacy-only").unwrap();
     let standalone_channels = &standalone.skeletal.as_ref().unwrap().channels;
     let mut standalone_ids = standalone_channels.timeline_ids();
@@ -504,9 +587,7 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     assert_eq!(&expected, standalone_channels.as_ref());
     assert_ne!(&standalone.id, id);
     let saved = native_bytes_with_resources(&moved, &loaded.resources);
-    assert!(project_json(&saved)["document"]["rig"]
-        .get("clips")
-        .is_none());
+    assert!(project_json(&saved)["document"].get("rig").is_none());
     let reopened = load_native(&saved).unwrap();
     assert_eq!(reopened.motion(id), Some(original));
     assert_eq!(reopened.motion(&standalone.id), Some(standalone));
@@ -902,10 +983,12 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    assert!(wire["document"]["rig"]["attachments"][0]["weights"].is_null());
+    assert!(wire["document"].get("rig").is_none());
+    assert!(wire["document"]["attachments"][0]["attachment"]["weights"].is_null());
     assert!(wire["document"]["meshes"][0]["skinning"].is_object());
 
-    let reopened = load_native(&current).unwrap();
+    let reopened_project = load_native_with_resources(&current).unwrap();
+    let reopened = reopened_project.document;
     assert_eq!(reopened.mesh(&mesh), loaded.document.mesh(&mesh));
     assert_eq!(sample(&reopened, 0.5), Vec2::new(3., 0.));
     let mut changed = reopened.motion(motion).unwrap().clone();
@@ -1011,17 +1094,20 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
     let mut other = previous.clone();
     other.id = uuid::Uuid::new_v4().to_string();
     other.runtime_id = other.id.clone();
-    let mut rig = updated.rig().unwrap().clone();
-    let mut linked = rig.attachments[0].clone();
-    linked.id = uuid::Uuid::new_v4().to_string();
-    linked.mesh_id = other.id.clone();
-    rig.timeline_sources
-        .insert(linked.id.clone(), attachment.clone());
-    rig.attachments.push(linked);
+    let mut linked = updated.rig_attachment_record(&attachment).unwrap().clone();
+    linked.attachment.id = uuid::Uuid::new_v4().to_string();
+    linked.attachment.mesh_id = other.id.clone();
+    linked.timeline_source = Some(attachment);
     let mut edit = updated.builder();
     edit.create_mesh(other).unwrap();
-    edit.set_rig(Some(rig)).unwrap();
-    let linked = edit.freeze().unwrap().state;
+    let with_other = edit.freeze().unwrap().state;
+    let bytes = native_bytes_with_resources(&with_other, &reopened_project.resources);
+    let mut wire = project_json(&bytes);
+    wire["document"]["attachments"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(linked));
+    let linked = load_native(&replace_project_json(&bytes, &wire)).unwrap();
     let mut edit = linked.builder();
     assert_eq!(
         edit.replace_mesh_topology(mesh, None, vec![], vec![], mapping)
@@ -1056,6 +1142,7 @@ fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
         .unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&archive);
+    move_records_to_legacy_rig(&mut wire);
     let rig = wire["document"]["rig"].as_object_mut().unwrap();
     let id = rig["attachments"][0]["id"].as_str().unwrap().to_owned();
     let control = rig.get_mut("controls").unwrap()[&id]
@@ -1113,5 +1200,141 @@ fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
                 tip.origin
             );
         }
+    }
+}
+
+#[test]
+fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
+    use zipzi_contract::authoring::ObjectKind;
+    use zipzi_core::document::ObjectEditorState;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
+    let current = project_json(&archive);
+    let mut old = current.clone();
+    move_records_to_legacy_rig(&mut old);
+    old["format_version"] = 34.into();
+    let rig_id = old["document"]["rig"]["id"].as_str().unwrap().to_owned();
+    let bone = imported.document.bone_order()[0].clone();
+    let part = imported
+        .document
+        .bone_record(&bone)
+        .unwrap()
+        .part_id
+        .clone();
+    let orphan = "00000000-0000-4000-8000-000000007777";
+
+    for locked in [bone.as_str(), part.as_str()] {
+        let mut old = old.clone();
+        old["document"]["editor_state"] = json!({"objects": {
+            (locked): {"locked":true, "hidden_in_editor":true}
+        }});
+        let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let wire = project_json(&saved);
+        assert_eq!(wire["format_version"], 35);
+        assert!(wire["document"].get("rig").is_none());
+        let reopened_project = load_native_with_resources(&saved).unwrap();
+        let reopened = reopened_project.document;
+        let frames = |document: &DocumentState| {
+            use zipzi_animation::{skeletal::SkeletalClip, MotionPreview};
+            let id = &document.motion_order()[0];
+            let clip = SkeletalClip::bind_motion(document, id).unwrap();
+            let prepared = document.prepared_rig().unwrap().unwrap();
+            let mut player = clip.player();
+            let mut preview = MotionPreview::new(document);
+            preview.schedule_motion(id, 0.).unwrap();
+            [0., 0.125, 0.5, 0.875, 0.25, 0.5].map(|time| {
+                let sample = player.advance_to(time, None).unwrap();
+                let world = prepared.pose_worlds(sample.pose(None)).unwrap();
+                let active = prepared.slot_attachments(None, &sample.slots).unwrap();
+                let events = preview.seek(time).unwrap().fired_events.clone();
+                (world, active, events, preview.evaluate_drawables().unwrap())
+            })
+        };
+        assert_eq!(frames(&reopened), frames(&imported.document));
+        assert_eq!(reopened.rig(), imported.document.rig());
+        assert_eq!(reopened.motion_order(), imported.document.motion_order());
+        for id in reopened.motion_order() {
+            assert_eq!(reopened.motion(id), imported.document.motion(id));
+        }
+        assert_eq!(
+            reopened.editor_state().get(locked),
+            ObjectEditorState {
+                locked: true,
+                hidden_in_editor: true,
+            }
+        );
+        assert!(!reopened.contains_object(ObjectKind::Bone, &rig_id));
+        let mut edit = reopened.builder();
+        let mut updated = reopened.bone(&bone).unwrap().clone();
+        updated.setup.x += 1.;
+        assert_eq!(
+            edit.replace_bone(updated, None).unwrap_err().code,
+            "OBJECT_LOCKED"
+        );
+        assert_eq!(
+            project_json(&native_bytes_with_resources(
+                &reopened,
+                &reopened_project.resources
+            )),
+            wire
+        );
+    }
+    let mut orphaned = old.clone();
+    let rig = &mut orphaned["document"]["rig"];
+    rig["bone_display"][orphan] =
+        serde_json::to_value(zipzi_core::skeleton::BoneDisplay::default()).unwrap();
+    rig["region_attachments"]
+        .as_array_mut()
+        .unwrap()
+        .push(orphan.into());
+    let skin = imported.document.skin_order()[0].clone();
+    rig["skin_constraints"][&skin] = json!([orphan]);
+    let migrated = load_native(&replace_project_json(&archive, &orphaned)).unwrap();
+    assert!(!migrated.rig().unwrap().bone_display.contains_key(orphan));
+    assert!(!migrated
+        .rig()
+        .unwrap()
+        .region_attachments
+        .iter()
+        .any(|id| id == orphan));
+    assert_eq!(
+        migrated.skin_record(&skin).unwrap().constraints.as_deref(),
+        Some([].as_slice())
+    );
+    for legacy_field in [Value::Null, old["document"]["rig"].clone()] {
+        let mut invalid = current.clone();
+        invalid["document"]["rig"] = legacy_field;
+        assert_eq!(
+            load_native(&replace_project_json(&archive, &invalid))
+                .unwrap_err()
+                .code,
+            "INVALID_PROJECT"
+        );
+    }
+    let mut duplicate = old.clone();
+    duplicate["document"]["rig"]["id"] = old["document"]["animation_assets"]["motions"][0]
+        ["skeletal"]["channels"]["scalars"][0]["id"]
+        .clone();
+    assert_eq!(
+        load_native(&replace_project_json(&archive, &duplicate))
+            .unwrap_err()
+            .code,
+        "DUPLICATE_ID"
+    );
+    for invalid_owner in [rig_id.as_str(), imported.document.slot_order()[0].as_str()] {
+        let mut invalid = old.clone();
+        invalid["document"]["editor_state"] =
+            json!({"objects": {(invalid_owner): {"locked": true, "hidden_in_editor": false}}});
+        assert_eq!(
+            load_native(&replace_project_json(&archive, &invalid))
+                .unwrap_err()
+                .code,
+            "INVALID_EDITOR_STATE"
+        );
     }
 }

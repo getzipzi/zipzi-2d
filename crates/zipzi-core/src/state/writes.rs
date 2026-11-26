@@ -19,6 +19,7 @@ pub enum RecordDomain {
     Slot,
     Skin,
     RigAttachment,
+    SkeletalConstraint,
     DrawingGroup,
 }
 
@@ -108,7 +109,7 @@ impl WriteSet {
 /// Independently shared persistent singleton/metadata roots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum RootDomain {
-    Rig,
+    SkinSettings,
     /// The authored drawing hierarchy was enabled or disabled.
     DrawOrderGroups,
     DisplayInfo,

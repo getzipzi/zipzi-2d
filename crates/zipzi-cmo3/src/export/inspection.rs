@@ -33,11 +33,20 @@ pub(crate) fn inspect_with_animation(
         })
     };
     if let Some(rig) = doc.rig() {
-        loss(
-            &rig.id,
-            "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            "Cubism cannot store the native skeleton or its mesh bindings",
-        );
+        for bone in &rig.bones {
+            loss(
+                &bone.id,
+                "SKELETAL_MODEL_NOT_REPRESENTABLE",
+                "Cubism cannot store native bones or their mesh bindings",
+            );
+        }
+        for skin in &rig.skins {
+            loss(
+                &skin.id,
+                "SKELETAL_SKIN_NOT_REPRESENTABLE",
+                &format!("Cubism cannot store native skin '{}'", skin.name),
+            );
+        }
         for constraint in &rig.constraints {
             loss(
                 &constraint.id,
@@ -111,7 +120,11 @@ pub(crate) fn inspect_with_animation(
             binding.target_id.as_str()
         };
         if !targets.insert((target.to_string(), table.parameter_id.clone())) {
-            loss(id,"DUPLICATE_BLEND_DRIVER", "Multiple blend curves on the same target and parameter require baking; later curves are omitted");
+            loss(
+                id,
+                "DUPLICATE_BLEND_DRIVER",
+                "Multiple blend curves on the same target and parameter require baking; later curves are omitted",
+            );
         }
         let fractional = match &binding.keyforms {
             DeltaKeyforms::Mesh(forms) => forms
@@ -135,7 +148,11 @@ pub(crate) fn inspect_with_animation(
             rig.inputs.iter().any(|v| v.kind == PhysicsAxis::Y)
                 || rig.outputs.iter().any(|v| v.kind == PhysicsAxis::Y)
         }) {
-            loss(&asset.id,"PHYSICS_Y", "Cubism editable physics supports X and angle inputs/outputs; Y channels are omitted");
+            loss(
+                &asset.id,
+                "PHYSICS_Y",
+                "Cubism editable physics supports X and angle inputs/outputs; Y channels are omitted",
+            );
         }
         if asset.data.enabled_settings().any(|g| {
             g.inputs
@@ -269,7 +286,11 @@ pub(crate) fn inspect_with_animation(
         || model3.groups.iter().flatten().any(|group| !group.extensions.is_empty())
         || model3.hit_areas.iter().flatten().any(|area| !area.extensions.is_empty())
     {
-        loss(doc.id(),"MODEL3_METADATA","Runtime effect groups, layout, hit areas and UserData require a separate model3 package export");
+        loss(
+            doc.id(),
+            "MODEL3_METADATA",
+            "Runtime effect groups, layout, hit areas and UserData require a separate model3 package export",
+        );
     }
     if (!animation
         && (!doc.motion_order().is_empty()

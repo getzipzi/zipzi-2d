@@ -99,7 +99,7 @@ impl Model<'_> {
         while !ancestor.is_empty() {
             if self.binding_for_scene(ancestor).is_some()
                 || !self.blend_bindings_for_target(ancestor).is_empty()
-                || (self.bone_rig(ancestor).is_some()
+                || (self.bone_part(ancestor).is_some()
                     && !self.reparent_drivers(ancestor)?.is_empty())
             {
                 return Err(Status::error(

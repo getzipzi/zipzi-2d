@@ -140,8 +140,11 @@ fields! {
     crate::skeleton::BoneDisplay => [icon];
     crate::skeleton::SkinRecord => [skin,bones,constraints];
     crate::skeleton::RigAttachmentRecord => [attachment,control,sequence,timeline_source];
-    crate::skeleton::BoneRecord => [bone,display];
-    crate::skeleton::Rig => [region_attachments,bone_display,id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
+    crate::skeleton::BoneRecord => [bone,part_id,display];
+    crate::skeleton::Rig => [id,part_id,clips,skeleton];
+    crate::skeleton::Skeleton => [region_attachments,bone_display,bones,slots,skins,default_skin_id,setup_skins,attachments,controls,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
+    crate::skeleton::SkeletalRecords => [bones,slots,skins,attachments,skeletal_constraints,skin_settings];
+    crate::skeleton::SkinSettings => [default_skin_id,setup_skins];
     crate::skeleton::ControlShape=>[vertex_ids,vertices,kind,skinning];
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
@@ -287,7 +290,7 @@ fields! {
  OwnedDocument=>[
      id, assets, parameters, parts, transforms, meshes, bindings, scene_bindings,
      blend_key_tables, blend_constraints, blend_bindings, glues, offscreens,
-     rig, expressions, motions, draw_order_groups, display_info, hierarchy_order,
+     rig, skeletal, expressions, motions, draw_order_groups, display_info, hierarchy_order,
      editor_state, motion_groups, motion_roots, pose, physics, missing_attachments,
      model3_settings, package_attachments,
  ];
@@ -778,9 +781,9 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
         base.motions.order_vec().retained(&mut before);
         after.motions.order_vec().retained(&mut next);
     }
-    if writes.root_changed(RootDomain::Rig) {
-        base.rig.retained(&mut before);
-        after.rig.retained(&mut next);
+    if writes.root_changed(RootDomain::SkinSettings) {
+        base.skin_settings.retained(&mut before);
+        after.skin_settings.retained(&mut next);
     }
     let ids: Vec<_> = writes
         .records
@@ -818,6 +821,7 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
     record_cost!(slots, Slot);
     record_cost!(skins, Skin);
     record_cost!(rig_attachments, RigAttachment);
+    record_cost!(skeletal_constraints, SkeletalConstraint);
     record_cost!(drawing_groups, DrawingGroup);
     if writes.root_changed(RootDomain::DisplayInfo) {
         base.display_info.retained(&mut before);
@@ -1026,16 +1030,14 @@ pub(super) fn deletion_payload(
             }
         }
     }
-    add!(model
-        .content
-        .expressions
-        .values()
-        .filter(|v| ids.contains(&v.id)
+    add!(model.content.expressions.values().filter(|v| {
+        ids.contains(&v.id)
             || v.entries.iter().any(|e| ids.contains(&e.id))
             || report
                 .removed
                 .iter()
-                .any(|r| r.object.owner_id.as_deref() == Some(&v.id))));
+                .any(|r| r.object.owner_id.as_deref() == Some(&v.id))
+    }));
     if let Some(pose) = model
         .pose()
         .filter(|v| v.entity_ids().any(|id| ids.contains(id)))

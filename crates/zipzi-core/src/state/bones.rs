@@ -1,15 +1,33 @@
 use super::*;
-use crate::skeleton::{Bone, BoneDisplay, BoneRecord, Rig};
+use crate::skeleton::{
+    Bone, BoneDisplay, BoneRecord, Rig, SkeletalRecords, Skeleton, SkinSettings,
+};
 
 impl Content {
-    /// Compatibility projection for the codec and consumers that need a complete rig.
-    pub(super) fn rig(&self) -> Option<&Rig> {
-        let rig = self.rig.as_deref()?;
+    pub(super) fn rig(&self) -> Option<&Skeleton> {
+        if self.bones.order().is_empty()
+            && self.skins.order().is_empty()
+            && self.slots.order().is_empty()
+            && self.rig_attachments.order().is_empty()
+            && self.skeletal_constraints.order().is_empty()
+            && *self.skin_settings == SkinSettings::default()
+        {
+            return None;
+        }
         Some(self.rig_projection.get_or_init(|| {
-            let mut view = rig.clone();
-            for id in self.bones.order() {
-                let record = self.bones.get(id).expect("ordered bone record");
+            let mut view = Skeleton {
+                default_skin_id: self.skin_settings.default_skin_id.clone(),
+                setup_skins: self.skin_settings.setup_skins.clone(),
+                constraints: self.skeletal_constraints.ordered().cloned().collect(),
+                ..Default::default()
+            };
+            for record in self.bones.ordered() {
+                let id = &record.bone.id;
                 view.bones.push(record.bone.clone());
+                view.bone_parts.insert(id.clone(), record.part_id.clone());
+                if record.skin_required {
+                    view.skin_required.push(id.clone());
+                }
                 if let Some(display) = &record.display {
                     view.bone_display.insert(id.clone(), display.clone());
                 }
@@ -68,84 +86,142 @@ impl DocumentBuilder {
             .or_default()
             .extend(ids.iter().cloned());
         self.content.bones.remove_many(ids);
-        if self.content.bones.order().is_empty() {
-            self.content.rig = None;
-            self.roots_touched.insert(RootDomain::Rig);
-            self.content.invalidate_rig_attachment_projection();
-        } else {
-            self.content.invalidate_rig_projection();
-        }
+        self.content.invalidate_rig_projection();
     }
 
-    /// Install imported skeletal data, splitting its bones into native records.
-    pub fn set_rig(&mut self, value: Option<Rig>) -> Result<(), Status> {
-        self.set_rig_with_diagnostics(value, &mut |_, _| {})
-    }
-
-    pub(super) fn set_rig_with_diagnostics(
+    pub(super) fn admit_legacy_rig(
         &mut self,
-        value: Option<Rig>,
+        rig: Rig,
         report: &mut dyn FnMut(&str, Status),
     ) -> Result<(), Status> {
         self.write(|this| {
-            let mut order = Vec::new();
-            let mut ids = BTreeSet::new();
-            let mut remainder = value;
-            if let Some(rig) = &mut remainder {
-                for attachment in &mut rig.attachments {
-                    if attachment.mesh_id.is_empty() {
-                        continue;
+            this.check_new_id(&rig.id)?;
+            if rig
+                .bones
+                .iter()
+                .filter(|bone| bone.parent_id.is_none())
+                .count()
+                != 1
+            {
+                return Err(Status::error(
+                    "INVALID_BONE_ROOT",
+                    "A legacy rig requires exactly one root bone",
+                ));
+            }
+            this.admit_legacy_skeletal_motions(rig.clips, report)?;
+            this.admit_imported_skeleton(rig.part_id, rig.skeleton)
+        })
+    }
+
+    /// Admit a Spine import or migrate decoded legacy records into native storage.
+    pub fn admit_imported_skeleton(
+        &mut self,
+        part: PartId,
+        mut skeleton: Skeleton,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            if this.part(part.as_str()).is_none() {
+                return Err(Status::error("MISSING_PART", part.as_str()));
+            }
+            let required: BTreeSet<_> = skeleton.skin_required.iter().map(String::as_str).collect();
+            let ids: BTreeSet<_> = skeleton.bones.iter().map(|bone| bone.id.as_str()).collect();
+            if let Some(id) = required.difference(&ids).next() {
+                return Err(Status::error(
+                    "INVALID_RIG",
+                    format!("Unknown skin bone: {id}"),
+                ));
+            }
+            let bones = skeleton
+                .bones
+                .drain(..)
+                .map(|bone| BoneRecord {
+                    part_id: part.clone(),
+                    skin_required: required.contains(bone.id.as_str()),
+                    display: skeleton.bone_display.remove(&bone.id),
+                    bone,
+                })
+                .collect();
+            let constraint_ids: BTreeSet<_> =
+                skeleton.constraints.iter().map(|c| c.id.as_str()).collect();
+            if skeleton
+                .skin_bones
+                .keys()
+                .any(|id| !skeleton.skins.iter().any(|skin| skin.id == *id))
+            {
+                return Err(Status::error("INVALID_RIG", "Unknown skin"));
+            }
+            let skins = skeleton
+                .skins
+                .drain(..)
+                .map(|skin| {
+                    let mut constraints = skeleton.skin_constraints.remove(&skin.id);
+                    if let Some(ids) = &mut constraints {
+                        ids.retain(|id| constraint_ids.contains(id.as_str()));
                     }
-                    if let Some(weights) = attachment.weights.take() {
-                        let mesh = this
-                            .meshes_mut(&attachment.mesh_id)
-                            .ok_or_else(|| Status::error("MISSING_MESH", &attachment.mesh_id))?;
-                        let skinning = crate::skeleton::MeshSkinning::from(weights);
-                        if mesh
-                            .skinning
-                            .as_deref()
-                            .is_some_and(|existing| *existing != skinning)
-                        {
-                            return Err(Status::error("DUPLICATE_MESH_SKINNING", &mesh.id));
-                        }
-                        mesh.skinning = Some(Arc::new(skinning));
+                    crate::skeleton::SkinRecord {
+                        bones: skeleton.skin_bones.remove(&skin.id),
+                        constraints,
+                        skin,
                     }
+                })
+                .collect();
+            let attachments = this.admit_legacy_attachments(&mut skeleton)?;
+            let skin_settings = SkinSettings {
+                default_skin_id: skeleton.default_skin_id,
+                setup_skins: skeleton.setup_skins,
+            };
+            this.admit_skeletal_records(SkeletalRecords {
+                bones,
+                slots: skeleton.slots,
+                skins,
+                attachments,
+                skeletal_constraints: skeleton.constraints,
+                skin_settings: (skin_settings != SkinSettings::default()).then_some(skin_settings),
+            })
+        })
+    }
+
+    pub(super) fn admit_skeletal_records(
+        &mut self,
+        records: SkeletalRecords,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            // Validate the whole batch before inserting any records. In particular,
+            // a placeholder ID is reserved regardless of its slot's position.
+            let model = this.content.model();
+            let mut seen = std::collections::HashSet::new();
+            let ids = records
+                .bones
+                .iter()
+                .map(|r| &r.bone.id)
+                .chain(records.slots.iter().flat_map(|slot| {
+                    std::iter::once(&slot.id).chain(slot.placeholders.iter().map(|p| &p.id))
+                }))
+                .chain(records.skins.iter().map(|r| &r.skin.id))
+                .chain(records.attachments.iter().map(|r| &r.attachment.id))
+                .chain(records.skeletal_constraints.iter().map(|c| &c.id));
+            for id in ids {
+                if !valid_uuid(id) {
+                    return Err(Status::error("INVALID_ID", id));
                 }
-                for (id, display) in &rig.bone_display {
+                if model.base_identity_set().contains(id) || !seen.insert(id.as_str()) {
+                    return Err(Status::error("DUPLICATE_ID", id));
+                }
+            }
+            for record in records.bones {
+                let id = &record.bone.id;
+                if let Some(display) = &record.display {
                     validate_bone_display(id, display)?;
                 }
-                this.admit_legacy_skeletal_motions(std::mem::take(&mut rig.clips), report)?;
-                for bone in std::mem::take(&mut rig.bones) {
-                    if !ids.insert(bone.id.clone()) {
-                        return Err(Status::error("DUPLICATE_ID", &bone.id));
-                    }
-                    order.push(bone.id.clone());
-                    let display = rig.bone_display.remove(&bone.id);
-                    this.put_bone_record(BoneRecord { bone, display });
-                }
+                this.put_bone_record(record);
             }
-            this.admit_rig_records(remainder.as_mut())?;
-            let removed: Vec<_> = this
-                .content
-                .bones
-                .order()
-                .iter()
-                .filter(|id| !ids.contains(*id))
-                .cloned()
-                .collect();
-            this.remove_bone_records(&removed);
-            this.clear_owned_editor_objects(&removed);
-            if this.content.bones.order() != order {
-                this.touched
-                    .entry(RecordDomain::Bone)
-                    .or_default()
-                    .extend(order.iter().cloned());
-                this.content.bones.set_order(order)?;
-                this.content.invalidate_rig_projection();
+            this.admit_drawing_records(records.slots, records.skins, records.attachments)?;
+            for constraint in records.skeletal_constraints {
+                this.put_skeletal_constraint(constraint);
             }
-            if this.content.rig.as_deref() != remainder.as_ref() {
-                this.roots_touched.insert(RootDomain::Rig);
-                this.content.rig = remainder.map(Arc::new);
+            if let Some(settings) = records.skin_settings {
+                this.content.skin_settings = Arc::new(settings);
+                this.roots_touched.insert(RootDomain::SkinSettings);
                 this.content.invalidate_rig_projection();
             }
             Ok(())
@@ -159,28 +235,23 @@ impl DocumentBuilder {
                 return Err(Status::error("MISSING_PART", part.as_str()));
             }
             this.check_new_id(&bone.id)?;
-            match &this.content.rig {
-                Some(rig) if rig.part_id != part => {
-                    return Err(Status::error("RIG_PART_MISMATCH", part.as_str()));
+            if let Some(parent) = &bone.parent_id {
+                let owner = this
+                    .content
+                    .bones
+                    .get(parent)
+                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
+                if owner.part_id != part {
+                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", &bone.id));
                 }
-                Some(_) => {}
-                None => {
-                    let rig = Rig::new(uuid::Uuid::new_v4().to_string(), part, Vec::new());
-                    this.content.rig = Some(Arc::new(rig));
-                    this.content.invalidate_rig_attachment_projection();
-                    this.roots_touched.insert(RootDomain::Rig);
-                }
+                this.authoring_unlocked(parent)?;
             }
-            // Old files could contain appearance entries without a matching bone.
-            let display = this.content.rig.as_mut().and_then(|rig| {
-                if rig.bone_display.contains_key(&bone.id) {
-                    this.roots_touched.insert(RootDomain::Rig);
-                    Arc::make_mut(rig).bone_display.remove(&bone.id)
-                } else {
-                    None
-                }
+            this.put_bone_record(BoneRecord {
+                bone,
+                part_id: part,
+                display: None,
+                skin_required: false,
             });
-            this.put_bone_record(BoneRecord { bone, display });
             Ok(())
         })
     }
@@ -188,20 +259,12 @@ impl DocumentBuilder {
     /// Edit local setup and, when supplied, appearance without changing the parent.
     pub fn replace_bone(&mut self, bone: Bone, display: Option<BoneDisplay>) -> Result<(), Status> {
         self.write(|this| {
-            let rig = this
-                .content
-                .rig
-                .as_ref()
-                .ok_or_else(|| Status::error("MISSING_RIG", &bone.id))?;
-            this.authoring_unlocked(rig.part_id.as_str())?;
-            if this.editor_state().get(&bone.id).locked {
-                return Err(Status::error("OBJECT_LOCKED", &bone.id));
-            }
             let old = this
                 .content
                 .bones
                 .get(&bone.id)
                 .ok_or_else(|| Status::error("MISSING_BONE", &bone.id))?;
+            this.authoring_unlocked(&bone.id)?;
             if old.bone.parent_id != bone.parent_id {
                 return Err(Status::error("BONE_PARENT_CHANGED", &bone.id));
             }
@@ -215,20 +278,27 @@ impl DocumentBuilder {
                 }
                 None => old.display.clone(),
             };
-            this.put_bone_record(BoneRecord { bone, display });
+            this.put_bone_record(BoneRecord {
+                bone,
+                display,
+                part_id: old.part_id.clone(),
+                skin_required: old.skin_required,
+            });
             Ok(())
         })
     }
 
     pub(super) fn bone_presentation_only(&self, id: &str) -> bool {
         self.base
-            .bone(id)
-            .zip(self.bone(id))
+            .bone_record(id)
+            .zip(self.content.bones.get(id))
             .is_some_and(|(old, new)| {
-                old.setup == new.setup
-                    && old.length == new.length
-                    && old.inherit == new.inherit
-                    && old.parent_id == new.parent_id
+                old.part_id == new.part_id
+                    && old.skin_required == new.skin_required
+                    && old.bone.setup == new.bone.setup
+                    && old.bone.length == new.bone.length
+                    && old.bone.inherit == new.bone.inherit
+                    && old.bone.parent_id == new.bone.parent_id
             })
     }
 }

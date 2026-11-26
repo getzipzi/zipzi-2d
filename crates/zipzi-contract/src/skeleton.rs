@@ -40,11 +40,50 @@ impl BoneDisplay {
     pub const DEFAULT_RGBA: u32 = 0x989898ff;
 }
 
-/// The document's optional skeleton. Geometry and clips retain their document identities.
+/// Spine import and v25–v34 decoding payload.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Rig {
     pub id: String,
     pub part_id: PartId,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub clips: Arc<std::collections::BTreeMap<String, LegacyRigClip>>,
+    #[serde(flatten)]
+    pub skeleton: Skeleton,
+}
+
+impl std::ops::Deref for Rig {
+    type Target = Skeleton;
+
+    fn deref(&self) -> &Skeleton {
+        &self.skeleton
+    }
+}
+
+impl std::ops::DerefMut for Rig {
+    fn deref_mut(&mut self) -> &mut Skeleton {
+        &mut self.skeleton
+    }
+}
+
+impl Rig {
+    pub fn new(id: String, part_id: PartId, bones: Vec<Bone>) -> Self {
+        Self {
+            id,
+            part_id,
+            clips: Default::default(),
+            skeleton: Skeleton {
+                bones,
+                ..Default::default()
+            },
+        }
+    }
+}
+
+/// A read-only projection of the native skeletal records for pose and drawing evaluation.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Skeleton {
+    #[serde(skip)]
+    pub bone_parts: std::collections::BTreeMap<String, PartId>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub sequences: Arc<std::collections::BTreeMap<String, AttachmentSequence>>,
     #[serde(default)]
@@ -53,9 +92,6 @@ pub struct Rig {
     pub skin_required: Vec<String>,
     #[serde(default)]
     pub skin_bones: std::collections::BTreeMap<String, Vec<String>>,
-    /// Legacy v25–v27 clips. Native MotionClip records own animation after admission.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub clips: Arc<std::collections::BTreeMap<String, LegacyRigClip>>,
     #[serde(default)]
     pub constraints: Vec<RigConstraint>,
     #[serde(default)]
@@ -67,10 +103,8 @@ pub struct Rig {
     pub slots: Vec<Slot>,
     pub skins: Vec<Skin>,
     pub default_skin_id: Option<String>,
-    /// Persistent setup skin layers in increasing priority.
     #[serde(default)]
     pub setup_skins: Vec<String>,
-    /// Attachment IDs imported as rectangular image regions, drawn with an image icon.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub region_attachments: Vec<String>,
     pub attachments: crate::SharedVec<Attachment>,
@@ -78,7 +112,18 @@ pub struct Rig {
     pub controls: Arc<std::collections::BTreeMap<String, ControlShape>>,
 }
 
-impl Rig {
+impl Skeleton {
+    pub fn bone_part(&self, id: &str) -> Option<&str> {
+        self.bone_parts.get(id).map(PartId::as_str)
+    }
+
+    pub fn slot_part(&self, id: &str) -> Option<&str> {
+        self.slots
+            .iter()
+            .find(|slot| slot.id == id)
+            .and_then(|slot| self.bone_part(&slot.bone_id))
+    }
+
     /// Imported sequence positions use the original attachment space.
     pub fn attachment_has_static_positions(&self, attachment: &Attachment) -> bool {
         self.sequences
@@ -107,32 +152,10 @@ impl Rig {
         self.bones.iter().find(|bone| bone.id == id)
     }
 
-    pub fn new(id: String, part_id: PartId, bones: Vec<Bone>) -> Self {
-        Self {
-            id,
-            part_id,
-            bone_display: Default::default(),
-            bones,
-            constraints: vec![],
-            skin_constraints: Default::default(),
-            clips: Default::default(),
-            sequences: Default::default(),
-            timeline_sources: Default::default(),
-            skin_required: vec![],
-            skin_bones: Default::default(),
-            slots: Vec::new(),
-            skins: Vec::new(),
-            default_skin_id: None,
-            setup_skins: vec![],
-            region_attachments: Vec::new(),
-            attachments: Default::default(),
-            controls: Default::default(),
-        }
-    }
-
     pub fn entity_ids(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.id.as_str())
-            .chain(self.constraints.iter().map(|c| c.id.as_str()))
+        self.constraints
+            .iter()
+            .map(|c| c.id.as_str())
             .chain(self.bones.iter().map(|v| v.id.as_str()))
             .chain(self.slots.iter().map(|v| v.id.as_str()))
             .chain(
@@ -234,6 +257,8 @@ pub struct SkinRecord {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct RigAttachmentRecord {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub region: bool,
     pub attachment: Attachment,
     pub control: Option<ControlShape>,
     pub sequence: Option<AttachmentSequence>,
@@ -396,8 +421,36 @@ pub struct Bone {
 /// A bone and its optional authored viewport appearance.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct BoneRecord {
+    pub part_id: PartId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skin_required: bool,
     pub bone: Bone,
     pub display: Option<BoneDisplay>,
+}
+
+/// Document-wide skin selection used for setup evaluation.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct SkinSettings {
+    pub default_skin_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup_skins: Vec<String>,
+}
+
+/// Ordered native skeletal records used at the file boundary.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct SkeletalRecords {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bones: Vec<BoneRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<Slot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skins: Vec<SkinRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<RigAttachmentRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skeletal_constraints: Vec<RigConstraint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin_settings: Option<SkinSettings>,
 }
 
 #[derive(

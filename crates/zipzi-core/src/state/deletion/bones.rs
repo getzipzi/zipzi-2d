@@ -45,9 +45,12 @@ impl Model<'_> {
                 reason,
             });
         };
-        let removes_skeleton = bones.len() == rig.bones.len();
-        if deletes(DeletionKind::Part, rig.part_id.as_str()) && !removes_skeleton {
-            block(&rig.id, format!("Part {} owns bones", rig.part_id.as_str()));
+        for bone in &rig.bones {
+            control.checkpoint()?;
+            let part = rig.bone_part(&bone.id).expect("bone owner");
+            if deletes(DeletionKind::Part, part) && !bones.contains(bone.id.as_str()) {
+                block(&bone.id, format!("Bone {} belongs to Part {part}", bone.id));
+            }
         }
         if bones.is_empty() {
             return Ok(());
@@ -123,12 +126,6 @@ impl Model<'_> {
                 block(id, format!("Skin {id} activates bone {bone}"));
             }
         }
-        for id in &rig.skin_required {
-            control.checkpoint()?;
-            if bones.contains(id.as_str()) {
-                block(&rig.id, format!("Bone {id} is marked as requiring a skin"));
-            }
-        }
         for (id, shape) in rig.controls.iter() {
             control.checkpoint()?;
             if let Some(bone) = shape
@@ -158,18 +155,7 @@ impl Model<'_> {
                 matches!(track.channel, Channel::Bone(_)) && bones.contains(track.target.as_str())
             }) {
                 block(id, format!("Action {name} animates bone {}", track.target));
-            } else if removes_skeleton {
-                block(
-                    id,
-                    format!("Removing the skeleton would remove action {name}"),
-                );
             }
-        }
-        if removes_skeleton && !rig.skins.is_empty() {
-            block(
-                &rig.id,
-                "Removing the skeleton would remove its skins".into(),
-            );
         }
         Ok(())
     }

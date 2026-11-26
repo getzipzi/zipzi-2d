@@ -291,6 +291,13 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
                 let rn = v.ident.to_string();
                 let wn = if let Some(n) = va.rename {
                     n
+                } else if a.rename_all.as_deref() == Some("camelCase") {
+                    // Serde lowercases the first letter of a PascalCase variant.
+                    let mut name = rn.clone();
+                    if let Some(initial) = name.get_mut(..1) {
+                        initial.make_ascii_lowercase();
+                    }
+                    name
                 } else {
                     wire(&rn, a.rename_all.as_deref())?
                 };

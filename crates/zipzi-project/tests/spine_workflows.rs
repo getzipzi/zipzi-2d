@@ -232,7 +232,8 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
 #[test]
 fn cubism_exports_reject_bone_local_geometry_without_slots() {
     use zipzi_core::{
-        skeleton::Rig, state::OwnedDocument, Transform, TransformData, Vec2, WarpTransform,
+        skeleton::SkeletalRecords, state::OwnedDocument, Transform, TransformData, Vec2,
+        WarpTransform,
     };
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
@@ -243,12 +244,15 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
         let mut mesh = source.mesh(&source.mesh_order()[0]).unwrap().clone();
         let mut input = OwnedDocument {
             id: source.id().to_owned(),
-            rig: Some(Rig::new(
-                rig.id.clone(),
-                rig.part_id.clone(),
-                rig.bones.clone(),
-            )),
-            parts: vec![source.part(rig.part_id.as_str()).unwrap().clone()],
+            skeletal: SkeletalRecords {
+                bones: source
+                    .bone_order()
+                    .iter()
+                    .map(|id| source.bone_record(id).unwrap().clone())
+                    .collect(),
+                ..Default::default()
+            },
+            parts: vec![source.part(rig.bone_part(bone).unwrap()).unwrap().clone()],
             assets: source
                 .asset_order()
                 .iter()
@@ -261,7 +265,7 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
             input.transforms.push(Transform {
                 id: id.clone(),
                 runtime_id: "Warp".into(),
-                part_id: Some(rig.part_id.clone()),
+                part_id: Some(rig.bone_part(bone).unwrap().into()),
                 parent_id: Some(zipzi_core::SpaceParentId::Bone(bone.clone())),
                 data: TransformData::Warp(WarpTransform {
                     rows: 1,

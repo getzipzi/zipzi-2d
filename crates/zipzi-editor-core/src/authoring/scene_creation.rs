@@ -382,22 +382,20 @@ impl Document {
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
         let model = self.model();
-        let rig = model
-            .rig()
-            .ok_or_else(|| AuthoringPlanningError::new("MISSING_RIG"))?;
-        self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, rig.part_id.as_str())])?;
         match (kind, selection) {
             (SceneObjectType::Slot, [o])
-                if o.kind == ObjectKind::Bone && rig.bone(&o.id).is_some() =>
+                if o.kind == ObjectKind::Bone && model.bone(&o.id).is_some() =>
             {
+                self.ensure_editable(selection)?;
                 Ok(o.id.clone())
             }
             (SceneObjectType::Placeholder, [o])
-                if o.kind == ObjectKind::Slot && rig.slots.iter().any(|s| s.id == o.id) =>
+                if o.kind == ObjectKind::Slot && model.slot(&o.id).is_some() =>
             {
+                self.ensure_editable(selection)?;
                 Ok(o.id.clone())
             }
-            (SceneObjectType::Skin, _) => Ok(rig.id.clone()),
+            (SceneObjectType::Skin, _) => Ok(String::new()),
             (SceneObjectType::Slot, _) => {
                 anyhow::bail!(AuthoringPlanningError::new("SELECT_SLOT_BONE"))
             }
@@ -473,7 +471,7 @@ impl Document {
         })
     }
 
-    /// The selected bone owns the new joint. Selecting the rig or its part adds a child to the root.
+    /// A selected bone supplies local space. Selecting a Part creates a model-space root.
     fn bone_placement(
         &self,
         projection: PaletteProjection,
@@ -484,41 +482,34 @@ impl Document {
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
         let model = self.model();
-        let rig = model.rig();
-        let selected_part = match selection {
-            [] => None,
-            [o] if o.kind == ObjectKind::Part && model.part(&o.id).is_some() => Some(o.id.as_str()),
-            [o] if o.kind == ObjectKind::Bone
-                && rig.is_some_and(|r| r.bones.iter().any(|b| b.id == o.id)) =>
-            {
-                None
-            }
-            [o] if o.kind == ObjectKind::Rig && rig.is_some_and(|r| r.id == o.id) => None,
-            _ => anyhow::bail!(AuthoringPlanningError::new("EXPECTED_BONE_OR_PART")),
-        };
-        let owner = rig.map(|r| r.part_id.as_str()).or(selected_part);
-        anyhow::ensure!(
-            selected_part.is_none() || owner == selected_part,
-            AuthoringPlanningError::new("RIG_PART_MISMATCH")
-        );
-        if let Some(id) = owner {
-            self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, id)])?;
-        }
-        let parent = rig.and_then(|rig| {
-            rig.bones.iter().find(|b| {
-                if let [o] = selection
-                    && o.kind == ObjectKind::Bone
-                {
-                    b.id == o.id
-                } else {
-                    b.parent_id.is_none()
+        match selection {
+            [] => {
+                let part = model
+                    .bone_order()
+                    .first()
+                    .and_then(|id| model.bone_record(id))
+                    .map(|record| record.part_id.as_str());
+                if let Some(id) = part {
+                    self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, id)])?;
                 }
-            })
-        });
-        Ok((
-            owner.map(str::to_owned),
-            parent.map(|b| (b.id.clone(), b.length)),
-        ))
+                Ok((part.map(str::to_owned), None))
+            }
+            [o] if o.kind == ObjectKind::Part && model.part(&o.id).is_some() => {
+                self.ensure_editable(selection)?;
+                Ok((Some(o.id.clone()), None))
+            }
+            [o] if o.kind == ObjectKind::Bone => {
+                let record = model
+                    .bone_record(&o.id)
+                    .ok_or_else(|| AuthoringPlanningError::new("EXPECTED_BONE_OR_PART"))?;
+                self.ensure_editable(selection)?;
+                Ok((
+                    Some(record.part_id.as_str().to_owned()),
+                    Some((o.id.clone(), record.bone.length)),
+                ))
+            }
+            _ => anyhow::bail!(AuthoringPlanningError::new("EXPECTED_BONE_OR_PART")),
+        }
     }
 
     fn deformation_creation_container(
@@ -534,12 +525,11 @@ impl Document {
                 "A bone can parent a mesh or warp"
             );
             let model = self.model();
-            let rig = model
-                .rig()
-                .filter(|r| r.bone(&object.id).is_some())
+            let bone = model
+                .bone_record(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Missing bone"))?;
             return Ok((
-                Some(rig.part_id.as_str().to_owned()),
+                Some(bone.part_id.as_str().to_owned()),
                 Some(object.id.clone()),
                 false,
             ));

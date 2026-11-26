@@ -289,13 +289,13 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
     assert_eq!(rig.bones[1].setup.x, length);
     assert_eq!(doc.history_lengths(), (2, 0));
     let tree = doc.part_tree();
-    let owner = tree.iter().find(|n| n.id == rig.part_id.as_str()).unwrap();
+    let owner = tree
+        .iter()
+        .find(|n| n.id == rig.bone_part(&root.id).unwrap())
+        .unwrap();
+    assert_eq!(owner.children[0].reference(), Some(root.clone()));
     assert_eq!(
         owner.children[0].children[0].reference(),
-        Some(root.clone())
-    );
-    assert_eq!(
-        owner.children[0].children[0].children[0].reference(),
         Some(child.clone())
     );
 
@@ -393,7 +393,11 @@ fn bone_parent_keeps_mesh_and_warp_in_place_through_properties_tree_and_native_s
     let bone = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
     let part = ObjectRef::new(
         ObjectKind::Part,
-        doc.skeletal_document().rig().unwrap().part_id.as_str(),
+        doc.skeletal_document()
+            .rig()
+            .unwrap()
+            .bone_part(&root.id)
+            .unwrap(),
     );
     let old = doc.history_lengths();
     assert!(
@@ -534,7 +538,7 @@ fn bone_parent_canvas_drag_inverts_the_displayed_mirrored_bone_space() -> anyhow
         .clone();
     let part = doc
         .skeletal_document()
-        .rig()
+        .bone_record(&bone.id)
         .unwrap()
         .part_id
         .as_str()
@@ -651,7 +655,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
         .clone();
     let part = doc
         .skeletal_document()
-        .rig()
+        .bone_record(&root.id)
         .unwrap()
         .part_id
         .as_str()
@@ -925,5 +929,268 @@ fn mixed_bone_and_lock_history_refreshes_canvas_labels() -> anyhow::Result<()> {
         assert_eq!(frame.geometry.index.name(&target), name);
         assert!(editor.present_frame(frame));
     }
+    Ok(())
+}
+
+#[test]
+fn bone_creation_without_selection_checks_its_default_part_lock() -> anyhow::Result<()> {
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    doc.validate_scene_object_creation_context(T::Bone, &[])?;
+    doc.set_objects_locked(std::slice::from_ref(&part), true)?;
+    let selected = doc
+        .validate_scene_object_creation_context(T::Bone, &[part])
+        .unwrap_err();
+    let unselected = doc
+        .validate_scene_object_creation_context(T::Bone, &[])
+        .unwrap_err();
+    assert_eq!(unselected.to_string(), selected.to_string());
+    assert!(
+        doc.plan_scene_object_creation(T::Bone, "Root".into(), &[])
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Result<()> {
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    use zipzi_core::skeleton::{Bone, BoneChannel};
+    use zipzi_sdk::MotionCurveEdit;
+    let temp = tempfile::tempdir()?;
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut sdk = support::fixture_session(
+        &id(),
+        zipzi_core::Canvas::new(100., 100., Default::default(), 1.),
+    )?;
+    let part_id: zipzi_core::PartId = id().into();
+    let a = ObjectRef::new(ObjectKind::Bone, id());
+    support::publish_fixture(&mut sdk, "Create first root through SDK", |edit| {
+        support::insert_fixture_part(
+            edit,
+            zipzi_core::Part {
+                id: part_id.as_str().into(),
+                ..Default::default()
+            },
+        )?;
+        edit.create_bone(
+            part_id.clone(),
+            Bone {
+                id: a.id.clone(),
+                name: "First root".into(),
+                parent_id: None,
+                length: 20.,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+        )
+    })?;
+    let source = temp.path().join("first-root.zipzi");
+    support::save_fixture(&mut sdk, &source)?;
+    let mut doc = Document::open(&source)?;
+    let part = ObjectRef::new(ObjectKind::Part, part_id.as_str());
+    let b = create(&mut doc, T::Bone, &[part])?;
+    let a_child = create(&mut doc, T::Bone, std::slice::from_ref(&a))?;
+    let b_child = create(&mut doc, T::Bone, std::slice::from_ref(&b))?;
+    let tree = doc.part_tree();
+    let roots = &tree
+        .iter()
+        .find(|node| node.id == part_id.as_str())
+        .unwrap()
+        .children;
+    assert_eq!(
+        roots
+            .iter()
+            .filter_map(|node| node.reference())
+            .collect::<Vec<_>>(),
+        [a.clone(), b.clone()]
+    );
+    let mut editor = support::editor_from_document(doc);
+    let motion_id = id();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    support::publish_host(&host, client, session, "Animate the first root", |edit| {
+        edit.edit_motion(MotionEdit::Create {
+            id: motion_id.clone(),
+            name: "Turn".into(),
+            registration_id: id(),
+            destination: MotionContainer::Root,
+        })?;
+        edit.edit_motion_curve(
+            &motion_id,
+            MotionCurveEdit::WriteBoneKey {
+                bone: a.id.clone(),
+                channel: BoneChannel::Rotation,
+                track_id: id(),
+                key_id: id(),
+                time: 0.5,
+                value: Some(90.),
+            },
+        )
+    })?;
+    editor.sync_runtime()?;
+    let original = editor.document().unwrap().skeletal_document();
+    for (bone, parent) in [
+        (&a, None),
+        (&b, None),
+        (&a_child, Some(&a)),
+        (&b_child, Some(&b)),
+    ] {
+        let record = original.bone_record(&bone.id).unwrap();
+        assert_eq!(record.part_id, part_id);
+        assert_eq!(
+            record.bone.parent_id.as_ref(),
+            parent.map(|parent| &parent.id)
+        );
+    }
+    let sample_worlds = |document: &zipzi_core::state::DocumentState| -> anyhow::Result<_> {
+        let clip = SkeletalClip::bind_motion(document, &motion_id)?;
+        let pose = clip.sample(0.5)?;
+        Ok(document
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .unwrap()
+            .pose_worlds(pose.pose(None))?)
+    };
+    let prepared = original.prepared_rig().unwrap().unwrap();
+    let animated = sample_worlds(&original)?;
+    assert_ne!(animated[0], prepared.setup_worlds()[0]);
+    assert_ne!(animated[2], prepared.setup_worlds()[2]);
+    assert_eq!(animated[1], prepared.setup_worlds()[1]);
+    assert_eq!(animated[3], prepared.setup_worlds()[3]);
+
+    let file = temp.path().join("chains.zipzi");
+    let document = editor.primary_viewport_binding().unwrap().document;
+    let save = editor.prepare_save(document, &file, false)?;
+    editor.finish_save(&mut save.run())?;
+    let reopened = Document::open(&file)?.skeletal_document();
+    assert_eq!(reopened.bone_order(), original.bone_order());
+    for id in original.bone_order() {
+        assert_eq!(reopened.bone_record(id), original.bone_record(id));
+    }
+    assert_eq!(sample_worlds(&reopened)?, animated);
+    Ok(())
+}
+
+#[test]
+fn skeletal_constraint_property_edits_follow_the_native_record_through_history()
+-> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (mut doc, _) = Document::import_spine(&path)?;
+    let original = doc.skeletal_document();
+    let id = &original.skeletal_constraint_order()[0];
+    let target = ObjectRef::new(ObjectKind::RigConstraint, id);
+    doc.set_object_property(&target, "name", serde_json::json!("Spring"))?;
+    let mut editor = support::editor_from_document(doc);
+    let expected = original.skeletal_constraint(id).unwrap();
+    for (command, name) in [
+        (None, "Spring"),
+        (
+            Some(zipzi_editor_core::EditorCommand::Undo),
+            expected.name.as_str(),
+        ),
+        (Some(zipzi_editor_core::EditorCommand::Redo), "Spring"),
+    ] {
+        if let Some(command) = command {
+            editor.execute(command)?;
+        }
+        let doc = editor.document().unwrap();
+        assert_eq!(doc.object_index().name(&target), name);
+        let state = doc.skeletal_document();
+        assert_eq!(
+            state.skeletal_constraint_order(),
+            original.skeletal_constraint_order()
+        );
+        let mut constraint = expected.clone();
+        constraint.name = name.into();
+        assert_eq!(state.skeletal_constraint(id), Some(&constraint));
+    }
+    Ok(())
+}
+
+#[test]
+fn cubism_import_can_author_native_bones_slots_skins_and_motion() -> anyhow::Result<()> {
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    use zipzi_core::skeleton::BoneChannel;
+    use zipzi_sdk::{MotionCurveEdit, RigEdit, SkinMappingTarget};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/external_v42/model.model3.json");
+    let (mut doc, _) = Document::import_model3(&path)?;
+    let state = doc.skeletal_document();
+    let mesh = state
+        .mesh_order()
+        .iter()
+        .filter_map(|id| state.mesh(id))
+        .find(|mesh| state.part(&mesh.part_id).is_some())
+        .expect("a Cubism mesh organized in a Part");
+    let part = ObjectRef::new(ObjectKind::Part, &mesh.part_id);
+    let bone = create(&mut doc, T::Bone, &[part])?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone))?;
+    let skin = create(&mut doc, T::Skin, &[])?;
+    let key = doc
+        .skeletal_document()
+        .slot(&slot.id)
+        .unwrap()
+        .setup_placeholder_id
+        .clone()
+        .unwrap();
+    let mut editor = support::editor_from_document(doc);
+    let id = || uuid::Uuid::new_v4().to_string();
+    let motion = id();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    support::publish_host(
+        &host,
+        client,
+        session,
+        "Author the imported model",
+        |edit| {
+            edit.edit_rig(RigEdit::SetSkinMapping {
+                skin: skin.id.clone(),
+                slot: slot.id.clone(),
+                placeholder: key.clone(),
+                target: Some(SkinMappingTarget::Mesh(mesh.id.clone())),
+            })?;
+            edit.edit_motion(MotionEdit::Create {
+                id: motion.clone(),
+                name: "Wave".into(),
+                registration_id: id(),
+                destination: MotionContainer::Root,
+            })?;
+            edit.edit_motion_curve(
+                &motion,
+                MotionCurveEdit::WriteBoneKey {
+                    bone: bone.id.clone(),
+                    channel: BoneChannel::Rotation,
+                    track_id: id(),
+                    key_id: id(),
+                    time: 0.5,
+                    value: Some(45.),
+                },
+            )
+        },
+    )?;
+    editor.sync_runtime()?;
+    let authored = editor.document().unwrap().skeletal_document();
+    let mapping = &authored.skin(&skin.id).unwrap().entries[0];
+    assert_eq!(
+        (&mapping.slot_id, &mapping.placeholder_id),
+        (&slot.id, &key)
+    );
+    assert_eq!(
+        authored
+            .rig_attachment(&mapping.attachment_id)
+            .unwrap()
+            .mesh_id,
+        mesh.id
+    );
+    let clip = SkeletalClip::bind_motion(&authored, &motion)?;
+    assert_eq!(clip.sample(0.5)?.locals[0].rotation, 45.);
     Ok(())
 }

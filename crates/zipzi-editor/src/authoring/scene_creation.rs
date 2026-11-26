@@ -48,7 +48,6 @@ pub(crate) fn creation_error(error: &anyhow::Error) -> String {
         Some("SELECT_SLOT_BONE") => t!("skeletal.select_bone").into_owned(),
         Some("SELECT_PLACEHOLDER_SLOT") => t!("skeletal.select_slot").into_owned(),
         Some("EXPECTED_BONE_OR_PART") => t!("authoring.expected_bone_or_part").into_owned(),
-        Some("RIG_PART_MISMATCH") => t!("authoring.rig_part_mismatch").into_owned(),
         _ => super::authoring_error(error),
     }
 }

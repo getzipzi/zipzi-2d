@@ -3,7 +3,7 @@ use crate::types::error;
 use serde::Serialize;
 use serde_json::{json, Value};
 use zipzi_contract::kernel::AssetRecord;
-use zipzi_contract::skeleton::{RigAttachmentRecord, SkinRecord, Slot};
+use zipzi_contract::skeleton::{RigAttachmentRecord, RigConstraint, SkinRecord, Slot};
 use zipzi_contract::{
     authoring::ObjectKind, document::*, kernel_wire::Query, model::*, physics_document::*,
 };
@@ -79,7 +79,8 @@ record!(
     PhysicsInput,
     PhysicsOutput,
     PhysicsNode,
-    Slot
+    Slot,
+    RigConstraint
 );
 impl<T: Serialize> Record for ReferenceEntry<T> {
     fn id(&self) -> &str {
@@ -136,6 +137,10 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
         ObjectKind::Transform => iter!(s.transform_order().iter().filter_map(|id| s.transform(id))),
         ObjectKind::Bone => iter!(s.bone_order().iter().filter_map(|id| s.bone_record(id))),
         ObjectKind::Slot => iter!(s.slot_order().iter().filter_map(|id| s.slot(id))),
+        ObjectKind::SkeletalConstraint => iter!(s
+            .skeletal_constraint_order()
+            .iter()
+            .filter_map(|id| s.skeletal_constraint(id))),
         ObjectKind::Skin => iter!(s.skin_order().iter().filter_map(|id| s.skin_record(id))),
         ObjectKind::RigAttachment => iter!(s
             .rig_attachment_order()
@@ -374,6 +379,9 @@ pub(crate) fn read(
                 let record = match address.kind {
                     ObjectKind::Bone => s.bone_record(&address.id).map(|r| r as &dyn Record),
                     ObjectKind::Slot => s.slot(&address.id).map(|r| r as &dyn Record),
+                    ObjectKind::SkeletalConstraint => {
+                        s.skeletal_constraint(&address.id).map(|r| r as &dyn Record)
+                    }
                     ObjectKind::Skin => s.skin_record(&address.id).map(|r| r as &dyn Record),
                     ObjectKind::RigAttachment => s
                         .rig_attachment_record(&address.id)

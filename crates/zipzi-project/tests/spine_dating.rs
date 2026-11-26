@@ -88,7 +88,10 @@ fn native_roundtrip_preserves_bone_display_and_region_identity() {
     );
     assert_eq!(rig.region_attachments, [rig.attachments[0].id.clone()]);
     let state = support::prepare(&actor.document, |builder| {
-        builder.set_rig(Some(rig.clone()))
+        builder.replace_bone(
+            rig.bone(&bone).unwrap().clone(),
+            rig.bone_display.get(&bone).cloned(),
+        )
     });
     let bytes = support::native_bytes_with_resources(&state, &actor.resources);
     let reopened = support::load_native(&bytes).unwrap();
@@ -98,9 +101,13 @@ fn native_roundtrip_preserves_bone_display_and_region_identity() {
         rig.region_attachments
     );
     let mut old = support::project_json(&bytes);
-    let display = old["document"]["rig"]["bone_display"][&bone]
-        .as_object_mut()
+    let record = old["document"]["bones"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|record| record["bone"]["id"] == bone)
         .unwrap();
+    let display = record["display"].as_object_mut().unwrap();
     display.remove("icon_size").unwrap();
     display.remove("icon_rotation").unwrap();
     let temp = tempfile::tempdir().unwrap();

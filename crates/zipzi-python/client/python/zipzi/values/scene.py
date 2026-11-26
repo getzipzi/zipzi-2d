@@ -8,6 +8,7 @@ from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
 from . import meshes as meshes
+from . import motion as motion
 from . import pose as pose
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -79,6 +80,8 @@ class BoneRecord(Value):
     """A bone and its optional authored viewport appearance.
     """
     _type = 'BoneRecord'
+    part_id: PartId
+    skin_required: bool = field(default_factory=lambda: _default(BoneRecord, 'skin_required'))
     bone: Bone
     display: BoneDisplay | None = None
 
@@ -374,10 +377,25 @@ class RigAttachmentRecord(Value):
     """Geometry and playback inputs associated with one skeletal attachment.
     """
     _type = 'RigAttachmentRecord'
+    region: bool = field(default_factory=lambda: _default(RigAttachmentRecord, 'region'))
     attachment: Attachment
     control: ControlShape | None = None
     sequence: AttachmentSequence | None = None
     timeline_source: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigConstraint(Value):
+    """RigConstraint contract value.
+    """
+    _type = 'RigConstraint'
+    id: str
+    name: str
+    target: str
+    bones: tuple[str, ...]
+    kind: common.ConstraintKind
+    globals: tuple[motion.ConstraintChannel, ...] = field(default_factory=lambda: _default(RigConstraint, 'globals'))
+    setup: Mapping[str, float]
+    skin_required: bool
 
 class RigEdit(Value):
     """RigEdit variants; inspect subclasses for constructors.
@@ -530,6 +548,13 @@ class RigEditRemoveMeshAttachment(RigEdit):
     """
     _variant = 'remove_mesh_attachment'
     attachment: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditPutConstraint(RigEdit):
+    """Replace one skeletal constraint in place, preserving its identity and solve order.
+    """
+    _variant = 'put_constraint'
+    constraint: RigConstraint
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
@@ -741,6 +766,28 @@ class TransformId(Value):
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class TransformMapping(Value):
+    """TransformMapping contract value.
+    """
+    _type = 'TransformMapping'
+    from_: TransformProperty
+    to: TransformProperty
+    origin: float
+    offset: float
+    scale: float
+    max: float
+
+class TransformProperty(StrEnum):
+    """TransformProperty choices.
+    """
+    ROTATE = 'rotate'
+    X = 'x'
+    Y = 'y'
+    SCALE_X = 'scaleX'
+    SCALE_Y = 'scaleY'
+    SHEAR_Y = 'shearY'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class WarpAuthoringSettings(Value):
     """Persistent editing mode, reform policy and optional controller density for a Warp.
 
@@ -869,17 +916,18 @@ __all__ = [
     'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot', 'DeformerOriginalSource',
     'EditorState', 'ExportSettings', 'Inherit', 'ModelSetup',
     'ObjectEditorState', 'Part', 'PartId', 'Placeholder',
-    'RigAttachmentRecord', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
-    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotOrder',
-    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
-    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlAttachment',
-    'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping', 'RigEditRemoveMeshAttachment',
-    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
-    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
-    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
-    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
+    'RigAttachmentRecord', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
+    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlAttachment', 'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RotationPose', 'RotationTransform',
+    'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetAttachment',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SpaceParentId',
+    'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform', 'TransformData',
+    'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'TransformMapping',
+    'TransformProperty', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
     'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
     'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
 ]

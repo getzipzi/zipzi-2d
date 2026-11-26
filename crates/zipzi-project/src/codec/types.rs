@@ -439,8 +439,10 @@ fn is_enabled(value: &bool) -> bool {
 #[derive(Serialize, Deserialize)]
 #[serde(bound(deserialize = "M: Deserialize<'de>"))]
 pub(super) struct DocumentWire<M = MotionClip> {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) rig: Option<zipzi_core::skeleton::Rig>,
+    #[serde(default, skip_serializing_if = "Present::is_absent")]
+    pub(super) rig: Present<Option<zipzi_core::skeleton::Rig>>,
+    #[serde(flatten)]
+    pub(super) skeletal: zipzi_core::skeleton::SkeletalRecords,
     pub(super) id: String,
     pub(super) export_settings: zipzi_core::ExportSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]

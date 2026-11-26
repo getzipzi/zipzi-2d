@@ -212,20 +212,20 @@ fn frames_follow_slot_order_pose_skin_and_visibility_without_changing_the_snapsh
     assert!(frame.drawables.iter().all(|d| !d.visible));
 }
 #[test]
-fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
+fn editing_bones_invalidates_only_the_new_snapshot() {
     let doc = DocumentState::from_owned(setup()).unwrap();
-    let original = doc.rig().unwrap().clone();
+    let original = doc.bone(&id(6)).unwrap().clone();
     let mut builder = doc.builder();
-    builder.set_rig(Some(original.clone())).unwrap();
+    builder.replace_bone(original.clone(), None).unwrap();
     let same = builder.freeze().unwrap();
     assert!(same.writes.is_empty());
     let old = doc.prepared_rig().unwrap().unwrap();
-    let mut rig = original;
-    rig.bones[0].setup.x = 7.;
+    let mut bone = original;
+    bone.setup.x = 7.;
     let mut edit = doc.builder();
-    edit.set_rig(Some(rig)).unwrap();
+    edit.replace_bone(bone, None).unwrap();
     let changed = edit.freeze().unwrap();
-    assert!(!changed.writes.root_changed(RootDomain::Rig));
+    assert!(!changed.writes.root_changed(RootDomain::SkinSettings));
     assert_eq!(
         changed.writes.records(),
         &[RecordWrite {
@@ -250,16 +250,6 @@ fn replacing_and_removing_the_single_rig_invalidate_only_the_new_snapshot() {
             .origin,
         [10., 0.]
     );
-    let mut edit = changed.state.builder();
-    for id in changed.state.mesh_order() {
-        let mut mesh = changed.state.mesh(id).unwrap().clone();
-        mesh.parent_id = None;
-        edit.replace_mesh(mesh).unwrap();
-    }
-    edit.set_rig(None).unwrap();
-    let clear = edit.freeze().unwrap().state;
-    assert!(clear.prepared_rig().unwrap().is_none());
-    assert!(doc.rig().is_some());
 }
 
 #[test]
@@ -284,7 +274,7 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
         }]
     );
     assert!(!changed.writes.animation_inputs_changed());
-    assert!(!changed.writes.root_changed(RootDomain::Rig));
+    assert!(!changed.writes.root_changed(RootDomain::SkinSettings));
     assert_eq!(
         changed.state.evaluation_layout_id(),
         doc.evaluation_layout_id()
@@ -310,23 +300,27 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
 }
 
 #[test]
-fn bulk_rig_import_checks_display_values_for_current_and_legacy_entries() {
-    let doc = DocumentState::from_owned(setup()).unwrap();
+fn legacy_display_admission_validates_owned_entries() {
     for n in [5, 99] {
-        let mut rig = doc.rig().unwrap().clone();
-        rig.bone_display.insert(
+        let mut input = setup();
+        input.rig.as_mut().unwrap().bone_display.insert(
             id(n),
             BoneDisplay {
                 icon_rotation: f32::NAN,
                 ..Default::default()
             },
         );
-        let mut edit = doc.builder();
-        assert_eq!(
-            edit.set_rig(Some(rig)).unwrap_err().code,
-            "INVALID_BONE_DISPLAY"
-        );
-        assert!(edit.freeze().is_err());
+        let result = DocumentState::from_owned(input);
+        if n == 5 {
+            assert_eq!(result.unwrap_err().code, "INVALID_BONE_DISPLAY");
+        } else {
+            assert!(!result
+                .unwrap()
+                .rig()
+                .unwrap()
+                .bone_display
+                .contains_key(&id(n)));
+        }
     }
 }
 
@@ -434,6 +428,104 @@ fn deleting_a_bone_branch_preserves_sibling_order_and_the_original_snapshot() {
         .iter()
         .map(|bone| &bone.id)
         .eq(&[6, 5, 70, 71, 72].map(id)));
+}
+
+#[test]
+fn moving_an_attachment_in_a_blank_document_returns_a_missing_record_error() {
+    let doc = DocumentState::new(id(1), Default::default()).unwrap();
+    assert_eq!(
+        doc.builder()
+            .move_rig_attachment(&id(15), &id(10))
+            .unwrap_err()
+            .code,
+        "MISSING_RIG_ATTACHMENT"
+    );
+}
+
+#[test]
+fn native_slot_admission_preserves_order_and_reserves_every_placeholder_id() {
+    let input = || {
+        let mut input = setup();
+        let count = 512;
+        input.skeletal.slots = (0..count).map(|i| slot(1000 + i, Some(2000 + i))).collect();
+        input
+    };
+    let valid = DocumentState::from_owned(input()).unwrap();
+    assert_eq!(valid.slot_order().last(), Some(&id(1511)));
+    assert_eq!(valid.slot(&id(1511)).unwrap().placeholders[0].id, id(2511));
+    // Cross the batch boundary, precede a colliding slot, or repeat a placeholder.
+    for duplicate in [11, 1511, 2511] {
+        let mut input = input();
+        input.skeletal.slots[0].placeholders[0].id = id(duplicate);
+        assert_eq!(
+            DocumentState::from_owned(input).unwrap_err().code,
+            "DUPLICATE_ID"
+        );
+    }
+}
+
+#[test]
+fn skin_activation_checks_only_parts_of_changed_members() {
+    use zipzi_core::skeleton::{BoneRecord, ConstraintKind, RigConstraint};
+
+    let mut input = setup();
+    input.parts.push(Part {
+        id: id(40),
+        runtime_id: "free".into(),
+        ..Default::default()
+    });
+    input.skeletal.bones.push(BoneRecord {
+        part_id: id(40).into(),
+        bone: bone(41, None, 0.),
+        display: None,
+        skin_required: true,
+    });
+    input.skeletal.skeletal_constraints.push(RigConstraint {
+        id: id(42),
+        name: "Follow".into(),
+        target: id(5),
+        bones: vec![id(41)],
+        kind: ConstraintKind::Ik {
+            scale_y: Default::default(),
+        },
+        setup: Default::default(),
+        globals: vec![],
+        skin_required: true,
+    });
+    let doc = DocumentState::from_owned(input).unwrap();
+    let mut draft = doc.builder();
+    draft
+        .set_skin_activation(&id(18), vec![id(5)], vec![id(42)])
+        .unwrap();
+    let mut flags = doc.editor_state().clone();
+    flags.objects.entry(id(2)).or_default().locked = true;
+    draft.set_editor_state(flags).unwrap();
+    let locked = draft.freeze().unwrap().state;
+    for (skin, bones, constraints) in [
+        (18, vec![], vec![id(42)]),
+        (18, vec![id(5)], vec![]),
+        (19, vec![id(5)], vec![]),
+        (19, vec![], vec![id(42)]),
+    ] {
+        let mut draft = locked.builder();
+        assert_eq!(
+            draft
+                .set_skin_activation(&id(skin), bones, constraints)
+                .unwrap_err()
+                .code,
+            "OBJECT_LOCKED"
+        );
+        assert!(draft.freeze().is_err());
+    }
+    let mut draft = locked.builder();
+    draft
+        .set_skin_activation(&id(18), vec![id(5), id(41)], vec![id(42)])
+        .unwrap();
+    let edited = draft.freeze().unwrap().state;
+    assert_eq!(
+        edited.skin_record(&id(18)).unwrap().bones.as_deref(),
+        Some([id(5), id(41)].as_slice())
+    );
 }
 
 #[test]
@@ -591,10 +683,10 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
     {
         assert!((p.x - q.x).hypot(p.y - q.y) < 2e-5);
     }
-    let mut singular = bound.rig().unwrap().clone();
-    singular.bones[1].setup.scale_x = 0.;
+    let mut singular = bound.bone(&id(5)).unwrap().clone();
+    singular.setup.scale_x = 0.;
     let mut builder = base.builder();
-    builder.set_rig(Some(singular)).unwrap();
+    builder.replace_bone(singular, None).unwrap();
     let singular = builder.freeze().unwrap().state;
     assert_eq!(
         bind_preserving(&singular, &[30], 5).unwrap_err().code,
@@ -774,8 +866,19 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         .setup
         .insert(zipzi_core::skeleton::ConstraintChannel::Mix, 0.);
     let mut builder = source.builder();
-    builder.set_rig(Some(inactive)).unwrap();
-    let inactive = builder.freeze().unwrap().state;
+    builder
+        .replace_skeletal_constraint(inactive.constraints.remove(0))
+        .unwrap();
+    let frozen = builder.freeze().unwrap();
+    assert_eq!(
+        frozen.writes.records(),
+        &[RecordWrite {
+            domain: RecordDomain::SkeletalConstraint,
+            id: source.skeletal_constraint_order()[0].clone(),
+            change: RecordChange::Replaced,
+        }]
+    );
+    let inactive = frozen.state;
     let mut root_only = context;
     root_only.parameter_values.remove(&id(53));
     preserve(
@@ -842,12 +945,19 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
         {
             assert!((p.x - q.x).hypot(p.y - q.y) < 2e-6, "{p:?} != {q:?}");
         }
-        let mut builder = doc.builder();
-        builder.set_rig(None).unwrap();
-        assert!(
-            builder.freeze().is_err(),
-            "Deleting a referenced bone would orphan local positions"
-        );
+        let request = zipzi_core::document::DeletionRequest {
+            roots: vec![doc
+                .deletion_target(zipzi_contract::authoring::ObjectKind::Bone, &id(5))
+                .unwrap()],
+            ..Default::default()
+        };
+        let report = doc
+            .analyze_deletion(&request, Default::default(), &Default::default())
+            .unwrap();
+        assert!(report
+            .structural_blockers
+            .iter()
+            .any(|blocker| blocker.object_id == id(30)));
     }
 }
 
@@ -869,6 +979,8 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
             frames: vec![sequence],
         },
     );
+    let mut uv_only = setup();
+    uv_only.rig = owned.rig.clone();
     let state = DocumentState::from_owned(owned).unwrap();
     let mut channels = RigPoseChannels::default();
     channels
@@ -898,15 +1010,13 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         bind_preserving(&state, &[20], 5).unwrap_err().code,
         "ATTACHMENT_OWNS_GEOMETRY"
     );
-    let mut rig = state.rig().unwrap().clone();
+    let rig = uv_only.rig.as_mut().unwrap();
     std::sync::Arc::make_mut(&mut rig.sequences)
         .get_mut(&id(15))
         .unwrap()
         .frames[0]
         .positions = None;
-    let mut builder = state.builder();
-    builder.set_rig(Some(rig)).unwrap();
-    let uv_only = builder.freeze().unwrap().state;
+    let uv_only = DocumentState::from_owned(uv_only).unwrap();
     assert!(bind_preserving(&uv_only, &[20], 5).is_ok());
 }
 
@@ -979,7 +1089,7 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
     .unwrap();
     assert!(outcome.affected.contains(&id(15)));
     let frozen = builder.freeze().unwrap();
-    assert!(!frozen.writes.root_changed(RootDomain::Rig));
+    assert!(!frozen.writes.root_changed(RootDomain::SkinSettings));
     assert!(frozen.writes.records().contains(&RecordWrite {
         domain: RecordDomain::RigAttachment,
         id: id(15),
@@ -1098,7 +1208,7 @@ fn measure_bone_display_and_setup_edits() {
             assert_eq!(result.writes.records().len(), 1);
             assert_eq!(result.writes.records()[0].domain, RecordDomain::Bone);
             assert_eq!(result.writes.records()[0].id, id);
-            assert!(!result.writes.root_changed(RootDomain::Rig));
+            assert!(!result.writes.root_changed(RootDomain::SkinSettings));
             assert_eq!(
                 result.state.evaluation_layout_id() == state.evaluation_layout_id(),
                 display_only
@@ -1121,4 +1231,174 @@ fn measure_bone_display_and_setup_edits() {
             totals[189]
         );
     }
+}
+
+#[test]
+fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
+    use zipzi_core::skeleton::{BoneInfluence, MeshSkinning, WeightedVertex};
+    let mut input = setup();
+    input.parts.push(Part {
+        id: id(40),
+        runtime_id: "other_part".into(),
+        ..Default::default()
+    });
+    input.meshes.push(Mesh {
+        part_id: id(40),
+        ..mesh(30)
+    });
+    let doc = DocumentState::from_owned(input).unwrap();
+    let mut draft = doc.builder();
+    draft
+        .create_bone(id(40).into(), bone(41, None, 2.))
+        .unwrap();
+    for n in 42..=44 {
+        let mut empty = slot(n, None);
+        empty.bone_id = id(41);
+        draft.create_slot(empty).unwrap();
+    }
+    let doc = draft.freeze().unwrap().state;
+
+    let mut weighted = doc.mesh(&id(30)).unwrap().clone();
+    weighted.skinning = Some(std::sync::Arc::new(MeshSkinning::from(
+        weighted
+            .vertex_ids
+            .iter()
+            .map(|&vertex_id| WeightedVertex {
+                vertex_id,
+                influences: vec![BoneInfluence {
+                    bone_id: id(5),
+                    local: Vec2::default(),
+                    weight: 1.,
+                }],
+            })
+            .collect::<Vec<_>>(),
+    )));
+    let mut wrong = doc.builder();
+    wrong.replace_mesh(weighted.clone()).unwrap();
+    assert_eq!(wrong.freeze().unwrap_err().code, "INVALID_RIG");
+    assert!(doc.mesh(&id(30)).unwrap().skinning.is_none());
+
+    let mut wrong = doc.builder();
+    wrong
+        .create_rig_attachment(attachment(31, 10, 30), None)
+        .unwrap();
+    assert_eq!(wrong.freeze().unwrap_err().code, "INVALID_RIG");
+    assert!(doc.rig_attachment(&id(31)).is_none());
+
+    let mut right = doc.builder();
+    weighted.part_id = id(2);
+    right.replace_mesh(weighted).unwrap();
+    right
+        .create_rig_attachment(attachment(31, 10, 30), None)
+        .unwrap();
+    let valid = right.freeze().unwrap().state;
+    assert_eq!(valid.rig_attachment(&id(31)).unwrap().slot_id, id(10));
+
+    let groups = vec![
+        zipzi_core::draw_order::DrawOrderGroup {
+            owner: String::new(),
+            items: vec![id(2), id(40)],
+            min_order: 0,
+            max_order: 0,
+        },
+        zipzi_core::draw_order::DrawOrderGroup {
+            owner: id(2),
+            items: vec![id(20), id(21), id(22), id(30)],
+            min_order: 0,
+            max_order: 0,
+        },
+        zipzi_core::draw_order::DrawOrderGroup {
+            owner: id(40),
+            items: vec![],
+            min_order: 0,
+            max_order: 0,
+        },
+    ];
+    let mut draft = valid.builder();
+    draft.set_draw_order_groups(Some(groups.clone())).unwrap();
+    let valid = draft.freeze().unwrap().state;
+    let channels = zipzi_core::skeleton::RigPoseChannels {
+        draw_order: [12, 42, 43, 44, 10, 13].map(id).to_vec(),
+        ..Default::default()
+    };
+    let mut frame = DrawableFrame::default();
+    assert!(FrameEvaluator::default()
+        .evaluate_rig(
+            &valid,
+            &Default::default(),
+            RigPoseInput {
+                channels: Some(&channels),
+                ..Default::default()
+            },
+            &mut frame
+        )
+        .is_ok());
+    assert!(draw(&frame, 20).render_order < draw(&frame, 22).render_order);
+    let mut wrong_groups = groups;
+    wrong_groups[1].items.pop();
+    wrong_groups[2].items.push(id(30));
+    let mut wrong = valid.builder();
+    let result = wrong
+        .set_draw_order_groups(Some(wrong_groups))
+        .and_then(|()| wrong.freeze().map(|_| ()));
+    assert!(result.is_err());
+    assert!(valid.draw_order_groups().as_ref().unwrap()[1]
+        .items
+        .contains(&id(30)));
+    assert!(valid.mesh(&id(30)).unwrap().skinning.is_some());
+}
+
+#[test]
+fn deleting_the_last_bone_keeps_an_independent_mesh_and_empty_skin() {
+    use zipzi_contract::authoring::ObjectKind;
+    use zipzi_core::document::DeletionRequest;
+    let fixture = setup();
+    let input = OwnedDocument {
+        id: fixture.id,
+        parts: fixture.parts,
+        assets: fixture.assets,
+        meshes: vec![mesh(30)],
+        ..Default::default()
+    };
+    let base = DocumentState::from_owned(input).unwrap();
+    let mut draft = base.builder();
+    draft
+        .create_skin(Skin {
+            id: id(18),
+            name: "Empty".into(),
+            entries: vec![],
+        })
+        .unwrap();
+    let with_skin = draft.freeze().unwrap().state;
+    let mut draft = with_skin.builder();
+    draft.create_bone(id(2).into(), bone(5, None, 0.)).unwrap();
+    let with_bone = draft.freeze().unwrap().state;
+    let mut draft = with_bone.builder();
+    draft
+        .edit_deletion(
+            &DeletionRequest {
+                roots: vec![with_bone.deletion_target(ObjectKind::Bone, &id(5)).unwrap()],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+    let removed = draft.freeze().unwrap();
+    assert_eq!(
+        removed.writes.records(),
+        &[RecordWrite {
+            domain: RecordDomain::Bone,
+            id: id(5),
+            change: RecordChange::Deleted,
+        }]
+    );
+    assert!(removed.state.bone_order().is_empty());
+    assert_eq!(removed.state.skin(&id(18)), with_skin.skin(&id(18)));
+    assert_eq!(removed.state.mesh(&id(30)), with_skin.mesh(&id(30)));
+    let mut frame = DrawableFrame::default();
+    assert!(FrameEvaluator::default()
+        .evaluate(&removed.state, &Default::default(), &mut frame)
+        .is_ok());
+    assert!(draw(&frame, 30).visible);
 }

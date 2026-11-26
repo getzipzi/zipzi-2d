@@ -28,12 +28,15 @@ pub fn native_bytes_with_resources(state: &DocumentState, resources: &ResourceVi
 }
 
 pub fn load_native(bytes: &[u8]) -> Result<DocumentState, Status> {
+    load_native_with_resources(bytes).map(|loaded| loaded.document)
+}
+
+pub fn load_native_with_resources(bytes: &[u8]) -> Result<zipzi_project::LoadedProject, Status> {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("model.zipzi");
     std::fs::write(&path, bytes).unwrap();
     ProjectIo::new(root.path(), ResourceStore::default())
         .load(&path, || true)
-        .map(|loaded| loaded.document)
         .map_err(Into::into)
 }
 

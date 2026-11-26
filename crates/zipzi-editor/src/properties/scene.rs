@@ -17,7 +17,7 @@ fn fields(kind: ObjectKind) -> FormDefinition {
         return part_fields();
     }
     use FieldEditor::*;
-    use zipzi_editor_core::property::{glue, offscreen, texture};
+    use zipzi_editor_core::property::{SKELETAL_CONSTRAINT_NAME, glue, offscreen, texture};
     if kind == ObjectKind::Glue {
         return FormDefinition {
             fields: vec![
@@ -35,6 +35,7 @@ fn fields(kind: ObjectKind) -> FormDefinition {
             (offscreen::ENABLED, "properties.enabled", Toggle),
         ],
         ObjectKind::Texture => &[(texture::NAME, "properties.name", Text)],
+        ObjectKind::RigConstraint => &[(SKELETAL_CONSTRAINT_NAME, "properties.name", Text)],
         _ => &[],
     };
     FormDefinition::new(fields)

@@ -125,7 +125,7 @@ impl ParentMap {
 }
 impl Model<'_> {
     pub(crate) fn reparent_drivers(&self, id: &str) -> Result<Vec<String>, Status> {
-        if let Some(rig) = self.bone_rig(id) {
+        if let Some(rig) = self.content.rig.filter(|_| self.bone_part(id).is_some()) {
             let slot = rig
                 .bones
                 .iter()
@@ -406,7 +406,7 @@ impl Model<'_> {
         }
         if !edit.parent_id.is_empty()
             && self.get_transform(&edit.parent_id).is_none()
-            && self.bone_rig(&edit.parent_id).is_none()
+            && self.bone_part(&edit.parent_id).is_none()
         {
             return Err(Status::error("MISSING_TRANSFORM", &edit.parent_id));
         }
@@ -508,11 +508,17 @@ impl Model<'_> {
                             self, rig, a,
                         ))
                 {
-                    return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY", format!("{}: weights, deform keys or sequence positions require the original geometry space", a.mesh_id)));
+                    return Err(Status::error(
+                        "ATTACHMENT_OWNS_GEOMETRY",
+                        format!(
+                            "{}: weights, deform keys or sequence positions require the original geometry space",
+                            a.mesh_id
+                        ),
+                    ));
                 }
             }
         }
-        if self.bone_rig(&edit.parent_id).is_some() {
+        if self.bone_part(&edit.parent_id).is_some() {
             for id in &changing {
                 let part = if let Some(mesh) = self.get_mesh(id) {
                     mesh.part_id.as_str()
@@ -544,7 +550,7 @@ impl Model<'_> {
                 }
             }
             let destination = self.reparent_parent_map(&edit.parent_id, context, domain, false)?;
-            if self.bone_rig(&edit.parent_id).is_some() {
+            if self.bone_part(&edit.parent_id).is_some() {
                 destination.inverse(Vec2::default())?;
             }
         }

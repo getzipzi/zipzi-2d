@@ -39,7 +39,7 @@ impl AssetIds<'_> {
 }
 #[derive(Clone)]
 pub(crate) struct ModelContent<'a> {
-    pub rig: Option<&'a crate::skeleton::Rig>,
+    pub rig: Option<&'a crate::skeleton::Skeleton>,
     pub bones: RecordView<'a, crate::skeleton::BoneRecord>,
     pub source_canvas: Option<Canvas>,
     pub id: &'a String,

@@ -172,6 +172,8 @@ fn bone_commands_and_query_share_an_identity_through_history() {
     assert_eq!(
         read(&rt, changed.version),
         BoneRecord {
+            part_id: id(2).into(),
+            skin_required: false,
             bone: bone.clone(),
             display: Some(display)
         }
@@ -180,6 +182,8 @@ fn bone_commands_and_query_share_an_identity_through_history() {
     assert_eq!(
         read(&rt, undone.version),
         BoneRecord {
+            part_id: id(2).into(),
+            skin_required: false,
             bone,
             display: None
         }

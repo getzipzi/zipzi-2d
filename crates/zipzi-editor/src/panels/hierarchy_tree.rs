@@ -7,15 +7,15 @@ mod visibility;
 
 use super::sorting::{self, SortItem, SortState};
 use super::toolbar::{PanelToolbar, PanelToolbarPopover, PanelToolbarSearch};
-use crate::{EditorView, t};
-use filter::{TreeFilter, VisibleRow, highlight_ranges, node_key, visible_rows};
+use crate::{t, EditorView};
+use filter::{highlight_ranges, node_key, visible_rows, TreeFilter, VisibleRow};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     dock::{BasePanel, Panel, PanelEvent},
     input::{InputEvent, InputState},
+    ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt,
 };
 use gpui_kit::{prelude::*, *};
 use state_sweep::{StateColumn, StateSweep};
@@ -67,8 +67,8 @@ fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{DevicePixels, SvgSize, TestAppContext, size};
-    use zipzi_editor_render::bone_icons::{ARTWORK_SIZE, MASK_SIZE, get};
+    use gpui_kit::{size, DevicePixels, SvgSize, TestAppContext};
+    use zipzi_editor_render::bone_icons::{get, ARTWORK_SIZE, MASK_SIZE};
 
     #[gpui_kit::test]
     fn bone_tree_icons_rasterize_aligned_antialiased_masks(cx: &mut TestAppContext) {
@@ -245,7 +245,11 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
     }
 
     fn prefix() -> &'static str {
-        if DEFORMER { "deformer" } else { "parts" }
+        if DEFORMER {
+            "deformer"
+        } else {
+            "parts"
+        }
     }
 
     #[cfg(test)]
@@ -260,7 +264,6 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                 Mesh,
                 WarpDeformer,
                 RotationDeformer,
-                Skeletal(zipzi_editor_core::ObjectKind::Rig),
                 Skeletal(zipzi_editor_core::ObjectKind::Bone),
             ]
         } else {
@@ -271,7 +274,6 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                     Mesh,
                     WarpDeformer,
                     RotationDeformer,
-                    Skeletal(K::Rig),
                     Skeletal(K::Bone),
                     Skeletal(K::Slot),
                     Skeletal(K::Placeholder),
@@ -566,7 +568,11 @@ impl<const DEFORMER: bool> Focusable for HierarchyTreePanel<DEFORMER> {
 }
 impl<const DEFORMER: bool> BasePanel for HierarchyTreePanel<DEFORMER> {
     fn panel_name(&self) -> &'static str {
-        if DEFORMER { "Deformers" } else { "PartsTree" }
+        if DEFORMER {
+            "Deformers"
+        } else {
+            "PartsTree"
+        }
     }
     fn zoomable(&self, _: &App) -> bool {
         false
@@ -843,7 +849,6 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                             TreeNodeKind::Skeletal(kind) => {
                                                 use zipzi_editor_core::ObjectKind as K;
                                                 Icon::new(match kind {
-                                                    K::Rig => IconName::Network,
                                                     K::Slot => IconName::CircleDot,
                                                     K::Placeholder => IconName::SquareDashed,
                                                     K::RigAttachment if node.mesh_attachment => IconName::Grid2x2,

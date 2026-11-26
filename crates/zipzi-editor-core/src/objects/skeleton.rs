@@ -1,44 +1,33 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
-use serde_json::{Value, json};
-use zipzi_core::skeleton::{ConstraintKind, PreparedRig, Rig};
+use serde_json::{json, Value};
+use zipzi_core::skeleton::{ConstraintKind, PreparedRig, Skeleton};
 use zipzi_core::state::DocumentState;
 
 impl ObjectIndex {
     pub(super) fn add_skeleton(
         &mut self,
         model: &DocumentState,
-        rig: &Rig,
+        rig: &Skeleton,
         prepared: Option<&PreparedRig>,
     ) {
-        let root = ObjectRef::new(K::Rig, &rig.id);
-        self.add(
-            root.clone(),
-            "Rig",
-            json!({
-                "bones": rig.bones.len(),
-                "slots": rig.slots.len(),
-                "default_skin": rig.default_skin_id,
-                "setup_skins": rig.setup_skins,
-            }),
-            None,
-        );
-        self.ref_edge(&root, R::PartOwner, K::Part, rig.part_id.as_str());
         for (i, b) in rig.bones.iter().enumerate() {
-            let parent = b
-                .parent_id
-                .as_ref()
-                .map(|id| ObjectRef::new(K::Bone, id))
-                .unwrap_or_else(|| root.clone());
+            let parent = b.parent_id.as_ref().map(|id| ObjectRef::new(K::Bone, id));
+            let part = rig.bone_part(&b.id).expect("bone owner");
             let mut properties = json!(b);
             if let Some(w) = prepared.and_then(|p| p.setup_worlds().get(i)) {
                 properties["setup_world"] =
                     json!({"origin":w.origin, "x_axis":w.x_axis, "y_axis":w.y_axis});
             }
-            self.rig_child(K::Bone, &b.id, &b.name, properties, parent);
+            properties["part_id"] = json!(part);
+            let bone = self.skeletal_object(K::Bone, &b.id, &b.name, properties, parent);
+            self.ref_edge(&bone, R::PartOwner, K::Part, part);
+            if let Some(parent) = &b.parent_id {
+                self.ref_edge(&bone, R::DeformParent, K::Bone, parent);
+            }
         }
         for (order, slot) in rig.slots.iter().enumerate() {
-            let obj = self.rig_child(
+            let obj = self.skeletal_object(
                 K::Slot,
                 &slot.id,
                 &slot.name,
@@ -48,20 +37,20 @@ impl ObjectIndex {
                     "setup_placeholder": slot.setup_placeholder_id,
                     "color": slot.color,
                 }),
-                ObjectRef::new(K::Bone, &slot.bone_id),
+                Some(ObjectRef::new(K::Bone, &slot.bone_id)),
             );
             for p in &slot.placeholders {
-                self.rig_child(
+                self.skeletal_object(
                     K::Placeholder,
                     &p.id,
                     &p.name,
                     json!({"slot":slot.id}),
-                    obj.clone(),
+                    Some(obj.clone()),
                 );
             }
         }
         for skin in &rig.skins {
-            let obj = self.rig_child(
+            let obj = self.skeletal_object(
                 K::Skin,
                 &skin.id,
                 &skin.name,
@@ -72,7 +61,7 @@ impl ObjectIndex {
                     "setup_active": rig.setup_skins.contains(&skin.id),
                     "default": rig.default_skin_id.as_ref() == Some(&skin.id),
                 }),
-                root.clone(),
+                None,
             );
             for entry in &skin.entries {
                 self.edge(
@@ -85,17 +74,17 @@ impl ObjectIndex {
         }
         let regions: std::collections::HashSet<_> = rig.region_attachments.iter().collect();
         for attachment in &rig.attachments {
-            let obj = self.rig_child(
+            let obj = self.skeletal_object(
                 K::RigAttachment,
                 &attachment.id,
                 &attachment.name,
                 json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":rig.controls.get(&attachment.id).is_some_and(|c| c.skinning.is_some()) || model.mesh(&attachment.mesh_id).is_some_and(|mesh| mesh.skinning.is_some())}),
-                ObjectRef::new(K::Slot, &attachment.slot_id),
+                Some(ObjectRef::new(K::Slot, &attachment.slot_id)),
             );
             self.ref_edge(&obj, R::Resource, K::Mesh, &attachment.mesh_id);
         }
         for (order, c) in rig.constraints.iter().enumerate() {
-            let obj = self.rig_child(
+            let obj = self.skeletal_object(
                 K::RigConstraint,
                 &c.id,
                 &c.name,
@@ -106,7 +95,7 @@ impl ObjectIndex {
                     "bones": c.bones,
                     "setup": c.setup,
                 }),
-                root.clone(),
+                None,
             );
             self.ref_edge(
                 &obj,
@@ -123,17 +112,19 @@ impl ObjectIndex {
             }
         }
     }
-    fn rig_child(
+    fn skeletal_object(
         &mut self,
         kind: K,
         id: &str,
         name: &str,
         data: Value,
-        parent: ObjectRef,
+        parent: Option<ObjectRef>,
     ) -> ObjectRef {
         let obj = ObjectRef::new(kind, id);
         self.add(obj.clone(), name, data, None);
-        self.edge(&obj, R::RigParent, parent, "");
+        if let Some(parent) = parent {
+            self.edge(&obj, R::RigParent, parent, "");
+        }
         obj
     }
 }

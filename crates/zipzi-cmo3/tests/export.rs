@@ -22,6 +22,32 @@ fn field<'a, 'input>(node: roxmltree::Node<'a, 'input>, name: &str) -> roxmltree
 }
 
 #[test]
+fn strict_export_reports_a_skin_with_no_bones() {
+    let doc = DocumentState::new(uuid::Uuid::new_v4().to_string(), Default::default()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let doc = prepare(&doc, |builder| {
+        builder.create_skin(zipzi_core::skeleton::Skin {
+            id: id.clone(),
+            name: "Wardrobe".into(),
+            entries: vec![],
+        })
+    });
+    let report = inspect_export(&doc).unwrap();
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|item| item.code == "SKELETAL_SKIN_NOT_REPRESENTABLE" && item.object_id == id));
+    assert!(matches!(
+        encode_cmo3(
+            &doc,
+            &|_: &AssetRecord| unreachable!(),
+            &Cmo3Options::default()
+        ),
+        Err(Cmo3Error::Unsupported(_))
+    ));
+}
+
+#[test]
 fn cursor_preview_roundtrips_native_entries_and_explicit_clear() {
     use zipzi_core::document::{CursorPreviewAxis as Axis, CursorPreviewBinding};
     let (doc, png) = fixture();

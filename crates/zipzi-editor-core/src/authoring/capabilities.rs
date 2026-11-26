@@ -1,7 +1,7 @@
 //! One typed capability vocabulary for hosts. Domain states are copied from the
 //! SDK; session state is kept separate so active field gestures can stay alive.
 use super::*;
-use anyhow::{Result, ensure};
+use anyhow::{ensure, Result};
 use zipzi_contract::authoring::CapabilityState as C;
 use zipzi_contract::authoring::ObjectKind as K;
 
@@ -58,11 +58,8 @@ impl ObjectKind {
             Self::Slot => K::Slot,
             Self::Skin => K::Skin,
             Self::RigAttachment => K::RigAttachment,
-            Self::Rig
-            | Self::Placeholder
-            | Self::RigConstraint
-            | Self::Document
-            | Self::Unresolved => return None,
+            Self::RigConstraint => K::SkeletalConstraint,
+            Self::Placeholder | Self::Document | Self::Unresolved => return None,
             Self::Part => K::Part,
             Self::Mesh => K::Mesh,
             Self::Offscreen => K::Offscreen,
@@ -110,6 +107,7 @@ impl ObjectKind {
             K::Slot => Self::Slot,
             K::Skin => Self::Skin,
             K::RigAttachment => Self::RigAttachment,
+            K::SkeletalConstraint => Self::RigConstraint,
             K::CdiParameterGroup => Self::ParameterGroup,
             K::Part => Self::Part,
             K::Mesh => Self::Mesh,
@@ -229,7 +227,10 @@ impl Document {
                     (A::Delete, edit),
                 ]);
             }
-            ObjectKind::Slot | ObjectKind::Skin | ObjectKind::RigAttachment => {
+            ObjectKind::Slot
+            | ObjectKind::Skin
+            | ObjectKind::RigAttachment
+            | ObjectKind::RigConstraint => {
                 // RigEdit commands expose the individual slot, skin and attachment operations.
                 result.states.push((A::Inspect, C::Available));
             }
@@ -307,11 +308,9 @@ impl Document {
                 states!(self.model().reference_capabilities(kind, &object.id); Inspect=>inspect, Patch=>patch, CreateChild=>create_child, Move=>move_object, Reorder=>move_object,
                     Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
             }
-            ObjectKind::Rig
-            | ObjectKind::Placeholder
-            | ObjectKind::RigConstraint
-            | ObjectKind::Document
-            | ObjectKind::Unresolved => unreachable!(),
+            ObjectKind::Placeholder | ObjectKind::Document | ObjectKind::Unresolved => {
+                unreachable!()
+            }
         }
         Ok(result)
     }
@@ -465,8 +464,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capability_queries_reuse_committed_state_but_refresh_locks_history_and_candidates()
-    -> Result<()> {
+    fn capability_queries_reuse_committed_state_but_refresh_locks_history_and_candidates(
+    ) -> Result<()> {
         let mut doc = Document::new_blank()?;
         let creation = doc.plan_scene_object_creation(SceneObjectType::Mesh, "Mesh".into(), &[])?;
         let mesh = doc
@@ -522,10 +521,9 @@ mod tests {
                 .state(AuthoringAction::Patch),
             C::Available
         );
-        assert!(
-            doc.authoring_capabilities(&ObjectRef::new(ObjectKind::Parameter, &mesh.id))
-                .is_err()
-        );
+        assert!(doc
+            .authoring_capabilities(&ObjectRef::new(ObjectKind::Parameter, &mesh.id))
+            .is_err());
         assert_eq!(doc.history_lengths(), (1, 1));
         Ok(())
     }

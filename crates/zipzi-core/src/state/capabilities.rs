@@ -415,6 +415,7 @@ impl DocumentState {
             ObjectKind::Slot => self.slot(id).is_some(),
             ObjectKind::Skin => self.skin(id).is_some(),
             ObjectKind::RigAttachment => self.rig_attachment(id).is_some(),
+            ObjectKind::SkeletalConstraint => self.skeletal_constraint(id).is_some(),
             ObjectKind::SceneBinding => doc.get_scene_binding(id).is_some(),
             ObjectKind::BlendKeyTable => doc.get_blend_key_table(id).is_some(),
             ObjectKind::BlendConstraint => doc.get_blend_constraint(id).is_some(),

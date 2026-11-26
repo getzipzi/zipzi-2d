@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{BoneLocal, BoneTree, BoneWorld, Rig};
+use super::{BoneLocal, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RigPoseInput<'a> {
-    /// Per-bone local values in Rig::bones order. None selects the setup pose.
+    /// Per-bone local values in Skeleton::bones order. None selects the setup pose.
     pub channels: Option<&'a RigPoseChannels>,
     pub locals: Option<&'a [BoneLocal]>,
     pub skin_id: Option<&'a str>,
@@ -139,13 +139,21 @@ impl PreparedRig {
 
     pub(crate) fn new(
         doc: &impl EvaluationModel,
-        rig: &Rig,
+        rig: &Skeleton,
         mesh_indices: &HashMap<String, usize>,
     ) -> Result<Self, Status> {
         let invalid =
             |detail: &str, id: &str| Status::error("INVALID_RIG", format!("{detail}: {id}"));
-        if doc.get_part(rig.part_id.as_str()).is_none() {
-            return Err(invalid("Missing rig Part", rig.part_id.as_str()));
+        for bone in &rig.bones {
+            let part = rig.bone_part(&bone.id).expect("bone owner");
+            if doc.get_part(part).is_none() {
+                return Err(invalid("Missing bone Part", part));
+            }
+            if let Some(parent) = &bone.parent_id {
+                if rig.bone_part(parent).is_some_and(|owner| owner != part) {
+                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", &bone.id));
+                }
+            }
         }
         let bones = BoneTree::prepare(&rig.bones)?;
         let setup_worlds = bones.evaluate(bones.setup())?;
@@ -159,9 +167,17 @@ impl PreparedRig {
         for (slot, id) in doc.mesh_order().iter().enumerate() {
             let mesh = doc.get_mesh(id).expect("ordered Mesh");
             if let Some(binding) = &mesh.skinning {
-                if mesh.part_id != rig.part_id.as_str() || mesh.parent_id.is_some() {
+                if mesh.parent_id.is_some()
+                    || binding
+                        .vertices
+                        .iter()
+                        .flat_map(|vertex| &vertex.influences)
+                        .any(|influence| {
+                            rig.bone_part(&influence.bind.bone_id) != Some(mesh.part_id.as_str())
+                        })
+                {
                     return Err(invalid(
-                        "Skinned Mesh needs model space in the rig Part",
+                        "Skinned Mesh needs model space in its bones' Part",
                         id,
                     ));
                 }
@@ -209,6 +225,17 @@ impl PreparedRig {
                 setup_placeholder,
             });
         }
+        let grouped_meshes = doc.draw_order_groups().map(|groups| {
+            groups
+                .iter()
+                .flat_map(|group| {
+                    group
+                        .items
+                        .iter()
+                        .map(|id| (id.as_str(), group.owner.as_str()))
+                })
+                .collect::<HashMap<_, _>>()
+        });
         let mut attachment_indices = HashMap::new();
         let mut meshes = HashSet::new();
         let deformed_attachments: HashSet<_> = doc
@@ -277,8 +304,23 @@ impl PreparedRig {
             let mesh = doc
                 .get_mesh(id)
                 .ok_or_else(|| invalid("Missing attachment mesh", id))?;
-            if !meshes.insert(id) || mesh.part_id != rig.part_id.as_str() {
-                return Err(invalid("Attachment needs its own mesh in the rig Part", id));
+            let part = rig
+                .bone_part(&rig.slots[slot].bone_id)
+                .expect("slot bone owner");
+            if !meshes.insert(id) || mesh.part_id != part {
+                return Err(invalid(
+                    "Attachment needs its own mesh in the slot bone's Part",
+                    id,
+                ));
+            }
+            if grouped_meshes
+                .as_ref()
+                .is_some_and(|groups| groups.get(id) != Some(&part))
+            {
+                return Err(invalid(
+                    "Attachment must draw in the slot bone's Part group",
+                    id,
+                ));
             }
             let uses_slot_space = mesh.parent() == rig.slots[slot].bone_id;
             let timeline = rig
@@ -341,16 +383,6 @@ impl PreparedRig {
                 skinning: None,
             });
         }
-        if let Some(groups) = doc.draw_order_groups() {
-            let grouped: HashSet<_> = groups
-                .iter()
-                .filter(|group| group.owner == rig.part_id.as_str())
-                .flat_map(|group| group.items.iter().map(String::as_str))
-                .collect();
-            if let Some(id) = meshes.iter().find(|id| !grouped.contains(**id)) {
-                return Err(invalid("Attachment must draw in the rig Part group", id));
-            }
-        }
         let mut skin_indices = HashMap::new();
         let mut skins = Vec::with_capacity(rig.skins.len());
         for (i, skin) in rig.skins.iter().enumerate() {
@@ -385,12 +417,22 @@ impl PreparedRig {
                     .ok_or_else(|| invalid("Invalid default skin", id))
             })
             .transpose()?;
-        if rig
+        if let Some(id) = rig
             .setup_skins
             .iter()
-            .any(|id| !skin_indices.contains_key(id))
+            .find(|id| !skin_indices.contains_key(*id))
         {
-            return Err(invalid("Invalid setup skin", &rig.id));
+            return Err(invalid("Invalid setup skin", id));
+        }
+        let constraint_ids: HashSet<_> = rig
+            .constraints
+            .iter()
+            .map(|constraint| &constraint.id)
+            .collect();
+        for ids in rig.skin_constraints.values() {
+            if let Some(id) = ids.iter().find(|id| !constraint_ids.contains(id)) {
+                return Err(invalid("Unknown skin constraint", id));
+            }
         }
         let mut required = vec![false; rig.bones.len()];
         for id in &rig.skin_required {

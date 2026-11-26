@@ -41,6 +41,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
 - [zipzi.values.Placeholder](values-scene.md#zipzi-values-placeholder)
 - [zipzi.values.RigAttachmentRecord](values-scene.md#zipzi-values-rigattachmentrecord)
+- [zipzi.values.RigConstraint](values-scene.md#zipzi-values-rigconstraint)
 - [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
 - [zipzi.values.RigEditCreateSlot](values-scene.md#zipzi-values-rigeditcreateslot)
 - [zipzi.values.RigEditCreatePlaceholder](values-scene.md#zipzi-values-rigeditcreateplaceholder)
@@ -60,6 +61,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.RigEditRemoveControlAttachment](values-scene.md#zipzi-values-rigeditremovecontrolattachment)
 - [zipzi.values.RigEditSetSkinMapping](values-scene.md#zipzi-values-rigeditsetskinmapping)
 - [zipzi.values.RigEditRemoveMeshAttachment](values-scene.md#zipzi-values-rigeditremovemeshattachment)
+- [zipzi.values.RigEditPutConstraint](values-scene.md#zipzi-values-rigeditputconstraint)
 - [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
 - [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform)
 - [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference)
@@ -81,6 +83,8 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.TransformDataWarp](values-scene.md#zipzi-values-transformdatawarp)
 - [zipzi.values.TransformDataRotation](values-scene.md#zipzi-values-transformdatarotation)
 - [zipzi.values.TransformId](values-scene.md#zipzi-values-transformid)
+- [zipzi.values.TransformMapping](values-scene.md#zipzi-values-transformmapping)
+- [zipzi.values.TransformProperty](values-scene.md#zipzi-values-transformproperty)
 - [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
 - [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
 - [zipzi.values.WarpBezierControlPatch](values-scene.md#zipzi-values-warpbeziercontrolpatch)
@@ -200,10 +204,12 @@ A bone and its optional authored viewport appearance.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `part_id` | `PartId` | Required |  |
+| `skin_required` | `bool` | `false` |  |
 | `bone` | `Bone` | Required |  |
 | `display` | `BoneDisplay \| None` | `null` (`None`) |  |
 
-Related: [zipzi.values.Bone](values-scene.md#zipzi-values-bone), [zipzi.values.BoneDisplay](values-scene.md#zipzi-values-bonedisplay)
+Related: [zipzi.values.Bone](values-scene.md#zipzi-values-bone), [zipzi.values.BoneDisplay](values-scene.md#zipzi-values-bonedisplay), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
 
 <a id="zipzi-values-canvas"></a>
 
@@ -641,12 +647,36 @@ Geometry and playback inputs associated with one skeletal attachment.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `region` | `bool` | `false` |  |
 | `attachment` | `Attachment` | Required |  |
 | `control` | `ControlShape \| None` | `null` (`None`) |  |
 | `sequence` | `AttachmentSequence \| None` | `null` (`None`) |  |
 | `timeline_source` | `str \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.Attachment](values-scene.md#zipzi-values-attachment), [zipzi.values.AttachmentSequence](values-scene.md#zipzi-values-attachmentsequence), [zipzi.values.ControlShape](values-scene.md#zipzi-values-controlshape)
+
+<a id="zipzi-values-rigconstraint"></a>
+
+## zipzi.values.RigConstraint
+
+```python
+class RigConstraint(Value)
+```
+
+RigConstraint contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `target` | `str` | Required |  |
+| `bones` | `tuple[str, ...]` | Required |  |
+| `kind` | `common.ConstraintKind` | Required |  |
+| `globals` | `tuple[motion.ConstraintChannel, ...]` | `[]` |  |
+| `setup` | `Mapping[str, float]` | Required |  |
+| `skin_required` | `bool` | Required |  |
+
+Related: [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel), [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind)
 
 <a id="zipzi-values-rigedit"></a>
 
@@ -658,7 +688,7 @@ class RigEdit(Value)
 
 RigEdit variants; inspect subclasses for constructors.
 
-Variants: [RigEditCreateSlot](values-scene.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-scene.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-scene.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-scene.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-scene.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotOrder](values-scene.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-scene.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-scene.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-scene.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-scene.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-scene.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-scene.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-scene.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlAttachment](values-scene.md#zipzi-values-rigeditcreatecontrolattachment), [RigEditPutControlAttachment](values-scene.md#zipzi-values-rigeditputcontrolattachment), [RigEditRemoveControlAttachment](values-scene.md#zipzi-values-rigeditremovecontrolattachment), [RigEditSetSkinMapping](values-scene.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshAttachment](values-scene.md#zipzi-values-rigeditremovemeshattachment)
+Variants: [RigEditCreateSlot](values-scene.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-scene.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-scene.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-scene.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-scene.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotOrder](values-scene.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-scene.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-scene.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-scene.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-scene.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-scene.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-scene.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-scene.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlAttachment](values-scene.md#zipzi-values-rigeditcreatecontrolattachment), [RigEditPutControlAttachment](values-scene.md#zipzi-values-rigeditputcontrolattachment), [RigEditRemoveControlAttachment](values-scene.md#zipzi-values-rigeditremovecontrolattachment), [RigEditSetSkinMapping](values-scene.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshAttachment](values-scene.md#zipzi-values-rigeditremovemeshattachment), [RigEditPutConstraint](values-scene.md#zipzi-values-rigeditputconstraint)
 
 <a id="zipzi-values-rigeditcreateslot"></a>
 
@@ -968,6 +998,22 @@ Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks surv
 | `attachment` | `str` | Required |  |
 
 Related: [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
+
+<a id="zipzi-values-rigeditputconstraint"></a>
+
+## zipzi.values.RigEditPutConstraint
+
+```python
+class RigEditPutConstraint(RigEdit)
+```
+
+Replace one skeletal constraint in place, preserving its identity and solve order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `RigConstraint` | Required |  |
+
+Related: [zipzi.values.RigConstraint](values-scene.md#zipzi-values-rigconstraint), [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
 
 <a id="zipzi-values-rotationpose"></a>
 
@@ -1306,6 +1352,46 @@ Persistent scene object identifier.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `str` | Required | Persistent scene object identifier. |
+
+<a id="zipzi-values-transformmapping"></a>
+
+## zipzi.values.TransformMapping
+
+```python
+class TransformMapping(Value)
+```
+
+TransformMapping contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `from_` | `TransformProperty` | Required |  |
+| `to` | `TransformProperty` | Required |  |
+| `origin` | `float` | Required |  |
+| `offset` | `float` | Required |  |
+| `scale` | `float` | Required |  |
+| `max` | `float` | Required |  |
+
+Related: [zipzi.values.TransformProperty](values-scene.md#zipzi-values-transformproperty)
+
+<a id="zipzi-values-transformproperty"></a>
+
+## zipzi.values.TransformProperty
+
+```python
+class TransformProperty(StrEnum)
+```
+
+TransformProperty choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ROTATE` | `'rotate'` |  |
+| `X` | `'x'` |  |
+| `Y` | `'y'` |  |
+| `SCALE_X` | `'scaleX'` |  |
+| `SCALE_Y` | `'scaleY'` |  |
+| `SHEAR_Y` | `'shearY'` |  |
 
 <a id="zipzi-values-warpauthoringsettings"></a>
 

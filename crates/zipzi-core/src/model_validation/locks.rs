@@ -17,8 +17,18 @@ impl Model<'_> {
             if id.is_empty() || !seen.insert(id) {
                 continue;
             }
-            if let Some(rig) = self.bone_rig(id) {
-                pending.push(rig.part_id.as_str());
+            if let Some(part) = self.bone_part(id) {
+                pending.push(part);
+            } else if let Some(rig) = self.content.rig {
+                if let Some(slot) = rig
+                    .slots
+                    .iter()
+                    .find(|slot| slot.id == id || slot.placeholders.iter().any(|p| p.id == id))
+                {
+                    pending.extend(rig.bone_part(&slot.bone_id));
+                } else if let Some(attachment) = rig.attachments.iter().find(|a| a.id == id) {
+                    pending.extend(rig.slot_part(&attachment.slot_id));
+                }
             }
             if self.editor_state().get(id).locked {
                 return Err(Status::error("OBJECT_LOCKED", id));

@@ -196,12 +196,77 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
             keyforms,
         })
     });
+    let empty_skin = id(34);
+    let last_bone = id(33);
+    edit(&mut session, |commands| {
+        commands.create_bone(
+            id(2).into(),
+            zipzi_core::skeleton::Bone {
+                id: last_bone.clone(),
+                name: "Independent root".into(),
+                parent_id: None,
+                length: 1.,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+        )?;
+        commands.edit_rig(zipzi_sdk::RigEdit::CreateSkin {
+            id: empty_skin.clone(),
+            name: "Empty".into(),
+        })
+    });
+    for (owner, blocks_mesh) in [(&last_bone, false), (&id(2), true)] {
+        let mut draft = session.begin_draft();
+        let result = draft.batch(draft.source(), |commands| {
+            let state = commands.read_document()?;
+            let mut flags = state.editor_state().clone();
+            flags.objects.entry(owner.clone()).or_default().locked = true;
+            let mut mesh = state.mesh(&id(3)).unwrap().clone();
+            mesh.name = "Independent mesh".into();
+            commands.replace_editor_state(flags)?;
+            commands.replace_mesh(mesh)
+        });
+        if blocks_mesh {
+            assert_eq!(result.unwrap_err().code, "OBJECT_LOCKED");
+        } else {
+            result.unwrap();
+            draft.prepare("Rename the independent mesh").unwrap();
+        }
+    }
+    let prior = session
+        .snapshot()
+        .document()
+        .bone_record(&last_bone)
+        .unwrap()
+        .clone();
+    edit(&mut session, |commands| {
+        let state = commands.read_document()?;
+        let request = zipzi_core::document::DeletionRequest {
+            roots: vec![
+                state.deletion_target(zipzi_contract::authoring::ObjectKind::Bone, &last_bone)?
+            ],
+            ..Default::default()
+        };
+        commands
+            .edit_deletion(&request, Default::default(), &Default::default())
+            .map(|_| ())
+    });
+    assert!(session.snapshot().document().bone_order().is_empty());
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().bone_record(&last_bone),
+        Some(&prior)
+    );
+    session.redo(session.version()).unwrap();
+
     let directory = tempfile::tempdir().unwrap();
     let io = ProjectIo::new(directory.path().join("cache"), resources);
     let path = directory.path().join("mesh-deform.zipzi");
     session.save_as(&io, &path, None, || true).unwrap();
     let loaded = io.load(&path, || true).unwrap();
     let reopened = loaded.document;
+    assert!(reopened.bone_order().is_empty());
+    assert!(reopened.skin(&empty_skin).unwrap().entries.is_empty());
     let track = &reopened
         .motion(&id(10))
         .unwrap()

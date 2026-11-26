@@ -98,4 +98,8 @@ pub enum RigEdit {
     RemoveMeshAttachment {
         attachment: String,
     },
+    /// Replace one skeletal constraint in place, preserving its identity and solve order.
+    PutConstraint {
+        constraint: crate::skeleton::RigConstraint,
+    },
 }

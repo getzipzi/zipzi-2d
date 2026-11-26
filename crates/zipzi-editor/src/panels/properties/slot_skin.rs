@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::color_picker::{ColorField, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use zipzi_core::skeleton::Rig;
+use zipzi_core::skeleton::Skeleton;
 use zipzi_core::state::DocumentState;
 use zipzi_editor_core::{EditorCommand, ObjectKind};
 use zipzi_sdk::{RigEdit, SkinMappingTarget};
@@ -21,7 +21,7 @@ pub(super) enum RigRow {
 }
 
 impl RigRow {
-    pub(super) fn for_object(object: &ObjectRef, rig: &Rig) -> Vec<Row> {
+    pub(super) fn for_object(object: &ObjectRef, rig: &Skeleton) -> Vec<Row> {
         match object.kind {
             ObjectKind::Slot => vec![
                 Row::Rig(Self::Placeholder(object.id.clone())),
@@ -64,7 +64,7 @@ impl RigRow {
             } => format!("skin-map-{skin}-{placeholder}"),
         }
     }
-    fn labels(&self, rig: &Rig) -> Option<(String, String)> {
+    fn labels(&self, rig: &Skeleton) -> Option<(String, String)> {
         match self {
             Self::Placeholder(id) => {
                 let slot = rig.slots.iter().find(|s| s.id == *id)?;
@@ -187,7 +187,7 @@ impl RigRow {
                     .filter(|id| !owned.contains(id.as_str()))
                 {
                     let m = model.mesh(id).unwrap();
-                    if m.part_id == rig.part_id.as_str() {
+                    if Some(m.part_id.as_str()) == rig.slot_part(slot) {
                         choices.push((
                             m.name.clone(),
                             false,
@@ -202,7 +202,7 @@ impl RigRow {
     }
 }
 
-fn mapping_default(rig: &Rig, skin: &str) -> String {
+fn mapping_default(rig: &Skeleton, skin: &str) -> String {
     if rig.default_skin_id.as_deref() == Some(skin) {
         t!("skeletal.unmapped").into_owned()
     } else {
@@ -291,14 +291,7 @@ impl PropertiesPanel {
                     || locked(ObjectKind::Placeholder, placeholder)
             }
         };
-        let disabled = row_locked
-            || locked(ObjectKind::Rig, &rig.id)
-            || view.modal
-            || view.editor.is_busy()
-            || dialog
-            || doc
-                .object_state(&ObjectRef::new(ObjectKind::Part, rig.part_id.as_str()))
-                .locked();
+        let disabled = row_locked || view.modal || view.editor.is_busy() || dialog;
         let owner = self.owner.clone();
         if let RigRow::Color(slot) = row {
             let Some(slot) = rig.slots.iter().find(|s| s.id == *slot) else {

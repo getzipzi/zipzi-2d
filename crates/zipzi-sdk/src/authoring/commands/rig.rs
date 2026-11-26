@@ -111,6 +111,9 @@ impl Commands<'_> {
             RigEdit::RemoveMeshAttachment { attachment } => {
                 this.builder.remove_mesh_attachment(&attachment)
             }
+            RigEdit::PutConstraint { constraint } => {
+                this.builder.replace_skeletal_constraint(constraint)
+            }
             RigEdit::SetSkinMapping {
                 skin,
                 slot,
@@ -181,11 +184,15 @@ impl Commands<'_> {
         let m = model
             .mesh(mesh_id)
             .ok_or_else(|| error("MISSING_MESH", mesh_id))?;
-        let part = model.rig().expect("admitted skeleton").part_id.as_str();
+        let part = model
+            .bone_record(bone)
+            .ok_or_else(|| error("MISSING_BONE", bone))?
+            .part_id
+            .as_str();
         if m.part_id != part {
             return Err(error(
                 "ATTACHMENT_PART_MISMATCH",
-                "Choose a mesh in the rig Part",
+                "Choose a mesh in the slot bone's Part",
             ));
         }
         if m.parent_id.is_none() && m.skinning.is_none() {

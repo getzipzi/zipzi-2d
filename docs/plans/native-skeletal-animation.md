@@ -34,16 +34,18 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 | 3 · 约束 | 先单骨与双骨 IK，再 transform 和 path。用隔离案例检验约束顺序，再于完整角色中逐骨比矩阵 |
 | 4 · 状态与创作 | 定义物理跳转和混合。增加原生持久化与 Editor 编辑、选择和预览。新格式须覆盖 v22 起的旧文档打开、保存为新版、重新打开，以及新 rig 与 clip 的往返 |
 
+阶段 5 在统一原生创作模型方案中实施。v35 直接保存骨、槽、皮肤、附件和有序约束，独立骨链可共存于同一个 Part。[阶段 5 迁移和验收](unified-native-document.md#阶段-5-移除文档一级-rig)
+
 本机样本位于 `models/local/spine-evaluation/`，相对路径、版本、动作、采样时间及工具版本都在 `manifest.json`。其中 `fk/fengfan_S` 的 `attack_left` 覆盖根骨镜像、四门炮的缩放曲线和旗帜换图。`weights` 及 `character/char000202` 用于逐顶点求值；完整角色还涉及约束与 deform。其余样本按 `two-bone-ik`、`path`、`deform-40`、`draw-order`、`sequence`、`skin`、`physics`、`stress` 分别验收。可选参考实现保存在 `third_party/spine-runtimes`，本机蒙皮对照测试使用该源码，保存的整角色基线由同版本参考实现生成。
 
 ## 使用与求值规则
 
 - Editor 从文件菜单的 **Spine (.json, .skel)…** 选择原始 JSON 或二进制文件，也支持将骨架 JSON 或 .skel 拖入窗口。拖入 JSON 时通过顶层 skeleton.spine 和 bones 识别 Spine，通过 FileReferences.Moc 识别 Cubism 模型。导入器匹配同名 atlas，目录中只有一个 atlas 时也能识别。多页纹理随文档保存。被整体缩放的游戏纹理使用 atlas 声明的打包尺寸计算归一化 UV。
 - 在 Animation 工作区的动作库选中动作，可播放、拖动时间或切换编辑和结果预览。面板支持选骨、编辑 setup TRS 和剪切，以及增删皮肤层。后加入的皮肤优先。骨骼设置和皮肤层通过原生 Draft 提交，可撤销、重做和保存。Mesh 和 Part 的模型启用状态影响动画输出，Modeling 的编辑器眼睛沿用工作区自己的显示规则。
-- 文件级 Rust 入口是 `ProjectImporter::import_spine(path)`。向现有文档的 Part 导入时，在 SDK Draft 内调用 `Commands::import_spine(part, data, atlas, pages)`。参数 data 接受 JSON 文本或原始字节。首版每个原生文档支持一个 rig。
+- 文件级 Rust 入口是 `ProjectImporter::import_spine(path)`。向现有文档的 Part 导入时，在 SDK Draft 内调用 `Commands::import_spine(part, data, atlas, pages)`。参数 data 接受 JSON 文本或原始字节。一次工程导入处理一套 Spine 骨架。骨骼进入文档后按原生对象 ID 创作。
 - `SkeletalClip::bind(document, name)` 可直接绑定重开的文档。`sample(t)` 返回局部骨姿势、槽选择和动画通道。`prepared_rig.pose_worlds(sample.pose(skin))` 查询约束后的矩阵。`evaluate_on` 在当前快照上生成 DrawableFrame。`events_between(previous, current)` 使用左开右闭区间，传入 None 时包含零时刻。
 - Rust 的 `clip.player().advance_to(t, skin)` 保存弹簧历史。每步最多 1/60 秒，各物理约束按自己的 fps 积分。连续调用会落在指定检查点，换皮或向后跳转从头重放。单次查询从零开始。Editor 结果预览通过原生 MotionPreview 队列及其检查点播放，先按淡入淡出的权重混合局部姿势和连续通道，再做有序约束、物理和蒙皮。旋转按最短弧混合，离散附件、序列帧和绘制顺序在权重 0.5 切换。
-- v25 把骨、皮肤、约束和动画通道写入可选的 rig，每个导入动作注册到原生 Motion 库。v22、v23、v24 均可打开并保存成 v25。SDK 和 Editor 的产物只依赖 Zipzi 自身实现。
+- v25 首次持久化骨骼数据。v35 将骨骼数据写为原生对象，每个导入动作及其轨道归原生 Motion 库。v22–v34 均可打开并保存为 v35。SDK 和 Editor 的产物只依赖 Zipzi 自身实现。
 
 ## 从一个 JSON 字段跟到一帧
 
@@ -75,7 +77,7 @@ Zipzi 通过 Rust SDK 和 Editor 直接读取 Spine 3.5–3.8、4.0–4.3 的 JS
 
 自动测试使用 `fixtures/spine_compat/source-3.7.json` 的自制小骨架。各 `reach-X.Y.skel` 由 SpineSkeletonDataConverter 的 `-v X.Y.0` 选项生成，`reach-editor-4.3.skel` 按官方 4.3 的布局构造。测试通过 SDK 校验半程姿势、换图和事件。官方样例 goblins、stretchyman、vine 另做 4.3 JSON 与二进制逐顶点对照。可选本机测试把 11 个原始导出导入后保存、重开并与**源版本**参考轨迹比对。region 的四角按版本对应。原始样本的最大顶点距离为 character 0.00211、sequence 0.00402、physics 0.02395，其余均小于 0.001 个模型单位。三者的回归上限分别为 0.003、0.005、0.025。stress 的矩阵分量门限为 `0.001 + 2.1e-6 × abs(reference)`。这些门限与上面的归一化 4.3 对照分别维护。
 
-Spine 编辑器工程及同一文档中的多个 rig 属于其他交付范围。剪裁附件、使用非黑暗色的双色槽和 slider 约束会返回明确的导入错误。双色槽的暗色在 setup、动画键及其 Bézier 控制点上始终为黑时，导入器保留亮色曲线。
+Spine 编辑器工程和向已有骨骼的文档导入另一套 Spine 骨架属于其他交付范围。剪裁附件、使用非黑暗色的双色槽和 slider 约束会返回明确的导入错误。双色槽的暗色在 setup、动画键及其 Bézier 控制点上始终为黑时，导入器保留亮色曲线。
 
 ### Brown Dust 2 文件导入回归
 

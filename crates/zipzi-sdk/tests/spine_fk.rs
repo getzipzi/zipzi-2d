@@ -367,7 +367,9 @@ fn fengfan_attack_left_matches_converted_reference() {
         matrix_error < 2e-5 && vertex_error < 0.001,
         "matrix {matrix_error}, vertices {vertex_error}"
     );
-    eprintln!("fengfan attack_left: max matrix component {matrix_error:.8}, max corner distance {vertex_error:.8}");
+    eprintln!(
+        "fengfan attack_left: max matrix component {matrix_error:.8}, max corner distance {vertex_error:.8}"
+    );
     for (time, want) in [
         (0.09999, "qz01"),
         (0.1, "qz02"),
@@ -390,10 +392,10 @@ fn fengfan_attack_left_matches_converted_reference() {
 
 #[test]
 fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
-    let source = json!({"skeleton":{"spine":"4.3.9"},"bones":[{"name":"root"}],
-        "slots":[{"name":"z","bone":"root","attachment":"tile"},{"name":"empty","bone":"root"},{"name":"a","bone":"root","attachment":"tile"}],
+    let source = json!({"skeleton":{"spine":"4.3.9"},"bones":[{"name":"root"},{"name":"tip","parent":"root"},{"name":"driver","parent":"root"}],
+        "slots":[{"name":"z","bone":"root","attachment":"tile"},{"name":"empty","bone":"root"},{"name":"a","bone":"tip","attachment":"tile"}],
         "skins":[{"name":"default","attachments":{"a":{"tile":{"width":8,"height":8}},"z":{"tile":{"width":8,"height":8}}}}],
-        "animations":{"blink":{"slots":{"z":{"attachment":[{"time":0.5},{"time":0.75,"name":"unbound"},{"time":1,"name":"tile"}]}}}}});
+        "animations":{"blink":{"bones":{"driver":{"rotate":[{"value":0},{"time":1,"value":30}]}},"slots":{"z":{"attachment":[{"time":0.5},{"time":0.75,"name":"unbound"},{"time":1,"name":"tile"}]}}}}});
     let atlas = "page.png\nsize: 8,8\ntile\nbounds: 0,0,2,4\noffsets: 2,1,8,8\nrotate: 90";
     let mut s = session();
     let mut draft = s.begin_draft();
@@ -444,7 +446,10 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         assert_eq!(last.uvs[0], zipzi_core::Vec2::new(0.5, 0.75));
     }
     let mut edit = doc.document().builder();
-    let mut value = doc.document().mesh(mesh(2)).unwrap().clone();
+    let mut tip = rig.bones[1].clone();
+    tip.setup.x += 5.;
+    edit.replace_bone(tip, None).unwrap();
+    let mut value = doc.document().mesh(mesh(0)).unwrap().clone();
     value.enabled = false;
     edit.replace_mesh(value).unwrap();
     let hidden = edit.freeze().unwrap().state;
@@ -461,10 +466,138 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         !frame
             .drawables
             .iter()
-            .find(|d| &d.id == mesh(2))
+            .find(|d| &d.id == mesh(0))
             .unwrap()
             .visible
     );
+    let positions = |frame: &DrawableFrame| {
+        frame
+            .drawables
+            .iter()
+            .find(|d| &d.id == mesh(2))
+            .unwrap()
+            .positions
+            .clone()
+    };
+    let updated = positions(&frame);
+    zipzi_animation::skeletal::SkeletalClip::bind(&hidden, "blink")
+        .unwrap()
+        .evaluate(0., None, &Default::default(), &mut eval, &mut frame)
+        .unwrap();
+    assert_eq!(positions(&frame), updated);
+    clip.evaluate(0., None, &Default::default(), &mut eval, &mut frame)
+        .unwrap();
+    assert_eq!(positions(&frame)[0].x + 5., updated[0].x);
+
+    let rejects = |state, expected| {
+        assert_eq!(
+            clip.evaluate_on(
+                state,
+                0.,
+                None,
+                &Default::default(),
+                &mut FrameEvaluator::default(),
+                &mut DrawableFrame::default()
+            )
+            .unwrap_err()
+            .code,
+            expected
+        );
+    };
+    let other = zipzi_core::state::DocumentState::new(id(777), Default::default()).unwrap();
+    rejects(&other, "STALE_CLIP_BINDING");
+    let motion_id = doc
+        .document()
+        .skeletal_motion_by_name("blink")
+        .unwrap()
+        .id
+        .clone();
+    // Keep the key and track IDs but move the target from Bone to Part opacity.
+    let mut motion = hidden.motion(&motion_id).unwrap().clone();
+    let track = std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels)
+        .scalars
+        .remove(0);
+    use zipzi_core::document::{MotionKey, MotionTrack, MotionTrackTarget};
+    motion.tracks.push(MotionTrack {
+        id: track.id,
+        target: MotionTrackTarget::PartOpacity { part_id: id(2) },
+        initial: MotionKey {
+            id: track.initial_key_id,
+            time: 0.,
+            value: 1.,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    });
+    let mut draft = hidden.builder();
+    draft.replace_motion(motion).unwrap();
+    let rebound = draft.freeze().unwrap().state;
+    rejects(&rebound, "STALE_CLIP_BINDING");
+    let part_clip = zipzi_animation::skeletal::SkeletalClip::bind(&rebound, "blink").unwrap();
+    assert_eq!(
+        part_clip
+            .evaluate_on(
+                &hidden,
+                0.,
+                None,
+                &Default::default(),
+                &mut eval,
+                &mut frame,
+            )
+            .unwrap_err()
+            .code,
+        "STALE_CLIP_BINDING"
+    );
+    let mut draft = hidden.builder();
+    let mut replacement = rig.bones[2].clone();
+    let old = std::mem::replace(&mut replacement.id, id(778));
+    draft
+        .create_bone(id(2).into(), replacement.clone())
+        .unwrap();
+    let mut motion = hidden.motion(&motion_id).unwrap().clone();
+    std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels).scalars[0].target =
+        replacement.id;
+    draft.replace_motion(motion).unwrap();
+    let retargeted = draft.freeze().unwrap().state;
+    rejects(&retargeted, "STALE_CLIP_BINDING");
+    let mut draft = retargeted.builder();
+    draft
+        .edit_deletion(
+            &zipzi_core::document::DeletionRequest {
+                roots: vec![retargeted
+                    .deletion_target(zipzi_contract::authoring::ObjectKind::Bone, &old)
+                    .unwrap()],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+    let retargeted = draft.freeze().unwrap().state;
+    rejects(&retargeted, "STALE_CLIP_BINDING");
+    zipzi_animation::skeletal::SkeletalClip::bind(&retargeted, "blink")
+        .unwrap()
+        .evaluate(0.5, None, &Default::default(), &mut eval, &mut frame)
+        .unwrap();
+
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    let mut draft = retargeted.builder();
+    draft
+        .edit_motion(MotionEdit::DuplicateClip {
+            source: motion_id.clone(),
+            id: id(779),
+            name: "Copy".into(),
+            registration_id: id(780),
+            destination: MotionContainer::Root,
+        })
+        .unwrap();
+    draft
+        .edit_motion(MotionEdit::DeleteClip { id: motion_id })
+        .unwrap();
+    let removed = draft.freeze().unwrap().state;
+    rejects(&removed, "MISSING_CLIP");
 }
 
 fn compare_spine_sample(case: &str, tolerance: f64) {

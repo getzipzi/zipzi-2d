@@ -111,16 +111,23 @@ pub(super) fn parent_choices(
     let started = gpui_kit::frame_trace::enabled().then(std::time::Instant::now);
     let index = document.object_index();
     let allow_bones = document.supports_bone_parent(object);
+    let part_owner = |reference: &ObjectRef| {
+        index
+            .outgoing(reference)
+            .find(|edge| edge.kind == zipzi_editor_core::RelationKind::PartOwner)
+            .map(|edge| edge.target.id.as_str())
+    };
+    let source_part = part_owner(object);
     let choices: Vec<_> = document
         .palette_move_destinations(PaletteProjection::Deformation)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|destination| {
-            if !allow_bones
-                && destination
-                    .object
-                    .as_ref()
-                    .is_some_and(|o| o.kind == ObjectKind::Bone)
+            if let Some(bone) = destination
+                .object
+                .as_ref()
+                .filter(|o| o.kind == ObjectKind::Bone)
+                && (!allow_bones || part_owner(bone) != source_part)
             {
                 return None;
             }
@@ -335,7 +342,11 @@ mod tests {
         let bone = create(&mut doc, SceneObjectType::Bone, &[])?;
         let part = ObjectRef::new(
             ObjectKind::Part,
-            doc.skeletal_document().rig().unwrap().part_id.as_str(),
+            doc.skeletal_document()
+                .rig()
+                .unwrap()
+                .bone_part(&bone.id)
+                .unwrap(),
         );
         let warp = create(&mut doc, SceneObjectType::Warp, std::slice::from_ref(&part))?;
         let rotation = create(&mut doc, SceneObjectType::Rotation, &[])?;

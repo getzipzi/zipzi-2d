@@ -112,7 +112,7 @@ impl Model<'_> {
                                 return Err(Status::error(
                                     "UNRESOLVED_PARAMETER_COPY_CONFLICT",
                                     "Repair unresolved CDI parameters before copying their group",
-                                ))
+                                ));
                             }
                         }
                         entries.push(e);
@@ -562,7 +562,12 @@ impl Model<'_> {
             for group in self.draw_order_groups().into_iter().flatten() {
                 if removed.contains(&group.owner) {
                     if let Some(external) = group.items.iter().find(|id| !removed.contains(*id)) {
-                        return Err(Status::error("OBJECT_REFERENCED", format!("Drawing member {external} is outside the organization delete closure")));
+                        return Err(Status::error(
+                            "OBJECT_REFERENCED",
+                            format!(
+                                "Drawing member {external} is outside the organization delete closure"
+                            ),
+                        ));
                     }
                 }
             }
@@ -789,7 +794,7 @@ impl Model<'_> {
             if dynamic(id) {
                 return None;
             }
-            if self.bone_rig(id).is_some() {
+            if self.bone_part(id).is_some() {
                 break;
             }
             let t = self.get_transform(id)?;

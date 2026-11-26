@@ -85,9 +85,9 @@ struct Content {
     slots: Records<crate::skeleton::Slot>,
     skins: Records<crate::skeleton::SkinRecord>,
     rig_attachments: Records<crate::skeleton::RigAttachmentRecord>,
-    // Only skeleton-wide settings and compatibility metadata remain here.
-    rig: Option<Arc<crate::skeleton::Rig>>,
-    rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Rig>>,
+    skeletal_constraints: Records<crate::skeleton::RigConstraint>,
+    skin_settings: Arc<crate::skeleton::SkinSettings>,
+    rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Skeleton>>,
     rig_attachment_projection: Arc<std::sync::OnceLock<rig_records::RigAttachmentProjection>>,
     drawing_groups: Records<DrawOrderGroup>,
     drawing_enabled: bool,
@@ -159,7 +159,8 @@ impl DocumentState {
                 slots: Records::default(),
                 skins: Records::default(),
                 rig_attachments: Records::default(),
-                rig: None,
+                skeletal_constraints: Default::default(),
+                skin_settings: Default::default(),
                 rig_projection: Arc::default(),
                 rig_attachment_projection: Arc::default(),
                 drawing_groups: Records::default(),
@@ -523,7 +524,7 @@ impl DocumentBuilder {
                 .orders
                 .iter()
                 .any(|domain| !matches!(domain, Expression | Motion))
-            || writes.root_changed(RootDomain::Rig)
+            || writes.root_changed(RootDomain::SkinSettings)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.records.iter().any(|record| match record.domain {
                 Expression => false,

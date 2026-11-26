@@ -265,25 +265,25 @@ ConstraintChannel choices.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `MIX` | `'Mix'` |  |
-| `SOFTNESS` | `'Softness'` |  |
-| `BEND_POSITIVE` | `'BendPositive'` |  |
-| `STRETCH` | `'Stretch'` |  |
-| `COMPRESS` | `'Compress'` |  |
-| `MIX_ROTATE` | `'MixRotate'` |  |
-| `MIX_X` | `'MixX'` |  |
-| `MIX_Y` | `'MixY'` |  |
-| `MIX_SCALE_X` | `'MixScaleX'` |  |
-| `MIX_SCALE_Y` | `'MixScaleY'` |  |
-| `MIX_SHEAR_Y` | `'MixShearY'` |  |
-| `POSITION` | `'Position'` |  |
-| `SPACING` | `'Spacing'` |  |
-| `INERTIA` | `'Inertia'` |  |
-| `STRENGTH` | `'Strength'` |  |
-| `DAMPING` | `'Damping'` |  |
-| `MASS` | `'Mass'` |  |
-| `WIND` | `'Wind'` |  |
-| `GRAVITY` | `'Gravity'` |  |
+| `MIX` | `'mix'` |  |
+| `SOFTNESS` | `'softness'` |  |
+| `BEND_POSITIVE` | `'bendPositive'` |  |
+| `STRETCH` | `'stretch'` |  |
+| `COMPRESS` | `'compress'` |  |
+| `MIX_ROTATE` | `'mixRotate'` |  |
+| `MIX_X` | `'mixX'` |  |
+| `MIX_Y` | `'mixY'` |  |
+| `MIX_SCALE_X` | `'mixScaleX'` |  |
+| `MIX_SCALE_Y` | `'mixScaleY'` |  |
+| `MIX_SHEAR_Y` | `'mixShearY'` |  |
+| `POSITION` | `'position'` |  |
+| `SPACING` | `'spacing'` |  |
+| `INERTIA` | `'inertia'` |  |
+| `STRENGTH` | `'strength'` |  |
+| `DAMPING` | `'damping'` |  |
+| `MASS` | `'mass'` |  |
+| `WIND` | `'wind'` |  |
+| `GRAVITY` | `'gravity'` |  |
 
 <a id="zipzi-values-deformkey"></a>
 
@@ -1656,13 +1656,13 @@ SequenceMode choices.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `HOLD` | `'Hold'` |  |
-| `ONCE` | `'Once'` |  |
-| `LOOP` | `'Loop'` |  |
-| `PINGPONG` | `'Pingpong'` |  |
-| `ONCE_REVERSE` | `'OnceReverse'` |  |
-| `LOOP_REVERSE` | `'LoopReverse'` |  |
-| `PINGPONG_REVERSE` | `'PingpongReverse'` |  |
+| `HOLD` | `'hold'` |  |
+| `ONCE` | `'once'` |  |
+| `LOOP` | `'loop'` |  |
+| `PINGPONG` | `'pingpong'` |  |
+| `ONCE_REVERSE` | `'onceReverse'` |  |
+| `LOOP_REVERSE` | `'loopReverse'` |  |
+| `PINGPONG_REVERSE` | `'pingpongReverse'` |  |
 
 <a id="zipzi-values-skeletalchannels"></a>
 

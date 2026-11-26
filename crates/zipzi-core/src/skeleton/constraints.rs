@@ -53,7 +53,7 @@ pub(super) struct Solver {
 impl Solver {
     pub(super) fn compile(
         c: &RigConstraint,
-        rig: &Rig,
+        rig: &Skeleton,
         tree: &BoneTree,
         ids: &HashMap<&str, usize>,
         slots: &HashMap<String, usize>,

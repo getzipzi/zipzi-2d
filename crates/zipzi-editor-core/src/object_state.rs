@@ -1,7 +1,7 @@
 //! Shared editor visibility and protection policy for trees, canvas, and tools.
 use super::Document;
 use crate::{ObjectKind as K, ObjectRef};
-use anyhow::{Result, ensure};
+use anyhow::{ensure, Result};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -59,7 +59,26 @@ impl ObjectStateIndex {
         };
         if let Some(rig) = model.rig() {
             for bone in &rig.bones {
-                add(K::Bone, &bone.id, rig.part_id.as_str());
+                add(
+                    K::Bone,
+                    &bone.id,
+                    rig.bone_part(&bone.id).expect("bone owner"),
+                );
+            }
+            for slot in &rig.slots {
+                let part = rig.bone_part(&slot.bone_id).expect("slot bone owner");
+                add(K::Slot, &slot.id, part);
+                for placeholder in &slot.placeholders {
+                    add(K::Placeholder, &placeholder.id, part);
+                }
+            }
+            for attachment in &rig.attachments {
+                add(
+                    K::RigAttachment,
+                    &attachment.id,
+                    rig.slot_part(&attachment.slot_id)
+                        .expect("attachment slot owner"),
+                );
             }
         }
         for id in model.part_order() {

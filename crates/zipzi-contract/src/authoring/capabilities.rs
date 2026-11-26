@@ -91,6 +91,8 @@ pub enum ObjectKind {
     Skin,
     /// Identifies a skeletal attachment with a drawable Mesh or control shape.
     RigAttachment,
+    /// Identifies an ordered skeletal constraint.
+    SkeletalConstraint,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, zipzi_api_derive::ApiShape)]

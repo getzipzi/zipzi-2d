@@ -46,7 +46,6 @@ pub enum ObjectKind {
     PoseLink,
     Texture,
     Attachment,
-    Rig,
     Bone,
     Slot,
     Placeholder,
@@ -59,8 +58,7 @@ impl ObjectKind {
     pub fn is_skeletal(self) -> bool {
         matches!(
             self,
-            Self::Rig
-                | Self::Bone
+            Self::Bone
                 | Self::Slot
                 | Self::Placeholder
                 | Self::Skin

@@ -855,7 +855,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
                 change: RecordChange::Replaced
             }]
         );
-        assert!(!receipt.writes.root_changed(RootDomain::Rig));
+        assert!(!receipt.writes.root_changed(RootDomain::SkinSettings));
     };
     let color = [0.5, 1., 0.25, 1.];
     let set_color = || RigEdit::SetSlotColor {
@@ -912,7 +912,9 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
             skins: vec![id(34)],
         },
     );
-    assert!(setup.writes.records().is_empty() && setup.writes.root_changed(RootDomain::Rig));
+    assert!(
+        setup.writes.records().is_empty() && setup.writes.root_changed(RootDomain::SkinSettings)
+    );
 
     let reopened = crate::support::roundtrip(sdk.snapshot());
     let state = reopened.document();

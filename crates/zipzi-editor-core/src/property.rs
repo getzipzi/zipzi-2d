@@ -404,6 +404,13 @@ pub mod part;
 pub mod physics;
 pub mod texture;
 
+pub const SKELETAL_CONSTRAINT_NAME: PropertySpec = PropertySpec::new(
+    ObjectKind::RigConstraint,
+    "name",
+    "name",
+    PropertyType::Text,
+);
+
 /// Only object dispatch lives here; each schema owns all of its field definitions.
 pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
     match kind {
@@ -415,6 +422,7 @@ pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
         ObjectKind::Deformer => deformer::FIELDS,
         ObjectKind::Offscreen => offscreen::FIELDS,
         ObjectKind::Bone => bone::FIELDS,
+        ObjectKind::RigConstraint => &[SKELETAL_CONSTRAINT_NAME],
         ObjectKind::Texture => texture::FIELDS,
         ObjectKind::Glue => glue::FIELDS,
         ObjectKind::Motion => motion::FIELDS,
@@ -644,6 +652,7 @@ pub(crate) fn object_payload(
         K::Glue => get!(glue),
         K::Offscreen => get!(offscreen),
         K::Bone => bone::payload(model.bone_record(&object.id))?,
+        K::RigConstraint => get!(skeletal_constraint),
         K::Texture => get!(asset),
         K::Motion => get!(motion),
         K::Expression => get!(expression),

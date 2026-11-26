@@ -39,7 +39,10 @@ pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
     Ok(last)
 }
 
-pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> Result<(), Status> {
+pub(crate) fn validate_clips(
+    doc: &impl EvaluationModel,
+    rig: Option<&Skeleton>,
+) -> Result<(), Status> {
     let bones: HashSet<_> = rig
         .into_iter()
         .flat_map(|r| &r.bones)

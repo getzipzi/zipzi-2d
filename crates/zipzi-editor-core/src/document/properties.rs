@@ -940,6 +940,7 @@ impl Document {
         if matches!(
             object.kind,
             ObjectKind::Bone
+                | ObjectKind::RigConstraint
                 | ObjectKind::Expression
                 | ObjectKind::ExpressionEntry
                 | ObjectKind::Motion
@@ -1284,6 +1285,9 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
             })?;
         }
         ObjectKind::Part => replace!(replace_part),
+        ObjectKind::RigConstraint => edit.edit_rig(zipzi_sdk::RigEdit::PutConstraint {
+            constraint: serde_json::from_value(payload)?,
+        })?,
         ObjectKind::Parameter => replace!(replace_parameter),
         ObjectKind::Mesh => replace!(replace_mesh),
         ObjectKind::Deformer => replace!(replace_transform),

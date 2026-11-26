@@ -793,25 +793,28 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             self.assertEqual(sample.influence_offsets, (v.MeshInfluenceOffset(
                 vertex_id=42, influence_id=82, offset=offset),))
 
-    def test_rig_object_edits_and_typed_queries(self):
+    def test_skeletal_objects_use_native_ids_without_a_rig(self):
         with zipzi.local() as runtime:
             session = runtime.sessions.create()
-            part, bone, slot, placeholder, skin, control = (str(uuid4()) for _ in range(6))
+            part, bone, second_bone, slot, placeholder, skin, control = (str(uuid4()) for _ in range(7))
             point = v.Vec2(x=4, y=5)
             influence = v.MeshSkinInfluence(id=31, bind=v.BoneInfluence(bone_id=bone, local=point, weight=1))
             shape = v.ControlShape(vertex_ids=(42,), vertices=(point,), kind=v.ControlKindPoint(rotation=15),
                                    skinning=v.MeshSkinning(vertices=(v.MeshSkinVertex(
                                        vertex_id=42, influences=(influence,)),)))
-            with session.draft('Author rig records') as draft:
+            with session.draft('Author skeletal objects') as draft:
                 draft.apply(
+                    v.CommandRig(edit=v.RigEditCreateSkin(id=skin, name='Default')),
                     v.CommandCreatePart(value=v.Part(
                         id=part, name='Actor', runtime_id=part, parent_id='', enabled=True, draw_order=0)),
                     v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
                         id=bone, name='Root', length=1, inherit=v.Inherit.NORMAL,
                         setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=second_bone, name='Second root', length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=8, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
                     v.CommandRig(edit=v.RigEditCreateSlot(
                         id=slot, bone=bone, name='Control slot', placeholder=placeholder)),
-                    v.CommandRig(edit=v.RigEditCreateSkin(id=skin, name='Default')),
                     v.CommandRig(edit=v.RigEditCreateControlAttachment(
                         id=control, name='Point', slot=slot, shape=shape)),
                     v.CommandRig(edit=v.RigEditSetSkinMapping(
@@ -823,11 +826,34 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                 request = v.QueryObjects(addresses=(v.ObjectAddress(kind=kind, id=identity),))
                 value, = session.query(request).records(value_type)
                 return value
+            for identity in (bone, second_bone):
+                root = record(v.ObjectKind.BONE, identity, v.BoneRecord)
+                self.assertEqual(root.part_id, v.PartId(value=part))
+                self.assertIsNone(root.bone.parent_id)
             self.assertEqual(record(v.ObjectKind.SLOT, slot, v.Slot).color, (0.5, 1, 0.25, 1))
             self.assertEqual(record(v.ObjectKind.SKIN, skin, v.SkinRecord).skin.entries[0].attachment_id, control)
             record_value = record(v.ObjectKind.RIG_ATTACHMENT, control, v.RigAttachmentRecord)
             self.assertEqual(record_value.control, shape)
             self.assertEqual(record_value.attachment.slot_id, slot)
+
+    def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
+        with tempfile.TemporaryDirectory() as folder, zipzi.local() as runtime:
+            path = Path(folder).resolve() / 'arm.json'
+            path.write_text('''{
+                "skeleton":{"spine":"4.3.26","images":"."},
+                "bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"goal","parent":"root"}],
+                "constraints":[{"type":"ik","name":"Aim","bones":["arm"],"target":"goal"}]
+            }''', encoding='utf-8')
+            session = runtime.sessions.create()
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=10)
+            constraint, = session.query(query).records(v.RigConstraint)
+            self.assertEqual(constraint.kind, v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE))
+            updated = replace(constraint, kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.VOLUME))
+            with session.draft('Update IK') as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditPutConstraint(constraint=updated)))
+            self.assertEqual(session.query(query).records(v.RigConstraint), (updated,))
 
     def test_write_bone_keys_in_empty_motion(self):
         with zipzi.local() as runtime:

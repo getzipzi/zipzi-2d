@@ -34,17 +34,39 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
 ) -> Result<DecodedState, Status> {
     let wire: ProjectWire<M> =
         serde_json::from_str(text).map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?;
-    if wire.format_version < 25 && wire.document.rig.is_some() {
+    let version = wire.format_version;
+    let legacy_rig = match &wire.document.rig {
+        Present::Present(_) if version >= 35 => {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Document v35 does not accept the legacy rig field",
+            ));
+        }
+        Present::Present(rig) => rig.as_ref(),
+        Present::Absent => None,
+    };
+    if version < 25 && legacy_rig.is_some() {
         return Err(Status::error(
             "INVALID_PROJECT",
             "Skeletal data requires document v25",
         ));
     }
-    let bones: std::collections::HashSet<_> = wire
-        .document
-        .rig
-        .iter()
+    if version < 35 && wire.document.skeletal != Default::default() {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Native skeletal records require document v35",
+        ));
+    }
+    let bones: std::collections::HashSet<_> = legacy_rig
+        .into_iter()
         .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
+        .chain(
+            wire.document
+                .skeletal
+                .bones
+                .iter()
+                .map(|record| record.bone.id.as_str()),
+        )
         .collect();
     for parent in wire
         .document
@@ -61,7 +83,6 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             ));
         }
     }
-    let version = wire.format_version;
     if version < 33
         && wire
             .document
@@ -75,10 +96,8 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         ));
     }
     if version >= 33
-        && wire
-            .document
-            .rig
-            .iter()
+        && legacy_rig
+            .into_iter()
             .flat_map(|rig| rig.attachments.iter())
             .any(|attachment| !attachment.mesh_id.is_empty() && attachment.weights.is_some())
     {
@@ -87,7 +106,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Renderable weights belong to Mesh skinning",
         ));
     }
-    if let Some(rig) = &wire.document.rig {
+    if let Some(rig) = legacy_rig {
         if version < 34
             && rig
                 .controls
@@ -110,7 +129,11 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
-        rig: doc.rig,
+        rig: match doc.rig {
+            Present::Present(value) => value,
+            Present::Absent => None,
+        },
+        skeletal: doc.skeletal,
         setup: zipzi_core::ModelSetup {
             export: doc.export_settings,
             source_canvas: doc.source_canvas,
@@ -274,7 +297,12 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         let bone = input
             .rig
             .as_ref()
-            .is_some_and(|rig| rig.bone(&sb.target_id).is_some());
+            .is_some_and(|rig| rig.bone(&sb.target_id).is_some())
+            || input
+                .skeletal
+                .bones
+                .iter()
+                .any(|record| record.bone.id == sb.target_id);
         if (bone && version < 31)
             || sb
                 .keyforms

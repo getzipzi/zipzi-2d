@@ -84,6 +84,7 @@ impl Document {
                 RecordDomain::Bone => ObjectKind::Bone,
                 RecordDomain::Slot => ObjectKind::Slot,
                 RecordDomain::Skin => ObjectKind::Skin,
+                RecordDomain::SkeletalConstraint => ObjectKind::RigConstraint,
                 RecordDomain::RigAttachment => ObjectKind::RigAttachment,
                 RecordDomain::DrawingGroup => ObjectKind::DrawOrderGroup,
             };

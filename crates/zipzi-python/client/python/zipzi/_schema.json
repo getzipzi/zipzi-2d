@@ -1804,6 +1804,26 @@
       "fields": [
         {
           "doc": "",
+          "name": "part_id",
+          "rust_name": "part_id",
+          "shape": {
+            "kind": "ref",
+            "name": "PartId"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "skin_required",
+          "rust_name": "skin_required",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
           "name": "bone",
           "rust_name": "bone",
           "shape": {
@@ -3723,116 +3743,272 @@
         {
           "fields": [],
           "form": "unit",
-          "name": "Mix",
+          "name": "mix",
           "rust_name": "Mix"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Softness",
+          "name": "softness",
           "rust_name": "Softness"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "BendPositive",
+          "name": "bendPositive",
           "rust_name": "BendPositive"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Stretch",
+          "name": "stretch",
           "rust_name": "Stretch"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Compress",
+          "name": "compress",
           "rust_name": "Compress"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixRotate",
+          "name": "mixRotate",
           "rust_name": "MixRotate"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixX",
+          "name": "mixX",
           "rust_name": "MixX"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixY",
+          "name": "mixY",
           "rust_name": "MixY"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixScaleX",
+          "name": "mixScaleX",
           "rust_name": "MixScaleX"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixScaleY",
+          "name": "mixScaleY",
           "rust_name": "MixScaleY"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "MixShearY",
+          "name": "mixShearY",
           "rust_name": "MixShearY"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Position",
+          "name": "position",
           "rust_name": "Position"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Spacing",
+          "name": "spacing",
           "rust_name": "Spacing"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Inertia",
+          "name": "inertia",
           "rust_name": "Inertia"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Strength",
+          "name": "strength",
           "rust_name": "Strength"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Damping",
+          "name": "damping",
           "rust_name": "Damping"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Mass",
+          "name": "mass",
           "rust_name": "Mass"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Wind",
+          "name": "wind",
           "rust_name": "Wind"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Gravity",
+          "name": "gravity",
           "rust_name": "Gravity"
+        }
+      ]
+    },
+    "ConstraintKind": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::ConstraintKind",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "PhysicsConfig"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "Physics",
+          "rust_name": "Physics"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "position_percent",
+              "rust_name": "position_percent",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "spacing",
+              "rust_name": "spacing",
+              "shape": {
+                "kind": "ref",
+                "name": "PathSpacing"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "rotation",
+              "rust_name": "rotation",
+              "shape": {
+                "kind": "ref",
+                "name": "PathRotation"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Path",
+          "rust_name": "Path"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "scale_y",
+              "rust_name": "scale_y",
+              "shape": {
+                "kind": "ref",
+                "name": "ScaleYMode"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Ik",
+          "rust_name": "Ik"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "local_source",
+              "rust_name": "local_source",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "local_target",
+              "rust_name": "local_target",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "additive",
+              "rust_name": "additive",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "clamp",
+              "rust_name": "clamp",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offsets",
+              "rust_name": "offsets",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 6
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mappings",
+              "rust_name": "mappings",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "TransformMapping"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Transform",
+          "rust_name": "Transform"
         }
       ]
     },
@@ -11677,6 +11853,13 @@
           "form": "unit",
           "name": "rig_attachment",
           "rust_name": "RigAttachment"
+        },
+        {
+          "doc": "Identifies an ordered skeletal constraint.",
+          "fields": [],
+          "form": "unit",
+          "name": "skeletal_constraint",
+          "rust_name": "SkeletalConstraint"
         }
       ]
     },
@@ -14348,6 +14531,64 @@
         }
       ]
     },
+    "PathRotation": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::PathRotation",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "tangent",
+          "rust_name": "Tangent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "chain",
+          "rust_name": "Chain"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "chainScale",
+          "rust_name": "ChainScale"
+        }
+      ]
+    },
+    "PathSpacing": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::PathSpacing",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "length",
+          "rust_name": "Length"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "fixed",
+          "rust_name": "Fixed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "percent",
+          "rust_name": "Percent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "proportional",
+          "rust_name": "Proportional"
+        }
+      ]
+    },
     "PhysicsAsset": {
       "doc": "Authored Physics singleton; simulation state belongs to playback, not this value.",
       "fields": [
@@ -14530,6 +14771,91 @@
           "rust_name": "Nodes"
         }
       ]
+    },
+    "PhysicsConfig": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "translation",
+          "rust_name": "translation",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "array",
+            "length": 2
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "rotate",
+          "rust_name": "rotate",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "shear",
+          "rust_name": "shear",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scale",
+          "rust_name": "scale",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scale_y",
+          "rust_name": "scale_y",
+          "shape": {
+            "kind": "ref",
+            "name": "ScaleYMode"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "rust_name": "limit",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "fps",
+          "rust_name": "fps",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "reference_scale",
+          "rust_name": "reference_scale",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::constraints::PhysicsConfig",
+      "transparent": false,
+      "tuple": false
     },
     "PhysicsDefinition": {
       "doc": "Persistent Physics format definition and its rig metadata.",
@@ -18408,6 +18734,16 @@
       "doc": "Geometry and playback inputs associated with one skeletal attachment.",
       "fields": [
         {
+          "default": false,
+          "doc": "",
+          "name": "region",
+          "rust_name": "region",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
           "doc": "",
           "name": "attachment",
           "rust_name": "attachment",
@@ -18461,6 +18797,98 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::RigAttachmentRecord",
+      "transparent": false,
+      "tuple": false
+    },
+    "RigConstraint": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "target",
+          "rust_name": "target",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "bones",
+          "rust_name": "bones",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "kind",
+          "rust_name": "kind",
+          "shape": {
+            "kind": "ref",
+            "name": "ConstraintKind"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "",
+          "name": "globals",
+          "rust_name": "globals",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ConstraintChannel"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "setup",
+          "rust_name": "setup",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "f32"
+            }
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "skin_required",
+          "rust_name": "skin_required",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::constraints::RigConstraint",
       "transparent": false,
       "tuple": false
     },
@@ -19002,6 +19430,24 @@
           "form": "record",
           "name": "remove_mesh_attachment",
           "rust_name": "RemoveMeshAttachment"
+        },
+        {
+          "doc": "Replace one skeletal constraint in place, preserving its identity and solve order.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "ref",
+                "name": "RigConstraint"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "put_constraint",
+          "rust_name": "PutConstraint"
         }
       ]
     },
@@ -19450,6 +19896,32 @@
       "name": "zipzi_contract::skeleton::animation::ScalarTrack",
       "transparent": false,
       "tuple": false
+    },
+    "ScaleYMode": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::ScaleYMode",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "none",
+          "rust_name": "None"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "uniform",
+          "rust_name": "Uniform"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "volume",
+          "rust_name": "Volume"
+        }
+      ]
     },
     "SceneBinding": {
       "doc": "Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.",
@@ -22307,43 +22779,43 @@
         {
           "fields": [],
           "form": "unit",
-          "name": "Hold",
+          "name": "hold",
           "rust_name": "Hold"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Once",
+          "name": "once",
           "rust_name": "Once"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Loop",
+          "name": "loop",
           "rust_name": "Loop"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "Pingpong",
+          "name": "pingpong",
           "rust_name": "Pingpong"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "OnceReverse",
+          "name": "onceReverse",
           "rust_name": "OnceReverse"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "LoopReverse",
+          "name": "loopReverse",
           "rust_name": "LoopReverse"
         },
         {
           "fields": [],
           "form": "unit",
-          "name": "PingpongReverse",
+          "name": "pingpongReverse",
           "rust_name": "PingpongReverse"
         }
       ]
@@ -23532,6 +24004,114 @@
       "name": "zipzi_contract::model::TransformId",
       "transparent": true,
       "tuple": true
+    },
+    "TransformMapping": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "from",
+          "rust_name": "from",
+          "shape": {
+            "kind": "ref",
+            "name": "TransformProperty"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "to",
+          "rust_name": "to",
+          "shape": {
+            "kind": "ref",
+            "name": "TransformProperty"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "origin",
+          "rust_name": "origin",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "rust_name": "offset",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scale",
+          "rust_name": "scale",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "max",
+          "rust_name": "max",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::constraints::TransformMapping",
+      "transparent": false,
+      "tuple": false
+    },
+    "TransformProperty": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::TransformProperty",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "rotate",
+          "rust_name": "Rotate"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "x",
+          "rust_name": "X"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "y",
+          "rust_name": "Y"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "scaleX",
+          "rust_name": "ScaleX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "scaleY",
+          "rust_name": "ScaleY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "shearY",
+          "rust_name": "ShearY"
+        }
+      ]
     },
     "Vec2": {
       "doc": "Two coordinates whose units and space are defined by their containing value.",

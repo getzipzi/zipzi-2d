@@ -165,19 +165,27 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), S
             },
         });
     }
+    if bones.iter().filter(|bone| bone.parent_id.is_none()).count() != 1 {
+        return Err(Status::error(
+            "INVALID_BONE_ROOT",
+            "A Spine skeleton requires exactly one root bone",
+        ));
+    }
     let tree = BoneTree::prepare(&bones)?;
     Ok((bones, tree, displays))
 }
 
 /// Attach the source's setup bones to an existing Part of an in-memory draft.
 /// For a setup with mesh attachments and skins, use [`import_mesh_setup`].
-/// An existing rig is replaced only by an explicit builder edit.
 pub fn import_setup_bones(
     builder: &mut zipzi_core::state::DocumentBuilder,
     part_id: zipzi_core::PartId,
     json: &str,
-) -> Result<String, Status> {
-    if builder.rig().is_some() {
+) -> Result<(), Status> {
+    if builder
+        .rig()
+        .is_some_and(|skeleton| !skeleton.bones.is_empty())
+    {
         return Err(Status::error(
             "RIG_ALREADY_EXISTS",
             "Document already has a skeletal rig",
@@ -192,8 +200,10 @@ pub fn import_setup_bones(
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
     let required: Vec<_> = source.bones.iter().map(|b| b.skin).collect();
     let (bones, _, display) = decode_bones(source)?;
-    let id = uuid::Uuid::new_v4().to_string();
-    let mut rig = zipzi_core::skeleton::Rig::new(id.clone(), part_id, bones);
+    let mut rig = zipzi_core::skeleton::Skeleton {
+        bones,
+        ..Default::default()
+    };
     rig.bone_display = display;
     rig.skin_required = rig
         .bones
@@ -202,6 +212,5 @@ pub fn import_setup_bones(
         .filter(|(_, required)| *required)
         .map(|(b, _)| b.id.clone())
         .collect();
-    builder.set_rig(Some(rig))?;
-    Ok(id)
+    builder.admit_imported_skeleton(part_id, rig)
 }

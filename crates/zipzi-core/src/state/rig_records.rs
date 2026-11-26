@@ -1,6 +1,7 @@
 use super::*;
 use crate::skeleton::{
-    Attachment, AttachmentSequence, ControlShape, Rig, RigAttachmentRecord, Skin, SkinRecord, Slot,
+    Attachment, AttachmentSequence, ControlShape, RigAttachmentRecord, RigConstraint, Skeleton,
+    Skin, SkinRecord, SkinSettings, Slot,
 };
 use std::collections::HashSet;
 
@@ -10,10 +11,11 @@ pub(super) struct RigAttachmentProjection {
     controls: Arc<BTreeMap<String, ControlShape>>,
     sequences: Arc<BTreeMap<String, AttachmentSequence>>,
     timeline_sources: BTreeMap<String, String>,
+    regions: Vec<String>,
 }
 
 impl Content {
-    pub(super) fn project_rig_records(&self, view: &mut Rig) {
+    pub(super) fn project_rig_records(&self, view: &mut Skeleton) {
         view.slots = self.slots.ordered().cloned().collect();
         for record in self.skins.ordered() {
             let id = &record.skin.id;
@@ -29,9 +31,10 @@ impl Content {
         let attachments = self.rig_attachment_projection.get_or_init(|| {
             let mut projected = RigAttachmentProjection {
                 attachments: Default::default(),
-                controls: view.controls.clone(),
-                sequences: view.sequences.clone(),
-                timeline_sources: view.timeline_sources.clone(),
+                controls: Default::default(),
+                sequences: Default::default(),
+                timeline_sources: Default::default(),
+                regions: Vec::new(),
             };
             for record in self.rig_attachments.ordered() {
                 let id = &record.attachment.id;
@@ -46,10 +49,14 @@ impl Content {
                         .timeline_sources
                         .insert(id.clone(), source.clone());
                 }
+                if record.region {
+                    projected.regions.push(id.clone());
+                }
                 projected.attachments.push(record.attachment.clone());
             }
             projected
         });
+        view.region_attachments.clone_from(&attachments.regions);
         view.attachments = attachments.attachments.clone();
         view.controls = attachments.controls.clone();
         view.sequences = attachments.sequences.clone();
@@ -68,6 +75,15 @@ impl Content {
 }
 
 impl DocumentState {
+    pub fn skeletal_constraint(&self, id: &str) -> Option<&RigConstraint> {
+        self.content.skeletal_constraints.get(id)
+    }
+    pub fn skeletal_constraint_order(&self) -> &[String] {
+        self.content.skeletal_constraints.order()
+    }
+    pub fn skin_settings(&self) -> &SkinSettings {
+        &self.content.skin_settings
+    }
     pub fn slot(&self, id: &str) -> Option<&Slot> {
         self.content.slots.get(id)
     }
@@ -99,93 +115,114 @@ impl DocumentState {
 }
 
 impl DocumentBuilder {
-    /// Admission path for imports, including legacy native documents.
-    pub(super) fn admit_rig_records(&mut self, rig: Option<&mut Rig>) -> Result<(), Status> {
-        let mut slots = Vec::new();
-        let mut skins = Vec::new();
-        let mut attachments = Vec::new();
-        if let Some(rig) = rig {
-            slots = std::mem::take(&mut rig.slots)
-                .into_iter()
-                .map(|slot| (slot.id.clone(), slot))
-                .collect();
-            skins = std::mem::take(&mut rig.skins)
-                .into_iter()
-                .map(|skin| {
-                    let id = skin.id.clone();
-                    let record = SkinRecord {
-                        bones: rig.skin_bones.remove(&id),
-                        constraints: rig.skin_constraints.remove(&id),
-                        skin,
-                    };
-                    (id, record)
-                })
-                .collect();
-            let controls = Arc::make_mut(&mut rig.controls);
-            let sequences = Arc::make_mut(&mut rig.sequences);
-            attachments = std::mem::take(&mut rig.attachments)
-                .into_iter()
-                .map(|mut attachment| {
-                    let id = attachment.id.clone();
-                    let mut control = controls.remove(&id);
-                    if let Some(shape) = &mut control {
-                        admit_control_shape(&id, shape, attachment.weights.take())?;
-                    } else if attachment.mesh_id.is_empty() {
-                        return Err(Status::error("MISSING_CONTROL_ATTACHMENT", &id));
+    pub(super) fn admit_legacy_attachments(
+        &mut self,
+        skeleton: &mut Skeleton,
+    ) -> Result<Vec<RigAttachmentRecord>, Status> {
+        let controls = Arc::make_mut(&mut skeleton.controls);
+        let sequences = Arc::make_mut(&mut skeleton.sequences);
+        let regions: HashSet<_> = skeleton.region_attachments.iter().collect();
+        let attachments = std::mem::take(&mut skeleton.attachments)
+            .into_iter()
+            .map(|mut attachment| {
+                let id = &attachment.id;
+                let mut control = controls.remove(id);
+                if let Some(shape) = &mut control {
+                    admit_control_shape(id, shape, attachment.weights.take())?;
+                } else if attachment.mesh_id.is_empty() {
+                    return Err(Status::error("MISSING_CONTROL_ATTACHMENT", id));
+                } else if let Some(weights) = attachment.weights.take() {
+                    let mesh = self
+                        .meshes_mut(&attachment.mesh_id)
+                        .ok_or_else(|| Status::error("MISSING_MESH", &attachment.mesh_id))?;
+                    let skinning = crate::skeleton::MeshSkinning::from(weights);
+                    if mesh
+                        .skinning
+                        .as_deref()
+                        .is_some_and(|existing| *existing != skinning)
+                    {
+                        return Err(Status::error("DUPLICATE_MESH_SKINNING", &mesh.id));
                     }
-                    let record = RigAttachmentRecord {
-                        control,
-                        sequence: sequences.remove(&id),
-                        timeline_source: rig.timeline_sources.remove(&id),
-                        attachment,
-                    };
-                    Ok((id, record))
+                    mesh.skinning = Some(Arc::new(skinning));
+                }
+                Ok(RigAttachmentRecord {
+                    control,
+                    sequence: sequences.remove(id),
+                    timeline_source: skeleton.timeline_sources.remove(id),
+                    region: regions.contains(id),
+                    attachment,
                 })
-                .collect::<Result<_, _>>()?;
+            })
+            .collect::<Result<_, Status>>()?;
+        if let Some(id) = skeleton.timeline_sources.keys().next() {
+            return Err(Status::error(
+                "INVALID_RIG",
+                format!("Unknown linked attachment: {id}"),
+            ));
         }
+        Ok(attachments)
+    }
 
-        // Placeholder identities belong to their Slot, even though the wire
-        // represents them inline. Retain editor flags for surviving identities.
-        let remaining: HashSet<_> = slots
-            .iter()
-            .flat_map(|(id, slot)| {
-                std::iter::once(id.as_str()).chain(slot.placeholders.iter().map(|p| p.id.as_str()))
-            })
-            .chain(skins.iter().map(|(id, _)| id.as_str()))
-            .chain(attachments.iter().map(|(id, _)| id.as_str()))
-            .collect();
-        let removed: Vec<_> = self
-            .content
-            .slots
-            .ordered()
-            .flat_map(|slot| {
-                std::iter::once(slot.id.as_str())
-                    .chain(slot.placeholders.iter().map(|p| p.id.as_str()))
-            })
-            .chain(self.content.skins.order().iter().map(String::as_str))
-            .chain(
-                self.content
-                    .rig_attachments
-                    .order()
-                    .iter()
-                    .map(String::as_str),
-            )
-            .filter(|id| !remaining.contains(id))
-            .map(str::to_owned)
-            .collect();
-        self.clear_owned_editor_objects(&removed);
-        self.content
-            .slots
-            .replace_all(slots, self.touched.entry(RecordDomain::Slot).or_default())?;
-        self.content
-            .skins
-            .replace_all(skins, self.touched.entry(RecordDomain::Skin).or_default())?;
-        self.content.rig_attachments.replace_all(
-            attachments,
-            self.touched.entry(RecordDomain::RigAttachment).or_default(),
-        )?;
-        self.content.invalidate_rig_attachment_projection();
+    pub(super) fn admit_drawing_records(
+        &mut self,
+        slots: Vec<Slot>,
+        skins: Vec<SkinRecord>,
+        attachments: Vec<RigAttachmentRecord>,
+    ) -> Result<(), Status> {
+        for slot in slots {
+            self.put_slot(slot);
+        }
+        for skin in skins {
+            self.put_skin(skin);
+        }
+        for record in attachments {
+            let attachment = &record.attachment;
+            if attachment.weights.is_some()
+                || (attachment.mesh_id.is_empty() != record.control.is_some())
+            {
+                return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
+            }
+            if let Some(shape) = &record.control {
+                validate_control_shape(&attachment.id, shape)?;
+            }
+            self.put_rig_attachment(record);
+        }
         Ok(())
+    }
+
+    pub fn replace_skeletal_constraint(&mut self, constraint: RigConstraint) -> Result<(), Status> {
+        self.write(|this| {
+            let previous = this
+                .content
+                .skeletal_constraints
+                .get(&constraint.id)
+                .ok_or_else(|| Status::error("MISSING_RIG_CONSTRAINT", &constraint.id))?;
+            this.authoring_unlocked(&constraint.id)?;
+            for id in previous
+                .bones
+                .iter()
+                .chain(&constraint.bones)
+                .chain([&previous.target, &constraint.target])
+            {
+                this.authoring_unlocked(id)?;
+            }
+            this.put_skeletal_constraint(constraint);
+            Ok(())
+        })
+    }
+
+    pub(super) fn put_skeletal_constraint(&mut self, constraint: RigConstraint) {
+        let id = constraint.id.clone();
+        if self.content.skeletal_constraints.get(&id) != Some(&constraint) {
+            self.content
+                .skeletal_constraints
+                .insert(id.clone(), constraint);
+            self.touched
+                .entry(RecordDomain::SkeletalConstraint)
+                .or_default()
+                .insert(id);
+            self.content.invalidate_rig_projection();
+        }
     }
 
     pub fn slot(&self, id: &str) -> Option<&Slot> {
@@ -201,19 +238,8 @@ impl DocumentBuilder {
             .map(|record| &record.attachment)
     }
 
-    fn rig_unlocked(&self) -> Result<(), Status> {
-        let rig = self
-            .content
-            .rig
-            .as_deref()
-            .ok_or_else(|| Status::error("MISSING_RIG", "Create a bone first"))?;
-        self.authoring_unlocked(&rig.id)?;
-        self.authoring_unlocked(rig.part_id.as_str())
-    }
-
     pub fn create_slot(&mut self, slot: Slot) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.check_new_id(&slot.id)?;
             if this.bone(&slot.bone_id).is_none() {
                 return Err(Status::error("MISSING_BONE", &slot.bone_id));
@@ -230,7 +256,6 @@ impl DocumentBuilder {
 
     pub fn replace_slot(&mut self, slot: Slot) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             let old = this
                 .slot(&slot.id)
                 .ok_or_else(|| Status::error("MISSING_RIG_SLOT", &slot.id))?;
@@ -271,7 +296,6 @@ impl DocumentBuilder {
 
     pub fn move_slot(&mut self, id: &str, index: usize) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.authoring_unlocked(id)?;
             let mut order = this.content.slots.order().to_vec();
             let old = order
@@ -299,7 +323,6 @@ impl DocumentBuilder {
     pub fn remove_slot(&mut self, id: &str) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            this.rig_unlocked()?;
             this.authoring_unlocked(id)?;
             let slot = this
                 .slot(id)
@@ -365,12 +388,11 @@ impl DocumentBuilder {
 
     pub fn create_skin(&mut self, skin: Skin) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.check_new_id(&skin.id)?;
             if this.content.skins.order().is_empty() {
-                let rig = Arc::make_mut(this.content.rig.as_mut().expect("admitted skeleton"));
-                rig.default_skin_id = Some(skin.id.clone());
-                this.roots_touched.insert(RootDomain::Rig);
+                Arc::make_mut(&mut this.content.skin_settings).default_skin_id =
+                    Some(skin.id.clone());
+                this.roots_touched.insert(RootDomain::SkinSettings);
             }
             this.put_skin(SkinRecord {
                 skin,
@@ -383,7 +405,6 @@ impl DocumentBuilder {
 
     pub fn replace_skin(&mut self, skin: Skin) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             let mut record = this
                 .content
                 .skins
@@ -407,7 +428,6 @@ impl DocumentBuilder {
         constraints: Vec<String>,
     ) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.authoring_unlocked(id)?;
             let mut record = this
                 .content
@@ -415,18 +435,66 @@ impl DocumentBuilder {
                 .get(id)
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_RIG_SKIN", id))?;
-            let rig = this.content.rig.as_deref().expect("admitted skeleton");
             if let Some(id) = constraints
                 .iter()
-                .find(|id| !rig.constraints.iter().any(|c| c.id == **id))
+                .find(|id| this.content.skeletal_constraints.get(id).is_none())
             {
                 return Err(Status::error("MISSING_RIG_CONSTRAINT", id));
             }
+            this.check_skin_activation_locks(&record, &bones, &constraints)?;
             record.bones = (!bones.is_empty()).then_some(bones);
             record.constraints = (!constraints.is_empty()).then_some(constraints);
             this.put_skin(record);
             Ok(())
         })
+    }
+
+    fn check_skin_activation_locks(
+        &self,
+        previous: &SkinRecord,
+        bones: &[String],
+        constraints: &[String],
+    ) -> Result<(), Status> {
+        if !self
+            .editor_state()
+            .objects
+            .values()
+            .any(|flags| flags.locked)
+        {
+            return Ok(());
+        }
+        fn changed_members<'a>(before: Option<&'a [String]>, after: &'a [String]) -> Vec<&'a str> {
+            let before: BTreeSet<_> = before
+                .unwrap_or_default()
+                .iter()
+                .map(String::as_str)
+                .collect();
+            let after = after.iter().map(String::as_str).collect();
+            before.symmetric_difference(&after).copied().collect()
+        }
+        let changed_bones = changed_members(previous.bones.as_deref(), bones);
+        let changed_constraints = changed_members(previous.constraints.as_deref(), constraints);
+        let constraint_targets = changed_constraints
+            .into_iter()
+            .filter_map(|id| self.content.skeletal_constraints.get(id))
+            .flat_map(|c| c.bones.iter().chain([&c.target]).map(String::as_str));
+        let parts: BTreeSet<_> = changed_bones
+            .into_iter()
+            .chain(constraint_targets)
+            .filter_map(|id| {
+                // Path constraints target a Slot. Other targets are Bones.
+                let bone = self.slot(id).map_or(id, |slot| slot.bone_id.as_str());
+                self.content
+                    .bones
+                    .get(bone)
+                    .map(|record| record.part_id.as_str())
+            })
+            .collect();
+        let model = self.content.model();
+        for part in parts {
+            model.authoring_unlocked(part)?;
+        }
+        Ok(())
     }
 
     fn put_skin(&mut self, record: SkinRecord) {
@@ -443,16 +511,15 @@ impl DocumentBuilder {
 
     pub fn set_default_skin(&mut self, skin: Option<String>) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             if let Some(id) = &skin {
                 if this.skin(id).is_none() {
                     return Err(Status::error("MISSING_RIG_SKIN", id));
                 }
             }
-            let rig = Arc::make_mut(this.content.rig.as_mut().expect("admitted skeleton"));
+            let rig = Arc::make_mut(&mut this.content.skin_settings);
             if rig.default_skin_id != skin {
                 rig.default_skin_id = skin;
-                this.roots_touched.insert(RootDomain::Rig);
+                this.roots_touched.insert(RootDomain::SkinSettings);
                 this.content.invalidate_rig_projection();
             }
             Ok(())
@@ -461,12 +528,11 @@ impl DocumentBuilder {
 
     pub fn remove_skin(&mut self, id: &str) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.authoring_unlocked(id)?;
             if this.skin(id).is_none() {
                 return Err(Status::error("MISSING_RIG_SKIN", id));
             }
-            let rig = this.content.rig.as_deref().expect("admitted skeleton");
+            let rig = &this.content.skin_settings;
             if rig.default_skin_id.as_deref() == Some(id)
                 || rig.setup_skins.iter().any(|skin| skin == id)
             {
@@ -485,16 +551,15 @@ impl DocumentBuilder {
 
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             for id in &skins {
                 if this.skin(id).is_none() {
                     return Err(Status::error("MISSING_RIG_SKIN", id));
                 }
             }
-            let rig = Arc::make_mut(this.content.rig.as_mut().expect("admitted skeleton"));
+            let rig = Arc::make_mut(&mut this.content.skin_settings);
             if rig.setup_skins != skins {
                 rig.setup_skins = skins;
-                this.roots_touched.insert(RootDomain::Rig);
+                this.roots_touched.insert(RootDomain::SkinSettings);
                 this.content.invalidate_rig_projection();
             }
             Ok(())
@@ -507,7 +572,6 @@ impl DocumentBuilder {
         mut control: Option<ControlShape>,
     ) -> Result<(), Status> {
         self.write(|this| {
-            this.rig_unlocked()?;
             this.check_new_id(&attachment.id)?;
             this.authoring_unlocked(&attachment.slot_id)?;
             if !attachment.mesh_id.is_empty() {
@@ -522,6 +586,7 @@ impl DocumentBuilder {
                 return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
             }
             this.put_rig_attachment(RigAttachmentRecord {
+                region: false,
                 attachment,
                 control,
                 sequence: None,
@@ -534,9 +599,6 @@ impl DocumentBuilder {
     pub fn move_rig_attachment(&mut self, id: &str, slot: &str) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            this.rig_unlocked()?;
-            let model = this.content.model();
-            let rig = model.rig().expect("admitted skeleton");
             let mut record = this
                 .content
                 .rig_attachments
@@ -546,6 +608,8 @@ impl DocumentBuilder {
             if record.attachment.slot_id == slot {
                 return Ok(());
             }
+            let model = this.content.model();
+            let rig = model.rig().expect("attachment has a skeleton");
             if !rig.can_transfer_attachment(
                 &record.attachment,
                 model.attachment_has_animated_positions(rig, &record.attachment),
@@ -577,7 +641,6 @@ impl DocumentBuilder {
     ) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            this.rig_unlocked()?;
             let mut record = this
                 .content
                 .rig_attachments
@@ -627,7 +690,6 @@ impl DocumentBuilder {
     fn remove_unused_rig_attachment(&mut self, id: &str, control: bool) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            this.rig_unlocked()?;
             let record = this
                 .content
                 .rig_attachments
@@ -657,12 +719,6 @@ impl DocumentBuilder {
                     "MESH_ATTACHMENT_IN_USE"
                 };
                 return Err(Status::error(code, id));
-            }
-            if rig.region_attachments.iter().any(|region| region == id) {
-                Arc::make_mut(this.content.rig.as_mut().expect("admitted skeleton"))
-                    .region_attachments
-                    .retain(|region| region != id);
-                this.roots_touched.insert(RootDomain::Rig);
             }
             this.content.rig_attachments.remove(id);
             this.touched

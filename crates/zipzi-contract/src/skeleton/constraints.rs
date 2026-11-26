@@ -24,7 +24,24 @@ pub enum ConstraintChannel {
     Wind,
     Gravity,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+// JSON serializes the channel names as keys in the constraint's setup object.
+impl crate::api_shape::ApiShape for BTreeMap<ConstraintChannel, f32> {
+    fn api_shape() -> crate::api_shape::Shape {
+        <BTreeMap<String, f32> as crate::api_shape::ApiShape>::api_shape()
+    }
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum TransformProperty {
     Rotate,
@@ -34,7 +51,18 @@ pub enum TransformProperty {
     ScaleY,
     ShearY,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ScaleYMode {
     #[default]
@@ -42,7 +70,16 @@ pub enum ScaleYMode {
     Uniform,
     Volume,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct TransformMapping {
     pub from: TransformProperty,
     pub to: TransformProperty,
@@ -51,7 +88,15 @@ pub struct TransformMapping {
     pub scale: f32,
     pub max: f32,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub enum ConstraintKind {
     Physics(PhysicsConfig),
     Path {
@@ -72,7 +117,15 @@ pub enum ConstraintKind {
         mappings: Vec<TransformMapping>,
     },
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct RigConstraint {
     pub id: String,
     pub name: String,
@@ -85,7 +138,17 @@ pub struct RigConstraint {
     pub skin_required: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Deserialize,
+    Serialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PathSpacing {
     Length,
@@ -93,7 +156,17 @@ pub enum PathSpacing {
     Percent,
     Proportional,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Deserialize,
+    Serialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PathRotation {
     Tangent,
@@ -101,7 +174,16 @@ pub enum PathRotation {
     ChainScale,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct PhysicsConfig {
     pub translation: [f32; 2],
     pub rotate: f32,

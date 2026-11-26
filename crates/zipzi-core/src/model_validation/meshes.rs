@@ -1,14 +1,15 @@
 use super::*;
 impl Model<'_> {
-    pub(crate) fn bone_rig(&self, parent: &str) -> Option<&crate::skeleton::Rig> {
+    pub(crate) fn bone_part(&self, id: &str) -> Option<&str> {
         self.content
-            .rig
-            .filter(|_| self.content.bones.contains_key(parent))
+            .bones
+            .get(id)
+            .map(|record| record.part_id.as_str())
     }
 
     pub(crate) fn validate_bone_owner(&self, parent: &str, part: &str, object: &str) -> Status {
-        match self.bone_rig(parent) {
-            Some(rig) if rig.part_id.as_str() == part => Status::ok(),
+        match self.bone_part(parent) {
+            Some(owner) if owner == part => Status::ok(),
             Some(_) => Status::error("BONE_PARENT_PART_MISMATCH", object),
             None => Status::error("MISSING_TRANSFORM", parent),
         }
@@ -16,7 +17,7 @@ impl Model<'_> {
 
     /// Resolve untyped selection IDs once, when a reparent/create command enters the model.
     pub(crate) fn resolve_space_parent(&self, id: &str) -> Option<crate::SpaceParentId> {
-        if self.bone_rig(id).is_some() {
+        if self.bone_part(id).is_some() {
             Some(crate::SpaceParentId::Bone(id.to_owned()))
         } else {
             crate::SpaceParentId::transform(id)
@@ -38,7 +39,7 @@ impl Model<'_> {
                 Status::ok()
             }
             Some(crate::SpaceParentId::Transform(id)) => Status::error("MISSING_TRANSFORM", id),
-            Some(crate::SpaceParentId::Bone(id)) if self.bone_rig(id).is_none() => {
+            Some(crate::SpaceParentId::Bone(id)) if self.bone_part(id).is_none() => {
                 Status::error("MISSING_BONE", id)
             }
             Some(crate::SpaceParentId::Bone(id)) => {

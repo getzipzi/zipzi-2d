@@ -7,8 +7,8 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::import_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, Rig, ScalarCurve,
-    ScalarSegment, ScalarTrack, SkeletalChannels, SkeletalMotion,
+    AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve, ScalarSegment,
+    ScalarTrack, SkeletalChannels, SkeletalMotion, Skeleton,
 };
 
 #[derive(Deserialize)]
@@ -80,7 +80,7 @@ struct ColorKey {
     value: Option<f32>,
     curve: Option<Curve>,
 }
-fn order_key(rig: &Rig, k: OrderKey) -> Result<DrawOrderKey, Status> {
+fn order_key(rig: &Skeleton, k: OrderKey) -> Result<DrawOrderKey, Status> {
     if k.offsets.is_empty() {
         return Ok(DrawOrderKey {
             id: String::new(),
@@ -735,7 +735,7 @@ fn color_tracks(
 }
 
 fn constraint_tracks(
-    rig: &Rig,
+    rig: &Skeleton,
     kind: &str,
     timelines: BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>,
     out: &mut SkeletalChannels,

@@ -27,6 +27,7 @@ SPECIAL = {
     "ControlShape": "scene",
     "Placeholder": "scene",
     "RigAttachmentRecord": "scene",
+    "RigConstraint": "scene",
     "Skin": "scene",
     "SkinEntry": "scene",
     "SkinMappingTarget": "scene",

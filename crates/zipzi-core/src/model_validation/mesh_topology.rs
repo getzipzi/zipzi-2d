@@ -4,7 +4,7 @@ use crate::evaluation::EvaluationModel;
 use crate::model_validation::conversion::{ConversionControl, ConversionLimits, ConversionWork};
 use crate::skeleton::{
     AttachmentSequence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence, MeshSkinVertex,
-    MeshSkinning, MeshVertexOffset, Rig, SequenceFrame,
+    MeshSkinning, MeshVertexOffset, SequenceFrame, Skeleton,
 };
 
 /// Complete identity map and optional interpolation sources for new vertices.
@@ -434,7 +434,7 @@ impl PackedLayout {
     }
 }
 
-fn deform_source<'a>(rig: &'a Rig, attachment: &'a str) -> &'a str {
+fn deform_source<'a>(rig: &'a Skeleton, attachment: &'a str) -> &'a str {
     rig.timeline_sources
         .get(attachment)
         .map_or(attachment, String::as_str)

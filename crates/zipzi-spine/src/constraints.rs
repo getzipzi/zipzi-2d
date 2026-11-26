@@ -54,7 +54,11 @@ pub(super) fn number(m: &Map<String, Value>, key: &str, default: f32) -> Result<
             .ok_or_else(|| invalid(key, "invalid numeric value")),
     }
 }
-pub(super) fn find_named<'a>(rig: &'a Rig, group: &str, name: &str) -> Option<&'a RigConstraint> {
+pub(super) fn find_named<'a>(
+    rig: &'a Skeleton,
+    group: &str,
+    name: &str,
+) -> Option<&'a RigConstraint> {
     rig.constraints.iter().find(|constraint| {
         constraint.name == name
             && matches!(
@@ -71,7 +75,11 @@ fn property(s: &str) -> Result<TransformProperty, Status> {
         .map_err(|_| invalid(s, "unknown transform property"))
 }
 impl SourceConstraint {
-    pub(super) fn decode(self, rig: &Rig, reference_scale: f32) -> Result<RigConstraint, Status> {
+    pub(super) fn decode(
+        self,
+        rig: &Skeleton,
+        reference_scale: f32,
+    ) -> Result<RigConstraint, Status> {
         use ConstraintChannel as C;
         let bone = |s: &str| {
             rig.bones
@@ -247,7 +255,7 @@ impl SourceConstraint {
                 return Err(Status::error(
                     "UNSUPPORTED_SPINE_FEATURE",
                     format!("constraint {}: {k}", self.name),
-                ))
+                ));
             }
         };
         Ok(RigConstraint {

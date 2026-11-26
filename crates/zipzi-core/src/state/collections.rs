@@ -96,7 +96,10 @@ impl DocumentState {
             ObjectKind::Offscreen => DeletionTarget::Offscreen(id.into()),
             ObjectKind::Part => DeletionTarget::Part(id.into()),
             ObjectKind::Transform => DeletionTarget::Deformer(id.into()),
-            ObjectKind::Slot | ObjectKind::Skin | ObjectKind::RigAttachment => {
+            ObjectKind::Slot
+            | ObjectKind::Skin
+            | ObjectKind::RigAttachment
+            | ObjectKind::SkeletalConstraint => {
                 return Err(Status::error(
                     "USE_RIG_EDIT",
                     "Use the skeletal object operation",

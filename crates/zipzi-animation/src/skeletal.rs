@@ -1,10 +1,10 @@
 //! Sample native skeletal animation tracks against an immutable document.
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
-    document::{MotionClip, MotionEvent},
+    document::{MotionClip, MotionEvent, MotionTrackTarget},
     skeleton::{
-        BoneLocal, Channel, DeformKey, MeshInfluenceOffset, MeshVertexOffset, Rig, RigPoseChannels,
-        RigPoseInput, ScalarCurve, SkeletalChannels, SlotSelection,
+        BoneLocal, Channel, DeformKey, MeshInfluenceOffset, MeshVertexOffset, RigPoseChannels,
+        RigPoseInput, ScalarCurve, SkeletalChannels, Skeleton, SlotSelection,
     },
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues, Status, VertexId,
@@ -92,7 +92,7 @@ fn mesh_key_weights(keys: &[DeformKey], time: f32) -> impl Iterator<Item = (&Def
 }
 
 fn sequence_frame(
-    rig: &Rig,
+    rig: &Skeleton,
     id: &str,
     keys: &[zipzi_core::skeleton::SequenceKey],
     time: f32,
@@ -158,7 +158,7 @@ fn sample_packed_deform(
 
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_attachment_channels(
-    rig: &Rig,
+    rig: &Skeleton,
     motion: &MotionClip,
     attachment: &zipzi_core::skeleton::Attachment,
     vertex_count: usize,
@@ -227,6 +227,100 @@ impl SkeletalSample<'_> {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrackTarget<'a> {
+    Motion(&'a MotionTrackTarget),
+    Bone(&'a str),
+    Slot(&'a str),
+    Constraint(&'a str),
+    Mesh(&'a str),
+    Attachment(&'a str),
+    DrawOrder,
+}
+
+impl TrackTarget<'_> {
+    fn exists(self, document: &DocumentState) -> bool {
+        match self {
+            Self::Motion(MotionTrackTarget::Parameter { parameter_id }) => {
+                document.parameter(parameter_id).is_some()
+            }
+            Self::Motion(MotionTrackTarget::PartOpacity { part_id }) => {
+                document.part(part_id).is_some()
+            }
+            Self::Motion(_) => true,
+            Self::Bone(id) => document.bone(id).is_some(),
+            Self::Slot(id) => document.slot(id).is_some(),
+            Self::Constraint(id) => document.skeletal_constraint(id).is_some(),
+            Self::Mesh(id) => document.mesh(id).is_some(),
+            Self::Attachment(id) => document.rig_attachment(id).is_some(),
+            Self::DrawOrder => true,
+        }
+    }
+}
+
+fn track_targets<'a>(
+    document: &'a DocumentState,
+    motion: &'a MotionClip,
+) -> impl Iterator<Item = (&'a str, TrackTarget<'a>)> {
+    motion
+        .tracks
+        .iter()
+        .map(|track| (track.id.as_str(), TrackTarget::Motion(&track.target)))
+        .chain(
+            motion
+                .skeletal
+                .iter()
+                .flat_map(|s| skeletal_track_targets(document, &s.channels)),
+        )
+}
+
+fn skeletal_track_targets<'a>(
+    document: &'a DocumentState,
+    channels: &'a SkeletalChannels,
+) -> impl Iterator<Item = (&'a str, TrackTarget<'a>)> {
+    channels
+        .scalars
+        .iter()
+        .map(|track| {
+            let target = match track.channel {
+                Channel::Bone(_) => TrackTarget::Bone(&track.target),
+                Channel::Constraint(_) => TrackTarget::Constraint(&track.target),
+                _ => TrackTarget::Slot(&track.target),
+            };
+            (track.id.as_str(), target)
+        })
+        .chain(
+            channels
+                .attachments
+                .iter()
+                .map(|track| (track.id.as_str(), TrackTarget::Slot(&track.slot))),
+        )
+        .chain(
+            channels
+                .physics_resets
+                .iter()
+                .map(|(id, track)| (track.id.as_str(), TrackTarget::Constraint(id))),
+        )
+        .chain(
+            channels
+                .sequences
+                .iter()
+                .map(|(id, track)| (track.id.as_str(), TrackTarget::Attachment(id))),
+        )
+        .chain(channels.deforms.iter().map(|(id, track)| {
+            let target = if document.mesh(id).is_some() {
+                TrackTarget::Mesh(id)
+            } else {
+                TrackTarget::Attachment(id)
+            };
+            (track.id.as_str(), target)
+        }))
+        .chain(
+            (!channels.draw_order.id.is_empty())
+                .then_some((channels.draw_order.id.as_str(), TrackTarget::DrawOrder)),
+        )
+}
+
 impl SkeletalClip {
     /// Resolve authoring IDs on a validated snapshot, including one reopened from disk.
     pub fn bind(document: &DocumentState, name: &str) -> Result<Self, Status> {
@@ -440,7 +534,7 @@ impl SkeletalClip {
 
     fn sample_rig(
         &self,
-        rig: Option<&Rig>,
+        rig: Option<&Skeleton>,
         time: f32,
         base: &[BoneLocal],
     ) -> Result<SkeletalSample<'_>, Status> {
@@ -561,17 +655,32 @@ impl SkeletalClip {
         evaluator: &mut FrameEvaluator,
         out: &mut DrawableFrame,
     ) -> Result<(), Status> {
-        let rig = document.rig();
         if self.document.content_id() != document.content_id() {
-            if rig.map(|rig| &rig.id) != self.document.rig().map(|rig| &rig.id) {
+            if self.document.id() != document.id() {
                 return Err(Status::error(
                     "STALE_CLIP_BINDING",
-                    "Skeleton identity changed",
+                    "Document identity changed",
                 ));
             }
-            return Self::bind_motion(document, &self.motion_id)?
+            let motion = document
+                .motion(&self.motion_id)
+                .ok_or_else(|| Status::error("MISSING_CLIP", &self.motion_id))?;
+            let new_targets: std::collections::HashMap<_, _> =
+                track_targets(document, motion).collect();
+            let bound = self
+                .document
+                .motion(&self.motion_id)
+                .expect("bound skeletal motion");
+            for (id, target) in track_targets(&self.document, bound) {
+                if !target.exists(document) || new_targets.get(id).is_some_and(|new| *new != target)
+                {
+                    return Err(Status::error("STALE_CLIP_BINDING", id));
+                }
+            }
+            return Self::bind_clip(document, motion)?
                 .evaluate(time, skin_id, preview, evaluator, out);
         }
+        let rig = document.rig();
         let base =
             zipzi_core::evaluation::sample_bone_base(document, |id| preview.get(id).copied())?;
         let sample = if self.physics {
@@ -688,7 +797,7 @@ impl<'a> SkeletalSample<'a> {
             channels: Default::default(),
         }
     }
-    fn blend(&mut self, rig: Option<&Rig>, other: Self, w: f32) {
+    fn blend(&mut self, rig: Option<&Skeleton>, other: Self, w: f32) {
         if w == 0. {
             return;
         }

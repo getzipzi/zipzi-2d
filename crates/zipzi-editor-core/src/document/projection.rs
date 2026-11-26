@@ -123,10 +123,8 @@ impl Document {
         let layout = crate::ParameterLayout::new(&self.parameter_groups(), &parameters, "");
         let mut adjacent_next = HashMap::new();
         for window in layout.rows().windows(2) {
-            if let [
-                crate::ParameterRow::Parameter { index: top, .. },
-                crate::ParameterRow::Parameter { index: bottom, .. },
-            ] = window
+            if let [crate::ParameterRow::Parameter { index: top, .. }, crate::ParameterRow::Parameter { index: bottom, .. }] =
+                window
             {
                 let a = &parameters[*top];
                 let b = &parameters[*bottom];
@@ -459,7 +457,7 @@ impl Document {
             }
             let kind = match x.reference.kind {
                 K::Part if !deformer => TreeNodeKind::Part,
-                kind if kind.is_skeletal() && (!deformer || matches!(kind, K::Rig | K::Bone)) => {
+                kind if kind.is_skeletal() && (!deformer || kind == K::Bone) => {
                     TreeNodeKind::Skeletal(kind)
                 }
                 K::Mesh => TreeNodeKind::Mesh,
@@ -512,12 +510,18 @@ impl Document {
         let mut unowned = Vec::new();
         let mut broken = Vec::new();
         for (i, r) in references.iter().enumerate() {
-            let parent_relation = if r.kind.is_skeletal() && r.kind != K::Rig {
-                R::RigParent
+            let edge = if r.kind.is_skeletal() {
+                index
+                    .outgoing(r)
+                    .find(|e| e.kind == R::RigParent)
+                    .or_else(|| {
+                        (!deformer && r.kind == K::Bone)
+                            .then(|| index.outgoing(r).find(|e| e.kind == R::PartOwner))
+                            .flatten()
+                    })
             } else {
-                relation
+                index.outgoing(r).find(|e| e.kind == relation)
             };
-            let edge = index.outgoing(r).find(|e| e.kind == parent_relation);
             let parent = edge.and_then(|e| slots.get(&e.target)).copied();
             if let Some(e) = edge.filter(|_| parent.is_none()) {
                 nodes[i].diagnostic = Some(format!("Missing parent: {}", e.target.id));
@@ -569,7 +573,7 @@ impl Document {
             &broken,
             &mut nodes,
         );
-        if !deformer && let Some(rig_row) = references.iter().position(|r| r.kind == K::Rig) {
+        if !deformer {
             for (kind, key, label) in [
                 (K::Skin, "skins", "Skins"),
                 (K::RigConstraint, "constraints", "Constraints"),
@@ -584,11 +588,11 @@ impl Document {
                 }
                 let group = nodes.len();
                 nodes.push(TreeNode::new(
-                    format!("{}/{key}", references[rig_row].id),
+                    format!("skeletal/{key}"),
                     label.into(),
                     TreeNodeKind::Group,
                 ));
-                parents.push(Some(rig_row));
+                parents.push(None);
                 for child in children {
                     parents[child] = Some(group);
                 }

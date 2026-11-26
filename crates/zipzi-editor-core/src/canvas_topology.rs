@@ -204,7 +204,7 @@ impl CanvasTopology {
                     K::Bone,
                     &b.id,
                     &b.name,
-                    rig.part_id.as_str(),
+                    rig.bone_part(&b.id).expect("bone owner"),
                     b.parent_id.as_deref().unwrap_or(""),
                 );
             }
@@ -409,14 +409,12 @@ mod tests {
                 .part_id,
             part.id
         );
-        assert!(
-            before
-                .index
-                .get(&ObjectRef::new(K::Mesh, &mesh.id))
-                .unwrap()
-                .part_id
-                .is_empty()
-        );
+        assert!(before
+            .index
+            .get(&ObjectRef::new(K::Mesh, &mesh.id))
+            .unwrap()
+            .part_id
+            .is_empty());
     }
 
     #[test]

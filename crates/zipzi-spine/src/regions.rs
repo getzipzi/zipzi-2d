@@ -3,7 +3,7 @@ use super::mesh::{Geometry, MeshData};
 use super::{decode_bones, one, Header, Source, SourceBone};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
-use zipzi_core::skeleton::{Attachment, Placeholder, Rig, Skin, SkinEntry, Slot};
+use zipzi_core::skeleton::{Attachment, Placeholder, Skeleton, Skin, SkinEntry, Slot};
 use zipzi_core::state::DocumentBuilder;
 use zipzi_core::{Appearance, BlendMode, Mesh, PartId, Status, Vec2};
 
@@ -300,7 +300,7 @@ pub fn import_mesh_setup(
     part_id: PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
-) -> Result<String, Status> {
+) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
     import_normalized_setup(builder, part_id, &json, regions)
 }
@@ -310,8 +310,11 @@ pub(super) fn import_normalized_setup(
     part_id: PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
-) -> Result<String, Status> {
-    if builder.rig().is_some() {
+) -> Result<(), Status> {
+    if builder
+        .rig()
+        .is_some_and(|skeleton| !skeleton.bones.is_empty())
+    {
         return Err(Status::error(
             "RIG_ALREADY_EXISTS",
             "Document already has a skeletal rig",
@@ -335,8 +338,10 @@ pub(super) fn import_normalized_setup(
         bones: setup.bones,
     })?;
 
-    let id = uid();
-    let mut rig = Rig::new(id.clone(), part_id, bones);
+    let mut rig = Skeleton {
+        bones,
+        ..Default::default()
+    };
 
     rig.bone_display = display;
     let bind_worlds = tree.evaluate(tree.setup())?;
@@ -590,7 +595,7 @@ pub(super) fn import_normalized_setup(
                     runtime_id: mesh_id.clone(),
                     id: mesh_id.clone(),
                     name: name.to_owned(),
-                    part_id: rig.part_id.as_str().to_owned(),
+                    part_id: part_id.as_str().to_owned(),
                     parent_id: geometry
                         .weights
                         .is_none()
@@ -643,19 +648,22 @@ pub(super) fn import_normalized_setup(
         }
         rig.skins.push(skin);
     }
-    add_to_drawing_group(&mut staged, &rig)?;
-    staged.set_rig(Some(rig))?;
+    add_to_drawing_group(&mut staged, part_id.as_str(), &rig)?;
+    staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
-    Ok(id)
+    Ok(())
 }
 
-fn add_to_drawing_group(builder: &mut DocumentBuilder, rig: &Rig) -> Result<(), Status> {
+fn add_to_drawing_group(
+    builder: &mut DocumentBuilder,
+    owner: &str,
+    rig: &Skeleton,
+) -> Result<(), Status> {
     use zipzi_core::draw_order::DrawOrderGroup;
     let Some(mut groups) = builder.draw_order_groups().clone() else {
         return Ok(());
     };
-    let owner = rig.part_id.as_str();
     let mesh_ids = rig
         .attachments
         .iter()

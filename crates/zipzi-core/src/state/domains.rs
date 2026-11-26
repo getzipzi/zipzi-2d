@@ -21,6 +21,7 @@ pub struct OwnedDocument {
     pub expressions: Vec<ExpressionAsset>,
     pub motions: Vec<MotionClip>,
     pub rig: Option<crate::skeleton::Rig>,
+    pub skeletal: crate::skeleton::SkeletalRecords,
     pub draw_order_groups: Option<Vec<DrawOrderGroup>>,
     pub display_info: DisplayInfo,
     pub hierarchy_order: HierarchyOrder,
@@ -92,12 +93,21 @@ impl DocumentState {
         builder.set_editor_state(input.editor_state)?;
         builder.set_motion_groups(input.motion_groups)?;
         builder.set_motion_roots(input.motion_roots)?;
-        builder.set_rig_with_diagnostics(input.rig, &mut report)?;
+        let legacy_rig_id = input.rig.as_ref().map(|rig| rig.id.clone());
+        if let Some(rig) = input.rig {
+            builder.admit_legacy_rig(rig, &mut report)?;
+        }
+        builder.admit_skeletal_records(input.skeletal)?;
         builder.set_pose(input.pose)?;
         builder.set_physics(input.physics)?;
         builder.set_missing_attachments(input.missing_attachments)?;
         builder.set_model3_settings(input.model3_settings)?;
         builder.set_package_attachments(input.package_attachments)?;
+        if let Some(id) = legacy_rig_id {
+            if builder.content.model().contains_id(&id) {
+                return Err(Status::error("DUPLICATE_ID", id));
+            }
+        }
         Ok(builder.freeze()?.state)
     }
     pub fn part(&self, id: &str) -> Option<&Part> {
@@ -172,7 +182,7 @@ impl DocumentState {
     pub fn motion_order(&self) -> &[String] {
         self.content.motions.order()
     }
-    pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    pub fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
@@ -222,6 +232,7 @@ impl Content {
                 .slots
                 .ordered()
                 .any(|slot| slot.placeholders.iter().any(|p| p.id == id))
+            || self.skeletal_constraints.get(id).is_some()
             || self.skins.get(id).is_some()
             || self.rig_attachments.get(id).is_some()
             || self.meshes.get(id).is_some()
@@ -321,7 +332,7 @@ impl DocumentBuilder {
         self.content.motions.order()
     }
 
-    pub fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    pub fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
@@ -460,6 +471,14 @@ impl DocumentBuilder {
                         .entry(domain)
                         .or_default()
                         .extend(this.content.bones.order().iter().cloned());
+                    this.content.invalidate_rig_projection();
+                }
+                RecordDomain::SkeletalConstraint => {
+                    this.content.skeletal_constraints.set_order(order)?;
+                    this.touched
+                        .entry(domain)
+                        .or_default()
+                        .extend(this.content.skeletal_constraints.order().iter().cloned());
                     this.content.invalidate_rig_projection();
                 }
                 RecordDomain::Slot | RecordDomain::Skin | RecordDomain::RigAttachment => {
@@ -709,11 +728,12 @@ impl DocumentBuilder {
         finish!(skins, Skin);
         finish!(rig_attachments, RigAttachment);
         finish!(drawing_groups, DrawingGroup);
-        if self.roots_touched.contains(&RootDomain::Rig) {
-            if self.content.rig != self.base.content.rig {
-                writes.roots.insert(RootDomain::Rig);
+        finish!(skeletal_constraints, SkeletalConstraint);
+        if self.roots_touched.contains(&RootDomain::SkinSettings) {
+            if self.content.skin_settings != self.base.content.skin_settings {
+                writes.roots.insert(RootDomain::SkinSettings);
             } else {
-                self.content.rig = self.base.content.rig.clone();
+                self.content.skin_settings = self.base.content.skin_settings.clone();
             }
         }
         if self.content.drawing_enabled != self.base.content.drawing_enabled {

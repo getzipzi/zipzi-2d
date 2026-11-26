@@ -5,13 +5,13 @@ use crate::*;
 use std::sync::Arc;
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
-    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         None
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
         std::iter::empty()
     }
-    fn rig_attachment_is_referenced(&self, rig: &crate::skeleton::Rig, id: &str) -> bool {
+    fn rig_attachment_is_referenced(&self, rig: &crate::skeleton::Skeleton, id: &str) -> bool {
         rig.skins
             .iter()
             .flat_map(|skin| &skin.entries)
@@ -25,7 +25,7 @@ pub trait EvaluationModel {
 
     fn attachment_has_animated_positions(
         &self,
-        rig: &crate::skeleton::Rig,
+        rig: &crate::skeleton::Skeleton,
         attachment: &crate::skeleton::Attachment,
     ) -> bool {
         let source = rig
@@ -183,7 +183,7 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
-    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
@@ -284,7 +284,7 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
-    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.rig()
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
@@ -394,7 +394,7 @@ impl EvaluationModel for crate::state::DocumentState {
 }
 
 impl<T: EvaluationModel> EvaluationModel for Arc<T> {
-    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.as_ref().rig()
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
@@ -508,7 +508,7 @@ impl<T: EvaluationModel> EvaluationModel for Arc<T> {
 }
 
 impl<T: EvaluationModel + Clone> EvaluationModel for std::borrow::Cow<'_, T> {
-    fn rig(&self) -> Option<&crate::skeleton::Rig> {
+    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.as_ref().rig()
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {

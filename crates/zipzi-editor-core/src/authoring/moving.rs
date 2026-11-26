@@ -1,7 +1,7 @@
 //! Stable palette destinations adapted to native collection plans. The SDK owns
 //! ordering, subtree normalization, locks, cycles and atomic publication.
 use super::*;
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{anyhow, ensure, Result};
 use zipzi_contract::document::OrganizationCollection as Collection;
 use zipzi_contract::document::OrganizationEdit;
 use zipzi_contract::document::ReparentEdit;
@@ -79,7 +79,7 @@ impl Document {
             ObjectKind::Mesh => {
                 model
                     .mesh(&source.id)
-                    .is_some_and(|m| m.part_id == rig.part_id.as_str() && m.skinning.is_none())
+                    .is_some_and(|m| m.skinning.is_none() && rig.bone_parts.values().any(|part| part.as_str() == m.part_id))
                     && !rig.attachments.iter().any(|a| {
                         a.mesh_id == source.id && (rig.attachment_has_static_positions(a)
                             || zipzi_core::evaluation::EvaluationModel::attachment_has_animated_positions(&*model, rig, a))
@@ -87,7 +87,7 @@ impl Document {
             }
             ObjectKind::Deformer => model
                 .transform(&source.id)
-                .is_some_and(|t| t.warp().is_some() && t.part() == rig.part_id.as_str()),
+                .is_some_and(|t| t.warp().is_some() && rig.bone_parts.values().any(|part| part.as_str() == t.part())),
             _ => false,
         }
     }
