@@ -146,6 +146,68 @@
       "transparent": false,
       "tuple": false
     },
+    "Attachment": {
+      "doc": "Associates drawable geometry or a control shape with a slot.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "slot_id",
+          "rust_name": "slot_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "mesh_id",
+          "rust_name": "mesh_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Control shape weights. Older imports may also supply drawable weights here\nfor migration to the referenced Mesh.",
+          "name": "weights",
+          "rust_name": "weights",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "WeightedVertex"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::Attachment",
+      "transparent": false,
+      "tuple": false
+    },
     "AttachmentEdit": {
       "content": null,
       "doc": "Create, edit, delete or assign package attachments and their references.",
@@ -459,6 +521,36 @@
           "rust_name": "Unresolved"
         }
       ]
+    },
+    "AttachmentSequence": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "setup",
+          "rust_name": "setup",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "frames",
+          "rust_name": "frames",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SequenceFrame"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::AttachmentSequence",
+      "transparent": false,
+      "tuple": false
     },
     "AttachmentTrack": {
       "fields": [
@@ -3601,6 +3693,24 @@
           "form": "record",
           "name": "property",
           "rust_name": "Property"
+        },
+        {
+          "doc": "Edit one skeletal authoring record or its setup selection.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "edit",
+              "rust_name": "edit",
+              "shape": {
+                "kind": "ref",
+                "name": "RigEdit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rig",
+          "rust_name": "Rig"
         }
       ]
     },
@@ -3759,6 +3869,105 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::ConstraintSample",
+      "transparent": false,
+      "tuple": false
+    },
+    "ControlKind": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::ControlKind",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "rotation",
+              "rust_name": "rotation",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Point",
+          "rust_name": "Point"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "BoundingBox",
+          "rust_name": "BoundingBox"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "closed",
+              "rust_name": "closed",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "constant_speed",
+              "rust_name": "constant_speed",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "lengths",
+              "rust_name": "lengths",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Path",
+          "rust_name": "Path"
+        }
+      ]
+    },
+    "ControlShape": {
+      "doc": "Non-drawing attachment geometry in the slot bone's local coordinates.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertices",
+          "rust_name": "vertices",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "kind",
+          "rust_name": "kind",
+          "shape": {
+            "kind": "ref",
+            "name": "ControlKind"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::ControlShape",
       "transparent": false,
       "tuple": false
     },
@@ -11415,6 +11624,27 @@
           "form": "unit",
           "name": "bone",
           "rust_name": "Bone"
+        },
+        {
+          "doc": "Identifies an authored skeletal Slot.",
+          "fields": [],
+          "form": "unit",
+          "name": "slot",
+          "rust_name": "Slot"
+        },
+        {
+          "doc": "Identifies an authored set of Skin mappings and activations.",
+          "fields": [],
+          "form": "unit",
+          "name": "skin",
+          "rust_name": "Skin"
+        },
+        {
+          "doc": "Identifies a skeletal attachment with a drawable Mesh or control shape.",
+          "fields": [],
+          "form": "unit",
+          "name": "rig_attachment",
+          "rust_name": "RigAttachment"
         }
       ]
     },
@@ -16054,6 +16284,32 @@
       "transparent": false,
       "tuple": false
     },
+    "Placeholder": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::Placeholder",
+      "transparent": false,
+      "tuple": false
+    },
     "PoseAsset": {
       "doc": "Authored Pose singleton with groups and optional fade settings.",
       "fields": [
@@ -18113,6 +18369,590 @@
           "form": "unit",
           "name": "PreserveParameterDomain",
           "rust_name": "PreserveParameterDomain"
+        }
+      ]
+    },
+    "RigAttachmentRecord": {
+      "doc": "Geometry and playback inputs associated with one skeletal attachment.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "attachment",
+          "rust_name": "attachment",
+          "shape": {
+            "kind": "ref",
+            "name": "Attachment"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "control",
+          "rust_name": "control",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ControlShape"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "sequence",
+          "rust_name": "sequence",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentSequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "timeline_source",
+          "rust_name": "timeline_source",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::RigAttachmentRecord",
+      "transparent": false,
+      "tuple": false
+    },
+    "RigEdit": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::RigEdit",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "placeholder",
+              "rust_name": "placeholder",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_slot",
+          "rust_name": "CreateSlot"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_placeholder",
+          "rust_name": "CreatePlaceholder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_skin",
+          "rust_name": "CreateSkin"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "placeholder",
+              "rust_name": "placeholder",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_placeholder",
+          "rust_name": "SetSlotPlaceholder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "color",
+              "rust_name": "color",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 4
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_color",
+          "rust_name": "SetSlotColor"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "index",
+              "rust_name": "index",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_order",
+          "rust_name": "SetSlotOrder"
+        },
+        {
+          "doc": "Remove a Slot after its attachments and action references are cleared.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_slot",
+          "rust_name": "RemoveSlot"
+        },
+        {
+          "doc": "Rename a Skin while retaining mappings and activations.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rename_skin",
+          "rust_name": "RenameSkin"
+        },
+        {
+          "doc": "Choose the default Skin used below active layers.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_default_skin",
+          "rust_name": "SetDefaultSkin"
+        },
+        {
+          "doc": "Remove a Skin after clearing its default and setup roles.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_skin",
+          "rust_name": "RemoveSkin"
+        },
+        {
+          "doc": "Replace one Slot while preserving independent Skin and attachment records.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "ref",
+                "name": "Slot"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "put_slot",
+          "rust_name": "PutSlot"
+        },
+        {
+          "doc": "Set which bones and constraints a Skin activates.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "constraints",
+              "rust_name": "constraints",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_skin_activation",
+          "rust_name": "SetSkinActivation"
+        },
+        {
+          "doc": "Select the ordered Skin layers evaluated in setup.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "skins",
+              "rust_name": "skins",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_setup_skins",
+          "rust_name": "SetSetupSkins"
+        },
+        {
+          "doc": "Create a point, path, or bounding polygon in a Slot.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "shape",
+              "rust_name": "shape",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlShape"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "weights",
+              "rust_name": "weights",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "WeightedVertex"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_control_attachment",
+          "rust_name": "CreateControlAttachment"
+        },
+        {
+          "doc": "Replace control geometry and its optional bone weights in place.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "attachment",
+              "rust_name": "attachment",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "shape",
+              "rust_name": "shape",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlShape"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "weights",
+              "rust_name": "weights",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "WeightedVertex"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "put_control_attachment",
+          "rust_name": "PutControlAttachment"
+        },
+        {
+          "doc": "Remove a control whose Skin mappings and animated references have been cleared.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "attachment",
+              "rust_name": "attachment",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_control_attachment",
+          "rust_name": "RemoveControlAttachment"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "placeholder",
+              "rust_name": "placeholder",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "target",
+              "rust_name": "target",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "SkinMappingTarget"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_skin_mapping",
+          "rust_name": "SetSkinMapping"
         }
       ]
     },
@@ -21307,6 +22147,53 @@
         }
       ]
     },
+    "SequenceFrame": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "asset",
+          "rust_name": "asset",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "uvs",
+          "rust_name": "uvs",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "positions",
+          "rust_name": "positions",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "Vec2"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SequenceFrame",
+      "transparent": false,
+      "tuple": false
+    },
     "SequenceKey": {
       "fields": [
         {
@@ -21826,6 +22713,245 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::animation::SkeletalMotion",
+      "transparent": false,
+      "tuple": false
+    },
+    "Skin": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "entries",
+          "rust_name": "entries",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SkinEntry"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::Skin",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkinEntry": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "slot_id",
+          "rust_name": "slot_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "placeholder_id",
+          "rust_name": "placeholder_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "attachment_id",
+          "rust_name": "attachment_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::SkinEntry",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkinMappingTarget": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::SkinMappingTarget",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "attachment",
+          "rust_name": "Attachment"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "mesh",
+          "rust_name": "Mesh"
+        }
+      ]
+    },
+    "SkinRecord": {
+      "doc": "A Skin and the optional members it activates.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "skin",
+          "rust_name": "skin",
+          "shape": {
+            "kind": "ref",
+            "name": "Skin"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "bones",
+          "rust_name": "bones",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "string"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "constraints",
+          "rust_name": "constraints",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "string"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::SkinRecord",
+      "transparent": false,
+      "tuple": false
+    },
+    "Slot": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "bone_id",
+          "rust_name": "bone_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "placeholders",
+          "rust_name": "placeholders",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Placeholder"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "setup_placeholder_id",
+          "rust_name": "setup_placeholder_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "color",
+          "rust_name": "color",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "array",
+            "length": 4
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::Slot",
       "transparent": false,
       "tuple": false
     },
@@ -22918,6 +24044,36 @@
       "name": "zipzi_contract::model::WarpTransform",
       "transparent": false,
       "tuple": false
+    },
+    "WeightedVertex": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "vertex_id",
+          "rust_name": "vertex_id",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "influences",
+          "rust_name": "influences",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BoneInfluence"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::WeightedVertex",
+      "transparent": false,
+      "tuple": false
     }
   },
   "roots": {
@@ -22945,6 +24101,14 @@
     "query": {
       "kind": "ref",
       "name": "Query"
+    },
+    "rig_attachment": {
+      "kind": "ref",
+      "name": "RigAttachmentRecord"
+    },
+    "skin": {
+      "kind": "ref",
+      "name": "SkinRecord"
     },
     "source": {
       "kind": "ref",

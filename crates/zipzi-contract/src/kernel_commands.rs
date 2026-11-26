@@ -442,6 +442,10 @@ pub enum Command {
     Property {
         patch: PropertyPatch,
     },
+    /// Edit one skeletal authoring record or its setup selection.
+    Rig {
+        edit: crate::authoring::RigEdit,
+    },
 }
 
 /// Allocated identity returned by creation; all writes remain in the same Draft.

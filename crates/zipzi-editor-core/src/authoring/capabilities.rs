@@ -55,6 +55,9 @@ impl ObjectKind {
             Self::ParameterGroup => K::CdiParameterGroup,
             Self::GlueBinding => K::Glue,
             Self::Bone => K::Bone,
+            Self::Slot => K::Slot,
+            Self::Skin => K::Skin,
+            Self::RigAttachment => K::RigAttachment,
             Self::Rig
             | Self::Slot
             | Self::Placeholder
@@ -107,6 +110,9 @@ impl ObjectKind {
             K::Asset => Self::Texture,
             K::Transform => Self::Deformer,
             K::Bone => Self::Bone,
+            K::Slot => Self::Slot,
+            K::Skin => Self::Skin,
+            K::RigAttachment => Self::RigAttachment,
             K::CdiParameterGroup => Self::ParameterGroup,
             K::Part => Self::Part,
             K::Mesh => Self::Mesh,

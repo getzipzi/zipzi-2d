@@ -788,6 +788,38 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             self.assertEqual(sample.influence_offsets, (v.MeshInfluenceOffset(
                 vertex_id=42, influence_id=82, offset=offset),))
 
+    def test_rig_object_edits_and_typed_queries(self):
+        with zipzi.local() as runtime:
+            session = runtime.sessions.create()
+            part, bone, slot, placeholder, skin, control = (str(uuid4()) for _ in range(6))
+            shape = v.ControlShape(vertices=(v.Vec2(x=4, y=5),), kind=v.ControlKindPoint(rotation=15))
+            with session.draft('Author rig records') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part, name='Actor', runtime_id=part, parent_id='', enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name='Root', length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    v.CommandRig(edit=v.RigEditCreateSlot(
+                        id=slot, bone=bone, name='Control slot', placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditCreateSkin(id=skin, name='Default')),
+                    v.CommandRig(edit=v.RigEditCreateControlAttachment(
+                        id=control, name='Point', slot=slot, shape=shape)),
+                    v.CommandRig(edit=v.RigEditSetSkinMapping(
+                        skin=skin, slot=slot, placeholder=placeholder,
+                        target=v.SkinMappingTargetAttachment(value=control))),
+                    v.CommandRig(edit=v.RigEditSetSlotColor(slot=slot, color=(0.5, 1, 0.25, 1))),
+                )
+            def record(kind, identity, value_type):
+                request = v.QueryObjects(addresses=(v.ObjectAddress(kind=kind, id=identity),))
+                value, = session.query(request).records(value_type)
+                return value
+            self.assertEqual(record(v.ObjectKind.SLOT, slot, v.Slot).color, (0.5, 1, 0.25, 1))
+            self.assertEqual(record(v.ObjectKind.SKIN, skin, v.SkinRecord).skin.entries[0].attachment_id, control)
+            record_value = record(v.ObjectKind.RIG_ATTACHMENT, control, v.RigAttachmentRecord)
+            self.assertEqual(record_value.control, shape)
+            self.assertEqual(record_value.attachment.slot_id, slot)
+
     def test_write_bone_keys_in_empty_motion(self):
         with zipzi.local() as runtime:
             session = runtime.sessions.create()

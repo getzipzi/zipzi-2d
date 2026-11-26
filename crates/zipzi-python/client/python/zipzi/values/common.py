@@ -89,6 +89,9 @@ class ObjectKind(StrEnum):
     PHYSICS_OUTPUT = 'physics_output'
     PHYSICS_NODE = 'physics_node'
     BONE = 'bone'
+    SLOT = 'slot'
+    SKIN = 'skin'
+    RIG_ATTACHMENT = 'rig_attachment'
 
 class ObjectTarget(Value):
     """A mesh or Part selected by its stable authoring ID.
@@ -151,6 +154,15 @@ class QuerySourceDraft(QuerySource):
     value: DraftSource
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class SequenceFrame(Value):
+    """SequenceFrame contract value.
+    """
+    _type = 'SequenceFrame'
+    asset: str
+    uvs: tuple[Vec2, ...]
+    positions: tuple[Vec2, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class Vec2(Value):
     """Two coordinates whose units and space are defined by their containing value.
 
@@ -176,5 +188,5 @@ __all__ = [
     'Appearance', 'BlendMode', 'DraftSource', 'ObjectAddress',
     'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
     'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'Vec2', 'Version',
+    'SequenceFrame', 'Vec2', 'Version',
 ]

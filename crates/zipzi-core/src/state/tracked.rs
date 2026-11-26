@@ -198,10 +198,6 @@ impl DocumentBuilder {
             self.content.motions.remove(&id);
         }
     }
-    pub(super) fn draw_order_groups_mut(&mut self) -> &mut Option<Vec<DrawOrderGroup>> {
-        self.roots_touched.insert(RootDomain::DrawOrderGroups);
-        Arc::make_mut(&mut self.content.draw_order_groups)
-    }
     pub(super) fn display_info_mut(&mut self) -> &mut DisplayInfo {
         self.roots_touched.insert(RootDomain::DisplayInfo);
         Arc::make_mut(&mut self.content.display_info)

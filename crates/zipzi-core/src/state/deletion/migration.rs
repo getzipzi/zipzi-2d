@@ -598,7 +598,7 @@ impl Model<'_> {
             }
             result.push(next);
         }
-        *candidate.draw_order_groups_mut() = Some(result);
+        candidate.set_draw_order_groups(Some(result))?;
         Ok(report.blockers.is_empty())
     }
 }

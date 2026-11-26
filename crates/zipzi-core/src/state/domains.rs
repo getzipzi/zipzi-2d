@@ -168,7 +168,7 @@ impl DocumentState {
         self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
-        &self.content.draw_order_groups
+        self.content.draw_order_groups()
     }
     pub fn display_info(&self) -> &DisplayInfo {
         &self.content.display_info
@@ -209,6 +209,13 @@ impl Content {
             || self.parts.get(id).is_some()
             || self.transforms.get(id).is_some()
             || self.bones.get(id).is_some()
+            || self.slots.get(id).is_some()
+            || self
+                .slots
+                .ordered()
+                .any(|slot| slot.placeholders.iter().any(|p| p.id == id))
+            || self.skins.get(id).is_some()
+            || self.rig_attachments.get(id).is_some()
             || self.meshes.get(id).is_some()
             || self.bindings.get(id).is_some()
             || self.scene_bindings.get(id).is_some()
@@ -310,17 +317,7 @@ impl DocumentBuilder {
         self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
-        &self.content.draw_order_groups
-    }
-    pub fn set_draw_order_groups(
-        &mut self,
-        value: Option<Vec<DrawOrderGroup>>,
-    ) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::DrawOrderGroups);
-            this.content.draw_order_groups = Arc::new(value);
-            Ok(())
-        })
+        self.content.draw_order_groups()
     }
     pub fn display_info(&self) -> &DisplayInfo {
         &self.content.display_info
@@ -456,6 +453,39 @@ impl DocumentBuilder {
                         .or_default()
                         .extend(this.content.bones.order().iter().cloned());
                     this.content.invalidate_rig_projection();
+                }
+                RecordDomain::Slot | RecordDomain::Skin | RecordDomain::RigAttachment => {
+                    let ids = match domain {
+                        RecordDomain::Slot => {
+                            this.content.slots.set_order(order)?;
+                            this.content.slots.order()
+                        }
+                        RecordDomain::Skin => {
+                            this.content.skins.set_order(order)?;
+                            this.content.skins.order()
+                        }
+                        _ => {
+                            this.content.rig_attachments.set_order(order)?;
+                            this.content.rig_attachments.order()
+                        }
+                    };
+                    this.touched
+                        .entry(domain)
+                        .or_default()
+                        .extend(ids.iter().cloned());
+                    if domain == RecordDomain::RigAttachment {
+                        this.content.invalidate_rig_attachment_projection();
+                    } else {
+                        this.content.invalidate_rig_projection();
+                    }
+                }
+                RecordDomain::DrawingGroup => {
+                    this.content.drawing_groups.set_order(order)?;
+                    this.touched
+                        .entry(domain)
+                        .or_default()
+                        .extend(this.content.drawing_groups.order().iter().cloned());
+                    this.content.invalidate_drawing_projection();
                 }
                 RecordDomain::Mesh => {
                     this.content.meshes.set_order(order)?;
@@ -654,6 +684,23 @@ impl DocumentBuilder {
         ) {
             writes.orders.insert(RecordDomain::Bone);
         }
+        macro_rules! finish {
+            ($field:ident, $domain:ident) => {{
+                let domain = RecordDomain::$domain;
+                if self.content.$field.finish(
+                    &self.base.content.$field,
+                    self.touched.remove(&domain).unwrap_or_default(),
+                    domain,
+                    &mut writes.records,
+                ) {
+                    writes.orders.insert(domain);
+                }
+            }};
+        }
+        finish!(slots, Slot);
+        finish!(skins, Skin);
+        finish!(rig_attachments, RigAttachment);
+        finish!(drawing_groups, DrawingGroup);
         if self.roots_touched.contains(&RootDomain::Rig) {
             if self.content.rig != self.base.content.rig {
                 writes.roots.insert(RootDomain::Rig);
@@ -661,12 +708,8 @@ impl DocumentBuilder {
                 self.content.rig = self.base.content.rig.clone();
             }
         }
-        if self.roots_touched.contains(&RootDomain::DrawOrderGroups) {
-            if self.content.draw_order_groups != self.base.content.draw_order_groups {
-                writes.roots.insert(RootDomain::DrawOrderGroups);
-            } else {
-                self.content.draw_order_groups = self.base.content.draw_order_groups.clone();
-            }
+        if self.content.drawing_enabled != self.base.content.drawing_enabled {
+            writes.roots.insert(RootDomain::DrawOrderGroups);
         }
         if self.roots_touched.contains(&RootDomain::DisplayInfo) {
             if self.content.display_info != self.base.content.display_info {

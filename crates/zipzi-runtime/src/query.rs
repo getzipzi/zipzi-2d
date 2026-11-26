@@ -3,6 +3,7 @@ use crate::types::error;
 use serde::Serialize;
 use serde_json::{json, Value};
 use zipzi_contract::kernel::AssetRecord;
+use zipzi_contract::skeleton::{RigAttachmentRecord, SkinRecord, Slot};
 use zipzi_contract::{
     authoring::ObjectKind, document::*, kernel_wire::Query, model::*, physics_document::*,
 };
@@ -77,7 +78,8 @@ record!(
     PhysicsSetting,
     PhysicsInput,
     PhysicsOutput,
-    PhysicsNode
+    PhysicsNode,
+    Slot
 );
 impl<T: Serialize> Record for ReferenceEntry<T> {
     fn id(&self) -> &str {
@@ -103,6 +105,24 @@ impl Record for zipzi_contract::skeleton::BoneRecord {
         bounded(self, remaining)
     }
 }
+impl Record for SkinRecord {
+    fn id(&self) -> &str {
+        &self.skin.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(self, remaining)
+    }
+}
+
+impl Record for RigAttachmentRecord {
+    fn id(&self) -> &str {
+        &self.attachment.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(self, remaining)
+    }
+}
+
 fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn Record> + '_> {
     macro_rules! iter {
         ($e:expr) => {
@@ -115,6 +135,12 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
         ObjectKind::Part => iter!(s.part_order().iter().filter_map(|id| s.part(id))),
         ObjectKind::Transform => iter!(s.transform_order().iter().filter_map(|id| s.transform(id))),
         ObjectKind::Bone => iter!(s.bone_order().iter().filter_map(|id| s.bone_record(id))),
+        ObjectKind::Slot => iter!(s.slot_order().iter().filter_map(|id| s.slot(id))),
+        ObjectKind::Skin => iter!(s.skin_order().iter().filter_map(|id| s.skin_record(id))),
+        ObjectKind::RigAttachment => iter!(s
+            .rig_attachment_order()
+            .iter()
+            .filter_map(|id| s.rig_attachment_record(id))),
         ObjectKind::Mesh => iter!(s.mesh_order().iter().filter_map(|id| s.mesh(id))),
         ObjectKind::MeshBinding => iter!(s.binding_order().iter().filter_map(|id| s.binding(id))),
         ObjectKind::SceneBinding => iter!(s
@@ -347,6 +373,14 @@ pub(crate) fn read(
             for address in addresses {
                 let record = match address.kind {
                     ObjectKind::Bone => s.bone_record(&address.id).map(|r| r as &dyn Record),
+                    ObjectKind::Slot => s.slot(&address.id).map(|r| r as &dyn Record),
+                    ObjectKind::Skin => s.skin_record(&address.id).map(|r| r as &dyn Record),
+                    ObjectKind::RigAttachment => s
+                        .rig_attachment_record(&address.id)
+                        .map(|r| r as &dyn Record),
+                    ObjectKind::DrawOrderGroup => {
+                        s.drawing_group(&address.id).map(|r| r as &dyn Record)
+                    }
                     kind => records(s, kind).find(|r| r.id() == address.id),
                 }
                 .ok_or_else(|| {

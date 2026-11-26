@@ -770,4 +770,185 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
     assert_eq!(keys[0].slots, [id(6), id(5), id(7)]);
     assert!(keys[1].slots.is_empty());
+
+    let (_, change) = crate::support::prepared(&session, |cmd| {
+        cmd.edit_rig(RigEdit::RemoveSlot { slot: id(7) })
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let motion = session
+        .snapshot()
+        .document()
+        .skeletal_motion_by_name("swap")
+        .unwrap();
+    let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
+    assert_eq!(keys[0].slots, [id(6), id(5)]);
+    assert!(keys[1].slots.is_empty());
+}
+
+#[test]
+fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
+    use zipzi_core::skeleton::{Bone, ControlKind, ControlShape};
+    use zipzi_core::state::{RecordChange, RecordDomain, RecordWrite, RootDomain};
+    use zipzi_sdk::{RigEdit, SkinMappingTarget};
+
+    let mut sdk = session();
+    let publish = |sdk: &mut zipzi_sdk::AuthoringSession, edit| {
+        let (_, change) =
+            crate::support::prepared(sdk, |commands| commands.edit_rig(edit)).unwrap();
+        sdk.publish(change).unwrap()
+    };
+    let (_, change) = crate::support::prepared(&sdk, |commands| {
+        commands.create_part(Part {
+            id: id(4),
+            name: "Actor".into(),
+            runtime_id: "actor".into(),
+            ..Default::default()
+        })?;
+        commands.create_bone(
+            id(4).into(),
+            Bone {
+                id: id(30),
+                name: "Root".into(),
+                parent_id: None,
+                length: 1.,
+                setup: Default::default(),
+                inherit: Default::default(),
+            },
+        )?;
+        commands.edit_rig(RigEdit::CreateSlot {
+            id: id(31),
+            bone: id(30),
+            placeholder: id(32),
+            name: "Control".into(),
+        })?;
+        commands.edit_rig(RigEdit::CreateSkin {
+            id: id(33),
+            name: "Default".into(),
+        })?;
+        commands.edit_rig(RigEdit::CreateSkin {
+            id: id(34),
+            name: "Alt".into(),
+        })?;
+        commands.edit_rig(RigEdit::CreateControlAttachment {
+            id: id(35),
+            name: "Point".into(),
+            slot: id(31),
+            shape: ControlShape {
+                kind: ControlKind::Point { rotation: 10. },
+                vertices: vec![Vec2::new(2., 3.)],
+            },
+            weights: None,
+        })
+    })
+    .unwrap();
+    sdk.publish(change).unwrap();
+
+    let assert_record = |receipt: &zipzi_sdk::Publication, domain, n| {
+        assert_eq!(
+            receipt.writes.records(),
+            [RecordWrite {
+                domain,
+                id: id(n),
+                change: RecordChange::Replaced
+            }]
+        );
+        assert!(!receipt.writes.root_changed(RootDomain::Rig));
+    };
+    let color = [0.5, 1., 0.25, 1.];
+    let set_color = || RigEdit::SetSlotColor {
+        slot: id(31),
+        color,
+    };
+    assert_record(&publish(&mut sdk, set_color()), RecordDomain::Slot, 31);
+    let same = publish(&mut sdk, set_color());
+    assert!(same.writes.is_empty());
+    assert_record(
+        &publish(
+            &mut sdk,
+            RigEdit::SetSkinActivation {
+                skin: id(34),
+                bones: vec![id(30)],
+                constraints: vec![],
+            },
+        ),
+        RecordDomain::Skin,
+        34,
+    );
+    let map = |target| RigEdit::SetSkinMapping {
+        skin: id(34),
+        slot: id(31),
+        placeholder: id(32),
+        target,
+    };
+    assert_record(
+        &publish(&mut sdk, map(Some(SkinMappingTarget::Attachment(id(35))))),
+        RecordDomain::Skin,
+        34,
+    );
+    let shape = ControlShape {
+        kind: ControlKind::Point { rotation: 20. },
+        vertices: vec![Vec2::new(4., 5.)],
+    };
+    assert_record(
+        &publish(
+            &mut sdk,
+            RigEdit::PutControlAttachment {
+                attachment: id(35),
+                shape: shape.clone(),
+                weights: None,
+            },
+        ),
+        RecordDomain::RigAttachment,
+        35,
+    );
+    let setup = publish(
+        &mut sdk,
+        RigEdit::SetSetupSkins {
+            skins: vec![id(34)],
+        },
+    );
+    assert!(setup.writes.records().is_empty() && setup.writes.root_changed(RootDomain::Rig));
+
+    let reopened = crate::support::roundtrip(sdk.snapshot());
+    let state = reopened.document();
+    assert_eq!(state.rig(), sdk.snapshot().document().rig());
+    assert_eq!(state.slot(&id(31)).unwrap().color, color);
+    assert_eq!(state.control_attachment(&id(35)), Some(&shape));
+    assert_eq!(
+        state.skin_record(&id(34)).unwrap().bones.as_deref(),
+        Some([id(30)].as_slice())
+    );
+    let before = sdk.snapshot().content_id();
+    let err = crate::support::prepared(&sdk, |commands| {
+        commands.edit_rig(RigEdit::RemoveControlAttachment { attachment: id(35) })
+    })
+    .unwrap_err();
+    assert_eq!(err.code, "CONTROL_ATTACHMENT_IN_USE");
+    assert_eq!(sdk.snapshot().content_id(), before);
+
+    let (_, change) = crate::support::prepared(&sdk, |commands| {
+        commands.edit_rig(map(None))?;
+        commands.edit_rig(RigEdit::RemoveControlAttachment { attachment: id(35) })?;
+        commands.edit_rig(RigEdit::RemoveSlot { slot: id(31) })?;
+        commands.edit_rig(RigEdit::SetSetupSkins { skins: vec![] })?;
+        commands.edit_rig(RigEdit::RemoveSkin { skin: id(34) })
+    })
+    .unwrap();
+    let receipt = sdk.publish(change).unwrap();
+    assert_eq!(
+        receipt
+            .writes
+            .records()
+            .iter()
+            .map(|r| (r.domain, r.change))
+            .collect::<Vec<_>>(),
+        [
+            (RecordDomain::Slot, RecordChange::Deleted),
+            (RecordDomain::Skin, RecordChange::Deleted),
+            (RecordDomain::RigAttachment, RecordChange::Deleted),
+        ]
+    );
+    sdk.undo(sdk.version()).unwrap();
+    assert_eq!(sdk.snapshot().content_id(), before);
 }

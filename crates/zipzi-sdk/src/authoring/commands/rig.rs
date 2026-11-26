@@ -4,204 +4,181 @@ use zipzi_core::document::{
     ConversionDomain, DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy,
     SceneCollection, SceneEdit,
 };
-use zipzi_core::skeleton::{Attachment, Placeholder, Rig, Skin, SkinEntry, Slot};
+use zipzi_core::skeleton::{Attachment, Placeholder, Skin, SkinEntry, Slot};
 
-#[derive(Debug, Clone)]
-pub enum SkinMappingTarget {
-    Attachment(String),
-    Mesh(String),
-}
-
-#[derive(Debug, Clone)]
-pub enum RigEdit {
-    CreateSlot {
-        id: String,
-        bone: String,
-        name: String,
-        placeholder: String,
-    },
-    CreatePlaceholder {
-        id: String,
-        slot: String,
-        name: String,
-    },
-    CreateSkin {
-        id: String,
-        name: String,
-    },
-    SetSlotPlaceholder {
-        slot: String,
-        placeholder: Option<String>,
-    },
-    SetSlotColor {
-        slot: String,
-        color: [f32; 4],
-    },
-    SetSlotOrder {
-        slot: String,
-        index: usize,
-    },
-    SetSkinMapping {
-        skin: String,
-        slot: String,
-        placeholder: String,
-        target: Option<SkinMappingTarget>,
-    },
-}
+pub use zipzi_contract::authoring::{RigEdit, SkinMappingTarget};
 
 impl Commands<'_> {
     pub fn edit_rig(&mut self, edit: RigEdit) -> Result<(), Status> {
-        self.run(|this| {
-            let mut rig = this
-                .builder
-                .rig()
-                .cloned()
-                .ok_or_else(|| error("MISSING_RIG", "Create a bone first"))?;
-            this.unlocked(rig.part_id.as_str())?;
-            match edit {
-                RigEdit::CreateSlot {
+        self.run(|this| match edit {
+            RigEdit::CreateSlot {
+                id,
+                bone,
+                name,
+                placeholder,
+            } => {
+                let name = rig_name(&name)?;
+                this.builder.create_slot(Slot {
                     id,
-                    bone,
-                    name,
-                    placeholder,
-                } => {
-                    if rig.bone(&bone).is_none() {
-                        return Err(error("MISSING_BONE", &bone));
-                    }
-                    let name = rig_name(&name)?;
-                    this.builder.extend_skeletal_draw_order(&id)?;
-                    rig.slots.push(Slot {
-                        id,
-                        name: name.clone(),
-                        bone_id: bone,
-                        placeholders: vec![Placeholder {
-                            id: placeholder.clone(),
-                            name,
-                        }],
-                        setup_placeholder_id: Some(placeholder),
-                        color: [1.; 4],
-                    });
-                }
-                RigEdit::CreateSkin { id, name } => {
-                    let name = rig_name(&name)?;
-                    if rig.skins.is_empty() {
-                        rig.default_skin_id = Some(id.clone());
-                    }
-                    rig.skins.push(Skin {
-                        id,
+                    name: name.clone(),
+                    bone_id: bone,
+                    placeholders: vec![Placeholder {
+                        id: placeholder.clone(),
                         name,
-                        entries: vec![],
-                    });
-                }
-                RigEdit::CreatePlaceholder { id, slot, name } => {
-                    find_slot(&mut rig, &slot)?.placeholders.push(Placeholder {
-                        id,
-                        name: rig_name(&name)?,
-                    });
-                }
-                RigEdit::SetSlotPlaceholder { slot, placeholder } => {
-                    let slot = find_slot(&mut rig, &slot)?;
-                    if let Some(id) = &placeholder {
-                        require_placeholder(slot, id)?;
-                    }
-                    slot.setup_placeholder_id = placeholder;
-                }
-                RigEdit::SetSlotColor { slot, color } => {
-                    find_slot(&mut rig, &slot)?.color = color;
-                }
-                RigEdit::SetSlotOrder { slot, index } => {
-                    let old = rig
-                        .slots
-                        .iter()
-                        .position(|s| s.id == slot)
-                        .ok_or_else(|| error("MISSING_RIG_SLOT", &slot))?;
-                    if index >= rig.slots.len() {
-                        return Err(error("INVALID_DRAW_ORDER", &slot));
-                    }
-                    let slot = rig.slots.remove(old);
-                    rig.slots.insert(index, slot);
-                }
-                RigEdit::SetSkinMapping {
-                    skin,
-                    slot,
-                    placeholder,
-                    target,
-                } => {
-                    let slot_ref = find_slot(&mut rig, &slot)?;
-                    require_placeholder(slot_ref, &placeholder)?;
-                    let bone = slot_ref.bone_id.clone();
-                    let si = rig
-                        .skins
-                        .iter()
-                        .position(|s| s.id == skin)
-                        .ok_or_else(|| error("MISSING_RIG_SKIN", &skin))?;
-                    let mapped = match target {
-                        None => None,
-                        Some(SkinMappingTarget::Attachment(id)) => {
-                            if !rig
-                                .attachments
-                                .iter()
-                                .any(|a| a.id == id && a.slot_id == slot)
-                            {
-                                return Err(error("ATTACHMENT_SLOT_MISMATCH", &id));
-                            }
-                            Some(id)
-                        }
-                        Some(SkinMappingTarget::Mesh(mesh)) => {
-                            Some(this.attach_mesh(&mut rig, &slot, &bone, &mesh)?)
-                        }
-                    };
-                    let entries = &mut rig.skins[si].entries;
-                    match (
-                        entries
-                            .iter()
-                            .position(|e| e.slot_id == slot && e.placeholder_id == placeholder),
-                        mapped,
-                    ) {
-                        (Some(i), Some(id)) => entries[i].attachment_id = id,
-                        (Some(i), None) => {
-                            entries.remove(i);
-                        }
-                        (None, Some(id)) => entries.push(SkinEntry {
-                            slot_id: slot,
-                            placeholder_id: placeholder,
-                            attachment_id: id,
-                        }),
-                        (None, None) => {}
-                    }
-                }
+                    }],
+                    setup_placeholder_id: Some(placeholder),
+                    color: [1.; 4],
+                })
             }
-            this.builder.set_rig(Some(rig))
+            RigEdit::CreatePlaceholder { id, slot, name } => {
+                let mut slot = find_slot(this.builder, &slot)?.clone();
+                slot.placeholders.push(Placeholder {
+                    id,
+                    name: rig_name(&name)?,
+                });
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::CreateSkin { id, name } => this.builder.create_skin(Skin {
+                id,
+                name: rig_name(&name)?,
+                entries: vec![],
+            }),
+            RigEdit::SetSlotPlaceholder { slot, placeholder } => {
+                let mut slot = find_slot(this.builder, &slot)?.clone();
+                if let Some(id) = &placeholder {
+                    require_placeholder(&slot, id)?;
+                }
+                slot.setup_placeholder_id = placeholder;
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::SetSlotColor { slot, color } => {
+                let mut slot = find_slot(this.builder, &slot)?.clone();
+                slot.color = color;
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::SetSlotOrder { slot, index } => this.builder.move_slot(&slot, index),
+            RigEdit::RemoveSlot { slot } => this.builder.remove_slot(&slot),
+            RigEdit::SetDefaultSkin { skin } => this.builder.set_default_skin(skin),
+            RigEdit::RemoveSkin { skin } => this.builder.remove_skin(&skin),
+            RigEdit::RenameSkin { skin, name } => {
+                let mut skin = this
+                    .builder
+                    .skin(&skin)
+                    .cloned()
+                    .ok_or_else(|| error("MISSING_RIG_SKIN", &skin))?;
+                skin.name = rig_name(&name)?;
+                this.builder.replace_skin(skin)
+            }
+            RigEdit::PutSlot { mut slot } => {
+                slot.name = rig_name(&slot.name)?;
+                for placeholder in &mut slot.placeholders {
+                    placeholder.name = rig_name(&placeholder.name)?;
+                }
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::SetSkinActivation {
+                skin,
+                bones,
+                constraints,
+            } => this.builder.set_skin_activation(&skin, bones, constraints),
+            RigEdit::SetSetupSkins { skins } => this.builder.set_setup_skins(skins),
+            RigEdit::CreateControlAttachment {
+                id,
+                name,
+                slot,
+                shape,
+                weights,
+            } => this.builder.create_rig_attachment(
+                Attachment {
+                    id,
+                    name: rig_name(&name)?,
+                    slot_id: slot,
+                    mesh_id: String::new(),
+                    weights,
+                },
+                Some(shape),
+            ),
+            RigEdit::PutControlAttachment {
+                attachment,
+                shape,
+                weights,
+            } => this
+                .builder
+                .update_control_attachment(&attachment, shape, weights),
+            RigEdit::RemoveControlAttachment { attachment } => {
+                this.builder.remove_control_attachment(&attachment)
+            }
+            RigEdit::SetSkinMapping {
+                skin,
+                slot,
+                placeholder,
+                target,
+            } => {
+                let slot_record = find_slot(this.builder, &slot)?;
+                require_placeholder(slot_record, &placeholder)?;
+                let bone = slot_record.bone_id.clone();
+                let mut skin = this
+                    .builder
+                    .skin(&skin)
+                    .cloned()
+                    .ok_or_else(|| error("MISSING_RIG_SKIN", &skin))?;
+                this.unlocked(&skin.id)?;
+                this.unlocked(&slot)?;
+                this.unlocked(&placeholder)?;
+                let mapped = match target {
+                    None => None,
+                    Some(SkinMappingTarget::Attachment(id)) => {
+                        if !this
+                            .builder
+                            .rig_attachment(&id)
+                            .is_some_and(|a| a.slot_id == slot)
+                        {
+                            return Err(error("ATTACHMENT_SLOT_MISMATCH", &id));
+                        }
+                        Some(id)
+                    }
+                    Some(SkinMappingTarget::Mesh(mesh)) => {
+                        Some(this.attach_mesh(&slot, &bone, &mesh)?)
+                    }
+                };
+                match (
+                    skin.entries
+                        .iter()
+                        .position(|e| e.slot_id == slot && e.placeholder_id == placeholder),
+                    mapped,
+                ) {
+                    (Some(i), Some(id)) => skin.entries[i].attachment_id = id,
+                    (Some(i), None) => {
+                        skin.entries.remove(i);
+                    }
+                    (None, Some(id)) => skin.entries.push(SkinEntry {
+                        slot_id: slot,
+                        placeholder_id: placeholder,
+                        attachment_id: id,
+                    }),
+                    (None, None) => (),
+                }
+                this.builder.replace_skin(skin)
+            }
         })
     }
 
-    fn attach_mesh(
-        &mut self,
-        rig: &mut Rig,
-        slot: &str,
-        bone: &str,
-        mesh_id: &str,
-    ) -> Result<String, Status> {
-        if let Some(index) = rig.attachments.iter().position(|a| a.mesh_id == mesh_id) {
-            let attachment = &rig.attachments[index];
-            if attachment.slot_id != slot {
-                let animated = self
-                    .builder
-                    .attachment_has_animated_positions(rig, attachment);
-                if !rig.can_transfer_attachment(attachment, animated) {
-                    return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh_id));
-                }
-                self.unlocked(mesh_id)?;
-                rig.attachments[index].slot_id = slot.to_owned();
-            }
-            return Ok(rig.attachments[index].id.clone());
+    fn attach_mesh(&mut self, slot: &str, bone: &str, mesh_id: &str) -> Result<String, Status> {
+        if let Some(id) = self
+            .builder
+            .rig()
+            .and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh_id))
+            .map(|attachment| attachment.id.clone())
+        {
+            self.builder.move_rig_attachment(&id, slot)?;
+            return Ok(id);
         }
         self.unlocked(mesh_id)?;
         let model = self.read_document()?;
         let m = model
             .mesh(mesh_id)
             .ok_or_else(|| error("MISSING_MESH", mesh_id))?;
-        let part = rig.part_id.as_str();
+        let part = model.rig().expect("admitted skeleton").part_id.as_str();
         if m.part_id != part {
             return Err(error(
                 "ATTACHMENT_PART_MISMATCH",
@@ -272,21 +249,26 @@ impl Commands<'_> {
             }
         }
         let id = uuid::Uuid::new_v4().to_string();
-        rig.attachments.push(Attachment {
-            id: id.clone(),
-            name: m.name.clone(),
-            slot_id: slot.into(),
-            mesh_id: m.id.clone(),
-            weights: None,
-        });
+        self.builder.create_rig_attachment(
+            Attachment {
+                id: id.clone(),
+                name: m.name.clone(),
+                slot_id: slot.into(),
+                mesh_id: m.id.clone(),
+                weights: None,
+            },
+            None,
+        )?;
         Ok(id)
     }
 }
 
-fn find_slot<'a>(rig: &'a mut Rig, id: &str) -> Result<&'a mut Slot, Status> {
-    rig.slots
-        .iter_mut()
-        .find(|s| s.id == id)
+fn find_slot<'a>(
+    builder: &'a zipzi_core::state::DocumentBuilder,
+    id: &str,
+) -> Result<&'a Slot, Status> {
+    builder
+        .slot(id)
         .ok_or_else(|| error("MISSING_RIG_SLOT", id))
 }
 fn require_placeholder(slot: &Slot, id: &str) -> Result<(), Status> {

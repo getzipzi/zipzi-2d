@@ -33,7 +33,7 @@ impl Content {
             glue_order: self.glues.order_vec(),
             offscreens: RecordView::Shared(self.offscreens.shared_map()),
             expression_order: self.expressions.order_vec(),
-            draw_order_groups: &self.draw_order_groups,
+            draw_order_groups: self.draw_order_groups(),
             expressions: RecordView::Shared(self.expressions.shared_map()),
             motion_order: self.motions.order_vec(),
             motions: RecordView::Shared(self.motions.shared_map()),
@@ -313,7 +313,7 @@ impl Content {
         if let Some(physics) = self.physics.as_ref() {
             checked(model.validate_physics(physics, false))?;
         }
-        if let Some(groups) = self.draw_order_groups.as_ref() {
+        if let Some(groups) = self.draw_order_groups().as_ref() {
             crate::draw_order::validate_groups(&model, groups)?;
         }
         if let Some(rig) = model.content.rig {

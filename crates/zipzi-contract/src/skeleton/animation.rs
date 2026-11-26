@@ -664,7 +664,15 @@ pub struct SequenceFrame {
     pub uvs: Vec<Vec2>,
     pub positions: Option<Vec<Vec2>>,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct AttachmentSequence {
     pub setup: usize,
     pub frames: Vec<SequenceFrame>,

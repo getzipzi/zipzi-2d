@@ -972,7 +972,14 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
     )
     .unwrap();
     assert!(outcome.affected.contains(&id(15)));
-    let updated = builder.freeze().unwrap().state;
+    let frozen = builder.freeze().unwrap();
+    assert!(!frozen.writes.root_changed(RootDomain::Rig));
+    assert!(frozen.writes.records().contains(&RecordWrite {
+        domain: RecordDomain::RigAttachment,
+        id: id(15),
+        change: RecordChange::Replaced,
+    }));
+    let updated = frozen.state;
     assert_eq!(updated.mesh(&id(20)).unwrap().vertex_ids, [3, 90, 1, 2]);
     let sequence = &updated.rig().unwrap().sequences[&id(15)];
     assert_eq!(

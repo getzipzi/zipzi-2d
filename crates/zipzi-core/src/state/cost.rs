@@ -138,6 +138,8 @@ macro_rules! fields {($($ty:ty=>[$($($field:ident).+),*$(,)?];)*)=>{$(impl Retai
 fields! {
 
     crate::skeleton::BoneDisplay => [icon];
+    crate::skeleton::SkinRecord => [skin,bones,constraints];
+    crate::skeleton::RigAttachmentRecord => [attachment,control,sequence,timeline_source];
     crate::skeleton::BoneRecord => [bone,display];
     crate::skeleton::Rig => [region_attachments,bone_display,id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
     crate::skeleton::ControlShape=>[vertices,kind];
@@ -787,10 +789,29 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
         base.bones.order_vec().retained(&mut before);
         after.bones.order_vec().retained(&mut next);
     }
-    if writes.root_changed(RootDomain::DrawOrderGroups) {
-        base.draw_order_groups.retained(&mut before);
-        after.draw_order_groups.retained(&mut next);
+    macro_rules! record_cost {
+        ($field:ident, $domain:ident) => {{
+            let domain = RecordDomain::$domain;
+            let ids: Vec<_> = writes
+                .records
+                .iter()
+                .filter(|w| w.domain == domain)
+                .map(|w| w.id.as_str())
+                .collect();
+            if !ids.is_empty() {
+                records(&base.$field, &ids, &mut before);
+                records(&after.$field, &ids, &mut next);
+            }
+            if writes.order_changed(domain) {
+                base.$field.order_vec().retained(&mut before);
+                after.$field.order_vec().retained(&mut next);
+            }
+        }};
     }
+    record_cost!(slots, Slot);
+    record_cost!(skins, Skin);
+    record_cost!(rig_attachments, RigAttachment);
+    record_cost!(drawing_groups, DrawingGroup);
     if writes.root_changed(RootDomain::DisplayInfo) {
         base.display_info.retained(&mut before);
         after.display_info.retained(&mut next);

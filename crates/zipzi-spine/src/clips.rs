@@ -304,7 +304,7 @@ pub fn import_animation(
     let json = normalized.as_ref();
     import_normalized_setup(&mut draft, part_id, json, regions)?;
     let document = draft.preview()?;
-    let mut rig = document.rig().expect("imported setup").clone();
+    let rig = document.rig().expect("imported setup");
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
     let fps = source
@@ -402,15 +402,15 @@ pub fn import_animation(
         for (id, groups) in clip.path {
             for (kind, keys) in groups {
                 constraint_tracks(
-                    &rig,
+                    rig,
                     &format!("path.{kind}"),
                     BTreeMap::from([(id.clone(), keys)]),
                     &mut tracks,
                 )?;
             }
         }
-        constraint_tracks(&rig, "ik", clip.ik, &mut tracks)?;
-        constraint_tracks(&rig, "transform", clip.transform, &mut tracks)?;
+        constraint_tracks(rig, "ik", clip.ik, &mut tracks)?;
+        constraint_tracks(rig, "transform", clip.transform, &mut tracks)?;
         for (bone, timelines) in clip.bones {
             let index = rig
                 .bones
@@ -433,11 +433,13 @@ pub fn import_animation(
         }
 
         for (slot, timelines) in clip.slots {
-            let slot = rig
+            let id = rig
                 .slots
-                .iter_mut()
-                .find(|s| s.name == slot)
+                .iter()
+                .find(|record| record.name == slot)
+                .map(|record| &record.id)
                 .ok_or_else(|| invalid(&path, &format!("unknown slot {slot}")))?;
+            let mut slot = draft.slot(id).expect("admitted slot").clone();
             for (kind, keys) in timelines {
                 let path = format!("{path}.slots.{}.{kind}", slot.name);
                 if kind != "attachment" {
@@ -456,7 +458,7 @@ pub fn import_animation(
                             return placeholder.id.clone();
                         }
                         // An unbound placeholder clears this slot until a skin supplies an attachment.
-                        super::regions::add_placeholder(slot, name)
+                        super::regions::add_placeholder(&mut slot, name)
                     });
                     timeline.push(AttachmentKey {
                         id: String::new(),
@@ -470,11 +472,12 @@ pub fn import_animation(
                     keys: timeline,
                 });
             }
+            draft.replace_slot(slot)?;
         }
         tracks.draw_order.keys = clip
             .draw_order
             .into_iter()
-            .map(|k| order_key(&rig, k))
+            .map(|k| order_key(rig, k))
             .collect::<Result<_, _>>()?;
         for (skin, slots) in clip.attachments {
             let skin = rig
@@ -631,7 +634,6 @@ pub fn import_animation(
         })?;
         definitions.insert(name, motion_id);
     }
-    draft.set_rig(Some(rig))?;
     let document = draft.preview()?;
     let result = definitions
         .into_iter()

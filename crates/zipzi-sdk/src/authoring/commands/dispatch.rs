@@ -35,6 +35,10 @@ impl Commands<'_> {
                     this.set_bone_properties(bone, display)?;
                     None
                 }
+                Command::Rig { edit } => {
+                    this.edit_rig(edit)?;
+                    None
+                }
                 Command::CreateMesh { spec } => Some(this.create_mesh_spec(spec)?),
                 Command::PutMesh { value } => {
                     this.replace_mesh(value)?;

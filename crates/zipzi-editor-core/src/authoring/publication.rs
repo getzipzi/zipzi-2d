@@ -390,6 +390,10 @@ const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
     RecordDomain::Expression,
     RecordDomain::Motion,
     RecordDomain::Bone,
+    RecordDomain::Slot,
+    RecordDomain::Skin,
+    RecordDomain::RigAttachment,
+    RecordDomain::DrawingGroup,
 ];
 const ALL_CONTENT_ROOTS: &[RootDomain] = &[
     RootDomain::Rig,
@@ -417,6 +421,10 @@ fn scene_record(domain: RecordDomain) -> bool {
             | RecordDomain::BlendConstraint
             | RecordDomain::Glue
             | RecordDomain::Offscreen
+            | RecordDomain::Slot
+            | RecordDomain::Skin
+            | RecordDomain::RigAttachment
+            | RecordDomain::DrawingGroup
     )
 }
 

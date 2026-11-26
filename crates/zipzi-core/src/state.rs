@@ -8,6 +8,8 @@ pub use property::PropertyPatch;
 mod document_edit;
 pub use document_edit::DocumentOutcome;
 pub(crate) mod deletion;
+mod drawing_groups;
+mod rig_records;
 mod topology;
 pub use crate::model_validation::mesh_topology::MeshTopologyTransfer;
 pub use deletion::DeletionOutcome;
@@ -80,10 +82,16 @@ struct Content {
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip>,
     bones: Records<crate::skeleton::BoneRecord>,
-    // Bone definitions and display settings live in the records above.
+    slots: Records<crate::skeleton::Slot>,
+    skins: Records<crate::skeleton::SkinRecord>,
+    rig_attachments: Records<crate::skeleton::RigAttachmentRecord>,
+    // Only skeleton-wide settings and compatibility metadata remain here.
     rig: Option<Arc<crate::skeleton::Rig>>,
     rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Rig>>,
-    draw_order_groups: Arc<Option<Vec<DrawOrderGroup>>>,
+    rig_attachment_projection: Arc<std::sync::OnceLock<rig_records::RigAttachmentProjection>>,
+    drawing_groups: Records<DrawOrderGroup>,
+    drawing_enabled: bool,
+    drawing_projection: Arc<std::sync::OnceLock<Option<Vec<DrawOrderGroup>>>>,
     display_info: Arc<DisplayInfo>,
     hierarchy_order: Arc<HierarchyOrder>,
     editor_state: Arc<EditorState>,
@@ -148,9 +156,15 @@ impl DocumentState {
                 expressions: Records::default(),
                 motions: Records::default(),
                 bones: Records::default(),
+                slots: Records::default(),
+                skins: Records::default(),
+                rig_attachments: Records::default(),
                 rig: None,
                 rig_projection: Arc::default(),
-                draw_order_groups: Arc::default(),
+                rig_attachment_projection: Arc::default(),
+                drawing_groups: Records::default(),
+                drawing_enabled: false,
+                drawing_projection: Arc::default(),
                 display_info: Arc::default(),
                 hierarchy_order: Arc::default(),
                 editor_state: Arc::default(),

@@ -1164,6 +1164,16 @@ fn drawing_moves_are_explicit_and_independent_of_organization_and_deformation() 
     let b = part(&mut s, None);
     let m = triangle(&mut s, Some(&texture), Some(&a), None, 0.);
     let n = triangle(&mut s, Some(&texture), Some(&b), None, 2.);
+    let expected = s.snapshot().document().drawing_group_range("").unwrap();
+    run(
+        &mut s,
+        E::SetDrawingRange {
+            owner: String::new(),
+            expected,
+            range: [-100, 100],
+        },
+    );
+    assert!(s.snapshot().document().draw_order_groups().is_some());
     let order = s.snapshot().document().hierarchy_order().clone();
     let owner = s.snapshot().document().mesh(&m).unwrap().part_id.clone();
     let before = crate::support::frame(s.snapshot(), &Default::default()).unwrap();
@@ -1178,9 +1188,17 @@ fn drawing_moves_are_explicit_and_independent_of_organization_and_deformation() 
     assert!(!r.writes.is_empty());
     assert_eq!(s.snapshot().document().hierarchy_order(), &order);
     assert_eq!(s.snapshot().document().mesh(&m).unwrap().part_id, owner);
-    assert!(r
+    assert!(!r
         .writes
         .root_changed(zipzi_core::state::RootDomain::DrawOrderGroups));
+    let changed: std::collections::BTreeSet<_> = r
+        .writes
+        .records()
+        .iter()
+        .filter(|write| write.domain == zipzi_core::state::RecordDomain::DrawingGroup)
+        .map(|write| write.id.as_str())
+        .collect();
+    assert_eq!(changed, [a.as_str(), b.as_str()].into());
     for (a, b) in before.drawables.iter().zip(
         crate::support::frame(s.snapshot(), &Default::default())
             .unwrap()

@@ -147,7 +147,15 @@ impl Rig {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Slot {
     pub id: String,
     pub name: String,
@@ -157,28 +165,93 @@ pub struct Slot {
     pub color: [f32; 4],
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Placeholder {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Skin {
     pub id: String,
     pub name: String,
     pub entries: Vec<SkinEntry>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct SkinEntry {
     pub slot_id: String,
     pub placeholder_id: String,
     pub attachment_id: String,
 }
 
+/// A Skin and the optional members it activates.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct SkinRecord {
+    pub skin: Skin,
+    pub bones: Option<Vec<String>>,
+    pub constraints: Option<Vec<String>>,
+}
+
+/// Geometry and playback inputs associated with one skeletal attachment.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct RigAttachmentRecord {
+    pub attachment: Attachment,
+    pub control: Option<ControlShape>,
+    pub sequence: Option<AttachmentSequence>,
+    pub timeline_source: Option<String>,
+}
+
 /// Associates drawable geometry or a control shape with a slot.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Attachment {
     pub id: String,
     pub name: String,
@@ -189,7 +262,15 @@ pub struct Attachment {
     pub weights: Option<Vec<WeightedVertex>>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct WeightedVertex {
     pub vertex_id: VertexId,
     pub influences: Vec<BoneInfluence>,
@@ -370,12 +451,28 @@ impl BoneLocal {
 }
 
 /// Non-drawing attachment geometry in the slot bone's local coordinates.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct ControlShape {
     pub vertices: Vec<Vec2>,
     pub kind: ControlKind,
 }
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub enum ControlKind {
     Point {
         rotation: f32,

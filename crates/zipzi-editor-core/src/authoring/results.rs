@@ -82,14 +82,23 @@ impl Document {
                 RecordDomain::Expression => ObjectKind::Expression,
                 RecordDomain::Motion => ObjectKind::Motion,
                 RecordDomain::Bone => ObjectKind::Bone,
+                RecordDomain::Slot => ObjectKind::Slot,
+                RecordDomain::Skin => ObjectKind::Skin,
+                RecordDomain::RigAttachment => ObjectKind::RigAttachment,
+                RecordDomain::DrawingGroup => ObjectKind::DrawOrderGroup,
             };
-            ObjectRef::new(kind, &record.id)
+            let id = if kind == ObjectKind::DrawOrderGroup && record.id.is_empty() {
+                self.model().id().to_owned()
+            } else {
+                record.id.clone()
+            };
+            ObjectRef::new(kind, id)
         };
         let suggested_selection: Vec<_> = receipt
             .writes
             .records()
             .iter()
-            .filter(|r| r.change == RecordChange::Created)
+            .filter(|r| r.change == RecordChange::Created && r.domain != RecordDomain::DrawingGroup)
             .map(reference)
             .collect();
         let mut locations: Vec<_> = receipt

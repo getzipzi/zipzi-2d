@@ -14,6 +14,7 @@ impl Content {
                     view.bone_display.insert(id.clone(), display.clone());
                 }
             }
+            self.project_rig_records(&mut view);
             view
         }))
     }
@@ -70,8 +71,10 @@ impl DocumentBuilder {
         if self.content.bones.order().is_empty() {
             self.content.rig = None;
             self.roots_touched.insert(RootDomain::Rig);
+            self.content.invalidate_rig_attachment_projection();
+        } else {
+            self.content.invalidate_rig_projection();
         }
-        self.content.invalidate_rig_projection();
     }
 
     /// Install imported skeletal data, splitting its bones into native records.
@@ -113,6 +116,7 @@ impl DocumentBuilder {
                     this.put_bone_record(BoneRecord { bone, display });
                 }
             }
+            this.admit_rig_records(remainder.as_mut())?;
             let removed: Vec<_> = this
                 .content
                 .bones
@@ -155,6 +159,7 @@ impl DocumentBuilder {
                 None => {
                     let rig = Rig::new(uuid::Uuid::new_v4().to_string(), part, Vec::new());
                     this.content.rig = Some(Arc::new(rig));
+                    this.content.invalidate_rig_attachment_projection();
                     this.roots_touched.insert(RootDomain::Rig);
                 }
             }

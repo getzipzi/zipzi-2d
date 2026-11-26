@@ -144,10 +144,7 @@ impl DocumentBuilder {
             self.replace_motion(motion)?;
         }
         if let Some((attachment, sequence)) = changes.sequence {
-            let rig = Arc::make_mut(self.content.rig.as_mut().expect("sequence has a rig"));
-            Arc::make_mut(&mut rig.sequences).insert(attachment, sequence);
-            self.roots_touched.insert(RootDomain::Rig);
-            self.content.invalidate_rig_projection();
+            self.replace_attachment_sequence(&attachment, sequence)?;
         }
         Ok(())
     }

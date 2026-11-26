@@ -216,7 +216,11 @@ fn same_batch_recreation_preserves_records_and_materializes_drawing_order() {
         crate::support::insert_mesh(c, mesh)
     })
     .unwrap();
-    assert!(receipt.writes.records().is_empty());
+    assert!(receipt
+        .writes
+        .records()
+        .iter()
+        .all(|write| { write.domain == zipzi_core::state::RecordDomain::DrawingGroup }));
     assert!(receipt
         .writes
         .root_changed(zipzi_core::state::RootDomain::DrawOrderGroups));

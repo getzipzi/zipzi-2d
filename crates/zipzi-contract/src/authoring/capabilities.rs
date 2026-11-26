@@ -85,6 +85,12 @@ pub enum ObjectKind {
     PhysicsNode,
     /// Identifies a bone in the native deformation hierarchy.
     Bone,
+    /// Identifies an authored skeletal Slot.
+    Slot,
+    /// Identifies an authored set of Skin mappings and activations.
+    Skin,
+    /// Identifies a skeletal attachment with a drawable Mesh or control shape.
+    RigAttachment,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, zipzi_api_derive::ApiShape)]

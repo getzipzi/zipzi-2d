@@ -13,6 +13,8 @@ fn main() {
             "observation_texture_planning":zipzi_contract::observation::ObservationTexturePlanning::api_shape(),
             "asset":zipzi_contract::kernel::AssetRecord::api_shape(),
             "bone":zipzi_contract::skeleton::BoneRecord::api_shape(),
+            "skin":zipzi_contract::skeleton::SkinRecord::api_shape(),
+            "rig_attachment":zipzi_contract::skeleton::RigAttachmentRecord::api_shape(),
         }))
         .unwrap()
     );

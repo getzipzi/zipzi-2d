@@ -99,7 +99,9 @@ v33 将渲染网格的蒙皮绑定迁入 Mesh。SDK 可设置独立蒙皮绑定�
 
 普通重网格拒绝移除仍有 deform 数据的顶点。显式选择移除依赖内容时，可随顶点移除对应的偏移记录，保留动作轨道与键。缺少可用的蒙皮或序列来源，或者旧 Spine 轨道还供其他附件共用且所需的采样布局发生变化时，编辑原子失败。锁定的轨道和键继续受保护。原生文档继续写入 v33。[加权插点与重开回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs) · [序列位置与 UV 回归](../../crates/zipzi-core/tests/skeletal_rig.rs)
 
-Slot、Skin、控制附件和绘制组的对象写入仍在本阶段后续。
+Slot、Skin、骨架附件和绘制组现按自身身份保存并记录写集。Slot 的占位符与默认顺序、Skin 映射和激活成员、控制形状与序列分别写入所属对象。编辑已有绘制组只提交变化的成员或范围记录。槽位变更所需的动作绘制顺序调整与对象编辑在同一 Draft 完成。共享契约向 SDK、Runtime 和 Python 提供对象操作与查询，Editor 的 Slot、Skin 和绘制组入口使用同一路径。
+
+原生 v33 继续通过完整 Rig 与绘制组视图读写旧文件。完整骨架写入用于原生文档载入和 Spine setup 导入；Spine 动作遇到未知占位符时直接更新对应 Slot。[对象写集与重开验证](../../crates/zipzi-sdk/tests/scene_authoring.rs)
 
 ## 格式升级与验收
 

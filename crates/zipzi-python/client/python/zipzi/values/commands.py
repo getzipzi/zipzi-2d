@@ -443,6 +443,13 @@ class CommandProperty(Command):
     _variant = 'property'
     patch: scene_edit.PropertyPatch
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandRig(Command):
+    """Edit one skeletal authoring record or its setup selection.
+    """
+    _variant = 'rig'
+    edit: scene.RigEdit
+
 __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandPutBone',
@@ -458,5 +465,5 @@ __all__ = [
     'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression',
     'CommandPutPose', 'CommandPose', 'CommandPutPhysics', 'CommandPhysics',
     'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState', 'CommandDocument',
-    'CommandProperty',
+    'CommandProperty', 'CommandRig',
 ]

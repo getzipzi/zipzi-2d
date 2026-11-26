@@ -16,6 +16,10 @@ pub enum RecordDomain {
     Expression,
     Motion,
     Bone,
+    Slot,
+    Skin,
+    RigAttachment,
+    DrawingGroup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
@@ -105,6 +109,7 @@ impl WriteSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum RootDomain {
     Rig,
+    /// The authored drawing hierarchy was enabled or disabled.
     DrawOrderGroups,
     DisplayInfo,
     HierarchyOrder,

@@ -21,3 +21,4 @@ include!("authoring/scene_content_specs.rs");
 include!("authoring/modeling_records.rs");
 include!("authoring/manual_mesh.rs");
 include!("authoring/receipts.rs");
+include!("authoring/rig.rs");

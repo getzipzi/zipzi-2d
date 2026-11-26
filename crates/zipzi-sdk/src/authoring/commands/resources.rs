@@ -182,20 +182,6 @@ impl Commands<'_> {
     }
 
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {
-        self.run(|this| {
-            let mut rig = this
-                .builder
-                .rig()
-                .cloned()
-                .ok_or_else(|| Status::error("MISSING_RIG", "No skeleton in document"))?;
-            this.unlocked(rig.part_id.as_str())?;
-            for id in &skins {
-                if !rig.skins.iter().any(|s| s.id == *id) {
-                    return Err(Status::error("MISSING_RIG_SKIN", id));
-                }
-            }
-            rig.setup_skins = skins;
-            this.builder.set_rig(Some(rig))
-        })
+        self.run(|this| this.builder.set_setup_skins(skins))
     }
 }

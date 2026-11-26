@@ -257,7 +257,24 @@ impl PropertiesPanel {
             return div().into_any_element();
         };
         let revision = doc.model_generation();
-        let disabled = view.modal
+        let locked = |kind, id: &str| doc.object_state(&ObjectRef::new(kind, id)).locked();
+        let row_locked = match row {
+            RigRow::Placeholder(id) | RigRow::Color(id) | RigRow::Order(id) => {
+                locked(ObjectKind::Slot, id)
+            }
+            RigRow::Activation(id) => locked(ObjectKind::Skin, id),
+            RigRow::Mapping {
+                skin,
+                slot,
+                placeholder,
+            } => {
+                locked(ObjectKind::Skin, skin)
+                    || locked(ObjectKind::Slot, slot)
+                    || locked(ObjectKind::Placeholder, placeholder)
+            }
+        };
+        let disabled = row_locked
+            || view.modal
             || view.editor.is_busy()
             || dialog
             || doc
@@ -334,6 +351,28 @@ impl PropertiesPanel {
             } else {
                 skins.push(skin.clone());
             }
+            let default_skin = rig.default_skin_id.as_ref() == Some(skin);
+            let default_edit = RigEdit::SetDefaultSkin {
+                skin: (!default_skin).then(|| skin.clone()),
+            };
+            let default_owner = owner.clone();
+            let choose_default = Button::new(SharedString::from(format!("skin-default-{skin}")))
+                .small()
+                .disabled(disabled)
+                .label(t!("skeletal.default_skin").into_owned())
+                .selected(default_skin)
+                .on_click(move |_, window, cx| {
+                    apply(
+                        &default_owner,
+                        id,
+                        EditorCommand::EditRig {
+                            edit: default_edit.clone(),
+                            expected_revision: revision,
+                        },
+                        window,
+                        cx,
+                    );
+                });
             let toggle = button
                 .label(t!("skeletal.active_skin").into_owned())
                 .selected(active)
@@ -353,13 +392,7 @@ impl PropertiesPanel {
                 .flex()
                 .items_center()
                 .gap_2()
-                .when(rig.default_skin_id.as_ref() == Some(skin), |row| {
-                    row.child(
-                        div()
-                            .flex_1()
-                            .child(t!("skeletal.default_skin").into_owned()),
-                    )
-                })
+                .child(choose_default)
                 .child(toggle)
                 .into_any_element();
         }

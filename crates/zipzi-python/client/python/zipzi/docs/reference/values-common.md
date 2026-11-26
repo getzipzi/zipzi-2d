@@ -20,6 +20,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
+- [zipzi.values.SequenceFrame](values-common.md#zipzi-values-sequenceframe)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
 
@@ -143,6 +144,9 @@ Native identity domain used when capturing a source-bound SDK object reference.
 | `PHYSICS_OUTPUT` | `'physics_output'` | Identifies an output owned by a Physics rig. |
 | `PHYSICS_NODE` | `'physics_node'` | Identifies a node owned by a Physics rig. |
 | `BONE` | `'bone'` | Identifies a bone in the native deformation hierarchy. |
+| `SLOT` | `'slot'` | Identifies an authored skeletal Slot. |
+| `SKIN` | `'skin'` | Identifies an authored set of Skin mappings and activations. |
+| `RIG_ATTACHMENT` | `'rig_attachment'` | Identifies a skeletal attachment with a drawable Mesh or control shape. |
 
 <a id="zipzi-values-objecttarget"></a>
 
@@ -249,6 +253,24 @@ Draft variant of QuerySource.
 | `value` | `DraftSource` | Required |  |
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
+
+<a id="zipzi-values-sequenceframe"></a>
+
+## zipzi.values.SequenceFrame
+
+```python
+class SequenceFrame(Value)
+```
+
+SequenceFrame contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `asset` | `str` | Required |  |
+| `uvs` | `tuple[Vec2, ...]` | Required |  |
+| `positions` | `tuple[Vec2, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-vec2"></a>
 

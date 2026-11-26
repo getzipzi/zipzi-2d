@@ -96,6 +96,12 @@ impl DocumentState {
             ObjectKind::Offscreen => DeletionTarget::Offscreen(id.into()),
             ObjectKind::Part => DeletionTarget::Part(id.into()),
             ObjectKind::Transform => DeletionTarget::Deformer(id.into()),
+            ObjectKind::Slot | ObjectKind::Skin | ObjectKind::RigAttachment => {
+                return Err(Status::error(
+                    "USE_RIG_EDIT",
+                    "Use the skeletal object operation",
+                ));
+            }
             ObjectKind::Bone => DeletionTarget::Record(DeletionObject {
                 kind: DeletionKind::Bone,
                 id: id.into(),
