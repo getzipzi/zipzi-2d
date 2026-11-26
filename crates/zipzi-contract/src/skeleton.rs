@@ -79,16 +79,14 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// Bind points and imported position channels use the original attachment space.
+    /// Imported sequence positions use the original attachment space.
     pub fn attachment_has_static_positions(&self, attachment: &Attachment) -> bool {
-        attachment.weights.is_some()
-            || self
-                .sequences
-                .get(&attachment.id)
-                .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
+        self.sequences
+            .get(&attachment.id)
+            .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
     }
 
-    /// An unused rigid mesh attachment can change slots without rewriting skin or animation data.
+    /// An unused mesh attachment can change slots without rewriting skin or animation data.
     pub fn can_transfer_attachment(&self, a: &Attachment, has_animated_positions: bool) -> bool {
         !a.mesh_id.is_empty()
             && !self
@@ -257,8 +255,7 @@ pub struct Attachment {
     pub name: String,
     pub slot_id: String,
     pub mesh_id: String,
-    /// Control shape weights. Older imports may also supply drawable weights here
-    /// for migration to the referenced Mesh.
+    /// Legacy import payload, consumed when the geometry enters the document.
     pub weights: Option<Vec<WeightedVertex>>,
 }
 
@@ -291,7 +288,7 @@ pub struct BoneInfluence {
     pub weight: f32,
 }
 
-/// One ordered set of bone influences for every stable mesh vertex.
+/// One ordered set of bone influences for each vertex of a mesh or control shape.
 #[derive(
     Serialize,
     Deserialize,
@@ -335,6 +332,22 @@ pub struct MeshSkinInfluence {
 }
 
 impl MeshSkinning {
+    /// Packed deform follows geometry vertex order, then each vertex's ordered influences.
+    pub fn packed_layout(&self) -> std::collections::BTreeMap<VertexId, Vec<(u32, &str)>> {
+        self.vertices
+            .iter()
+            .map(|vertex| {
+                (
+                    vertex.vertex_id,
+                    vertex
+                        .influences
+                        .iter()
+                        .map(|i| (i.id, i.bind.bone_id.as_str()))
+                        .collect(),
+                )
+            })
+            .collect()
+    }
     pub fn vertex(&self, id: VertexId) -> Option<&MeshSkinVertex> {
         self.vertices.iter().find(|vertex| vertex.vertex_id == id)
     }
@@ -463,6 +476,19 @@ impl BoneLocal {
 pub struct ControlShape {
     pub vertices: Vec<Vec2>,
     pub kind: ControlKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skinning: Option<MeshSkinning>,
+    /// Vertex identities in path or shape order. Omitted IDs are assigned on admission.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vertex_ids: Vec<VertexId>,
+}
+
+impl ControlShape {
+    pub fn deform_point_count(&self) -> usize {
+        self.skinning
+            .as_ref()
+            .map_or(self.vertices.len(), MeshSkinning::influence_count)
+    }
 }
 #[derive(
     Serialize,

@@ -55,7 +55,6 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> R
         .flat_map(|r| &r.attachments)
         .map(|a| (&a.id, a))
         .collect();
-    let attached_meshes: HashSet<_> = attachments.values().map(|a| a.mesh_id.as_str()).collect();
     let mut names = HashSet::new();
     for motion in doc.skeletal_motions() {
         if !names.insert(&motion.binding_name) {
@@ -139,32 +138,24 @@ pub(crate) fn validate_clips(doc: &impl EvaluationModel, rig: Option<&Rig>) -> R
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
             if let Some(mesh) = doc.get_mesh(id) {
-                if mesh.skinning.is_none() && attached_meshes.contains(id.as_str()) {
-                    return Err(Status::error("ATTACHMENT_DEFORM_TARGET", id));
-                }
                 validate_mesh_deform_keys(mesh, keys)?;
                 continue;
             }
             let a = attachments
                 .get(id)
                 .ok_or_else(|| invalid("Unknown deform target"))?;
-            let n = rig
-                .expect("attachment has a rig")
-                .controls
-                .get(id)
-                .map(|c| c.vertices.len())
-                .or_else(|| doc.get_mesh(&a.mesh_id).map(|m| m.vertex_ids.len()))
-                .ok_or_else(|| invalid("Missing deform target"))?;
-            let count = 2 * if let Some(skinning) = doc
-                .get_mesh(&a.mesh_id)
-                .and_then(|mesh| mesh.skinning.as_deref())
+            let points = if let Some(control) = rig.expect("attachment has a rig").controls.get(id)
             {
-                skinning.influence_count()
+                control.deform_point_count()
             } else {
-                a.weights
+                let mesh = doc
+                    .get_mesh(&a.mesh_id)
+                    .ok_or_else(|| invalid("Missing deform target"))?;
+                mesh.skinning
                     .as_ref()
-                    .map_or(n, |w| w.iter().map(|v| v.influences.len()).sum())
+                    .map_or(mesh.vertex_ids.len(), |s| s.influence_count())
             };
+            let count = 2 * points;
             times(keys.iter().map(|k| k.time))?;
             for (i, k) in keys.iter().enumerate() {
                 if k.vertex_offsets.is_some()

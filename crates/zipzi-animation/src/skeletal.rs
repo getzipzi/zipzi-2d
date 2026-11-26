@@ -91,6 +91,103 @@ fn mesh_key_weights(keys: &[DeformKey], time: f32) -> impl Iterator<Item = (&Def
         })
 }
 
+fn sequence_frame(
+    rig: &Rig,
+    id: &str,
+    keys: &[zipzi_core::skeleton::SequenceKey],
+    time: f32,
+) -> Option<usize> {
+    let i = at(keys, time, |k| k.time)?;
+    let k = &keys[i];
+    let count = rig.sequences.get(id).map_or(1, |s| s.frames.len());
+    use zipzi_core::skeleton::SequenceMode::*;
+    let steps = if k.mode == Hold || k.delay == 0. {
+        0
+    } else {
+        ((time - k.time) / k.delay + 0.00001).floor() as usize
+    };
+    let n = k.index.saturating_add(steps);
+    Some(match k.mode {
+        Hold | Once => n.min(count - 1),
+        OnceReverse => count - 1 - n.min(count - 1),
+        Loop => n % count,
+        LoopReverse => count - 1 - n % count,
+        Pingpong | PingpongReverse if count == 1 => 0,
+        Pingpong | PingpongReverse => {
+            let period = 2 * (count - 1);
+            let pos = (n % period
+                + if k.mode == PingpongReverse {
+                    count - 1
+                } else {
+                    0
+                })
+                % period;
+            pos.min(period - pos)
+        }
+    })
+}
+
+fn sample_packed_deform(
+    a: &DeformKey,
+    next: Option<&DeformKey>,
+    time: f32,
+    offsets: &mut [f32],
+) -> Result<(), Status> {
+    // Each key stores only a contiguous range of the complete offset array.
+    let mut add = |key: &DeformKey, weight: f32| {
+        let range = key.offset..key.offset.saturating_add(key.values.len());
+        let out = offsets
+            .get_mut(range)
+            .ok_or_else(|| Status::error("INVALID_DEFORM", &key.id))?;
+        for (dst, value) in out.iter_mut().zip(&key.values) {
+            *dst += value * weight;
+        }
+        Ok::<_, Status>(())
+    };
+    if let Some(b) = next {
+        let mix = a.interpolation.as_ref().map_or_else(
+            || (time - a.time) / (b.time - a.time),
+            |curve| sample_scalar_curve(curve, time, curve.initial.value),
+        );
+        add(a, 1. - mix)?;
+        add(b, mix)
+    } else {
+        add(a, 1.)
+    }
+}
+
+/// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
+pub fn sample_rigid_attachment_channels(
+    rig: &Rig,
+    motion: &MotionClip,
+    attachment: &zipzi_core::skeleton::Attachment,
+    vertex_count: usize,
+    time: f32,
+) -> Result<Option<RigPoseChannels>, Status> {
+    let id = rig
+        .timeline_sources
+        .get(&attachment.id)
+        .unwrap_or(&attachment.id);
+    let data = motion.skeletal.as_ref().map(|motion| &motion.channels);
+    let sequence = data.and_then(|tracks| tracks.sequences.get(id));
+    let deform = data.and_then(|tracks| tracks.deforms.get(id));
+    if !rig.sequences.contains_key(&attachment.id) && deform.is_none() {
+        return Ok(None);
+    }
+    let mut channels = RigPoseChannels::default();
+    if let Some(frame) = sequence.and_then(|track| sequence_frame(rig, id, &track.keys, time)) {
+        channels.sequences.insert(id.clone(), frame);
+    }
+    if let Some(keys) = deform.map(|track| &track.keys) {
+        if let Some(i) = at(keys, time, |key| key.time) {
+            let mut offsets = vec![0.; vertex_count * 2];
+            sample_packed_deform(&keys[i], keys.get(i + 1), time, &mut offsets)?;
+            channels.deforms.insert(id.clone(), offsets);
+        }
+    }
+    Ok(Some(channels))
+}
+
 #[derive(Debug, Clone)]
 enum DeformLayout {
     Packed,
@@ -237,10 +334,8 @@ impl SkeletalClip {
                 let mesh = document.mesh(&a.mesh_id);
                 let n = if let Some(skinning) = mesh.and_then(|mesh| mesh.skinning.as_deref()) {
                     skinning.influence_count()
-                } else if let Some(weights) = &a.weights {
-                    weights.iter().map(|vertex| vertex.influences.len()).sum()
                 } else if let Some(control) = rig.controls.get(&a.id) {
-                    control.vertices.len()
+                    control.deform_point_count()
                 } else {
                     mesh.expect("validated mesh").vertex_ids.len()
                 };
@@ -402,42 +497,11 @@ impl SkeletalClip {
             channels.draw_order.clone_from(&order[i].slots);
         }
         for (id, track) in &data.sequences {
-            let keys = &track.keys;
-            let Some(i) = at(keys, time, |k| k.time) else {
-                continue;
-            };
-            let k = &keys[i];
-            let count = rig
-                .expect("validated sequence")
-                .sequences
-                .get(id)
-                .map_or(1, |s| s.frames.len());
-            use zipzi_core::skeleton::SequenceMode::*;
-            let steps = if k.mode == Hold || k.delay == 0. {
-                0
-            } else {
-                ((time - k.time) / k.delay + 0.00001).floor() as usize
-            };
-            let n = k.index.saturating_add(steps);
-            let index = match k.mode {
-                Hold | Once => n.min(count - 1),
-                OnceReverse => count - 1 - n.min(count - 1),
-                Loop => n % count,
-                LoopReverse => count - 1 - n % count,
-                Pingpong | PingpongReverse if count == 1 => 0,
-                Pingpong | PingpongReverse => {
-                    let period = 2 * (count - 1);
-                    let pos = (n % period
-                        + if k.mode == PingpongReverse {
-                            count - 1
-                        } else {
-                            0
-                        })
-                        % period;
-                    pos.min(period - pos)
-                }
-            };
-            channels.sequences.insert(id.clone(), index);
+            if let Some(index) =
+                sequence_frame(rig.expect("validated sequence"), id, &track.keys, time)
+            {
+                channels.sequences.insert(id.clone(), index);
+            }
         }
         for (id, track) in &data.deforms {
             let keys = &track.keys;
@@ -467,19 +531,7 @@ impl SkeletalClip {
                     })
                 }
                 DeformLayout::Packed => {
-                    offsets[a.offset..a.offset + a.values.len()].copy_from_slice(&a.values);
-                    if let Some(b) = keys.get(i + 1) {
-                        let mix = a.interpolation.as_ref().map_or_else(
-                            || (time - a.time) / (b.time - a.time),
-                            |c| sample_scalar_curve(c, time, c.initial.value),
-                        );
-                        for v in &mut offsets[a.offset..a.offset + a.values.len()] {
-                            *v *= 1. - mix;
-                        }
-                        for (dst, src) in offsets[b.offset..].iter_mut().zip(&b.values) {
-                            *dst += mix * src;
-                        }
-                    }
+                    sample_packed_deform(a, keys.get(i + 1), time, &mut offsets)?;
                 }
             }
             channels.deforms.insert(id.clone(), offsets);

@@ -12,6 +12,7 @@ pub(super) enum RigRow {
     Order(String),
     Color(String),
     Activation(String),
+    ReleaseMesh(String),
     Mapping {
         skin: String,
         slot: String,
@@ -40,11 +41,20 @@ impl RigRow {
                 }
                 rows
             }
+            ObjectKind::RigAttachment
+                if rig
+                    .attachments
+                    .iter()
+                    .any(|a| a.id == object.id && !a.mesh_id.is_empty()) =>
+            {
+                vec![Row::Rig(Self::ReleaseMesh(object.id.clone()))]
+            }
             _ => vec![],
         }
     }
     pub(super) fn id(&self) -> String {
         match self {
+            Self::ReleaseMesh(id) => format!("release-mesh-{id}"),
             Self::Placeholder(id) => format!("slot-placeholder-{id}"),
             Self::Color(id) => format!("slot-color-{id}"),
             Self::Order(id) => format!("slot-order-{id}"),
@@ -87,7 +97,7 @@ impl RigRow {
                     .unwrap_or_else(|| mapping_default(rig, &skin.id));
                 Some((format!("{} / {}", slot.name, p.name), name))
             }
-            Self::Activation(_) | Self::Color(_) => None,
+            Self::ReleaseMesh(_) | Self::Activation(_) | Self::Color(_) => None,
         }
     }
 
@@ -187,7 +197,7 @@ impl RigRow {
                 }
                 choices
             }
-            Self::Activation(_) | Self::Color(_) => vec![],
+            Self::ReleaseMesh(_) | Self::Activation(_) | Self::Color(_) => vec![],
         }
     }
 }
@@ -262,6 +272,14 @@ impl PropertiesPanel {
             RigRow::Placeholder(id) | RigRow::Color(id) | RigRow::Order(id) => {
                 locked(ObjectKind::Slot, id)
             }
+            RigRow::ReleaseMesh(id) => {
+                use zipzi_core::evaluation::EvaluationModel;
+                locked(ObjectKind::RigAttachment, id)
+                    || snapshot.rig_attachment_is_referenced(rig, id)
+                    || snapshot.rig_attachment(id).is_none_or(|a| {
+                        locked(ObjectKind::Slot, &a.slot_id) || locked(ObjectKind::Mesh, &a.mesh_id)
+                    })
+            }
             RigRow::Activation(id) => locked(ObjectKind::Skin, id),
             RigRow::Mapping {
                 skin,
@@ -274,6 +292,7 @@ impl PropertiesPanel {
             }
         };
         let disabled = row_locked
+            || locked(ObjectKind::Rig, &rig.id)
             || view.modal
             || view.editor.is_busy()
             || dialog
@@ -343,6 +362,26 @@ impl PropertiesPanel {
         let button = Button::new(SharedString::from(row.id()))
             .small()
             .disabled(disabled);
+        if let RigRow::ReleaseMesh(attachment) = row {
+            let edit = RigEdit::RemoveMeshAttachment {
+                attachment: attachment.clone(),
+            };
+            return button
+                .label(t!("skeletal.release_mesh").into_owned())
+                .on_click(move |_, window, cx| {
+                    apply(
+                        &owner,
+                        id,
+                        EditorCommand::EditRig {
+                            edit: edit.clone(),
+                            expected_revision: revision,
+                        },
+                        window,
+                        cx,
+                    );
+                })
+                .into_any_element();
+        }
         if let RigRow::Activation(skin) = row {
             let active = rig.setup_skins.contains(skin);
             let mut skins = rig.setup_skins.clone();

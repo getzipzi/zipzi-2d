@@ -138,6 +138,17 @@ pub(super) fn evaluate(
                 }
             }
 
+            if let Some(rig) = &prepared.rig {
+                match rig.rigid_attachment_geometry(mesh_index, mesh.vertex_ids.len(), channels) {
+                    Ok(Some(geometry)) => {
+                        for (index, p) in d.positions.iter_mut().enumerate() {
+                            *p = geometry.position(index, mesh.base_positions[index], *p);
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(status) => return status,
+                }
+            }
             if mesh.skinning.is_some() {
                 let rig = prepared.rig.as_ref().expect("skinned Mesh has a rig");
                 if let Err(status) =

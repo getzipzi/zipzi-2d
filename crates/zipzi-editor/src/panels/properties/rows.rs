@@ -145,7 +145,9 @@ impl PropertiesPanel {
         if target.context == zipzi_editor_core::EditingContext::Modeling
             && matches!(
                 inspected.kind,
-                zipzi_editor_core::ObjectKind::Slot | zipzi_editor_core::ObjectKind::Skin
+                zipzi_editor_core::ObjectKind::Slot
+                    | zipzi_editor_core::ObjectKind::Skin
+                    | zipzi_editor_core::ObjectKind::RigAttachment
             )
         {
             if let Some(rig) = doc.skeletal_document().rig() {

@@ -187,7 +187,7 @@
         },
         {
           "default": null,
-          "doc": "Control shape weights. Older imports may also supply drawable weights here\nfor migration to the referenced Mesh.",
+          "doc": "Legacy import payload, consumed when the geometry enters the document.",
           "name": "weights",
           "rust_name": "weights",
           "shape": {
@@ -3962,6 +3962,33 @@
           "shape": {
             "kind": "ref",
             "name": "ControlKind"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "skinning",
+          "rust_name": "skinning",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MeshSkinning"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "Vertex identities in path or shape order. Omitted IDs are assigned on admission.",
+          "name": "vertex_ids",
+          "rust_name": "vertex_ids",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "sequence"
           },
           "skip": false
         }
@@ -8473,7 +8500,7 @@
       "tuple": false
     },
     "MeshSkinning": {
-      "doc": "One ordered set of bone influences for every stable mesh vertex.",
+      "doc": "One ordered set of bone influences for each vertex of a mesh or control shape.",
       "fields": [
         {
           "doc": "",
@@ -18953,6 +18980,23 @@
           "form": "record",
           "name": "set_skin_mapping",
           "rust_name": "SetSkinMapping"
+        },
+        {
+          "doc": "Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "attachment",
+              "rust_name": "attachment",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_mesh_attachment",
+          "rust_name": "RemoveMeshAttachment"
         }
       ]
     },

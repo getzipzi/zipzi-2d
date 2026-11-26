@@ -26,7 +26,7 @@ pub(super) fn sample_mesh_deform(
         .iter()
         .position(|&id| id == vertex)
         .ok_or_else(|| anyhow::anyhow!("Vertex no longer exists"))?;
-    let base = if let Some(binding) = &geometry.skinning {
+    let mut base = if let Some(binding) = &geometry.skinning {
         ensure!(
             binding.vertex(vertex).is_some_and(|vertex| vertex
                 .influences
@@ -43,6 +43,32 @@ pub(super) fn sample_mesh_deform(
     } else {
         geometry.base_positions[index]
     };
+    if geometry.skinning.is_none()
+        && let Some(rig) = model.rig()
+        && let Some(attachment) = rig.attachments.iter().find(|a| a.mesh_id == mesh)
+        && let Some(channels) = zipzi_animation::skeletal::sample_rigid_attachment_channels(
+            rig,
+            clip,
+            attachment,
+            geometry.vertex_ids.len(),
+            time,
+        )?
+    {
+        let slot = model
+            .mesh_order()
+            .iter()
+            .position(|id| id == mesh)
+            .expect("admitted Mesh");
+        let prepared = model
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .expect("admitted skeleton");
+        if let Some(frame) =
+            prepared.rigid_attachment_geometry(slot, geometry.vertex_ids.len(), Some(&channels))?
+        {
+            base = frame.position(index, geometry.base_positions[index], base);
+        }
+    }
     let mut offset = Vec2::default();
     if let Some(track) = clip
         .skeletal

@@ -183,12 +183,18 @@ impl Scope {
 fn typed_motion_version(rest: &[u8]) -> bool {
     // These versions decode directly into MotionClip. Keep v22's Value-based
     // migration and versions without a known schema on the generic estimate.
-    matches!(
-        rest.get(..2),
-        Some(b"23" | b"24" | b"25" | b"26" | b"27" | b"28" | b"29" | b"30" | b"31" | b"32" | b"33")
-    ) && rest
-        .get(2)
-        .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'}'))
+    let digits = rest
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .take(20)
+        .count();
+    let version = std::str::from_utf8(&rest[..digits])
+        .ok()
+        .and_then(|v| v.parse().ok());
+    matches!(version, Some(23..=crate::codec::CURRENT_DOCUMENT_VERSION))
+        && rest
+            .get(digits)
+            .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'}'))
 }
 
 pub(super) fn document_decode_workspace(

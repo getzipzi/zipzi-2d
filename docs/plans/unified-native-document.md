@@ -1,12 +1,12 @@
 # Zipzi 统一原生创作模型重构方案
 
-**状态为实施中。** 本文以 `9d440bf3`、原生文档 v27 为基线。目标是让手工创建、Cubism 导入和 Spine 导入的角色都进入同一套 Zipzi 原生文档模型。来源格式的版本差异由导入器处理，导出器按目标格式的表达能力检查具体对象。
+**阶段 1–4 已完成，当前原生格式为 v34。** 本文以 `9d440bf3`、原生文档 v27 为基线。目标是让手工创建、Cubism 导入和 Spine 导入的角色都进入同一套 Zipzi 原生文档模型。来源格式的版本差异由导入器处理，导出器按目标格式的表达能力检查具体对象。
 
 验收时可以让作者导入一个带挥手动作的 Spine 角色，在前臂骨下添加袖口 Warp。从一个空动作开始，作者可直接在 Timeline 给前臂旋转和袖口 Mesh 的顶点形变打键，无需先建参数或绑定参数。随后加一个控制前臂和袖口的参数，原有动作键仍在参数驱动的基础上生效。参数键、骨骼键、deform 键和换装键可以一起改时。复制动作、删除原件、保存重开，副本应保留完整动画。手建同样的角色或给 Cubism 角色添加同样的骨骼后，编辑器和 SDK 应提供相同的操作。[Modeling 骨骼与 Warp](modeling-rig-warp.md) · [骨骼动画与导入基线](native-skeletal-animation.md)
 
-## 当前实现中的四个边界
+## v27 基线中的四个边界
 
-| 从用户操作追到代码 | 当前行为 | 重构切口 |
+| 从用户操作追到代码 | v27 行为 | 重构切口 |
 | --- | --- | --- |
 | 修改一根骨骼的 setup 或图标 | 骨、槽、皮肤等 ID 已参加文档全局去重。SDK 克隆整份 Rig，按 ID 找骨后写回，Core 将 Rig 根变更计入静态帧输入。Editor 能选 Bone，共享 Contract 的对象类型还无法表达它。 | 沿用对象 ID，将骨骼纳入现有的按记录写入、引用、锁定和失效机制。[骨骼写入](../../crates/zipzi-sdk/src/authoring/commands/resources.rs) · [身份校验](../../crates/zipzi-core/src/state/validation.rs) · [Contract 对象类型](../../crates/zipzi-contract/src/authoring/capabilities.rs) |
 | 在时间轴查看和复制导入动作 | Spine 导入器创建 MotionClip 并注册，实际骨骼轨道保存在按名称索引的 rig.clips。MotionClip 与 RigClip 各有一份事件表示。时间轴投影遍历 clip.tracks，Core 复制、删除动作时显式同步两份数据。 | 让 MotionClip 持有完整动作，给可编辑轨道、键和事件稳定身份。[动作导入](../../crates/zipzi-spine/src/clips.rs) · [时间轴](../../crates/zipzi-editor-core/src/timeline/projection.rs) · [动作编辑](../../crates/zipzi-core/src/state/motions.rs) |
@@ -87,7 +87,7 @@ Timeline 以当前键时刻的动作编辑预览为基准，将输入换算为�
 
 建模显示、动作编辑预览与播放共享基础姿势。播放的每个物理子步使用当时的参数和动作贡献求解。骨姿势关键形的修改会使旧输入的回放失效。测试覆盖共用参数的前臂和袖口 Warp、首键前与精确键时、交叉淡化、倒带、Spine 加权路径与有序约束、连续与重放物理，并验证 Cubism 导入后补骨的 SDK 和 Timeline 结果一致，复制动作并保存重开后仍可编辑。[Editor 回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) · [Spine 约束与物理回归](../../crates/zipzi-sdk/tests/spine_fk.rs)
 
-### 阶段 4 Mesh deform 与独立蒙皮绑定
+### 阶段 4 Mesh deform 与独立蒙皮绑定（已完成）
 
 v32 在原有动作 deform 轨道中加入普通 Mesh 目标。SDK 可按稳定顶点 ID 在空动作写入偏移，一次编辑创建轨道与首键。同刻更新保留原键 ID，并保留该键中其他顶点的偏移。两键间按线性插值合成，首键前使用零偏移。参数采样和 BlendShape 得到基础形状后，在 Mesh 局部空间加上动作偏移，再应用父空间变换。[SDK、求值与存档回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
 
@@ -97,11 +97,17 @@ v33 将渲染网格的蒙皮绑定迁入 Mesh。SDK 可设置独立蒙皮绑定�
 
 拓扑编辑沿旧顶点到新顶点的映射迁移蒙皮、deform 和序列几何。重排及明确的一对一改 ID 保留骨影响、轨道和键的身份。插值新增顶点时，按几何来源缩放各骨影响的权重，并保留各影响独立的绑定点和偏移；序列位置与 UV 使用相同的顶点来源采样。手动或自动重网格遇到新旧 UV 精确重合且来源唯一时，可沿用原顶点的依赖。
 
-普通重网格拒绝移除仍有 deform 数据的顶点。显式选择移除依赖内容时，可随顶点移除对应的偏移记录，保留动作轨道与键。缺少可用的蒙皮或序列来源，或者旧 Spine 轨道还供其他附件共用且所需的采样布局发生变化时，编辑原子失败。锁定的轨道和键继续受保护。原生文档继续写入 v33。[加权插点与重开回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs) · [序列位置与 UV 回归](../../crates/zipzi-core/tests/skeletal_rig.rs)
+普通重网格拒绝移除仍有 deform 数据的顶点。显式选择移除依赖内容时，可随顶点移除对应的偏移记录，保留动作轨道与键。缺少可用的蒙皮或序列来源，或者旧 Spine 轨道还供其他附件共用且所需的采样布局发生变化时，编辑原子失败。锁定的轨道和键继续受保护。[加权插点与重开回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs) · [序列位置与 UV 回归](../../crates/zipzi-core/tests/skeletal_rig.rs)
 
 Slot、Skin、骨架附件和绘制组现按自身身份保存并记录写集。Slot 的占位符与默认顺序、Skin 映射和激活成员、控制形状与序列分别写入所属对象。编辑已有绘制组只提交变化的成员或范围记录。槽位变更所需的动作绘制顺序调整与对象编辑在同一 Draft 完成。共享契约向 SDK、Runtime 和 Python 提供对象操作与查询，Editor 的 Slot、Skin 和绘制组入口使用同一路径。
 
-原生 v33 继续通过完整 Rig 与绘制组视图读写旧文件。完整骨架写入用于原生文档载入和 Spine setup 导入；Spine 动作遇到未知占位符时直接更新对应 Slot。[对象写集与重开验证](../../crates/zipzi-sdk/tests/scene_authoring.rs)
+完整骨架写入用于原生文档载入和 Spine setup 导入。Spine 动作遇到未知占位符时直接更新对应 Slot。[对象写集与重开验证](../../crates/zipzi-sdk/tests/scene_authoring.rs)
+
+v34 将稳定顶点 ID 和蒙皮一起保存在控制形状上。若已有动作按控制点顺序记录 deform，修改控制点顺序会在提交前报告冲突。Spine 导入器把路径控制点及其有序骨影响直接写入控制形状。旧工程打开时按原有顺序生成影响 ID，使原有路径 deform 在相同时间仍驱动出相同的受约束骨姿势。[加权路径迁移与重开](../../crates/zipzi-project/tests/native_compatibility.rs)
+
+带槽的普通 Mesh 可在 Timeline 直接打键。选中顶点时，当帧局部基础位置包含当前序列帧、参数关键形、BlendShape 和导入的附件 deform。输入新的目标位置只写入两者之差。回归用例在实际导入的 Spine 和 Cubism 网格上对照 Timeline 与 SDK 的结果，并在删除原动作、保存和重开后再次采样。[跨入口验收](../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs)
+
+清除皮肤映射后，可以在 Modeling 的附件属性面板或通过 SDK 解除 Mesh 与 Slot 的关联。若仍有皮肤映射、其他附件共享它的轨道或动作直接引用附件，操作会报告依赖。解除后，Mesh 本身、几何绑定及其原生动作键继续生效，空 Slot 可以删除。[解除换装与动作回归](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)
 
 ## 格式升级与验收
 

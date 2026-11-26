@@ -997,3 +997,87 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
     );
     assert_eq!(linked.motion(motion), Some(old_motion));
 }
+
+#[test]
+fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
+    use zipzi_animation::skeletal::SkeletalClip;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("path.json");
+    let vertices: Vec<f32> = [-4., 0., 4., 8., 12., 16.]
+        .into_iter()
+        .flat_map(|x| [2., 0., x, 0., 0.5, 1., x, 0., 0.5])
+        .collect();
+    let lift = [0., 3.].repeat(12);
+    let source = json!({
+        "skeleton":{"spine":"4.3.26","images":"."},
+        "bones":[{"name":"root"},{"name":"guide","parent":"root"},{"name":"tip","parent":"root","length":2}],
+        "slots":[{"name":"guideSlot","bone":"root","attachment":"curve"}],
+        "constraints":[{"type":"path","name":"follow","slot":"guideSlot","bones":["tip"],"position":0.5}],
+        "skins":[{"name":"default","attachments":{"guideSlot":{"curve":{"type":"path","vertexCount":6,"vertices":vertices}}}}],
+        "animations":{"lift":{"attachments":{"default":{"guideSlot":{"curve":{"deform":[{},{"time":1,"vertices":lift}]}}}}}}
+    });
+    fs::write(&path, source.to_string()).unwrap();
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
+    let mut wire = project_json(&archive);
+    let rig = wire["document"]["rig"].as_object_mut().unwrap();
+    let id = rig["attachments"][0]["id"].as_str().unwrap().to_owned();
+    let control = rig.get_mut("controls").unwrap()[&id]
+        .as_object_mut()
+        .unwrap();
+    assert_eq!(
+        control.remove("vertex_ids").unwrap(),
+        json!([1, 2, 3, 4, 5, 6])
+    );
+    let binding = control.remove("skinning").unwrap();
+    rig.get_mut("attachments").unwrap()[0]["weights"] = json!(binding["vertices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            let influences: Vec<_> = v["influences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["bind"].clone())
+                .collect();
+            json!({"vertex_id":v["vertex_id"],"influences":influences})
+        })
+        .collect::<Vec<_>>());
+    assert!(load_native(&replace_project_json(&archive, &wire)).is_err());
+    wire["format_version"] = 33.into();
+    let migrated = load_native(&replace_project_json(&archive, &wire)).unwrap();
+    let reopened = load_native(&native_bytes(&migrated)).unwrap();
+    for doc in [&imported.document, &migrated, &reopened] {
+        let control = doc.control_attachment(&id).unwrap();
+        let skinning = control.skinning.as_ref().unwrap();
+        assert_eq!(control.vertex_ids, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(skinning.influence_count(), 12);
+        assert_eq!(skinning.vertices[0].influences[1].id, 1);
+        assert!(doc.rig_attachment(&id).unwrap().weights.is_none());
+        let mut reordered = control.clone();
+        reordered.vertex_ids.swap(0, 1);
+        reordered.vertices.swap(0, 1);
+        let mut draft = doc.builder();
+        assert_eq!(
+            draft
+                .update_control_attachment(&id, reordered, None)
+                .unwrap_err()
+                .code,
+            "ATTACHMENT_INFLUENCE_LAYOUT_IN_USE"
+        );
+        let clip = SkeletalClip::bind(doc, "lift").unwrap();
+        let prepared = doc.prepared_rig().unwrap().unwrap();
+        for time in [0., 0.5, 1.] {
+            let pose = clip.sample(time).unwrap();
+            let tip = prepared.pose_worlds(pose.pose(None)).unwrap()[2];
+            assert!(
+                (tip.origin[1] - f64::from(time) * 3.).abs() < 1e-5,
+                "{:?}",
+                tip.origin
+            );
+        }
+    }
+}

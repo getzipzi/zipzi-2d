@@ -11,6 +11,18 @@ pub trait EvaluationModel {
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
         std::iter::empty()
     }
+    fn rig_attachment_is_referenced(&self, rig: &crate::skeleton::Rig, id: &str) -> bool {
+        rig.skins
+            .iter()
+            .flat_map(|skin| &skin.entries)
+            .any(|entry| entry.attachment_id == id)
+            || rig.timeline_sources.values().any(|source| source == id)
+            || self.skeletal_motions().any(|motion| {
+                motion.channels.deforms.contains_key(id)
+                    || motion.channels.sequences.contains_key(id)
+            })
+    }
+
     fn attachment_has_animated_positions(
         &self,
         rig: &crate::skeleton::Rig,

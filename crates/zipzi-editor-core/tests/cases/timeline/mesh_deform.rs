@@ -329,3 +329,155 @@ fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> 
     );
     Ok(())
 }
+
+#[test]
+fn imported_geometry_uses_the_same_local_vertex_target_in_timeline_and_sdk() -> anyhow::Result<()> {
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    use zipzi_sdk::MotionCurveEdit;
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    for spine in [true, false] {
+        let (doc, _) = if spine {
+            Document::import_spine(&fixtures.join("spine_compat/dating/timed-tracks.json"))?
+        } else {
+            Document::import_model3(&fixtures.join("external_v42/model.model3.json"))?
+        };
+        let mut editor = crate::support::editor_from_document(doc);
+        let document = editor.active_id().unwrap();
+        let state = editor.document().unwrap().skeletal_document();
+        let mesh = state.mesh(&state.mesh_order()[0]).unwrap().clone();
+        let vertex = mesh.vertex_ids[0];
+        let host = editor.runtime_host();
+        let client = host.write().register_client()?;
+        let session = editor.document().unwrap().runtime_session_id();
+        editor.set_workspace(WorkspaceKind::Animation)?;
+        let clip = if spine {
+            let selection = editor.document().unwrap().motion_resources()[0]
+                .selection
+                .clone();
+            let clip = selection.clip_id.clone();
+            crate::support::publish_host(
+                &host,
+                client,
+                session,
+                "Parameter shape on sequence",
+                |edit| {
+                    edit.create_parameter(Parameter {
+                        id: id(100),
+                        name: "Shape".into(),
+                        maximum: 1.,
+                        default_value: 1.,
+                        ..Default::default()
+                    })?;
+                    let axis = BindingAxis::new(id(100), vec![0., 1.]);
+                    let keyforms = axis
+                        .samples
+                        .iter()
+                        .map(|sample| {
+                            let mut positions = mesh.base_positions.clone();
+                            positions[0].x += 3. * sample.value;
+                            MeshKeyform {
+                                positions,
+                                samples: vec![sample.id.clone()],
+                                ..Default::default()
+                            }
+                        })
+                        .collect();
+                    edit.create_binding(MeshBinding {
+                        id: id(101),
+                        mesh_id: mesh.id.clone(),
+                        axes: vec![axis],
+                        keyforms,
+                    })
+                },
+            )?;
+            editor.sync_runtime()?;
+            editor.select_motion(document, selection)?;
+            clip
+        } else {
+            editor.create_timeline_motion(document)?
+        };
+        let sdk_copy = id(103);
+        crate::support::publish_host(&host, client, session, "Compare mesh authoring", |edit| {
+            edit.edit_motion(MotionEdit::DuplicateClip {
+                source: clip.clone(),
+                id: sdk_copy.clone(),
+                name: "SDK".into(),
+                registration_id: id(104),
+                destination: MotionContainer::Root,
+            })?;
+            edit.edit_motion_curve(
+                &sdk_copy,
+                MotionCurveEdit::WriteMeshDeformKey {
+                    mesh: mesh.id.clone(),
+                    vertex_id: vertex,
+                    track_id: id(105),
+                    key_id: id(106),
+                    time: 0.5,
+                    offset: zipzi_core::Vec2::new(2., 0.),
+                },
+            )?;
+            Ok(())
+        })?;
+        editor.sync_runtime()?;
+        editor.seek_timeline(document, 0.5)?;
+        let base = editor.mesh_deform_position(&mesh.id, vertex, None, 0.5)?;
+        if spine {
+            // Parameter shape +3 and imported packed deform +2 on frame 1.
+            assert_eq!(base.x, mesh.base_positions[0].x + 5.);
+        }
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteMeshDeform {
+                mesh: mesh.id.clone(),
+                vertex,
+                influence: None,
+                selected_key: None,
+                x: Some(base.x + 2.),
+                y: None,
+            },
+        )?;
+        let state = editor.document().unwrap().skeletal_document();
+        let track = &state
+            .motion(&clip)
+            .unwrap()
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .deforms[&mesh.id];
+        assert_eq!(
+            track.keys[0].vertex_offsets.as_ref().unwrap()[0].offset.x,
+            2.
+        );
+        let positions =
+            |state: &zipzi_core::state::DocumentState, clip: &str| -> anyhow::Result<Vec<_>> {
+                let mut preview = MotionEditingPreview::new(state);
+                [0., 0.25, 0.5, 0.75]
+                    .into_iter()
+                    .map(|t| {
+                        preview.sample(Some(clip), t)?;
+                        Ok(preview
+                            .evaluate_drawables()?
+                            .drawables
+                            .into_iter()
+                            .find(|d| d.id == mesh.id)
+                            .unwrap()
+                            .positions)
+                    })
+                    .collect()
+            };
+        let expected = positions(&state, &clip)?;
+        assert_eq!(positions(&state, &sdk_copy)?, expected);
+        crate::support::publish_host(&host, client, session, "Keep the copy", |edit| {
+            edit.edit_motion(MotionEdit::DeleteClip { id: clip.clone() })
+        })?;
+        editor.sync_runtime()?;
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("copy.zipzi");
+        let save = editor.prepare_save(document, &file, false)?;
+        editor.finish_save(&mut save.run())?;
+        let reopened = Document::open(&file)?.skeletal_document();
+        assert_eq!(positions(&reopened, &sdk_copy)?, expected);
+    }
+    Ok(())
+}

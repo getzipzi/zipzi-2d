@@ -179,27 +179,15 @@ impl DocumentBuilder {
                     return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
                 }
                 if packed && old.skinning != new.skinning {
-                    let order = |binding: Option<&crate::skeleton::MeshSkinning>| {
-                        binding.map(|binding| {
-                            binding
-                                .vertices
-                                .iter()
-                                .map(|vertex| {
-                                    (
-                                        vertex.vertex_id,
-                                        vertex
-                                            .influences
-                                            .iter()
-                                            .map(|influence| {
-                                                (influence.id, influence.bind.bone_id.clone())
-                                            })
-                                            .collect::<Vec<_>>(),
-                                    )
-                                })
-                                .collect::<BTreeMap<_, _>>()
-                        })
-                    };
-                    if order(old.skinning.as_deref()) != order(new.skinning.as_deref()) {
+                    if old
+                        .skinning
+                        .as_deref()
+                        .map(crate::skeleton::MeshSkinning::packed_layout)
+                        != new
+                            .skinning
+                            .as_deref()
+                            .map(crate::skeleton::MeshSkinning::packed_layout)
+                    {
                         return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
                     }
                 }

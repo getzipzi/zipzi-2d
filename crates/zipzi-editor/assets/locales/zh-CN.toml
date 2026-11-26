@@ -1612,6 +1612,7 @@ open_project = "打开项目…"
 recent_projects = "最近项目"
 
 [skeletal]
+release_mesh = "解除网格与槽的关联"
 inherit = "变换继承"
 canvas_visible = "在画布上显示"
 bone_color = "骨骼颜色"

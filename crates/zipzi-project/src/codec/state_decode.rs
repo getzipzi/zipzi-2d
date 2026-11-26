@@ -21,9 +21,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match super::decode::document_version(text)? {
         22 => decode_wire::<super::v22::V22Motion>(text),
-        23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | super::CURRENT_DOCUMENT_VERSION => {
-            decode_wire::<MotionClip>(text)
-        }
+        23..=super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -88,6 +86,25 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "INVALID_PROJECT",
             "Renderable weights belong to Mesh skinning",
         ));
+    }
+    if let Some(rig) = &wire.document.rig {
+        if version < 34
+            && rig
+                .controls
+                .values()
+                .any(|shape| shape.skinning.is_some() || !shape.vertex_ids.is_empty())
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Control shape vertex IDs and skinning require document v34",
+            ));
+        }
+        if version >= 34 && rig.attachments.iter().any(|a| a.weights.is_some()) {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Control weights belong to the control shape",
+            ));
+        }
     }
     let implicit_slot_parents = version < 27;
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;

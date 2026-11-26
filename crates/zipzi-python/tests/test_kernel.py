@@ -792,7 +792,11 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
         with zipzi.local() as runtime:
             session = runtime.sessions.create()
             part, bone, slot, placeholder, skin, control = (str(uuid4()) for _ in range(6))
-            shape = v.ControlShape(vertices=(v.Vec2(x=4, y=5),), kind=v.ControlKindPoint(rotation=15))
+            point = v.Vec2(x=4, y=5)
+            influence = v.MeshSkinInfluence(id=31, bind=v.BoneInfluence(bone_id=bone, local=point, weight=1))
+            shape = v.ControlShape(vertex_ids=(42,), vertices=(point,), kind=v.ControlKindPoint(rotation=15),
+                                   skinning=v.MeshSkinning(vertices=(v.MeshSkinVertex(
+                                       vertex_id=42, influences=(influence,)),)))
             with session.draft('Author rig records') as draft:
                 draft.apply(
                     v.CommandCreatePart(value=v.Part(

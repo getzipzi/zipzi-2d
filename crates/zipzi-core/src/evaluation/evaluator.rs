@@ -282,13 +282,7 @@ fn evaluate_into(
         return status;
     }
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.apply(
-            pose,
-            worlds,
-            state.frame,
-            rig_workspace,
-            include_hidden_geometry,
-        ) {
+        if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
             return error;
         }
     } else if pose.locals.is_some() || pose.skin_id.is_some() || !pose.slots.is_empty() {

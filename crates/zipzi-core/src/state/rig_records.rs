@@ -125,17 +125,23 @@ impl DocumentBuilder {
             let sequences = Arc::make_mut(&mut rig.sequences);
             attachments = std::mem::take(&mut rig.attachments)
                 .into_iter()
-                .map(|attachment| {
+                .map(|mut attachment| {
                     let id = attachment.id.clone();
+                    let mut control = controls.remove(&id);
+                    if let Some(shape) = &mut control {
+                        admit_control_shape(&id, shape, attachment.weights.take())?;
+                    } else if attachment.mesh_id.is_empty() {
+                        return Err(Status::error("MISSING_CONTROL_ATTACHMENT", &id));
+                    }
                     let record = RigAttachmentRecord {
-                        control: controls.remove(&id),
+                        control,
                         sequence: sequences.remove(&id),
                         timeline_source: rig.timeline_sources.remove(&id),
                         attachment,
                     };
-                    (id, record)
+                    Ok((id, record))
                 })
-                .collect();
+                .collect::<Result<_, _>>()?;
         }
 
         // Placeholder identities belong to their Slot, even though the wire
@@ -497,8 +503,8 @@ impl DocumentBuilder {
 
     pub fn create_rig_attachment(
         &mut self,
-        attachment: Attachment,
-        control: Option<ControlShape>,
+        mut attachment: Attachment,
+        mut control: Option<ControlShape>,
     ) -> Result<(), Status> {
         self.write(|this| {
             this.rig_unlocked()?;
@@ -509,7 +515,8 @@ impl DocumentBuilder {
                 if control.is_some() || attachment.weights.is_some() {
                     return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
                 }
-            } else if let Some(shape) = &control {
+            } else if let Some(shape) = &mut control {
+                admit_control_shape(&attachment.id, shape, attachment.weights.take())?;
                 validate_control_shape(&attachment.id, shape)?;
             } else {
                 return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
@@ -565,7 +572,7 @@ impl DocumentBuilder {
     pub fn update_control_attachment(
         &mut self,
         id: &str,
-        shape: ControlShape,
+        mut shape: ControlShape,
         weights: Option<Vec<crate::skeleton::WeightedVertex>>,
     ) -> Result<(), Status> {
         self.write(|this| {
@@ -583,26 +590,41 @@ impl DocumentBuilder {
                 .control
                 .as_ref()
                 .ok_or_else(|| Status::error("MISSING_CONTROL_ATTACHMENT", id))?;
+            if shape.vertex_ids.is_empty() && shape.vertices.len() == previous.vertices.len() {
+                shape.vertex_ids.clone_from(&previous.vertex_ids);
+            }
+            admit_control_shape(id, &mut shape, weights)?;
             let model = this.content.model();
             let rig = model.rig().expect("admitted skeleton");
             if model.attachment_has_animated_positions(rig, &record.attachment)
-                && (previous.vertices.len() != shape.vertices.len()
-                    || !same_control_weight_layout(
-                        record.attachment.weights.as_deref(),
-                        weights.as_deref(),
-                    ))
+                && (previous.vertex_ids != shape.vertex_ids
+                    || previous
+                        .skinning
+                        .as_ref()
+                        .map(crate::skeleton::MeshSkinning::packed_layout)
+                        != shape
+                            .skinning
+                            .as_ref()
+                            .map(crate::skeleton::MeshSkinning::packed_layout))
             {
                 return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
             }
             validate_control_shape(id, &shape)?;
             record.control = Some(shape);
-            record.attachment.weights = weights;
             this.put_rig_attachment(record);
             Ok(())
         })
     }
 
     pub fn remove_control_attachment(&mut self, id: &str) -> Result<(), Status> {
+        self.remove_unused_rig_attachment(id, true)
+    }
+
+    pub fn remove_mesh_attachment(&mut self, id: &str) -> Result<(), Status> {
+        self.remove_unused_rig_attachment(id, false)
+    }
+
+    fn remove_unused_rig_attachment(&mut self, id: &str, control: bool) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
             this.rig_unlocked()?;
@@ -610,27 +632,37 @@ impl DocumentBuilder {
                 .content
                 .rig_attachments
                 .get(id)
-                .filter(|record| record.control.is_some())
-                .ok_or_else(|| Status::error("MISSING_CONTROL_ATTACHMENT", id))?;
+                .filter(|record| record.control.is_some() == control)
+                .ok_or_else(|| {
+                    Status::error(
+                        if control {
+                            "MISSING_CONTROL_ATTACHMENT"
+                        } else {
+                            "MISSING_MESH_ATTACHMENT"
+                        },
+                        id,
+                    )
+                })?;
             this.authoring_unlocked(id)?;
             this.authoring_unlocked(&record.attachment.slot_id)?;
+            if !record.attachment.mesh_id.is_empty() {
+                this.authoring_unlocked(&record.attachment.mesh_id)?;
+            }
             let model = this.content.model();
             let rig = model.rig().expect("admitted skeleton");
-            if rig
-                .skins
-                .iter()
-                .flat_map(|skin| &skin.entries)
-                .any(|entry| entry.attachment_id == id)
-                || rig
-                    .timeline_sources
-                    .iter()
-                    .any(|(target, source)| target == id || source == id)
-                || model.skeletal_motions().any(|motion| {
-                    motion.channels.deforms.contains_key(id)
-                        || motion.channels.sequences.contains_key(id)
-                })
-            {
-                return Err(Status::error("CONTROL_ATTACHMENT_IN_USE", id));
+            if model.rig_attachment_is_referenced(rig, id) {
+                let code = if record.control.is_some() {
+                    "CONTROL_ATTACHMENT_IN_USE"
+                } else {
+                    "MESH_ATTACHMENT_IN_USE"
+                };
+                return Err(Status::error(code, id));
+            }
+            if rig.region_attachments.iter().any(|region| region == id) {
+                Arc::make_mut(this.content.rig.as_mut().expect("admitted skeleton"))
+                    .region_attachments
+                    .retain(|region| region != id);
+                this.roots_touched.insert(RootDomain::Rig);
             }
             this.content.rig_attachments.remove(id);
             this.touched
@@ -672,26 +704,26 @@ impl DocumentBuilder {
     }
 }
 
-fn same_control_weight_layout(
-    old: Option<&[crate::skeleton::WeightedVertex]>,
-    new: Option<&[crate::skeleton::WeightedVertex]>,
-) -> bool {
-    fn signature(weights: &[crate::skeleton::WeightedVertex]) -> BTreeMap<u32, Vec<&str>> {
-        weights
-            .iter()
-            .map(|vertex| {
-                (
-                    vertex.vertex_id,
-                    vertex
-                        .influences
-                        .iter()
-                        .map(|influence| influence.bone_id.as_str())
-                        .collect(),
-                )
-            })
-            .collect()
+fn admit_control_shape(
+    id: &str,
+    shape: &mut ControlShape,
+    weights: Option<Vec<crate::skeleton::WeightedVertex>>,
+) -> Result<(), Status> {
+    if shape.vertex_ids.is_empty() {
+        shape.vertex_ids = (1..=shape.vertices.len() as u32).collect();
     }
-    old.map(signature) == new.map(signature)
+    if shape.vertex_ids.len() != shape.vertices.len()
+        || shape.vertex_ids.iter().collect::<HashSet<_>>().len() != shape.vertex_ids.len()
+    {
+        return Err(Status::error("INVALID_CONTROL_VERTEX_IDS", id));
+    }
+    if let Some(weights) = weights {
+        if shape.skinning.is_some() {
+            return Err(Status::error("DUPLICATE_CONTROL_SKINNING", id));
+        }
+        shape.skinning = Some(weights.into());
+    }
+    Ok(())
 }
 
 fn validate_control_shape(id: &str, shape: &ControlShape) -> Result<(), Status> {

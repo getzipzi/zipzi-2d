@@ -1560,6 +1560,7 @@ open_project = "プロジェクトを開く…"
 recent_projects = "最近のプロジェクト"
 
 [skeletal]
+release_mesh = "メッシュをスロットから切り離す"
 inherit = "変換の継承"
 canvas_visible = "キャンバスに表示"
 bone_color = "ボーンの色"

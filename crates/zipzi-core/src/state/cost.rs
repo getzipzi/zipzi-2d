@@ -142,7 +142,7 @@ fields! {
     crate::skeleton::RigAttachmentRecord => [attachment,control,sequence,timeline_source];
     crate::skeleton::BoneRecord => [bone,display];
     crate::skeleton::Rig => [region_attachments,bone_display,id, part_id, bones, slots, skins, default_skin_id,setup_skins, attachments, controls,clips,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
-    crate::skeleton::ControlShape=>[vertices,kind];
+    crate::skeleton::ControlShape=>[vertex_ids,vertices,kind,skinning];
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];

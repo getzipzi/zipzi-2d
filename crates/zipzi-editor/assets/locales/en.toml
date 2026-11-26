@@ -1613,6 +1613,7 @@ open_project = "Open Project…"
 recent_projects = "Recent Projects"
 
 [skeletal]
+release_mesh = "Detach mesh from slot"
 inherit = "Transform inheritance"
 canvas_visible = "Visible on canvas"
 bone_color = "Bone color"

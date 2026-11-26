@@ -550,20 +550,11 @@ impl TimelineProjection {
     }
 
     fn append_mesh_deforms(&mut self, model: &zipzi_core::state::DocumentState, clip: &MotionClip) {
-        let attached: HashSet<_> = model
-            .rig()
-            .into_iter()
-            .flat_map(|rig| &rig.attachments)
-            .map(|attachment| attachment.mesh_id.as_str())
-            .collect();
         let meshes = model
             .mesh_order()
             .iter()
             .filter_map(|id| model.mesh(id))
-            .filter(|mesh| {
-                !mesh.vertex_ids.is_empty()
-                    && (mesh.skinning.is_some() || !attached.contains(mesh.id.as_str()))
-            });
+            .filter(|mesh| !mesh.vertex_ids.is_empty());
         for (index, mesh) in meshes.enumerate() {
             if index == 0 {
                 Arc::make_mut(&mut self.rows).push(TimelineRow::group(

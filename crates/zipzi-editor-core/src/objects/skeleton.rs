@@ -89,7 +89,7 @@ impl ObjectIndex {
                 K::RigAttachment,
                 &attachment.id,
                 &attachment.name,
-                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":attachment.weights.is_some() || model.mesh(&attachment.mesh_id).is_some_and(|mesh| mesh.skinning.is_some())}),
+                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":rig.controls.get(&attachment.id).is_some_and(|c| c.skinning.is_some()) || model.mesh(&attachment.mesh_id).is_some_and(|mesh| mesh.skinning.is_some())}),
                 ObjectRef::new(K::Slot, &attachment.slot_id),
             );
             self.ref_edge(&obj, R::Resource, K::Mesh, &attachment.mesh_id);

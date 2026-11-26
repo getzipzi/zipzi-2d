@@ -495,6 +495,33 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     assert_eq!(frame.drawables.len(), 1);
     assert!(!frame.drawables[0].enabled && frame.drawables[0].indices.is_empty());
 
+    let attachment = hidden.rig_attachment_order()[0].clone();
+    let remove = || RigEdit::RemoveMeshAttachment {
+        attachment: attachment.clone(),
+    };
+    let mut draft = session.begin_draft();
+    assert_eq!(
+        draft
+            .batch(draft.source(), |c| c.edit_rig(remove()))
+            .unwrap_err()
+            .code,
+        "MESH_ATTACHMENT_IN_USE"
+    );
+    edit(&mut session, |c| {
+        c.edit_rig(RigEdit::SetSkinMapping {
+            skin: id(42),
+            slot: id(40),
+            placeholder: id(41),
+            target: None,
+        })?;
+        c.edit_rig(remove())?;
+        c.edit_rig(RigEdit::RemoveSlot { slot: id(40) })
+    });
+    let released = session.snapshot().document();
+    assert!(released.rig_attachment(&attachment).is_none());
+    assert_eq!(released.mesh(&mesh.id), Some(&reordered));
+    assert_positions(released);
+
     edit(&mut session, |commands| {
         commands.edit_motion_curve(
             &id(10),

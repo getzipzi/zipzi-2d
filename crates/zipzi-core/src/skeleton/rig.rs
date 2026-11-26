@@ -69,6 +69,42 @@ struct PreparedSequenceFrame {
     positions: Option<Vec<Vec2>>,
 }
 
+impl AttachmentPlan {
+    fn frame(&self, channels: Option<&RigPoseChannels>) -> Option<&PreparedSequenceFrame> {
+        if self.sequence.is_empty() {
+            return None;
+        }
+        let index = channels
+            .and_then(|c| c.sequences.get(&self.timeline))
+            .copied()
+            .unwrap_or(self.setup_frame);
+        self.sequence.get(index.min(self.sequence.len() - 1))
+    }
+}
+
+/// Local geometry supplied by the active image sequence and imported deform track.
+pub struct AttachmentGeometry<'a> {
+    positions: Option<&'a [Vec2]>,
+    offsets: Option<&'a [f32]>,
+}
+
+impl AttachmentGeometry<'_> {
+    pub fn position(&self, index: usize, setup: Vec2, shaped: Vec2) -> Vec2 {
+        let mut p = self.positions.map_or(shaped, |positions| {
+            let frame = positions[index];
+            Vec2::new(
+                frame.x + (shaped.x - setup.x),
+                frame.y + (shaped.y - setup.y),
+            )
+        });
+        if let Some(offsets) = self.offsets {
+            p.x += offsets[index * 2];
+            p.y += offsets[index * 2 + 1];
+        }
+        p
+    }
+}
+
 /// Stable references resolved to indices in the immutable document's tables.
 #[derive(Debug, Clone)]
 pub struct PreparedRig {
@@ -78,6 +114,7 @@ pub struct PreparedRig {
     setup_worlds: Vec<BoneWorld>,
     bind_worlds: Vec<BoneWorld>,
     mesh_skinning: Vec<Option<MeshSkinningPlan>>,
+    mesh_attachments: Vec<Option<usize>>,
     slot_indices: HashMap<String, usize>,
     slots: Vec<SlotPlan>,
     placeholders: HashMap<String, (usize, usize)>,
@@ -129,7 +166,12 @@ impl PreparedRig {
                     ));
                 }
                 mesh_skinning[slot] = Some(MeshSkinningPlan {
-                    skinning: super::skinning::PreparedSkinning::new(mesh, binding, &bone_indices)?,
+                    skinning: super::skinning::PreparedSkinning::new(
+                        &mesh.id,
+                        &mesh.vertex_ids,
+                        binding,
+                        &bone_indices,
+                    )?,
                     attachment_source: None,
                 });
             }
@@ -173,6 +215,7 @@ impl PreparedRig {
             .skeletal_motions()
             .flat_map(|motion| motion.channels.deforms.keys())
             .collect();
+        let mut mesh_attachments = vec![None; mesh_indices.len()];
         let mut attachments = Vec::with_capacity(rig.attachments.len());
         for (i, attachment) in rig.attachments.iter().enumerate() {
             let &slot = slot_indices
@@ -205,14 +248,13 @@ impl PreparedRig {
                         return Err(invalid("Invalid path", &attachment.id));
                     }
                 }
-                let ids = (1..=ctrl.vertices.len() as u32).collect::<Vec<_>>();
-                let skinning = attachment
-                    .weights
+                let skinning = ctrl
+                    .skinning
                     .as_ref()
                     .map(|v| {
-                        super::skinning::PreparedSkinning::vertices(
+                        super::skinning::PreparedSkinning::new(
                             &attachment.id,
-                            &ids,
+                            &ctrl.vertex_ids,
                             v,
                             &bone_indices,
                         )
@@ -246,16 +288,12 @@ impl PreparedRig {
             let mesh_slot = *mesh_indices
                 .get(id)
                 .ok_or_else(|| invalid("Missing mesh in document order", id))?;
+            mesh_attachments[mesh_slot] = Some(i);
             if let Some(plan) = &mut mesh_skinning[mesh_slot] {
                 plan.attachment_source = Some(timeline.clone());
             } else if (rig.attachment_has_static_positions(attachment)
                 || deformed_attachments.contains(timeline))
-                && (!uses_slot_space
-                    || doc.binding_for_mesh(id).is_some()
-                    || doc
-                        .iter_active_blend_bindings_for_target(id)
-                        .next()
-                        .is_some())
+                && !uses_slot_space
             {
                 return Err(invalid(
                     "Deform keys or sequence positions require the original attachment space",
@@ -403,6 +441,7 @@ impl PreparedRig {
             bind_worlds: setup_worlds.clone(),
             setup_worlds,
             mesh_skinning,
+            mesh_attachments,
             slot_indices,
             slots,
             placeholders,
@@ -723,6 +762,39 @@ impl PreparedRig {
         self.solve(input, worlds, &mut scratch.locals, None)?;
         Ok(worlds)
     }
+    /// Resolve imported contributions before applying native Mesh keys and its space parent.
+    pub fn rigid_attachment_geometry<'a>(
+        &'a self,
+        mesh: usize,
+        vertex_count: usize,
+        channels: Option<&'a RigPoseChannels>,
+    ) -> Result<Option<AttachmentGeometry<'a>>, Status> {
+        let Some(attachment) = self.mesh_attachments.get(mesh).copied().flatten() else {
+            return Ok(None);
+        };
+        // Skinned meshes use bone-local bind points, including on sequence frames.
+        if self.mesh_skinning[mesh].is_some() {
+            return Ok(None);
+        }
+        let plan = &self.attachments[attachment];
+        let positions = plan.frame(channels).and_then(|f| f.positions.as_deref());
+        let offsets = channels
+            .and_then(|c| c.deforms.get(&plan.timeline))
+            .map(Vec::as_slice);
+        if positions.is_none() && offsets.is_none() {
+            return Ok(None);
+        }
+        if !plan.uses_slot_space {
+            return Err(Status::error("ATTACHMENT_SPACE_MISMATCH", &plan.id));
+        }
+        if positions.is_some_and(|p| p.len() != vertex_count)
+            || offsets.is_some_and(|v| v.len() != vertex_count * 2)
+        {
+            return Err(Status::error("INVALID_DEFORM", &plan.id));
+        }
+        Ok(Some(AttachmentGeometry { positions, offsets }))
+    }
+
     pub(crate) fn skin_mesh(
         &self,
         slot: usize,
@@ -760,7 +832,6 @@ impl PreparedRig {
     pub(crate) fn apply(
         &self,
         input: RigPoseInput<'_>,
-        worlds: &[BoneWorld],
         frame: &mut DrawableFrame,
         scratch: &mut RigWorkspace,
         include_hidden: bool,
@@ -825,43 +896,10 @@ impl PreparedRig {
                 *out *= factor;
             }
             if d.enabled || include_hidden {
-                let mut sequence_positions = None;
-                if !plan.sequence.is_empty() {
-                    let index = channels
-                        .and_then(|ch| ch.sequences.get(&plan.timeline))
-                        .copied()
-                        .unwrap_or(plan.setup_frame)
-                        .min(plan.sequence.len() - 1);
-                    let f = &plan.sequence[index];
+                if let Some(f) = plan.frame(channels) {
                     d.texture_asset_id.clone_from(&f.asset);
                     d.texture_slot = f.page;
                     d.uvs = f.uvs.clone();
-                    sequence_positions = f.positions.as_deref();
-                }
-                let offsets = channels
-                    .and_then(|ch| ch.deforms.get(&plan.timeline))
-                    .map(Vec::as_slice);
-                if self.mesh_skinning[mesh].is_none()
-                    && (offsets.is_some() || sequence_positions.is_some())
-                {
-                    if !plan.uses_slot_space {
-                        return Err(Status::error("ATTACHMENT_SPACE_MISMATCH", &plan.id));
-                    }
-                    let world = &worlds[slot.bone];
-                    if let Some(positions) = sequence_positions {
-                        d.positions.clone_from_slice(positions);
-                        world.apply_points(&mut d.positions);
-                    }
-                    if offsets.is_some_and(|v| v.len() != d.positions.len() * 2) {
-                        return Err(Status::error("INVALID_DEFORM", &plan.id));
-                    }
-                    if let Some(offsets) = offsets {
-                        for (p, delta) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
-                            let [dx, dy] = world.vector([delta[0].into(), delta[1].into()]);
-                            p.x += dx as f32;
-                            p.y += dy as f32;
-                        }
-                    }
                 }
                 if d.positions
                     .iter()

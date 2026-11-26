@@ -59,10 +59,7 @@ impl ObjectKind {
             Self::Skin => K::Skin,
             Self::RigAttachment => K::RigAttachment,
             Self::Rig
-            | Self::Slot
             | Self::Placeholder
-            | Self::Skin
-            | Self::RigAttachment
             | Self::RigConstraint
             | Self::Document
             | Self::Unresolved => return None,
@@ -232,6 +229,10 @@ impl Document {
                     (A::Delete, edit),
                 ]);
             }
+            ObjectKind::Slot | ObjectKind::Skin | ObjectKind::RigAttachment => {
+                // RigEdit commands expose the individual slot, skin and attachment operations.
+                result.states.push((A::Inspect, C::Available));
+            }
             ObjectKind::Part | ObjectKind::Parameter | ObjectKind::ParameterGroup => {
                 states!(self.model().organization_capabilities(kind, &object.id); Inspect=>inspect, Patch=>patch, CreateChild=>create_child,
                     Move=>move_object, Reorder=>reorder, Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
@@ -307,10 +308,7 @@ impl Document {
                     Duplicate=>duplicate, Delete=>delete, Dissolve=>dissolve);
             }
             ObjectKind::Rig
-            | ObjectKind::Slot
             | ObjectKind::Placeholder
-            | ObjectKind::Skin
-            | ObjectKind::RigAttachment
             | ObjectKind::RigConstraint
             | ObjectKind::Document
             | ObjectKind::Unresolved => unreachable!(),

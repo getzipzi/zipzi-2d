@@ -129,21 +129,19 @@ impl Model<'_> {
                 block(&rig.id, format!("Bone {id} is marked as requiring a skin"));
             }
         }
-        for attachment in &rig.attachments {
+        for (id, shape) in rig.controls.iter() {
             control.checkpoint()?;
-            if let Some(bone) = attachment
-                .weights
+            if let Some(bone) = shape
+                .skinning
                 .iter()
-                .flatten()
+                .flat_map(|s| &s.vertices)
                 .flat_map(|vertex| &vertex.influences)
+                .map(|influence| &influence.bind)
                 .find(|influence| bones.contains(influence.bone_id.as_str()))
             {
                 block(
-                    &attachment.id,
-                    format!(
-                        "Attachment {} is weighted to bone {}",
-                        attachment.id, bone.bone_id
-                    ),
+                    id,
+                    format!("Control {} is weighted to bone {}", id, bone.bone_id),
                 );
             }
         }

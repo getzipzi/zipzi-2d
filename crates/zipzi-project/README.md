@@ -58,13 +58,14 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 33. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 34. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v33. A Mesh owns its skinning binding, with
-stable influence IDs for bone-local deform keys. Older weighted attachments
-transfer their bindings to the Mesh during load while preserving packed deform
-playback. v32 introduced Mesh-local deform keys addressed by stable vertex IDs.
+Save As atomically write document v34. Meshes (since v33) and control shapes
+(since v34) own their skinning bindings. Opening an older document transfers
+attachment weights to the owning geometry and preserves the influence order
+used by imported deform tracks. Native Mesh keys address each bone influence
+by its stable ID. v32 introduced Mesh-local deform keys addressed by vertex ID.
 v31 introduced ordinary parameter grids for bone-local poses.
 v30 stores stable IDs for every skeletal timeline and key,
 including draw order, sequences, deforms, and physics resets. Older documents

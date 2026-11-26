@@ -1,4 +1,4 @@
-use super::{BoneInfluence, BoneWorld, MeshSkinning, WeightedVertex};
+use super::{BoneInfluence, BoneWorld, MeshSkinning};
 use crate::{Status, Vec2};
 use std::collections::{HashMap, HashSet};
 
@@ -36,7 +36,8 @@ impl PreparedSkinning {
     }
 
     pub(super) fn new(
-        mesh: &crate::Mesh,
+        name: &str,
+        ids: &[crate::VertexId],
         skinning: &MeshSkinning,
         bones: &HashMap<&str, usize>,
     ) -> Result<Self, Status> {
@@ -47,34 +48,18 @@ impl PreparedSkinning {
                 .map(|influence| influence.id)
                 .collect();
             if ids.len() != vertex.influences.len() {
-                return Err(Status::error("DUPLICATE_SKIN_INFLUENCE", &mesh.id));
+                return Err(Status::error("DUPLICATE_SKIN_INFLUENCE", name));
             }
         }
         Self::prepare(
-            &mesh.id,
-            &mesh.vertex_ids,
+            name,
+            ids,
             skinning.vertices.iter().map(|vertex| {
                 (
                     vertex.vertex_id,
                     vertex.influences.iter().map(|influence| &influence.bind),
                 )
             }),
-            bones,
-        )
-    }
-
-    pub(super) fn vertices(
-        name: &str,
-        ids: &[crate::VertexId],
-        weights: &[WeightedVertex],
-        bones: &HashMap<&str, usize>,
-    ) -> Result<Self, Status> {
-        Self::prepare(
-            name,
-            ids,
-            weights
-                .iter()
-                .map(|vertex| (vertex.vertex_id, vertex.influences.iter())),
             bones,
         )
     }

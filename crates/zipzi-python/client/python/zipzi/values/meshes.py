@@ -273,7 +273,7 @@ class MeshSkinVertex(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinning(Value):
-    """One ordered set of bone influences for every stable mesh vertex.
+    """One ordered set of bone influences for each vertex of a mesh or control shape.
     """
     _type = 'MeshSkinning'
     vertices: tuple[MeshSkinVertex, ...]

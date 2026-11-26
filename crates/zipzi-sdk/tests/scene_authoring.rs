@@ -835,6 +835,8 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
             name: "Point".into(),
             slot: id(31),
             shape: ControlShape {
+                vertex_ids: vec![27],
+                skinning: None,
                 kind: ControlKind::Point { rotation: 10. },
                 vertices: vec![Vec2::new(2., 3.)],
             },
@@ -887,6 +889,8 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
         34,
     );
     let shape = ControlShape {
+        vertex_ids: vec![27],
+        skinning: None,
         kind: ControlKind::Point { rotation: 20. },
         vertices: vec![Vec2::new(4., 5.)],
     };

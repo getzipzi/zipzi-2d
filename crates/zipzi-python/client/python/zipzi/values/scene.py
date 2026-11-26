@@ -15,8 +15,7 @@ class Attachment(Value):
     """Associates drawable geometry or a control shape with a slot.
 
     Fields:
-    weights: Control shape weights. Older imports may also supply drawable weights here
-    for migration to the referenced Mesh.
+    weights: Legacy import payload, consumed when the geometry enters the document.
     """
     _type = 'Attachment'
     id: str
@@ -133,10 +132,15 @@ class ControlKindPath(ControlKind):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ControlShape(Value):
     """Non-drawing attachment geometry in the slot bone's local coordinates.
+
+    Fields:
+    vertex_ids: Vertex identities in path or shape order. Omitted IDs are assigned on admission.
     """
     _type = 'ControlShape'
     vertices: tuple[common.Vec2, ...]
     kind: ControlKind
+    skinning: meshes.MeshSkinning | None = None
+    vertex_ids: tuple[int, ...] = field(default_factory=lambda: _default(ControlShape, 'vertex_ids'))
 
 class CursorPreviewAxis(StrEnum):
     """Mouse input for an interactive model preview binding.
@@ -521,6 +525,13 @@ class RigEditSetSkinMapping(RigEdit):
     target: SkinMappingTarget | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditRemoveMeshAttachment(RigEdit):
+    """Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.
+    """
+    _variant = 'remove_mesh_attachment'
+    attachment: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
     """Rotation origin, angle, scale and reflections in its parent space.
 
@@ -843,12 +854,12 @@ __all__ = [
     'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotOrder',
     'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
     'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlAttachment',
-    'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping', 'RotationPose',
-    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
-    'SceneReferenceUnresolved', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
-    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
-    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
-    'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping', 'RigEditRemoveMeshAttachment',
+    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
+    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'Transform', 'TransformData', 'TransformDataWarp',
+    'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings', 'WarpBezier',
+    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
+    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
 ]

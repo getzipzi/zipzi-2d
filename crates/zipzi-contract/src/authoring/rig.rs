@@ -94,4 +94,8 @@ pub enum RigEdit {
         placeholder: String,
         target: Option<SkinMappingTarget>,
     },
+    /// Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.
+    RemoveMeshAttachment {
+        attachment: String,
+    },
 }

@@ -108,6 +108,9 @@ impl Commands<'_> {
             RigEdit::RemoveControlAttachment { attachment } => {
                 this.builder.remove_control_attachment(&attachment)
             }
+            RigEdit::RemoveMeshAttachment { attachment } => {
+                this.builder.remove_mesh_attachment(&attachment)
+            }
             RigEdit::SetSkinMapping {
                 skin,
                 slot,

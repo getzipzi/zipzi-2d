@@ -871,6 +871,9 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
     channels
         .deforms
         .insert(id(15), vec![1., 2., 0., 0., -1., -2.]);
+    channels
+        .deforms
+        .insert(id(20), vec![2., -1., 0., 0., 0., 0.]);
     let mut frame = DrawableFrame::default();
     let pose = RigPoseInput {
         channels: Some(&channels),
@@ -883,7 +886,7 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
     for (p, local) in draw(&frame, 20)
         .positions
         .iter()
-        .zip([[4., 6.], [3., 4.], [2., 2.]])
+        .zip([[6., 5.], [3., 4.], [2., 2.]])
     {
         let [x, y] = world.point(local);
         assert!((p.x as f64 - x).hypot(p.y as f64 - y) < 1e-5);

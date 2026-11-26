@@ -489,8 +489,10 @@ pub(super) fn import_normalized_setup(
                     std::sync::Arc::make_mut(&mut rig.controls).insert(
                         attachment_id.clone(),
                         ControlShape {
+                            vertex_ids: (1..=vertices.len() as u32).collect(),
                             vertices,
                             kind: shape,
+                            skinning: weights.map(Into::into),
                         },
                     );
                     skin.entries.push(SkinEntry {
@@ -503,7 +505,7 @@ pub(super) fn import_normalized_setup(
                         name: name.to_owned(),
                         slot_id: slot.id.clone(),
                         mesh_id: String::new(),
-                        weights,
+                        weights: None,
                     });
                     continue;
                 }
@@ -598,6 +600,9 @@ pub(super) fn import_normalized_setup(
                     vertex_ids: (1..=geometry.positions.len() as u32).collect(),
                     uvs: geometry.uvs,
                     base_positions: geometry.positions,
+                    skinning: geometry
+                        .weights
+                        .map(|weights| std::sync::Arc::new(weights.into())),
                     triangles: geometry.triangles,
                     blend_mode: blend_modes[i],
                     texture_repeat: Some(false),
@@ -616,7 +621,7 @@ pub(super) fn import_normalized_setup(
                     name: name.to_owned(),
                     slot_id: slot.id.clone(),
                     mesh_id,
-                    weights: geometry.weights,
+                    weights: None,
                 };
                 if !sequence.is_empty() {
                     std::sync::Arc::make_mut(&mut rig.sequences).insert(

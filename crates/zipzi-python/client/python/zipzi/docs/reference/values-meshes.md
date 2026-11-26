@@ -369,7 +369,7 @@ Related: [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskin
 class MeshSkinning(Value)
 ```
 
-One ordered set of bone influences for every stable mesh vertex.
+One ordered set of bone influences for each vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
