@@ -14,12 +14,12 @@ pub(super) fn evaluate(
     channels: Option<&crate::skeleton::RigPoseChannels>,
     state: &mut EvalContext<'_>,
 ) -> Status {
-    let asset_slots = &prepared.assets;
+    let layout = &prepared.layout;
+    let asset_slots = &layout.assets;
     for (mesh_index, id) in doc.mesh_order().iter().enumerate() {
         let mesh = doc.get_mesh(id).unwrap();
-        state.frame.drawables[mesh_index].renderable =
-            prepared.scene.drawing_slots.contains_key(id);
-        let (part_slot, parent) = prepared.mesh_parents[mesh_index];
+        state.frame.drawables[mesh_index].renderable = layout.scene.drawing_slots.contains_key(id);
+        let (part_slot, parent) = layout.mesh_parents[mesh_index];
         let d = &mut state.frame.drawables[mesh_index];
         d.id.clone_from(id);
         d.runtime_id.clone_from(&mesh.runtime_id);
@@ -35,8 +35,8 @@ pub(super) fn evaluate(
         d.multiply_color[3] = 1.0;
         d.screen_color[3] = 1.0;
         d.positions.clear();
-        d.uvs = prepared.geometry[mesh_index].uvs.clone();
-        d.indices = prepared.geometry[mesh_index].indices.clone();
+        d.uvs = layout.geometry[mesh_index].uvs.clone();
+        d.indices = layout.geometry[mesh_index].indices.clone();
         let mut order = mesh.draw_order.unwrap_or(mesh_index as f32);
         let mut appearance = mesh.appearance;
 
@@ -55,7 +55,7 @@ pub(super) fn evaluate(
         let b = doc
             .binding_for_mesh(id)
             .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
-        let selection = prepared.mesh_selections[mesh_index].map(|slot| &state.selections[slot]);
+        let selection = layout.mesh_selections[mesh_index].map(|slot| &state.selections[slot]);
         if let Some(sel) = selection {
             d.visible &= sel.enabled;
         }
@@ -97,7 +97,7 @@ pub(super) fn evaluate(
                 for bs in bs_list {
                     if let DeltaKeyforms::Mesh(ref forms) = bs.keyforms {
                         let selection = state.blend_selections
-                            [prepared.blend_binding_selections[&bs.id]]
+                            [layout.blend_binding_selections[&bs.id]]
                             .as_slice();
                         for &(kf_idx, eff_w) in selection {
                             if kf_idx < forms.len() {

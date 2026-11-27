@@ -1,4 +1,4 @@
-use super::{BoneInfluence, BoneWorld, MeshSkinning};
+use super::{BoneWorld, MeshSkinning};
 use crate::{Status, Vec2};
 use std::collections::{HashMap, HashSet};
 
@@ -16,14 +16,19 @@ pub fn skin_vertex<'a>(influences: impl Iterator<Item = (&'a BoneWorld, Vec2, f3
 #[derive(Clone, Debug)]
 struct Influence {
     bone: usize,
-    local: Vec2,
     weight: f32,
 }
 
 #[derive(Clone, Debug)]
+struct VertexBinding {
+    source: usize,
+    end: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct PreparedSkinning {
-    /// Exclusive ends into a contiguous influence array, in mesh vertex order.
-    ends: Vec<usize>,
+    /// Source vertex slots and exclusive influence ends, in geometry vertex order.
+    vertices: Vec<VertexBinding>,
     influences: Vec<Influence>,
 }
 
@@ -41,56 +46,32 @@ impl PreparedSkinning {
         skinning: &MeshSkinning,
         bones: &HashMap<&str, usize>,
     ) -> Result<Self, Status> {
-        for vertex in &skinning.vertices {
-            let ids: HashSet<_> = vertex
-                .influences
-                .iter()
-                .map(|influence| influence.id)
-                .collect();
-            if ids.len() != vertex.influences.len() {
-                return Err(Status::error("DUPLICATE_SKIN_INFLUENCE", name));
-            }
-        }
-        Self::prepare(
-            name,
-            ids,
-            skinning.vertices.iter().map(|vertex| {
-                (
-                    vertex.vertex_id,
-                    vertex.influences.iter().map(|influence| &influence.bind),
-                )
-            }),
-            bones,
-        )
-    }
-
-    fn prepare<'a>(
-        name: &str,
-        ids: &[crate::VertexId],
-        weights: impl ExactSizeIterator<
-            Item = (
-                crate::VertexId,
-                impl ExactSizeIterator<Item = &'a BoneInfluence>,
-            ),
-        >,
-        bones: &HashMap<&str, usize>,
-    ) -> Result<Self, Status> {
         let invalid = |why: &str| Status::error("INVALID_SKINNING", format!("{name}: {why}"));
-        let count = weights.len();
-        let mut vertices: HashMap<_, _> = weights.collect();
-        if vertices.len() != count || count != ids.len() {
+        let mut sources: HashMap<_, _> = skinning
+            .vertices
+            .iter()
+            .enumerate()
+            .map(|(source, vertex)| (vertex.vertex_id, source))
+            .collect();
+        if sources.len() != skinning.vertices.len() || sources.len() != ids.len() {
             return Err(invalid("Expected one binding for each mesh vertex"));
         }
-        let mut ends = Vec::with_capacity(vertices.len());
+        let mut vertices = Vec::with_capacity(ids.len());
         let mut influences = Vec::new();
         for id in ids {
-            let vertex = vertices
+            let source = sources
                 .remove(id)
                 .ok_or_else(|| invalid("Missing vertex binding"))?;
-            if vertex.len() == 0 {
+            let weights = &skinning.vertices[source].influences;
+            if weights.is_empty() {
                 return Err(invalid("Weighted vertex has no influences"));
             }
-            for bind in vertex {
+            let unique: HashSet<_> = weights.iter().map(|influence| influence.id).collect();
+            if unique.len() != weights.len() {
+                return Err(Status::error("DUPLICATE_SKIN_INFLUENCE", name));
+            }
+            for influence in weights {
+                let bind = &influence.bind;
                 let &bone = bones
                     .get(bind.bone_id.as_str())
                     .ok_or_else(|| invalid("Unknown influence bone"))?;
@@ -103,17 +84,23 @@ impl PreparedSkinning {
                 }
                 influences.push(Influence {
                     bone,
-                    local: bind.local,
                     weight: bind.weight,
                 });
             }
-            ends.push(influences.len());
+            vertices.push(VertexBinding {
+                source,
+                end: influences.len(),
+            });
         }
-        Ok(Self { ends, influences })
+        Ok(Self {
+            vertices,
+            influences,
+        })
     }
 
     pub(super) fn apply(
         &self,
+        skinning: &MeshSkinning,
         worlds: &[BoneWorld],
         positions: &mut [Vec2],
         offsets: [Option<&[f32]>; 2],
@@ -130,7 +117,17 @@ impl PreparedSkinning {
             ));
         }
         let mut start = 0;
-        for (slot, (point, &end)) in positions.iter_mut().zip(&self.ends).enumerate() {
+        for (slot, (point, vertex)) in positions.iter_mut().zip(&self.vertices).enumerate() {
+            let end = vertex.end;
+            // Bind coordinates belong to the evaluated snapshot. The prepared
+            // table fixes vertex and influence order for packed deform offsets.
+            let source = skinning
+                .vertices
+                .get(vertex.source)
+                .filter(|source| source.influences.len() == end - start)
+                .ok_or_else(|| {
+                    Status::error("INVALID_SKINNING", "Missing prepared vertex binding")
+                })?;
             let shape = bind_shape.and_then(|(base, reference)| {
                 let delta = [
                     f64::from(point.x) - f64::from(base[slot].x),
@@ -141,7 +138,7 @@ impl PreparedSkinning {
             let mut invalid_basis = false;
             *point = skin_vertex(self.influences[start..end].iter().enumerate().map(
                 |(index, i)| {
-                    let mut local = i.local;
+                    let mut local = source.influences[index].bind.local;
                     if let Some((delta, reference)) = shape.filter(|_| i.weight != 0.) {
                         if let Some([x, y]) = reference[i.bone].inverse_vector(delta) {
                             local.x += x as f32;

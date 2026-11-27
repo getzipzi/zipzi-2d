@@ -10,6 +10,8 @@ and how to interpret their output. Historical results are kept in
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
 | [Manual Mesh drag](#manual-mesh-drag) | Continuous model-space topology dragging, CPU cost and native presentation |
+| [Modeling bone drags](#modeling-bone-drags) | Setup-pose translation, rotation and local X scale, with native preview presentation and undo verification |
+| [Modeling mesh drags](#modeling-mesh-drags) | Single and multiple vertex moves, whole-mesh scale, rotation and translation |
 | [Native Properties: Mesh and Physics](#properties-native-window-benchmark) | Real-window input, UI/Metal work and presentation correlation |
 | [Property editing chain](#property-editing-chain-benchmark) | Synchronous CPU editing cost, stage attribution and ownership controls |
 | [Whole-model parameter overlays](#whole-model-parameter-overlays) | Parameter dragging with every visible Mesh selected, rendering ablations and CPU/GPU attribution |
@@ -205,6 +207,68 @@ binary hashes and reports. Keep the same chosen mesh, vertex, viewport and input
 trajectory across before/after runs; discard failed or incomplete runs. Build
 outside sampling intervals. Frame reports measure from GPUI dispatch through
 correlated Metal presentation, excluding OS input delivery and input-to-photon.
+
+## Modeling mesh drags
+
+Use the native Metal window benchmark with a Spine `.skel` and its adjacent
+atlas and textures, or a `.zipzi` project.
+
+```sh
+mesh_runtime=$(mktemp -d /tmp/zmeshes.XXXXXX)
+env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+  ZIPZI_RUNTIME_DIR="$mesh_runtime" ZIPZI_RUNTIME_PROFILE=mesh-drags \
+  ZIPZI_CACHE_DIR="$mesh_runtime/cache" TMPDIR="$mesh_runtime" \
+  ZIPZI_BENCH_MESH_TRANSFORMS=1 ZIPZI_BENCH_WARMUP=30 \
+  ./tools/benchmarks/window-benchmark.sh \
+  models/local/c474/c474_00.skel target/c474-mesh-drags 120 120
+```
+
+The runner chooses one visible, editable mesh. It moves a selection of eight
+vertices (set by `ZIPZI_BENCH_VERTICES`), then one vertex, then uses the whole
+mesh's corner-scale, rotation and translation handles. Set `ZIPZI_BENCH_MESH`
+to a mesh name or object ID to target it. The runner verifies a 1-pixel start,
+checks the resulting geometry and requires one undoable edit per gesture.
+The summary includes actual input Hz, window FPS, distinct new preview FPS,
+input-to-present latency and the number of vertices changed at release.
+
+## Modeling bone drags
+
+Run the native Metal window benchmark with a Spine `.skel` and its adjacent
+atlas and textures, or a rigged `.zipzi` project. The local c474 fixture goes in
+`models/local/c474/`.
+
+```sh
+bone_runtime=$(mktemp -d /tmp/zbones.XXXXXX)
+env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+  ZIPZI_RUNTIME_DIR="$bone_runtime" ZIPZI_RUNTIME_PROFILE=bone-drags \
+  ZIPZI_CACHE_DIR="$bone_runtime/cache" TMPDIR="$bone_runtime" \
+  ZIPZI_BENCH_BONE_DRAGS=1 ZIPZI_BENCH_WARMUP=30 \
+  ./tools/benchmarks/window-benchmark.sh \
+  models/local/c474/c474_00.skel target/c474-bone-drags 240 120
+```
+
+The runner selects an editable setup-pose bone whose grips fit the visible
+canvas, preferring bones with more descendants. Set `ZIPZI_BENCH_BONE` to the
+exact recorded bone name for comparisons. `bone-fixture.json` records the
+target, model counts, grip positions and raster size. Before timing each grip,
+the runner moves one logical pixel and checks that the viewport still owns
+the drag and that the pose and undo history are unchanged. Every timed pointer move
+must change the draft, and each release must commit the final candidate in one
+undo step, change visible artwork geometry and restore the setup pose on undo.
+The model is not saved.
+
+Compare `input_handler_ms`, `scene_ms`, `preview_gpu_ms`, `input_to_present_ms`,
+actual input intervals, and request outcomes in `summary.json`. `actual_input_hz`
+counts delivered benchmark inputs per second, `window_present_fps` counts all
+presented window frames during measured input, and `new_preview_present_fps`
+counts first presentations of distinct, input-correlated model previews.
+`new_preview_present_interval_ms` describes the cadence of those new frames.
+The presentation percentiles cover moves with a correlated Metal presentation.
+Read them with the presented and coalesced counts. `release.dispatch_ms` measures the release
+dispatch and `release.current_preview_ms` ends when the runner observes the
+current preview accepted by the Editor (polled at 5 ms). Import, fixture setup
+and undo are outside these timings. Keep the bone, viewport size and zoom,
+display settings and requested input rate fixed when comparing Release builds.
 
 ## Windows GPUI CPU and image-upload diagnosis
 

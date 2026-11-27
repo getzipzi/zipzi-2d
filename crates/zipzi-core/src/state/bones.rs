@@ -376,6 +376,57 @@ impl DocumentBuilder {
         })
     }
 
+    /// A setup edit keeps the admitted identities and all inputs to skinning,
+    /// constraint compilation and clip validation. The pose itself is solved anew.
+    pub(super) fn prepare_bone_pose_payload(
+        &self,
+    ) -> Result<Option<crate::evaluation::PreparedEvaluation>, Status> {
+        if self.setup_touched
+            || !self.touched_assets.is_empty()
+            || !self.touched_parameters.is_empty()
+            || !self.roots_touched.is_empty()
+            || !self.scene_initializations.is_empty()
+            || self.touched.len() != 1
+            || !self.content.bones.shares_order(&self.base.content.bones)
+        {
+            return Ok(None);
+        }
+        let Some(ids) = self.touched.get(&RecordDomain::Bone) else {
+            return Ok(None);
+        };
+        if !ids.iter().all(|id| {
+            self.base
+                .bone_record(id)
+                .zip(self.content.bones.get(id))
+                .is_some_and(|(old, new)| {
+                    old.part_id == new.part_id
+                        && old.skin_required == new.skin_required
+                        && old.display == new.display
+                        && old.bone.id == new.bone.id
+                        && old.bone.name == new.bone.name
+                        && old.bone.inherit == new.bone.inherit
+                        && old.bone.parent_id == new.bone.parent_id
+                })
+        }) {
+            return Ok(None);
+        }
+        let Ok(prepared) = self.base.prepared_evaluation() else {
+            return Ok(None);
+        };
+        let Some(rig) = &prepared.rig else {
+            return Ok(None);
+        };
+        let edits = self
+            .content
+            .bones
+            .order()
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| ids.contains(*id))
+            .map(|(slot, id)| (slot, self.bone(id).expect("checked bone record")));
+        Ok(Some(prepared.with_rig(rig.with_setup_edits(edits)?)))
+    }
+
     pub(super) fn bone_presentation_only(&self, id: &str) -> bool {
         self.base
             .bone_record(id)

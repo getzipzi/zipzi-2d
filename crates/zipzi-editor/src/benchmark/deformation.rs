@@ -1,11 +1,21 @@
 //! Fixture selection uses displayed geometry; measured edits use normal GPUI input.
 use super::*;
-use zipzi_editor_core::{ControlKind, HitTarget, ObjectKind, ObjectRef, OverlayVertexKind};
+use zipzi_editor_core::{
+    CanvasGestureKind, ControlKind, HitTarget, ObjectKind, ObjectRef, OverlaySnapshot,
+    OverlayVertexKind, ViewportPoint,
+};
+
+const MESH_SCALE: u64 = 14;
+const MESH_ROTATE: u64 = 15;
+const MESH_MOVE: u64 = 16;
+pub(super) const MESH_WORKLOADS: [u64; 5] = [6, 5, MESH_SCALE, MESH_ROTATE, MESH_MOVE];
 
 pub(super) struct Drag {
     pub start: Point<Pixels>,
     pub selected: Vec<(u32, Point<Pixels>)>,
-    pub rotation_center: Option<Point<Pixels>>,
+    pub object: ObjectRef,
+    rotation_center: Option<Point<Pixels>>,
+    scale_direction: Option<Point<Pixels>>,
     manual_destination: Option<Point<Pixels>>,
     bounds: Bounds<Pixels>,
 }
@@ -30,6 +40,9 @@ impl Drag {
         if let Some(destination) = self.manual_destination {
             return self.start + (destination - self.start) * (0.3 + phase.sin() * 0.1);
         }
+        if let Some(direction) = self.scale_direction {
+            return self.start + direction * (10. + phase.sin() * 5.);
+        }
         if let Some(center) = self.rotation_center {
             let (sin, cos) = (0.12 + phase.sin() * 0.18).sin_cos();
             let delta = self.start - center;
@@ -38,6 +51,86 @@ impl Drag {
             self.start + point(px(phase.sin() * 12.), px((phase * 0.7).cos() * 6.))
         }
     }
+}
+
+pub(super) fn mesh_gesture(mode: u64) -> CanvasGestureKind {
+    match mode {
+        MESH_SCALE => CanvasGestureKind::Scale,
+        MESH_ROTATE => CanvasGestureKind::Rotate,
+        _ => CanvasGestureKind::Move,
+    }
+}
+
+fn mesh_frame_drag(
+    mode: u64,
+    object: &ObjectRef,
+    overlay: &OverlaySnapshot,
+    bounds: Bounds<Pixels>,
+) -> Option<Drag> {
+    let corners: Vec<_> = overlay
+        .handles
+        .iter()
+        .filter(|h| h.editable && !(h.tangent || h.round || h.movement))
+        .step_by(2)
+        .collect();
+    let top_left = corners.first()?.position;
+    let bottom_right = corners.get(2)?.position;
+    let center = bounds.origin
+        + point(
+            px((top_left.x + bottom_right.x) * 0.5),
+            px((top_left.y + bottom_right.y) * 0.5),
+        );
+    let absolute = |p: ViewportPoint| bounds.origin + point(px(p.x), px(p.y));
+    let starts: Vec<_> = match mode {
+        MESH_SCALE => corners.iter().map(|h| h.position).collect(),
+        MESH_ROTATE => overlay
+            .handles
+            .iter()
+            .filter(|h| h.editable && h.round)
+            .map(|h| h.position)
+            .collect(),
+        MESH_MOVE => overlay
+            .handles
+            .iter()
+            .filter(|h| h.editable && h.movement)
+            .map(|h| h.position)
+            .collect(),
+        _ => unreachable!(),
+    };
+    starts
+        .into_iter()
+        .map(|p| {
+            let start = absolute(p);
+            let offset = start - center;
+            let length = offset.x.as_f32().hypot(offset.y.as_f32());
+            let scale_direction =
+                (mode == MESH_SCALE && length > 0.).then(|| offset * (1. / length));
+            Drag {
+                start,
+                selected: Vec::new(),
+                object: object.clone(),
+                rotation_center: (mode == MESH_ROTATE).then_some(center),
+                scale_direction,
+                manual_destination: None,
+                bounds,
+            }
+        })
+        .find(|drag| {
+            (mode != MESH_SCALE || drag.scale_direction.is_some())
+                && [
+                    drag.start,
+                    drag.position(0, Duration::ZERO),
+                    drag.position(12, Duration::ZERO),
+                    drag.position(36, Duration::ZERO),
+                ]
+                .into_iter()
+                .all(|p| {
+                    p.x >= bounds.left() + px(40.)
+                        && p.x <= bounds.right() - px(40.)
+                        && p.y >= bounds.top() + px(40.)
+                        && p.y <= bounds.bottom() - px(80.)
+                })
+        })
 }
 
 pub(super) fn frame_ready(view: &EditorView) -> bool {
@@ -60,6 +153,7 @@ pub(super) fn frame_ready(view: &EditorView) -> bool {
 pub(super) fn prepare(
     view: &mut EditorView,
     mode: u64,
+    fixed_mesh: Option<&ObjectRef>,
     cx: &mut Context<EditorView>,
 ) -> anyhow::Result<Drag> {
     let config = CONFIG.get().unwrap();
@@ -82,7 +176,8 @@ pub(super) fn prepare(
         .context("canvas has no bounds")?;
     let scene = &frame.geometry;
     let required = if mode == 6 { config.vertices } else { 1 };
-    let mut candidates: Vec<(ObjectRef, usize)> = if mode <= 6 {
+    let mesh_frame = mode >= MESH_SCALE;
+    let mut candidates: Vec<(ObjectRef, usize)> = if mode <= 6 || mesh_frame {
         scene
             .meshes
             .iter()
@@ -116,12 +211,16 @@ pub(super) fn prepare(
     // Stable sort preserves scene order for equal sizes (import IDs may be random).
     candidates.sort_by(|a, b| b.1.cmp(&a.1));
     let requested = match mode {
-        5 | 6 => config.mesh.as_deref(),
+        5 | 6 | MESH_SCALE | MESH_ROTATE | MESH_MOVE => config.mesh.as_deref(),
         7 => config.warp.as_deref(),
         _ => config.rotation.as_deref(),
     };
     for (object, affected_vertices) in candidates {
-        if requested.is_some_and(|id| id != object.id) {
+        if fixed_mesh.is_some_and(|fixed| fixed != &object)
+            || requested.is_some_and(|id| {
+                id != object.id && (!config.mesh_transforms || id != scene.index.name(&object))
+            })
+        {
             continue;
         }
         view.editor
@@ -142,6 +241,26 @@ pub(super) fn prepare(
         if !config.manual_mesh && overlay.unavailable.is_some() {
             continue;
         }
+        let frame_drag = if config.mesh_transforms {
+            // All workloads use the same mesh, with every grip reachable.
+            let Some(scale) = mesh_frame_drag(MESH_SCALE, &object, &overlay, bounds) else {
+                continue;
+            };
+            let Some(rotate) = mesh_frame_drag(MESH_ROTATE, &object, &overlay, bounds) else {
+                continue;
+            };
+            let Some(move_mesh) = mesh_frame_drag(MESH_MOVE, &object, &overlay, bounds) else {
+                continue;
+            };
+            match mode {
+                MESH_SCALE => Some(scale),
+                MESH_ROTATE => Some(rotate),
+                MESH_MOVE => Some(move_mesh),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let manual_vertices: Vec<_> = if mode == 8 {
             scene
                 .controls
@@ -196,8 +315,10 @@ pub(super) fn prepare(
         let mut selected = Vec::new();
         let mut rotation_center = None;
         let mut manual_destination = None;
-        for vertex in if config.manual_mesh || mode == 8 {
-            &manual_vertices
+        for vertex in if mesh_frame {
+            &[]
+        } else if config.manual_mesh || mode == 8 {
+            &manual_vertices[..]
         } else {
             &overlay.vertices
         } {
@@ -270,16 +391,18 @@ pub(super) fn prepare(
                 break;
             }
         }
-        if selected.len() != required {
+        if !mesh_frame && selected.len() != required {
             continue;
         }
-        let drag = Drag {
+        let drag = frame_drag.unwrap_or_else(|| Drag {
             start: selected[0].1,
             selected,
+            object: object.clone(),
             rotation_center,
+            scale_direction: None,
             manual_destination,
             bounds,
-        };
+        });
         if (0..config.samples + config.warmup).any(|sample| {
             !bounds.contains(&drag.position(
                 sample,
@@ -291,9 +414,10 @@ pub(super) fn prepare(
         eprintln!(
             "benchmark fixture: {}",
             serde_json::json!({
-                "mode": mode, "object": object.id,
+                "mode": mode, "object": object.id, "name": scene.index.name(&object),
                 "component_ids": drag.selected.iter().map(|(id, _)| id).collect::<Vec<_>>(),
                 "affected_vertices": affected_vertices,
+                "physical_size": frame.transform.metrics.physical_size(),
             })
         );
         frame_trace::emit(
@@ -301,7 +425,7 @@ pub(super) fn prepare(
             "benchmark_fixture",
             &[
                 ("mode", mode),
-                ("components", required as u64),
+                ("components", drag.selected.len() as u64),
                 ("affected_vertices", affected_vertices as u64),
             ],
         );
@@ -315,6 +439,54 @@ pub(super) fn prepare(
     anyhow::bail!(
         "mode {mode}: no editable, visible target with {required} reachable controls (requested: {requested:?}); use a model with mesh, Warp and Rotation controls at editable keyforms"
     )
+}
+
+impl Drag {
+    pub(super) fn mesh_positions(
+        &self,
+        view: &EditorView,
+    ) -> anyhow::Result<Vec<zipzi_core::Vec2>> {
+        let frame = view
+            .editor
+            .evaluated_frame()
+            .context("no evaluated mesh frame")?;
+        let mesh = frame
+            .drawables
+            .iter()
+            .find(|d| d.id == self.object.id)
+            .context("selected mesh missing from the evaluated frame")?;
+        Ok(mesh.positions.clone())
+    }
+
+    pub(super) fn verify_mesh_edit(
+        &self,
+        view: &EditorView,
+        before: &[zipzi_core::Vec2],
+    ) -> anyhow::Result<usize> {
+        let after = self.mesh_positions(view)?;
+        let model = view.editor.document().unwrap().skeletal_document();
+        let mesh = model.mesh(&self.object.id).context("edited mesh missing")?;
+        ensure!(
+            before.len() == after.len() && before.len() == mesh.vertex_ids.len(),
+            "mesh drag changed topology"
+        );
+        let mut changed = 0;
+        for ((before, after), id) in before.iter().zip(after).zip(&mesh.vertex_ids) {
+            let moved = (after.x - before.x).hypot(after.y - before.y) > 0.002;
+            changed += usize::from(moved);
+            if !self.selected.is_empty() {
+                ensure!(
+                    moved == self.selected.iter().any(|(selected, _)| selected == id),
+                    "vertex {id} did not match the intended edit scope"
+                );
+            }
+        }
+        ensure!(
+            changed > 0 && (!self.selected.is_empty() || changed > before.len() / 2),
+            "mesh drag did not visibly change the intended geometry"
+        );
+        Ok(changed)
+    }
 }
 
 pub(super) fn select_components(

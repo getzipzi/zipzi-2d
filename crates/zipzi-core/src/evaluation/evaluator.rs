@@ -248,6 +248,7 @@ fn evaluate_into(
         Err(s) => return s.clone(),
     };
 
+    let layout = &prepared.layout;
     let mut state = EvalContext {
         frame,
         blend_selections,
@@ -272,14 +273,14 @@ fn evaluate_into(
     record_stage!(parameters);
     state
         .selections
-        .resize_with(prepared.selections.len(), Selection::default);
-    for (axes, selection) in prepared.selections.iter().zip(state.selections.iter_mut()) {
+        .resize_with(layout.selections.len(), Selection::default);
+    for (axes, selection) in layout.selections.iter().zip(state.selections.iter_mut()) {
         super::selection::select_prepared(&state.frame.parameters, axes, selection);
     }
     state
         .blend_selections
-        .resize_with(prepared.blend_selections.len(), BlendSelection::default);
-    for (input, selection) in prepared
+        .resize_with(layout.blend_selections.len(), BlendSelection::default);
+    for (input, selection) in layout
         .blend_selections
         .iter()
         .zip(state.blend_selections.iter_mut())
@@ -287,10 +288,10 @@ fn evaluate_into(
         selection.sample(input, &state.frame.parameters);
     }
     record_stage!(selections);
-    super::parts::evaluate(doc, prepared, &mut state);
+    super::parts::evaluate(doc, layout, &mut state);
     record_stage!(parts);
-    let pose = if pose.locals.is_none() && !prepared.bone_selections.is_empty() {
-        super::bones::apply_prepared(doc, prepared, state.selections, bone_locals);
+    let pose = if pose.locals.is_none() && !layout.bone_selections.is_empty() {
+        super::bones::apply_prepared(doc, layout, state.selections, bone_locals);
         RigPoseInput {
             locals: Some(bone_locals),
             ..pose
@@ -305,7 +306,7 @@ fn evaluate_into(
         },
         None => &[],
     };
-    let status = super::transforms::evaluate(doc, prepared, worlds, &mut state);
+    let status = super::transforms::evaluate(doc, layout, worlds, &mut state);
     if !status.is_ok() {
         return status;
     }
@@ -324,7 +325,7 @@ fn evaluate_into(
     record_stage!(meshes);
     let status = super::glue::evaluate(
         doc,
-        prepared,
+        layout,
         &mut state,
         if prepared.rig.is_some() {
             &rig_workspace.inactive_meshes
@@ -336,7 +337,7 @@ fn evaluate_into(
         return status;
     }
     record_stage!(glue);
-    let status = super::render::evaluate(doc, prepared, &mut state);
+    let status = super::render::evaluate(doc, layout, &mut state);
     record_stage!(render);
     if let (true, Some(capture)) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {

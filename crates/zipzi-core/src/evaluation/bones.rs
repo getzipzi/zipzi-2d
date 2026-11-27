@@ -3,7 +3,7 @@ use crate::{
     SceneTrack, Status,
 };
 
-use super::{selection::Selection, EvaluationModel, PreparedEvaluation};
+use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
 
 /// Constrained parent matrix for model authoring at the captured parameter values.
 pub(crate) fn bone_world_at(
@@ -19,7 +19,7 @@ pub(crate) fn bone_world_at(
     };
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() {
         return Ok(Some(rig.setup_worlds()[slot]));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
@@ -36,7 +36,7 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() {
         return Ok(vec![]);
     }
     let inputs = prepared
@@ -45,10 +45,10 @@ pub(crate) fn world_parameters(
         .expect("prepared bone parent")
         .setup_world_inputs(bone)?;
     let mut parameters = Vec::new();
-    for &(bone, _, grid) in &prepared.bone_selections {
+    for &(bone, _, grid) in &prepared.layout.bone_selections {
         if inputs[bone] {
             parameters.extend(
-                prepared.selections[grid]
+                prepared.layout.selections[grid]
                     .iter()
                     .map(|axis| doc.parameter_order()[axis.parameter].clone()),
             );
@@ -71,7 +71,7 @@ pub fn sample_bone_base(
         return Ok(locals);
     }
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() {
         return Ok(locals);
     }
     let parameters = doc
@@ -87,11 +87,11 @@ pub fn sample_bone_base(
         })
         .collect::<Result<Vec<_>, Status>>()?;
     let mut selections = std::collections::HashMap::new();
-    for (bone, binding, slot) in &prepared.bone_selections {
+    for (bone, binding, slot) in &prepared.layout.bone_selections {
         let selection = selections.entry(*slot).or_insert_with(|| {
             let mut selected = Selection::default();
             super::selection::select_prepared_with(
-                &prepared.selections[*slot],
+                &prepared.layout.selections[*slot],
                 &mut selected,
                 |index| parameters[index],
             );
@@ -104,7 +104,7 @@ pub fn sample_bone_base(
 
 pub(super) fn apply_prepared(
     doc: &impl EvaluationModel,
-    prepared: &PreparedEvaluation,
+    prepared: &EvaluationLayout,
     selections: &[Selection],
     locals: &mut Vec<BoneLocal>,
 ) {

@@ -17,7 +17,7 @@ newer, uv 0.10.7 or newer, and CPython 3.14. See the
 - **Windows:** MSVC C++ Build Tools, the Windows SDK and a usable GPU are required. Model previews use native D3D11 on GPUI's device.
   Build with `--features wgpu-backend` to compare with the wgpu/DX12 preview.
 
-Windows modeling viewports also check the completed preview mailbox immediately
+macOS and Windows Modeling viewports check the preview mailbox immediately
 before building their content. A ready frame supplies both the model image and
 its matching editing overlay, without waiting for the worker or GPU. This avoids
 delaying a result until the next UI frame when its normal callback is waiting

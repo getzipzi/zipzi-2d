@@ -72,7 +72,13 @@ impl SpaceParent {
 /// Immutable evaluation inputs, owned by the document and invalidated by structural edits.
 #[derive(Debug, Clone)]
 pub struct PreparedEvaluation {
-    pub(crate) rig: Option<crate::skeleton::PreparedRig>,
+    pub(crate) rig: Option<Arc<crate::skeleton::PreparedRig>>,
+    pub(super) layout: Arc<EvaluationLayout>,
+}
+
+/// Mesh topology, selection grids and draw ordering are independent of bone setup values.
+#[derive(Debug)]
+pub(super) struct EvaluationLayout {
     pub(super) scene: Arc<crate::document::SceneProjection>,
     pub(super) parts: Vec<String>,
     pub(super) part_slots: HashMap<String, usize>,
@@ -95,6 +101,13 @@ pub struct PreparedEvaluation {
     pub(super) glue_vertices: Vec<Vec<Option<GlueVertexSlots>>>,
 }
 impl PreparedEvaluation {
+    pub(crate) fn with_rig(&self, rig: crate::skeleton::PreparedRig) -> Self {
+        Self {
+            rig: Some(Arc::new(rig)),
+            layout: self.layout.clone(),
+        }
+    }
+
     pub(crate) fn new(doc: &impl EvaluationModel) -> Result<Self, Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.prepare_evaluation");
@@ -323,11 +336,11 @@ impl PreparedEvaluation {
             });
             blend_binding_selections.insert(id.clone(), slot);
         }
-        Ok(Self {
-            rig: doc
-                .rig()
-                .map(|rig| crate::skeleton::PreparedRig::new(doc, rig, &meshes))
-                .transpose()?,
+        let rig = doc
+            .rig()
+            .map(|rig| crate::skeleton::PreparedRig::new(doc, rig, &meshes).map(Arc::new))
+            .transpose()?;
+        let layout = EvaluationLayout {
             scene: doc.scene_projection(),
             glue_vertices: doc
                 .glue_order()
@@ -368,6 +381,10 @@ impl PreparedEvaluation {
             bone_selections,
             blend_selections,
             blend_binding_selections,
+        };
+        Ok(Self {
+            rig,
+            layout: Arc::new(layout),
         })
     }
 }

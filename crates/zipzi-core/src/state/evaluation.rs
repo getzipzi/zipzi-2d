@@ -13,6 +13,15 @@ pub(super) struct StateReadCache {
     pub(super) organization:
         OnceLock<Arc<crate::model_validation::organization::OrganizationIndex>>,
 }
+impl StateReadCache {
+    pub(super) fn with_bone_pose(&self, pose: crate::evaluation::PreparedEvaluation) -> Self {
+        Self {
+            prepared: OnceLock::from(Ok(pose)),
+            projection: self.projection.clone(),
+            ..Self::default()
+        }
+    }
+}
 impl DocumentState {
     pub(crate) fn blend_binding_ids_for_target(&self, target: &str) -> &[String] {
         let index = self.read_cache.blend_bindings.get_or_init(|| {
@@ -88,7 +97,7 @@ impl DocumentState {
         self.content.model().sorted_transforms()
     }
     pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
-        self.prepared_evaluation().map(|p| p.rig.as_ref())
+        self.prepared_evaluation().map(|p| p.rig.as_deref())
     }
     pub(crate) fn prepared_evaluation(
         &self,

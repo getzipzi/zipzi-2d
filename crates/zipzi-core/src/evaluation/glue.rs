@@ -4,11 +4,11 @@ use crate::geometry::validate_positions;
 use crate::types::{DeltaKeyforms, Status, Vec2};
 
 use super::evaluator::EvalContext;
-use super::prepared::PreparedEvaluation;
+use super::prepared::EvaluationLayout;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
-    prepared: &PreparedEvaluation,
+    prepared: &EvaluationLayout,
     state: &mut EvalContext<'_>,
     inactive_meshes: &[bool],
 ) -> Status {

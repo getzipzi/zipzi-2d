@@ -3,13 +3,13 @@ use crate::evaluation::EvaluationModel;
 use zipzi_core::SceneTrackEvaluation;
 
 use super::evaluator::EvalContext;
-use super::prepared::PreparedEvaluation;
+use super::prepared::EvaluationLayout;
 use super::transforms::f32_to_i32;
 use crate::types::DeltaKeyforms;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
-    prepared: &PreparedEvaluation,
+    prepared: &EvaluationLayout,
     state: &mut EvalContext<'_>,
 ) {
     state.enabled_parts.resize(prepared.parts.len(), false);

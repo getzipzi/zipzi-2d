@@ -339,7 +339,7 @@ impl Render for ViewportSurface {
         };
         // A worker result can arrive after this UI frame has started. Adopt it
         // before deriving both the image and its overlay from the displayed pose.
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         owner.update(cx, |owner, cx| owner.latch_ready_preview(self.viewport, cx));
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);

@@ -4,12 +4,12 @@ use crate::types::{DeltaKeyforms, Status};
 use zipzi_core::OffscreenLookup;
 
 use super::evaluator::EvalContext;
-use super::prepared::{DrawItemSource, PreparedEvaluation};
+use super::prepared::{DrawItemSource, EvaluationLayout};
 use super::types::OffscreenFrame;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
-    prepared: &PreparedEvaluation,
+    prepared: &EvaluationLayout,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let groups = &prepared.groups;

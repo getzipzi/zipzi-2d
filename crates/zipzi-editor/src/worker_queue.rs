@@ -48,11 +48,11 @@ pub(crate) struct MailboxReceiver<K, V> {
 }
 /// A non-waiting view of completed results. It does not keep the receiver's
 /// wake channel alive, and consumes from the same queue as async delivery.
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 pub(crate) struct MailboxDrain<K, V> {
     values: Arc<Mutex<Coalesced<K, V>>>,
 }
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 impl<K: Copy + Eq + Hash, V> MailboxDrain<K, V> {
     pub fn try_take(&self, key: K) -> Option<V> {
         self.values.try_lock().ok()?.remove(key)
@@ -88,7 +88,7 @@ impl<K: Copy + Eq + Hash, V> MailboxSender<K, V> {
     }
 }
 impl<K: Copy + Eq + Hash, V> MailboxReceiver<K, V> {
-    #[cfg(any(test, target_os = "windows"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     pub fn drain_handle(&self) -> MailboxDrain<K, V> {
         MailboxDrain {
             values: self.values.clone(),

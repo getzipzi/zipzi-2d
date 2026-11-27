@@ -9,7 +9,7 @@ use crate::types::{Appearance, DeltaKeyforms, Status, Transform, TransformKind, 
 use zipzi_core::SceneTrackEvaluation;
 
 use super::evaluator::EvalContext;
-use super::prepared::PreparedEvaluation;
+use super::prepared::EvaluationLayout;
 use super::selection::{
     blend_appearance, blend_positions, default_selection, inherit_appearance, RuntimeRotationPose,
 };
@@ -108,7 +108,7 @@ pub(super) fn f32_to_i32(v: f32) -> i32 {
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
-    prepared: &PreparedEvaluation,
+    prepared: &EvaluationLayout,
     bone_worlds: &[crate::skeleton::BoneWorld],
     state: &mut EvalContext<'_>,
 ) -> crate::types::Status {

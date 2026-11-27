@@ -121,7 +121,7 @@ impl EditorView {
 
     pub(crate) fn connect_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
         self._frames = None;
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             self.ready_previews = None;
         }
@@ -155,7 +155,7 @@ impl EditorView {
             self.init_animation(cx);
         }
         self.gpu_device = device;
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if !std::env::var("ZIPZI_PREVIEW_LATCH").is_ok_and(|value| value == "0") {
             self.ready_previews = Some(frames.drain_handle());
         }
@@ -248,6 +248,33 @@ impl EditorView {
         workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
         frame_trace::emit(trace_id, "preview_frame_refresh", &[]);
         self.notify_viewport(binding.viewport, cx);
+        self.notify_adopted_pose_panels(binding, cx);
+    }
+
+    fn notify_adopted_pose_panels(
+        &self,
+        binding: zipzi_editor_core::ViewportBinding,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editor.canvas_modeling_pose_preview()
+            && self.editor.viewport_interaction_binding() == Some(binding)
+        {
+            self.notify_modeling_pose_panels(cx);
+        }
+    }
+
+    pub(crate) fn notify_modeling_pose_panels(&self, cx: &mut Context<Self>) {
+        use zipzi_editor_core::PanelKind;
+        if let Some(dock) = &self.dock {
+            if dock.displayed(PanelKind::Properties, cx) {
+                App::notify(cx, dock.properties.entity_id());
+            }
+            for kind in [PanelKind::Keyforms, PanelKind::DrawOrder] {
+                if dock.displayed(kind, cx) {
+                    App::notify(cx, dock.document_panels[&kind].entity_id());
+                }
+            }
+        }
     }
 
     fn install_modeling_frame(&mut self, frame: preview::Frame) -> bool {
@@ -407,7 +434,7 @@ impl EditorView {
         true
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn latch_ready_preview(&mut self, viewport: ViewportId, cx: &mut Context<Self>) {
         if !self
             .editor
@@ -430,6 +457,9 @@ impl EditorView {
             // delivery still notifies when a result arrives after this point.
             self.sync_viewport_notice(cx);
             workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+            if let Some(binding) = self.editor.viewport_binding(viewport) {
+                self.notify_adopted_pose_panels(binding, cx);
+            }
         }
     }
 }

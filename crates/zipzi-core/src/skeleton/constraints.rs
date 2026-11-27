@@ -134,7 +134,7 @@ impl Solver {
                 || self.skins.iter().any(|v| {
                     (pose.skin_id.is_none()
                         && pose.channels.is_none_or(|c| c.skins.is_empty())
-                        && rig.setup_skins.contains(v))
+                        && rig.setup_skins().contains(v))
                         || Some(v.as_str()) == pose.skin_id
                         || pose.channels.is_some_and(|ch| ch.skins.contains(v))
                 }))

@@ -236,10 +236,18 @@ impl DocumentBuilder {
                         let mut layout = new.clone();
                         layout.base_positions.clone_from(&old.base_positions);
                         layout.appearance = old.appearance;
-                        if layout != *old {
+                        layout.skinning.clone_from(&old.skinning);
+                        if layout != *old || !same_mesh_skinning_layout(old, new) {
                             return Ok(false);
                         }
-                        model.validate_mesh_snapshot(new, false)
+                        let status = model.validate_mesh_snapshot(new, false);
+                        if status.is_ok() && !mesh_bind_positions_finite(old, new) {
+                            return Err(Status::error(
+                                "INVALID_SKINNING",
+                                format!("{id}: Invalid bind coordinates or weight"),
+                            ));
+                        }
+                        status
                     }
                     RecordDomain::Transform => {
                         let Some((old, new)) = self.base.transform(id).zip(self.transform(id))
@@ -299,6 +307,39 @@ impl DocumentBuilder {
         }
         Ok(true)
     }
+}
+
+fn same_mesh_skinning_layout(old: &Mesh, new: &Mesh) -> bool {
+    match (&old.skinning, &new.skinning) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            Arc::ptr_eq(a, b)
+                || (a.vertices.len() == b.vertices.len()
+                    && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
+                        a.vertex_id == b.vertex_id
+                            && a.influences.len() == b.influences.len()
+                            && a.influences.iter().zip(&b.influences).all(|(a, b)| {
+                                a.id == b.id
+                                    && a.bind.bone_id == b.bind.bone_id
+                                    && a.bind.weight == b.bind.weight
+                            })
+                    }))
+        }
+        _ => false,
+    }
+}
+
+fn mesh_bind_positions_finite(old: &Mesh, new: &Mesh) -> bool {
+    new.skinning.as_ref().is_none_or(|new| {
+        old.skinning
+            .as_ref()
+            .is_some_and(|old| Arc::ptr_eq(old, new))
+            || new
+                .vertices
+                .iter()
+                .flat_map(|v| &v.influences)
+                .all(|i| i.bind.local.x.is_finite() && i.bind.local.y.is_finite())
+    })
 }
 
 fn same_scene_track_layout(old: &SceneTrack, new: &SceneTrack) -> bool {

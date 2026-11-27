@@ -413,6 +413,324 @@ fn freeze_full(mut builder: DocumentBuilder) -> Result<DocumentState, Status> {
 }
 
 #[test]
+fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
+    use crate::skeleton::{
+        Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+        RigPoseChannels, RigPoseInput, Skeleton,
+    };
+    let mut builder = fixture(false).builder();
+    builder
+        .create_part(Part {
+            id: id(30),
+            runtime_id: "rig".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    builder
+        .admit_imported_skeleton(
+            id(30).into(),
+            Skeleton {
+                bones: vec![Bone {
+                    id: id(31),
+                    name: "root".into(),
+                    parent_id: None,
+                    setup: BoneLocal {
+                        x: 10.,
+                        ..Default::default()
+                    },
+                    length: 1.,
+                    inherit: Default::default(),
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut mesh = builder.mesh(&id(6)).unwrap().clone();
+    mesh.part_id = id(30);
+    mesh.parent_id = None;
+    // Author order of bind records differs from geometry order. Each vertex
+    // also has two distinct influences from the same bone.
+    mesh.skinning = Some(Arc::new(MeshSkinning {
+        vertices: mesh
+            .vertex_ids
+            .iter()
+            .zip(&mesh.base_positions)
+            .rev()
+            .map(|(&vertex_id, &local)| MeshSkinVertex {
+                vertex_id,
+                influences: [(7, 0.25), (3, 0.75)]
+                    .map(|(id, weight)| MeshSkinInfluence {
+                        id,
+                        bind: BoneInfluence {
+                            bone_id: self::id(31),
+                            local,
+                            weight,
+                        },
+                    })
+                    .into(),
+            })
+            .collect(),
+    }));
+    builder.replace_mesh(mesh).unwrap();
+    let base = builder.freeze().unwrap().state;
+    let mut evaluator = FrameEvaluator::default();
+    let channels = RigPoseChannels {
+        deforms: [(id(6), vec![0., 0., 0., 0., 4., 0., 0., 0., 0., 0., 0., 0.])].into(),
+        ..Default::default()
+    };
+    let pose = RigPoseInput {
+        channels: Some(&channels),
+        ..Default::default()
+    };
+    let mut animated_x = |document: &DocumentState| {
+        let mut frame = DrawableFrame::default();
+        assert!(evaluator
+            .evaluate_rig(document, &Default::default(), pose, &mut frame)
+            .is_ok());
+        frame.drawables[0]
+            .positions
+            .iter()
+            .map(|p| p.x)
+            .collect::<Vec<_>>()
+    };
+    let baseline = animated_x(&base);
+    assert_eq!(baseline, vec![10., 12., 10.]);
+
+    let mut builder = base.builder();
+    let mut changed = base.mesh(&id(6)).unwrap().clone();
+    changed.base_positions[1].x += 2.;
+    let skin = Arc::make_mut(changed.skinning.as_mut().unwrap());
+    assert_eq!(skin.vertices[1].vertex_id, 1);
+    for i in &mut skin.vertices[1].influences {
+        i.bind.local.x += 2.;
+    }
+    builder.replace_mesh(changed.clone()).unwrap();
+    let full = freeze_full(builder.clone()).unwrap();
+    let fast = builder.freeze().unwrap().state;
+    assert!(Arc::ptr_eq(&base.read_cache, &fast.read_cache));
+    assert_ne!(base.frame_input_id(), fast.frame_input_id());
+    assert_eq!(fast.canvas_topology_id(), base.canvas_topology_id());
+    assert_eq!(animated_x(&fast), vec![10., 14., 10.]);
+    assert_eq!(animated_x(&fast), animated_x(&full));
+    assert_eq!(animated_x(&base), baseline);
+
+    let mut non_finite = changed.clone();
+    Arc::make_mut(non_finite.skinning.as_mut().unwrap()).vertices[1].influences[0]
+        .bind
+        .local
+        .x = f32::INFINITY;
+    let mut builder = base.builder();
+    builder.replace_mesh(non_finite).unwrap();
+    assert_eq!(
+        freeze_full(builder.clone()).unwrap_err(),
+        builder.freeze().unwrap_err()
+    );
+
+    for reorder in [false, true] {
+        let mut rebuilt = changed.clone();
+        let skin = Arc::make_mut(rebuilt.skinning.as_mut().unwrap());
+        if reorder {
+            skin.vertices[1].influences.swap(0, 1);
+        } else {
+            skin.vertices[1].influences[0].bind.weight = 0.5;
+        }
+        let mut builder = base.builder();
+        builder.replace_mesh(rebuilt).unwrap();
+        let full = freeze_full(builder.clone()).unwrap();
+        let next = builder.freeze().unwrap().state;
+        assert_ne!(base.evaluation_layout_id(), next.evaluation_layout_id());
+        assert_eq!(animated_x(&next), animated_x(&full));
+    }
+}
+
+#[test]
+fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
+    use crate::skeleton::{
+        Bone, BoneLocal, ConstraintChannel, ConstraintKind, Inherit, RigConstraint, RigPoseInput,
+        Skeleton,
+    };
+
+    let mut builder = fixture(false).builder();
+    builder
+        .create_part(Part {
+            id: id(30),
+            runtime_id: "rig".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let bone = |n, parent, x, y| Bone {
+        id: id(n),
+        name: format!("bone{n}"),
+        parent_id: parent,
+        length: 5.,
+        inherit: Inherit::Normal,
+        setup: BoneLocal {
+            x,
+            y,
+            ..Default::default()
+        },
+    };
+    builder
+        .admit_imported_skeleton(
+            id(30).into(),
+            Skeleton {
+                bones: vec![
+                    bone(32, Some(id(31)), 5., 0.),
+                    bone(31, None, 0., 0.),
+                    bone(33, None, 20., 10.),
+                ],
+                constraints: vec![RigConstraint {
+                    id: id(34),
+                    name: "aim".into(),
+                    target: id(33),
+                    bones: vec![id(32)],
+                    kind: ConstraintKind::Ik {
+                        scale_y: Default::default(),
+                    },
+                    globals: vec![],
+                    setup: [(ConstraintChannel::Stretch, 1.)].into(),
+                    skin_required: false,
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut mesh = builder.mesh(&id(6)).unwrap().clone();
+    mesh.part_id = id(30);
+    mesh.parent_id = Some(crate::SpaceParentId::Bone(id(32)));
+    builder.replace_mesh(mesh).unwrap();
+    let base = builder.freeze().unwrap().state;
+    let baseline = frame(&mut FrameEvaluator::default(), &base, 0.5);
+
+    let mut document = base.builder();
+    let mut evaluator = FrameEvaluator::default();
+    for step in 1..=3 {
+        let mut root = document.bone(&id(31)).unwrap().clone();
+        root.setup = BoneLocal {
+            x: step as f32,
+            rotation: 15.,
+            scale_x: -0.5,
+            shear_y: 4.,
+            ..root.setup
+        };
+        document.replace_bone(root, None).unwrap();
+        let mut child = document.bone(&id(32)).unwrap().clone();
+        child.length = step as f32 * 2.;
+        document.replace_bone(child, None).unwrap();
+        let full = freeze_full(document.clone()).unwrap();
+        document.validate_candidate().unwrap();
+        let candidate = document.preview().unwrap();
+        assert_eq!(candidate.canvas_topology_id(), base.canvas_topology_id());
+        assert_ne!(candidate.frame_input_id(), base.frame_input_id());
+        assert!(Arc::ptr_eq(
+            &candidate.scene_projection(),
+            &base.scene_projection()
+        ));
+        assert!(Arc::ptr_eq(
+            document
+                .prepared_bone_pose
+                .as_ref()
+                .unwrap()
+                .rig
+                .as_ref()
+                .unwrap(),
+            candidate
+                .prepared_evaluation()
+                .unwrap()
+                .rig
+                .as_ref()
+                .unwrap(),
+        ));
+        let updated = frame(&mut evaluator, &candidate, 0.5);
+        assert_eq!(updated, frame(&mut FrameEvaluator::default(), &full, 0.5));
+        assert_ne!(updated, baseline);
+        let mesh = &updated.drawables[0];
+        assert!(Arc::ptr_eq(&mesh.indices, &baseline.drawables[0].indices));
+        assert!(Arc::ptr_eq(&mesh.uvs, &baseline.drawables[0].uvs));
+        let rig = candidate.prepared_rig().unwrap().unwrap();
+        let clean = full.prepared_rig().unwrap().unwrap();
+        assert_eq!(rig.bind_worlds(), clean.bind_worlds());
+        assert_eq!(rig.setup_worlds(), clean.setup_worlds());
+        assert_ne!(rig.bind_worlds(), rig.setup_worlds());
+        let mut locals = rig.bone_tree().setup().to_vec();
+        locals[2].y -= 7.;
+        let pose = RigPoseInput {
+            locals: Some(&locals),
+            ..Default::default()
+        };
+        assert_eq!(
+            rig.pose_worlds(pose).unwrap(),
+            clean.pose_worlds(pose).unwrap()
+        );
+    }
+
+    // A rename on a sibling snapshot shares evaluation data, but the canvas
+    // selection index must show the new label.
+    let mut rename = base.builder();
+    let mut bone = rename.bone(&id(31)).unwrap().clone();
+    bone.name = "new root label".into();
+    rename.replace_bone(bone, None).unwrap();
+    let renamed = rename.freeze().unwrap().state;
+    assert_eq!(renamed.evaluation_layout_id(), base.evaluation_layout_id());
+    assert_ne!(renamed.canvas_topology_id(), base.canvas_topology_id());
+
+    let mut mixed = document.mesh(&id(6)).unwrap().clone();
+    mixed.parent_id = None;
+    document.replace_mesh(mixed).unwrap();
+    document.validate_candidate().unwrap();
+    assert!(document.prepared_bone_pose.is_none());
+    assert_ne!(
+        document.preview().unwrap().canvas_topology_id(),
+        base.canvas_topology_id()
+    );
+    assert_eq!(frame(&mut evaluator, &base, 0.5), baseline);
+}
+
+#[test]
+fn bone_setup_preview_rejects_non_finite_worlds_from_finite_locals() {
+    use crate::skeleton::{Bone, BoneLocal, Inherit};
+
+    let mut builder = fixture(false).builder();
+    let part = id(30);
+    builder
+        .create_part(Part {
+            id: part.clone(),
+            runtime_id: "chain".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    for n in 31..=39 {
+        builder
+            .create_bone(
+                part.clone().into(),
+                Bone {
+                    id: id(n),
+                    name: format!("bone{n}"),
+                    parent_id: (n > 31).then(|| id(n - 1)),
+                    length: 1.,
+                    inherit: Inherit::Normal,
+                    setup: BoneLocal {
+                        scale_x: if n < 39 { 1e35 } else { 1. },
+                        ..Default::default()
+                    },
+                },
+            )
+            .unwrap();
+    }
+    let base = builder.freeze().unwrap().state;
+    let mut candidate = base.builder();
+    let mut tip = candidate.bone(&id(39)).unwrap().clone();
+    tip.setup.scale_x = 1e35;
+    candidate.replace_bone(tip, None).unwrap();
+    let full = freeze_full(candidate.clone()).unwrap_err();
+    let fast = candidate.validate_candidate().unwrap_err();
+    assert_eq!(fast.code, "INVALID_BONE_POSE");
+    assert_eq!(fast, full);
+    assert_eq!(candidate.freeze().unwrap_err(), fast);
+    assert_eq!(base.bone(&id(39)).unwrap().setup.scale_x, 1.);
+}
+
+#[test]
 fn admitted_keyform_drags_match_full_validation_and_retain_old_snapshots() {
     let base = fixture(true);
     let original = frame(&mut FrameEvaluator::default(), &base, 0.5);

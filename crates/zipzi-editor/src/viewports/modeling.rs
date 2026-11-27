@@ -206,6 +206,7 @@ impl ViewportSurface {
         }
         let owner = self.owner.clone();
         let surface = cx.weak_entity();
+        let surface_id = cx.entity_id();
         let _ = owner.update(cx, |owner, cx| {
             if owner.mesh_generation.is_some() {
                 return;
@@ -302,6 +303,22 @@ impl ViewportSurface {
             if trace_candidate {
                 frame_trace::emit(trace, "mesh_candidate_begin", &[]);
             }
+            let pose = self
+                .interaction
+                .filter(|token| token.kind == zipzi_editor_core::ViewportInteractionKind::Pose);
+            let pose_move = pose.is_some()
+                && matches!(
+                    input,
+                    CanvasInput::Move {
+                        left_down: true,
+                        ..
+                    }
+                );
+            let pending_pose_edit = pose_move
+                && owner
+                    .editor
+                    .document()
+                    .is_some_and(|doc| doc.has_pending_edit());
             let before_selection = matches!(input, CanvasInput::Down { .. }).then(|| {
                 owner
                     .editor
@@ -395,7 +412,26 @@ impl ViewportSurface {
                                     && Some(selected) != previous.as_ref()
                             })
                     });
-                    if selected_glue
+                    if pose_move
+                        && self.interaction == pose
+                        && pending_pose_edit
+                            == owner
+                                .editor
+                                .document()
+                                .is_some_and(|doc| doc.has_pending_edit())
+                    {
+                        if update.model_changed {
+                            // Refresh the canvas and pose panels together on preview delivery.
+                            if !owner.request_preview_for_input(trace) {
+                                owner.notify_canvas(cx);
+                                owner.notify_modeling_pose_panels(cx);
+                            }
+                        } else {
+                            // The input handler already holds this surface for update.
+                            App::notify(cx, surface_id);
+                        }
+                    } else if selected_glue
+                        || pose.is_some()
                         || self.interaction.is_some_and(|token| {
                             token.kind == zipzi_editor_core::ViewportInteractionKind::Pose
                         })

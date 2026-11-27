@@ -48,6 +48,20 @@ independent oracle, then compare records and evaluated frames through cold/warm
 caches and snapshot restoration. Run the focused gate with
 `cargo test --locked -p zipzi-core --lib state::frame_payload::tests`.
 
+Mesh position and bind-coordinate edits can retain the prepared skinning table.
+It holds bone slots, weights and the order used by packed deform channels.
+Evaluation reads the bind coordinates from each snapshot. Edits to vertex or
+influence order, IDs, bones or weights require normal admission.
+
+Setup-pose and length edits on existing bones reuse the admitted rig layout
+when they are the only changes in a candidate. They recompute and validate bind
+and constrained setup matrices and reuse the base scene projection, mesh
+topology, draw groups and parameter selection grids. The canvas can retain
+its picking topology across these poses. A rename changes the canvas topology
+identity so the selection index picks up the new label.
+Edits that change the hierarchy, rig inputs or other document records keep the
+ordinary validation path.
+
 Label/default-value edits validate only their local payload and reuse evaluation
 layout. Whole-graph admission reuses ordinary binding validation only while the
 binding collection and its parameter domains, target shape and Offscreen mapping

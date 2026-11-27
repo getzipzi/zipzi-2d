@@ -1,4 +1,6 @@
-use super::{PropertyPatch, PropertyScope, PropertySpec, PropertyType, PropertyValues};
+use super::{
+    PropertyEffect, PropertyPatch, PropertyScope, PropertySpec, PropertyType, PropertyValues,
+};
 use crate::ObjectKind;
 use anyhow::{Result, anyhow, ensure};
 use serde_json::{Value, json};
@@ -8,13 +10,17 @@ use zipzi_core::{BoneKeyform, SceneKeyform, SceneTrack};
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "name", "name", PropertyType::Text);
 pub const LENGTH: PropertySpec =
-    PropertySpec::new(ObjectKind::Bone, "length", "length", PropertyType::Float).preview();
+    PropertySpec::new(ObjectKind::Bone, "length", "length", PropertyType::Float)
+        .affects(PropertyEffect::Properties)
+        .preview();
 pub const X: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Float)
+        .affects(PropertyEffect::Properties)
         .keyframed()
         .preview();
 pub const Y: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Float)
+        .affects(PropertyEffect::Properties)
         .keyframed()
         .preview();
 pub const ROTATION: PropertySpec = PropertySpec::new(
@@ -23,6 +29,7 @@ pub const ROTATION: PropertySpec = PropertySpec::new(
     "setup.rotation",
     PropertyType::Float,
 )
+.affects(PropertyEffect::Properties)
 .keyframed()
 .preview();
 pub const SCALE_X: PropertySpec = PropertySpec::new(
@@ -31,6 +38,7 @@ pub const SCALE_X: PropertySpec = PropertySpec::new(
     "setup.scale_x",
     PropertyType::Float,
 )
+.affects(PropertyEffect::Properties)
 .keyframed()
 .preview();
 pub const SCALE_Y: PropertySpec = PropertySpec::new(
@@ -39,6 +47,7 @@ pub const SCALE_Y: PropertySpec = PropertySpec::new(
     "setup.scale_y",
     PropertyType::Float,
 )
+.affects(PropertyEffect::Properties)
 .keyframed()
 .preview();
 pub const SHEAR_X: PropertySpec = PropertySpec::new(
@@ -47,6 +56,7 @@ pub const SHEAR_X: PropertySpec = PropertySpec::new(
     "setup.shear_x",
     PropertyType::Float,
 )
+.affects(PropertyEffect::Properties)
 .keyframed()
 .preview();
 pub const SHEAR_Y: PropertySpec = PropertySpec::new(
@@ -55,6 +65,7 @@ pub const SHEAR_Y: PropertySpec = PropertySpec::new(
     "setup.shear_y",
     PropertyType::Float,
 )
+.affects(PropertyEffect::Properties)
 .keyframed()
 .preview();
 pub const FIELDS: &[PropertySpec] = &[

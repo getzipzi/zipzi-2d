@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::{BoneConstraintEffect, BoneLocal, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
@@ -108,11 +109,16 @@ impl AttachmentGeometry<'_> {
 /// Stable references resolved to indices in the immutable document's tables.
 #[derive(Debug, Clone)]
 pub struct PreparedRig {
-    solvers: Vec<super::constraints::Solver>,
+    layout: Arc<RigLayout>,
     lengths: Vec<f32>,
     bones: BoneTree,
     setup_worlds: Vec<BoneWorld>,
     bind_worlds: Vec<BoneWorld>,
+}
+
+#[derive(Debug)]
+struct RigLayout {
+    solvers: Vec<super::constraints::Solver>,
     mesh_skinning: Vec<Option<MeshSkinningPlan>>,
     mesh_attachments: Vec<Option<usize>>,
     slot_indices: HashMap<String, usize>,
@@ -122,7 +128,7 @@ pub struct PreparedRig {
     skin_indices: HashMap<String, usize>,
     skins: Vec<HashMap<usize, usize>>,
     default_skin: Option<usize>,
-    pub(super) setup_skins: Vec<String>,
+    setup_skins: Vec<String>,
     required: Vec<bool>,
     skin_bones: Vec<Vec<usize>>,
 }
@@ -140,6 +146,29 @@ impl PreparedRig {
     /// Unconstrained reference matrices in the author order of the rig bones.
     pub fn bind_worlds(&self) -> &[BoneWorld] {
         &self.bind_worlds
+    }
+
+    pub(super) fn setup_skins(&self) -> &[String] {
+        &self.layout.setup_skins
+    }
+
+    /// The caller has verified that bone identities, order and other rig inputs
+    /// match the admitted rig. Recompute both unconstrained and constrained setup.
+    pub(crate) fn with_setup_edits<'a>(
+        &self,
+        edits: impl IntoIterator<Item = (usize, &'a super::Bone)>,
+    ) -> Result<Self, Status> {
+        let mut bones = self.bones.clone();
+        let mut lengths = self.lengths.clone();
+        for (slot, bone) in edits {
+            if !bone.setup.is_finite() || !bone.length.is_finite() {
+                return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
+            }
+            bones.setup[slot] = bone.setup;
+            lengths[slot] = bone.length;
+        }
+        let bind_worlds = bones.evaluate(bones.setup())?;
+        Self::from_setup(self.layout.clone(), bones, lengths, bind_worlds)
     }
 
     pub(crate) fn new(
@@ -161,7 +190,7 @@ impl PreparedRig {
             }
         }
         let bones = BoneTree::prepare(&rig.bones)?;
-        let setup_worlds = bones.evaluate(bones.setup())?;
+        let bind_worlds = bones.evaluate(bones.setup())?;
         let bone_indices: HashMap<_, _> = rig
             .bones
             .iter()
@@ -479,14 +508,10 @@ impl PreparedRig {
                 super::constraints::Solver::compile(c, rig, &bones, &bone_indices, &slot_indices)
             })
             .collect::<Result<_, _>>()?;
-        let mut prepared = Self {
+        let layout = Arc::new(RigLayout {
             solvers,
-            lengths: rig.bones.iter().map(|b| b.length).collect(),
-            bones,
             required,
             skin_bones,
-            bind_worlds: setup_worlds.clone(),
-            setup_worlds,
             mesh_skinning,
             mesh_attachments,
             slot_indices,
@@ -497,8 +522,30 @@ impl PreparedRig {
             skin_indices,
             default_skin,
             setup_skins: rig.setup_skins.clone(),
+        });
+        let lengths = rig.bones.iter().map(|b| b.length).collect();
+        Self::from_setup(layout, bones, lengths, bind_worlds)
+    }
+
+    fn from_setup(
+        layout: Arc<RigLayout>,
+        bones: BoneTree,
+        lengths: Vec<f32>,
+        bind_worlds: Vec<BoneWorld>,
+    ) -> Result<Self, Status> {
+        let setup_worlds = if layout.solvers.is_empty() {
+            bind_worlds.clone()
+        } else {
+            Vec::new()
         };
-        if !prepared.solvers.is_empty() {
+        let mut prepared = Self {
+            layout,
+            lengths,
+            bones,
+            bind_worlds,
+            setup_worlds,
+        };
+        if !prepared.layout.solvers.is_empty() {
             prepared.setup_worlds = prepared.pose_worlds(RigPoseInput::default())?;
         }
         Ok(prepared)
@@ -511,7 +558,7 @@ impl PreparedRig {
         skin_id: Option<&str>,
         slots: &[SlotSelection<'_>],
     ) -> Result<Vec<Option<usize>>, Status> {
-        let mut result = Vec::with_capacity(self.slots.len());
+        let mut result = Vec::with_capacity(self.layout.slots.len());
         self.select(skin_id, &[], slots, &mut result)?;
         Ok(result)
     }
@@ -536,7 +583,7 @@ impl PreparedRig {
     ) -> Result<(), Status> {
         let mut skins = Vec::new();
         let setup = if skin_id.is_none() && layers.is_empty() {
-            self.setup_skins.as_slice()
+            self.layout.setup_skins.as_slice()
         } else {
             &[]
         };
@@ -548,22 +595,25 @@ impl PreparedRig {
         {
             skins.push(
                 *self
+                    .layout
                     .skin_indices
                     .get(s)
                     .ok_or_else(|| Status::error("MISSING_RIG_SKIN", s))?,
             );
         }
         selected.clear();
-        selected.extend(self.slots.iter().map(|s| s.setup_placeholder));
+        selected.extend(self.layout.slots.iter().map(|s| s.setup_placeholder));
         for selection in slots {
             let &slot = self
+                .layout
                 .slot_indices
                 .get(selection.slot_id)
                 .ok_or_else(|| Status::error("MISSING_RIG_SLOT", selection.slot_id))?;
             selected[slot] = selection
                 .placeholder_id
                 .map(|id| {
-                    self.placeholders
+                    self.layout
+                        .placeholders
                         .get(id)
                         .filter(|(s, _)| *s == slot)
                         .map(|(_, p)| *p)
@@ -572,11 +622,11 @@ impl PreparedRig {
                 .transpose()?;
         }
         for (i, key) in selected.iter_mut().enumerate() {
-            let bone = self.slots[i].bone;
-            if self.required[bone]
+            let bone = self.layout.slots[i].bone;
+            if self.layout.required[bone]
                 && !skins
                     .iter()
-                    .any(|s| self.skin_bones[*s].binary_search(&bone).is_ok())
+                    .any(|s| self.layout.skin_bones[*s].binary_search(&bone).is_ok())
             {
                 *key = None;
                 continue;
@@ -585,8 +635,12 @@ impl PreparedRig {
                 skins
                     .iter()
                     .rev()
-                    .find_map(|&s| self.skins[s].get(&k))
-                    .or_else(|| self.default_skin.and_then(|s| self.skins[s].get(&k)))
+                    .find_map(|&s| self.layout.skins[s].get(&k))
+                    .or_else(|| {
+                        self.layout
+                            .default_skin
+                            .and_then(|s| self.layout.skins[s].get(&k))
+                    })
                     .copied()
             });
         }
@@ -602,11 +656,11 @@ impl PreparedRig {
     pub fn active_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
         let layers = pose.channels.map_or(&[][..], |c| c.skins.as_slice());
         let setup = if pose.skin_id.is_none() && layers.is_empty() {
-            self.setup_skins.as_slice()
+            self.layout.setup_skins.as_slice()
         } else {
             &[]
         };
-        let mut active: Vec<_> = self.required.iter().map(|v| !v).collect();
+        let mut active: Vec<_> = self.layout.required.iter().map(|v| !v).collect();
         for id in setup
             .iter()
             .map(String::as_str)
@@ -614,10 +668,11 @@ impl PreparedRig {
             .chain(layers.iter().map(String::as_str))
         {
             let &skin = self
+                .layout
                 .skin_indices
                 .get(id)
                 .ok_or_else(|| Status::error("MISSING_RIG_SKIN", id))?;
-            for &b in &self.skin_bones[skin] {
+            for &b in &self.layout.skin_bones[skin] {
                 active[b] = true;
             }
         }
@@ -638,10 +693,10 @@ impl PreparedRig {
         pose: RigPoseInput<'_>,
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
         let mut effects = vec![BoneConstraintEffect::None; self.lengths.len()];
-        if !self.solvers.is_empty() {
+        if !self.layout.solvers.is_empty() {
             let selected = self.pose_attachments(pose)?;
             let active = self.active_bones(pose)?;
-            for solver in &self.solvers {
+            for solver in &self.layout.solvers {
                 solver.mark_bone_constraint_effects(pose, self, &selected, &active, &mut effects);
             }
         }
@@ -650,7 +705,7 @@ impl PreparedRig {
 
     pub(super) fn has_path(&self, attachment: Option<usize>) -> bool {
         attachment
-            .and_then(|i| self.attachments[i].control.as_ref())
+            .and_then(|i| self.layout.attachments[i].control.as_ref())
             .is_some_and(|shape| matches!(shape.kind, super::ControlKind::Path { .. }))
     }
 
@@ -658,11 +713,11 @@ impl PreparedRig {
     pub(crate) fn setup_world_inputs(&self, bone: usize) -> Result<Vec<bool>, Status> {
         let mut needed = vec![false; self.lengths.len()];
         self.mark_ancestors(bone, &mut needed);
-        if !self.solvers.is_empty() {
+        if !self.layout.solvers.is_empty() {
             let pose = RigPoseInput::default();
             let selected = self.pose_attachments(pose)?;
             let active = self.active_bones(pose)?;
-            for solver in self.solvers.iter().rev() {
+            for solver in self.layout.solvers.iter().rev() {
                 solver.mark_setup_inputs(self, &selected, &active, &mut needed);
             }
         }
@@ -687,7 +742,9 @@ impl PreparedRig {
         needed: &mut [bool],
     ) {
         self.mark_ancestors(self.slot_bone(slot), needed);
-        if let Some(skinning) = selected[slot].and_then(|i| self.attachments[i].skinning.as_ref()) {
+        if let Some(skinning) =
+            selected[slot].and_then(|i| self.layout.attachments[i].skinning.as_ref())
+        {
             for bone in skinning.bone_indices() {
                 self.mark_ancestors(bone, needed);
             }
@@ -695,7 +752,7 @@ impl PreparedRig {
     }
 
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
-        self.slots[slot].bone
+        self.layout.slots[slot].bone
     }
     pub(super) fn path_points(
         &self,
@@ -707,17 +764,23 @@ impl PreparedRig {
         let Some(i) = selected[target] else {
             return Ok(None);
         };
-        let a = &self.attachments[i];
+        let a = &self.layout.attachments[i];
         let Some(shape) = &a.control else {
             return Ok(None);
         };
-        let slot = worlds[self.slots[target].bone];
+        let slot = worlds[self.layout.slots[target].bone];
         let mut points = shape.vertices.clone();
         let offsets = channels
             .and_then(|c| c.deforms.get(&a.timeline))
             .map(Vec::as_slice);
         let points = if let Some(skinning) = &a.skinning {
-            skinning.apply(worlds, &mut points, [offsets, None], None)?;
+            skinning.apply(
+                shape.skinning.as_ref().expect("prepared control skinning"),
+                worlds,
+                &mut points,
+                [offsets, None],
+                None,
+            )?;
             points.iter().map(|p| [p.x.into(), p.y.into()]).collect()
         } else {
             if offsets.is_some_and(|v| v.len() != points.len() * 2) {
@@ -769,7 +832,7 @@ impl PreparedRig {
     ) -> Result<(), Status> {
         let base = input.locals.unwrap_or(self.bones.setup());
         self.bones.evaluate_into(base, worlds)?;
-        if !self.solvers.is_empty() {
+        if !self.layout.solvers.is_empty() {
             locals.clear();
             locals.extend_from_slice(base);
             let mut pose = super::constraints::Pose {
@@ -780,7 +843,7 @@ impl PreparedRig {
             };
             let selected = self.pose_attachments(input)?;
             let active = self.active_bones(input)?;
-            for solver in &self.solvers {
+            for solver in &self.layout.solvers {
                 solver.apply(
                     input,
                     &mut pose,
@@ -828,14 +891,14 @@ impl PreparedRig {
         vertex_count: usize,
         channels: Option<&'a RigPoseChannels>,
     ) -> Result<Option<AttachmentGeometry<'a>>, Status> {
-        let Some(attachment) = self.mesh_attachments.get(mesh).copied().flatten() else {
+        let Some(attachment) = self.layout.mesh_attachments.get(mesh).copied().flatten() else {
             return Ok(None);
         };
         // Skinned meshes use bone-local bind points, including on sequence frames.
-        if self.mesh_skinning[mesh].is_some() {
+        if self.layout.mesh_skinning[mesh].is_some() {
             return Ok(None);
         }
-        let plan = &self.attachments[attachment];
+        let plan = &self.layout.attachments[attachment];
         let positions = plan.frame(channels).and_then(|f| f.positions.as_deref());
         let offsets = channels
             .and_then(|c| c.deforms.get(&plan.timeline))
@@ -881,7 +944,7 @@ impl PreparedRig {
         positions: &mut [Vec2],
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
-        let Some(plan) = &self.mesh_skinning[slot] else {
+        let Some(plan) = &self.layout.mesh_skinning[slot] else {
             return Ok(());
         };
         let offsets = |id: &str| {
@@ -890,6 +953,9 @@ impl PreparedRig {
                 .map(Vec::as_slice)
         };
         plan.skinning.apply(
+            mesh.skinning
+                .as_deref()
+                .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?,
             worlds,
             positions,
             [
@@ -928,7 +994,7 @@ impl PreparedRig {
             .map(|ch| &ch.draw_order)
             .filter(|order| !order.is_empty())
         {
-            if order.len() != self.slots.len() {
+            if order.len() != self.layout.slots.len() {
                 return Err(Status::error(
                     "INVALID_DRAW_ORDER",
                     "Expected one rank per slot",
@@ -937,6 +1003,7 @@ impl PreparedRig {
             scratch.ranks.resize(order.len(), usize::MAX);
             for (rank, id) in order.iter().enumerate() {
                 let index = *self
+                    .layout
                     .slot_indices
                     .get(id)
                     .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
@@ -946,9 +1013,9 @@ impl PreparedRig {
                 scratch.ranks[index] = rank;
             }
         }
-        for (i, plan) in self.attachments.iter().enumerate() {
+        for (i, plan) in self.layout.attachments.iter().enumerate() {
             let Some(mesh) = plan.mesh else { continue };
-            let slot = &self.slots[plan.slot];
+            let slot = &self.layout.slots[plan.slot];
             let d = &mut frame.drawables[mesh];
             let active = scratch.selected[plan.slot] == Some(i);
             d.enabled &= active;

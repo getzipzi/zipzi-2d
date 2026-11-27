@@ -113,7 +113,7 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
     let latest = frames.pop().unwrap();
     let version = latest.canvas.as_ref().unwrap().version;
     h.view.update(cx, |view, cx| {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             let viewport = latest.binding.unwrap().viewport;
             let (sender, receiver) = crate::worker_queue::mailbox();
@@ -121,7 +121,7 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
             sender.send(Some(viewport), latest).unwrap();
             view.latch_ready_preview(viewport, cx);
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         view.receive_viewport_frame(latest, cx);
         view.receive_viewport_frame(frames.pop().unwrap(), cx);
         assert_eq!(view.modeling_frame().unwrap().canvas.version, version);

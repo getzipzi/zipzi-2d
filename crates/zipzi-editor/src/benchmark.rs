@@ -2,6 +2,7 @@
 //! Synthetic events enter GPUI dispatch; they do not measure OS input delivery.
 use super::*;
 mod animation;
+mod bone;
 mod deformation;
 mod first_frame;
 pub(crate) mod parameter_overlay;
@@ -54,9 +55,11 @@ struct Config {
     regular_deformers: Option<bool>,
     deformations: bool,
     mesh_only: bool,
+    mesh_transforms: bool,
     drag_wide: bool,
     input_burst: usize,
     manual_mesh: bool,
+    bone_drags: bool,
     animation: bool,
     properties: bool,
     deformer_selection: bool,
@@ -155,6 +158,7 @@ pub fn init() -> anyhow::Result<()> {
             .transpose()?;
         let deformations = std::env::var("ZIPZI_BENCH_DEFORMATIONS").is_ok_and(|s| s == "1");
         let mesh_only = std::env::var("ZIPZI_BENCH_MESH_ONLY").is_ok_and(|s| s == "1");
+        let mesh_transforms = std::env::var("ZIPZI_BENCH_MESH_TRANSFORMS").is_ok_and(|s| s == "1");
         let drag_wide = std::env::var("ZIPZI_BENCH_DRAG_WIDE").is_ok_and(|s| s == "1");
         let input_burst = number("ZIPZI_BENCH_INPUT_BURST", 1)?;
         let animation = std::env::var("ZIPZI_BENCH_ANIMATION").is_ok_and(|s| s == "1");
@@ -171,6 +175,7 @@ pub fn init() -> anyhow::Result<()> {
             "wide input requires mesh-only; burst requires deformations, parameters-only or Timeline Seek and must be 1..16"
         );
         let manual_mesh = std::env::var("ZIPZI_BENCH_MANUAL_MESH").is_ok_and(|s| s == "1");
+        let bone_drags = std::env::var("ZIPZI_BENCH_BONE_DRAGS").is_ok_and(|s| s == "1");
         let properties = std::env::var("ZIPZI_BENCH_PROPERTIES").is_ok_and(|s| s == "1");
         let deformer_selection =
             std::env::var("ZIPZI_BENCH_DEFORMER_SELECTION").is_ok_and(|s| s == "1");
@@ -203,7 +208,9 @@ pub fn init() -> anyhow::Result<()> {
         ensure!(
             (parameters_only as u8
                 + deformations as u8
+                + mesh_transforms as u8
                 + manual_mesh as u8
+                + bone_drags as u8
                 + animation as u8
                 + properties as u8
                 + deformer_selection as u8
@@ -216,7 +223,9 @@ pub fn init() -> anyhow::Result<()> {
             !navigation_only
                 || !(parameters_only
                     || deformations
+                    || mesh_transforms
                     || manual_mesh
+                    || bone_drags
                     || animation
                     || properties
                     || deformer_selection
@@ -245,9 +254,11 @@ pub fn init() -> anyhow::Result<()> {
                 regular_deformers,
                 deformations,
                 mesh_only,
+                mesh_transforms,
                 drag_wide,
                 input_burst,
                 manual_mesh,
+                bone_drags,
                 animation,
                 properties,
                 deformer_selection,
@@ -295,7 +306,8 @@ pub fn init() -> anyhow::Result<()> {
         let property_workloads: Vec<u64> = vec![];
         let mesh_drag = config.map(|c| {
             serde_json::json!({
-                "mesh_only": c.mesh_only, "wide": c.drag_wide, "input_burst": c.input_burst,
+                "mesh_only": c.mesh_only, "transforms": c.mesh_transforms,
+                "wide": c.drag_wide, "input_burst": c.input_burst,
             })
         });
         writeln!(
@@ -325,7 +337,7 @@ pub fn init() -> anyhow::Result<()> {
                 "selection_objects": std::env::var("ZIPZI_BENCH_SELECTION_OBJECTS").ok(),
                 "property_cases": property_cases,
                 "property_case": std::env::var("ZIPZI_BENCH_PROPERTY_CASE").ok(),
-                "workloads": config.map(|c| if first_frame::enabled() { vec![10] } else if c.deformer_selection { vec![310] } else if c.ui_only { vec![0] } else if c.properties { property_workloads.clone() } else if c.animation { vec![9] } else if c.manual_mesh { vec![5] } else if c.mesh_only { vec![5, 6] } else if c.deformations { vec![5, 6, 7, 8] }
+                "workloads": config.map(|c| if first_frame::enabled() { vec![10] } else if c.deformer_selection { vec![310] } else if c.ui_only { vec![0] } else if c.properties { property_workloads.clone() } else if c.animation { vec![9] } else if c.bone_drags { bone::workloads() } else if c.mesh_transforms { deformation::MESH_WORKLOADS.to_vec() } else if c.manual_mesh { vec![5] } else if c.mesh_only { vec![5, 6] } else if c.deformations { vec![5, 6, 7, 8] }
                     else if c.parameters_only { vec![4] } else if c.navigation_only { vec![1, 2] } else { vec![1, 2, 3] }),
                 "multi_vertices": config.map(|c| c.vertices),
                 "input_hz": config.map(|c| c.hz), "pid": std::process::id(),
@@ -466,7 +478,13 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
         first_frame::start(view, window, cx, config);
         return;
     }
-    let request = if config.model.to_string_lossy().ends_with(".model3.json") {
+    let request = if config
+        .model
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("skel"))
+    {
+        LoadRequest::Spine(config.model.clone())
+    } else if config.model.to_string_lossy().ends_with(".model3.json") {
         LoadRequest::Model3(config.model.clone())
     } else if config.model.extension().is_some_and(|s| s == "cmo3") {
         LoadRequest::Cubism(config.model.clone())
@@ -502,7 +520,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
             }
             view.update_in(cx, |view, window, cx| -> anyhow::Result<()> {
                 view.editor.finish_load(completion)?;
-                if let Some(layer) = view
+                if !config.bone_drags && let Some(layer) = view
                     .editor
                     .layers()
                     .into_iter()
@@ -528,6 +546,12 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                 );
             }
             executor.timer(Duration::from_millis(500)).await;
+            if config.bone_drags {
+                bone::run(&view, cx, config).await?;
+                executor.timer(Duration::from_secs(2)).await;
+                frame_trace::emit(frame_trace::next_id(), "benchmark_done", &[]);
+                return Ok(());
+            }
             #[cfg(feature = "test-support")]
             if config.deformer_selection {
                 selection::run(&view, cx, config).await?;
@@ -592,6 +616,12 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
             } else {
                 1..=if config.navigation_only { 2u64 } else { 3u64 }
             };
+            let modes = if config.mesh_transforms {
+                deformation::MESH_WORKLOADS.to_vec()
+            } else {
+                modes.collect()
+            };
+            let mut fixed_mesh = None;
             for mode in modes {
                 let center = view
                     .update_in(cx, |view, window, cx| {
@@ -617,7 +647,9 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                         );
                         executor.timer(Duration::from_millis(25)).await;
                     }
-                    Some(view.update_in(cx, |view, _, cx| deformation::prepare(view, mode, cx))??)
+                    Some(view.update_in(cx, |view, _, cx| {
+                        deformation::prepare(view, mode, fixed_mesh.as_ref(), cx)
+                    })??)
                 } else {
                     None
                 };
@@ -625,6 +657,13 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                     Some(view.update_in(cx, |view, _, _| {
                         view.editor.document().unwrap().history_lengths().0
                     })?)
+                } else {
+                    None
+                };
+                let mesh_before = if config.mesh_transforms {
+                    let drag = drag.as_ref().unwrap();
+                    fixed_mesh = Some(drag.object.clone());
+                    Some(view.update_in(cx, |view, _, _| drag.mesh_positions(view))??)
                 } else {
                     None
                 };
@@ -679,6 +718,25 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                             cx,
                         )
                     })?;
+                }
+                if config.mesh_transforms {
+                    cx.update(|window, cx| {
+                        dispatch_pointer(window, MouseMoveEvent {
+                            position: center + point(px(1.), px(0.)),
+                            pressed_button: Some(MouseButton::Left),
+                            modifiers: Default::default(),
+                        }.to_platform_input(), cx)
+                    })?;
+                    view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
+                        ensure!(
+                            view.edit_error.is_none()
+                                && view.editor.gesture_active()
+                                && view.editor.overlay().active_gesture == Some(deformation::mesh_gesture(mode))
+                                && !view.editor.document().unwrap().has_pending_edit(),
+                            "mode {mode}: wrong canvas gesture or edit started below the drag threshold"
+                        );
+                        Ok(())
+                    })??;
                 }
                 if mode == 4 && parameter_overlay::parameter_input() != "number" {
                     ensure!(
@@ -826,7 +884,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                                     cx,
                                 );
                             }
-                            5..=8 => {
+                            _ if drag.is_some() => {
                                 last_position = drag.as_ref().unwrap().position(sample, motion_started.elapsed());
                                 frame_trace::emit(input.id(), "benchmark_pointer", &[
                                     ("x_millipx", (last_position.x.as_f32() * 1000.) as u64),
@@ -890,6 +948,12 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                                 view.editor.gesture_active(),
                                 "mode {mode} sample {sample}: canvas drag was interrupted"
                             );
+                            if config.mesh_transforms {
+                                ensure!(
+                                    view.editor.document().unwrap().has_pending_edit(),
+                                    "mode {mode} sample {sample}: no active mesh draft"
+                                );
+                            }
                             Ok(())
                         })??;
                     }
@@ -902,8 +966,10 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                         }
                     }
                 }
+                let mut release_id = None;
                 if mode == 1 || mode == 4 || mode >= 5 {
                     let release = frame_trace::InputScope::begin(200 + mode);
+                    release_id = Some(release.id());
                     frame_trace::emit(release.id(), "benchmark_release", &[("mode", mode)]);
                     #[cfg(feature = "bench-instrumentation")]
                     let detail = std::env::var_os("ZIPZI_BENCH_INPUT_DETAIL")
@@ -941,7 +1007,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                             ensure!(Instant::now() < settle_deadline, "preview did not catch up after release");
                             executor.timer(Duration::from_millis(5)).await;
                         }
-                        frame_trace::emit(frame_trace::next_id(), "benchmark_settled", &[("mode", mode)]);
+                        frame_trace::emit(release_id.unwrap(), "benchmark_settled", &[("mode", mode)]);
                     }
                 }
                 executor.timer(Duration::from_millis(500)).await;
@@ -951,17 +1017,37 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                     })??;
                 }
                 if let Some(undo_count) = undo_count {
-                    view.update_in(cx, |view, _, cx| -> anyhow::Result<()> {
+                    let changed_vertices = view.update_in(cx, |view, _, cx| -> anyhow::Result<_> {
                         ensure!(view.edit_error.is_none(), "could not commit canvas gesture");
                         ensure!(
                             !view.editor.gesture_active()
                                 && view.editor.document().unwrap().history_lengths().0 == undo_count + 1,
                             "mode {mode}: canvas drag did not commit exactly one edit"
                         );
+                        let changed = mesh_before.as_ref()
+                            .map(|before| drag.as_ref().unwrap().verify_mesh_edit(view, before))
+                            .transpose()?;
                         view.editor.execute(EditorCommand::Undo)?;
                         view.redraw(cx);
-                        Ok(())
+                        Ok(changed)
                     })??;
+                    if let Some(changed) = changed_vertices {
+                        let deadline = Instant::now() + Duration::from_secs(2);
+                        while !view.update_in(cx, |view, _, _| deformation::frame_ready(view))? {
+                            ensure!(Instant::now() < deadline, "preview did not catch up after undo");
+                            executor.timer(Duration::from_millis(5)).await;
+                        }
+                        view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
+                            ensure!(
+                                drag.as_ref().unwrap().mesh_positions(view)? == *mesh_before.as_ref().unwrap()
+                                    && view.editor.document().unwrap().history_lengths().0 == undo_count,
+                                "mode {mode}: undo did not restore the mesh and history"
+                            );
+                            frame_trace::emit(release_id.unwrap(), "mesh_drag_verified",
+                                &[("mode", mode), ("changed_vertices", changed as u64)]);
+                            Ok(())
+                        })??;
+                    }
                 }
             }
             executor.timer(Duration::from_secs(2)).await;

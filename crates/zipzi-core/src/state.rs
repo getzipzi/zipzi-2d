@@ -113,6 +113,7 @@ pub struct DocumentState {
     content_id: ContentId,
     frame_input_id: ContentId,
     evaluation_layout_id: ContentId,
+    canvas_topology_id: ContentId,
     content: Arc<Content>,
 }
 
@@ -137,6 +138,7 @@ impl DocumentState {
             content_id,
             frame_input_id: content_id,
             evaluation_layout_id: content_id,
+            canvas_topology_id: content_id,
             content: Arc::new(Content {
                 id,
                 setup,
@@ -189,9 +191,13 @@ impl DocumentState {
     pub(crate) fn frame_input_id(&self) -> ContentId {
         self.frame_input_id
     }
-    /// Identity of the structural inputs shared by prepared evaluation and canvas topology.
+    /// Identity of the prepared evaluation, including the setup rig.
     pub fn evaluation_layout_id(&self) -> ContentId {
         self.evaluation_layout_id
+    }
+    /// Identity for canvas topology reuse across frame payload and bone setup edits.
+    pub fn canvas_topology_id(&self) -> ContentId {
+        self.canvas_topology_id
     }
     pub fn id(&self) -> &str {
         &self.content.id
@@ -267,6 +273,7 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     validation: CandidateValidation,
+    prepared_bone_pose: Option<crate::evaluation::PreparedEvaluation>,
     failure: Option<Status>,
 }
 
@@ -290,6 +297,7 @@ impl DocumentBuilder {
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
+            prepared_bone_pose: None,
             failure: None,
         }
     }
@@ -318,6 +326,7 @@ impl DocumentBuilder {
             return Err(failure.clone());
         }
         self.validation = CandidateValidation::NeedsValidation;
+        self.prepared_bone_pose = None;
         let result = command(self);
         if let Err(failure) = &result {
             self.failure = Some(failure.clone());
@@ -494,8 +503,17 @@ impl DocumentBuilder {
             let content_id = ContentId::new();
             let share_layout = self.validation == CandidateValidation::ValidatedWithSharedLayout;
             DocumentState {
+                canvas_topology_id: if self.prepared_bone_pose.is_some()
+                    || (share_layout && !self.canvas_labels_changed(&writes))
+                {
+                    self.base.canvas_topology_id
+                } else {
+                    content_id
+                },
                 read_cache: if share_layout {
                     self.base.read_cache.clone()
+                } else if let Some(pose) = self.prepared_bone_pose {
+                    Arc::new(self.base.read_cache.with_bone_pose(pose))
                 } else {
                     Arc::default()
                 },
@@ -514,6 +532,26 @@ impl DocumentBuilder {
             }
         };
         Ok(FrozenDocument { state, writes })
+    }
+
+    // The canvas selection index also stores names, which the evaluator does not use.
+    fn canvas_labels_changed(&self, writes: &WriteSet) -> bool {
+        fn label<'a>(content: &'a Content, record: &RecordWrite) -> Option<&'a str> {
+            let id = &record.id;
+            Some(match record.domain {
+                RecordDomain::Mesh => &content.meshes.get(id)?.name,
+                RecordDomain::Part => &content.parts.get(id)?.name,
+                RecordDomain::Transform => &content.transforms.get(id)?.name,
+                RecordDomain::Offscreen => &content.offscreens.get(id)?.name,
+                RecordDomain::Glue => &content.glues.get(id)?.name,
+                RecordDomain::Bone => &content.bones.get(id)?.bone.name,
+                _ => return None,
+            })
+        }
+        writes
+            .records()
+            .iter()
+            .any(|record| label(&self.base.content, record) != label(&self.content, record))
     }
 
     fn frame_inputs_changed(&self, writes: &WriteSet) -> bool {
@@ -614,9 +652,13 @@ impl DocumentBuilder {
                 || this.validate_motion_payload()?
                 || this.validate_frame_payload()?;
             if !share_layout {
-                this.normalize_touched()?;
-                this.validate_attachment_layouts()?;
-                this.content.validate(&this.base.content)?;
+                if let Some(pose) = this.prepare_bone_pose_payload()? {
+                    this.prepared_bone_pose = Some(pose);
+                } else {
+                    this.normalize_touched()?;
+                    this.validate_attachment_layouts()?;
+                    this.content.validate(&this.base.content)?;
+                }
             }
             if this.finish_scene_initializations()? {
                 this.content.validate(&this.base.content)?;

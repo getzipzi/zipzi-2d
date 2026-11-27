@@ -41,6 +41,20 @@ def composition(id, start, texture=123, present=None):
 
 
 class TraceReportTest(unittest.TestCase):
+    def test_preview_latched_during_its_composing_draw_has_no_ui_wait(self):
+        compose = composition(100, 4, present=10)
+        next(e for e in compose if e["stage"] == "ui_draw_begin")["at_ns"] = 2_500_000
+        records = capture(*request(10, 1, 0), *compose, event(10, "preview_latched", 2.9))
+        rows, summary = report.analyze(records)
+        self.assertEqual(rows[0]["ui_wait_ms"], 0)
+        self.assertEqual(rows[0]["input_to_present_ms"], 10)
+        self.assertFalse(summary["issues"])
+
+        late_latch = [e if e.get("stage") != "preview_latched"
+                      else event(10, "preview_latched", 4.5) for e in records]
+        _, summary = report.analyze(late_latch)
+        self.assertTrue(any("negative ui_wait_ms" in x for x in summary["issues"]))
+
     def test_windows_image_paint_does_not_invent_presentation_or_fps(self):
         raw = capture(*request(10, 1, 0), event(10, 'compose_image', 4, image=99))
         raw[0].update(platform='windows', automatic=True, samples=1, workloads=[1])
@@ -105,6 +119,22 @@ class TraceReportTest(unittest.TestCase):
         self.assertEqual(rows[0]["input_to_present_ms"], 10)
         self.assertEqual(rows[0]["composition_id"], 100)
         self.assertFalse(summary["issues"])
+
+    def test_input_window_and_new_preview_rates_use_their_own_timestamps(self):
+        raw = capture(
+            *request(10, 1, 0), *request(20, 2, 20, texture=456),
+            event(1, "benchmark_tick", 0, mode=1, sample=0, warmup=0, timer_late_ns=0),
+            event(2, "benchmark_tick", 20, mode=1, sample=1, warmup=0, timer_late_ns=0),
+            *composition(100, 3.5, present=5), *composition(200, 11, present=15),
+            *composition(300, 24, texture=456, present=30),
+        )
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        pan = summary["modes"]["pan"]
+        self.assertEqual(pan["actual_input_hz"], 50)
+        self.assertEqual(pan["window_present_fps"], 100)
+        self.assertEqual(pan["new_preview_present_fps"], 40)
+        self.assertEqual(pan["new_preview_present_interval_ms"]["p95"], 25)
 
     def test_recycled_pointer_never_relabels_old_frame(self):
         rows, _ = report.analyze(capture(*request(10, 1, 0), *composition(100, 4, present=10),
@@ -195,6 +225,54 @@ class TraceReportTest(unittest.TestCase):
     def test_missing_deformation_workload_is_not_a_success(self):
         _, summary = report.analyze(self.deformation_capture(modes=(5, 6, 7)))
         self.assertIn("one or more workloads are missing", summary["issues"])
+
+    def test_bone_workloads_require_a_verified_commit_and_undo(self):
+        raw = self.deformation_capture(modes=(11, 12, 13))
+        raw[0]["workloads"] = [11, 12, 13]
+        # Keep completion after the synthetic workloads and release checks.
+        next(e for e in raw if e.get("stage") == "benchmark_done")["at_ns"] = int(1500e6)
+        for mode in raw[0]["workloads"]:
+            release = mode * 1000 + 300
+            start = mode * 100 + 40
+            raw[-1:-1] = [event(release, "benchmark_release", start, mode=mode),
+                          event(release, "input_end", start + 2),
+                          event(release, "benchmark_settled", start + 7, mode=mode),
+                          event(release, "bone_drag_verified", start + 8, mode=mode,
+                                changed_drawables=9)]
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        for mode in summary["modes"].values():
+            self.assertEqual(mode["outcomes"], {"presented": 1})
+            self.assertEqual(mode["release"], {"dispatch_ms": 2, "current_preview_ms": 7,
+                                               "changed_drawables": 9})
+        incomplete = [e for e in raw if not (e.get("stage") == "bone_drag_verified"
+                                              and e["fields"]["mode"] == 12)]
+        _, summary = report.analyze(incomplete)
+        self.assertIn("bone_rotate: missing or duplicate verified release", summary["issues"])
+
+    def test_mesh_transforms_require_verified_geometry_edits(self):
+        raw = self.deformation_capture(modes=(5, 14, 15, 16))
+        raw[0]["workloads"] = [5, 14, 15, 16]
+        raw[0]["mesh_drag"] = {"transforms": True}
+        next(e for e in raw if e.get("stage") == "benchmark_done")["at_ns"] = int(2000e6)
+        for mode, vertices in ((5, 1), (14, 42), (15, 42), (16, 42)):
+            release = mode * 1000 + 300
+            start = mode * 100 + 40
+            raw[-1:-1] = [event(release, "benchmark_release", start, mode=mode),
+                          event(release, "input_end", start + 2),
+                          event(release, "benchmark_settled", start + 7, mode=mode),
+                          event(release, "mesh_drag_verified", start + 8, mode=mode,
+                                changed_vertices=vertices)]
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        self.assertEqual(summary["modes"]["mesh_single_vertex"]["release"]["changed_vertices"], 1)
+        self.assertEqual(summary["modes"]["mesh_scale"]["release"]["changed_vertices"], 42)
+        self.assertEqual(summary["modes"]["mesh_rotate"]["release"]["current_preview_ms"], 7)
+        self.assertEqual(summary["modes"]["mesh_move"]["release"]["dispatch_ms"], 2)
+        missing = [e for e in raw if not (e.get("stage") == "mesh_drag_verified"
+                                          and e["fields"]["mode"] == 14)]
+        _, summary = report.analyze(missing)
+        self.assertIn("mesh_scale: missing or duplicate verified release", summary["issues"])
 
     def test_quantiles_keep_outliers(self):
         self.assertEqual(report.quantiles([1] * 99 + [40])["max"], 40)

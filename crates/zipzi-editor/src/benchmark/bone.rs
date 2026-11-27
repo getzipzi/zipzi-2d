@@ -1,0 +1,426 @@
+//! Modeling setup-pose edits through the native canvas pointer handlers.
+use super::*;
+use std::collections::HashMap;
+use zipzi_core::{Drawable, skeleton::BoneLocal};
+use zipzi_editor_core::{CanvasGestureKind, ObjectKind, ObjectRef, PropertyScope, ViewportPoint};
+
+const TRANSLATE: u64 = 11;
+const ROTATE: u64 = 12;
+const SCALE_X: u64 = 13;
+
+pub(super) fn workloads() -> Vec<u64> {
+    vec![TRANSLATE, ROTATE, SCALE_X]
+}
+
+struct Drag {
+    mode: u64,
+    grip: Point<Pixels>,
+    origin: Point<Pixels>,
+    axis: [f32; 2],
+    gesture: CanvasGestureKind,
+}
+
+impl Drag {
+    fn position(&self, sample: usize) -> Point<Pixels> {
+        // Reverse without repeating a position at the turn, and keep the
+        // displacement away from the drag threshold and neutral pose.
+        let phase = (sample % 40).abs_diff(20) as f32 / 20.;
+        let distance = 6. + 12. * phase;
+        match self.mode {
+            TRANSLATE => self.grip + point(px(distance), px(-distance * 0.5)),
+            ROTATE => {
+                let (sin, cos) = (0.2 + 0.5 * phase).sin_cos();
+                let radius = self.grip.x - self.origin.x;
+                self.origin + point(radius * cos, radius * sin)
+            }
+            SCALE_X => self.grip + point(px(self.axis[0] * distance), px(self.axis[1] * distance)),
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn visible_artwork(drawable: &Drawable) -> bool {
+    drawable.enabled
+        && drawable.visible
+        && drawable.renderable
+        && drawable.opacity > 0.
+        && !drawable.indices.is_empty()
+}
+
+fn bone_setup(view: &EditorView, object: &ObjectRef) -> anyhow::Result<BoneLocal> {
+    view.editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .bone(&object.id)
+        .map(|bone| bone.setup)
+        .context("bone missing from the candidate document")
+}
+
+fn prepare(
+    view: &mut EditorView,
+    cx: &mut Context<EditorView>,
+) -> anyhow::Result<(ObjectRef, [Drag; 3])> {
+    let frame = &view.modeling_frame().context("no Modeling frame")?.canvas;
+    let scale = frame.transform.scale;
+    let metrics = frame.transform.metrics;
+    let bounds = view
+        .dock
+        .as_ref()
+        .unwrap()
+        .active_viewport()
+        .read(cx)
+        .benchmark_bounds()
+        .context("canvas has no bounds")?;
+    let model = view.editor.document().unwrap().skeletal_document();
+    let mut descendants = HashMap::<&str, usize>::new();
+    let mut candidates: Vec<_> = model
+        .bone_order()
+        .iter()
+        .filter_map(|id| model.bone(id))
+        .collect();
+    for bone in &candidates {
+        let mut parent = bone.parent_id.as_deref();
+        while let Some(id) = parent {
+            *descendants.entry(id).or_default() += 1;
+            parent = model.bone(id).and_then(|bone| bone.parent_id.as_deref());
+        }
+    }
+    // Keep source order for ties so randomized import IDs cannot change the target.
+    candidates.sort_by_key(|bone| {
+        std::cmp::Reverse(descendants.get(bone.id.as_str()).copied().unwrap_or(0))
+    });
+    let requested = std::env::var("ZIPZI_BENCH_BONE").ok();
+    if let Some(name) = &requested {
+        candidates.retain(|bone| &bone.name == name);
+        ensure!(candidates.len() == 1, "expected one bone named {name:?}");
+    }
+    let absolute = |p: ViewportPoint| bounds.origin + point(px(p.x), px(p.y));
+    let in_canvas = |p: Point<Pixels>| {
+        p.x >= bounds.left() + px(44.)
+            && p.x <= bounds.right() - px(44.)
+            && p.y >= bounds.top() + px(52.)
+            && p.y <= bounds.bottom() - px(80.)
+    };
+    for bone in candidates {
+        let object = ObjectRef::new(ObjectKind::Bone, &bone.id);
+        if view.editor.document().unwrap().property_scope(&object) != PropertyScope::Object {
+            continue;
+        }
+        view.editor
+            .execute(EditorCommand::SelectObject(object.clone()))?;
+        let overlay = view.editor.overlay();
+        let (Some(ring), Some([edge, ..])) = (overlay.bone_ring, overlay.bone_scale_edges) else {
+            continue;
+        };
+        let restrictions = overlay.bone_handle_restrictions;
+        if restrictions.translate.is_some()
+            || restrictions.rotate.is_some()
+            || restrictions.scale_x.is_some()
+        {
+            continue;
+        }
+        let origin = absolute(ring.origin);
+        let scale_a = absolute(edge.0);
+        let scale_center = scale_a + (absolute(edge.1) - scale_a) * 0.5;
+        let drags = [
+            Drag {
+                mode: TRANSLATE,
+                grip: origin,
+                origin,
+                axis: ring.direction,
+                gesture: CanvasGestureKind::Move,
+            },
+            Drag {
+                mode: ROTATE,
+                grip: origin + point(px(ring.radius), px(0.)),
+                origin,
+                axis: ring.direction,
+                gesture: CanvasGestureKind::Rotate,
+            },
+            Drag {
+                mode: SCALE_X,
+                grip: scale_center,
+                origin,
+                axis: ring.direction,
+                gesture: CanvasGestureKind::Scale,
+            },
+        ];
+        if !drags.iter().all(|drag| {
+            in_canvas(drag.grip)
+                && [0, 20]
+                    .into_iter()
+                    .all(|sample| in_canvas(drag.position(sample)))
+        }) {
+            continue;
+        }
+        let baseline = view.editor.evaluated_frame().context("no setup pose")?;
+        let trace = PathBuf::from(std::env::var_os("ZIPZI_FRAME_TRACE").unwrap());
+        let fixture = serde_json::json!({
+            "name": bone.name, "descendants": descendants.get(bone.id.as_str()).copied().unwrap_or(0),
+            "bones": model.bone_order().len(), "meshes": model.mesh_order().len(),
+            "constraints": model.skeletal_constraint_order().len(), "motions": model.motion_order().len(),
+            "visible_drawables": baseline.drawables.iter().filter(|d| visible_artwork(d)).count(),
+            "physical_size": metrics.physical_size(), "logical_size": [metrics.width, metrics.height],
+            "scale_factor": metrics.scale_factor, "zoom": scale,
+            "grips": drags.iter().map(|drag| {
+                let p = drag.grip - bounds.origin;
+                (drag.mode, [p.x.as_f32(), p.y.as_f32()])
+            }).collect::<Vec<_>>(),
+        });
+        std::fs::write(
+            trace.with_file_name("bone-fixture.json"),
+            serde_json::to_vec_pretty(&fixture)?,
+        )?;
+        view.redraw(cx);
+        return Ok((object, drags));
+    }
+    anyhow::bail!("no setup-pose bone with all grips in the canvas (requested {requested:?})")
+}
+
+async fn wait_for_preview(
+    view: &WeakEntity<EditorView>,
+    cx: &mut AsyncWindowContext,
+) -> anyhow::Result<()> {
+    let executor = cx.background_executor().clone();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !view.update_in(cx, |view, _, _| deformation::frame_ready(view))? {
+        ensure!(
+            Instant::now() < deadline,
+            "timed out waiting for the current bone preview"
+        );
+        executor.timer(Duration::from_millis(5)).await;
+    }
+    Ok(())
+}
+
+pub(super) async fn run(
+    view: &WeakEntity<EditorView>,
+    cx: &mut AsyncWindowContext,
+    config: &Config,
+) -> anyhow::Result<()> {
+    wait_for_preview(view, cx).await?;
+    let (object, drags) = view.update_in(cx, |view, _, cx| prepare(view, cx))??;
+    let executor = cx.background_executor().clone();
+    let interval = Duration::from_secs_f64(1. / f64::from(config.hz));
+    for drag in drags {
+        wait_for_preview(view, cx).await?;
+        executor.timer(Duration::from_millis(250)).await;
+        let (baseline, setup, undo_count) =
+            view.update_in(cx, |view, _, _| -> anyhow::Result<_> {
+                Ok((
+                    view.editor.evaluated_frame().unwrap(),
+                    bone_setup(view, &object)?,
+                    view.editor.document().unwrap().history_lengths().0,
+                ))
+            })??;
+        cx.update(|window, cx| {
+            dispatch_pointer(
+                window,
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: drag.grip,
+                    click_count: 1,
+                    modifiers: Default::default(),
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            )
+        })?;
+        let capture = view.update_in(cx, |view, _, _| -> anyhow::Result<_> {
+            ensure!(
+                view.edit_error.is_none()
+                    && view.editor.overlay().active_gesture == Some(drag.gesture),
+                "mode {} did not capture the intended bone grip: {:?}",
+                drag.mode,
+                view.edit_error
+            );
+            let capture = view
+                .editor
+                .current_viewport_interaction()
+                .context("bone drag was not captured")?;
+            ensure!(
+                view.editor.document().unwrap().context().selection.as_ref() == Some(&object),
+                "bone drag captured a different object"
+            );
+            Ok(capture)
+        })??;
+
+        // Real pointer motion can start below the drag threshold. Exercise the
+        // captured surface's redraw before measuring pose-changing inputs.
+        cx.update(|window, cx| {
+            dispatch_pointer(
+                window,
+                MouseMoveEvent {
+                    position: drag.grip + point(px(1.), px(0.)),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Default::default(),
+                }
+                .to_platform_input(),
+                cx,
+            )
+        })?;
+        view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
+            let document = view.editor.document().unwrap();
+            ensure!(
+                view.edit_error.is_none()
+                    && view.editor.current_viewport_interaction() == Some(capture)
+                    && !document.has_pending_edit()
+                    && document.history_lengths().0 == undo_count
+                    && bone_setup(view, &object)? == setup,
+                "mode {} changed the pose, history or capture below the drag threshold",
+                drag.mode
+            );
+            Ok(())
+        })??;
+
+        let mut deadline = Instant::now() + interval;
+        let mut position = drag.grip;
+        let mut candidate = setup;
+        for sample in 0..config.samples + config.warmup {
+            executor
+                .timer(deadline.saturating_duration_since(Instant::now()))
+                .await;
+            let late = Instant::now().saturating_duration_since(deadline);
+            position = drag.position(sample);
+            let input = frame_trace::InputScope::begin(100 + drag.mode);
+            frame_trace::emit(
+                input.id(),
+                "benchmark_tick",
+                &[
+                    ("mode", drag.mode),
+                    ("sample", sample as u64),
+                    ("warmup", u64::from(sample < config.warmup)),
+                    ("timer_late_ns", late.as_nanos() as u64),
+                ],
+            );
+            frame_trace::emit(
+                input.id(),
+                "benchmark_pointer",
+                &[
+                    ("x_millipx", (position.x.as_f32() * 1000.) as u64),
+                    ("y_millipx", (position.y.as_f32() * 1000.) as u64),
+                ],
+            );
+            cx.update(|window, cx| -> anyhow::Result<()> {
+                ensure!(
+                    window.is_visible() && window.is_window_active(),
+                    "benchmark window lost visibility or focus"
+                );
+                dispatch_pointer(
+                    window,
+                    MouseMoveEvent {
+                        position,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Default::default(),
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                Ok(())
+            })??;
+            drop(input);
+            let next = view.update_in(cx, |view, _, _| -> anyhow::Result<BoneLocal> {
+                ensure!(
+                    view.edit_error.is_none() && view.editor.viewport_interaction_valid(capture),
+                    "mode {} sample {sample}: bone drag interrupted: {:?}",
+                    drag.mode,
+                    view.edit_error
+                );
+                bone_setup(view, &object)
+            })??;
+            ensure!(
+                next != candidate,
+                "mode {} sample {sample}: bone candidate did not change",
+                drag.mode
+            );
+            candidate = next;
+            deadline += interval;
+            if deadline < Instant::now() {
+                deadline = Instant::now() + interval;
+            }
+        }
+
+        let release = frame_trace::InputScope::begin(200 + drag.mode);
+        frame_trace::emit(release.id(), "benchmark_release", &[("mode", drag.mode)]);
+        let release_id = release.id();
+        cx.update(|window, cx| {
+            dispatch_pointer(
+                window,
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    modifiers: Default::default(),
+                }
+                .to_platform_input(),
+                cx,
+            )
+        })?;
+        drop(release);
+        wait_for_preview(view, cx).await?;
+        frame_trace::emit(release_id, "benchmark_settled", &[("mode", drag.mode)]);
+
+        view.update_in(cx, |view, _, cx| -> anyhow::Result<()> {
+            let document = view.editor.document().unwrap();
+            ensure!(
+                view.edit_error.is_none()
+                    && view.editor.current_viewport_interaction().is_none()
+                    && !document.has_pending_edit()
+                    && document.history_lengths().0 == undo_count + 1,
+                "mode {} did not commit exactly one edit: {:?}",
+                drag.mode,
+                view.edit_error
+            );
+            let edited = bone_setup(view, &object)?;
+            let changed_channel = match drag.mode {
+                TRANSLATE => edited.x != setup.x || edited.y != setup.y,
+                ROTATE => edited.rotation != setup.rotation,
+                SCALE_X => edited.scale_x != setup.scale_x,
+                _ => unreachable!(),
+            };
+            ensure!(
+                changed_channel && edited == candidate,
+                "mode {} did not change the intended bone channel",
+                drag.mode
+            );
+            let after = view.editor.evaluated_frame().unwrap();
+            let baseline_by_id: HashMap<_, _> =
+                baseline.drawables.iter().map(|d| (&d.id, d)).collect();
+            let changed_drawables = after
+                .drawables
+                .iter()
+                .filter(|d| {
+                    visible_artwork(d)
+                        && baseline_by_id
+                            .get(&d.id)
+                            .is_some_and(|old| old.positions != d.positions)
+                })
+                .count();
+            ensure!(
+                changed_drawables > 0,
+                "mode {} did not change visible artwork geometry",
+                drag.mode
+            );
+            view.editor.execute(EditorCommand::Undo)?;
+            let document = view.editor.document().unwrap();
+            ensure!(
+                document.history_lengths().0 == undo_count && bone_setup(view, &object)? == setup,
+                "mode {} did not restore its setup pose on undo",
+                drag.mode
+            );
+            frame_trace::emit(
+                release_id,
+                "bone_drag_verified",
+                &[
+                    ("mode", drag.mode),
+                    ("changed_drawables", changed_drawables as u64),
+                ],
+            );
+            view.redraw(cx);
+            Ok(())
+        })??;
+    }
+    Ok(())
+}

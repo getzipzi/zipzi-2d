@@ -12,9 +12,11 @@ import json
 import math
 from pathlib import Path
 
+BONE_MODES = {11: "bone_translate", 12: "bone_rotate", 13: "bone_scale_x"}
+MESH_MODES = {5: "mesh_single_vertex", 6: "mesh_multi_vertex",
+              14: "mesh_scale", 15: "mesh_rotate", 16: "mesh_move"}
 MODES = {1: "pan", 2: "zoom", 3: "opacity", 4: "parameter_slider",
-         5: "mesh_single_vertex", 6: "mesh_multi_vertex",
-         7: "warp_deformer", 8: "rotation_deformer"}
+         7: "warp_deformer", 8: "rotation_deformer", **MESH_MODES, **BONE_MODES}
 # Each metric is a difference on ONE correlated request, never a sum of percentiles.
 PAIRS = {
     "input_handler_ms": ("input_begin", "input_end"),
@@ -201,6 +203,11 @@ def analyze(records, budget_ms=1000 / 120):
                 start = "drawable_wait_begin"
             if start in times and end in times:
                 value = (times[end] - times[start]) / 1e6
+                if (name == "ui_wait_ms" and value < 0
+                        and times[end] <= times.get("preview_latched", -1)
+                        <= times[start] <= times.get("ui_draw_end", -1)):
+                    # The composing draw was already in progress at adoption.
+                    value = 0.0
                 if value < 0:
                     issues.append(f"negative {name} for request {request_id}; check clock/correlation")
                 row[name] = value
@@ -239,6 +246,7 @@ def analyze(records, budget_ms=1000 / 120):
             return (len(times) - 1) * 1e9 / (times[-1] - times[0]) if len(times) > 1 else None
         summary["modes"][mode] = {
             "rows": len(selected), "inputs": len(ticks),
+            "actual_input_hz": fps(tick_times),
             "window_present_fps": fps(window_timestamps),
             "new_preview_present_fps": fps(timestamps),
             "window_present_interval_ms": quantiles([(b - a) / 1e6 for a, b in zip(window_timestamps, window_timestamps[1:])]),
@@ -272,6 +280,33 @@ def analyze(records, budget_ms=1000 / 120):
     expected_modes = {MODES[i] for i in workload_ids if i in MODES}
     if metadata.get("automatic") and not expected_modes.issubset(summary["modes"]):
         issues.append("one or more workloads are missing")
+    for mode_id in workload_ids:
+        if mode_id in BONE_MODES:
+            mode = BONE_MODES[mode_id]
+            verified_stage, change_field = "bone_drag_verified", "changed_drawables"
+        elif mode_id in MESH_MODES and (metadata.get("mesh_drag") or {}).get("transforms"):
+            mode = MESH_MODES[mode_id]
+            verified_stage, change_field = "mesh_drag_verified", "changed_vertices"
+        else:
+            continue
+        if mode not in summary["modes"]:
+            continue
+        releases = [g for g in groups.values() if g.get("benchmark_release", {}).get("fields", {}).get("mode") == mode_id]
+        required = ("input_end", "benchmark_settled", verified_stage)
+        if len(releases) != 1 or not all(stage in releases[0] for stage in required):
+            issues.append(f"{mode}: missing or duplicate verified release")
+            continue
+        release = releases[0]
+        start, end, settled, verified = (release[stage]["at_ns"] for stage in ("benchmark_release", *required))
+        changed = release[verified_stage]["fields"].get(change_field, 0)
+        if not start <= end <= settled <= verified or changed <= 0:
+            issues.append(f"{mode}: invalid release timings or unchanged geometry")
+            continue
+        summary["modes"][mode]["release"] = {
+            "dispatch_ms": (end - start) / 1e6,
+            "current_preview_ms": (settled - start) / 1e6,
+            change_field: changed,
+        }
     return rows, summary
 
 
@@ -300,8 +335,16 @@ def main():
     (args.output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
     for mode, data in summary["modes"].items():
         print(f"{mode}: {data['outcomes']}")
+        rates = {label: round(data[key], 2) for label, key in (
+            ("input_hz", "actual_input_hz"), ("window_fps", "window_present_fps"),
+            ("new_preview_fps", "new_preview_present_fps"),
+        ) if data[key] is not None}
+        if rates and mode != "manual":
+            print(f"  rates: {rates}")
         for metric in ("scene_ms", "mailbox_ms", "preview_gpu_ms", "ui_draw_ms", "input_to_submit_ms", "input_to_present_ms"):
             print(f"  {metric}: {data['metrics_ms'][metric]}")
+        if "release" in data:
+            print(f"  release: {data['release']}")
     for issue in summary["issues"]:
         print(f"INCOMPLETE: {issue}")
     return bool(summary["issues"])

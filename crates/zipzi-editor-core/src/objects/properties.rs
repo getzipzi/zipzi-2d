@@ -262,6 +262,9 @@ impl super::ObjectIndex {
     ) -> bool {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.object_index_refresh");
+        if object.kind == ObjectKind::Bone {
+            return self.refresh_bone_properties(model, object);
+        }
         if object.kind == ObjectKind::PhysicsGroup {
             return self.refresh_physics_preview(model, object);
         }

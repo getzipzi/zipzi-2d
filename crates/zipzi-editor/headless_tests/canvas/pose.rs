@@ -47,6 +47,158 @@ fn present_motion(
 }
 
 #[gpui_kit::test]
+fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
+    cx: &mut TestAppContext,
+) {
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, property::bone};
+
+    let (document, assets) = document_fixture::animation_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let (bone_id, history) = h.view.update(cx, |view, cx| {
+        let document = view.editor.active_id().unwrap();
+        let plan = view
+            .editor
+            .plan_scene_object_creation_in(
+                PaletteProjection::Organization,
+                SceneObjectType::Bone,
+                "Forearm".into(),
+                &[],
+            )
+            .unwrap();
+        view.editor
+            .execute_scene_object_creation(document, &plan)
+            .unwrap();
+        let bone_id = view
+            .editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone_order()[0]
+            .clone();
+        view.editor
+            .execute(EditorCommand::SelectObject(ObjectRef::new(
+                ObjectKind::Bone,
+                &bone_id,
+            )))
+            .unwrap();
+        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.redraw(cx);
+        (bone_id, view.editor.document().unwrap().history_lengths())
+    });
+    super::common::present_canvas(&h, cx);
+    let origin = cx
+        .update_window(h.window, |_, window, cx| {
+            let origin = h.view.read(cx).editor.overlay().bone_ring.unwrap().origin;
+            window.find("canvas-body").bounds().origin + point(px(origin.x), px(origin.y))
+        })
+        .unwrap();
+    let move_to = |offset| {
+        MouseMoveEvent {
+            position: origin + point(px(offset), px(0.)),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Default::default(),
+        }
+        .to_platform_input()
+    };
+    cx.update_window(h.window, |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: origin,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        let capture = h
+            .view
+            .read(cx)
+            .editor
+            .current_viewport_interaction()
+            .unwrap();
+        window.dispatch_event(move_to(1.), cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.current_viewport_interaction(), Some(capture));
+        let document = editor.document().unwrap();
+        assert!(!document.has_pending_edit());
+        assert_eq!(document.history_lengths(), history);
+        window.dispatch_event(move_to(8.), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let property_x = |view: &crate::EditorView| {
+        let target = crate::properties::target(&view.editor).unwrap();
+        view.property_forms.entries[&target].fields[&bone::X.key]
+            .raw
+            .clone()
+    };
+    let first = h.view.read_with(cx, |view, _| {
+        assert!(view.editor.document().unwrap().has_pending_edit());
+        property_x(view)
+    });
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
+    cx.update_window(h.window, |_, window, cx| {
+        window.dispatch_event(move_to(16.), cx);
+        h.view.update(cx, |view, cx| {
+            let request = view
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .expect("bone move did not request a preview");
+            view.receive_viewport_frame(
+                crate::preview::Frame {
+                    binding: Some(request.binding),
+                    trace_id: request.trace_id,
+                    revision: request.revision,
+                    canvas: request.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                cx,
+            );
+            assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(notifications.get(), 0);
+    assert_ne!(h.view.read_with(cx, |view, _| property_x(view)), first);
+    cx.update_window(h.window, |_, window, cx| {
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: origin + point(px(16.), px(0.)),
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    h.view.read_with(cx, |view, _| {
+        let document = view.editor.document().unwrap();
+        assert!(!document.has_pending_edit());
+        assert_eq!(document.history_lengths().0, history.0 + 1);
+        assert_ne!(
+            document.skeletal_document().bone(&bone_id).unwrap().setup.x,
+            0.
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);

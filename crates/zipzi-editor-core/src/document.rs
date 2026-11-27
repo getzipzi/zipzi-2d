@@ -869,7 +869,7 @@ impl Document {
         };
         let source = snapshot.source;
         let model = snapshot.snapshot.document();
-        let layout = model.evaluation_layout_id();
+        let layout = model.canvas_topology_id();
         let mut current = self.canvas_topology.lock().unwrap();
         let mut cached_source = self.canvas_topology_source.lock().unwrap();
         if let Some(value) = current.as_mut() {
