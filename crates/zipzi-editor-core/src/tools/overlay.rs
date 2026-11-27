@@ -131,6 +131,8 @@ pub struct OverlaySnapshot {
     pub active_handle_radians: f32,
     /// Context for a hovered control, separate from edit errors and parameter previews.
     pub point_unavailable: Option<String>,
+    /// Topmost transform ring around the selected bone in logical viewport pixels.
+    pub bone_ring: Option<(ViewportPoint, f32)>,
     pub gizmo_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Bezier curves remain a backdrop to the stronger tangent controls.
     pub bezier_lines: Vec<(ViewportPoint, ViewportPoint)>,

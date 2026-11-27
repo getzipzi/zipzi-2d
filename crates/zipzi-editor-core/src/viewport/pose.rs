@@ -414,14 +414,12 @@ impl Editor {
                         .is_some_and(|handle| distance2(point, handle) <= 5_f32.powi(2))
             })
             .map(|bone| (bone, BoneHandle::Length));
-        let ring = || {
-            scene
-                .skeleton
-                .bones
-                .iter()
-                .find(|bone| selected(bone) && bone.ring_hit(frame.transform, point))
-                .map(|bone| (bone, BoneHandle::Rotation))
-        };
+        let transform_handle = scene
+            .skeleton
+            .bones
+            .iter()
+            .find(|bone| selected(bone))
+            .and_then(|bone| Some((bone, bone.transform_hit(frame.transform, point)?)));
         let picked = || {
             let HitTarget::Object(object) =
                 session.modeling.tools.canvas_hit(document, frame, point)?
@@ -449,7 +447,7 @@ impl Editor {
             };
             Some((bone, handle))
         };
-        let Some((bone, handle)) = length.or_else(ring).or_else(picked) else {
+        let Some((bone, handle)) = transform_handle.or(length).or_else(picked) else {
             return Ok(None);
         };
         let object = bone.object.clone();
@@ -1227,12 +1225,10 @@ fn animation_bone_at<'a>(
 ) -> Option<(&'a CanvasBone, Option<BoneHandle>)> {
     let selected =
         |bone: &CanvasBone| selection == Some(&bone.object) && states.state(&bone.object).visible();
-    if let Some(bone) = skeleton
-        .bones
-        .iter()
-        .find(|bone| selected(bone) && bone.ring_hit(transform, point))
+    if let Some(bone) = skeleton.bones.iter().find(|bone| selected(bone))
+        && let Some(handle) = bone.transform_hit(transform, point)
     {
-        return Some((bone, Some(BoneHandle::Rotation)));
+        return Some((bone, Some(handle)));
     }
     let (bone, class, _, _) = skeleton
         .hits(point, transform, states, |_| true, true)

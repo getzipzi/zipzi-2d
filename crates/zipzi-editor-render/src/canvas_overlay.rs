@@ -2,9 +2,8 @@
 //! Coordinates and stroke widths are logical pixels, colors are straight RGBA.
 use anyhow::{Result, ensure};
 use zipzi_editor_core::{
-    OverlayBone,
-    GluePointState, OverlaySnapshot, OverlayVertex, OverlayVertexKind as K, ViewportPoint,
-    canvas_style as style,
+    GluePointState, OverlayBone, OverlaySnapshot, OverlayVertex, OverlayVertexKind as K,
+    ViewportPoint, canvas_style as style,
 };
 
 pub type Color = [f32; 4];
@@ -669,6 +668,26 @@ impl CanvasDrawList {
                 b.bone_hover_anchor(shape);
             }
         }
+        if options.lines
+            && let Some((origin, radius)) = overlay.bone_ring
+        {
+            b.marker(
+                pt(origin),
+                [radius + 1.; 2],
+                radius + 1.,
+                3.,
+                [0.; 4],
+                alpha(p.hollow, 0.9),
+            );
+            b.marker(
+                pt(origin),
+                [radius; 2],
+                radius,
+                1.8,
+                [0.; 4],
+                p.deformer_frame,
+            );
+        }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];
             let max = [a.x.max(c.x), a.y.max(c.y)];
@@ -1058,7 +1077,12 @@ impl Builder {
             }
         }
         let [r, g, b, _] = fill;
-        let center = [0.15 + 0.15 * r, 0.15 + 0.15 * g, 0.15 + 0.15 * b, center_opacity];
+        let center = [
+            0.15 + 0.15 * r,
+            0.15 + 0.15 * g,
+            0.15 + 0.15 * b,
+            center_opacity,
+        ];
         self.push(CanvasPrimitive {
             geometry: [o[0], o[1], radius, radius],
             parameters: [7., radius, radius * 0.30, 0.],

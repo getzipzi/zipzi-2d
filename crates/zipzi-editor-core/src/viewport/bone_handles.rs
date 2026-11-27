@@ -5,8 +5,9 @@ use crate::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneRotationBasis, BoneWorld};
 
-const ROTATION_RING: f32 = 24.;
-const RING_HIT_WIDTH: f32 = 4.;
+const ROTATION_RING: f32 = 22.;
+const PAD_RADIUS: f32 = 17.;
+const RING_OUTER_RADIUS: f32 = 28.;
 const DRAG_THRESHOLD: f32 = 2.;
 
 struct RotationDrag {
@@ -80,9 +81,19 @@ impl RotationDrag {
 }
 
 impl CanvasBone {
-    pub(crate) fn ring_hit(&self, transform: ViewportTransform, point: ViewportPoint) -> bool {
-        (distance2(transform.to_viewport(self.origin), point).sqrt() - ROTATION_RING).abs()
-            <= RING_HIT_WIDTH
+    pub(super) fn transform_hit(
+        &self,
+        transform: ViewportTransform,
+        point: ViewportPoint,
+    ) -> Option<BoneHandle> {
+        let d = distance2(transform.to_viewport(self.origin), point);
+        if d <= PAD_RADIUS.powi(2) {
+            Some(BoneHandle::Joint)
+        } else if d <= RING_OUTER_RADIUS.powi(2) {
+            Some(BoneHandle::Rotation)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn rotation_ring(
@@ -90,22 +101,7 @@ impl CanvasBone {
         transform: ViewportTransform,
         overlay: &mut OverlaySnapshot,
     ) {
-        let origin = transform.to_viewport(self.origin);
-        let points = (0..=32).map(|i| {
-            let angle = (i as f32) * std::f32::consts::TAU / 32.;
-            let (sin, cos) = angle.sin_cos();
-            ViewportPoint {
-                x: origin.x + cos * ROTATION_RING,
-                y: origin.y + sin * ROTATION_RING,
-            }
-        });
-        let mut previous = None;
-        for point in points {
-            if let Some(a) = previous {
-                overlay.gizmo_lines.push((a, point));
-            }
-            previous = Some(point);
-        }
+        overlay.bone_ring = Some((transform.to_viewport(self.origin), ROTATION_RING));
     }
 
     pub(crate) fn overlay(
@@ -333,7 +329,7 @@ impl CanvasBone {
     ) -> Option<ViewportPoint> {
         let origin = transform.to_viewport(self.origin);
         let tip = transform.to_viewport(self.tip);
-        if distance2(origin, tip) >= 14_f32.powi(2) {
+        if distance2(origin, tip) >= (RING_OUTER_RADIUS + 7.).powi(2) {
             return Some(tip);
         }
         let [x, y] = world.x_axis;
@@ -341,7 +337,7 @@ impl CanvasBone {
         if norm <= 1e-10 {
             return None;
         }
-        let d = f64::from(14. * self.length.signum());
+        let d = f64::from((RING_OUTER_RADIUS + 7.) * self.length.signum());
         Some(ViewportPoint {
             x: origin.x + (d * x / norm) as f32,
             y: origin.y - (d * y / norm) as f32,
