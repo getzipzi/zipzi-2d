@@ -139,30 +139,25 @@ pub(super) fn evaluate(
             }
 
             if let Some(rig) = &prepared.rig {
-                match rig.rigid_attachment_geometry(mesh_index, mesh.vertex_ids.len(), channels) {
-                    Ok(Some(geometry)) => {
-                        for (index, p) in d.positions.iter_mut().enumerate() {
-                            *p = geometry.position(index, mesh.base_positions[index], *p);
-                        }
-                    }
-                    Ok(None) => (),
-                    Err(status) => return status,
-                }
-            }
-            if mesh.skinning.is_some() {
-                let rig = prepared.rig.as_ref().expect("skinned Mesh has a rig");
-                if let Err(status) =
-                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, channels)
-                {
+                if let Err(status) = rig.evaluate_mesh_geometry(
+                    mesh_index,
+                    mesh,
+                    bone_worlds,
+                    &mut d.positions,
+                    channels,
+                ) {
                     return status;
                 }
-            } else if let Some(offsets) = channels.and_then(|channels| channels.deforms.get(id)) {
-                if offsets.len() != d.positions.len() * 2 {
-                    return Status::error("INVALID_MESH_DEFORM_SIZE", id);
-                }
-                for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
-                    point.x += offset[0];
-                    point.y += offset[1];
+            }
+            if mesh.skinning.is_none() {
+                if let Some(offsets) = channels.and_then(|channels| channels.deforms.get(id)) {
+                    if offsets.len() != d.positions.len() * 2 {
+                        return Status::error("INVALID_MESH_DEFORM_SIZE", id);
+                    }
+                    for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
+                        point.x += offset[0];
+                        point.y += offset[1];
+                    }
                 }
             }
             if let super::prepared::SpaceParent::Bone(slot) = parent {

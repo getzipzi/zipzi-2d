@@ -193,40 +193,64 @@ impl Document {
         self.invalidate_projection(targets.iter().any(|target| target.kept_children.is_some()));
         let pending = self.pending.as_mut().unwrap();
         pending.changed.take();
-        for (index, target) in targets.iter().enumerate() {
-            if let Some(positions) = mesh_positions.remove(&index) {
-                pending
-                    .edit
-                    .apply(|sdk| target.write_mesh(sdk, positions))?;
-                continue;
-            }
-            let shape = || {
-                pending
-                    .edit
-                    .candidate_document()
-                    .transform(&target.object.id)
-                    .and_then(|t| t.warp())
-                    .map(|w| (w.rows, w.columns))
-            };
-            let before = shape();
-            pending.edit.apply(|sdk| preview(target, sdk))?;
-            let after = pending
-                .edit
-                .candidate_document()
-                .transform(&target.object.id)
-                .and_then(|t| t.warp())
-                .map(|w| (w.rows, w.columns));
-            if before != after {
-                pending.topology_changed = true;
-                let old = self.canvas_topology.get_mut().unwrap().take();
-                let old_source = self.canvas_topology_source.get_mut().unwrap().take();
-                if let Some(old) = old {
-                    *self.previous_canvas_topology.get_mut().unwrap() = Some(old);
-                    *self.previous_canvas_source.get_mut().unwrap() =
-                        old_source.map(|(source, _)| source);
+        let warp_shapes = |pending: &PendingEdit| {
+            let document = pending.edit.candidate_document();
+            targets
+                .iter()
+                .filter(|t| t.mesh.is_none())
+                .map(|target| {
+                    document
+                        .transform(&target.object.id)
+                        .and_then(|t| t.warp())
+                        .map(|w| (w.rows, w.columns))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = targets
+            .iter()
+            .any(|target| target.mesh.is_none())
+            .then(|| warp_shapes(pending));
+        let mut apply = |sdk: &mut zipzi_sdk::Commands<'_>| -> Result<()> {
+            for (index, target) in targets.iter().enumerate() {
+                if let Some(positions) = mesh_positions.remove(&index) {
+                    target.write_mesh(sdk, positions)?;
+                } else {
+                    preview(target, sdk)?;
                 }
-                *self.changed_canvas_meshes.get_mut().unwrap() = None;
             }
+            Ok(())
+        };
+        if targets.iter().any(|target| {
+            target
+                .mesh
+                .as_ref()
+                .is_some_and(|m| m.has_base_dependencies)
+        }) {
+            // Recompute bone-local points and sequence frames from the press values
+            // so repeated previews cannot accumulate rounding or create no-op edits.
+            pending.edit.preview_from_baseline(|sdk| {
+                apply(sdk).map_err(|error| {
+                    error
+                        .downcast_ref::<zipzi_core::Status>()
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            zipzi_core::Status::error("EDITOR_COMMAND", error.to_string())
+                        })
+                })
+            })?;
+        } else {
+            pending.edit.apply(apply)?;
+        }
+        if before.is_some_and(|before| before != warp_shapes(pending)) {
+            pending.topology_changed = true;
+            let old = self.canvas_topology.get_mut().unwrap().take();
+            let old_source = self.canvas_topology_source.get_mut().unwrap().take();
+            if let Some(old) = old {
+                *self.previous_canvas_topology.get_mut().unwrap() = Some(old);
+                *self.previous_canvas_source.get_mut().unwrap() =
+                    old_source.map(|(source, _)| source);
+            }
+            *self.changed_canvas_meshes.get_mut().unwrap() = None;
         }
         if let Some((revision, index)) = self.object_index.get_mut().unwrap() {
             if *revision == previous_revision {

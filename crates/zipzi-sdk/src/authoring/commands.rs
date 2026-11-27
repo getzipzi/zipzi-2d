@@ -102,6 +102,7 @@ impl<'a> Commands<'a> {
         })
     }
     /// Absolute base positions in the mesh's local space, addressed by stable IDs.
+    /// Move the bind points and position channels of image sequences with the base geometry.
     pub fn set_vertex_positions(
         &mut self,
         mesh_id: &str,
@@ -127,6 +128,8 @@ impl<'a> Commands<'a> {
                 .map(|(i, id)| (*id, i))
                 .collect();
             let mut seen = HashSet::new();
+            let skeletal = this.builder.rig().is_some();
+            let mut displacements = Vec::new();
             for (id, position) in updates {
                 if !seen.insert(*id) {
                     return Err(error("DUPLICATE_VERTEX", "Duplicate vertex update"));
@@ -137,7 +140,20 @@ impl<'a> Commands<'a> {
                 let slot = slots
                     .get(id)
                     .ok_or_else(|| error("MISSING_VERTEX", "Unknown vertex ID"))?;
+                let base = mesh.base_positions[*slot];
+                if skeletal && base != *position {
+                    displacements.push((
+                        *slot,
+                        [
+                            f64::from(position.x) - f64::from(base.x),
+                            f64::from(position.y) - f64::from(base.y),
+                        ],
+                    ));
+                }
                 mesh.base_positions[*slot] = *position;
+            }
+            if !displacements.is_empty() {
+                this.move_skeletal_base_positions(&mut mesh, &displacements)?;
             }
             this.builder.replace_mesh(mesh)
         })

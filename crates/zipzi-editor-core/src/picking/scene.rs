@@ -256,6 +256,21 @@ impl CanvasScene {
         let mut scene = self.clone();
         let values = self.parameter_values();
         let doc = document.model();
+        let skeletal = doc.rig().and_then(|rig| {
+            let prepared = doc.prepared_rig().ok().flatten()?;
+            let worlds = rig
+                .bones
+                .iter()
+                .map(|b| self.skeleton.worlds.get(&b.id).copied())
+                .collect::<Option<Vec<_>>>()?;
+            let slots: HashMap<_, _> = doc
+                .mesh_order()
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (id.as_str(), i))
+                .collect();
+            Some((prepared, worlds, slots))
+        });
         let mut meshes = self.meshes.to_vec();
         for id in meshes_to_restore {
             let Some(&slot) = self.mesh_slots.get(id) else {
@@ -263,8 +278,11 @@ impl CanvasScene {
             };
             let mesh = doc.mesh(id).unwrap();
             let space = crate::control_edit::ControlSpace::new(document, self, mesh.parent())?;
-            let local = zipzi_core::evaluation::authoring_mesh_positions(&*doc, id, values)
+            let mut local = zipzi_core::evaluation::authoring_mesh_positions(&*doc, id, values)
                 .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+            if let Some((rig, worlds, slots)) = &skeletal {
+                rig.evaluate_mesh_geometry(slots[id], mesh, worlds, &mut local, None)?;
+            }
             let m = Arc::make_mut(&mut meshes[slot]);
             m.vertices = mesh
                 .vertex_ids

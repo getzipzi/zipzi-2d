@@ -2,6 +2,67 @@ use super::*;
 use crate::manual_mesh_transfer::{ManualMeshSource, MeshTransfer};
 use crate::{ManualMeshOperation, ManualMeshOutcome, MeshCreateSpec, MeshGeometry};
 impl Commands<'_> {
+    pub(super) fn move_skeletal_base_positions(
+        &mut self,
+        mesh: &mut Mesh,
+        displacements: &[(usize, [f64; 2])],
+    ) -> Result<(), Status> {
+        if let Some(skinning) = &mut mesh.skinning {
+            let document = self.builder.preview()?;
+            let rig = document.rig().expect("admitted skinning");
+            let prepared = document.prepared_rig().map_err(Clone::clone)?.unwrap();
+            let worlds: HashMap<_, _> = rig
+                .bones
+                .iter()
+                .zip(prepared.bind_worlds())
+                .map(|(bone, world)| (bone.id.as_str(), world))
+                .collect();
+            let deltas: HashMap<_, _> = displacements
+                .iter()
+                .map(|&(slot, delta)| (mesh.vertex_ids[slot], delta))
+                .collect();
+            for vertex in &mut std::sync::Arc::make_mut(skinning).vertices {
+                let Some(&delta) = deltas.get(&vertex.vertex_id) else {
+                    continue;
+                };
+                for influence in vertex.influences.iter_mut().filter(|i| i.bind.weight != 0.) {
+                    let [x, y] = worlds[influence.bind.bone_id.as_str()]
+                        .inverse_vector(delta)
+                        .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", &mesh.id))?;
+                    let p = &mut influence.bind.local;
+                    p.x = (f64::from(p.x) + x) as f32;
+                    p.y = (f64::from(p.y) + y) as f32;
+                }
+            }
+        }
+        let sequence = self.builder.rig().and_then(|rig| {
+            let attachment = rig.attachments.iter().find(|a| a.mesh_id == mesh.id)?;
+            let sequence = rig.sequences.get(&attachment.id)?;
+            sequence
+                .frames
+                .iter()
+                .any(|f| f.positions.is_some())
+                .then(|| (attachment.id.clone(), sequence.clone()))
+        });
+        if let Some((attachment, mut sequence)) = sequence {
+            self.unlocked(&attachment)?;
+            for positions in sequence
+                .frames
+                .iter_mut()
+                .filter_map(|f| f.positions.as_mut())
+            {
+                for &(slot, [x, y]) in displacements {
+                    let p = &mut positions[slot];
+                    p.x = (f64::from(p.x) + x) as f32;
+                    p.y = (f64::from(p.y) + y) as f32;
+                }
+            }
+            self.builder
+                .replace_attachment_sequence(&attachment, sequence)?;
+        }
+        Ok(())
+    }
+
     fn install_mesh_transfer(
         &mut self,
         mut changes: MeshTransfer,

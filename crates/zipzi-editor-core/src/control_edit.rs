@@ -770,6 +770,7 @@ impl ControlEdit {
             original
         };
         let mesh = if object.kind == ObjectKind::Mesh {
+            let native = doc.mesh(&object.id).unwrap();
             let values = scene
                 .source
                 .viewport_frame
@@ -789,6 +790,15 @@ impl ControlEdit {
                 weight: blend.map_or(1., |(_, _, w)| w),
                 glue: scene.glue_map.clone(),
                 original_points: false,
+                skin_bases: crate::mesh_edit::skin_bases(&doc, native, scene)?,
+                has_base_dependencies: matches!(&original, EditOriginal::Mesh(_))
+                    && (native.skinning.is_some()
+                        || doc.rig().is_some_and(|rig| {
+                            rig.attachments.iter().any(|attachment| {
+                                attachment.mesh_id == native.id
+                                    && rig.attachment_has_static_positions(attachment)
+                            })
+                        })),
             })
         } else {
             None
@@ -882,6 +892,18 @@ impl ControlEdit {
         let mut positions = self.positions.clone();
         for &(slot, delta) in displacement {
             if delta.x == 0. && delta.y == 0. {
+                continue;
+            }
+            if let Some(bases) = &mesh.skin_bases {
+                let [x, y] = bases[slot]
+                    .and_then(|basis| {
+                        basis.authoring_point([f64::from(delta.x), f64::from(delta.y)])
+                    })
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("Vertex {} has a singular skinning basis", self.ids[slot])
+                    })?;
+                positions[slot].x += (x / f64::from(mesh.weight)) as f32;
+                positions[slot].y += (y / f64::from(mesh.weight)) as f32;
                 continue;
             }
             let initial = mesh.local[slot];

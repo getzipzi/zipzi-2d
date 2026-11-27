@@ -33,7 +33,8 @@ impl BoneWorld {
         self.inverse_vector([point[0] - self.origin[0], point[1] - self.origin[1]])
     }
 
-    fn inverse_vector(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+    /// Resolve a model-space displacement without applying translation.
+    pub fn inverse_vector(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
         let [a, c] = self.x_axis;
         let [b, d] = self.y_axis;
         let det = a * d - b * c;
@@ -51,7 +52,8 @@ impl BoneWorld {
         }
     }
 
-    fn vector(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+    /// Transform a bone-local displacement without applying translation.
+    pub fn vector(&self, [x, y]: [f64; 2]) -> [f64; 2] {
         [
             self.x_axis[0] * x + self.y_axis[0] * y,
             self.x_axis[1] * x + self.y_axis[1] * y,

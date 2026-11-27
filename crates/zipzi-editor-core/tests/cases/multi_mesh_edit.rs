@@ -85,6 +85,123 @@ fn screen(editor: &mut Editor, x: f32, y: f32) -> anyhow::Result<ViewportPoint> 
 }
 
 #[test]
+fn weighted_spine_mesh_moves_with_the_pointer_in_modeling_and_mesh_edit() -> anyhow::Result<()> {
+    use serde_json::json;
+    let dir = tempfile::tempdir()?;
+    let page = zipzi_project::ResourceStore::default()
+        .prepare_rgba(1, 1, vec![255; 4].into())?
+        .read_asset()?;
+    std::fs::write(dir.path().join("page.png"), page.bytes)?;
+    std::fs::write(
+        dir.path().join("rig.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    let source = json!({
+        "skeleton": {"spine":"4.3.26"},
+        "bones": [{"name":"root"},{"name":"shaper","parent":"root"},{"name":"driver","parent":"root","rotation":15}],
+        "constraints": [{"name":"turn","type":"transform","bones":["shaper"],"source":"driver",
+                         "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0,
+                         "properties":{"rotate":{"to":{"rotate":{}}}}}],
+        "slots": [{"name":"art","bone":"root","attachment":"tile"}],
+        "skins": [{"name":"default","attachments":{"art":{"tile":{
+            "type":"mesh", "uvs":[0,1,1,1,1,0,0,0,0.5,0.5],
+            "triangles":[0,1,4,1,2,4,2,3,4,3,0,4],
+            "vertices":[1,0,80,80,1, 1,1,280,80,1, 1,1,280,280,1, 1,0,80,280,1,
+                        2,0,180,180,0.5,1,180,180,0.5]
+        }}}}]
+    });
+    let path = dir.path().join("rig.json");
+    std::fs::write(&path, source.to_string())?;
+    let (mut doc, _) = Document::import_spine(&path)?;
+    let state = doc.skeletal_document();
+    let id = state.mesh_order()[0].clone();
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &id);
+    doc.select_object(mesh)?;
+    let mut editor = Editor::from_document(doc);
+    support::attach_viewports(&mut editor);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    let first = support::present_canvas(&mut editor)?;
+    let vertices = |frame: &CanvasFrame| frame.geometry.mesh(&id).unwrap().vertices.clone();
+    let before = vertices(&first);
+    let start = editor
+        .overlay()
+        .handles
+        .iter()
+        .find(|h| h.movement)
+        .unwrap()
+        .position;
+    let model_delta = ModelVector { x: 18., y: -8. };
+    let point = ViewportPoint {
+        x: start.x + first.transform.scale * model_delta.x,
+        y: start.y - first.transform.scale * model_delta.y,
+    };
+    let binding = editor.primary_viewport_binding().unwrap();
+    let token = editor
+        .begin_canvas_gesture(binding, start, false, false, false)?
+        .capture
+        .unwrap();
+    let update = editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point,
+            left_down: true,
+        },
+    )?;
+    assert!(update.model_changed, "expected the selected mesh to move");
+    let preview = vertices(&support::present_canvas(&mut editor)?);
+    let near = |actual: ModelPoint, expected: ModelPoint| {
+        assert!(
+            (actual.x - expected.x).hypot(actual.y - expected.y) < 0.002,
+            "{actual:?} != {expected:?}"
+        );
+    };
+    for ((_, actual), (_, original)) in preview.iter().zip(&before) {
+        near(
+            *actual,
+            ModelPoint {
+                x: original.x + model_delta.x,
+                y: original.y + model_delta.y,
+            },
+        );
+    }
+    editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+    assert_eq!(vertices(&support::present_canvas(&mut editor)?), preview);
+
+    editor.enter_manual_mesh(editor.active_id().unwrap())?;
+    let frame = support::present_canvas(&mut editor)?;
+    let start_vertex = vertices(&frame)[4].1;
+    let start = frame.transform.to_viewport(start_vertex);
+    let expected = ModelPoint {
+        x: start_vertex.x + 12.,
+        y: start_vertex.y + 18.,
+    };
+    let point = frame.transform.to_viewport(expected);
+    let token = editor
+        .begin_canvas_gesture(binding, start, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point,
+            left_down: true,
+        },
+    )?;
+    let candidate = vertices(&support::present_canvas(&mut editor)?);
+    near(candidate[4].1, expected);
+    assert_eq!(candidate[..4], preview[..4]);
+    editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+    assert_eq!(vertices(&support::present_canvas(&mut editor)?), candidate);
+    editor.exit_manual_mesh();
+    assert_eq!(vertices(&support::present_canvas(&mut editor)?), candidate);
+    Ok(())
+}
+
+#[test]
 fn mesh_edit_ownership_colors_survive_target_switches_and_reordered_selection() -> anyhow::Result<()>
 {
     let (mut editor, _dir) = setup()?;

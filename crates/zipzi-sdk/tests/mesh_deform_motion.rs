@@ -621,7 +621,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
 fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
     use std::collections::HashMap;
     use zipzi_core::document::{NewMeshVertex, SceneContentEdit, VertexDeletePolicy, VertexSeed};
-    use zipzi_sdk::{ManualMeshOperation, Version};
+    use zipzi_sdk::{ManualMeshOperation, ManualVertexTarget, Version};
 
     let mut session = session();
     let resources = ResourceStore::default();
@@ -799,6 +799,43 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         frame(&reopened, 0.75).positions,
         frame(&edited, 0.75).positions
     );
+
+    // Moving a retained vertex resamples both packed Spine deform and native
+    // influence keys without moving any of its neighbors.
+    let weights = [0.75, 0.125, 0.125];
+    let sample = |values: &[Vec2]| {
+        Vec2::new(
+            values.iter().zip(weights).map(|(p, w)| p.x * w).sum(),
+            values.iter().zip(weights).map(|(p, w)| p.y * w).sum(),
+        )
+    };
+    edit(&mut session, |commands| {
+        commands.edit_manual_mesh(
+            &mesh,
+            ManualMeshOperation::MoveVertices {
+                targets: vec![ManualVertexTarget {
+                    id: first,
+                    uv: sample(&old_geometry.uvs),
+                }],
+                motion_from: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let moved = session.snapshot().document();
+    assert_eq!(moved.mesh(&mesh).unwrap().vertex_ids, updated.vertex_ids);
+    for time in [0., 0.5, 0.75, 1.] {
+        let previous = frame(&edited, time);
+        let actual = frame(moved, time);
+        let expected = sample(&frame(&baseline, time).positions);
+        let position = actual.positions[0];
+        assert!((position.x - expected.x).hypot(position.y - expected.y) < 1e-5);
+        assert_eq!(actual.positions[1..], previous.positions[1..]);
+    }
+    session.undo(session.version()).unwrap();
+    assert_eq!(session.snapshot().document().mesh(&mesh), Some(updated));
 
     let mut draft = session.begin_draft();
     let failure = draft

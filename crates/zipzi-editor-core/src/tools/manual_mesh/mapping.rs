@@ -66,12 +66,32 @@ impl PoseMapping {
         let mesh = model
             .mesh(mesh_id)
             .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
-        let local = zipzi_core::evaluation::authoring_mesh_positions(
-            &*model,
-            mesh_id,
-            frame.geometry.parameter_values(),
-        )
-        .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+        // A skinned triangle is evaluated per influence. Its displayed triangle
+        // is the inverse domain because topology transfer samples those same influences.
+        let (local, parent) = if mesh.skinning.is_some() {
+            let shown = frame
+                .geometry
+                .mesh(mesh_id)
+                .ok_or_else(|| anyhow::anyhow!("Mesh is unavailable in this view"))?;
+            (
+                shown
+                    .vertices
+                    .iter()
+                    .map(|(_, p)| Vec2::new(p.x, p.y))
+                    .collect(),
+                "",
+            )
+        } else {
+            (
+                zipzi_core::evaluation::authoring_mesh_positions(
+                    &*model,
+                    mesh_id,
+                    frame.geometry.parameter_values(),
+                )
+                .map_err(|e| anyhow::anyhow!("{}", e.message))?,
+                mesh.parent(),
+            )
+        };
         let uv = PositionUvMap::new(MeshGeometry {
             vertex_ids: mesh.vertex_ids.clone(),
             positions: local.clone(),
@@ -81,7 +101,7 @@ impl PoseMapping {
         })?;
         Ok(Self {
             mesh_id: mesh_id.into(),
-            space: ControlSpace::new(document, &frame.geometry, mesh.parent())?,
+            space: ControlSpace::new(document, &frame.geometry, parent)?,
             local: mesh.vertex_ids.iter().copied().zip(local).collect(),
             uv,
             glue: frame.geometry.glue_map.clone(),

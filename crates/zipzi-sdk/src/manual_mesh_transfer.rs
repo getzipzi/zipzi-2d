@@ -724,9 +724,6 @@ impl<'a> ManualMeshSource<'a> {
                 .zip(&geometry.uvs)
                 .zip(&provenance)
             {
-                if self.slots.contains_key(&vertex) {
-                    continue;
-                }
                 let (VertexProvenance::Sampled { weights, .. }
                 | VertexProvenance::Extrapolated { weights, .. }) = origin
                 else {
@@ -737,7 +734,8 @@ impl<'a> ManualMeshSource<'a> {
                 let mut nonzero = weights.iter().copied().filter(|&(_, weight)| weight != 0.);
                 if let (Some((slot, 1.)), None) = (nonzero.next(), nonzero.next()) {
                     let target = mapping.get_mut(&old.vertex_ids[slot]).unwrap();
-                    if target.is_none() && old.uvs[slot] == uv {
+                    if !self.slots.contains_key(&vertex) && target.is_none() && old.uvs[slot] == uv
+                    {
                         *target = Some(vertex);
                         added -= 1;
                         continue;

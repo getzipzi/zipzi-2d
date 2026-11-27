@@ -23,6 +23,53 @@ pub(crate) struct MeshEdit {
     pub weight: f32,
     pub glue: std::sync::Arc<GlueMap>,
     pub original_points: bool,
+    pub skin_bases: Option<Vec<Option<zipzi_core::skeleton::BoneWorld>>>,
+    pub has_base_dependencies: bool,
+}
+
+/// Differential of the same bind-shape conversion used by skeletal evaluation.
+pub(crate) fn skin_bases(
+    document: &zipzi_core::state::DocumentState,
+    mesh: &zipzi_core::Mesh,
+    scene: &crate::CanvasScene,
+) -> Result<Option<Vec<Option<zipzi_core::skeleton::BoneWorld>>>> {
+    use zipzi_core::skeleton::BoneWorld;
+    let Some(skinning) = &mesh.skinning else {
+        return Ok(None);
+    };
+    let rig = document.rig().expect("admitted skinning");
+    let prepared = document.prepared_rig().map_err(Clone::clone)?.unwrap();
+    let reference: HashMap<_, _> = rig
+        .bones
+        .iter()
+        .zip(prepared.bind_worlds())
+        .map(|(bone, world)| (bone.id.as_str(), world))
+        .collect();
+    let vertices: HashMap<_, _> = skinning.vertices.iter().map(|v| (v.vertex_id, v)).collect();
+    let per_vertex = |id: &u32| {
+        let mut basis = BoneWorld {
+            origin: [0.; 2],
+            x_axis: [0.; 2],
+            y_axis: [0.; 2],
+        };
+        for influence in &vertices[id].influences {
+            let bind = &influence.bind;
+            if bind.weight == 0. {
+                continue;
+            }
+            let reference = reference[bind.bone_id.as_str()];
+            let world = scene.skeleton.worlds.get(&bind.bone_id)?;
+            let x = world.vector(reference.inverse_vector([1., 0.])?);
+            let y = world.vector(reference.inverse_vector([0., 1.])?);
+            let weight = f64::from(bind.weight);
+            for i in 0..2 {
+                basis.x_axis[i] += x[i] * weight;
+                basis.y_axis[i] += y[i] * weight;
+            }
+        }
+        Some(basis)
+    };
+    Ok(Some(mesh.vertex_ids.iter().map(per_vertex).collect()))
 }
 
 #[derive(Default, Debug)]
@@ -315,7 +362,7 @@ pub(crate) fn positions_with(
             continue;
         };
         for (slot, &id) in target.ids.iter().enumerate() {
-            let before = if mesh.original_points {
+            let before = if mesh.original_points && mesh.skin_bases.is_none() {
                 target.to_model(mesh.local[slot])
             } else {
                 mesh.displayed[slot]

@@ -137,6 +137,11 @@ impl PreparedRig {
         &self.setup_worlds
     }
 
+    /// Unconstrained reference matrices in the author order of the rig bones.
+    pub fn bind_worlds(&self) -> &[BoneWorld] {
+        &self.bind_worlds
+    }
+
     pub(crate) fn new(
         doc: &impl EvaluationModel,
         rig: &Skeleton,
@@ -849,7 +854,26 @@ impl PreparedRig {
         Ok(Some(AttachmentGeometry { positions, offsets }))
     }
 
-    pub(crate) fn skin_mesh(
+    /// Apply skeletal geometry before the mesh's ordinary space parent and Glue.
+    pub fn evaluate_mesh_geometry(
+        &self,
+        slot: usize,
+        mesh: &crate::Mesh,
+        worlds: &[BoneWorld],
+        positions: &mut [Vec2],
+        channels: Option<&RigPoseChannels>,
+    ) -> Result<(), Status> {
+        if let Some(geometry) =
+            self.rigid_attachment_geometry(slot, mesh.vertex_ids.len(), channels)?
+        {
+            for (index, point) in positions.iter_mut().enumerate() {
+                *point = geometry.position(index, mesh.base_positions[index], *point);
+            }
+        }
+        self.skin_mesh(slot, mesh, worlds, positions, channels)
+    }
+
+    fn skin_mesh(
         &self,
         slot: usize,
         mesh: &crate::Mesh,

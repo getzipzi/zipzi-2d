@@ -7,7 +7,7 @@ use crate::skeleton::{
     MeshSkinning, MeshVertexOffset, SequenceFrame, Skeleton,
 };
 
-/// Complete identity map and optional interpolation sources for new vertices.
+/// Complete identity map and optional interpolation sources for new or moved vertices.
 #[derive(Clone, Debug, Default)]
 pub struct MeshTopologyTransfer {
     pub mapping: HashMap<VertexId, Option<VertexId>>,
@@ -61,7 +61,6 @@ impl<'a> VertexSources<'a> {
         for (&id, seed) in &transfer.seeds {
             let mut seen = HashSet::new();
             if !new_ids.contains(&id)
-                || retained.contains_key(&id)
                 || seed.iter().any(|&(source, weight)| {
                     !old_slots.contains_key(&source) || !weight.is_finite() || !seen.insert(source)
                 })
@@ -96,6 +95,7 @@ impl<'a> VertexSources<'a> {
     fn iter(&self, id: VertexId) -> impl Iterator<Item = (VertexId, f64)> + '_ {
         self.retained
             .get(&id)
+            .filter(|_| !self.transfer.seeds.contains_key(&id))
             .map(|&previous| (previous, 1.))
             .into_iter()
             .chain(self.seed(id).iter().copied().filter(|&(_, w)| w != 0.))
@@ -126,7 +126,10 @@ fn skinning(
     {
         return Err(Status::error("INVALID_SKINNING", &old.id));
     }
-    if sources.same_addresses() && old.vertex_ids.len() == mesh.vertex_ids.len() {
+    if sources.same_addresses()
+        && old.vertex_ids.len() == mesh.vertex_ids.len()
+        && sources.transfer.seeds.is_empty()
+    {
         return Ok((Some(binding.clone()), HashMap::new()));
     }
     let mut result = Vec::with_capacity(mesh.vertex_ids.len());
@@ -135,27 +138,46 @@ fn skinning(
         if index % 256 == 0 {
             control.check()?;
         }
-        if let Some(previous) = sources.retained.get(&id) {
+        let previous = sources.retained.get(&id);
+        if let Some(previous) = previous.filter(|_| !sources.transfer.seeds.contains_key(&id)) {
             let mut vertex = vertices[previous].clone();
             vertex.vertex_id = id;
             result.push(vertex);
             continue;
         }
         let seed = sources.seed(id);
-        if seed.is_empty() || seed.iter().any(|&(_, weight)| weight < 0.) {
+        if seed.is_empty() {
             return Err(Status::error(
                 "SKINNING_SOURCE_REQUIRED",
                 format!("{}: {id}", mesh.id),
             ));
         }
+        if seed.iter().any(|&(_, weight)| weight < 0.) {
+            return Err(Status::error(
+                "SKINNING_EXTRAPOLATION",
+                format!(
+                    "Vertex {id} of {} is outside the source mesh outline",
+                    mesh.name
+                ),
+            ));
+        }
         let mut influences = Vec::new();
-        for (previous, weight) in sources.iter(id) {
-            for old_influence in &vertices[&previous].influences {
-                let next = u32::try_from(influences.len())
-                    .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &mesh.id))?;
+        let mut fresh = previous
+            .and_then(|vertex| vertices[vertex].influences.iter().map(|i| i.id).max())
+            .map_or(0, |max| u64::from(max) + 1);
+        for (source, weight) in sources.iter(id) {
+            for old_influence in &vertices[&source].influences {
+                let next = if previous == Some(&source) {
+                    old_influence.id
+                } else {
+                    let id = u32::try_from(fresh)
+                        .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &mesh.id))?;
+                    fresh += 1;
+                    id
+                };
                 let mut bind = old_influence.bind.clone();
                 bind.weight = (f64::from(bind.weight) * weight) as f32;
-                seeded.insert((id, next), (previous, old_influence.id));
+                seeded.insert((id, next), (source, old_influence.id));
                 influences.push(MeshSkinInfluence { id: next, bind });
             }
         }
@@ -174,6 +196,7 @@ fn skinning(
 
 fn remap_sequence(
     original: &AttachmentSequence,
+    old_mesh: &Mesh,
     mesh: &Mesh,
     sources: &VertexSources<'_>,
     control: &ConversionControl,
@@ -213,7 +236,13 @@ fn remap_sequence(
         .map(|old| {
             Ok(SequenceFrame {
                 asset: old.asset.clone(),
-                uvs: remap(&old.uvs)?,
+                uvs: if old_mesh.texture_asset_id.resolved_id() == Some(old.asset.as_str())
+                    && old.uvs == old_mesh.uvs
+                {
+                    mesh.uvs.clone()
+                } else {
+                    remap(&old.uvs)?
+                },
                 positions: old.positions.as_deref().map(remap).transpose()?,
             })
         })
@@ -241,10 +270,13 @@ fn remap_addressed(
         let mut next = Vec::with_capacity(samples.len());
         for &sample in samples {
             match sources.map(sample.vertex_id) {
-                Some(vertex_id) => next.push(MeshVertexOffset {
-                    vertex_id,
-                    ..sample
-                }),
+                Some(vertex_id) if sources.seed(vertex_id).is_empty() => {
+                    next.push(MeshVertexOffset {
+                        vertex_id,
+                        ..sample
+                    })
+                }
+                Some(_) => (),
                 None if !remove_content => return Err(referenced(key, sample.vertex_id)),
                 None => (),
             }
@@ -276,10 +308,13 @@ fn remap_addressed(
         let mut next = Vec::with_capacity(samples.len());
         for &sample in samples {
             match sources.map(sample.vertex_id) {
-                Some(vertex_id) => next.push(MeshInfluenceOffset {
-                    vertex_id,
-                    ..sample
-                }),
+                Some(vertex_id) if sources.seed(vertex_id).is_empty() => {
+                    next.push(MeshInfluenceOffset {
+                        vertex_id,
+                        ..sample
+                    })
+                }
+                Some(_) => (),
                 None if !remove_content => return Err(referenced(key, sample.vertex_id)),
                 None => (),
             }
@@ -453,7 +488,16 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<MeshTopologyChanges, Status> {
         let sources = VertexSources::prepare(old, &mesh, transfer)?;
-        if old.vertex_ids == mesh.vertex_ids && sources.same_addresses() {
+        let rig = self.rig();
+        let attachment = rig.and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh.id));
+        let sequence = rig
+            .zip(attachment)
+            .and_then(|(rig, a)| rig.sequences.get(&a.id));
+        if old.vertex_ids == mesh.vertex_ids
+            && sources.same_addresses()
+            && transfer.seeds.is_empty()
+            && (sequence.is_none() || old.uvs == mesh.uvs)
+        {
             if mesh.skinning != old.skinning {
                 return Err(Status::error("INVALID_SKINNING_TRANSFER", &mesh.id));
             }
@@ -463,11 +507,6 @@ impl Model<'_> {
                 sequence: None,
             });
         }
-        let rig = self.rig();
-        let attachment = rig.and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh.id));
-        let sequence = rig
-            .zip(attachment)
-            .and_then(|(rig, a)| rig.sequences.get(&a.id));
         let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         if let Some((rig, attachment)) = rig.zip(attachment) {
             for target in [attachment.id.as_str(), deform_source(rig, &attachment.id)] {
@@ -614,7 +653,7 @@ impl Model<'_> {
         }
         let mut sequence_update = None;
         if let Some((attachment, sequence)) = attachment.zip(sequence) {
-            let remapped = remap_sequence(sequence, &mesh, &sources, control)?;
+            let remapped = remap_sequence(sequence, old, &mesh, &sources, control)?;
             if &remapped != sequence {
                 self.authoring_unlocked(&attachment.id)?;
                 sequence_update = Some((attachment.id.clone(), remapped));
