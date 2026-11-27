@@ -447,12 +447,6 @@ impl DocumentSession {
                     !self.modeling.tools.deformer_visibility.all;
                 return Ok(());
             }
-            EditorCommand::ToggleBones => {
-                let visibility = &mut self.modeling.tools.deformer_visibility;
-                visibility.hide_bones = !visibility.hide_bones;
-                self.modeling.tools.clear_hover();
-                return Ok(());
-            }
             EditorCommand::ToggleAncestorDeformers => {
                 self.modeling.tools.deformer_visibility.ancestors =
                     !self.modeling.tools.deformer_visibility.ancestors;

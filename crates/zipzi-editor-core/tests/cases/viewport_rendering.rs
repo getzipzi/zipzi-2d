@@ -493,7 +493,13 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
             .any(|b| b.selected && b.tip.x < b.origin.x)
     );
     assert!(!overlay.accent_lines.is_empty());
-    editor.execute(EditorCommand::ToggleBones)?;
+    let toggle = editor.command_for_viewport(CommandId::ToggleBones, view, CommandSource::Toolbar);
+    assert!(editor.command_state(toggle).checked);
+    editor.dispatch(toggle)?;
+    assert!(!editor.command_state(toggle).checked);
+    assert_eq!(editor.overlay_for_viewport(view).bones.len(), 1);
+    assert!(editor.overlay_for_viewport(view).bones[0].selected);
+    editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
     assert!(editor.overlay_for_viewport(view).bones.is_empty());
     assert!(editor.document().unwrap().history_lengths().0 == 0);
     Ok(())

@@ -14,6 +14,7 @@ pub const GLUE_WEIGHT_A: u32 = 0xf54e59;
 pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
 const BONE_SHAFT_OPACITY: f32 = 0.9;
 const BONE_CONTROL_OPACITY: f32 = 0.8;
+const BONE_HOVER_RIM: f32 = 1.5;
 const ICON_FACE_OPACITY: f32 = 0.45;
 /// Logical pixels. Bone shapes and glyphs use this width at every zoom.
 pub const BONE_OUTLINE_WIDTH: f32 = 0.50;
@@ -664,6 +665,9 @@ impl CanvasDrawList {
         // IK controls stay above scene geometry. Transient selection feedback follows.
         if options.lines {
             b.bones(&bones, BoneLayer::Ik);
+            for shape in bones.iter().filter(|shape| shape.bone.hovered) {
+                b.bone_hover_anchor(shape);
+            }
         }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];
@@ -916,14 +920,11 @@ impl Builder {
             };
             let fill = if bone.selected {
                 rgb_color(0x00edff, a)
+            } else if bone.hovered {
+                let toward_white = |channel| channel + (1. - channel) * 0.72;
+                [toward_white(r), toward_white(g), toward_white(b), a]
             } else {
-                let emphasis = if bone.hovered { 0.16 } else { 0. };
-                [
-                    r + (1. - r) * emphasis,
-                    g + (1. - g) * emphasis,
-                    b + (1. - b) * emphasis,
-                    opacity,
-                ]
+                [r, g, b, opacity]
             };
             if shape.length > shape.seat_radius + shape.tip_trim {
                 let width = shape.width;
@@ -953,6 +954,42 @@ impl Builder {
         for (shape, fill) in controls {
             self.bone_icon(shape, pt(shape.bone.origin), fill, fill[3]);
         }
+    }
+
+    fn bone_hover_anchor(&mut self, shape: &BoneGeometry<'_>) {
+        let control_radius = if shape.seat_radius > 0. && shape.bone.icon == "circle" {
+            shape.seat_radius
+        } else if shape.glyph.is_some() {
+            8. * std::f32::consts::SQRT_2 * shape.icon_scale
+        } else if shape.length == 0. {
+            let reach = style::BONE_CROSS_ARMS
+                .into_iter()
+                .flat_map(|(a, b)| [a, b])
+                .map(|[x, y]| x.hypot(y))
+                .fold(0., f32::max);
+            (reach + style::BONE_CROSS_ARM_RADIUS) * shape.icon_scale
+        } else {
+            shape.joint_radius
+        };
+        let center = pt(shape.bone.origin);
+        let radius = (control_radius + 2.5).max(6.);
+        let contrast = radius + 1.;
+        self.marker(
+            center,
+            [contrast; 2],
+            contrast,
+            BONE_HOVER_RIM + 2.,
+            [0.; 4],
+            rgb_color(0x141414, 0.95),
+        );
+        self.marker(
+            center,
+            [radius; 2],
+            radius,
+            BONE_HOVER_RIM,
+            [0.; 4],
+            rgb_color(0xffffff, 1.),
+        );
     }
 
     fn bone_icon(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {

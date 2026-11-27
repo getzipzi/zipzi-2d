@@ -235,46 +235,59 @@ impl ViewportSurface {
             return;
         }
         let owner = self.owner.clone();
-        let _ = owner.update(cx, |owner, cx| {
-            if owner.modal || owner.editor.is_busy() {
-                return;
-            }
-            let Some(binding) = self.binding(&owner.editor) else {
-                return;
-            };
-            let result = match input {
-                CanvasInput::Down {
-                    point,
-                    shift,
-                    alt,
-                    primary,
-                } if owner.editor.animation_pose_active() => {
-                    self.navigation.wheel_zoom = None;
-                    owner.clear_edit_error(cx);
-                    owner
-                        .editor
-                        .begin_canvas_gesture(binding, point, shift, alt, primary)
+        let hover_changed = owner
+            .update(cx, |owner, cx| {
+                if owner.modal || owner.editor.is_busy() {
+                    return false;
                 }
-                input
-                    if self
-                        .interaction
-                        .is_some_and(|token| token.kind == ViewportInteractionKind::Pose) =>
-                {
-                    owner
-                        .editor
-                        .update_canvas_gesture(self.interaction.unwrap(), input)
+                let Some(binding) = self.binding(&owner.editor) else {
+                    return false;
+                };
+                let result = match input {
+                    CanvasInput::Down {
+                        point,
+                        shift,
+                        alt,
+                        primary,
+                    } if owner.editor.animation_pose_active() => {
+                        self.navigation.wheel_zoom = None;
+                        owner.clear_edit_error(cx);
+                        owner
+                            .editor
+                            .begin_canvas_gesture(binding, point, shift, alt, primary)
+                    }
+                    input
+                        if self
+                            .interaction
+                            .is_some_and(|token| token.kind == ViewportInteractionKind::Pose) =>
+                    {
+                        owner
+                            .editor
+                            .update_canvas_gesture(self.interaction.unwrap(), input)
+                    }
+                    CanvasInput::Move {
+                        point,
+                        left_down: false,
+                    } => {
+                        return owner.editor.hover_animation_bone(binding, Some(point));
+                    }
+                    CanvasInput::Leave => return owner.editor.hover_animation_bone(binding, None),
+                    _ => return false,
+                };
+                match result {
+                    Ok(update) => self.interaction = update.capture,
+                    Err(error) => {
+                        self.interaction = None;
+                        owner.set_edit_error(error.to_string(), cx);
+                    }
                 }
-                _ => return,
-            };
-            match result {
-                Ok(update) => self.interaction = update.capture,
-                Err(error) => {
-                    self.interaction = None;
-                    owner.set_edit_error(error.to_string(), cx);
-                }
-            }
-            owner.redraw(cx);
-        });
+                owner.redraw(cx);
+                false
+            })
+            .unwrap_or(false);
+        if hover_changed {
+            cx.notify();
+        }
     }
 }
 viewport_panel!(AnimationViewport, "dock.animation_viewport", 204.);

@@ -154,12 +154,26 @@ impl CanvasScene {
         point: ViewportPoint,
         transform: ViewportTransform,
         locks: &crate::ObjectStateIndex,
+        selection: &[ObjectRef],
+        visibility: DeformerVisibility,
     ) -> impl Iterator<Item = (&super::CanvasBone, u8, f32, bool)> {
         self.skeleton.hits(
             point,
             transform,
             locks,
-            |object| self.in_isolation_scope(object),
+            move |object| {
+                self.in_isolation_scope(object)
+                    && (!visibility.hide_unselected_bone_controls
+                        || selection.iter().any(|selected| {
+                            selected == object
+                                || (selected.kind == K::Slot
+                                    && self
+                                        .skeleton
+                                        .slots
+                                        .get(&selected.id)
+                                        .is_some_and(|(bone, _)| bone == object))
+                        }))
+            },
             false,
         )
     }
@@ -235,8 +249,9 @@ impl CanvasScene {
         // Within each selection tier, rank points, lines, then visible surfaces.
         let mut hits = Vec::new();
         if tool == ToolId::Select
-            && !visibility.hide_bones
-            && let Some((bone, class, distance, inside)) = self.bone_hits(point, t, locks).next()
+            && let Some((bone, class, distance, inside)) = self
+                .bone_hits(point, t, locks, selection, visibility)
+                .next()
         {
             let target = HitTarget::Object(bone.object.clone());
             if bone.foreground && inside {
@@ -488,9 +503,9 @@ impl CanvasScene {
         if let Some(hit) = self.hit_with_state(point, t, selection, tool, visibility, locks, None) {
             objects.push(hit.object().clone());
         }
-        if tool == ToolId::Select && !visibility.hide_bones {
+        if tool == ToolId::Select {
             objects.extend(
-                self.bone_hits(point, t, locks)
+                self.bone_hits(point, t, locks, selection, visibility)
                     .map(|(bone, _, _, _)| bone.object.clone()),
             );
         }

@@ -360,9 +360,8 @@ fn hiding_parent_deformer_only_hides_its_controls_and_preserves_deformation() ->
         &[parent.clone()],
         ToolId::Select,
         DeformerVisibility {
-            hide_bones: false,
             hide_unselected_warps: false,
-            hide_unselected_rotations: false,
+            hide_unselected_bone_controls: false,
             all: true,
             ancestors: true
         }

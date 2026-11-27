@@ -4,7 +4,7 @@ use crate::{CanvasFrame, CanvasScene, FrameVersion, SceneSnapshot, ViewportBindi
 use std::sync::Arc;
 
 impl Editor {
-    /// Unselected deformers, independently for each kind and document/viewport.
+    /// Unselected controls for this document and viewport. Rotation includes native Bones.
     pub fn regular_deformers_visible(
         &self,
         binding: ViewportBinding,

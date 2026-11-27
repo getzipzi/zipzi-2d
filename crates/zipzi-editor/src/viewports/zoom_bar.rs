@@ -27,7 +27,7 @@ pub(crate) struct HeaderState {
     zoom_enabled: [bool; 3],
     show_transparency_grid: bool,
     show_warp_deformers: bool,
-    show_rotation_deformers: bool,
+    show_bone_controls: bool,
     deformers_enabled: bool,
     background_enabled: bool,
     show_origin_crosshair: bool,
@@ -68,7 +68,7 @@ pub(super) fn state(
         show_warp_deformers: canvas
             .binding(&owner.editor)
             .is_some_and(|b| owner.editor.regular_deformers_visible(b, ControlKind::Warp)),
-        show_rotation_deformers: canvas.binding(&owner.editor).is_some_and(|b| {
+        show_bone_controls: canvas.binding(&owner.editor).is_some_and(|b| {
             owner
                 .editor
                 .regular_deformers_visible(b, ControlKind::Rotation)
@@ -175,8 +175,8 @@ fn deformer_toggle(
             include_bytes!("../../assets/icons/warp-visible.svg"),
         ),
         ControlKind::Rotation => (
-            "btn_rotation_deformers",
-            "dock.rotation_deformers",
+            "btn_bone_rotation",
+            "editor.show_bone_controls",
             include_bytes!("../../assets/icons/rotation-visible.svg"),
         ),
         ControlKind::Glue => unreachable!("Glue has no deformer display toggle"),
@@ -243,11 +243,11 @@ impl RenderOnce for CanvasZoomBar {
                 header.deformers_enabled,
             )
         });
-        let rotation_toggle = modeling.then(|| {
+        let bone_toggle = modeling.then(|| {
             deformer_toggle(
                 self.canvas.clone(),
                 ControlKind::Rotation,
-                header.show_rotation_deformers,
+                header.show_bone_controls,
                 header.deformers_enabled,
             )
         });
@@ -300,7 +300,7 @@ impl RenderOnce for CanvasZoomBar {
                 Axis::Horizontal,
                 [
                     warp_toggle,
-                    rotation_toggle,
+                    bone_toggle,
                     Some(
                         compact::header_button(compact::toggle(
                             Button::new("btn_transparency_grid"),

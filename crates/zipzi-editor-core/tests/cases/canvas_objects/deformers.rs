@@ -1337,9 +1337,8 @@ fn regular_warp_outline_picking_visibility_and_selection() -> anyhow::Result<()>
                 &[],
                 ToolId::Select,
                 DeformerVisibility {
-                    hide_bones: false,
                     hide_unselected_warps: true,
-                    hide_unselected_rotations: true,
+                    hide_unselected_bone_controls: true,
                     ..Default::default()
                 }
             ),
@@ -1417,18 +1416,49 @@ fn regular_deformer_visibility_is_independent_between_viewports() -> anyhow::Res
 }
 
 #[test]
-fn regular_deformer_visibility_separates_warp_and_rotation_display_and_picking()
--> anyhow::Result<()> {
+fn regular_deformer_visibility_groups_bone_and_rotation_display_and_picking() -> anyhow::Result<()>
+{
     let (mut editor, _assets, _) = deformer_editor(false)?;
+    let document = editor.document().unwrap();
+    let model = document.skeletal_document();
+    let part = ObjectRef::new(ObjectKind::Part, &model.part_order()[0]);
+    let plan = editor.plan_scene_object_creation_in(
+        PaletteProjection::Organization,
+        SceneObjectType::Bone,
+        "Joint".into(),
+        &[part],
+    )?;
+    let bone = editor
+        .execute_scene_object_creation(editor.active_id().unwrap(), &plan)?
+        .suggested_selection[0]
+        .clone();
     editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
     let frame = shown(&mut editor)?;
     let binding = frame.version.binding;
+    let bone_origin = editor.overlay().bones[0].origin;
     let history = editor.document().unwrap().history_lengths();
     let evaluations = editor.evaluation_count();
     for warp_visible in [false, true] {
         for rotation_visible in [false, true] {
             editor.set_regular_deformers_visible(binding, ControlKind::Warp, warp_visible);
             editor.set_regular_deformers_visible(binding, ControlKind::Rotation, rotation_visible);
+            assert_eq!(
+                !editor.overlay().bones.is_empty(),
+                rotation_visible,
+                "Bone display"
+            );
+            assert_eq!(
+                editor
+                    .pick_candidates(bone_origin, Some(frame.version))
+                    .iter()
+                    .any(|candidate| candidate.object == bone),
+                rotation_visible,
+                "Bone picking"
+            );
+            editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+            assert!(editor.overlay().bones[0].selected);
+            assert!(!editor.overlay().gizmo_lines.is_empty());
+            editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
             for (kind, visible) in [
                 (ControlKind::Warp, warp_visible),
                 (ControlKind::Rotation, rotation_visible),

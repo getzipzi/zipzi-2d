@@ -71,7 +71,6 @@ pub enum EditorCommand {
         constrained: bool,
     },
     ToggleDeformers,
-    ToggleBones,
     ToggleAncestorDeformers,
     ToggleDeformerGrid,
     ToggleWarpWhole,
@@ -149,7 +148,6 @@ impl EditorCommand {
                 | Self::ApplyMeshGeneration(_)
                 | Self::SetMeshConstraint { .. }
                 | Self::ToggleDeformers
-                | Self::ToggleBones
                 | Self::ToggleAncestorDeformers
                 | Self::ToggleDeformerGrid
                 | Self::ToggleWarpWhole

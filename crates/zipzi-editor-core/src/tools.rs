@@ -49,9 +49,8 @@ pub enum ToolId {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeformerVisibility {
-    pub hide_bones: bool,
     pub hide_unselected_warps: bool,
-    pub hide_unselected_rotations: bool,
+    pub hide_unselected_bone_controls: bool,
     pub ancestors: bool,
     pub all: bool,
 }
@@ -107,7 +106,7 @@ impl ToolController {
             hide_unselected_warps: self
                 .hidden_deformer_viewports
                 .contains(&(frame.version.binding.viewport, crate::ControlKind::Warp)),
-            hide_unselected_rotations: self
+            hide_unselected_bone_controls: self
                 .hidden_deformer_viewports
                 .contains(&(frame.version.binding.viewport, crate::ControlKind::Rotation)),
             ..self.deformer_visibility

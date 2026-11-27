@@ -275,9 +275,8 @@ fn deformer_detail_is_opt_in_per_document_while_outlines_remain_pickable() -> an
     assert_eq!(
         editor.deformer_visibility(),
         DeformerVisibility {
-            hide_bones: false,
             hide_unselected_warps: false,
-            hide_unselected_rotations: false,
+            hide_unselected_bone_controls: false,
             ancestors: true,
             all: false
         }

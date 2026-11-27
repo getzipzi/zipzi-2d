@@ -2,7 +2,7 @@
 use super::bone_handles::{BoneDrag, BoneHandle};
 use super::mesh_pose::MeshPoseDrag;
 use super::*;
-use crate::picking::{CanvasBone, distance2};
+use crate::picking::{CanvasBone, CanvasSkeleton, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::{SceneTrackEvaluation, Vec2, VertexId, skeleton::BoneChannel};
@@ -166,10 +166,7 @@ impl Editor {
         let Some(session) = self.active_session() else {
             return;
         };
-        if session.active_tool() != ToolId::Select
-            || session.modeling.tools.deformer_visibility.hide_bones
-            || self.manual_active()
-        {
+        if session.active_tool() != ToolId::Select || self.manual_active() {
             return;
         }
         let document = session.document();
@@ -251,10 +248,10 @@ impl Editor {
         if !self.animation_pose_active() || !self.can_display_animation_viewport(identity) {
             return out;
         }
-        let Some((geometry, transform)) = self
-            .viewport_presentation(identity.binding.viewport)
-            .and_then(|view| view.animation_geometry.as_ref())
-        else {
+        let Some(viewport) = self.viewport_presentation(identity.binding.viewport) else {
+            return out;
+        };
+        let Some((geometry, transform)) = viewport.animation_geometry.as_ref() else {
             return out;
         };
         let document = self.document().unwrap();
@@ -265,10 +262,23 @@ impl Editor {
                 self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
             }
         } else {
+            let hovered = viewport
+                .animation_bone_hover
+                .as_ref()
+                .and_then(|(frame, bone)| {
+                    (*frame == identity
+                        && !self.viewport_interaction_active()
+                        && self.current_pose_geometry(identity.binding).is_some())
+                    .then_some(bone)
+                });
             for bone in &geometry.skeleton.bones {
                 if states.state(&bone.object).visible() {
                     let selected = animation.pose_selection.as_ref() == Some(&bone.object);
-                    out.bones.push(bone.overlay(*transform, selected, false));
+                    out.bones.push(bone.overlay(
+                        *transform,
+                        selected,
+                        hovered == Some(&bone.object),
+                    ));
                     if selected {
                         bone.rotation_ring(*transform, &mut out);
                     }
@@ -343,16 +353,44 @@ impl Editor {
         out
     }
 
+    /// Refresh the bone highlight for this viewport without requesting a pose evaluation.
+    pub fn hover_animation_bone(
+        &mut self,
+        binding: ViewportBinding,
+        point: Option<ViewportPoint>,
+    ) -> bool {
+        if binding.kind != ViewportKind::Animation || !self.viewport_binding_valid(binding) {
+            return false;
+        }
+        let hit = point.and_then(|point| {
+            if self.animation_canvas_tool() != AnimationCanvasTool::Bones
+                || self.viewport_interaction_active()
+            {
+                return None;
+            }
+            let (geometry, transform) = self.current_pose_geometry(binding)?;
+            let frame = self.viewport_presentation(binding.viewport)?.animation?;
+            let states = self.document()?.object_state_index();
+            let selection = self.animation()?.pose_selection.as_ref();
+            let (bone, _) =
+                animation_bone_at(&geometry.skeleton, *transform, point, &states, selection)?;
+            Some((frame, bone.object.clone()))
+        });
+        let viewport = self.viewport_presentation_mut(binding.viewport).unwrap();
+        if viewport.animation_bone_hover == hit {
+            return false;
+        }
+        viewport.animation_bone_hover = hit;
+        true
+    }
+
     pub(crate) fn begin_modeling_pose(
         &mut self,
         binding: ViewportBinding,
         point: ViewportPoint,
     ) -> Result<Option<ViewportInputUpdate>> {
         let session = self.active_session().unwrap();
-        if session.active_tool() != ToolId::Select
-            || self.manual_active()
-            || session.modeling.tools.deformer_visibility.hide_bones
-        {
+        if session.active_tool() != ToolId::Select || self.manual_active() {
             return Ok(None);
         }
         let frame = self.displayed_modeling_frame(binding).unwrap();
@@ -390,7 +428,15 @@ impl Editor {
             else {
                 return None;
             };
-            let (bone, class, _, _) = scene.bone_hits(point, frame.transform, &states).next()?;
+            let (bone, class, _, _) = scene
+                .bone_hits(
+                    point,
+                    frame.transform,
+                    &states,
+                    &document.context().selections,
+                    session.modeling.tools.deformer_visibility_for(frame),
+                )
+                .next()?;
             if bone.object != object || !selected(bone) {
                 return None;
             }
@@ -482,32 +528,13 @@ impl Editor {
             .ok_or_else(|| anyhow!("Wait for the current motion frame"))?;
         let document = self.document().unwrap();
         let states = document.object_state_index();
-        let selected = |bone: &CanvasBone| {
-            animation.pose_selection.as_ref() == Some(&bone.object)
-                && states.state(&bone.object).visible()
-        };
-        let picked = geometry
-            .skeleton
-            .bones
-            .iter()
-            .find(|bone| selected(bone) && bone.ring_hit(*transform, point))
-            .map(|bone| (bone, Some(BoneHandle::Rotation)))
-            .or_else(|| {
-                geometry
-                    .skeleton
-                    .hits(point, *transform, &states, |_| true, true)
-                    .next()
-                    .map(|(bone, class, _, _)| {
-                        let handle = if bone.joint_hit(*transform, point) && selected(bone) {
-                            Some(BoneHandle::Joint)
-                        } else if class == 1 {
-                            Some(BoneHandle::Rotation)
-                        } else {
-                            None
-                        };
-                        (bone, handle)
-                    })
-            });
+        let picked = animation_bone_at(
+            &geometry.skeleton,
+            *transform,
+            point,
+            &states,
+            animation.pose_selection.as_ref(),
+        );
         let Some((bone, handle)) = picked else {
             self.active_session_mut()
                 .unwrap()
@@ -1189,6 +1216,33 @@ impl PoseDrag {
             }),
         }
     }
+}
+
+fn animation_bone_at<'a>(
+    skeleton: &'a CanvasSkeleton,
+    transform: ViewportTransform,
+    point: ViewportPoint,
+    states: &ObjectStateIndex,
+    selection: Option<&ObjectRef>,
+) -> Option<(&'a CanvasBone, Option<BoneHandle>)> {
+    let selected =
+        |bone: &CanvasBone| selection == Some(&bone.object) && states.state(&bone.object).visible();
+    if let Some(bone) = skeleton
+        .bones
+        .iter()
+        .find(|bone| selected(bone) && bone.ring_hit(transform, point))
+    {
+        return Some((bone, Some(BoneHandle::Rotation)));
+    }
+    let (bone, class, _, _) = skeleton
+        .hits(point, transform, states, |_| true, true)
+        .next()?;
+    let handle = if selected(bone) && bone.joint_hit(transform, point) {
+        Some(BoneHandle::Joint)
+    } else {
+        (class == 1).then_some(BoneHandle::Rotation)
+    };
+    Some((bone, handle))
 }
 
 fn selected_pose_key(

@@ -331,6 +331,7 @@ impl ToolController {
         let _span = zipzi_core::benchmark::span("overlay.total");
         let scene = &frame.geometry;
         let t = frame.transform;
+        let visibility = self.deformer_visibility_for(frame);
         let warp_selection = self.warp_selection_gizmo(document, frame);
         let selection = self.overlay_selection(document, scene);
         let selection = selection.as_ref();
@@ -346,10 +347,7 @@ impl ToolController {
                 .map(super::gesture::Gesture::kind),
             ..Default::default()
         };
-        if self.active == super::ToolId::Select
-            && !self.deformer_visibility.hide_bones
-            && !scene.skeleton.bones.is_empty()
-        {
+        if self.active == super::ToolId::Select && !scene.skeleton.bones.is_empty() {
             let states = document.object_state_index();
             let mut selected_bones: HashSet<_> = selection
                 .iter()
@@ -373,10 +371,14 @@ impl ToolController {
             }
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
-                if scene.in_isolation_scope(object) && states.state(object).visible() {
+                let selected = selected_bones.contains(object);
+                if (!visibility.hide_unselected_bone_controls || selected)
+                    && scene.in_isolation_scope(object)
+                    && states.state(object).visible()
+                {
                     out.bones.push(bone.overlay(
                         t,
-                        selected_bones.contains(object),
+                        selected,
                         hovered_target.as_ref().map(HitTarget::object) == Some(object),
                     ));
                 }
@@ -688,12 +690,7 @@ impl ToolController {
         for control in &scene.controls {
             #[cfg(feature = "bench-instrumentation")]
             let _span = zipzi_core::benchmark::span("overlay.controls");
-            if !scene.control_visible(
-                control,
-                selection,
-                self.active,
-                self.deformer_visibility_for(frame),
-            ) {
+            if !scene.control_visible(control, selection, self.active, visibility) {
                 continue;
             }
             let selected = selection.contains(&control.object);

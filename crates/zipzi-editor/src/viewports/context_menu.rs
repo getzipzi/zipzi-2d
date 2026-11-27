@@ -236,7 +236,12 @@ impl ViewportSurface {
         menu = menu.separator();
         let state = owner.read(cx);
         for (command, checked) in [
-            (CommandId::ToggleBones, !visibility.hide_bones),
+            (
+                CommandId::ToggleBones,
+                state
+                    .editor
+                    .regular_deformers_visible(binding, zipzi_editor_core::ControlKind::Rotation),
+            ),
             (CommandId::ToggleAncestorDeformers, visibility.ancestors),
             (CommandId::ToggleDeformers, visibility.all),
         ] {
@@ -244,7 +249,17 @@ impl ViewportSurface {
                 && state
                     .editor
                     .document()
-                    .is_none_or(|d| d.skeletal_document().rig().is_none())
+                    .is_none_or(|d| d.skeletal_document().bone_order().is_empty())
+                && !state
+                    .editor
+                    .displayed_modeling_frame(binding)
+                    .is_some_and(|frame| {
+                        frame
+                            .geometry
+                            .controls
+                            .iter()
+                            .any(|c| c.kind == zipzi_editor_core::ControlKind::Rotation)
+                    })
             {
                 continue;
             }

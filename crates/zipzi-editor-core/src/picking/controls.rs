@@ -15,7 +15,7 @@ impl CanvasScene {
             && (selection.contains(&c.object)
                 || match c.kind {
                     ControlKind::Warp => !visibility.hide_unselected_warps,
-                    ControlKind::Rotation => !visibility.hide_unselected_rotations,
+                    ControlKind::Rotation => !visibility.hide_unselected_bone_controls,
                     ControlKind::Glue => {
                         self.topology.glue(&c.object.id).is_some_and(|g| {
                             selection

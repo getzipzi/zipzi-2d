@@ -667,7 +667,13 @@ specs![
         false,
         []
     ),
-    (ToggleBones, "editor.show_bones", Viewport, false, []),
+    (
+        ToggleBones,
+        "editor.show_bone_controls",
+        Viewport,
+        false,
+        []
+    ),
     (
         ToggleAncestorDeformers,
         "editor.show_ancestor_deformers",
@@ -1014,7 +1020,9 @@ impl Editor {
             ToggleViewportIsolation => matches!(command.target,
                 CommandTarget::Viewport(binding) if self.viewport_isolated(binding)),
             ToggleDeformers => self.deformer_visibility().all,
-            ToggleBones => !self.deformer_visibility().hide_bones,
+            ToggleBones => matches!(command.target,
+                CommandTarget::Viewport(binding)
+                    if self.regular_deformers_visible(binding, crate::ControlKind::Rotation)),
             ToggleAncestorDeformers => self.deformer_visibility().ancestors,
             _ => false,
         };
@@ -1310,14 +1318,6 @@ impl Editor {
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
-            ToggleBones => {
-                modeling
-                    && target
-                    && !self.is_busy()
-                    && self
-                        .document()
-                        .is_some_and(|d| d.skeletal_document().rig().is_some())
-            }
             HandTool => target && !self.is_busy() && (modeling || animation_navigation),
             _ => modeling && target && !self.is_busy(),
         }
@@ -1536,7 +1536,9 @@ impl Editor {
                 self.execute_for(command.document().unwrap(), EditorCommand::ToggleDeformers)?
             }
             ToggleBones => {
-                self.execute_for(command.document().unwrap(), EditorCommand::ToggleBones)?
+                let binding = viewport.unwrap();
+                let visible = self.regular_deformers_visible(binding, crate::ControlKind::Rotation);
+                self.set_regular_deformers_visible(binding, crate::ControlKind::Rotation, !visible);
             }
             ToggleAncestorDeformers => self.execute_for(
                 command.document().unwrap(),

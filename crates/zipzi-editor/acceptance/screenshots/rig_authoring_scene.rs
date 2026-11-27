@@ -17,6 +17,7 @@ use zipzi_editor_core::{
 enum Pointer {
     Down,
     Drag,
+    Hover,
     Up,
 }
 
@@ -33,9 +34,9 @@ fn pointer(h: &mut Harness, event: Pointer, location: ViewportPoint) -> anyhow::
                 first_mouse: false,
             }
             .to_platform_input(),
-            Pointer::Drag => MouseMoveEvent {
+            Pointer::Drag | Pointer::Hover => MouseMoveEvent {
                 position,
-                pressed_button: Some(MouseButton::Left),
+                pressed_button: matches!(event, Pointer::Drag).then_some(MouseButton::Left),
                 modifiers: Default::default(),
             }
             .to_platform_input(),
@@ -180,13 +181,38 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         window.click("animation-pose-tool", cx)
     })?;
     h.wait_for_frame()?;
-    let origin = h.view.read_with(&h.cx, |view, _| {
+    let (bone_frame, origin) = h.view.read_with(&h.cx, |view, _| {
         let frame = view.animation_frame().unwrap();
-        view.editor
-            .animation_pose_overlay(frame.state.viewport)
-            .bones[1]
-            .origin
+        let identity = frame.state.viewport;
+        (
+            identity,
+            view.editor.animation_pose_overlay(identity).bones[1].origin,
+        )
     });
+    let before_hover = h.capture()?;
+    pointer(&mut h, Pointer::Hover, origin)?;
+    ensure!(h.view.read_with(&h.cx, |view, _| {
+        view.animation_frame().unwrap().state.viewport == bone_frame
+            && view.editor.animation_pose_overlay(bone_frame).bones[1].hovered
+    }));
+    let hovered = h.capture()?;
+    ensure!(h.canvas_image(&before_hover)? != h.canvas_image(&hovered)?);
+    hovered.save(directory.join("rig-authoring-bone-hover.png"))?;
+    pointer(
+        &mut h,
+        Pointer::Hover,
+        ViewportPoint {
+            x: -20.,
+            y: origin.y,
+        },
+    )?;
+    ensure!(h.view.read_with(&h.cx, |view, _| {
+        view.editor
+            .animation_pose_overlay(bone_frame)
+            .bones
+            .iter()
+            .all(|bone| !bone.hovered)
+    }));
     click(&mut h, origin)?;
     pointer(
         &mut h,

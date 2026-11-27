@@ -1,5 +1,5 @@
 //! Runtime presentation ownership. Document navigation is stored separately.
-use crate::{AnimationIdentity, CanvasFrame, ViewportBinding, ViewportMetrics};
+use crate::{AnimationIdentity, CanvasFrame, ObjectRef, ViewportBinding, ViewportMetrics};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +20,7 @@ pub(crate) struct ViewportPresentation {
     pub modeling: Option<CanvasFrame>,
     pub requested_animation: Option<(AnimationIdentity, u64)>,
     pub animation: Option<AnimationViewportIdentity>,
+    pub animation_bone_hover: Option<(AnimationViewportIdentity, ObjectRef)>,
     pub animation_geometry: Option<(
         Arc<crate::AnimationCanvasGeometry>,
         crate::ViewportTransform,
@@ -32,6 +33,7 @@ impl ViewportPresentation {
         self.modeling = None;
         self.requested_animation = None;
         self.animation = None;
+        self.animation_bone_hover = None;
         self.animation_geometry = None;
     }
     pub fn next(&mut self) -> u64 {
