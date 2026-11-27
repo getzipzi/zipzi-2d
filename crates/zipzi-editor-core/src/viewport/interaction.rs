@@ -151,6 +151,11 @@ impl Editor {
         &mut self,
         binding: ViewportBinding,
     ) -> Result<ViewportInteractionToken> {
+        // A new pointer capture would cancel the pose draft, even in a peer viewport.
+        ensure!(
+            self.pose_drag.is_none(),
+            "Finish the pose gesture before starting a pan"
+        );
         self.acquire_viewport_interaction(binding, ViewportInteractionKind::Navigation)
     }
 

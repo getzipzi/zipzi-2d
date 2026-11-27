@@ -42,8 +42,7 @@ impl WheelZoom {
     pub(super) fn valid(&self, owner: &EditorView, bounds: Bounds<Pixels>) -> bool {
         !owner.modal
             && !owner.editor.is_busy()
-            && !owner.editor.gesture_active()
-            && owner.editor.viewport_binding_valid(self.binding)
+            && owner.editor.ensure_viewport_navigable(self.binding).is_ok()
             && owner.editor.viewport_metrics(self.binding.viewport) == Some(self.metrics)
             && bounds == self.bounds
             && owner.editor.viewport_view(self.binding) == Some(self.expected)
@@ -103,6 +102,10 @@ impl ViewportSurface {
                 return;
             };
             cx.stop_propagation();
+            if owner.editor.ensure_viewport_navigable(binding).is_err() {
+                self.navigation.wheel_zoom = None;
+                return;
+            }
             if !pan && delta.y == 0. {
                 return;
             }

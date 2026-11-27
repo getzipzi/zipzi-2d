@@ -1273,6 +1273,10 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         ));
         Ok(editor.animation_pose_overlay(identity).bones[1].origin)
     };
+    let peer = ViewportId::new();
+    editor.register_viewport(peer, ViewportKind::Animation)?;
+    editor.set_viewport_metrics(peer, editor.viewport_metrics(binding.viewport).unwrap());
+    let peer = editor.viewport_binding(peer).unwrap();
     let joint = show(&mut editor)?;
     let down = |editor: &mut Editor, point| {
         editor.begin_canvas_gesture(binding, point, false, false, false)
@@ -1280,6 +1284,12 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     assert!(down(&mut editor, joint)?.capture.is_none());
     let history = editor.document().unwrap().history_lengths();
     let token = down(&mut editor, joint)?.capture.unwrap();
+    assert!(editor.set_viewport_zoom(binding, 2., None).is_err());
+    assert!(editor.fit_viewport(binding).is_err());
+    assert!(editor.begin_viewport_navigation(binding).is_err());
+    assert!(editor.begin_viewport_navigation(peer).is_err());
+    assert!(editor.viewport_interaction_valid(token));
+    editor.set_viewport_zoom(peer, 2., None)?;
     let target = ViewportPoint {
         x: joint.x - 9.,
         y: joint.y + 8.,

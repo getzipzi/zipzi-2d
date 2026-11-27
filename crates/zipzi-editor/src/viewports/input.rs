@@ -86,6 +86,16 @@ impl ViewportSurface {
             }
             return;
         }
+        // A secondary drag event does not release the left button's pose capture.
+        if self
+            .interaction
+            .is_some_and(|t| t.kind == ViewportInteractionKind::Pose)
+            && event
+                .pressed_button
+                .is_some_and(|button| button != MouseButton::Left)
+        {
+            return;
+        }
         if let Some(PanGesture {
             position,
             button,
@@ -224,16 +234,22 @@ impl ViewportSurface {
             return;
         }
         if event.button == MouseButton::Middle || self.hand_tool(cx) {
-            self.cancel(cx);
+            let previous = self.pointer_token();
             let token = self
                 .owner
-                .update(cx, |owner, _| {
+                .update(cx, |owner, cx| {
                     let binding = self.binding(&owner.editor)?;
-                    owner.editor.begin_viewport_navigation(binding).ok()
+                    let token = owner.editor.begin_viewport_navigation(binding).ok()?;
+                    if previous.is_some() {
+                        owner.redraw(cx);
+                    }
+                    Some(token)
                 })
                 .ok()
                 .flatten();
-            self.navigation.pan = token.map(|token| PanGesture {
+            let Some(token) = token else { return };
+            self.cancel_pointer();
+            self.navigation.pan = Some(PanGesture {
                 position: event.position,
                 button: event.button,
                 token,

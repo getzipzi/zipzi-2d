@@ -31,16 +31,26 @@ impl Editor {
             })
             .flatten()
     }
-    fn navigate_viewport(
-        &mut self,
-        binding: crate::ViewportBinding,
-        update: impl FnOnce(&mut crate::ViewportState, crate::ViewportMetrics),
-    ) -> Result<()> {
+    pub fn ensure_viewport_navigable(&self, binding: crate::ViewportBinding) -> Result<()> {
         ensure!(
             self.viewport_binding_valid(binding),
             "Viewport binding changed"
         );
         ensure!(!self.gesture_active(), "A Modeling gesture is active");
+        ensure!(
+            self.pose_drag
+                .as_ref()
+                .is_none_or(|drag| drag.owner.binding != binding),
+            "Finish the pose gesture before navigating this viewport"
+        );
+        Ok(())
+    }
+    fn navigate_viewport(
+        &mut self,
+        binding: crate::ViewportBinding,
+        update: impl FnOnce(&mut crate::ViewportState, crate::ViewportMetrics),
+    ) -> Result<()> {
+        self.ensure_viewport_navigable(binding)?;
         let metrics = self.viewport_metrics(binding.viewport).unwrap();
         let session = self.entry_mut(binding.document)?.session_mut().unwrap();
         update(session.view_state_mut(binding.viewport), metrics);
@@ -80,11 +90,7 @@ impl Editor {
         self.navigate_viewport(binding, |state, _| state.reset())
     }
     pub fn fit_viewport(&mut self, binding: crate::ViewportBinding) -> Result<()> {
-        ensure!(
-            self.viewport_binding_valid(binding),
-            "Viewport binding changed"
-        );
-        ensure!(!self.gesture_active(), "A Modeling gesture is active");
+        self.ensure_viewport_navigable(binding)?;
         let metrics = self.viewport_metrics(binding.viewport).unwrap();
         if metrics.visible() {
             let session = self.entry_mut(binding.document)?.session_mut().unwrap();

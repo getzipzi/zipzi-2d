@@ -16,6 +16,9 @@ use zipzi_editor_core::{
 #[derive(Clone, Copy)]
 enum Pointer {
     Down,
+    MiddleDown,
+    MiddleDrag,
+    MiddleUp,
     Drag,
     Hover,
     Up,
@@ -25,23 +28,31 @@ fn pointer(h: &mut Harness, event: Pointer, location: ViewportPoint) -> anyhow::
     h.cx.update_window(h.window, |_, window, cx| {
         let position =
             window.find("canvas-body").bounds().origin + point(px(location.x), px(location.y));
+        let button = if matches!(
+            event,
+            Pointer::MiddleDown | Pointer::MiddleDrag | Pointer::MiddleUp
+        ) {
+            MouseButton::Middle
+        } else {
+            MouseButton::Left
+        };
         let input = match event {
-            Pointer::Down => MouseDownEvent {
-                button: MouseButton::Left,
+            Pointer::Down | Pointer::MiddleDown => MouseDownEvent {
+                button,
                 position,
                 modifiers: Default::default(),
                 click_count: 1,
                 first_mouse: false,
             }
             .to_platform_input(),
-            Pointer::Drag | Pointer::Hover => MouseMoveEvent {
+            Pointer::Drag | Pointer::MiddleDrag | Pointer::Hover => MouseMoveEvent {
                 position,
-                pressed_button: matches!(event, Pointer::Drag).then_some(MouseButton::Left),
+                pressed_button: (!matches!(event, Pointer::Hover)).then_some(button),
                 modifiers: Default::default(),
             }
             .to_platform_input(),
-            Pointer::Up => MouseUpEvent {
-                button: MouseButton::Left,
+            Pointer::Up | Pointer::MiddleUp => MouseUpEvent {
+                button,
                 position,
                 modifiers: Default::default(),
                 click_count: 1,
@@ -229,6 +240,9 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     };
     pointer(&mut h, Pointer::Down, press)?;
     pointer(&mut h, Pointer::Drag, moved)?;
+    pointer(&mut h, Pointer::MiddleDown, moved)?;
+    pointer(&mut h, Pointer::MiddleDrag, press)?;
+    pointer(&mut h, Pointer::MiddleUp, press)?;
     pointer(&mut h, Pointer::Up, moved)?;
     h.wait_for_frame()?;
     let after = modeling_overlay(&h);
