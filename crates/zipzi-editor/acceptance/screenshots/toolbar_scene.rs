@@ -6,7 +6,7 @@ use crate::{
     theme::{self, ColorTheme},
 };
 use gpui_kit::{BorrowAppContext as _, test::TestWindowExt};
-use zipzi_core::{Canvas, Transform, TransformData, Vec2, WarpTransform};
+use zipzi_core::{Canvas, Part, Transform, TransformData, Vec2, WarpTransform};
 use zipzi_editor_core::{CommandId, Document, Editor, EditorCommand, ObjectKind, ObjectRef};
 
 pub(super) fn toolbar_document() -> anyhow::Result<(Document, tempfile::TempDir)> {
@@ -16,6 +16,14 @@ pub(super) fn toolbar_document() -> anyhow::Result<(Document, tempfile::TempDir)
         Canvas::new(256., 256., Vec2::default(), 1.),
     )?;
     crate::test_fixture::publish_fixture(&mut session, "Toolbar fixture", |edit| {
+        crate::test_fixture::insert_fixture_part(
+            edit,
+            Part {
+                id: uuid::Uuid::from_u128(501).to_string(),
+                name: "Part".into(),
+                ..Default::default()
+            },
+        )?;
         crate::test_fixture::insert_transform(
             edit,
             Transform {
@@ -72,21 +80,33 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             });
             harness.view.update(&mut harness.cx, |_, cx| cx.notify());
             let frame = harness.capture()?;
-            let (viewport, device_scale) =
+            let (viewport, toolbar_height, device_scale) =
                 harness.cx.update_window(harness.window, |_, window, cx| {
                     window.render_frame(cx);
                     let viewport = window.find("canvas-body").bounds();
                     let main = window.find("canvas-toolbar").bounds();
                     assert!((main.left() - viewport.left()).abs().as_f32() < 0.5);
                     assert!(window.try_find("deformer-actions").is_none());
-                    (viewport, window.scale_factor())
+                    let bone_chain = window.within("canvas-toolbar").find("draw-bone-chain");
+                    assert!(bone_chain.visible());
+                    (
+                        viewport,
+                        (main.bottom() - viewport.top()).as_f32(),
+                        window.scale_factor(),
+                    )
                 })?;
             let crop = image::imageops::crop_imm(
                 &frame,
                 (viewport.left().as_f32() * device_scale).round() as u32,
                 (viewport.top().as_f32() * device_scale).round() as u32,
                 (viewport.size.width.as_f32() * device_scale).floor() as u32,
-                (viewport.size.height.as_f32().min(180.) * device_scale).floor() as u32,
+                (viewport
+                    .size
+                    .height
+                    .as_f32()
+                    .min(180_f32.max(toolbar_height + 8.))
+                    * device_scale)
+                    .floor() as u32,
             )
             .to_image();
             save(
@@ -98,6 +118,33 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                 ),
             )?;
         }
+        harness.cx.update_window(harness.window, |_, _, cx| {
+            cx.update_global::<Settings, _>(|settings, _| {
+                settings.set_ui_scale(UiScale::Standard).unwrap()
+            });
+            harness.view.update(cx, |view, cx| {
+                view.editor
+                    .execute(EditorCommand::SelectObject(ObjectRef::new(
+                        ObjectKind::Part,
+                        uuid::Uuid::from_u128(501).to_string(),
+                    )))
+                    .unwrap();
+                view.redraw(cx);
+            });
+        })?;
+        harness.wait_for_frame()?;
+        harness.cx.update_window(harness.window, |_, window, cx| {
+            window.within("canvas-toolbar").click("draw-bone-chain", cx);
+            let editor = &harness.view.read(cx).editor;
+            assert!(editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
+        })?;
+        let frame = harness.capture()?;
+        let toolbar = harness.element_image(&frame, "canvas-toolbar")?;
+        save(
+            &toolbar,
+            directory,
+            &format!("toolbar-bone-chain-active-{appearance}.png"),
+        )?;
         drop(assets);
     }
     Ok(())

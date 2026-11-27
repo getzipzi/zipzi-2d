@@ -40,30 +40,6 @@ pub(super) fn render_secondary(
     ) {
         return canvas.brush_bar.clone().into_any_element();
     }
-    if let Some(binding) = canvas.binding(&state.editor)
-        && state.editor.can_draw_bone_chain(binding)
-    {
-        let enabled = state.editor.bone_chain_active_for(binding);
-        let focus = canvas.focus.clone();
-        return super::toolbar::secondary_bar(
-            "bone-chain-tools",
-            compact::toggle(Button::new("draw-bone-chain"), enabled)
-                .xsmall()
-                .label(t!("editor.draw_bone_chain"))
-                .disabled(modal)
-                .on_click(move |_, window, cx| {
-                    window.focus(&focus, cx);
-                    owner.update(cx, |owner, cx| {
-                        match owner.editor.set_bone_chain_tool(binding, !enabled) {
-                            Ok(()) => owner.clear_edit_error(cx),
-                            Err(error) => owner.set_edit_error(error.to_string(), cx),
-                        }
-                        owner.redraw(cx);
-                    });
-                }),
-            cx,
-        );
-    }
     div().into_any_element()
 }
 

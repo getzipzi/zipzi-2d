@@ -179,6 +179,7 @@ impl EditorView {
                     CommandId::SelectTool
                         | CommandId::LassoTool
                         | CommandId::BrushSelectTool
+                        | CommandId::DrawBoneChain
                         | CommandId::GlueTool
                         | CommandId::HandTool
                         | CommandId::ManualMesh

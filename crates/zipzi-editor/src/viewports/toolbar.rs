@@ -104,6 +104,11 @@ impl ToolbarRegistry {
                 icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/glue-weights.svg")),
                 command: CommandId::GlueTool,
             },
+            ToolbarItemConfig {
+                id: "draw-bone-chain",
+                icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/draw-bone-chain.svg")),
+                command: CommandId::DrawBoneChain,
+            },
         ] {
             registry.register(item).unwrap();
         }
@@ -191,6 +196,9 @@ impl RenderOnce for CanvasToolbar {
                         CommandId::SelectTool => "editor.tool_select_hint",
                         CommandId::LassoTool => "editor.tool_lasso_hint",
                         CommandId::BrushSelectTool => "editor.tool_brush_select_hint",
+                        CommandId::DrawBoneChain if !state.enabled => {
+                            "editor.draw_bone_chain_unavailable"
+                        }
                         CommandId::GlueStitch
                             if state.disabled_reason
                                 == Some(

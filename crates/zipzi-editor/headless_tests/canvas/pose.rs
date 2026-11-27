@@ -170,9 +170,23 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 
 #[gpui_kit::test]
 fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{EditorCommand, ViewportPoint};
+    use zipzi_editor_core::{CommandId, CommandSource, Editor, EditorCommand, ViewportPoint};
     let (document, assets) = document_fixture::rectangle_document(false).unwrap();
     let h = setup_with_document(cx, document, assets);
+    let tool_state = |editor: &Editor, id| {
+        editor.command_state(editor.command_for_viewport(
+            id,
+            editor.primary_viewport_binding().unwrap(),
+            CommandSource::Toolbar,
+        ))
+    };
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        let tool = window.within("canvas-toolbar").find("draw-bone-chain");
+        assert!(tool.visible());
+        assert!(!tool_state(&h.view.read(cx).editor, CommandId::DrawBoneChain).enabled);
+    })
+    .unwrap();
     h.view.update(cx, |view, cx| {
         let document = view.editor.active_id().unwrap();
         let plan = view
@@ -198,7 +212,22 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
     super::common::present_canvas(&h, cx);
     let (center, elbow, wrist, history) = cx
         .update_window(h.window, |_, window, cx| {
-            window.click("draw-bone-chain", cx);
+            window.click("tool_lasso", cx);
+            window.render_frame(cx);
+            window.within("canvas-toolbar").click("draw-bone-chain", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("bone-chain-tools").is_none());
+            let editor = &h.view.read(cx).editor;
+            assert!(tool_state(editor, CommandId::DrawBoneChain).checked);
+            assert!(!tool_state(editor, CommandId::SelectTool).checked);
+            assert!(!tool_state(editor, CommandId::LassoTool).checked);
+
+            window.click("tool_select", cx);
+            window.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
+            assert!(tool_state(editor, CommandId::SelectTool).checked);
+            window.within("canvas-toolbar").click("draw-bone-chain", cx);
             window.render_frame(cx);
             let model = &h.view.read(cx).editor;
             assert!(model.bone_chain_active_for(model.primary_viewport_binding().unwrap()));
@@ -277,8 +306,11 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         assert!(close(overlay.bones[1].tip, project(wrist)));
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
         window.press("escape", cx);
+        window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
+        assert!(!tool_state(editor, CommandId::DrawBoneChain).checked);
+        assert!(tool_state(editor, CommandId::SelectTool).checked);
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
     })
     .unwrap();

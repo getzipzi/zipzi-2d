@@ -156,6 +156,8 @@ pub enum CommandId {
     LassoTool,
     #[serde(rename = "tool.brush-select")]
     BrushSelectTool,
+    #[serde(rename = "tool.draw-bone-chain")]
+    DrawBoneChain,
     #[serde(rename = "tool.hand")]
     HandTool,
     #[serde(rename = "tool.glue")]
@@ -578,6 +580,7 @@ specs![
         false,
         ["b"]
     ),
+    (DrawBoneChain, "editor.draw_bone_chain", Viewport, false, []),
     (
         GenerateMesh,
         "editor.tool_generate_mesh",
@@ -966,6 +969,8 @@ impl Editor {
         use CommandId::*;
         let animation_navigation = matches!(command.target,
             CommandTarget::Viewport(binding) if binding.kind == crate::ViewportKind::Animation);
+        let drawing_bones = matches!(command.target,
+            CommandTarget::Viewport(binding) if self.bone_chain_active_for(binding));
         let checked = match command.id {
             ModelingWorkspace => self.workspace() == crate::WorkspaceKind::Modeling,
             AnimationWorkspace => self.workspace() == crate::WorkspaceKind::Animation,
@@ -974,9 +979,11 @@ impl Editor {
                 .is_some_and(|animation| animation.playing && !animation.physics_preview.manual),
             SelectTool => {
                 !animation_navigation
+                    && !drawing_bones
                     && !self.manual_active()
                     && self.active_tool() == crate::ToolId::Select
             }
+            DrawBoneChain => drawing_bones,
             LassoTool => {
                 !animation_navigation
                     && !self.manual_active()
@@ -1301,6 +1308,8 @@ impl Editor {
             }
             CancelGesture => target && !self.is_busy(),
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
+            DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
+                if self.can_draw_bone_chain(binding)),
             ToggleBones => {
                 modeling
                     && target
@@ -1391,6 +1400,10 @@ impl Editor {
                     _ => crate::ToolId::Hand,
                 };
                 self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
+            }
+            DrawBoneChain => {
+                let binding = viewport.unwrap();
+                self.set_bone_chain_tool(binding, !self.bone_chain_active_for(binding))?;
             }
             ManualMesh if self.manual_active() => self.exit_manual_mesh(),
             ManualMesh => return Ok(CommandEffect::Host(command)),

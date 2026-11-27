@@ -51,7 +51,7 @@ impl Editor {
     pub fn can_draw_bone_chain(&self, binding: ViewportBinding) -> bool {
         self.viewport_binding_valid(binding)
             && binding.kind == ViewportKind::Modeling
-            && self.active_tool() == ToolId::Select
+            && self.editing_context() == Some(EditingContext::Modeling)
             && !self.manual_active()
             && self.document().is_some_and(|document| {
                 document.context().selection.as_ref().is_some_and(|object| {
@@ -73,11 +73,14 @@ impl Editor {
         );
         self.cancel_gesture();
         self.cancel_pose_interaction();
-        let document = self.document().unwrap();
         ensure!(
-            !document.has_pending_edit(),
+            !self.document().unwrap().has_pending_edit(),
             "Finish the current edit before drawing bones"
         );
+        if self.active_tool() != ToolId::Select {
+            self.execute_for(binding.document, EditorCommand::SetTool(ToolId::Select))?;
+        }
+        let document = self.document().unwrap();
         self.bone_chain = Some(BoneChain {
             binding,
             version: document.session.version(),
