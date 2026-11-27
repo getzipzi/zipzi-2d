@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{BoneLocal, BoneTree, BoneWorld, Skeleton};
+use super::{BoneConstraintEffect, BoneLocal, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
@@ -620,15 +620,27 @@ impl PreparedRig {
     }
     /// Bones directly controlled by a mixed-in constraint in this pose.
     pub fn constrained_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
-        let mut constrained = vec![false; self.lengths.len()];
+        Ok(self
+            .bone_constraint_effects(pose)?
+            .into_iter()
+            .map(|effect| effect != BoneConstraintEffect::None)
+            .collect())
+    }
+
+    /// Direct constraint effects in author bone order, using this pose's mixes and active skin.
+    pub fn bone_constraint_effects(
+        &self,
+        pose: RigPoseInput<'_>,
+    ) -> Result<Vec<BoneConstraintEffect>, Status> {
+        let mut effects = vec![BoneConstraintEffect::None; self.lengths.len()];
         if !self.solvers.is_empty() {
             let selected = self.pose_attachments(pose)?;
             let active = self.active_bones(pose)?;
             for solver in &self.solvers {
-                solver.mark_constrained(pose, self, &selected, &active, &mut constrained);
+                solver.mark_bone_constraint_effects(pose, self, &selected, &active, &mut effects);
             }
         }
-        Ok(constrained)
+        Ok(effects)
     }
 
     pub(super) fn has_path(&self, attachment: Option<usize>) -> bool {

@@ -3,7 +3,7 @@ use crate::picking::{CanvasBone, CanvasSkeleton, distance2};
 use crate::property::bone;
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::skeleton::{BoneChannel, BoneRotationBasis, BoneWorld};
+use zipzi_core::skeleton::{Bone, BoneChannel, BoneRotationBasis, BoneWorld};
 
 const ROTATION_RING: f32 = 24.;
 const RING_HIT_WIDTH: f32 = 4.;
@@ -29,16 +29,9 @@ impl RotationDrag {
         transform: ViewportTransform,
         bone: &CanvasBone,
         skeleton: &CanvasSkeleton,
-        model: &zipzi_core::state::DocumentState,
+        record: &Bone,
     ) -> Result<Self> {
-        let record = model
-            .bone(&bone.object.id)
-            .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let name = &record.name;
-        ensure!(
-            !bone.constrained,
-            "{name}: rotation is driven by a constraint"
-        );
         let basis = BoneRotationBasis::new(
             bone.local,
             record.parent_id.as_ref().map(|id| skeleton.worlds[id]),
@@ -237,10 +230,18 @@ impl BoneDrag {
             .bone(&bone.object.id)
             .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let name = &record.name;
-        ensure!(!bone.constrained, "{name}: pose is driven by a constraint");
+        let constrained = match handle {
+            BoneHandle::Rotation => bone.rotation_constrained,
+            BoneHandle::Joint | BoneHandle::Length => bone.constrained,
+        };
+        ensure!(
+            !constrained,
+            "{name}: {} is driven by a constraint",
+            handle.label()
+        );
         let motion = match handle {
             BoneHandle::Rotation => BonePointerMotion::Rotate(RotationDrag::new(
-                point, transform, bone, skeleton, model,
+                point, transform, bone, skeleton, record,
             )?),
             BoneHandle::Joint => {
                 let parent = record.parent_id.as_ref().map(|id| skeleton.worlds[id]);

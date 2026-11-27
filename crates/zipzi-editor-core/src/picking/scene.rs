@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 use zipzi_core::evaluation::{EvaluatedRigPose, GlueOperation, RenderCommand};
-use zipzi_core::skeleton::RigPoseInput;
+use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
 
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
@@ -27,6 +27,7 @@ pub(crate) struct CanvasBone {
     pub icon_order: usize,
     pub body_order: usize,
     pub constrained: bool,
+    pub rotation_constrained: bool,
     pub foreground: bool,
 }
 
@@ -59,7 +60,7 @@ impl CanvasSkeleton {
         let sampled_worlds = locals
             .as_ref()
             .and_then(|_| prepared.pose_worlds(pose).ok());
-        let Ok(constrained) = prepared.constrained_bones(pose) else {
+        let Ok(effects) = prepared.bone_constraint_effects(pose) else {
             return Self::default();
         };
         let selected = prepared.pose_attachments(pose).unwrap_or_default();
@@ -72,7 +73,7 @@ impl CanvasSkeleton {
             locals
                 .as_deref()
                 .unwrap_or_else(|| prepared.bone_tree().setup()),
-            &constrained,
+            |i| effects[i],
             &selected,
         )
     }
@@ -89,7 +90,13 @@ impl CanvasSkeleton {
             prepared,
             &pose.worlds,
             &pose.locals,
-            &pose.constrained,
+            |i| {
+                if pose.constrained[i] {
+                    BoneConstraintEffect::Pose
+                } else {
+                    BoneConstraintEffect::None
+                }
+            },
             &pose.attachments,
         )
     }
@@ -99,7 +106,7 @@ impl CanvasSkeleton {
         prepared: &zipzi_core::skeleton::PreparedRig,
         worlds: &[zipzi_core::skeleton::BoneWorld],
         locals: &[zipzi_core::skeleton::BoneLocal],
-        constrained: &[bool],
+        constraint_effect: impl Fn(usize) -> BoneConstraintEffect,
         selected: &[Option<usize>],
     ) -> Self {
         let point = |[x, y]: [f64; 2]| ModelPoint {
@@ -127,6 +134,7 @@ impl CanvasSkeleton {
                     return None;
                 }
                 let [x, y] = world.x_axis;
+                let effect = constraint_effect(body_order);
                 Some(CanvasBone {
                     object: ObjectRef::new(K::Bone, &bone.id),
                     local: locals[body_order],
@@ -136,7 +144,8 @@ impl CanvasSkeleton {
                     icon_angle: (-y).atan2(x) as f32 - display.icon_rotation.to_radians(),
                     icon_order: icon_order[body_order],
                     body_order,
-                    constrained: constrained[body_order],
+                    constrained: effect != BoneConstraintEffect::None,
+                    rotation_constrained: effect == BoneConstraintEffect::Pose,
                     foreground: ik_targets.contains(bone.id.as_str()) || display.icon == "ik",
                     display,
                 })

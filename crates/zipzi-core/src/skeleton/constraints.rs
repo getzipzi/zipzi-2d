@@ -43,6 +43,15 @@ const IDENTITY: BoneWorld = BoneWorld {
     y_axis: [0., 1.],
 };
 
+/// Increasing limits on direct manipulation of a bone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BoneConstraintEffect {
+    #[default]
+    None,
+    TranslationOnly,
+    Pose,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Solver {
     data: RigConstraint,
@@ -131,15 +140,16 @@ impl Solver {
                 }))
     }
 
-    fn drives_bones(
+    fn bone_effect(
         &self,
         pose: RigPoseInput<'_>,
         rig: &PreparedRig,
         selected: &[Option<usize>],
         active: &[bool],
-    ) -> bool {
+    ) -> BoneConstraintEffect {
+        use BoneConstraintEffect as Effect;
         if !self.active(pose, rig, active) {
-            return false;
+            return Effect::None;
         }
         let values = Values {
             setup: &self.data.setup,
@@ -148,28 +158,36 @@ impl Solver {
         let mixed = |channel| values.get(channel, 1.) != 0.;
         use ConstraintChannel as C;
         match &self.data.kind {
-            ConstraintKind::Ik { .. } | ConstraintKind::Physics(_) => mixed(C::Mix),
-            ConstraintKind::Transform { mappings, .. } => {
-                mappings.iter().any(|m| mixed(m.to.mix()))
+            ConstraintKind::Ik { .. } | ConstraintKind::Physics(_) if mixed(C::Mix) => Effect::Pose,
+            ConstraintKind::Transform { mappings, .. } => mappings
+                .iter()
+                .filter(|m| mixed(m.to.mix()))
+                .map(|m| match m.to {
+                    TransformProperty::X | TransformProperty::Y => Effect::TranslationOnly,
+                    _ => Effect::Pose,
+                })
+                .max()
+                .unwrap_or_default(),
+            ConstraintKind::Path { .. }
+                if rig.has_path(selected[self.target])
+                    && [C::MixRotate, C::MixX, C::MixY].into_iter().any(mixed) =>
+            {
+                Effect::Pose
             }
-            ConstraintKind::Path { .. } => {
-                rig.has_path(selected[self.target])
-                    && [C::MixRotate, C::MixX, C::MixY].into_iter().any(mixed)
-            }
+            _ => Effect::None,
         }
     }
-    pub(super) fn mark_constrained(
+    pub(super) fn mark_bone_constraint_effects(
         &self,
         pose: RigPoseInput<'_>,
         rig: &PreparedRig,
         selected: &[Option<usize>],
         active: &[bool],
-        constrained: &mut [bool],
+        effects: &mut [BoneConstraintEffect],
     ) {
-        if self.drives_bones(pose, rig, selected, active) {
-            for &i in &self.bones {
-                constrained[i] |= active[i];
-            }
+        let effect = self.bone_effect(pose, rig, selected, active);
+        for &i in self.bones.iter().filter(|&&i| active[i]) {
+            effects[i] = effects[i].max(effect);
         }
     }
 
@@ -183,7 +201,8 @@ impl Solver {
         // Modeling evaluates constraints without a physics history.
         if matches!(self.data.kind, ConstraintKind::Physics(_))
             || !self.bones.iter().any(|&i| needed[i])
-            || !self.drives_bones(Default::default(), rig, selected, active)
+            || self.bone_effect(Default::default(), rig, selected, active)
+                == BoneConstraintEffect::None
         {
             return;
         }

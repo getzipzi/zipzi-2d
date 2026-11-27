@@ -643,6 +643,167 @@ fn modeling_bone_icons_use_authored_transforms_and_pick_the_top_ik_control() -> 
 }
 
 #[test]
+fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("actor.json");
+    std::fs::write(
+        tmp.path().join("page.png"),
+        include_bytes!("../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        tmp.path().join("actor.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    std::fs::write(
+        &path,
+        r#"{
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[
+            {"name":"root"},
+            {"name":"source","parent":"root","x":20},
+            {"name":"translation","parent":"root","x":50,"y":-10,"rotation":20,"icon":"arrowUpDown"},
+            {"name":"rotation","parent":"root","x":-60,"y":-10,"rotation":20,"icon":"arrowUpDown"}
+        ],
+        "constraints":[
+            {"type":"transform","name":"position","source":"source","bones":["translation"],
+                "mixRotate":0,"mixX":-1,"mixScaleX":0,"mixShearY":0,
+                "properties":{"rotate":{"to":{"rotate":{}}},"x":{"to":{"x":{}}}}},
+            {"type":"transform","name":"angle","source":"source","bones":["rotation"],
+                "mixRotate":1,"mixX":0,"mixScaleX":0,"mixShearY":0,
+                "properties":{"rotate":{"to":{"rotate":{}}}}}
+        ],
+        "slots":[{"name":"image","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"image":{"tile":{"width":2,"height":2}}}}]
+    }"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let model = document.skeletal_document();
+    let rig = model.rig().unwrap();
+    let mut editor = Editor::from_document(document);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    for (name, can_rotate) in [("translation", true), ("rotation", false)] {
+        let before = rig.bones.iter().find(|bone| bone.name == name).unwrap();
+        let object = ObjectRef::new(ObjectKind::Bone, &before.id);
+        editor.execute(EditorCommand::SelectObject(object))?;
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        let overlay = editor.overlay_for_viewport(view);
+        let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+        assert!(shown.constrained);
+        let origin = shown.origin;
+        let press = ViewportPoint {
+            x: origin.x + 24.,
+            y: origin.y,
+        };
+        let release = ViewportPoint {
+            x: origin.x,
+            y: origin.y - 24.,
+        };
+        let history = editor.document().unwrap().history_lengths().0;
+        let drag = editor.begin_canvas_gesture(view, press, false, false, false);
+        if !can_rotate {
+            assert!(drag.unwrap_err().to_string().contains("constraint"));
+            assert_eq!(editor.document().unwrap().history_lengths().0, history);
+            continue;
+        }
+        let token = drag?.capture.unwrap();
+        assert_eq!(token.kind, ViewportInteractionKind::Pose);
+        assert!(
+            editor
+                .update_canvas_gesture(token, CanvasInput::Up { point: release })?
+                .model_changed
+        );
+        let document = editor.document().unwrap();
+        let state = document.skeletal_document();
+        let after = state.bone(&before.id).unwrap();
+        assert!((after.setup.rotation - (before.setup.rotation + 90.)).abs() < 0.001);
+        assert_eq!(
+            [after.setup.x, after.setup.y],
+            [before.setup.x, before.setup.y]
+        );
+        assert_eq!(state.rig().unwrap().constraints, rig.constraints);
+        assert_eq!(document.history_lengths().0, history + 1);
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        let overlay = editor.overlay_for_viewport(view);
+        let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+        assert_eq!(shown.origin, origin);
+        assert!((shown.icon_angle - (-110_f32).to_radians()).abs() < 0.001);
+        assert!(
+            editor
+                .begin_canvas_gesture(view, origin, false, false, false)
+                .unwrap_err()
+                .to_string()
+                .contains("constraint")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the local char000202 Spine evaluation sample"]
+fn local_char000202_rotates_the_sword_control_with_a_translation_constraint() -> anyhow::Result<()>
+{
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/local/spine-evaluation/character/char000202.4.3.json");
+    let (document, _) = Document::import_spine(&path)?;
+    let model = document.skeletal_document();
+    let rig = model.rig().unwrap();
+    let before = rig
+        .bones
+        .iter()
+        .find(|bone| bone.name == "sword_touch_X_con_re")
+        .unwrap();
+    let mut editor = Editor::from_document(document);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+        ObjectKind::Bone,
+        &before.id,
+    )))?;
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay_for_viewport(view);
+    let origin = overlay
+        .bones
+        .iter()
+        .find(|bone| bone.selected)
+        .unwrap()
+        .origin;
+    let from = ViewportPoint {
+        x: origin.x + 24.,
+        y: origin.y,
+    };
+    let to = ViewportPoint {
+        x: origin.x,
+        y: origin.y - 24.,
+    };
+    let token = editor
+        .begin_canvas_gesture(view, from, false, false, false)?
+        .capture
+        .unwrap();
+    assert_eq!(token.kind, ViewportInteractionKind::Pose);
+    assert!(
+        editor
+            .update_canvas_gesture(token, CanvasInput::Up { point: to })?
+            .model_changed
+    );
+    let state = editor.document().unwrap().skeletal_document();
+    let after = state.bone(&before.id).unwrap();
+    assert!((after.setup.rotation - before.setup.rotation).abs() > 1.);
+    assert_eq!(
+        [after.setup.x, after.setup.y],
+        [before.setup.x, before.setup.y]
+    );
+    assert_eq!(state.rig().unwrap().constraints, rig.constraints);
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay_for_viewport(view);
+    let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+    assert!((shown.origin.x - origin.x).hypot(shown.origin.y - origin.y) < 0.001);
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires the local char000202 Spine evaluation sample"]
 fn local_char000202_picks_parent_arm_icon_above_child_joint() -> anyhow::Result<()> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -7,6 +7,7 @@ pub(crate) mod animation;
 mod authoring;
 mod constraints;
 pub use authoring::BoneRotationBasis;
+pub use constraints::BoneConstraintEffect;
 pub use constraints::SkeletalPhysics;
 mod rig;
 mod skinning;
