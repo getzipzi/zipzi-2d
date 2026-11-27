@@ -113,6 +113,7 @@ impl CanvasBone {
         OverlayBone {
             icon_angle: self.icon_angle,
             icon_size: self.display.icon_size,
+            scale_y: self.local.scale_y,
             icon_order: self.icon_order,
             constrained: self.constrained,
             zoom: transform.scale,

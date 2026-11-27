@@ -353,6 +353,7 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
         icon: String::new(),
         icon_angle: 0.,
         icon_size: 1.,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         zoom: 1.,
@@ -382,7 +383,10 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
                     assert_eq!(primitive.border, accent);
                     assert_eq!(primitive.color[3], accent[3]);
                 } else if primitive.kind() == PrimitiveKind::IconOutline {
-                    assert_eq!(primitive.color, [0., 0., 0., accent[3] * BONE_OUTLINE_OPACITY]);
+                    assert_eq!(
+                        primitive.color,
+                        [0., 0., 0., accent[3] * BONE_OUTLINE_OPACITY]
+                    );
                 } else {
                     assert_eq!(primitive.color, accent);
                 }
@@ -411,6 +415,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
         icon: String::new(),
         icon_angle: 0.,
         icon_size: 1.,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         zoom: 1.,
@@ -495,10 +500,15 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     let glyph = crate::bone_icons::get("arrowLeftRight").unwrap();
     let scale = style::BoneScreenSize::new(bone.icon_size, bone.zoom, 0.).glyph_scale;
     let mesh = glyph.mesh(scale).unwrap();
-    let (outline, fill) = builder.list.primitives.split_at(mesh.outline.len());
+    let (pivot, glyph_primitives) = builder.list.primitives.split_last().unwrap();
+    assert_eq!(pivot.kind(), PrimitiveKind::BoneJoint);
+    let (outline, fill) = glyph_primitives.split_at(mesh.outline.len());
     for primitive in outline {
         assert_eq!(primitive.kind(), PrimitiveKind::IconOutline);
-        assert_eq!(primitive.color, [0., 0., 0., color[3] * BONE_OUTLINE_OPACITY]);
+        assert_eq!(
+            primitive.color,
+            [0., 0., 0., color[3] * BONE_OUTLINE_OPACITY]
+        );
     }
     assert_eq!(fill.len(), mesh.fill.len());
     for (primitive, triangle) in fill.iter().zip(&mesh.fill) {
@@ -531,4 +541,65 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
         BoneLayer::Ik,
     );
     assert!(builder.list.primitives.is_empty());
+}
+
+#[test]
+fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
+    let mut bone = OverlayBone {
+        origin: p(50., 50.),
+        tip: p(100., 50.),
+        icon: "arrowLeftRight".into(),
+        icon_angle: 0.,
+        icon_size: 2.,
+        scale_y: 1.,
+        icon_order: 0,
+        constrained: false,
+        zoom: 1.,
+        foreground: false,
+        color: None,
+        selected: true,
+        hovered: false,
+    };
+    let measure = |bone: &OverlayBone| {
+        let mut builder = Builder {
+            list: Default::default(),
+            extent: [200.; 2],
+            overflow: false,
+        };
+        builder.bones(
+            &BoneGeometry::prepare(std::slice::from_ref(bone)),
+            BoneLayer::Normal,
+        );
+        let mut bounds = [0_f32; 2];
+        for triangle in builder
+            .list
+            .primitives
+            .iter()
+            .filter(|p| p.kind() == PrimitiveKind::Triangle)
+        {
+            for [x, y] in [
+                [triangle.geometry[0], triangle.geometry[1]],
+                [triangle.geometry[2], triangle.geometry[3]],
+                [triangle.parameters[1], triangle.parameters[2]],
+            ] {
+                bounds[0] = bounds[0].max((x - bone.origin.x).abs());
+                bounds[1] = bounds[1].max((y - bone.origin.y).abs());
+            }
+        }
+        let pivot = builder.list.primitives.last().unwrap();
+        assert_eq!(pivot.kind(), PrimitiveKind::BoneJoint);
+        (bounds, pivot.geometry)
+    };
+    let (unit, pivot) = measure(&bone);
+    assert!(unit.iter().all(|v| *v > 0.));
+    bone.tip.x += 70.;
+    assert_eq!(measure(&bone), (unit, pivot));
+    for scale_y in [-2., 0., 2.] {
+        bone.scale_y = scale_y;
+        let (bounds, root) = measure(&bone);
+        assert_eq!(root, pivot);
+        for i in 0..2 {
+            assert!((bounds[i] - unit[i] * scale_y.abs()).abs() < 0.001);
+        }
+    }
 }

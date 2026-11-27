@@ -207,6 +207,20 @@ impl BoneTree {
         &self.traversal
     }
 
+    /// Evaluate a single local transform against its already evaluated parent.
+    pub fn world_for_local(
+        &self,
+        index: usize,
+        local: BoneLocal,
+        worlds: &[BoneWorld],
+    ) -> BoneWorld {
+        world(
+            local,
+            self.parents[index].map(|p| worlds[p]),
+            self.inherit[index],
+        )
+    }
+
     /// Returns author-order matrices. All temporary pose data belongs to this call.
     pub fn evaluate(&self, locals: &[BoneLocal]) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();
@@ -240,11 +254,7 @@ impl BoneTree {
                     format!("bone index {i}"),
                 ));
             }
-            let pose = world(
-                locals[i],
-                self.parents[i].map(|p| worlds[p]),
-                self.inherit[i],
-            );
+            let pose = self.world_for_local(i, locals[i], worlds);
             if !pose
                 .origin
                 .iter()

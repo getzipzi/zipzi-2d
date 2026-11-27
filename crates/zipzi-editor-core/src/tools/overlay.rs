@@ -37,6 +37,8 @@ pub struct OverlayBone {
     /// Screen-space radians, including the authored rotation offset.
     pub icon_angle: f32,
     pub icon_size: f32,
+    /// Evaluated local Y scale controls shaft width and custom glyph size.
+    pub scale_y: f32,
     /// Child-before-parent order for the authored control icons.
     pub icon_order: usize,
     pub constrained: bool,

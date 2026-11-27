@@ -479,6 +479,7 @@ fn skeletal_shaft_keeps_authored_color_through_a_subpixel_tip() -> anyhow::Resul
             tip: p(90., 20.5),
             icon_angle: 0.,
             icon_size: 1.,
+            scale_y: 1.,
             icon_order: 0,
             constrained: false,
             zoom: 1.,
@@ -553,6 +554,7 @@ fn shaft_reaches_its_own_pivot_when_another_pivot_overlaps_the_origin() -> anyho
         tip: p(150.5, 93.5),
         icon_angle: 0.,
         icon_size: 1.,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         zoom: 10.45,
@@ -611,6 +613,7 @@ fn translucent_joints_exclude_both_shaft_ends_and_glyph_notches_point_right() ->
         zoom: 3.,
         icon_size: 2.,
         foreground: false,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         icon_angle: 0.,
@@ -679,7 +682,7 @@ fn translucent_joints_exclude_both_shaft_ends_and_glyph_notches_point_right() ->
         assert!(face < dial(x + 15, 75));
         // Both corners of the flat inner end, and the wider base at the rim.
         for y in [72, 75] {
-            assert_eq!(dial(x + 2, y), face);
+            assert_eq!(dial(x - 6, y), face);
             assert!(dial(x + 4, y) > face);
         }
         for y in [70, 77] {
@@ -711,6 +714,7 @@ fn circle_bone_rim_stays_round_at_maximum_zoom() -> anyhow::Result<()> {
             icon: "circle".into(),
             color: Some(0xffffffff),
             foreground: false,
+            scale_y: 1.,
             icon_order: 0,
             constrained: false,
             selected: false,
@@ -765,6 +769,7 @@ fn outlined_constrained_shaft_leaves_the_center_open() -> anyhow::Result<()> {
         tip: p(132., 24.5),
         icon_angle: 0.,
         icon_size: 1.,
+        scale_y: 1.,
         icon_order: 0,
         zoom: 6.,
         constrained: true,
@@ -834,6 +839,7 @@ fn translucent_bone_centers_match_and_cross_ticks_are_uniform() -> anyhow::Resul
         icon: String::new(),
         icon_angle: std::f32::consts::FRAC_PI_2,
         icon_size: 1.5,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         zoom: 4.,
@@ -902,6 +908,7 @@ fn cross_outlines_follow_thin_strokes_symmetrically() -> anyhow::Result<()> {
                     icon: icon.into(),
                     color: Some(0xffffffff),
                     foreground: false,
+                    scale_y: 1.,
                     icon_order: 0,
                     constrained: false,
                     selected: false,
@@ -967,6 +974,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         icon: "arrowRight".into(),
         icon_angle: -std::f32::consts::FRAC_PI_2,
         icon_size: 2.,
+        scale_y: 1.,
         icon_order: 0,
         constrained: false,
         zoom: 1.,
@@ -1052,8 +1060,8 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
             .unwrap();
         let bytes = pixels(&device, &queue, &image);
         let sample = |x, y| pixel(&bytes, extent[0], x * scale, y * scale);
-        // Red IK icon over the green marker, red over blue, then blue alone.
-        assert_eq!(sample(30, 30), [0, 51, 204, 255]);
+        // The red IK pivot covers the green marker, with red over blue farther out.
+        assert_eq!(sample(30, 30), [31, 41, 102, 255]);
         assert_eq!(sample(30, 23)[..3], [41, 0, 204]);
         assert_eq!(sample(23, 31)[..3], [204, 0, 0]);
         // The red sleeve covers both the white joint and shaft. The black control covers both.
@@ -1065,8 +1073,9 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
             );
         }
         assert!(sample(40, 8)[2] <= 51);
-        // The red icon overlays the child's tinted joint center here.
-        assert_eq!(sample(12, 48)[..3], [6, 12, 210]);
+        // The parent's red pivot covers the child's green joint center.
+        let [b, g, r, _] = sample(12, 48);
+        assert!(r > 2 * g && r > 2 * b);
     }
     Ok(())
 }
@@ -1087,6 +1096,7 @@ fn square_face_rotates_and_outline_tracks_its_perimeter() -> anyhow::Result<()> 
                 icon: "square".into(),
                 color: Some(0xffffffff),
                 foreground: false,
+                scale_y: 1.,
                 icon_order: 0,
                 constrained: false,
                 selected: false,
@@ -1165,6 +1175,7 @@ fn icon_outline_stays_half_a_logical_pixel_at_maximum_zoom() -> anyhow::Result<(
                 icon: "square".into(),
                 color: Some(0xffffffff),
                 foreground: false,
+                scale_y: 1.,
                 icon_order: 0,
                 constrained: false,
                 selected: false,

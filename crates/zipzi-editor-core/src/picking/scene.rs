@@ -133,11 +133,29 @@ impl CanvasSkeleton {
                 if display.hidden {
                     return None;
                 }
-                let [x, y] = world.x_axis;
+                let local = locals[body_order];
+                // A custom glyph keeps its orientation through a local X reflection or collapse.
+                let [x, y] = if display.icon.is_empty() || local.scale_x > 0. {
+                    world.x_axis
+                } else if local.scale_x < 0. {
+                    world.x_axis.map(|v| -v)
+                } else {
+                    prepared
+                        .bone_tree()
+                        .world_for_local(
+                            body_order,
+                            zipzi_core::skeleton::BoneLocal {
+                                scale_x: 1.,
+                                ..local
+                            },
+                            worlds,
+                        )
+                        .x_axis
+                };
                 let effect = constraint_effect(body_order);
                 Some(CanvasBone {
                     object: ObjectRef::new(K::Bone, &bone.id),
-                    local: locals[body_order],
+                    local,
                     length: bone.length,
                     origin: point(world.origin),
                     tip: point(world.point([f64::from(bone.length), 0.])),

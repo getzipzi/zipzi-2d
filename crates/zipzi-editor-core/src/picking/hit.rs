@@ -37,8 +37,13 @@ impl super::CanvasSkeleton {
                 let joint = distance2(point, a);
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
                 let len = dx.hypot(dy);
-                let size =
-                    canvas_style::BoneScreenSize::new(bone.display.icon_size, transform.scale, len);
+                let size = canvas_style::BoneScreenSize::for_pose(
+                    &bone.display.icon,
+                    bone.display.icon_size,
+                    transform.scale,
+                    len,
+                    bone.local.scale_y,
+                );
                 let clip_radius = size.handle_radius(&bone.display.icon);
                 if clip_radius > 0. && joint <= clip_radius.powi(2) {
                     handles_at_pointer.push((a, clip_radius.powi(2)));
@@ -48,11 +53,16 @@ impl super::CanvasSkeleton {
                 }
                 let radius = size.joint_radius;
                 let circle = bone.display.icon == "circle";
+                if joint <= radius.powi(2) {
+                    return Some((bone, 0, joint, true));
+                }
                 if circle {
                     if joint <= clip_radius.powi(2) {
                         return Some((bone, 0, joint, true));
                     }
-                } else if !bone.display.icon.is_empty() || len == 0. {
+                } else if (!bone.display.icon.is_empty() && size.glyph_scale > 0.)
+                    || (bone.display.icon.is_empty() && len == 0.)
+                {
                     let glyph_scale = if bone.display.icon.is_empty() {
                         size.cross_scale
                     } else {
@@ -81,12 +91,9 @@ impl super::CanvasSkeleton {
                         }
                     }
                 }
-                if bone.display.icon.is_empty() && joint <= radius.powi(2) {
-                    return Some((bone, 0, joint, true));
-                }
                 let near_joint =
                     (circle || bone.display.icon.is_empty()) && joint <= POINT_HIT_RADIUS.powi(2);
-                if len > 0. {
+                if len > 0. && size.shaft_half_width > 0. {
                     let shaft = segment_distance2(point, a, b);
                     let width = size.shaft_half_width;
                     let along = ((point.x - a.x) * dx + (point.y - a.y) * dy) / len;

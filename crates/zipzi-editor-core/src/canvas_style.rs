@@ -51,6 +51,16 @@ impl BoneScreenSize {
         }
     }
 
+    pub fn for_pose(icon: &str, icon_size: f32, zoom: f32, length: f32, scale_y: f32) -> Self {
+        let mut size = Self::new(icon_size, zoom, length);
+        size.shaft_half_width *= scale_y.abs();
+        if !icon.is_empty() {
+            size.glyph_scale *= scale_y.abs();
+            size.joint_radius = Self::new(icon_size, zoom, 0.).joint_radius.clamp(2., 4.);
+        }
+        size
+    }
+
     /// Circular handle radius used to clip a shaft meeting that handle.
     pub fn handle_radius(self, icon: &str) -> f32 {
         match icon {

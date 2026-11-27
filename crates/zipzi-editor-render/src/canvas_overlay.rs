@@ -945,7 +945,7 @@ impl Builder {
             } else {
                 [r, g, b, opacity]
             };
-            if shape.length > shape.seat_radius + shape.tip_trim {
+            if shape.width > 0. && shape.length > shape.seat_radius + shape.tip_trim {
                 let width = shape.width;
                 let [shoulder, opening, nose] =
                     style::bone_profile(shape.length, width, bone.constrained);
@@ -971,7 +971,11 @@ impl Builder {
         // Authored controls remain accessible above the shafts they manipulate.
         controls.sort_by_key(|(shape, _)| shape.bone.icon_order);
         for (shape, fill) in controls {
-            self.bone_icon(shape, pt(shape.bone.origin), fill, fill[3]);
+            let origin = pt(shape.bone.origin);
+            self.bone_icon(shape, origin, fill, fill[3]);
+            if shape.glyph.is_some() {
+                self.bone_pivot(origin, shape.joint_radius, fill, fill[3]);
+            }
         }
     }
 
@@ -1013,11 +1017,13 @@ impl Builder {
 
     fn bone_icon(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {
         let scale = shape.icon_scale;
-        let radius = shape.joint_radius;
         let (dir_y, dir_x) = shape.bone.icon_angle.sin_cos();
         let (sin, cos) = (dir_y * scale, dir_x * scale);
         let point = |[x, y]: Point| [o[0] + cos * x - sin * y, o[1] + sin * x + cos * y];
         if let Some(glyph) = shape.glyph {
+            if scale == 0. {
+                return;
+            }
             // Include the outline when culling rotated glyphs near the viewport edge.
             let pad = 8. * (cos.abs() + sin.abs()) + BONE_OUTLINE_WIDTH + 1.;
             if o[0] < -pad
@@ -1076,6 +1082,10 @@ impl Builder {
                 });
             }
         }
+        self.bone_pivot(o, shape.joint_radius, fill, center_opacity);
+    }
+
+    fn bone_pivot(&mut self, o: Point, radius: f32, fill: Color, center_opacity: f32) {
         let [r, g, b, _] = fill;
         let center = [
             0.15 + 0.15 * r,

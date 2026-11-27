@@ -201,6 +201,7 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
             tip: p(90., 39.5),
             icon_angle: 0.,
             icon_size: 1.,
+            scale_y: 1.,
             icon_order: 0,
             constrained: false,
             zoom: 1.,

@@ -22,7 +22,13 @@ impl<'a> BoneGeometry<'a> {
                 continue;
             }
             let length = (bone.tip.x - bone.origin.x).hypot(bone.tip.y - bone.origin.y);
-            let size = style::BoneScreenSize::new(bone.icon_size, bone.zoom, length);
+            let size = style::BoneScreenSize::for_pose(
+                &bone.icon,
+                bone.icon_size,
+                bone.zoom,
+                length,
+                bone.scale_y,
+            );
             let glyph = crate::bone_icons::get(&bone.icon);
             let handle_radius = size.handle_radius(if glyph.is_some() { &bone.icon } else { "" });
             if handle_radius > 0. {
