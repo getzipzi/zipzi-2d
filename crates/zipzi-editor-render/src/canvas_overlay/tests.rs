@@ -557,7 +557,7 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
         zoom: 1.,
         foreground: false,
         color: None,
-        selected: true,
+        selected: false,
         hovered: false,
     };
     let measure = |bone: &OverlayBone| {
@@ -588,11 +588,13 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
         }
         let pivot = builder.list.primitives.last().unwrap();
         assert_eq!(pivot.kind(), PrimitiveKind::BoneJoint);
-        (bounds, pivot.geometry)
+        (bounds, *pivot)
     };
     let (unit, pivot) = measure(&bone);
     assert!(unit.iter().all(|v| *v > 0.));
     bone.tip.x += 70.;
+    assert_eq!(measure(&bone), (unit, pivot));
+    bone.tip = bone.origin;
     assert_eq!(measure(&bone), (unit, pivot));
     for scale_y in [-2., 0., 2.] {
         bone.scale_y = scale_y;

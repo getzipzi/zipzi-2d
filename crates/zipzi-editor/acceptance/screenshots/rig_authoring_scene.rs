@@ -59,7 +59,32 @@ fn click(h: &mut Harness, location: ViewportPoint) -> anyhow::Result<()> {
     pointer(h, Pointer::Up, location)
 }
 
+fn center_rig(h: &mut Harness, zoom: f32) -> anyhow::Result<()> {
+    update(h, |view, _, cx| -> anyhow::Result<()> {
+        let binding = view.editor.primary_viewport_binding().unwrap();
+        view.editor.set_viewport_zoom(binding, zoom, None)?;
+        let metrics = view.editor.viewport_metrics(binding.viewport).unwrap();
+        let state = view
+            .editor
+            .viewport_state(binding.document, binding.viewport)
+            .unwrap();
+        let transform = zipzi_editor_core::ViewportTransform::new(metrics, state.view).unwrap();
+        let center = transform.to_viewport(ModelPoint { x: 110., y: 100. });
+        view.editor.pan_viewport(
+            binding,
+            ViewportPoint {
+                x: metrics.width / 2. - center.x,
+                y: metrics.height / 2. - center.y,
+            },
+        )?;
+        view.redraw(cx);
+        Ok(())
+    })??;
+    h.wait_for_frame()
+}
+
 pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
+    const FRONT_ID: &str = "cd410a05-8914-48b9-a99c-6a09f169c3cc";
     let mut h = Harness::with_size(1260., 820.)?;
     let (document, _assets) = fixture::cropped_alpha_document()?;
     let initial = document.skeletal_document();
@@ -108,6 +133,21 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         let session = document.runtime_session_id();
         let client = host.write().register_client()?;
         fixture::publish_host(&host, client, session, "Bind cuff", |commands| {
+            let root = model.bone(&model.bone_order()[0]).unwrap().clone();
+            let mut front = root.clone();
+            front.id = FRONT_ID.into();
+            front.name = "IK control".into();
+            front.length = 0.;
+            front.setup.x += 3.;
+            commands.create_bone(mesh.part_id.clone().into(), front.clone())?;
+            commands.set_bone_properties(
+                front,
+                Some(zipzi_core::skeleton::BoneDisplay {
+                    icon: "ik".into(),
+                    icon_size: 1.5,
+                    ..Default::default()
+                }),
+            )?;
             commands.replace_mesh(mesh.clone())?;
             commands.set_mesh_skinning(
                 &mesh.id,
@@ -143,9 +183,109 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             )
         })?;
         view.editor.sync_runtime()?;
+        view.editor
+            .execute(EditorCommand::SelectObject(ObjectRef::new(
+                ObjectKind::Bone,
+                &model.bone_order()[0],
+            )))?;
         view.redraw(cx);
         Ok(())
     })??;
+    center_rig(&mut h, 2.)?;
+    let modeling_overlay = |h: &Harness| {
+        h.view.read_with(&h.cx, |view, _| {
+            let binding = view.editor.primary_viewport_binding().unwrap();
+            view.editor.overlay_for_viewport(binding)
+        })
+    };
+    let overlay = modeling_overlay(&h);
+    let (root, _) = overlay.bone_ring.unwrap();
+    let press = overlay
+        .bones
+        .iter()
+        .find(|bone| bone.foreground)
+        .unwrap()
+        .origin;
+    ensure!((press.x - root.x - 6.).abs() < 0.01);
+    pointer(&mut h, Pointer::Hover, press)?;
+    h.capture()?
+        .save(directory.join("rig-modeling-transform.png"))?;
+    let moved = ViewportPoint {
+        x: press.x + 12.,
+        y: press.y - 6.,
+    };
+    pointer(&mut h, Pointer::Down, press)?;
+    pointer(&mut h, Pointer::Drag, moved)?;
+    pointer(&mut h, Pointer::Up, moved)?;
+    h.wait_for_frame()?;
+    let after = modeling_overlay(&h);
+    let center = after.bone_ring.unwrap().0;
+    ensure!((center.x - root.x - 12.).abs() < 0.01 && (center.y - root.y + 6.).abs() < 0.01);
+    ensure!(after.bones.iter().find(|b| b.foreground).unwrap().origin == press);
+    update(&mut h, |view, _, cx| -> anyhow::Result<()> {
+        view.editor.execute(EditorCommand::Undo)?;
+        view.editor
+            .execute(EditorCommand::SelectObject(ObjectRef::new(
+                ObjectKind::Bone,
+                FRONT_ID,
+            )))?;
+        view.redraw(cx);
+        Ok(())
+    })??;
+    // Compare only the glyph pixels; the surrounding transform frame changes on either axis.
+    let glyph_pixels = |h: &mut Harness| -> anyhow::Result<_> {
+        pointer(h, Pointer::Hover, ViewportPoint { x: 20., y: 60. })?;
+        let screenshot = h.capture()?;
+        let image = h.canvas_image(&screenshot)?;
+        let scale =
+            h.cx.update_window(h.window, |_, window, _| window.scale_factor())?;
+        Ok(image::imageops::crop_imm(
+            &image,
+            ((press.x - 13.) * scale) as u32,
+            ((press.y - 13.) * scale) as u32,
+            (26. * scale) as u32,
+            (26. * scale) as u32,
+        )
+        .to_image())
+    };
+    let initial_glyph = glyph_pixels(&mut h)?;
+    for (edge, dx, dy) in [(0, 24., 0.), (1, 0., -14.)] {
+        let overlay = modeling_overlay(&h);
+        let (a, b) = overlay.bone_scale_edges.unwrap()[edge];
+        let start = ViewportPoint {
+            x: (a.x + b.x) * 0.5,
+            y: (a.y + b.y) * 0.5,
+        };
+        let end = ViewportPoint {
+            x: start.x + dx,
+            y: start.y + dy,
+        };
+        pointer(&mut h, Pointer::Down, start)?;
+        pointer(&mut h, Pointer::Drag, end)?;
+        pointer(&mut h, Pointer::Up, end)?;
+        let image = glyph_pixels(&mut h)?;
+        let scale = h.view.read_with(&h.cx, |view, _| {
+            view.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .bone(FRONT_ID)
+                .unwrap()
+                .setup
+        });
+        ensure!((scale.scale_x - 2.).abs() < 0.01);
+        if edge == 0 {
+            ensure!(
+                scale.scale_y == 1. && image == initial_glyph,
+                "Scale X changed glyph pixels"
+            );
+        } else {
+            ensure!(
+                (scale.scale_y - 2.).abs() < 0.01 && image != initial_glyph,
+                "Scale Y did not resize the glyph"
+            );
+        }
+    }
     h.cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx)
     })?;
@@ -156,27 +296,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         Ok(())
     })??;
     h.wait_for_frame()?;
-    update(&mut h, |view, _, cx| -> anyhow::Result<()> {
-        let binding = view.editor.primary_viewport_binding().unwrap();
-        view.editor.set_viewport_zoom(binding, 1., None)?;
-        let metrics = view.editor.viewport_metrics(binding.viewport).unwrap();
-        let state = view
-            .editor
-            .viewport_state(binding.document, binding.viewport)
-            .unwrap();
-        let transform = zipzi_editor_core::ViewportTransform::new(metrics, state.view).unwrap();
-        let center = transform.to_viewport(ModelPoint { x: 110., y: 100. });
-        view.editor.pan_viewport(
-            binding,
-            ViewportPoint {
-                x: metrics.width / 2. - center.x,
-                y: metrics.height / 2. - center.y,
-            },
-        )?;
-        view.redraw(cx);
-        Ok(())
-    })??;
-    h.wait_for_frame()?;
+    center_rig(&mut h, 1.)?;
     h.cx.update_window(h.window, |_, window, cx| {
         window.click("animation-pose-tool", cx)
     })?;
@@ -240,6 +360,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         },
     )?;
     h.wait_for_frame()?;
+    h.capture()?
+        .save(directory.join("rig-animation-transform.png"))?;
     h.cx.update_window(h.window, |_, window, cx| {
         window.click("animation-vertices-tool", cx)
     })?;

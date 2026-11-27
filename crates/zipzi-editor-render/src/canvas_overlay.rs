@@ -992,7 +992,11 @@ impl Builder {
                 });
             }
             if shape.glyph.is_some() || shape.length == 0. {
-                controls.push((shape, fill));
+                let mut control_fill = fill;
+                if !bone.selected && !bone.hovered {
+                    control_fill[3] = a * BONE_CONTROL_OPACITY;
+                }
+                controls.push((shape, control_fill));
             } else {
                 // Use the same pivot opacity as the zero-length controls.
                 let center_opacity = if bone.selected {
