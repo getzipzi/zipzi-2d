@@ -140,7 +140,8 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
         let mut eval = AnimationEvaluator::default();
         let b = setup(&mut editor, workspace, &mut eval)?;
         let overlay = present(&mut editor, b, &mut eval)?;
-        let (root, radius) = overlay.bone_ring.unwrap();
+        let ring = overlay.bone_ring.unwrap();
+        let (root, radius) = (ring.origin, ring.radius);
         assert_eq!(radius, 22.);
         let foreground = overlay.bones.iter().find(|bone| bone.foreground).unwrap();
         let press = foreground.origin;
@@ -163,7 +164,7 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
         editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
         let after = present(&mut editor, b, &mut eval)?;
         assert_eq!(
-            after.bone_ring.unwrap().0,
+            after.bone_ring.unwrap().origin,
             ViewportPoint {
                 x: root.x + 13.,
                 y: root.y - 7.
@@ -199,7 +200,7 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
         let mut overlay = present(&mut editor, binding, &mut eval)?;
-        let root = overlay.bone_ring.unwrap().0;
+        let root = overlay.bone_ring.unwrap().origin;
         for (edge, dx, dy, channel, expected) in [
             (0, 40., 0., BoneChannel::ScaleX, 1.5),
             (1, 0., -14., BoneChannel::ScaleY, 2.),
@@ -268,7 +269,7 @@ fn selected_ring_rotates_from_each_quadrant_in_both_workspaces() -> anyhow::Resu
         let binding = setup(&mut editor, workspace, &mut eval)?;
         for (dx, dy) in [(22., 0.), (0., 22.), (-22., 0.), (0., -22.)] {
             let before = present(&mut editor, binding, &mut eval)?;
-            let (root, _) = before.bone_ring.unwrap();
+            let root = before.bone_ring.unwrap().origin;
             let old_tip = before.bones.iter().find(|b| b.selected).unwrap().tip;
             let press = ViewportPoint {
                 x: root.x + dx,
@@ -286,6 +287,10 @@ fn selected_ring_rotates_from_each_quadrant_in_both_workspaces() -> anyhow::Resu
             let after = present(&mut editor, binding, &mut eval)?;
             let bone = after.bones.iter().find(|b| b.selected).unwrap();
             assert_eq!(bone.origin, root);
+            let [dx, dy] = after.bone_ring.unwrap().direction;
+            let length = (bone.tip.x - root.x).hypot(bone.tip.y - root.y);
+            assert!((dx * length - (bone.tip.x - root.x)).abs() < 0.001);
+            assert!((dy * length - (bone.tip.y - root.y)).abs() < 0.001);
             assert!((bone.tip.x - root.x - (old_tip.y - root.y)).abs() < 0.001);
             assert!((bone.tip.y - root.y + (old_tip.x - root.x)).abs() < 0.001);
         }
@@ -341,7 +346,8 @@ fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::R
         let (mut editor, _assets) = rig_at_scale(0., 1.)?;
         let mut eval = AnimationEvaluator::default();
         let b = setup(&mut editor, workspace, &mut eval)?;
-        let (root, radius) = present(&mut editor, b, &mut eval)?.bone_ring.unwrap();
+        let ring = present(&mut editor, b, &mut eval)?.bone_ring.unwrap();
+        let (root, radius) = (ring.origin, ring.radius);
         let press = ViewportPoint {
             x: root.x + radius,
             y: root.y,
@@ -358,6 +364,8 @@ fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::R
         let overlay = present(&mut editor, b, &mut eval)?;
         let bone = overlay.bones.iter().find(|b| b.selected).unwrap();
         assert_eq!(bone.origin, bone.tip);
+        let [dx, dy] = overlay.bone_ring.unwrap().direction;
+        assert!(dx.abs() < 0.001 && (dy + 1.).abs() < 0.001);
         assert!((bone.icon_angle + std::f32::consts::FRAC_PI_2).abs() < 0.001);
     }
     Ok(())
@@ -369,7 +377,8 @@ fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyho
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
-        let (root, radius) = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+        let ring = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+        let (root, radius) = (ring.origin, ring.radius);
         let press = ViewportPoint {
             x: root.x + radius,
             y: root.y,
@@ -412,7 +421,8 @@ fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Re
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
     let binding = setup(&mut editor, WorkspaceKind::Modeling, &mut eval)?;
-    let (root, radius) = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+    let ring = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+    let (root, radius) = (ring.origin, ring.radius);
     let angle = 32_f32.to_radians();
     let along = |length: f32| ViewportPoint {
         x: root.x + angle.cos() * length,

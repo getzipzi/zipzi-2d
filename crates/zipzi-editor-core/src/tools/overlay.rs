@@ -82,6 +82,14 @@ pub struct OverlayGluePoint {
     pub selected: bool,
     pub hovered: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoneTransformRing {
+    pub origin: ViewportPoint,
+    pub radius: f32,
+    /// Unit vector pointing toward the bone tip in viewport space.
+    pub direction: [f32; 2],
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OverlaySnapshot {
     /// The operation owned by this viewport's captured gesture, independent of live keys.
@@ -140,7 +148,7 @@ pub struct OverlaySnapshot {
     /// Setup length grip position and editability.
     pub bone_length_handle: Option<(ViewportPoint, bool)>,
     /// Topmost transform ring around the selected bone in logical viewport pixels.
-    pub bone_ring: Option<(ViewportPoint, f32)>,
+    pub bone_ring: Option<BoneTransformRing>,
     pub gizmo_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Bezier curves remain a backdrop to the stronger tangent controls.
     pub bezier_lines: Vec<(ViewportPoint, ViewportPoint)>,

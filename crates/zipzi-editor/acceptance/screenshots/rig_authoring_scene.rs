@@ -199,7 +199,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         })
     };
     let overlay = modeling_overlay(&h);
-    let (root, _) = overlay.bone_ring.unwrap();
+    let root = overlay.bone_ring.unwrap().origin;
     let press = overlay
         .bones
         .iter()
@@ -224,7 +224,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     pointer(&mut h, Pointer::Up, moved)?;
     h.wait_for_frame()?;
     let after = modeling_overlay(&h);
-    let center = after.bone_ring.unwrap().0;
+    let center = after.bone_ring.unwrap().origin;
     ensure!((center.x - root.x - 12.).abs() < 0.01 && (center.y - root.y + 6.).abs() < 0.01);
     ensure!(after.bones.iter().find(|b| b.foreground).unwrap().origin == press);
     update(&mut h, |view, _, cx| -> anyhow::Result<()> {

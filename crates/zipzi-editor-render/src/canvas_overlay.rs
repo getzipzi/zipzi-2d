@@ -13,7 +13,7 @@ pub const GLUE_WEIGHT_A: u32 = 0xf54e59;
 pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
 const BONE_SHAFT_OPACITY: f32 = 0.9;
 const BONE_CONTROL_OPACITY: f32 = 0.8;
-const BONE_HOVER_RIM: f32 = 1.5;
+const BONE_HANDLE: u32 = 0xff0000;
 const ICON_FACE_OPACITY: f32 = 0.45;
 /// Logical pixels. Bone shapes and glyphs use this width at every zoom.
 pub const BONE_OUTLINE_WIDTH: f32 = 0.50;
@@ -663,61 +663,62 @@ impl CanvasDrawList {
         // IK controls stay above scene geometry. Transient selection feedback follows.
         if options.lines {
             b.bones(&bones, BoneLayer::Ik);
-            for shape in bones.iter().filter(|shape| shape.bone.hovered) {
-                b.bone_hover_anchor(shape);
-            }
         }
-        // The bright face and dark keyline stay visible on both the canvas and artwork.
-        let handle = rgb_color(0xffe56b, 1.);
-        let outline = rgb_color(0x352b15, 1.);
-        let operation = overlay.active_gesture.or(overlay.bone_handle_hint);
-        if options.lines
-            && let Some((origin, radius)) = overlay.bone_ring
-        {
-            if let Some(edges) = overlay.bone_scale_edges {
-                let opacity = if overlay.active_gesture == Some(CanvasGestureKind::Rotate) {
-                    0.55
-                } else {
-                    1.0
-                };
-                b.dashes(&edges, 0.9, alpha(handle, opacity * 0.62));
-                for (a, c) in edges {
-                    let (dx, dy) = (c.x - a.x, c.y - a.y);
-                    let fraction = (10. / dx.hypot(dy).max(1.)).min(0.26);
-                    let at = |t: f32| [a.x + t * dx, a.y + t * dy];
-                    let (start, end) = (at(0.5 - fraction), at(0.5 + fraction));
-                    b.line(start, end, 4.5, alpha(outline, opacity));
-                    b.line(start, end, 2.5, alpha(handle, opacity));
+        let handle = rgb_color(BONE_HANDLE, 1.);
+        if let Some(ring) = overlay.bone_ring {
+            if options.lines {
+                if let Some(edges) = overlay.bone_scale_edges {
+                    let opacity = if overlay.active_gesture == Some(CanvasGestureKind::Rotate) {
+                        0.55
+                    } else {
+                        1.
+                    };
+                    b.dashes(&edges, 0.9, alpha(handle, opacity * 0.62));
+                    for (a, c) in edges {
+                        let (dx, dy) = (c.x - a.x, c.y - a.y);
+                        let fraction = (10. / dx.hypot(dy).max(1.)).min(0.26);
+                        let at = |t: f32| [a.x + t * dx, a.y + t * dy];
+                        b.capsule(
+                            at(0.5 - fraction),
+                            at(0.5 + fraction),
+                            1.25,
+                            alpha(handle, opacity),
+                        );
+                    }
+                }
+                let origin = pt(ring.origin);
+                let [dx, dy] = ring.direction;
+                let nub = [origin[0] + ring.radius * dx, origin[1] + ring.radius * dy];
+                // Paint the two silhouettes together so the nub joins the ring without a seam.
+                for (margin, ink) in [
+                    (BONE_OUTLINE_WIDTH, rgb_color(0, BONE_OUTLINE_OPACITY)),
+                    (0., handle),
+                ] {
+                    let radius = ring.radius + margin;
+                    b.marker(
+                        origin,
+                        [radius; 2],
+                        radius,
+                        1.75 + 2. * margin,
+                        [0.; 4],
+                        ink,
+                    );
+                    let dot = 2.75 + margin;
+                    b.marker(nub, [dot; 2], dot, 0., ink, [0.; 4]);
                 }
             }
-            let rim = if operation == Some(CanvasGestureKind::Rotate) {
-                3.
-            } else {
-                2.
-            };
-            b.marker(
-                pt(origin),
-                [radius + 1.; 2],
-                radius + 1.,
-                rim + 2.,
-                [0.; 4],
-                outline,
-            );
-            b.marker(pt(origin), [radius; 2], radius, rim, [0.; 4], handle);
-            if operation == Some(CanvasGestureKind::Move) {
-                let pad = zipzi_editor_core::canvas_style::BONE_TRANSLATE_RADIUS;
-                b.marker(pt(origin), [pad; 2], pad, 0., alpha(handle, 0.28), [0.; 4]);
+            if options.markers
+                && let Some((tip, editable)) = overlay.bone_length_handle
+            {
+                let [dx, dy] = ring.direction;
+                let at = |t: f32| [tip.x - t * dy, tip.y + t * dx];
+                b.capsule(
+                    at(-3.5),
+                    at(3.5),
+                    1.25,
+                    if editable { handle } else { p.restricted },
+                );
             }
-        }
-        if options.markers
-            && let Some((position, editable)) = overlay.bone_length_handle
-        {
-            let (fill, border) = if editable {
-                (handle, outline)
-            } else {
-                (p.restricted, p.restricted_border)
-            };
-            b.marker(pt(position), [style::POINT_RADIUS; 2], 0., 1., fill, border);
         }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];
@@ -1009,45 +1010,18 @@ impl Builder {
             let origin = pt(shape.bone.origin);
             self.bone_icon(shape, origin, fill, fill[3]);
             if shape.glyph.is_some() {
-                self.bone_pivot(origin, shape.joint_radius, fill, fill[3]);
+                self.bone_pivot(shape, origin, fill, fill[3]);
             }
         }
     }
 
-    fn bone_hover_anchor(&mut self, shape: &BoneGeometry<'_>) {
-        let control_radius = if shape.seat_radius > 0. && shape.bone.icon == "circle" {
-            shape.seat_radius
-        } else if shape.glyph.is_some() {
-            8. * std::f32::consts::SQRT_2 * shape.icon_scale
-        } else if shape.length == 0. {
-            let reach = style::BONE_CROSS_ARMS
-                .into_iter()
-                .flat_map(|(a, b)| [a, b])
-                .map(|[x, y]| x.hypot(y))
-                .fold(0., f32::max);
-            (reach + style::BONE_CROSS_ARM_RADIUS) * shape.icon_scale
-        } else {
-            shape.joint_radius
-        };
-        let center = pt(shape.bone.origin);
-        let radius = (control_radius + 2.5).max(6.);
-        let contrast = radius + 1.;
-        self.marker(
-            center,
-            [contrast; 2],
-            contrast,
-            BONE_HOVER_RIM + 2.,
-            [0.; 4],
-            rgb_color(0x141414, 0.95),
-        );
-        self.marker(
-            center,
-            [radius; 2],
-            radius,
-            BONE_HOVER_RIM,
-            [0.; 4],
-            rgb_color(0xffffff, 1.),
-        );
+    fn capsule(&mut self, a: Point, b: Point, radius: f32, color: Color) {
+        self.push(CanvasPrimitive {
+            geometry: [a[0], a[1], b[0], b[1]],
+            parameters: [6., radius, 0., 0.],
+            color,
+            border: [0.; 4],
+        });
     }
 
     fn bone_icon(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {
@@ -1108,31 +1082,35 @@ impl Builder {
         }
         if shape.length == 0. {
             for (a, b) in style::BONE_CROSS_ARMS {
-                let ([x, y], [tx, ty]) = (point(a), point(b));
-                self.push(CanvasPrimitive {
-                    geometry: [x, y, tx, ty],
-                    parameters: [6., style::BONE_CROSS_ARM_RADIUS * scale, 0., 0.],
-                    color: fill,
-                    border: [0.; 4],
-                });
+                self.capsule(
+                    point(a),
+                    point(b),
+                    style::BONE_CROSS_ARM_RADIUS * scale,
+                    fill,
+                );
             }
         }
-        self.bone_pivot(o, shape.joint_radius, fill, center_opacity);
+        self.bone_pivot(shape, o, fill, center_opacity);
     }
 
-    fn bone_pivot(&mut self, o: Point, radius: f32, fill: Color, center_opacity: f32) {
+    fn bone_pivot(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {
         let [r, g, b, _] = fill;
-        let center = [
-            0.15 + 0.15 * r,
-            0.15 + 0.15 * g,
-            0.15 + 0.15 * b,
-            center_opacity,
-        ];
+        let radius = shape.joint_radius;
+        let center = if shape.bone.selected {
+            rgb_color(BONE_HANDLE, center_opacity)
+        } else {
+            [
+                0.15 + 0.15 * r,
+                0.15 + 0.15 * g,
+                0.15 + 0.15 * b,
+                center_opacity,
+            ]
+        };
         self.push(CanvasPrimitive {
             geometry: [o[0], o[1], radius, radius],
-            parameters: [7., radius, radius * 0.30, 0.],
+            parameters: [7., radius, 0., 0.],
             color: center,
-            border: fill,
+            border: center,
         });
     }
 

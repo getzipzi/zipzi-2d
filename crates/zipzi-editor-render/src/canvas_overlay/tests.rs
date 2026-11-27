@@ -380,7 +380,7 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
             assert!(builder.list.primitives.len() > 1);
             for primitive in &builder.list.primitives[1..] {
                 if primitive.kind() == PrimitiveKind::BoneJoint {
-                    assert_eq!(primitive.border, accent);
+                    assert_eq!(primitive.border, rgb_color(BONE_HANDLE, opacity));
                     assert_eq!(primitive.color[3], accent[3]);
                 } else if primitive.kind() == PrimitiveKind::IconOutline {
                     assert_eq!(
@@ -437,7 +437,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     assert_eq!(builder.list.primitives.len(), 2);
     let joint = builder.list.primitives[1];
     assert_eq!(joint.kind(), PrimitiveKind::BoneJoint);
-    assert_eq!(joint.border, color);
+    assert_eq!(joint.border, joint.color);
     assert_eq!(
         joint.color,
         [
@@ -448,7 +448,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
         ]
     );
     assert!(joint.color[2] < color[2]);
-    assert_eq!(joint.parameters[2], joint.geometry[2] * 0.30);
+    assert_eq!(joint.parameters[2], 0.);
     let [short, long] = [12., 120.].map(|length| style::BoneScreenSize::new(1., 1., length));
     assert!(long.shaft_half_width > short.shaft_half_width);
     assert!(long.joint_radius > short.joint_radius);
@@ -603,5 +603,43 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
         for i in 0..2 {
             assert!((bounds[i] - unit[i] * scale_y.abs()).abs() < 0.001);
         }
+    }
+}
+
+#[test]
+fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
+    let mut overlay = OverlaySnapshot {
+        bone_ring: Some(zipzi_editor_core::BoneTransformRing {
+            origin: p(40., 50.),
+            radius: 22.,
+            direction: [0., -1.],
+        }),
+        ..Default::default()
+    };
+    let draw = |overlay: &OverlaySnapshot| {
+        CanvasDrawList::new(
+            overlay,
+            [100.; 2],
+            CanvasPalette::new(true),
+            CanvasOptions::default(),
+        )
+        .unwrap()
+        .primitives
+    };
+    let idle = draw(&overlay);
+    let red: Vec<_> = idle
+        .iter()
+        .filter(|prim| {
+            prim.kind() == PrimitiveKind::Marker
+                && (prim.color == rgb_color(BONE_HANDLE, 1.)
+                    || prim.border == rgb_color(BONE_HANDLE, 1.))
+        })
+        .collect();
+    assert_eq!(red.len(), 2);
+    assert_eq!(&red[0].geometry[..2], &[40., 50.]);
+    assert_eq!(&red[1].geometry[..2], &[40., 28.]);
+    for operation in [CanvasGestureKind::Rotate, CanvasGestureKind::Move] {
+        overlay.bone_handle_hint = Some(operation);
+        assert_eq!(draw(&overlay), idle);
     }
 }

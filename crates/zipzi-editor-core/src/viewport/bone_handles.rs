@@ -177,8 +177,13 @@ impl CanvasBone {
         transform: ViewportTransform,
         overlay: &mut OverlaySnapshot,
     ) {
-        overlay.bone_scale_edges = Some(ScaleFrame::new(self, transform).edges);
-        overlay.bone_ring = Some((transform.to_viewport(self.origin), ROTATION_RING));
+        let frame = ScaleFrame::new(self, transform);
+        overlay.bone_scale_edges = Some(frame.edges);
+        overlay.bone_ring = Some(BoneTransformRing {
+            origin: transform.to_viewport(self.origin),
+            radius: ROTATION_RING,
+            direction: frame.x_direction,
+        });
     }
 
     pub(crate) fn overlay(

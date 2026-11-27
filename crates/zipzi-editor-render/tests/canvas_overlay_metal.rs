@@ -879,13 +879,12 @@ fn translucent_bone_centers_match_and_cross_ticks_are_uniform() -> anyhow::Resul
         let bytes = pixels(&device, &queue, &tex);
         let sample = |x, y| pixel(&bytes, 100 * scale, x * scale, y * scale);
         let core = sample(40, 40);
-        let ring = sample(47, 40);
+        let pivot_edge = sample(47, 40);
         assert_eq!(core[..3], [15, 31, 31]);
         assert_eq!(sample(20, 20), core);
-        assert_eq!(ring[..3], [0, 102, 102]);
-        assert_eq!(ring[3], core[3]);
+        assert_eq!(pivot_edge, core);
         let middle = sample(40, 70);
-        assert_eq!(middle[..3], ring[..3]);
+        assert_eq!(middle[..3], [0, 102, 102]);
         for y in [59, 61, 79, 82] {
             assert_eq!(sample(40, y), middle);
         }
