@@ -1054,7 +1054,8 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     let first = present_motion(&mut editor, &mut evaluator, animation)?;
     let bone_overlay = editor.animation_pose_overlay(first).bones[0].clone();
     let origin = bone_overlay.origin;
-    assert!(down(&mut editor, animation, origin)?.capture.is_none());
+    let token = down(&mut editor, animation, origin)?.capture.unwrap();
+    assert!(!release(&mut editor, token, origin)?.model_changed);
     let token = down(&mut editor, animation, ring(origin, 30.))?
         .capture
         .unwrap();
@@ -1281,7 +1282,6 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     let down = |editor: &mut Editor, point| {
         editor.begin_canvas_gesture(binding, point, false, false, false)
     };
-    assert!(down(&mut editor, joint)?.capture.is_none());
     let history = editor.document().unwrap().history_lengths();
     let token = down(&mut editor, joint)?.capture.unwrap();
     assert!(editor.set_viewport_zoom(binding, 2., None).is_err());

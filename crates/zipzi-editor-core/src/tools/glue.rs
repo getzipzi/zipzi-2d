@@ -540,7 +540,7 @@ impl ToolController {
         labels
     }
 
-    pub(super) fn pick_glue_label(
+    pub(crate) fn pick_glue_label(
         &self,
         document: &Document,
         frame: &CanvasFrame,

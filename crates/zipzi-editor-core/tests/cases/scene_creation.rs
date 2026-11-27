@@ -383,6 +383,104 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
 }
 
 #[test]
+fn unselected_bone_captures_translation_and_rotation_on_first_press() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        CanvasGestureKind, CanvasInput, EditorCommand, ViewportInteractionKind, ViewportMetrics,
+        ViewportPoint,
+    };
+    let mut doc = Document::new_blank()?;
+    let object = create(&mut doc, T::Bone, &[])?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(view, 1., None)?;
+    let present = |editor: &mut zipzi_editor_core::Editor| -> anyhow::Result<_> {
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        Ok(editor.overlay_for_viewport(view))
+    };
+    for kind in [CanvasGestureKind::Move, CanvasGestureKind::Rotate] {
+        editor.execute(EditorCommand::SelectObjects(vec![]))?;
+        let overlay = present(&mut editor)?;
+        let bone = &overlay.bones[0];
+        assert!(!bone.selected);
+        let root = bone.origin;
+        let (press, point) = if kind == CanvasGestureKind::Move {
+            (
+                root,
+                ViewportPoint {
+                    x: root.x + 12.,
+                    y: root.y - 8.,
+                },
+            )
+        } else {
+            let radius = (bone.tip.x - root.x) * 0.6;
+            (
+                ViewportPoint {
+                    x: root.x + radius,
+                    y: root.y,
+                },
+                ViewportPoint {
+                    x: root.x,
+                    y: root.y - radius,
+                },
+            )
+        };
+        let history = editor.document().unwrap().history_lengths().0;
+        let token = editor
+            .begin_canvas_gesture(view, press, false, false, false)?
+            .capture
+            .unwrap();
+        assert_eq!(token.kind, ViewportInteractionKind::Pose);
+        assert_eq!(editor.overlay_for_viewport(view).active_gesture, Some(kind));
+        let update = editor.update_canvas_gesture(
+            token,
+            CanvasInput::Move {
+                point,
+                left_down: true,
+            },
+        )?;
+        assert!(update.model_changed);
+        let overlay = present(&mut editor)?;
+        assert!(overlay.marquee.is_none());
+        assert_eq!(overlay.active_gesture, Some(kind));
+        assert!(overlay.bones[0].selected);
+        editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+        let doc = editor.document().unwrap();
+        assert_eq!(doc.history_lengths().0, history + 1);
+        let setup = doc.skeletal_document().bone(&object.id).unwrap().setup;
+        assert_eq!((setup.x, setup.y), (12., 8.));
+        let angle = if kind == CanvasGestureKind::Move {
+            0.
+        } else {
+            90.
+        };
+        assert!((setup.rotation - angle).abs() < 0.001);
+    }
+    present(&mut editor)?;
+    let empty = ViewportPoint { x: 16., y: 16. };
+    let token = editor
+        .begin_canvas_gesture(view, empty, false, false, false)?
+        .capture
+        .unwrap();
+    assert_eq!(token.kind, ViewportInteractionKind::Modeling);
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: ViewportPoint { x: 40., y: 40. },
+            left_down: true,
+        },
+    )?;
+    assert!(editor.overlay_for_viewport(view).marquee.is_some());
+    editor.update_canvas_gesture(token, CanvasInput::Cancel)?;
+    Ok(())
+}
+
+#[test]
 fn bone_parent_keeps_mesh_and_warp_in_place_through_properties_tree_and_native_save()
 -> anyhow::Result<()> {
     use serde_json::json;

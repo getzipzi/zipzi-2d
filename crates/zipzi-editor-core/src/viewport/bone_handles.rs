@@ -557,10 +557,6 @@ impl BoneDrag {
 }
 
 impl CanvasBone {
-    pub(super) fn joint_hit(&self, transform: ViewportTransform, point: ViewportPoint) -> bool {
-        distance2(transform.to_viewport(self.origin), point) <= 7_f32.powi(2)
-    }
-
     pub(super) fn length_handle(
         &self,
         transform: ViewportTransform,

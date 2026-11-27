@@ -46,13 +46,11 @@ impl PoseDrag {
 }
 
 impl CanvasBone {
-    fn modeling_handle_at(
+    fn modeling_gizmo_at(
         &self,
         document: &Document,
-        tools: &crate::tools::ToolController,
         frame: &CanvasFrame,
         point: ViewportPoint,
-        check_body: bool,
     ) -> Option<BoneHandle> {
         if let Some(handle) = self.transform_hit(frame.transform, point) {
             return Some(handle);
@@ -67,22 +65,24 @@ impl CanvasBone {
         {
             return Some(BoneHandle::Length);
         }
-        if !check_body
-            || tools.canvas_hit(document, frame, point)? != HitTarget::Object(self.object.clone())
-        {
-            return None;
-        }
-        let (bone, class, _, _) = frame
-            .geometry
-            .bone_hits(
-                point,
-                frame.transform,
-                &document.object_state_index(),
-                &document.context().selections,
-                tools.deformer_visibility_for(frame),
-            )
-            .next()?;
-        (bone.object == self.object && class == 1).then_some(BoneHandle::Rotation)
+        None
+    }
+
+    fn modeling_handle_at(
+        &self,
+        document: &Document,
+        tools: &crate::tools::ToolController,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+        check_body: bool,
+    ) -> Option<BoneHandle> {
+        self.modeling_gizmo_at(document, frame, point).or_else(|| {
+            if !check_body {
+                return None;
+            }
+            let (bone, handle) = modeling_bone_surface_at(document, tools, frame, point)?;
+            (bone.object == self.object).then_some(handle)
+        })
     }
 }
 
@@ -607,17 +607,25 @@ impl Editor {
         let scene = &frame.geometry;
         let document = session.document();
         let states = document.object_state_index();
-        let selected = |bone: &CanvasBone| {
+        let selected = scene.skeleton.bones.iter().find(|bone| {
             document.context().selection.as_ref() == Some(&bone.object)
                 && scene.in_isolation_scope(&bone.object)
                 && states.state(&bone.object).visible()
-        };
-        let Some(bone) = scene.skeleton.bones.iter().find(|b| selected(b)) else {
-            return Ok(None);
-        };
-        let Some(handle) =
-            bone.modeling_handle_at(document, &session.modeling.tools, frame, point, true)
-        else {
+        });
+        let hit = selected
+            .and_then(|bone| {
+                bone.modeling_gizmo_at(document, frame, point)
+                    .map(|handle| (bone, handle))
+            })
+            .or_else(|| {
+                let tools = &session.modeling.tools;
+                let hit = modeling_bone_surface_at(document, tools, frame, point)?;
+                tools
+                    .pick_glue_label(document, frame, point)
+                    .is_none()
+                    .then_some(hit)
+            });
+        let Some((bone, handle)) = hit else {
             return Ok(None);
         };
         let object = bone.object.clone();
@@ -630,35 +638,48 @@ impl Editor {
             "{} is locked",
             document.object_index().name(&object)
         );
-        let scope = document.property_scope(&object);
-        ensure!(
-            matches!(
+        let prepared = (|| {
+            let scope = document.property_scope(&object);
+            ensure!(
+                matches!(
+                    scope,
+                    PropertyScope::Object | PropertyScope::BoneKeyform { .. }
+                ),
+                "{}: locate or create a parameter keyform",
+                document.object_index().name(&object)
+            );
+            let expected: PropertyValues = handle
+                .properties()
+                .iter()
+                .zip(handle.baseline(bone))
+                .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
+                .collect();
+            let patch = PropertyPatch {
                 scope,
-                PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-            ),
-            "{}: locate or create a parameter keyform",
-            document.object_index().name(&object)
-        );
-        let expected: PropertyValues = handle
-            .properties()
-            .iter()
-            .zip(handle.baseline(bone))
-            .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
-            .collect();
-        let patch = PropertyPatch {
-            scope,
-            changes: expected.clone(),
-            expected,
-        };
-        document.validate_property_preview(&object, &patch)?;
-        let drag = BoneDrag::new(
-            handle,
-            point,
-            frame.transform,
-            bone,
-            &scene.skeleton,
-            &document.model(),
-        )?;
+                changes: expected.clone(),
+                expected,
+            };
+            document.validate_property_preview(&object, &patch)?;
+            let drag = BoneDrag::new(
+                handle,
+                point,
+                frame.transform,
+                bone,
+                &scene.skeleton,
+                &document.model(),
+            )?;
+            Ok((patch, drag))
+        })();
+        if document.context().selection.as_ref() != Some(&object) {
+            let session = self.active_session_mut().unwrap();
+            session.document.select_object(object.clone())?;
+            session.modeling.tools.clear_selection();
+            if prepared.is_err() {
+                // A bone with an unavailable transform can still be selected.
+                return Ok(Some(ViewportInputUpdate::default()));
+            }
+        }
+        let (patch, drag) = prepared?;
         self.start_pose_drag(
             binding,
             object,
@@ -1368,6 +1389,36 @@ impl PoseDrag {
     }
 }
 
+fn modeling_bone_surface_at<'a>(
+    document: &Document,
+    tools: &crate::tools::ToolController,
+    frame: &'a CanvasFrame,
+    point: ViewportPoint,
+) -> Option<(&'a CanvasBone, BoneHandle)> {
+    let (bone, class, _, _) = frame
+        .geometry
+        .bone_hits(
+            point,
+            frame.transform,
+            &document.object_state_index(),
+            &document.context().selections,
+            tools.deformer_visibility_for(frame),
+        )
+        .next()?;
+    let HitTarget::Object(object) = tools.canvas_hit(document, frame, point)? else {
+        return None;
+    };
+    (bone.object == object).then_some((bone, bone_surface_handle(class)))
+}
+
+fn bone_surface_handle(class: u8) -> BoneHandle {
+    if class == 0 {
+        BoneHandle::Joint
+    } else {
+        BoneHandle::Rotation
+    }
+}
+
 fn animation_bone_at<'a>(
     skeleton: &'a CanvasSkeleton,
     transform: ViewportTransform,
@@ -1385,11 +1436,8 @@ fn animation_bone_at<'a>(
     let (bone, class, _, _) = skeleton
         .hits(point, transform, states, |_| true, true)
         .next()?;
-    let handle = if selected(bone) && bone.joint_hit(transform, point) {
-        Some(BoneHandle::Joint)
-    } else {
-        (class == 1).then_some(BoneHandle::Rotation)
-    };
+    let handle =
+        (class == 1 || !states.is_locked(&bone.object)).then(|| bone_surface_handle(class));
     Some((bone, handle))
 }
 
