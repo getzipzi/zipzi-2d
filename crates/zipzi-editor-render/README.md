@@ -91,7 +91,9 @@ wider solid nose. Metal and D3D11 shade both profiles and their outlines from
 Shaft tips that end inside visible circular handles are trimmed before
 compositing. The root meets its own pivot, and nearby handles overlap it in
 painter order.
-Shaft pivots are solid dots. The selected bone uses red grips and a rotation ring with a nub pointing toward its tip.
+Bone pivots have a bone-colored rim around a darker center. When selected,
+the rim follows the cyan shaft color and the center turns red. The selected
+bone uses red grips and a rotation ring with a nub pointing toward its tip.
 Each directional tick is a single round-ended stroke with uniform opacity.
 Shafts, circles and ticks have a thin analytic outline. The canvas tessellates
 vector glyphs at the displayed scale and caches their fill and outside outline

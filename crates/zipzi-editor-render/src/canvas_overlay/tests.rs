@@ -380,8 +380,9 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
             assert!(builder.list.primitives.len() > 1);
             for primitive in &builder.list.primitives[1..] {
                 if primitive.kind() == PrimitiveKind::BoneJoint {
-                    assert_eq!(primitive.border, rgb_color(BONE_HANDLE, opacity));
-                    assert_eq!(primitive.color[3], accent[3]);
+                    assert_eq!(primitive.border, accent);
+                    assert_eq!(primitive.color, rgb_color(BONE_HANDLE, opacity));
+                    assert_eq!(primitive.parameters[2], primitive.geometry[2] * 0.30);
                 } else if primitive.kind() == PrimitiveKind::IconOutline {
                     assert_eq!(
                         primitive.color,
@@ -437,7 +438,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     assert_eq!(builder.list.primitives.len(), 2);
     let joint = builder.list.primitives[1];
     assert_eq!(joint.kind(), PrimitiveKind::BoneJoint);
-    assert_eq!(joint.border, joint.color);
+    assert_eq!(joint.border, color);
     assert_eq!(
         joint.color,
         [
@@ -448,7 +449,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
         ]
     );
     assert!(joint.color[2] < color[2]);
-    assert_eq!(joint.parameters[2], 0.);
+    assert_eq!(joint.parameters[2], joint.geometry[2] * 0.30);
     let [short, long] = [12., 120.].map(|length| style::BoneScreenSize::new(1., 1., length));
     assert!(long.shaft_half_width > short.shaft_half_width);
     assert!(long.joint_radius > short.joint_radius);

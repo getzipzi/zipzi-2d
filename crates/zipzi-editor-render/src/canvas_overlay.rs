@@ -1108,9 +1108,9 @@ impl Builder {
         };
         self.push(CanvasPrimitive {
             geometry: [o[0], o[1], radius, radius],
-            parameters: [7., radius, 0., 0.],
+            parameters: [7., radius, radius * 0.30, 0.],
             color: center,
-            border: center,
+            border: fill,
         });
     }
 
