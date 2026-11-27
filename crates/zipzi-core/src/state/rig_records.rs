@@ -731,20 +731,23 @@ impl DocumentBuilder {
         })
     }
 
-    pub(super) fn replace_attachment_sequence(
+    /// Replace frame data and image references while retaining the attachment identity.
+    pub fn replace_attachment_sequence(
         &mut self,
         id: &str,
         sequence: AttachmentSequence,
     ) -> Result<(), Status> {
-        let mut record = self
-            .content
-            .rig_attachments
-            .get(id)
-            .cloned()
-            .ok_or_else(|| Status::error("MISSING_RIG_ATTACHMENT", id))?;
-        record.sequence = Some(sequence);
-        self.put_rig_attachment(record);
-        Ok(())
+        self.write(|this| {
+            let mut record = this
+                .content
+                .rig_attachments
+                .get(id)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_RIG_ATTACHMENT", id))?;
+            record.sequence = Some(sequence);
+            this.put_rig_attachment(record);
+            Ok(())
+        })
     }
 
     fn put_rig_attachment(&mut self, record: RigAttachmentRecord) {

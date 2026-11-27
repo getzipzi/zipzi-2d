@@ -51,21 +51,37 @@ impl ProjectImporter {
             paths.push(path);
         }
         let mut draft = DocumentState::from_owned(input)?.builder();
-        let regions = if let Some((path, atlas)) = source.atlas {
+        let (regions, atlas_assets) = if let Some((path, atlas)) = source.atlas {
             paths.push(path);
-            resolve_atlas_regions(&draft, &atlas, &pages)?
+            (
+                resolve_atlas_regions(&draft, &atlas, &pages)?,
+                pages.values().cloned().collect(),
+            )
         } else {
-            pages
-                .into_iter()
-                .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
-                .collect()
+            (
+                pages
+                    .into_iter()
+                    .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
+                    .collect(),
+                std::collections::HashSet::new(),
+            )
         };
         import_animation(&mut draft, part.into(), &source.data, &regions)?;
         let document = draft.freeze()?.state;
+        let resources = ResourceView::default().with_images(images);
+        let (document, resources) = if atlas_assets.is_empty() {
+            let resources = resources.for_state(&document)?;
+            (document, resources)
+        } else {
+            crate::atlas::unpack_atlas_images(
+                &document,
+                &resources,
+                &self.resources,
+                &atlas_assets,
+            )?
+        };
         Ok(ImportedProject {
-            resources: ResourceView::default()
-                .with_images(images)
-                .for_state(&document)?,
+            resources,
             document,
             protected_paths: paths,
         })

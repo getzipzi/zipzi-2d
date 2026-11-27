@@ -120,8 +120,10 @@ Native load and save project resource keys into archive entries at the file boun
 
 ## Import artwork
 
-`ProjectImporter` imports of model3/MOC3 and CMO3/CAN3 normalize packed texture
-pages into independent image assets for each Mesh. Runtime texture slots are
+`ProjectImporter` imports of model3/MOC3, CMO3/CAN3, and Spine normalize packed
+texture pages into independent image assets for each Mesh. Spine sequence frames
+are cropped with their own UVs, and the setup frame reuses the Mesh image.
+Runtime texture slots are
 treated as atlas pages; editable Cubism imports identify active atlas inputs and
 shared pages, keeping independent original artwork intact.
 

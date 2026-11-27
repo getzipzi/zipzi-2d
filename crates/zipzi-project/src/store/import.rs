@@ -1355,12 +1355,12 @@ impl ProjectImporter {
                     if let Some(meshes) = users.get(&record.id) {
                         crate::atlas::unpack_atlas_page(
                             &mut b,
-                            &record.id,
                             meshes,
                             &image.texture(),
                             &self.resources,
                             &mut cropped,
                         )?;
+                        b.remove_asset(&record.id)?;
                     } else {
                         let mut record = record.clone();
                         record.content = image_content(&image);

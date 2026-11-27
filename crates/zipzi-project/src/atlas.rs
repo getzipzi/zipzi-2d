@@ -13,31 +13,77 @@ pub(crate) fn unpack_atlas_images(
 ) -> Result<(DocumentState, ResourceView), Status> {
     let mut builder = state.builder();
     let mut images = HashMap::new();
+    let mut unpacked_pages = HashSet::new();
     for (source_id, mesh_ids) in mesh_texture_users(state) {
         if mesh_ids.len() == 1 && !known_atlases.contains(&source_id) {
             continue;
         }
-        let AssetContent::Image { resource, .. } = state.asset(&source_id).unwrap().content else {
+        let Some(texture) = atlas_texture(state, resources, &source_id)? else {
             continue;
         };
-        let texture = resources
-            .image(resource)
-            .ok_or_else(|| Status::error("MISSING_RESOURCE", &source_id))?
-            .texture();
-        unpack_atlas_page(
-            &mut builder,
-            &source_id,
-            &mesh_ids,
-            &texture,
-            store,
-            &mut images,
-        )?;
+        unpack_atlas_page(&mut builder, &mesh_ids, &texture, store, &mut images)?;
+        unpacked_pages.insert(source_id);
+    }
+
+    for id in state.rig_attachment_order() {
+        let record = state.rig_attachment_record(id).unwrap();
+        let Some(sequence) = &record.sequence else {
+            continue;
+        };
+        if !sequence.frames.iter().any(|frame| {
+            known_atlases.contains(&frame.asset) || unpacked_pages.contains(&frame.asset)
+        }) {
+            continue;
+        }
+        let mesh = state.mesh(&record.attachment.mesh_id).unwrap();
+        let mut sequence = sequence.clone();
+        for frame in &mut sequence.frames {
+            if !known_atlases.contains(&frame.asset) && !unpacked_pages.contains(&frame.asset) {
+                continue;
+            }
+            // Spine's setup frame has the same page and UVs as the base mesh.
+            if unpacked_pages.contains(&frame.asset)
+                && mesh.texture_asset_id.resolved_id() == Some(frame.asset.as_str())
+                && mesh.uvs == frame.uvs
+            {
+                let cropped = builder.mesh(&mesh.id).unwrap();
+                frame.asset = cropped.texture_asset_id.as_str().to_owned();
+                frame.uvs.clone_from(&cropped.uvs);
+                continue;
+            }
+            let Some(texture) = atlas_texture(state, resources, &frame.asset)? else {
+                continue;
+            };
+            let (asset, uvs) =
+                unpack_mesh_image(&mut builder, mesh, &frame.uvs, &texture, store, &mut images)?;
+            unpacked_pages.insert(std::mem::replace(&mut frame.asset, asset));
+            frame.uvs = uvs;
+        }
+        builder.replace_attachment_sequence(id, sequence)?;
+    }
+    for id in unpacked_pages {
+        builder.remove_asset(&id)?;
     }
     let document = builder.freeze()?.state;
     let resources = resources
         .with_images(images.into_values())
         .for_state(&document)?;
     Ok((document, resources))
+}
+
+fn atlas_texture(
+    state: &DocumentState,
+    resources: &ResourceView,
+    id: &str,
+) -> Result<Option<TextureData>, Status> {
+    let Some(AssetContent::Image { resource, .. }) = state.asset(id).map(|asset| &asset.content)
+    else {
+        return Ok(None);
+    };
+    let image = resources
+        .image(*resource)
+        .ok_or_else(|| Status::error("MISSING_RESOURCE", id))?;
+    Ok(Some(image.texture()))
 }
 
 pub(crate) fn mesh_texture_users(state: &DocumentState) -> BTreeMap<String, Vec<String>> {
@@ -53,7 +99,6 @@ pub(crate) fn mesh_texture_users(state: &DocumentState) -> BTreeMap<String, Vec<
 
 pub(crate) fn unpack_atlas_page(
     builder: &mut DocumentBuilder,
-    source_id: &str,
     mesh_ids: &[String],
     texture: &TextureData,
     store: &ResourceStore,
@@ -61,31 +106,44 @@ pub(crate) fn unpack_atlas_page(
 ) -> Result<(), Status> {
     for id in mesh_ids {
         let mut mesh = builder.mesh(id).unwrap().clone();
-        let crop = Crop::new(&mesh, texture.width, texture.height)?;
-        let size = crop.width as usize * crop.height as usize * 4;
-        let reservation = store.budget().reserve(size.saturating_mul(2))?;
-        let pixels: std::sync::Arc<[u8]> = crop.extract(&mesh, texture)?.into();
-        reservation.commit(&pixels, crate::ImageBufferKind::Rgba)?;
-        let image = store.prepare_rgba(crop.width, crop.height, pixels)?;
-        // Generated texture keys include dimensions and the pixel digest.
-        // Distinct asset records can retain the same immutable image.
-        let image = images.entry(image.texture().cache_key).or_insert(image);
-        let asset_id = uuid::Uuid::new_v4().to_string();
-        builder.create_asset(AssetRecord {
-            id: asset_id.clone(),
-            name: mesh.name.clone(),
-            content: AssetContent::Image {
-                resource: image.key(),
-                width: image.width(),
-                height: image.height(),
-            },
-        })?;
-        crop.rebase(&mut mesh.uvs, texture.width, texture.height);
+        let (asset_id, uvs) = unpack_mesh_image(builder, &mesh, &mesh.uvs, texture, store, images)?;
+        mesh.uvs = uvs;
         mesh.texture_asset_id = asset_id.into();
         builder.replace_mesh(mesh)?;
     }
-    // mesh_ids contains all users of this source page.
-    builder.remove_asset(source_id)
+    Ok(())
+}
+
+fn unpack_mesh_image(
+    builder: &mut DocumentBuilder,
+    mesh: &Mesh,
+    uvs: &[Vec2],
+    texture: &TextureData,
+    store: &ResourceStore,
+    images: &mut HashMap<String, ImageResource>,
+) -> Result<(String, Vec<Vec2>), Status> {
+    let crop = Crop::new(mesh, uvs, texture.width, texture.height)?;
+    let size = crop.width as usize * crop.height as usize * 4;
+    let reservation = store.budget().reserve(size.saturating_mul(2))?;
+    let pixels: std::sync::Arc<[u8]> = crop.extract(mesh, uvs, texture)?.into();
+    reservation.commit(&pixels, crate::ImageBufferKind::Rgba)?;
+    let image = store.prepare_rgba(crop.width, crop.height, pixels)?;
+    // Generated texture keys include dimensions and the pixel digest.
+    // Distinct asset records can retain the same immutable image.
+    let image = images.entry(image.texture().cache_key).or_insert(image);
+    let asset_id = uuid::Uuid::new_v4().to_string();
+    builder.create_asset(AssetRecord {
+        id: asset_id.clone(),
+        name: mesh.name.clone(),
+        content: AssetContent::Image {
+            resource: image.key(),
+            width: image.width(),
+            height: image.height(),
+        },
+    })?;
+    let mut rebased = uvs.to_vec();
+    crop.rebase(&mut rebased, texture.width, texture.height);
+    Ok((asset_id, rebased))
 }
 fn invalid(message: &str) -> Status {
     Status::error("ATLAS_EXTRACTION", message)
@@ -99,16 +157,13 @@ struct Crop {
     height: u32,
 }
 impl Crop {
-    fn new(mesh: &Mesh, width: u32, height: u32) -> Result<Self, Status> {
-        if mesh.uvs.len() != mesh.vertex_ids.len()
-            || mesh
-                .uvs
-                .iter()
-                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+    fn new(mesh: &Mesh, uvs: &[Vec2], width: u32, height: u32) -> Result<Self, Status> {
+        if uvs.len() != mesh.vertex_ids.len()
+            || uvs.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
         {
             return Err(invalid("Mesh has invalid texture coordinates"));
         }
-        if mesh.triangles.is_empty() || mesh.uvs.is_empty() {
+        if mesh.triangles.is_empty() || uvs.is_empty() {
             return Ok(Self {
                 left: 0,
                 top: 0,
@@ -118,7 +173,7 @@ impl Crop {
         }
         let mut min = [f64::INFINITY; 2];
         let mut max = [f64::NEG_INFINITY; 2];
-        for uv in &mesh.uvs {
+        for uv in uvs {
             let p = [
                 uv.x as f64 * width as f64,
                 (1. - uv.y as f64) * height as f64,
@@ -149,7 +204,7 @@ impl Crop {
                 as f32;
         }
     }
-    fn extract(&self, mesh: &Mesh, texture: &TextureData) -> Result<Vec<u8>, Status> {
+    fn extract(&self, mesh: &Mesh, uvs: &[Vec2], texture: &TextureData) -> Result<Vec<u8>, Status> {
         let mut pixels = vec![0; self.width as usize * self.height as usize * 4];
         if mesh.triangles.is_empty() {
             pixels.copy_from_slice(&texture.rgba);
@@ -159,7 +214,7 @@ impl Crop {
             .vertex_ids
             .iter()
             .copied()
-            .zip(mesh.uvs.iter().map(|uv| {
+            .zip(uvs.iter().map(|uv| {
                 [
                     uv.x as f64 * texture.width as f64,
                     (1. - uv.y as f64) * texture.height as f64,
@@ -287,11 +342,11 @@ mod tests {
                 triangles: vec![[0, 1, 2]],
                 ..Default::default()
             };
-            let crop = Crop::new(&mesh, texture.width, texture.height).unwrap();
+            let crop = Crop::new(&mesh, &mesh.uvs, texture.width, texture.height).unwrap();
             let image = TextureData {
                 width: crop.width,
                 height: crop.height,
-                rgba: crop.extract(&mesh, &texture).unwrap().into(),
+                rgba: crop.extract(&mesh, &mesh.uvs, &texture).unwrap().into(),
                 cache_key: "crop".into(),
             };
             let mut rebased = mesh.uvs.clone();

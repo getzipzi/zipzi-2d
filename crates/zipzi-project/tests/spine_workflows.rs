@@ -67,14 +67,96 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
         assert_eq!(document.asset_order().len(), 2);
         for id in document.asset_order() {
             let asset = document.asset(id).unwrap();
-            let expected = match asset.name.as_str() {
-                "pma.png" => [255, 64, 0, 128],
-                "straight.png" => [128, 32, 0, 128],
-                _ => panic!("unexpected page"),
+            let (first, last) = match asset.name.as_str() {
+                "tile" => ([255, 64, 0, 128], [0; 4]),
+                "straight.png" => ([128, 32, 0, 128], [100, 90, 80, 255]),
+                _ => panic!("unexpected image {}", asset.name),
             };
             let pixels = resources.read_texture(asset).unwrap().rgba;
-            assert_eq!(pixels[..4], expected);
-            assert_eq!(pixels[4..], [0, 0, 0, 0, 100, 90, 80, 255]);
+            assert_eq!(pixels[..4], first);
+            assert_eq!(pixels[4..8], [0; 4]);
+            assert_eq!(pixels[8..], last);
+        }
+    }
+}
+
+#[test]
+fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    for (name, color) in [
+        ("shared.png", [40, 50, 60, 255]),
+        ("frame.png", [120, 130, 140, 255]),
+    ] {
+        let pixels = color.repeat(16 * 16);
+        let png = importer
+            .resources
+            .prepare_rgba(16, 16, pixels.into())
+            .unwrap()
+            .read_asset()
+            .unwrap()
+            .bytes;
+        fs::write(dir.path().join(name), png).unwrap();
+    }
+    fs::write(
+        dir.path().join("actor.atlas"),
+        "shared.png\nsize: 16,16\ntile\nbounds: 4,4,2,2\nsprite01\nbounds: 9,6,2,4\noffsets: 1,2,5,7\nrotate: 90\n\nframe.png\nsize: 16,16\nsprite02\nbounds: 4,4,4,2",
+    )
+    .unwrap();
+    let source = json!({
+        "skeleton":{"spine":"4.3.0"}, "bones":[{"name":"root"}],
+        "slots":[{"name":"body","bone":"root","attachment":"tile"},
+                 {"name":"effect","bone":"root","attachment":"sprite"}],
+        "skins":[{"name":"default","attachments":{
+            "body":{"tile":{"width":2,"height":2}},
+            "effect":{"sprite":{"width":5,"height":7,
+                                 "sequence":{"count":2,"start":1,"digits":2}}}
+        }}]
+    });
+    let path = dir.path().join("actor.json");
+    fs::write(&path, source.to_string()).unwrap();
+    let actor = importer.import_spine(&path).unwrap();
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let saved = dir.path().join("actor.zipzi");
+    io.save(&actor.document, &actor.resources, &saved, None, || true)
+        .unwrap();
+    let reopened = io.load(&saved, || true).unwrap();
+
+    for (doc, resources) in [
+        (&actor.document, &actor.resources),
+        (&reopened.document, &reopened.resources),
+    ] {
+        let rig = doc.rig().unwrap();
+        let sprite = rig.attachments.iter().find(|a| a.name == "sprite").unwrap();
+        let tile = rig.attachments.iter().find(|a| a.name == "tile").unwrap();
+        let tile_asset = doc.mesh(&tile.mesh_id).unwrap().texture_asset_id.as_str();
+        let sprite_mesh = doc.mesh(&sprite.mesh_id).unwrap();
+        let sequence = &rig.sequences[&sprite.id];
+        let [setup, alternate] = sequence.frames.as_slice() else {
+            panic!("expected two sequence frames");
+        };
+        assert_eq!(sequence.setup, 0);
+        assert_eq!(setup.asset, sprite_mesh.texture_asset_id.as_str());
+        assert_eq!(setup.uvs, sprite_mesh.uvs);
+        assert_eq!(
+            setup.positions.as_deref(),
+            Some(sprite_mesh.base_positions.as_slice())
+        );
+        assert_ne!(setup.positions, alternate.positions);
+        assert_eq!(doc.asset_order().len(), 3);
+        assert_ne!(tile_asset, setup.asset);
+        assert_ne!(setup.asset, alternate.asset);
+        for (id, width, color) in [
+            (tile_asset, 6, [40, 50, 60, 255]),
+            (setup.asset.as_str(), 8, [40, 50, 60, 255]),
+            (alternate.asset.as_str(), 8, [120, 130, 140, 255]),
+        ] {
+            let texture = resources.read_texture(doc.asset(id).unwrap()).unwrap();
+            assert_eq!((texture.width, texture.height), (width, 6));
+            assert_eq!(&texture.rgba[..4], &[0; 4]);
+            // The texel immediately outside the UV rectangle supports edge sampling.
+            let offset = (width as usize * 2 + 1) * 4;
+            assert_eq!(&texture.rgba[offset..offset + 4], &color);
         }
     }
 }
