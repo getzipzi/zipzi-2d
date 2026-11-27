@@ -1,9 +1,8 @@
 # Editor cursor inventory and artwork
 
-The editor owns 21 SVG masters, producing 36 registered resources: five mesh
-operations, four box selections, four lassos, three brushes, four bone lengths,
-and sixteen orientations of one rotation master. All masters are 24 × 24 logical
-pixels. Assets are original vectors with dark strokes and a white outer contour.
+The editor renders its native cursor resources from 24 × 24 SVG masters.
+The rotation arc has 32 orientations around a full turn. The two symmetric
+arrows for bone scale and length each have 16 orientations across a half turn.
 
 ## Visual grammar
 
@@ -32,13 +31,14 @@ the actual brush radius and selection/geometry previews independently.
 | `mesh-connect` | Two square endpoints joined by an edge | Pointing hand |
 | `mesh-connect-new` | Square endpoint joined to a plus: connect and create a new endpoint | Pointing hand |
 | `mesh-fix` | Edge with closed lock: make an automatic edge fixed | Pointing hand |
-| `bone-length-{0,45,90,135}` | Axial double arrow with ruler: change bone display length | Corresponding resize arrow |
+| `bone-length-0` | Axial double arrow with ruler: change bone display length | Corresponding resize arrow |
+| `scale-axis` | Straight double arrow along the selected local scale axis | Corresponding resize arrow |
 | `rotate` | Short curved double arrow: rotate in either direction | Open hand |
 
 Names in this table have the `.svg` extension. Bone length arrows are centered
 at (7, 7); their ruler stays upright as the arrow direction changes. Rotation's
 hotspot is (12, 12), exactly on the midpoint of its arc. Its outward normal is
-−Y. Sixteen directions, 22.5° apart, rotate around that fixed hotspot. Frame
+−Y. The bone rotation cursor follows the pointer around the pivot in 11.25° steps. Frame
 rotation uses the displayed frame angle; Rotation deformers add a clockwise
 quarter turn to their bone-axis angle. Non-finite angles use the default.
 
@@ -59,8 +59,7 @@ quarter turn to their bone-axis angle. Non-finite angles use the default.
 
 The custom box selection family belongs to manual mesh selection. Ordinary
 canvas box selection keeps the standard arrow. Move also deliberately keeps the
-standard arrow, both idle and captured. There is no additional custom move,
-scale, text or navigation artwork. Standard system shapes preserve platform
+standard arrow, both idle and captured. Bone scale uses a centered double arrow at (12, 12). Standard system shapes preserve platform
 conventions. Windows open/closed hand masters live in
 `vendor/gpui-fast-windows/resources/cursors/`; macOS uses system hands.
 
@@ -86,4 +85,4 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor --test custom_c
 
 The artwork tests cover DPI scaling, fixed hotspots, the unchanged precision
 cross, transparent backgrounds and resource fallbacks. The UI tests also check
-all sixteen rotated images for clipping and the resolver's operation routing.
+rotated images for clipping and the resolver's operation routing.

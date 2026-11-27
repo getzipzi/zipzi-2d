@@ -274,14 +274,14 @@ fn tool_cursor_bone_length_is_distinct_from_scaling_at_each_axis() {
         assert_eq!(resolve(input(&overlay)).cursor, Some(T::Standard(expected)));
         let mut length = input(&overlay);
         length.modifiers.alt = true;
-        assert_eq!(resolve(length).cursor, Some(T::BoneLength(direction)));
+        assert_eq!(resolve(length).cursor, Some(T::BoneLength(direction * 4)));
         let captured = OverlaySnapshot {
             active_gesture: Some(G::BoneLength),
             ..overlay
         };
         assert_eq!(
             resolve(input(&captured)).cursor,
-            Some(T::BoneLength(direction))
+            Some(T::BoneLength(direction * 4))
         );
     }
 }
@@ -313,7 +313,7 @@ fn tool_cursor_rotation_follows_displayed_orientation_before_and_during_drag() {
                 };
                 assert_eq!(
                     resolve(input(&overlay)).cursor,
-                    Some(T::Rotate(expected)),
+                    Some(T::Rotate(expected * 2)),
                     "{kind:?}, {radians}, {gesture:?}"
                 );
             }
@@ -468,6 +468,45 @@ fn tool_cursor_mesh_box_badges_follow_idle_and_captured_operations() {
             // even after all keys are released.
             request.modifiers.shift = gesture.is_none();
             assert_eq!(resolve(request).cursor, Some(T::BoxSelect(operation)));
+        }
+    }
+}
+
+#[test]
+fn tool_cursor_bone_axes_follow_oblique_angles_with_fixed_hotspots() {
+    for (angle, direction) in [(11.25_f32, 1), (33.75, 3), (-11.25, 15), (191.25, 1)] {
+        for (gesture, expected) in [
+            (G::Scale, T::BoneScale(direction)),
+            (G::BoneLength, T::BoneLength(direction)),
+        ] {
+            for captured in [None, Some(gesture)] {
+                let overlay = OverlaySnapshot {
+                    active_handle_radians: angle.to_radians(),
+                    bone_handle_hint: Some(gesture),
+                    active_gesture: captured,
+                    ..Default::default()
+                };
+                assert_eq!(resolve(input(&overlay)).cursor, Some(expected));
+            }
+        }
+    }
+    let base_length = length_artwork(0).unwrap();
+    let base_scale = scale_artwork(0).unwrap();
+    for direction in 1..AXIS_DIRECTIONS {
+        let scale = scale_artwork(direction).unwrap();
+        let length = length_artwork(direction).unwrap();
+        assert_eq!(scale.hotspot(), point(12, 12));
+        assert_eq!(length.hotspot(), point(7, 7));
+        for dpi in [1., 2., 4.] {
+            let image = length.image_for_scale(dpi).0;
+            let original = base_length.image_for_scale(dpi).0;
+            let ruler_row = (14. * dpi) as usize * image.size().width as usize * 4;
+            assert_ne!(image.rgba(), original.rgba());
+            assert_eq!(&image.rgba()[ruler_row..], &original.rgba()[ruler_row..]);
+            assert_ne!(
+                scale.image_for_scale(dpi).0.rgba(),
+                base_scale.image_for_scale(dpi).0.rgba()
+            );
         }
     }
 }

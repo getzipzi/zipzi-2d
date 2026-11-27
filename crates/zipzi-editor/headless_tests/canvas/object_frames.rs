@@ -120,7 +120,7 @@ fn rotation_deformer_cursor_uses_bone_normal_during_hover_and_capture(cx: &mut T
     });
     // Authored rotation is counterclockwise; cursor variants use screen-space clockwise angles.
     // A horizontal bone therefore needs the 90-degree variant, not the default top handle.
-    for (delta, expected) in [(0., 4), (45., 2), (45., 0), (90., 12)] {
+    for (delta, expected) in [(0., 8), (45., 4), (45., 0), (90., 24)] {
         h.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::AdjustDeformer {

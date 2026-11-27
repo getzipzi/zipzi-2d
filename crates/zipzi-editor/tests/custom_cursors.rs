@@ -181,7 +181,7 @@ fn precision_cursors_share_a_symmetric_cross_and_lower_right_badges() {
             }
         }
         for (name, svg) in cursor_artwork::ARTWORK {
-            if name == "rotate" || name.starts_with("bone-length") {
+            if matches!(name, "rotate" | "scale-axis" | "bone-length-0") {
                 continue;
             }
             let cursor =

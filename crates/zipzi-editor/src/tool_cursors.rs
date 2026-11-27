@@ -9,7 +9,8 @@ use zipzi_editor_core::{
 #[cfg(test)]
 mod tests;
 
-const ROTATION_DIRECTIONS: usize = 16;
+const ROTATION_DIRECTIONS: usize = 32;
+const AXIS_DIRECTIONS: usize = ROTATION_DIRECTIONS / 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolCursor {
@@ -20,6 +21,7 @@ pub(crate) enum ToolCursor {
     MeshFixEdge,
     Rotate(u8),
     BoneLength(u8),
+    BoneScale(u8),
     Move,
     BoxSelect(CanvasSelectionOperation),
     Lasso(CanvasSelectionOperation),
@@ -104,7 +106,10 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
             }),
             G::MeshFixEdge => Some(T::MeshFixEdge),
             G::Rotate => Some(T::Rotate(rotation_direction(overlay))),
-            G::BoneLength => Some(T::BoneLength(handle_direction(overlay))),
+            G::BoneLength => Some(T::BoneLength(axis_direction(overlay.active_handle_radians))),
+            G::Scale if overlay.bone_handle_hint == Some(G::Scale) => {
+                Some(T::BoneScale(axis_direction(overlay.active_handle_radians)))
+            }
             G::Scale => standard(resize_style(handle_direction(overlay))),
             G::Move if selection_only => standard(C::Arrow),
             G::Move => Some(T::Move),
@@ -189,7 +194,7 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
         return match handle {
             DeformerHandle::Rotate => Some(T::Rotate(rotation_direction(overlay))),
             DeformerHandle::RotationScale if input.modifiers.alt => {
-                Some(T::BoneLength(handle_direction(overlay)))
+                Some(T::BoneLength(axis_direction(overlay.active_handle_radians)))
             }
             DeformerHandle::RotationScale | DeformerHandle::Scale(_) => {
                 standard(resize_style(handle_direction(overlay)))
@@ -269,26 +274,73 @@ fn rotation_direction(overlay: &OverlaySnapshot) -> u8 {
     };
     // The artwork's outward normal is -Y, matching a frame's top rotation handle.
     // A Rotation gizmo reports its +X bone axis, so align the normal clockwise.
-    if overlay.active_control_kind == Some(ControlKind::Rotation) {
+    if overlay.bone_handle_hint.is_none()
+        && overlay.active_control_kind == Some(ControlKind::Rotation)
+    {
         radians += std::f32::consts::FRAC_PI_2;
     }
-    (radians.rem_euclid(std::f32::consts::TAU) * ROTATION_DIRECTIONS as f32 / std::f32::consts::TAU)
-        .round()
-        .rem_euclid(ROTATION_DIRECTIONS as f32) as u8
+    quantize(radians, ROTATION_DIRECTIONS)
 }
 
-/// Build the finite direction set once; rotating a gesture only selects its ID.
-fn rotation_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
-    let degrees = (direction % ROTATION_DIRECTIONS) as f32 * 360. / ROTATION_DIRECTIONS as f32;
+fn axis_direction(radians: f32) -> u8 {
+    quantize(radians, AXIS_DIRECTIONS)
+}
+
+fn quantize(radians: f32, directions: usize) -> u8 {
+    let step = std::f32::consts::TAU / ROTATION_DIRECTIONS as f32;
+    (radians / step).round().rem_euclid(directions as f32) as u8
+}
+
+fn direction_degrees(direction: usize) -> f32 {
+    direction as f32 * 360. / ROTATION_DIRECTIONS as f32
+}
+
+/// Both centered arrows rotate around the same fixed logical hotspot.
+fn centered_artwork(
+    master: &str,
+    direction: usize,
+    fallback: CursorStyle,
+) -> anyhow::Result<CustomCursor> {
+    let degrees = direction_degrees(direction);
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="rotate({degrees} 12 12)">{}</g></svg>"#,
-        include_str!("../assets/cursors/rotate.svg")
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="rotate({degrees} 12 12)">{master}</g></svg>"#
+    );
+    CustomCursor::from_svg(svg.as_bytes(), size(24, 24), point(12, 12), fallback)
+}
+
+fn rotation_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
+    centered_artwork(
+        include_str!("../assets/cursors/rotate.svg"),
+        direction,
+        CursorStyle::OpenHand,
+    )
+}
+
+fn axis_fallback(direction: usize) -> CursorStyle {
+    resize_style((direction_degrees(direction) / 45.).round() as u8)
+}
+
+fn scale_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
+    centered_artwork(
+        include_str!("../assets/cursors/scale-axis.svg"),
+        direction,
+        axis_fallback(direction),
+    )
+}
+
+fn length_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
+    // Rotate the arrow around its precision hotspot, keeping the ruler upright.
+    let degrees = direction_degrees(direction);
+    let svg = include_str!("../assets/cursors/bone-length-0.svg").replacen(
+        "rotate(0 7 7)",
+        &format!("rotate({degrees} 7 7)"),
+        1,
     );
     CustomCursor::from_svg(
         svg.as_bytes(),
         size(24, 24),
-        point(12, 12),
-        CursorStyle::OpenHand,
+        point(7, 7),
+        axis_fallback(direction),
     )
 }
 
@@ -318,7 +370,8 @@ pub(crate) struct ToolCursors {
     mesh_connect_new: CursorStyle,
     mesh_fix: CursorStyle,
     rotate: [CursorStyle; ROTATION_DIRECTIONS],
-    bone_length: [CursorStyle; 4],
+    bone_length: [CursorStyle; AXIS_DIRECTIONS],
+    bone_scale: [CursorStyle; AXIS_DIRECTIONS],
     box_select: [CursorStyle; 4],
     lasso: [CursorStyle; 4],
     brush: [CursorStyle; 3],
@@ -335,7 +388,12 @@ impl ToolCursors {
             ToolCursor::MeshConnect { new_vertex: true } => self.mesh_connect_new,
             ToolCursor::MeshFixEdge => self.mesh_fix,
             ToolCursor::Rotate(direction) => self.rotate[direction as usize % ROTATION_DIRECTIONS],
-            ToolCursor::BoneLength(direction) => self.bone_length[direction as usize % 4],
+            ToolCursor::BoneLength(direction) => {
+                self.bone_length[direction as usize % AXIS_DIRECTIONS]
+            }
+            ToolCursor::BoneScale(direction) => {
+                self.bone_scale[direction as usize % AXIS_DIRECTIONS]
+            }
             ToolCursor::Move => CursorStyle::Arrow,
             ToolCursor::BoxSelect(operation) => self.box_select[selection_index(operation)],
             ToolCursor::Lasso(operation) => self.lasso[selection_index(operation)],
@@ -351,17 +409,17 @@ impl ToolCursors {
         if let Some(cursors) = cx.try_global::<Self>() {
             return *cursors;
         }
-        let register = |svg: &[u8], fallback| {
-            CustomCursor::from_svg(svg, size(24, 24), point(7, 7), fallback)
+        let registration = |artwork: anyhow::Result<CustomCursor>, fallback| {
+            artwork
                 .map(|cursor| cx.register_custom_cursor(cursor))
                 .unwrap_or(fallback)
         };
-        let length_images = [
-            include_bytes!("../assets/cursors/bone-length-0.svg").as_slice(),
-            include_bytes!("../assets/cursors/bone-length-45.svg").as_slice(),
-            include_bytes!("../assets/cursors/bone-length-90.svg").as_slice(),
-            include_bytes!("../assets/cursors/bone-length-135.svg").as_slice(),
-        ];
+        let register = |svg: &[u8], fallback| {
+            registration(
+                CustomCursor::from_svg(svg, size(24, 24), point(7, 7), fallback),
+                fallback,
+            )
+        };
         let box_images = [
             include_bytes!("../assets/cursors/box-select.svg").as_slice(),
             include_bytes!("../assets/cursors/box-add.svg").as_slice(),
@@ -400,14 +458,11 @@ impl ToolCursors {
                 include_bytes!("../assets/cursors/mesh-fix.svg"),
                 CursorStyle::PointingHand,
             ),
-            rotate: std::array::from_fn(|direction| {
-                rotation_artwork(direction)
-                    .map(|cursor| cx.register_custom_cursor(cursor))
-                    .unwrap_or(CursorStyle::OpenHand)
+            rotate: std::array::from_fn(|i| {
+                registration(rotation_artwork(i), CursorStyle::OpenHand)
             }),
-            bone_length: std::array::from_fn(|index| {
-                register(length_images[index], resize_style(index as u8))
-            }),
+            bone_length: std::array::from_fn(|i| registration(length_artwork(i), axis_fallback(i))),
+            bone_scale: std::array::from_fn(|i| registration(scale_artwork(i), axis_fallback(i))),
             box_select: box_images.map(|svg| register(svg, CursorStyle::Crosshair)),
             lasso: lasso_images.map(|svg| register(svg, CursorStyle::Crosshair)),
             brush: brush_images.map(|svg| register(svg, CursorStyle::Crosshair)),

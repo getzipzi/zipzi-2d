@@ -1,9 +1,13 @@
 pub fn hotspot(name: &str) -> gpui_kit::Point<u32> {
-    let coordinate = if name == "rotate" { 12 } else { 7 };
+    let coordinate = if matches!(name, "rotate" | "scale-axis") {
+        12
+    } else {
+        7
+    };
     gpui_kit::point(coordinate, coordinate)
 }
 
-pub const ARTWORK: [(&str, &[u8]); 21] = [
+pub const ARTWORK: [(&str, &[u8]); 19] = [
     (
         "box-select",
         include_bytes!("../../assets/cursors/box-select.svg"),
@@ -46,16 +50,8 @@ pub const ARTWORK: [(&str, &[u8]); 21] = [
         include_bytes!("../../assets/cursors/bone-length-0.svg"),
     ),
     (
-        "bone-length-45",
-        include_bytes!("../../assets/cursors/bone-length-45.svg"),
-    ),
-    (
-        "bone-length-90",
-        include_bytes!("../../assets/cursors/bone-length-90.svg"),
-    ),
-    (
-        "bone-length-135",
-        include_bytes!("../../assets/cursors/bone-length-135.svg"),
+        "scale-axis",
+        include_bytes!("../../assets/cursors/scale-axis.svg"),
     ),
     ("lasso", include_bytes!("../../assets/cursors/lasso.svg")),
     (

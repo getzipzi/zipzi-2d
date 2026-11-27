@@ -406,3 +406,53 @@ fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyho
     }
     Ok(())
 }
+
+#[test]
+fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Result<()> {
+    let (mut editor, _assets) = rig()?;
+    let mut eval = AnimationEvaluator::default();
+    let binding = setup(&mut editor, WorkspaceKind::Modeling, &mut eval)?;
+    let (root, radius) = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+    let angle = 32_f32.to_radians();
+    let along = |length: f32| ViewportPoint {
+        x: root.x + angle.cos() * length,
+        y: root.y + angle.sin() * length,
+    };
+    let press = ViewportPoint {
+        x: root.x + radius,
+        y: root.y,
+    };
+    let token = editor
+        .begin_canvas_gesture(binding, press, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Up {
+            point: along(radius),
+        },
+    )?;
+    let overlay = present(&mut editor, binding, &mut eval)?;
+    let edges = overlay.bone_scale_edges.unwrap();
+    let midpoint = |(a, b): (ViewportPoint, ViewportPoint)| ViewportPoint {
+        x: (a.x + b.x) / 2.,
+        y: (a.y + b.y) / 2.,
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for (point, gesture, radians) in [
+        (along(48.), CanvasGestureKind::Rotate, angle + quarter),
+        (along(80.), CanvasGestureKind::BoneLength, angle),
+        (midpoint(edges[0]), CanvasGestureKind::Scale, angle),
+        (
+            midpoint(edges[1]),
+            CanvasGestureKind::Scale,
+            angle - quarter,
+        ),
+    ] {
+        editor.hover_canvas(binding, Some(point))?;
+        let hovered = editor.overlay_for_viewport(binding);
+        assert_eq!(hovered.bone_handle_hint, Some(gesture));
+        assert!((hovered.active_handle_radians - radians).cos() > 0.9999);
+    }
+    Ok(())
+}
