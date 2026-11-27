@@ -1,12 +1,12 @@
 //! Viewport-space bone grips and their inverse FK calculations.
-use crate::picking::{CanvasBone, CanvasSkeleton, distance2};
+use crate::canvas_style::BONE_TRANSLATE_RADIUS;
+use crate::picking::{CanvasBone, CanvasSkeleton, distance2, segment_distance2};
 use crate::property::bone;
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneRotationBasis, BoneWorld};
 
 const ROTATION_RING: f32 = 22.;
-const PAD_RADIUS: f32 = 17.;
 const RING_OUTER_RADIUS: f32 = 28.;
 const DRAG_THRESHOLD: f32 = 2.;
 
@@ -80,6 +80,79 @@ impl RotationDrag {
     }
 }
 
+/// Three draggable sides of the selected bone's local scale frame.
+struct ScaleFrame {
+    edges: [(ViewportPoint, ViewportPoint); 3],
+    x_direction: [f32; 2],
+    y_direction: [f32; 2],
+    x_unit: f32,
+    y_unit: f32,
+}
+
+impl ScaleFrame {
+    fn new(bone: &CanvasBone, transform: ViewportTransform) -> Self {
+        let root = transform.to_viewport(bone.origin);
+        let tip = transform.to_viewport(bone.tip);
+        let dx = tip.x - root.x;
+        let dy = tip.y - root.y;
+        let length = dx.hypot(dy);
+        let direction = bone.icon_angle + bone.display.icon_rotation.to_radians();
+        let x_direction = if length > 0. {
+            [dx / length, dy / length]
+        } else {
+            let sign = if bone.display.icon.is_empty() {
+                bone.length.signum()
+            } else {
+                bone.local.scale_x.signum() * bone.length.signum()
+            };
+            [direction.cos() * sign, direction.sin() * sign]
+        };
+        let y_direction = [x_direction[1], -x_direction[0]];
+        let x_unit = if bone.local.scale_x.abs() > 0. {
+            length / bone.local.scale_x.abs()
+        } else {
+            bone.length.abs() * transform.scale
+        }
+        .max(24.);
+        let y_unit = 14.;
+        // Leave room for the ring and setup-length grip, including collapsed bones.
+        let end = 48. + x_unit * bone.local.scale_x.abs();
+        let half_width = 13. + y_unit * bone.local.scale_y.abs();
+        let at = |x: f32, y: f32| ViewportPoint {
+            x: root.x + x * x_direction[0] + y * y_direction[0],
+            y: root.y + x * x_direction[1] + y * y_direction[1],
+        };
+        Self {
+            edges: [
+                (at(end, half_width), at(end, -half_width)),
+                (at(RING_OUTER_RADIUS + 4., half_width), at(end, half_width)),
+                (
+                    at(RING_OUTER_RADIUS + 4., -half_width),
+                    at(end, -half_width),
+                ),
+            ],
+            x_direction,
+            y_direction,
+            x_unit,
+            y_unit,
+        }
+    }
+
+    fn hit(&self, point: ViewportPoint) -> Option<BoneHandle> {
+        self.edges
+            .iter()
+            .zip([
+                BoneHandle::ScaleX,
+                BoneHandle::ScaleY(1),
+                BoneHandle::ScaleY(-1),
+            ])
+            .map(|(&(a, b), handle)| (segment_distance2(point, a, b), handle))
+            .filter(|(distance, _)| *distance <= 5_f32.powi(2))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, handle)| handle)
+    }
+}
+
 impl CanvasBone {
     pub(super) fn transform_hit(
         &self,
@@ -87,20 +160,21 @@ impl CanvasBone {
         point: ViewportPoint,
     ) -> Option<BoneHandle> {
         let d = distance2(transform.to_viewport(self.origin), point);
-        if d <= PAD_RADIUS.powi(2) {
+        if d <= BONE_TRANSLATE_RADIUS.powi(2) {
             Some(BoneHandle::Joint)
         } else if d <= RING_OUTER_RADIUS.powi(2) {
             Some(BoneHandle::Rotation)
         } else {
-            None
+            ScaleFrame::new(self, transform).hit(point)
         }
     }
 
-    pub(crate) fn rotation_ring(
+    pub(crate) fn transform_overlay(
         &self,
         transform: ViewportTransform,
         overlay: &mut OverlaySnapshot,
     ) {
+        overlay.bone_scale_edges = Some(ScaleFrame::new(self, transform).edges);
         overlay.bone_ring = Some((transform.to_viewport(self.origin), ROTATION_RING));
     }
 
@@ -133,14 +207,43 @@ pub(super) enum BoneHandle {
     Rotation,
     Joint,
     Length,
+    ScaleX,
+    ScaleY(i8),
 }
 
 impl BoneHandle {
+    pub(super) fn cursor_angle(
+        self,
+        bone: &CanvasBone,
+        transform: ViewportTransform,
+        point: ViewportPoint,
+    ) -> f32 {
+        let root = transform.to_viewport(bone.origin);
+        if self == Self::Rotation {
+            return (point.y - root.y).atan2(point.x - root.x) + std::f32::consts::FRAC_PI_2;
+        }
+        let frame = ScaleFrame::new(bone, transform);
+        let [x, y] = match self {
+            Self::ScaleY(_) => frame.y_direction,
+            _ => frame.x_direction,
+        };
+        y.atan2(x)
+    }
+
+    pub(super) fn hint(self, angle: f32, out: &mut OverlaySnapshot) {
+        for bone in &mut out.bones {
+            bone.hovered = false;
+        }
+        out.bone_handle_hint = Some(self.gesture());
+        out.active_handle_radians = angle;
+    }
+
     pub(super) fn gesture(self) -> CanvasGestureKind {
         match self {
             Self::Rotation => CanvasGestureKind::Rotate,
             Self::Joint => CanvasGestureKind::Move,
             Self::Length => CanvasGestureKind::BoneLength,
+            Self::ScaleX | Self::ScaleY(_) => CanvasGestureKind::Scale,
         }
     }
 
@@ -149,6 +252,8 @@ impl BoneHandle {
             Self::Rotation => &[bone::ROTATION],
             Self::Joint => &[bone::X, bone::Y],
             Self::Length => &[bone::LENGTH],
+            Self::ScaleX => &[bone::SCALE_X],
+            Self::ScaleY(_) => &[bone::SCALE_Y],
         }
     }
 
@@ -157,14 +262,18 @@ impl BoneHandle {
             Self::Rotation => &[BoneChannel::Rotation],
             Self::Joint => &[BoneChannel::X, BoneChannel::Y],
             Self::Length => &[],
+            Self::ScaleX => &[BoneChannel::ScaleX],
+            Self::ScaleY(_) => &[BoneChannel::ScaleY],
         }
     }
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Rotation => "Rotation",
-            Self::Joint => "X / Y",
+            Self::Joint => "Translate",
             Self::Length => "Bone length",
+            Self::ScaleX => "Scale X",
+            Self::ScaleY(_) => "Scale Y",
         }
     }
 
@@ -173,6 +282,8 @@ impl BoneHandle {
             Self::Rotation => [bone.local.rotation, 0.],
             Self::Joint => [bone.local.x, bone.local.y],
             Self::Length => [bone.length, 0.],
+            Self::ScaleX => [bone.local.scale_x, 0.],
+            Self::ScaleY(_) => [bone.local.scale_y, 0.],
         }
     }
 }
@@ -190,6 +301,9 @@ enum BonePointerMotion {
         transform: ViewportTransform,
         parent: Option<BoneWorld>,
         local_press: [f64; 2],
+    },
+    Scale {
+        delta_per_pixel: [f32; 2],
     },
     Resize {
         axis: [f64; 2],
@@ -229,7 +343,7 @@ impl BoneDrag {
         let name = &record.name;
         let constrained = match handle {
             BoneHandle::Rotation => bone.rotation_constrained,
-            BoneHandle::Joint | BoneHandle::Length => bone.constrained,
+            _ => bone.constrained,
         };
         ensure!(
             !constrained,
@@ -249,6 +363,20 @@ impl BoneDrag {
                     transform,
                     parent,
                     local_press,
+                }
+            }
+            BoneHandle::ScaleX | BoneHandle::ScaleY(_) => {
+                let frame = ScaleFrame::new(bone, transform);
+                let (direction, unit, sign) = match handle {
+                    BoneHandle::ScaleY(side) => (
+                        frame.y_direction,
+                        frame.y_unit,
+                        f32::from(side) * bone.local.scale_y.signum(),
+                    ),
+                    _ => (frame.x_direction, frame.x_unit, bone.local.scale_x.signum()),
+                };
+                BonePointerMotion::Scale {
+                    delta_per_pixel: direction.map(|v| sign * v / unit),
                 }
             }
             BoneHandle::Length => {
@@ -293,6 +421,12 @@ impl BoneDrag {
                     (f64::from(self.baseline[axis]) + local[axis] - local_press[axis]) as f32
                 })
             }
+            BonePointerMotion::Scale {
+                delta_per_pixel: [x, y],
+            } => [
+                self.baseline[0] + (point.x - self.press.x) * *x + (point.y - self.press.y) * *y,
+                0.,
+            ],
             BonePointerMotion::Resize {
                 axis,
                 projection_scale,

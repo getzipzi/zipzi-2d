@@ -20,7 +20,11 @@ pub(crate) struct ViewportPresentation {
     pub modeling: Option<CanvasFrame>,
     pub requested_animation: Option<(AnimationIdentity, u64)>,
     pub animation: Option<AnimationViewportIdentity>,
-    pub animation_bone_hover: Option<(AnimationViewportIdentity, ObjectRef)>,
+    pub(super) animation_bone_hover: Option<(
+        AnimationViewportIdentity,
+        ObjectRef,
+        Option<(super::bone_handles::BoneHandle, f32)>,
+    )>,
     pub animation_geometry: Option<(
         Arc<crate::AnimationCanvasGeometry>,
         crate::ViewportTransform,

@@ -5,7 +5,7 @@ use super::*;
 use crate::picking::{CanvasBone, CanvasSkeleton, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::{SceneTrackEvaluation, Vec2, VertexId, skeleton::BoneChannel};
+use zipzi_core::{SceneTrackEvaluation, Vec2, VertexId};
 use zipzi_sdk::Version;
 
 pub(crate) struct PoseDrag {
@@ -177,7 +177,7 @@ impl Editor {
         }) else {
             return;
         };
-        bone.rotation_ring(frame.transform, out);
+        bone.transform_overlay(frame.transform, out);
         let label = match document.property_scope(&bone.object) {
             PropertyScope::Object => {
                 if let Some(position) = bone.length_handle(
@@ -238,6 +238,23 @@ impl Editor {
             .filter(|drag| drag.owner.binding == frame.version.binding)
         {
             out.active_gesture = Some(drag.control.gesture());
+            if let PoseControl::Bone { handle, .. } = drag.control {
+                handle.hint(handle.cursor_angle(bone, frame.transform, drag.press), out);
+            }
+            out.pose_label = Some(format!(
+                "{label} · {} · {}",
+                document.object_index().name(&bone.object),
+                drag.control.label()
+            ));
+        } else if let Some((binding, point)) = session.modeling.tools.pointer
+            && binding == frame.version.binding
+            && let Some(handle) = bone.transform_hit(frame.transform, point)
+        {
+            handle.hint(handle.cursor_angle(bone, frame.transform, point), out);
+            if let Some(label) = &mut out.pose_label {
+                label.push_str(" · ");
+                label.push_str(handle.label());
+            }
         }
     }
 
@@ -265,11 +282,11 @@ impl Editor {
             let hovered = viewport
                 .animation_bone_hover
                 .as_ref()
-                .and_then(|(frame, bone)| {
+                .and_then(|(frame, bone, hint)| {
                     (*frame == identity
                         && !self.viewport_interaction_active()
                         && self.current_pose_geometry(identity.binding).is_some())
-                    .then_some(bone)
+                    .then_some((bone, *hint))
                 });
             for bone in &geometry.skeleton.bones {
                 if states.state(&bone.object).visible() {
@@ -277,10 +294,21 @@ impl Editor {
                     out.bones.push(bone.overlay(
                         *transform,
                         selected,
-                        hovered == Some(&bone.object),
+                        hovered.is_some_and(|(o, _)| o == &bone.object),
                     ));
                     if selected {
-                        bone.rotation_ring(*transform, &mut out);
+                        bone.transform_overlay(*transform, &mut out);
+                        if let Some(drag) = self
+                            .pose_drag
+                            .as_ref()
+                            .filter(|d| d.owner.binding == identity.binding)
+                            && let PoseControl::Bone { handle, .. } = drag.control
+                        {
+                            handle
+                                .hint(handle.cursor_angle(bone, *transform, drag.press), &mut out);
+                        } else if let Some((_, Some((handle, angle)))) = hovered {
+                            handle.hint(angle, &mut out);
+                        }
                     }
                 }
             }
@@ -330,7 +358,7 @@ impl Editor {
                             if object.kind == ObjectKind::Mesh {
                                 "Vertex deform"
                             } else {
-                                "Rotation / X / Y"
+                                "Rotate / Translate / Scale"
                             }
                         },
                         |drag| drag.control.label(),
@@ -372,9 +400,12 @@ impl Editor {
             let frame = self.viewport_presentation(binding.viewport)?.animation?;
             let states = self.document()?.object_state_index();
             let selection = self.animation()?.pose_selection.as_ref();
-            let (bone, _) =
+            let (bone, handle) =
                 animation_bone_at(&geometry.skeleton, *transform, point, &states, selection)?;
-            Some((frame, bone.object.clone()))
+            let hint = handle
+                .filter(|_| selection == Some(&bone.object))
+                .map(|h| (h, h.cursor_angle(bone, *transform, point)));
+            Some((frame, bone.object.clone(), hint))
         });
         let viewport = self.viewport_presentation_mut(binding.viewport).unwrap();
         if viewport.animation_bone_hover == hit {
@@ -1091,7 +1122,7 @@ impl PoseDrag {
                             TimelineCommand::WriteValue {
                                 channel: TimelineChannelId::Bone {
                                     bone_id: self.object.id.clone(),
-                                    channel: BoneChannel::Rotation,
+                                    channel: handle.channels()[0],
                                 },
                                 track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
                                 selected_key: keys[0].clone(),

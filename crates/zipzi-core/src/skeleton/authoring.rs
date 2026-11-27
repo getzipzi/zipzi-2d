@@ -90,9 +90,6 @@ impl BoneRotationBasis {
         inherit: Inherit,
         displayed: BoneWorld,
     ) -> Option<Self> {
-        if local.scale_x == 0. {
-            return None;
-        }
         let mut undo_shear = 0.;
         let mut basis = match (parent, inherit) {
             (Some(parent), Inherit::NoScale | Inherit::NoScaleOrReflection) => {
@@ -109,9 +106,14 @@ impl BoneRotationBasis {
             return None;
         }
         let expected = world(local, parent, inherit);
-        let axis_error = (expected.x_axis[0] - displayed.x_axis[0])
-            .hypot(expected.x_axis[1] - displayed.x_axis[1]);
-        if axis_error > 1e-6 * expected.x_axis[0].hypot(expected.x_axis[1]) {
+        // The ring supplies a pointer direction even on a zero-length X axis.
+        let (axis, shown) = if local.scale_x == 0. {
+            (expected.y_axis, displayed.y_axis)
+        } else {
+            (expected.x_axis, displayed.x_axis)
+        };
+        let axis_error = (axis[0] - shown[0]).hypot(axis[1] - shown[1]);
+        if axis_error > 1e-6 * axis[0].hypot(axis[1]) {
             return None;
         }
         Some(Self { basis, undo_shear })

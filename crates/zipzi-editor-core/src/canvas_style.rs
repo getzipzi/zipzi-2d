@@ -20,6 +20,9 @@ pub const fn line_width(selected: bool) -> f32 {
     }
 }
 
+/// Logical-pixel radius of the translate pad inside the selected bone rotation ring.
+pub const BONE_TRANSLATE_RADIUS: f32 = 17.;
+
 /// Base dimensions at an authored icon size of one.
 pub const BONE_HALF_WIDTH: f32 = 1.46;
 pub const BONE_JOINT_RADIUS: f32 = 1.35;

@@ -5,6 +5,10 @@ use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
 
 fn rig() -> anyhow::Result<(Editor, tempfile::TempDir)> {
+    rig_at_scale(1., 1.)
+}
+
+fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let temp = tempfile::tempdir()?;
     let mut sdk =
         crate::support::fixture_session(&id(1), Canvas::new(200., 200., Vec2::default(), 1.))?;
@@ -25,6 +29,8 @@ fn rig() -> anyhow::Result<(Editor, tempfile::TempDir)> {
                 length,
                 setup: BoneLocal {
                     x,
+                    scale_x: if n == 3 { sx } else { 1. },
+                    scale_y: if n == 3 { sy } else { 1. },
                     ..Default::default()
                 },
             };
@@ -99,16 +105,25 @@ fn setup(
             },
         )?;
         editor.set_animation_pose_enabled(b.document, true)?;
-        let o = present(editor, b, eval)?.bones[0].origin;
-        let point = ViewportPoint {
-            x: o.x + 48.,
-            y: o.y,
+        let overlay = present(editor, b, eval)?;
+        let bone = overlay.bones.iter().find(|b| !b.foreground).unwrap();
+        let point = if bone.tip == bone.origin {
+            ViewportPoint {
+                x: bone.origin.x - 10.,
+                y: bone.origin.y - 8.,
+            }
+        } else {
+            ViewportPoint {
+                x: bone.origin.x + 48.,
+                y: bone.origin.y,
+            }
         };
-        let token = editor
+        if let Some(token) = editor
             .begin_canvas_gesture(b, point, false, false, false)?
             .capture
-            .unwrap();
-        editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+        {
+            editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+        }
     } else {
         editor.execute(EditorCommand::SelectObject(ObjectRef::new(
             ObjectKind::Bone,
@@ -173,6 +188,177 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
                 );
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow::Result<()> {
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        let mut overlay = present(&mut editor, binding, &mut eval)?;
+        let root = overlay.bone_ring.unwrap().0;
+        for (edge, dx, dy, channel, expected) in [
+            (0, 40., 0., BoneChannel::ScaleX, 1.5),
+            (1, 0., -14., BoneChannel::ScaleY, 2.),
+            (2, 0., -7., BoneChannel::ScaleY, 1.5),
+        ] {
+            let (a, b) = overlay.bone_scale_edges.unwrap()[edge];
+            let press = ViewportPoint {
+                x: (a.x + b.x) * 0.5,
+                y: (a.y + b.y) * 0.5,
+            };
+            let point = ViewportPoint {
+                x: press.x + dx,
+                y: press.y + dy,
+            };
+            let token = editor
+                .begin_canvas_gesture(binding, press, false, false, false)?
+                .capture
+                .unwrap();
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point,
+                    left_down: true,
+                },
+            )?;
+            editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+            overlay = present(&mut editor, binding, &mut eval)?;
+            let bone = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+            assert_eq!(bone.origin, root);
+            assert_eq!(bone.tip.x - root.x, 120.);
+            assert_eq!(bone.scale_y, if edge == 0 { 1. } else { expected });
+            assert_eq!(bone.icon_size, 2.);
+            assert_eq!(bone.icon_angle, 0.);
+            if workspace == WorkspaceKind::Animation {
+                let projection = editor.timeline_projection().unwrap();
+                let row = projection
+                    .channel(&TimelineChannelId::Bone {
+                        bone_id: id(3),
+                        channel,
+                    })
+                    .unwrap();
+                let keys = &projection.tracks[&row.tracks[0]].keys;
+                assert_eq!(keys.len(), 1);
+                assert_eq!(keys[0].value, expected);
+            }
+            assert_eq!(
+                editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .bone(&id(3))
+                    .unwrap()
+                    .length,
+                80.
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn selected_ring_rotates_from_each_quadrant_in_both_workspaces() -> anyhow::Result<()> {
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        for (dx, dy) in [(22., 0.), (0., 22.), (-22., 0.), (0., -22.)] {
+            let before = present(&mut editor, binding, &mut eval)?;
+            let (root, _) = before.bone_ring.unwrap();
+            let old_tip = before.bones.iter().find(|b| b.selected).unwrap().tip;
+            let press = ViewportPoint {
+                x: root.x + dx,
+                y: root.y + dy,
+            };
+            let point = ViewportPoint {
+                x: root.x + dy,
+                y: root.y - dx,
+            };
+            let token = editor
+                .begin_canvas_gesture(binding, press, false, false, false)?
+                .capture
+                .unwrap();
+            editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+            let after = present(&mut editor, binding, &mut eval)?;
+            let bone = after.bones.iter().find(|b| b.selected).unwrap();
+            assert_eq!(bone.origin, root);
+            assert!((bone.tip.x - root.x - (old_tip.y - root.y)).abs() < 0.001);
+            assert!((bone.tip.y - root.y + (old_tip.x - root.x)).abs() < 0.001);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn custom_icon_picking_tracks_y_and_ignores_x_reflections_and_collapse() -> anyhow::Result<()> {
+    for (sx, sy, hit) in [
+        (1., 1., false),
+        (3., 1., false),
+        (-2., -2., true),
+        (0., 2., true),
+        (1., 0., false),
+    ] {
+        let (mut editor, _assets) = rig_at_scale(sx, sy)?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, WorkspaceKind::Modeling, &mut eval)?;
+        editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+            ObjectKind::Part,
+            id(2),
+        )))?;
+        let overlay = present(&mut editor, binding, &mut eval)?;
+        let bone = overlay.bones.iter().find(|b| !b.foreground).unwrap();
+        assert!(bone.icon_angle.abs() < 0.001);
+        let root = bone.origin;
+        editor.hover_canvas(
+            binding,
+            Some(ViewportPoint {
+                x: root.x - 10.,
+                y: root.y + 22.,
+            }),
+        )?;
+        let overlay = editor.overlay_for_viewport(binding);
+        assert_eq!(
+            overlay
+                .bones
+                .iter()
+                .find(|b| !b.foreground)
+                .unwrap()
+                .hovered,
+            hit,
+            "Scale ({sx}, {sy})"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::Result<()> {
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig_at_scale(0., 1.)?;
+        let mut eval = AnimationEvaluator::default();
+        let b = setup(&mut editor, workspace, &mut eval)?;
+        let (root, radius) = present(&mut editor, b, &mut eval)?.bone_ring.unwrap();
+        let press = ViewportPoint {
+            x: root.x + radius,
+            y: root.y,
+        };
+        let end = ViewportPoint {
+            x: root.x,
+            y: root.y - radius,
+        };
+        let token = editor
+            .begin_canvas_gesture(b, press, false, false, false)?
+            .capture
+            .unwrap();
+        editor.update_canvas_gesture(token, CanvasInput::Up { point: end })?;
+        let overlay = present(&mut editor, b, &mut eval)?;
+        let bone = overlay.bones.iter().find(|b| b.selected).unwrap();
+        assert_eq!(bone.origin, bone.tip);
+        assert!((bone.icon_angle + std::f32::consts::FRAC_PI_2).abs() < 0.001);
     }
     Ok(())
 }

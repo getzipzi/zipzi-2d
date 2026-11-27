@@ -133,6 +133,10 @@ pub struct OverlaySnapshot {
     pub active_handle_radians: f32,
     /// Context for a hovered control, separate from edit errors and parameter previews.
     pub point_unavailable: Option<String>,
+    /// Operation available at the pointer on the selected bone.
+    pub bone_handle_hint: Option<CanvasGestureKind>,
+    /// Local scale frame in end, upper side, lower side order.
+    pub bone_scale_edges: Option<[(ViewportPoint, ViewportPoint); 3]>,
     /// Topmost transform ring around the selected bone in logical viewport pixels.
     pub bone_ring: Option<(ViewportPoint, f32)>,
     pub gizmo_lines: Vec<(ViewportPoint, ViewportPoint)>,

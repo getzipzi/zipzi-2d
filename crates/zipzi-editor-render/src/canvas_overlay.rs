@@ -2,8 +2,8 @@
 //! Coordinates and stroke widths are logical pixels, colors are straight RGBA.
 use anyhow::{Result, ensure};
 use zipzi_editor_core::{
-    GluePointState, OverlayBone, OverlaySnapshot, OverlayVertex, OverlayVertexKind as K,
-    ViewportPoint, canvas_style as style,
+    CanvasGestureKind, GluePointState, OverlayBone, OverlaySnapshot, OverlayVertex,
+    OverlayVertexKind as K, ViewportPoint, canvas_style as style,
 };
 
 pub type Color = [f32; 4];
@@ -670,11 +670,36 @@ impl CanvasDrawList {
         if options.lines
             && let Some((origin, radius)) = overlay.bone_ring
         {
+            let operation = overlay.active_gesture.or(overlay.bone_handle_hint);
+            if let Some(edges) = overlay.bone_scale_edges {
+                let opacity = if overlay.active_gesture == Some(CanvasGestureKind::Rotate) {
+                    0.28
+                } else {
+                    0.9
+                };
+                b.dashes(&edges, 0.75, alpha(p.deformer_frame, opacity * 0.55));
+                for (a, c) in edges {
+                    let (dx, dy) = (c.x - a.x, c.y - a.y);
+                    let fraction = (10. / dx.hypot(dy).max(1.)).min(0.26);
+                    let at = |t: f32| [a.x + t * dx, a.y + t * dy];
+                    b.line(
+                        at(0.5 - fraction),
+                        at(0.5 + fraction),
+                        2.5,
+                        alpha(p.deformer_frame, opacity),
+                    );
+                }
+            }
+            let rim = if operation == Some(CanvasGestureKind::Rotate) {
+                3.
+            } else {
+                2.
+            };
             b.marker(
                 pt(origin),
                 [radius + 1.; 2],
                 radius + 1.,
-                3.,
+                rim + 2.,
                 [0.; 4],
                 alpha(p.hollow, 0.9),
             );
@@ -682,10 +707,21 @@ impl CanvasDrawList {
                 pt(origin),
                 [radius; 2],
                 radius,
-                1.8,
+                rim,
                 [0.; 4],
                 p.deformer_frame,
             );
+            if operation == Some(CanvasGestureKind::Move) {
+                let pad = zipzi_editor_core::canvas_style::BONE_TRANSLATE_RADIUS;
+                b.marker(
+                    pt(origin),
+                    [pad; 2],
+                    pad,
+                    0.,
+                    alpha(p.deformer_frame, 0.17),
+                    [0.; 4],
+                );
+            }
         }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];

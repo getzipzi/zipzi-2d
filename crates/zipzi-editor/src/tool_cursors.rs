@@ -78,7 +78,10 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     if input.panning {
         return standard(C::ClosedHand);
     }
-    if let Some(gesture) = overlay.active_gesture {
+    if let Some(gesture) = overlay
+        .active_gesture
+        .or(overlay.bone_handle_hint.filter(|_| !input.hand_tool))
+    {
         let selecting = matches!(
             gesture,
             G::BoxSelect | G::LassoSelect | G::BrushSelect | G::BrushResize | G::BrushInflate

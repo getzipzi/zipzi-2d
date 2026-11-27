@@ -1457,7 +1457,7 @@ fn regular_deformer_visibility_groups_bone_and_rotation_display_and_picking() ->
             );
             editor.execute(EditorCommand::SelectObject(bone.clone()))?;
             assert!(editor.overlay().bones[0].selected);
-            assert!(!editor.overlay().gizmo_lines.is_empty());
+            assert!(editor.overlay().bone_ring.is_some());
             editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
             for (kind, visible) in [
                 (ControlKind::Warp, warp_visible),
