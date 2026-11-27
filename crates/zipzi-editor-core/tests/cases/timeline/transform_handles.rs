@@ -362,3 +362,47 @@ fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::R
     }
     Ok(())
 }
+
+#[test]
+fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyhow::Result<()> {
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        let (root, radius) = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
+        let press = ViewportPoint {
+            x: root.x + radius,
+            y: root.y,
+        };
+        let token = editor
+            .begin_canvas_gesture(binding, press, false, false, false)?
+            .capture
+            .unwrap();
+        let top = ViewportPoint {
+            x: root.x,
+            y: root.y - radius,
+        };
+        let left = ViewportPoint {
+            x: root.x - radius,
+            y: root.y,
+        };
+        for (point, expected) in [
+            (top, 0_f32),
+            (root, 0.),
+            (left, -std::f32::consts::FRAC_PI_2),
+        ] {
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point,
+                    left_down: true,
+                },
+            )?;
+            let overlay = present(&mut editor, binding, &mut eval)?;
+            assert_eq!(overlay.bone_handle_hint, Some(CanvasGestureKind::Rotate));
+            assert!((overlay.active_handle_radians - expected).cos() > 0.9999);
+        }
+        editor.update_canvas_gesture(token, CanvasInput::Cancel)?;
+    }
+    Ok(())
+}

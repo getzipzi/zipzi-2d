@@ -31,6 +31,61 @@ enum PoseControl {
     },
 }
 
+impl PoseDrag {
+    fn bone_cursor(
+        &self,
+        bone: &CanvasBone,
+        transform: ViewportTransform,
+        out: &mut OverlaySnapshot,
+    ) {
+        if let PoseControl::Bone { handle, drag } = &self.control {
+            let point = drag.as_ref().map_or(self.press, BoneDrag::cursor_point);
+            handle.hint(handle.cursor_angle(bone, transform, point), out);
+        }
+    }
+}
+
+impl CanvasBone {
+    fn modeling_handle_at(
+        &self,
+        document: &Document,
+        tools: &crate::tools::ToolController,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+        check_body: bool,
+    ) -> Option<BoneHandle> {
+        if let Some(handle) = self.transform_hit(frame.transform, point) {
+            return Some(handle);
+        }
+        if document.property_scope(&self.object) == PropertyScope::Object
+            && self
+                .length_handle(
+                    frame.transform,
+                    frame.geometry.skeleton.worlds[&self.object.id],
+                )
+                .is_some_and(|tip| distance2(point, tip) <= 5_f32.powi(2))
+        {
+            return Some(BoneHandle::Length);
+        }
+        if !check_body
+            || tools.canvas_hit(document, frame, point)? != HitTarget::Object(self.object.clone())
+        {
+            return None;
+        }
+        let (bone, class, _, _) = frame
+            .geometry
+            .bone_hits(
+                point,
+                frame.transform,
+                &document.object_state_index(),
+                &document.context().selections,
+                tools.deformer_visibility_for(frame),
+            )
+            .next()?;
+        (bone.object == self.object && class == 1).then_some(BoneHandle::Rotation)
+    }
+}
+
 impl PoseControl {
     fn gesture(&self) -> CanvasGestureKind {
         match self {
@@ -238,9 +293,7 @@ impl Editor {
             .filter(|drag| drag.owner.binding == frame.version.binding)
         {
             out.active_gesture = Some(drag.control.gesture());
-            if let PoseControl::Bone { handle, .. } = drag.control {
-                handle.hint(handle.cursor_angle(bone, frame.transform, drag.press), out);
-            }
+            drag.bone_cursor(bone, frame.transform, out);
             out.pose_label = Some(format!(
                 "{label} · {} · {}",
                 document.object_index().name(&bone.object),
@@ -248,7 +301,13 @@ impl Editor {
             ));
         } else if let Some((binding, point)) = session.modeling.tools.pointer
             && binding == frame.version.binding
-            && let Some(handle) = bone.transform_hit(frame.transform, point)
+            && let Some(handle) = bone.modeling_handle_at(
+                document,
+                &session.modeling.tools,
+                frame,
+                point,
+                out.bones.iter().any(|b| b.selected && b.hovered),
+            )
         {
             handle.hint(handle.cursor_angle(bone, frame.transform, point), out);
             if let Some(label) = &mut out.pose_label {
@@ -302,10 +361,8 @@ impl Editor {
                             .pose_drag
                             .as_ref()
                             .filter(|d| d.owner.binding == identity.binding)
-                            && let PoseControl::Bone { handle, .. } = drag.control
                         {
-                            handle
-                                .hint(handle.cursor_angle(bone, *transform, drag.press), &mut out);
+                            drag.bone_cursor(bone, *transform, &mut out);
                         } else if let Some((_, Some((handle, angle)))) = hovered {
                             handle.hint(angle, &mut out);
                         }
@@ -433,52 +490,12 @@ impl Editor {
                 && scene.in_isolation_scope(&bone.object)
                 && states.state(&bone.object).visible()
         };
-        let length = scene
-            .skeleton
-            .bones
-            .iter()
-            .filter(|bone| selected(bone))
-            .find(|bone| {
-                document.property_scope(&bone.object) == PropertyScope::Object
-                    && bone
-                        .length_handle(frame.transform, scene.skeleton.worlds[&bone.object.id])
-                        .is_some_and(|handle| distance2(point, handle) <= 5_f32.powi(2))
-            })
-            .map(|bone| (bone, BoneHandle::Length));
-        let transform_handle = scene
-            .skeleton
-            .bones
-            .iter()
-            .find(|bone| selected(bone))
-            .and_then(|bone| Some((bone, bone.transform_hit(frame.transform, point)?)));
-        let picked = || {
-            let HitTarget::Object(object) =
-                session.modeling.tools.canvas_hit(document, frame, point)?
-            else {
-                return None;
-            };
-            let (bone, class, _, _) = scene
-                .bone_hits(
-                    point,
-                    frame.transform,
-                    &states,
-                    &document.context().selections,
-                    session.modeling.tools.deformer_visibility_for(frame),
-                )
-                .next()?;
-            if bone.object != object || !selected(bone) {
-                return None;
-            }
-            let handle = if bone.joint_hit(frame.transform, point) {
-                BoneHandle::Joint
-            } else if class == 1 {
-                BoneHandle::Rotation
-            } else {
-                return None;
-            };
-            Some((bone, handle))
+        let Some(bone) = scene.skeleton.bones.iter().find(|b| selected(b)) else {
+            return Ok(None);
         };
-        let Some((bone, handle)) = transform_handle.or(length).or_else(picked) else {
+        let Some(handle) =
+            bone.modeling_handle_at(document, &session.modeling.tools, frame, point, true)
+        else {
             return Ok(None);
         };
         let object = bone.object.clone();

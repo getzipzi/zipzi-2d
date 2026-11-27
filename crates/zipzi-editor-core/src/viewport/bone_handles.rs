@@ -11,6 +11,7 @@ const RING_OUTER_RADIUS: f32 = 28.;
 const DRAG_THRESHOLD: f32 = 2.;
 
 struct RotationDrag {
+    cursor_point: ViewportPoint,
     press: ViewportPoint,
     origin: ViewportPoint,
     basis: BoneRotationBasis,
@@ -45,6 +46,7 @@ impl RotationDrag {
             .angle(Self::direction(origin, point))
             .ok_or_else(|| anyhow!("{name}: drag away from the joint to rotate"))?;
         Ok(Self {
+            cursor_point: point,
             press: point,
             origin,
             basis,
@@ -67,6 +69,7 @@ impl RotationDrag {
         if distance2(point, self.origin) >= 1.
             && let Some(angle) = self.basis.angle(Self::direction(self.origin, point))
         {
+            self.cursor_point = point;
             let delta = angle - self.start_pointer;
             self.delta = delta + ((self.delta - delta) / 360.).round() * 360.;
         }
@@ -397,6 +400,13 @@ impl BoneDrag {
             moved: false,
             motion,
         })
+    }
+
+    pub(super) fn cursor_point(&self) -> ViewportPoint {
+        match &self.motion {
+            BonePointerMotion::Rotate(drag) => drag.cursor_point,
+            _ => self.press,
+        }
     }
 
     pub(super) fn changes(&mut self, point: ViewportPoint) -> Result<[Option<f32>; 2]> {
