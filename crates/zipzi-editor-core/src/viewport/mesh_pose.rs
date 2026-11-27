@@ -53,7 +53,7 @@ impl MeshPoseDrag {
             .find(|(_, (id, _))| *id == vertex)
             .ok_or_else(|| anyhow!("Vertex no longer exists"))?;
         ensure!(
-            !scene.glue_moves_vertex(&mesh.id, vertex),
+            !scene.glue_driven_vertices(&mesh.id).any(|id| id == vertex),
             "{name}: Glue drives this vertex. Edit its local value in Timeline"
         );
         let model = document.model();

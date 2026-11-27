@@ -583,6 +583,66 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
                     placeholder: id(9),
                     target: Some(SkinMappingTarget::Mesh(mesh_id.clone())),
                 })?;
+                // A seam to an inactive costume attachment contributes nothing to this pose.
+                let mut spare = mesh.clone();
+                spare.id = id(11);
+                spare.runtime_id = "spare".into();
+                crate::support::insert_fixture_mesh(commands, spare)?;
+                commands.edit_rig(RigEdit::CreateSlot {
+                    id: id(14),
+                    bone: id(3),
+                    placeholder: id(12),
+                    name: "Spare".into(),
+                })?;
+                commands.edit_rig(RigEdit::SetSlotPlaceholder {
+                    slot: id(14),
+                    placeholder: None,
+                })?;
+                commands.edit_rig(RigEdit::SetSkinMapping {
+                    skin: id(10),
+                    slot: id(14),
+                    placeholder: id(12),
+                    target: Some(SkinMappingTarget::Mesh(id(11))),
+                })?;
+                crate::support::insert_glue(
+                    commands,
+                    zipzi_core::Glue {
+                        id: id(13),
+                        runtime_id: "seam".into(),
+                        name: "Sleeve seam".into(),
+                        mesh_a_id: mesh_id.clone().into(),
+                        mesh_b_id: id(11).into(),
+                        intensity: 1.,
+                        binding: None,
+                        pairs: vec![zipzi_core::GlueVertexPair {
+                            vertex_a: Some(vertex),
+                            vertex_b: Some(vertex),
+                            weight_a: 1.,
+                            weight_b: 0.,
+                            ..Default::default()
+                        }],
+                    },
+                )?;
+                // This legal self-pair has a zero displacement for every possible pose.
+                crate::support::insert_glue(
+                    commands,
+                    zipzi_core::Glue {
+                        id: id(15),
+                        runtime_id: "self_pair".into(),
+                        name: "Self pair".into(),
+                        mesh_a_id: mesh_id.clone().into(),
+                        mesh_b_id: mesh_id.clone().into(),
+                        intensity: 1.,
+                        binding: None,
+                        pairs: vec![zipzi_core::GlueVertexPair {
+                            vertex_a: Some(vertex),
+                            vertex_b: Some(vertex),
+                            weight_a: 1.,
+                            weight_b: 0.,
+                            ..Default::default()
+                        }],
+                    },
+                )?;
             }
             let scale = if use_warp { 256. } else { 1. };
             let axis = BindingAxis::new(&parameter, vec![0., 1.]);
@@ -606,6 +666,30 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
             })
         })?;
         editor.sync_runtime()?;
+        if space == "bone" {
+            editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+                ObjectKind::Mesh,
+                &mesh_id,
+            )))?;
+            editor.set_canvas_metrics(ViewportMetrics {
+                width: 1000.,
+                height: 1000.,
+                scale_factor: 1.,
+            });
+            let binding = editor.primary_viewport_binding().unwrap();
+            let frame = editor.preview_for(binding)?.canvas.unwrap();
+            assert!(editor.present_frame(frame));
+            let setup = editor.overlay_for_viewport(binding);
+            assert!(
+                setup
+                    .vertices
+                    .iter()
+                    .find(|v| v.id == vertex)
+                    .unwrap()
+                    .editable,
+                "An inactive attachment must not pin the Modeling vertex"
+            );
+        }
         editor.set_workspace(WorkspaceKind::Animation)?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 1000.,
@@ -798,7 +882,34 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
         assert_eq!(proj.tracks[track].keys.len(), 1);
         assert_eq!(proj.tracks[track].keys[0].reference.key_id, key_id);
         if space == "bone" {
+            crate::support::publish_host(
+                &host,
+                client,
+                session,
+                "Enable sleeve seam",
+                |commands| {
+                    commands.edit_rig(RigEdit::SetSlotPlaceholder {
+                        slot: id(14),
+                        placeholder: Some(id(12)),
+                    })
+                },
+            )?;
+            editor.sync_runtime()?;
+            let (identity, _, _) = show(&mut editor)?;
+            let overlay = editor.animation_pose_overlay(identity);
+            let seam_vertex = overlay.vertices.iter().find(|v| v.id == vertex).unwrap();
+            assert!(!seam_vertex.editable);
+            assert!(
+                down(&mut editor, seam_vertex.position)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Glue")
+            );
             crate::support::publish_host(&host, client, session, "Lock cuff", |commands| {
+                commands.edit_rig(RigEdit::SetSlotPlaceholder {
+                    slot: id(14),
+                    placeholder: None,
+                })?;
                 let model = commands.read_document()?;
                 let mut flags = model.editor_state().clone();
                 flags.objects.entry(mesh_id.clone()).or_default().locked = true;

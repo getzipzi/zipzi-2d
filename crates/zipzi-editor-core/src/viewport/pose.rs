@@ -1020,6 +1020,7 @@ impl Editor {
             };
             out.pose_handle_label = label.map(|label| (transform.to_viewport(*position), label));
         }
+        let driven: std::collections::HashSet<_> = scene.glue_driven_vertices(&object.id).collect();
         out.vertices
             .extend(mesh.vertices.iter().map(|&(id, position)| OverlayVertex {
                 id,
@@ -1027,7 +1028,7 @@ impl Editor {
                 selected: selected == Some(id),
                 hovered: false,
                 kind: OverlayVertexKind::Mesh,
-                editable: !state.locked() && !scene.glue_moves_vertex(&object.id, id),
+                editable: !state.locked() && !driven.contains(&id),
             }));
         out.lines.extend(mesh.edges.iter().map(|&(a, b)| {
             (
