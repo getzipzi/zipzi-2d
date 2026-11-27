@@ -34,13 +34,9 @@ impl RotationDrag {
         record: &Bone,
     ) -> Result<Self> {
         let name = &record.name;
-        let basis = BoneRotationBasis::new(
-            bone.local,
-            record.parent_id.as_ref().map(|id| skeleton.worlds[id]),
-            record.inherit,
-            skeleton.worlds[&bone.object.id],
-        )
-        .ok_or_else(|| anyhow!("{name}: cannot recover rotation from the displayed bone basis"))?;
+        let basis = bone.rotation_basis(skeleton, record).ok_or_else(|| {
+            anyhow!("{name}: cannot recover rotation from the displayed bone basis")
+        })?;
         let origin = transform.to_viewport(bone.origin);
         let start_pointer = basis
             .angle(Self::direction(origin, point))
@@ -157,6 +153,23 @@ impl ScaleFrame {
 }
 
 impl CanvasBone {
+    fn rotation_basis(
+        &self,
+        skeleton: &CanvasSkeleton,
+        record: &Bone,
+    ) -> Option<BoneRotationBasis> {
+        let parent = match &record.parent_id {
+            Some(id) => Some(*skeleton.worlds.get(id)?),
+            None => None,
+        };
+        BoneRotationBasis::new(
+            self.local,
+            parent,
+            record.inherit,
+            skeleton.worlds[&self.object.id],
+        )
+    }
+
     pub(super) fn transform_hit(
         &self,
         transform: ViewportTransform,
@@ -172,12 +185,69 @@ impl CanvasBone {
         }
     }
 
-    pub(crate) fn transform_overlay(
+    pub(super) fn handle_access<'a>(
+        &'a self,
+        skeleton: &'a CanvasSkeleton,
+        document: &Document,
+    ) -> impl Fn(BoneHandle) -> Result<()> + 'a {
+        let model = document.model();
+        let locked = document.object_state_index().is_locked(&self.object);
+        move |handle| {
+            let record = model
+                .bone(&self.object.id)
+                .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+            ensure!(!locked, "{} is locked", record.name);
+            handle.check_constraint(self, &record.name)?;
+            let world = skeleton.worlds[&self.object.id];
+            match handle {
+                BoneHandle::Rotation => ensure!(
+                    self.rotation_basis(skeleton, record).is_some(),
+                    "{}: cannot recover rotation from the displayed bone basis",
+                    record.name
+                ),
+                BoneHandle::Joint => ensure!(
+                    record.parent_id.as_ref().is_none_or(|id| skeleton
+                        .worlds
+                        .get(id)
+                        .and_then(|parent| parent.authoring_point(world.origin))
+                        .is_some()),
+                    "{}: cannot translate in the displayed parent space",
+                    record.name
+                ),
+                BoneHandle::Length => ensure!(
+                    world.x_axis[0].hypot(world.x_axis[1]) > 1e-10,
+                    "{}: bone X axis is collapsed",
+                    record.name
+                ),
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    pub(super) fn transform_overlay(
         &self,
         transform: ViewportTransform,
+        skeleton: &CanvasSkeleton,
+        document: &Document,
+        mut context: impl FnMut(BoneHandle) -> Result<()>,
         overlay: &mut OverlaySnapshot,
     ) {
         let frame = ScaleFrame::new(self, transform);
+        let access = self.handle_access(skeleton, document);
+        let mut reason = |h| {
+            access(h)
+                .and_then(|_| context(h))
+                .err()
+                .map(|e| e.to_string())
+        };
+        overlay.bone_handle_restrictions = BoneHandleRestrictions {
+            translate: reason(BoneHandle::Joint),
+            rotate: reason(BoneHandle::Rotation),
+            scale_x: reason(BoneHandle::ScaleX),
+            scale_y: reason(BoneHandle::ScaleY(1)),
+            length: reason(BoneHandle::Length),
+        };
         overlay.bone_scale_edges = Some(frame.edges);
         overlay.bone_ring = Some(BoneTransformRing {
             origin: transform.to_viewport(self.origin),
@@ -220,6 +290,20 @@ pub(super) enum BoneHandle {
 }
 
 impl BoneHandle {
+    fn check_constraint(self, bone: &CanvasBone, name: &str) -> Result<()> {
+        let constrained = if self == Self::Rotation {
+            bone.rotation_constrained
+        } else {
+            bone.constrained
+        };
+        ensure!(
+            !constrained,
+            "{name}: {} is driven by a constraint",
+            self.label()
+        );
+        Ok(())
+    }
+
     pub(super) fn cursor_angle(
         self,
         bone: &CanvasBone,
@@ -242,7 +326,20 @@ impl BoneHandle {
         for bone in &mut out.bones {
             bone.hovered = false;
         }
-        out.bone_handle_hint = Some(self.gesture());
+        let restrictions = &out.bone_handle_restrictions;
+        let restriction = match self {
+            Self::Joint => &restrictions.translate,
+            Self::Rotation => &restrictions.rotate,
+            Self::Length => &restrictions.length,
+            Self::ScaleX => &restrictions.scale_x,
+            Self::ScaleY(_) => &restrictions.scale_y,
+        };
+        out.point_unavailable = restriction.clone();
+        out.bone_handle_hint = Some(if restriction.is_some() {
+            CanvasGestureKind::Unavailable
+        } else {
+            self.gesture()
+        });
         out.active_handle_radians = angle;
     }
 
@@ -349,15 +446,7 @@ impl BoneDrag {
             .bone(&bone.object.id)
             .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let name = &record.name;
-        let constrained = match handle {
-            BoneHandle::Rotation => bone.rotation_constrained,
-            _ => bone.constrained,
-        };
-        ensure!(
-            !constrained,
-            "{name}: {} is driven by a constraint",
-            handle.label()
-        );
+        handle.check_constraint(bone, name)?;
         let motion = match handle {
             BoneHandle::Rotation => BonePointerMotion::Rotate(RotationDrag::new(
                 point, transform, bone, skeleton, record,

@@ -32,10 +32,10 @@ use std::sync::Arc;
 use zipzi_core::state::DocumentState;
 
 pub use overlay::{
-    BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation, GluePointState, OverlayBone,
-    OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayHandle, OverlayMeshStyle,
-    OverlayRotationBone, OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot,
-    OverlayVertex, OverlayVertexKind,
+    BoneHandleRestrictions, BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation,
+    GluePointState, OverlayBone, OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayHandle,
+    OverlayMeshStyle, OverlayRotationBone, OverlaySelectionBrush, OverlaySelectionWeights,
+    OverlaySnapshot, OverlayVertex, OverlayVertexKind,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

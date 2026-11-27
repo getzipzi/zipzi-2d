@@ -648,4 +648,30 @@ fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
         overlay.bone_handle_hint = Some(operation);
         assert_eq!(draw(&overlay), idle);
     }
+
+    overlay.bone_handle_restrictions.rotate = Some("Rotation is driven by a constraint".into());
+    let disabled = draw(&overlay);
+    let restricted = CanvasPalette::new(true).restricted;
+    assert!(
+        disabled
+            .iter()
+            .any(|p| p.geometry[..2] == [40., 50.] && p.border == restricted)
+    );
+    assert!(
+        disabled
+            .iter()
+            .any(|p| p.geometry[..2] == [40., 28.] && p.color == restricted)
+    );
+    overlay.bone_scale_edges = Some([
+        (p(90., 30.), p(90., 70.)),
+        (p(60., 30.), p(90., 30.)),
+        (p(60., 70.), p(90., 70.)),
+    ]);
+    overlay.bone_handle_restrictions.scale_y = Some("Scale Y is read-only".into());
+    let grips: Vec<_> = draw(&overlay)
+        .into_iter()
+        .filter(|p| p.kind() == PrimitiveKind::Capsule)
+        .map(|p| p.color)
+        .collect();
+    assert_eq!(grips, [rgb_color(BONE_HANDLE, 1.), restricted, restricted]);
 }

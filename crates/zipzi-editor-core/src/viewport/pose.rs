@@ -217,6 +217,118 @@ impl Editor {
         Ok(())
     }
 
+    fn check_modeling_handle_context(
+        &self,
+        document: &Document,
+        scope: &PropertyScope,
+        binding: ViewportBinding,
+    ) -> Result<()> {
+        let own_drag = self
+            .pose_drag
+            .as_ref()
+            .is_some_and(|d| d.owner.binding == binding);
+        ensure!(
+            own_drag || !document.has_pending_edit(),
+            "Finish the current edit before posing a bone"
+        );
+        ensure!(
+            matches!(
+                scope,
+                PropertyScope::Object | PropertyScope::BoneKeyform { .. }
+            ),
+            "Locate or create a parameter keyform"
+        );
+        Ok(())
+    }
+
+    fn check_animation_handle_context(
+        &self,
+        object: &ObjectRef,
+        handle: BoneHandle,
+        shown_time: f32,
+    ) -> Result<()> {
+        let projection = self
+            .timeline_projection()
+            .ok_or_else(|| anyhow!("Select a motion to pose"))?;
+        let view = self
+            .timeline_view()
+            .ok_or_else(|| anyhow!("Select a motion to pose"))?;
+        let channels = pose_channels(object, handle);
+        let (keys, time) = pose_write_time(&projection, view, &channels, shown_time)?;
+        ensure!(
+            time == shown_time || f64::from(time) <= projection.duration,
+            "Write frame is outside the motion"
+        );
+        for (channel, key) in channels.iter().zip(&keys) {
+            validate_pose_channel(&projection, channel, key.as_ref(), time)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn hovered_bone_handle_access(&self) -> Option<Result<()>> {
+        if self.viewport_interaction_active() {
+            return None;
+        }
+        let session = self.active_session()?;
+        let document = session.document();
+        let result = if self.editing_context() == Some(EditingContext::Animation) {
+            if self.animation_canvas_tool() != AnimationCanvasTool::Bones {
+                return None;
+            }
+            let animation = self.animation()?;
+            let selected = animation.pose_selection.as_ref()?;
+            let (binding, handle) =
+                self.visible_viewport_bindings()
+                    .into_iter()
+                    .find_map(|binding| {
+                        let v = self.viewport_presentation(binding.viewport)?;
+                        let (frame, object, hint) = v.animation_bone_hover.as_ref()?;
+                        (v.animation == Some(*frame) && object == selected)
+                            .then_some((binding, hint.as_ref()?.0))
+                    })?;
+            let (geometry, _) = self.current_pose_geometry(binding)?;
+            let bone = geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| &b.object == selected)?;
+            bone.handle_access(&geometry.skeleton, document)(handle).and_then(|_| {
+                self.check_animation_handle_context(selected, handle, animation.edit_time)
+            })
+        } else {
+            let selected = document.context().selection.as_ref()?;
+            if selected.kind != ObjectKind::Bone
+                || session.active_tool() != ToolId::Select
+                || self.manual_active()
+            {
+                return None;
+            }
+            let tools = &session.modeling.tools;
+            let (binding, point) = tools.pointer?;
+            let frame = self.displayed_modeling_frame(binding)?;
+            if !frame.geometry.in_isolation_scope(selected)
+                || !document.object_state(selected).visible()
+            {
+                return None;
+            }
+            let bone = frame
+                .geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| &b.object == selected)?;
+            let handle = bone.modeling_handle_at(document, tools, frame, point, true)?;
+            bone.handle_access(&frame.geometry.skeleton, document)(handle).and_then(|_| {
+                self.check_modeling_handle_context(
+                    document,
+                    &document.property_scope(selected),
+                    binding,
+                )
+            })
+        };
+        Some(result)
+    }
+
     pub(crate) fn add_modeling_pose_overlay(&self, frame: &CanvasFrame, out: &mut OverlaySnapshot) {
         let Some(session) = self.active_session() else {
             return;
@@ -232,15 +344,21 @@ impl Editor {
         }) else {
             return;
         };
-        bone.transform_overlay(frame.transform, out);
-        let label = match document.property_scope(&bone.object) {
+        let scope = document.property_scope(&bone.object);
+        bone.transform_overlay(
+            frame.transform,
+            &frame.geometry.skeleton,
+            document,
+            |_| self.check_modeling_handle_context(document, &scope, frame.version.binding),
+            out,
+        );
+        let label = match scope {
             PropertyScope::Object => {
                 if let Some(position) = bone.length_handle(
                     frame.transform,
                     frame.geometry.skeleton.worlds[&bone.object.id],
                 ) {
-                    let editable =
-                        !bone.constrained && !document.object_state_index().is_locked(&bone.object);
+                    let editable = out.bone_handle_restrictions.length.is_none();
                     out.bone_length_handle = Some((position, editable));
                 }
                 "Setup pose".into()
@@ -348,7 +466,19 @@ impl Editor {
                         hovered.is_some_and(|(o, _)| o == &bone.object),
                     ));
                     if selected {
-                        bone.transform_overlay(*transform, &mut out);
+                        bone.transform_overlay(
+                            *transform,
+                            &geometry.skeleton,
+                            document,
+                            |handle| {
+                                self.check_animation_handle_context(
+                                    &bone.object,
+                                    handle,
+                                    animation.edit_time,
+                                )
+                            },
+                            &mut out,
+                        );
                         if let Some(drag) = self
                             .pose_drag
                             .as_ref()
@@ -582,29 +712,10 @@ impl Editor {
             return Ok(Default::default());
         };
         let object = bone.object.clone();
-        let channels: Vec<_> = handle
-            .unwrap_or(BoneHandle::Rotation)
-            .channels()
-            .iter()
-            .map(|channel| TimelineChannelId::Bone {
-                bone_id: object.id.clone(),
-                channel: *channel,
-            })
-            .collect();
+        let channels = pose_channels(&object, handle.unwrap_or(BoneHandle::Rotation));
         let projection = self.timeline_projection().unwrap();
         let view = self.timeline_view().unwrap();
-        let selected = |i: usize| {
-            channels
-                .get(i)
-                .and_then(|channel| selected_pose_key(&projection, view, channel, shown_time))
-        };
-        let keys = [selected(0), selected(1)];
-        // A selected key at this time allows an explicit unsnapped write.
-        let time = if keys.iter().any(Option::is_some) {
-            shown_time
-        } else {
-            timeline_time(f64::from(shown_time), projection.fps, view.snap)?
-        };
+        let (keys, time) = pose_write_time(&projection, view, &channels, shown_time)?;
         let drag = handle.map(|handle| {
             ensure!(
                 !states.is_locked(&object),
@@ -1281,6 +1392,36 @@ fn animation_bone_at<'a>(
     Some((bone, handle))
 }
 
+fn pose_channels(object: &ObjectRef, handle: BoneHandle) -> Vec<TimelineChannelId> {
+    handle
+        .channels()
+        .iter()
+        .map(|channel| TimelineChannelId::Bone {
+            bone_id: object.id.clone(),
+            channel: *channel,
+        })
+        .collect()
+}
+
+fn pose_write_time(
+    projection: &TimelineProjection,
+    view: &TimelineViewState,
+    channels: &[TimelineChannelId],
+    shown_time: f32,
+) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
+    let keys: [Option<TimelineKeyRef>; 2] = std::array::from_fn(|i| {
+        channels
+            .get(i)
+            .and_then(|c| selected_pose_key(projection, view, c, shown_time))
+    });
+    let time = timeline_time(
+        f64::from(shown_time),
+        projection.fps,
+        view.snap && keys.iter().all(Option::is_none),
+    )?;
+    Ok((keys, time))
+}
+
 fn selected_pose_key(
     projection: &TimelineProjection,
     view: &TimelineViewState,
@@ -1309,17 +1450,18 @@ fn validate_pose_channel(
         .ok_or_else(|| anyhow!("Missing bone channel"))?;
     ensure!(channel.editable, "{} is read-only", channel.name);
     if let Some(track) = channel.tracks.first() {
+        let time = f64::from(time);
+        let keys = projection.tracks[track].visible_keys(time, time);
         ensure!(
-            selected.is_some()
-                || projection.tracks[track]
-                    .keys
-                    .iter()
-                    .filter(|key| key.time == f64::from(time))
-                    .take(2)
-                    .count()
-                    < 2,
+            selected.is_some() || keys.len() < 2,
             "Select a specific key at this time in the Timeline"
         );
+        if let Some(key) = selected
+            .and_then(|key| projection.key(key))
+            .or_else(|| keys.first())
+        {
+            ensure!(key.time_editable, "{}: key is locked", channel.name);
+        }
     }
     Ok(())
 }

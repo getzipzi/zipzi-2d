@@ -117,6 +117,9 @@ impl Editor {
             })
     }
     pub fn canvas_hover_hint(&self) -> Option<String> {
+        if let Some(access) = self.hovered_bone_handle_access() {
+            return access.err().map(|e| e.to_string());
+        }
         let session = self.active_session()?;
         if session.modeling.tools.dragging() {
             return None;

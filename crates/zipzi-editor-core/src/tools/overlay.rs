@@ -91,6 +91,15 @@ pub struct BoneTransformRing {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoneHandleRestrictions {
+    pub translate: Option<String>,
+    pub rotate: Option<String>,
+    pub scale_x: Option<String>,
+    pub scale_y: Option<String>,
+    pub length: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OverlaySnapshot {
     /// The operation owned by this viewport's captured gesture, independent of live keys.
     pub active_gesture: Option<CanvasGestureKind>,
@@ -145,6 +154,7 @@ pub struct OverlaySnapshot {
     pub bone_handle_hint: Option<CanvasGestureKind>,
     /// Local scale frame in end, upper side, lower side order.
     pub bone_scale_edges: Option<[(ViewportPoint, ViewportPoint); 3]>,
+    pub bone_handle_restrictions: BoneHandleRestrictions,
     /// Setup length grip position and editability.
     pub bone_length_handle: Option<(ViewportPoint, bool)>,
     /// Topmost transform ring around the selected bone in logical viewport pixels.

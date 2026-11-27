@@ -266,12 +266,23 @@ impl ViewportSurface {
                             .update_canvas_gesture(self.interaction.unwrap(), input)
                     }
                     CanvasInput::Move {
-                        point,
-                        left_down: false,
-                    } => {
-                        return owner.editor.hover_animation_bone(binding, Some(point));
+                        left_down: false, ..
                     }
-                    CanvasInput::Leave => return owner.editor.hover_animation_bone(binding, None),
+                    | CanvasInput::Leave => {
+                        let point = match input {
+                            CanvasInput::Move { point, .. } => Some(point),
+                            _ => None,
+                        };
+                        let changed = owner.editor.hover_animation_bone(binding, point);
+                        if changed {
+                            crate::workspace::status_bar::StatusBar::sync(
+                                &owner.status_bar,
+                                owner,
+                                cx,
+                            );
+                        }
+                        return changed;
+                    }
                     _ => return false,
                 };
                 match result {

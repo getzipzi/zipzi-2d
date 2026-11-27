@@ -665,6 +665,14 @@ impl CanvasDrawList {
         if options.lines {
             b.bones(&bones, BoneLayer::Ik);
         }
+        let restrictions = &overlay.bone_handle_restrictions;
+        let handle_color = |reason: &Option<String>| {
+            if reason.is_some() {
+                p.restricted
+            } else {
+                rgb_color(BONE_HANDLE, 1.)
+            }
+        };
         // Keep the selected pivot center with the transform handles, above IK and mesh controls.
         for shape in bones.iter().filter(|shape| shape.bone.selected) {
             let radius = shape.joint_radius * (1. - PIVOT_RIM_FRACTION);
@@ -677,7 +685,7 @@ impl CanvasDrawList {
                 [radius; 2],
                 radius,
                 0.,
-                rgb_color(BONE_HANDLE, opacity),
+                alpha(handle_color(&restrictions.translate), opacity),
                 [0.; 4],
             );
         }
@@ -690,8 +698,13 @@ impl CanvasDrawList {
                     } else {
                         1.
                     };
-                    b.dashes(&edges, 0.9, alpha(handle, opacity * 0.62));
-                    for (a, c) in edges {
+                    for ((a, c), restriction) in edges.into_iter().zip([
+                        &restrictions.scale_x,
+                        &restrictions.scale_y,
+                        &restrictions.scale_y,
+                    ]) {
+                        let handle = handle_color(restriction);
+                        b.dashes(&[(a, c)], 0.9, alpha(handle, opacity * 0.62));
                         let (dx, dy) = (c.x - a.x, c.y - a.y);
                         let fraction = (10. / dx.hypot(dy).max(1.)).min(0.26);
                         let at = |t: f32| [a.x + t * dx, a.y + t * dy];
@@ -709,7 +722,7 @@ impl CanvasDrawList {
                 // Paint the two silhouettes together so the nub joins the ring without a seam.
                 for (margin, ink) in [
                     (BONE_OUTLINE_WIDTH, rgb_color(0, BONE_OUTLINE_OPACITY)),
-                    (0., handle),
+                    (0., handle_color(&restrictions.rotate)),
                 ] {
                     let radius = ring.radius + margin;
                     b.marker(

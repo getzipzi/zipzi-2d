@@ -257,6 +257,54 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
                 80.
             );
         }
+        if workspace == WorkspaceKind::Animation {
+            let projection = editor.timeline_projection().unwrap();
+            let track = &projection
+                .channel(&TimelineChannelId::Bone {
+                    bone_id: id(3),
+                    channel: BoneChannel::ScaleY,
+                })
+                .unwrap()
+                .tracks[0];
+            let host = editor.runtime_host();
+            let client = host.write().register_client()?;
+            let session = editor.document().unwrap().runtime_session_id();
+            crate::support::publish_host(&host, client, session, "Lock scale Y", |cmd| {
+                let mut state = cmd.read_document()?.editor_state().clone();
+                state.objects.entry(track.clone()).or_default().locked = true;
+                cmd.replace_editor_state(state)
+            })?;
+            editor.sync_runtime()?;
+            overlay = present(&mut editor, binding, &mut eval)?;
+            let restrictions = &overlay.bone_handle_restrictions;
+            assert!(
+                restrictions.scale_x.is_none()
+                    && restrictions.translate.is_none()
+                    && restrictions.rotate.is_none()
+            );
+            assert!(
+                restrictions
+                    .scale_y
+                    .as_deref()
+                    .unwrap()
+                    .contains("read-only")
+            );
+            for (i, (a, b)) in overlay.bone_scale_edges.unwrap().into_iter().enumerate() {
+                let point = ViewportPoint {
+                    x: (a.x + b.x) * 0.5,
+                    y: (a.y + b.y) * 0.5,
+                };
+                editor.hover_animation_bone(binding, Some(point));
+                assert_eq!(
+                    editor.canvas_hover_hint(),
+                    if i == 0 {
+                        None
+                    } else {
+                        restrictions.scale_y.clone()
+                    }
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -463,6 +511,77 @@ fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Re
         let hovered = editor.overlay_for_viewport(binding);
         assert_eq!(hovered.bone_handle_hint, Some(gesture));
         assert!((hovered.active_handle_radians - radians).cos() > 0.9999);
+    }
+    Ok(())
+}
+
+#[test]
+fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -> anyhow::Result<()>
+{
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        let host = editor.runtime_host();
+        let client = host.write().register_client()?;
+        let session = editor.document().unwrap().runtime_session_id();
+        crate::support::publish_host(&host, client, session, "Lock selected bone", |cmd| {
+            let mut state = cmd.read_document()?.editor_state().clone();
+            state.objects.entry(id(3)).or_default().locked = true;
+            cmd.replace_editor_state(state)
+        })?;
+        editor.sync_runtime()?;
+        let overlay = present(&mut editor, binding, &mut eval)?;
+        let ring = overlay.bone_ring.unwrap();
+        let midpoint = |(a, b): (ViewportPoint, ViewportPoint)| ViewportPoint {
+            x: (a.x + b.x) / 2.,
+            y: (a.y + b.y) / 2.,
+        };
+        let restrictions = &overlay.bone_handle_restrictions;
+        for reason in [
+            &restrictions.translate,
+            &restrictions.rotate,
+            &restrictions.scale_x,
+            &restrictions.scale_y,
+        ] {
+            assert!(reason.as_deref().unwrap().contains("locked"));
+        }
+        let mut points = vec![
+            ring.origin,
+            ViewportPoint {
+                x: ring.origin.x - ring.radius,
+                y: ring.origin.y,
+            },
+        ];
+        points.extend(overlay.bone_scale_edges.unwrap().map(midpoint));
+        if let Some((tip, editable)) = overlay.bone_length_handle {
+            assert!(!editable);
+            points.push(tip);
+        }
+        for point in points {
+            if workspace == WorkspaceKind::Modeling {
+                editor.hover_canvas(binding, Some(point))?;
+                let hovered = editor.overlay_for_viewport(binding);
+                assert_eq!(
+                    hovered.bone_handle_hint,
+                    Some(CanvasGestureKind::Unavailable)
+                );
+            } else {
+                editor.hover_animation_bone(binding, Some(point));
+            }
+            assert!(
+                editor
+                    .canvas_hover_hint()
+                    .as_deref()
+                    .is_some_and(|msg| msg.contains("locked"))
+            );
+        }
+        if workspace == WorkspaceKind::Modeling {
+            editor.hover_canvas(binding, None)?;
+        } else {
+            editor.hover_animation_bone(binding, None);
+        }
+        assert_eq!(editor.canvas_hover_hint(), None);
     }
     Ok(())
 }
