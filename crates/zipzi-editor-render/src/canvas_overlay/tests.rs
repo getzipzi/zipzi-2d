@@ -381,7 +381,7 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
             for primitive in &builder.list.primitives[1..] {
                 if primitive.kind() == PrimitiveKind::BoneJoint {
                     assert_eq!(primitive.border, accent);
-                    assert_eq!(primitive.color, rgb_color(BONE_HANDLE, opacity));
+                    assert_eq!(primitive.color, [0.; 4]);
                     assert_eq!(primitive.parameters[2], primitive.geometry[2] * 0.30);
                 } else if primitive.kind() == PrimitiveKind::IconOutline {
                     assert_eq!(
@@ -392,6 +392,27 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
                     assert_eq!(primitive.color, accent);
                 }
             }
+            let overlay = OverlaySnapshot {
+                bones: vec![bone.clone()],
+                ..Default::default()
+            };
+            let draw = CanvasDrawList::new(
+                &overlay,
+                [100.; 2],
+                CanvasPalette::new(true),
+                CanvasOptions::default(),
+            )
+            .unwrap();
+            let center = draw.primitives.last().unwrap();
+            assert_eq!(center.kind(), PrimitiveKind::Marker);
+            assert_eq!(center.color, rgb_color(BONE_HANDLE, opacity));
+            let joint = draw
+                .primitives
+                .iter()
+                .find(|p| p.kind() == PrimitiveKind::BoneJoint)
+                .unwrap();
+            assert_eq!(&center.geometry[..2], &joint.geometry[..2]);
+            assert!((center.geometry[2] - (joint.geometry[2] - joint.parameters[2])).abs() < 1e-5);
         }
     }
     builder.list.primitives.clear();

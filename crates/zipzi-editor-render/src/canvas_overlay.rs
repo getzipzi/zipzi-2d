@@ -14,6 +14,7 @@ pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
 const BONE_SHAFT_OPACITY: f32 = 0.9;
 const BONE_CONTROL_OPACITY: f32 = 0.8;
 const BONE_HANDLE: u32 = 0xff0000;
+const PIVOT_RIM_FRACTION: f32 = 0.30;
 const ICON_FACE_OPACITY: f32 = 0.45;
 /// Logical pixels. Bone shapes and glyphs use this width at every zoom.
 pub const BONE_OUTLINE_WIDTH: f32 = 0.50;
@@ -664,6 +665,22 @@ impl CanvasDrawList {
         if options.lines {
             b.bones(&bones, BoneLayer::Ik);
         }
+        // Keep the selected pivot center with the transform handles, above IK and mesh controls.
+        for shape in bones.iter().filter(|shape| shape.bone.selected) {
+            let radius = shape.joint_radius * (1. - PIVOT_RIM_FRACTION);
+            let opacity = shape
+                .bone
+                .color
+                .map_or(1., |rgba| (rgba as u8) as f32 / 255.);
+            b.marker(
+                pt(shape.bone.origin),
+                [radius; 2],
+                radius,
+                0.,
+                rgb_color(BONE_HANDLE, opacity),
+                [0.; 4],
+            );
+        }
         let handle = rgb_color(BONE_HANDLE, 1.);
         if let Some(ring) = overlay.bone_ring {
             if options.lines {
@@ -1097,7 +1114,7 @@ impl Builder {
         let [r, g, b, _] = fill;
         let radius = shape.joint_radius;
         let center = if shape.bone.selected {
-            rgb_color(BONE_HANDLE, center_opacity)
+            [0.; 4]
         } else {
             [
                 0.15 + 0.15 * r,
@@ -1108,7 +1125,7 @@ impl Builder {
         };
         self.push(CanvasPrimitive {
             geometry: [o[0], o[1], radius, radius],
-            parameters: [7., radius, radius * 0.30, 0.],
+            parameters: [7., radius, radius * PIVOT_RIM_FRACTION, 0.],
             color: center,
             border: fill,
         });

@@ -208,8 +208,16 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         .origin;
     ensure!((press.x - root.x - 6.).abs() < 0.01);
     pointer(&mut h, Pointer::Hover, press)?;
-    h.capture()?
-        .save(directory.join("rig-modeling-transform.png"))?;
+    let screenshot = h.capture()?;
+    let canvas = h.canvas_image(&screenshot)?;
+    let scale =
+        h.cx.update_window(h.window, |_, window, _| window.scale_factor())?;
+    let pixel = canvas.get_pixel((root.x * scale) as u32, (root.y * scale) as u32);
+    ensure!(
+        pixel.0[..3] == [255, 0, 0],
+        "Expected a red pivot above the foreground IK control, got {pixel:?}"
+    );
+    screenshot.save(directory.join("rig-modeling-transform.png"))?;
     h.cx.update(|cx| crate::theme::change(gpui_kit::component::ThemeMode::Light, cx));
     h.capture()?
         .save(directory.join("rig-modeling-transform-light.png"))?;
