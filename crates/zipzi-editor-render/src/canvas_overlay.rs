@@ -667,27 +667,27 @@ impl CanvasDrawList {
                 b.bone_hover_anchor(shape);
             }
         }
+        // The bright face and dark keyline stay visible on both the canvas and artwork.
+        let handle = rgb_color(0xffe56b, 1.);
+        let outline = rgb_color(0x352b15, 1.);
+        let operation = overlay.active_gesture.or(overlay.bone_handle_hint);
         if options.lines
             && let Some((origin, radius)) = overlay.bone_ring
         {
-            let operation = overlay.active_gesture.or(overlay.bone_handle_hint);
             if let Some(edges) = overlay.bone_scale_edges {
                 let opacity = if overlay.active_gesture == Some(CanvasGestureKind::Rotate) {
-                    0.28
+                    0.55
                 } else {
-                    0.9
+                    1.0
                 };
-                b.dashes(&edges, 0.75, alpha(p.deformer_frame, opacity * 0.55));
+                b.dashes(&edges, 0.9, alpha(handle, opacity * 0.62));
                 for (a, c) in edges {
                     let (dx, dy) = (c.x - a.x, c.y - a.y);
                     let fraction = (10. / dx.hypot(dy).max(1.)).min(0.26);
                     let at = |t: f32| [a.x + t * dx, a.y + t * dy];
-                    b.line(
-                        at(0.5 - fraction),
-                        at(0.5 + fraction),
-                        2.5,
-                        alpha(p.deformer_frame, opacity),
-                    );
+                    let (start, end) = (at(0.5 - fraction), at(0.5 + fraction));
+                    b.line(start, end, 4.5, alpha(outline, opacity));
+                    b.line(start, end, 2.5, alpha(handle, opacity));
                 }
             }
             let rim = if operation == Some(CanvasGestureKind::Rotate) {
@@ -701,27 +701,23 @@ impl CanvasDrawList {
                 radius + 1.,
                 rim + 2.,
                 [0.; 4],
-                alpha(p.hollow, 0.9),
+                outline,
             );
-            b.marker(
-                pt(origin),
-                [radius; 2],
-                radius,
-                rim,
-                [0.; 4],
-                p.deformer_frame,
-            );
+            b.marker(pt(origin), [radius; 2], radius, rim, [0.; 4], handle);
             if operation == Some(CanvasGestureKind::Move) {
                 let pad = zipzi_editor_core::canvas_style::BONE_TRANSLATE_RADIUS;
-                b.marker(
-                    pt(origin),
-                    [pad; 2],
-                    pad,
-                    0.,
-                    alpha(p.deformer_frame, 0.17),
-                    [0.; 4],
-                );
+                b.marker(pt(origin), [pad; 2], pad, 0., alpha(handle, 0.28), [0.; 4]);
             }
+        }
+        if options.markers
+            && let Some((position, editable)) = overlay.bone_length_handle
+        {
+            let (fill, border) = if editable {
+                (handle, outline)
+            } else {
+                (p.restricted, p.restricted_border)
+            };
+            b.marker(pt(position), [style::POINT_RADIUS; 2], 0., 1., fill, border);
         }
         if let Some((a, c)) = overlay.marquee {
             let min = [a.x.min(c.x), a.y.min(c.y)];

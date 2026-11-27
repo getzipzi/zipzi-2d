@@ -239,17 +239,9 @@ impl Editor {
                     frame.transform,
                     frame.geometry.skeleton.worlds[&bone.object.id],
                 ) {
-                    out.handles.push(OverlayHandle {
-                        movement: false,
-                        tangent: false,
-                        rotation: false,
-                        position,
-                        round: false,
-                        hovered: false,
-                        selected: false,
-                        editable: !bone.constrained
-                            && !document.object_state_index().is_locked(&bone.object),
-                    });
+                    let editable =
+                        !bone.constrained && !document.object_state_index().is_locked(&bone.object);
+                    out.bone_length_handle = Some((position, editable));
                 }
                 "Setup pose".into()
             }

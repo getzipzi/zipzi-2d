@@ -210,6 +210,11 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     pointer(&mut h, Pointer::Hover, press)?;
     h.capture()?
         .save(directory.join("rig-modeling-transform.png"))?;
+    h.cx.update(|cx| crate::theme::change(gpui_kit::component::ThemeMode::Light, cx));
+    h.capture()?
+        .save(directory.join("rig-modeling-transform-light.png"))?;
+    h.cx.update(|cx| crate::theme::change(gpui_kit::component::ThemeMode::Dark, cx));
+    h.wait_for_frame()?;
     let moved = ViewportPoint {
         x: press.x + 12.,
         y: press.y - 6.,
