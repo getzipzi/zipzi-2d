@@ -1063,8 +1063,8 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
             .unwrap();
         let bytes = pixels(&device, &queue, &image);
         let sample = |x, y| pixel(&bytes, extent[0], x * scale, y * scale);
-        // The red IK pivot covers the green marker, with red over blue farther out.
-        assert_eq!(sample(30, 30), [31, 41, 102, 255]);
+        // At the center the red IK glyph blends directly over the green mesh marker.
+        assert_eq!(sample(30, 30), [0, 51, 204, 255]);
         assert_eq!(sample(30, 23)[..3], [41, 0, 204]);
         assert_eq!(sample(23, 31)[..3], [204, 0, 0]);
         // The red sleeve covers both the white joint and shaft. The black control covers both.
@@ -1076,7 +1076,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
             );
         }
         assert!(sample(40, 8)[2] <= 51);
-        // The parent's red pivot covers the child's green joint center.
+        // The parent's red glyph covers the child's green joint center.
         let [b, g, r, _] = sample(12, 48);
         assert!(r > 2 * g && r > 2 * b);
     }

@@ -1026,9 +1026,6 @@ impl Builder {
         for (shape, fill) in controls {
             let origin = pt(shape.bone.origin);
             self.bone_icon(shape, origin, fill, fill[3]);
-            if shape.glyph.is_some() {
-                self.bone_pivot(shape, origin, fill, fill[3]);
-            }
         }
     }
 

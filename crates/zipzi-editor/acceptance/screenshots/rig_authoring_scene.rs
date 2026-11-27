@@ -262,6 +262,13 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         .to_image())
     };
     let initial_glyph = glyph_pixels(&mut h)?;
+    let center_pixel =
+        initial_glyph.get_pixel(initial_glyph.width() / 2, initial_glyph.height() / 2);
+    ensure!(
+        center_pixel.0[..3] == [255, 0, 0],
+        "Expected a red center on the selected custom IK icon, got {center_pixel:?}"
+    );
+    initial_glyph.save(directory.join("rig-modeling-selected-icon.png"))?;
     for (edge, dx, dy) in [(0, 24., 0.), (1, 0., -14.)] {
         let overlay = modeling_overlay(&h);
         let (a, b) = overlay.bone_scale_edges.unwrap()[edge];

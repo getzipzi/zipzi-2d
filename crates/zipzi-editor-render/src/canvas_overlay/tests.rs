@@ -342,10 +342,17 @@ fn glue_binding_keeps_its_square_outline_and_wins_over_coincident_endpoint_marke
 
 #[test]
 fn selected_bones_use_bright_cyan_at_authored_opacity() {
-    let mut builder = Builder {
-        list: CanvasDrawList::default(),
-        extent: [100.; 2],
-        overflow: false,
+    let draw = |bone: &OverlayBone| {
+        CanvasDrawList::new(
+            &OverlaySnapshot {
+                bones: vec![bone.clone()],
+                ..Default::default()
+            },
+            [100.; 2],
+            CanvasPalette::new(true),
+            CanvasOptions::default(),
+        )
+        .unwrap()
     };
     let mut bone = zipzi_editor_core::OverlayBone {
         origin: p(40., 40.),
@@ -371,14 +378,19 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
         let accent = rgb_color(0x00edff, opacity);
         for icon in ["", "star"] {
             bone.icon = icon.into();
-            builder.list.primitives.clear();
-            builder.bones(
-                &BoneGeometry::prepare(std::slice::from_ref(&bone)),
-                BoneLayer::Normal,
+            let list = draw(&bone);
+            let (center, body) = list.primitives.split_last().unwrap();
+            assert_eq!(center.kind(), PrimitiveKind::Marker);
+            assert_eq!(center.color, rgb_color(BONE_HANDLE, opacity));
+            assert_eq!(&center.geometry[..2], &pt(bone.origin));
+            assert_eq!(body[0].color, accent);
+            assert_eq!(
+                body.iter()
+                    .filter(|p| p.kind() == PrimitiveKind::BoneJoint)
+                    .count(),
+                usize::from(icon.is_empty())
             );
-            assert_eq!(builder.list.primitives[0].color, accent);
-            assert!(builder.list.primitives.len() > 1);
-            for primitive in &builder.list.primitives[1..] {
+            for primitive in &body[1..] {
                 if primitive.kind() == PrimitiveKind::BoneJoint {
                     assert_eq!(primitive.border, accent);
                     assert_eq!(primitive.color, [0.; 4]);
@@ -392,36 +404,10 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
                     assert_eq!(primitive.color, accent);
                 }
             }
-            let overlay = OverlaySnapshot {
-                bones: vec![bone.clone()],
-                ..Default::default()
-            };
-            let draw = CanvasDrawList::new(
-                &overlay,
-                [100.; 2],
-                CanvasPalette::new(true),
-                CanvasOptions::default(),
-            )
-            .unwrap();
-            let center = draw.primitives.last().unwrap();
-            assert_eq!(center.kind(), PrimitiveKind::Marker);
-            assert_eq!(center.color, rgb_color(BONE_HANDLE, opacity));
-            let joint = draw
-                .primitives
-                .iter()
-                .find(|p| p.kind() == PrimitiveKind::BoneJoint)
-                .unwrap();
-            assert_eq!(&center.geometry[..2], &joint.geometry[..2]);
-            assert!((center.geometry[2] - (joint.geometry[2] - joint.parameters[2])).abs() < 1e-5);
         }
     }
-    builder.list.primitives.clear();
     bone.color = Some(0x00edff00);
-    builder.bones(
-        &BoneGeometry::prepare(std::slice::from_ref(&bone)),
-        BoneLayer::Normal,
-    );
-    assert!(builder.list.primitives.is_empty());
+    assert!(draw(&bone).primitives.is_empty());
 }
 
 #[test]
@@ -522,9 +508,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     let glyph = crate::bone_icons::get("arrowLeftRight").unwrap();
     let scale = style::BoneScreenSize::new(bone.icon_size, bone.zoom, 0.).glyph_scale;
     let mesh = glyph.mesh(scale).unwrap();
-    let (pivot, glyph_primitives) = builder.list.primitives.split_last().unwrap();
-    assert_eq!(pivot.kind(), PrimitiveKind::BoneJoint);
-    let (outline, fill) = glyph_primitives.split_at(mesh.outline.len());
+    let (outline, fill) = builder.list.primitives.split_at(mesh.outline.len());
     for primitive in outline {
         assert_eq!(primitive.kind(), PrimitiveKind::IconOutline);
         assert_eq!(
@@ -579,22 +563,22 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
         zoom: 1.,
         foreground: false,
         color: None,
-        selected: false,
+        selected: true,
         hovered: false,
     };
     let measure = |bone: &OverlayBone| {
-        let mut builder = Builder {
-            list: Default::default(),
-            extent: [200.; 2],
-            overflow: false,
-        };
-        builder.bones(
-            &BoneGeometry::prepare(std::slice::from_ref(bone)),
-            BoneLayer::Normal,
-        );
+        let list = CanvasDrawList::new(
+            &OverlaySnapshot {
+                bones: vec![bone.clone()],
+                ..Default::default()
+            },
+            [200.; 2],
+            CanvasPalette::new(true),
+            CanvasOptions::default(),
+        )
+        .unwrap();
         let mut bounds = [0_f32; 2];
-        for triangle in builder
-            .list
+        for triangle in list
             .primitives
             .iter()
             .filter(|p| p.kind() == PrimitiveKind::Triangle)
@@ -608,8 +592,8 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
                 bounds[1] = bounds[1].max((y - bone.origin.y).abs());
             }
         }
-        let pivot = builder.list.primitives.last().unwrap();
-        assert_eq!(pivot.kind(), PrimitiveKind::BoneJoint);
+        let pivot = list.primitives.last().unwrap();
+        assert_eq!(pivot.kind(), PrimitiveKind::Marker);
         (bounds, *pivot)
     };
     let (unit, pivot) = measure(&bone);
