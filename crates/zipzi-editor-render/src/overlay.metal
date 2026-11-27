@@ -95,7 +95,7 @@ vertex CanvasOut canvas_vertex(uint v [[vertex_id]], uint id [[instance_id]],
         float2 axis = len > 0.0 ? delta/len : float2(1.0, 0.0);
         half_size = float2(len, i.parameters.y*u.scale);
         const float2 corner[6] = {float2(0,-1),float2(1,-1),float2(0,1),float2(0,1),float2(1,-1),float2(1,1)};
-        float pad = 1.0 + (kind == 6 ? half_size.y + stroke : 0.0);
+        float pad = 1.0 + stroke + (kind == 6 ? half_size.y : 0.0);
         local = float2(corner[v].x*(len+2.0*pad)-pad, corner[v].y*(half_size.y+stroke+1.0));
         position = a + axis*local.x + float2(-axis.y,axis.x)*local.y;
     } else {

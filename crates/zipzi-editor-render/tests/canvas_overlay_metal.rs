@@ -469,7 +469,7 @@ fn glue_mesh_color_interpolates_red_green_without_changing_opacity_on_gpu() -> a
 }
 
 #[test]
-fn skeletal_shaft_keeps_authored_color_through_a_subpixel_tip() -> anyhow::Result<()> {
+fn skeletal_shaft_retains_fill_and_outline_at_a_subpixel_tip() -> anyhow::Result<()> {
     let device = Device::system_default().expect("Metal GPU");
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
@@ -532,13 +532,16 @@ fn skeletal_shaft_keeps_authored_color_through_a_subpixel_tip() -> anyhow::Resul
         assert!(max_outline > 10, "missing shaft outline at {scale}x");
         let tip = sample(88);
         assert!(
-            tip[3] > 0 && tip[3] < 180,
-            "tip coverage at {scale}x: {tip:?}"
+            tip[2] > 0 && tip[2] < 180,
+            "tip fill coverage at {scale}x: {tip:?}"
         );
         assert!(
-            tip[2] >= tip[3].saturating_sub(5),
-            "the rim darkened the tip at {scale}x: {tip:?}"
+            tip[3].saturating_sub(tip[2]) > 12,
+            "missing tip outline at {scale}x: {tip:?}"
         );
+        let cap = sample(90);
+        assert_eq!(cap[..3], [0; 3]);
+        assert!(cap[3] > 10, "missing tip cap at {scale}x: {cap:?}");
         assert_eq!(sample(91), [0; 4]);
     }
     Ok(())

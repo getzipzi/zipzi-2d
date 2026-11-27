@@ -148,7 +148,7 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
     window: &mut P,
 ) {
     use zipzi_editor_render::canvas_overlay::{
-        BONE_OUTLINE_OPACITY, BONE_OUTLINE_TIP_CLEARANCE, BONE_OUTLINE_WIDTH, PrimitiveKind as K,
+        BONE_OUTLINE_OPACITY, BONE_OUTLINE_WIDTH, PrimitiveKind as K,
     };
     let outline_color = |alpha| [0., 0., 0., alpha * BONE_OUTLINE_OPACITY];
     let even_odd = || {
@@ -330,6 +330,7 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                     let [tip_trim, seat, nose, _] = primitive.border;
                     let len = (tx - x).hypot(ty - y);
                     let end = len - tip_trim;
+                    let heel = if seat > 0. { shoulder * 0.42 } else { 0. };
                     let (dx, dy) = ((tx - x) / len, (ty - y) / len);
                     let corner = |along: f32, across: f32| {
                         point_at(x + dx * along - dy * across, y + dy * along + dx * across)
@@ -362,8 +363,8 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                                 seat > 0.,
                             );
                             let pivot = (seat * seat - x * x).max(0.).sqrt();
-                            let stroke = BONE_OUTLINE_WIDTH
-                                .min(0.6 * (outer - BONE_OUTLINE_TIP_CLEARANCE).max(0.));
+                            let collar = ((x - heel) / (shoulder - heel).max(1e-8)).clamp(0., 1.);
+                            let stroke = BONE_OUTLINE_WIDTH * collar;
                             let gap = aperture - BONE_OUTLINE_WIDTH.min(0.45 * aperture);
                             let fill = [outer, aperture.max(pivot).min(outer)];
                             let widened = outer + stroke;
@@ -380,6 +381,12 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                             for &(x, fill, outlined) in &edges[1..] {
                                 let [outer, _] = widths(fill, outlined);
                                 path.line_to(corner(x, side * outer));
+                            }
+                            if expanded && tip_trim == 0. {
+                                let (_, _, [outer, inner]) = edges[edges.len() - 1];
+                                let cap = end + BONE_OUTLINE_WIDTH;
+                                path.line_to(corner(cap, side * outer));
+                                path.line_to(corner(cap, side * inner));
                             }
                             for &(x, fill, outlined) in edges.iter().rev() {
                                 let [_, inner] = widths(fill, outlined);
@@ -981,6 +988,7 @@ mod tests {
     #[derive(Default)]
     struct MarkerRecorder {
         operations: Vec<String>,
+        path_bounds: Vec<Bounds<Pixels>>,
         layer: Option<Bounds<Pixels>>,
         layers: usize,
     }
@@ -1009,6 +1017,7 @@ mod tests {
                 "crosshair path reordered inside a quad layer"
             );
             let points: Vec<_> = path.vertices.iter().map(|v| v.xy_position).collect();
+            self.path_bounds.push(path.bounds);
             self.operations
                 .push(format!("path {:?} {:?} {:?}", path.bounds, color, points));
         }
@@ -1018,6 +1027,36 @@ mod tests {
             self.layer = Some(bounds);
             paint(self);
             self.layer = None;
+        }
+    }
+
+    #[test]
+    fn bone_shaft_fallback_caps_only_exposed_tips() {
+        use zipzi_editor_render::canvas_overlay::{
+            BONE_OUTLINE_WIDTH, CanvasDrawList, CanvasPrimitive,
+        };
+
+        for (trim, cap) in [(0., BONE_OUTLINE_WIDTH), (5., 0.)] {
+            let list = CanvasDrawList {
+                primitives: vec![CanvasPrimitive {
+                    geometry: [10., 20., 90., 20.],
+                    parameters: [5., 4., 0., 4.],
+                    color: [1.; 4],
+                    border: [trim, 3., 0.2, 0.],
+                }],
+            };
+            let mut recorder = MarkerRecorder::default();
+            paint_prepared_with_options(
+                &list,
+                point(px(0.), px(0.)),
+                FallbackOptions::default(),
+                &mut recorder,
+            );
+            let [outline, fill] = recorder.path_bounds.as_slice() else {
+                panic!("Expected outline and fill paths");
+            };
+            assert_eq!(fill.right(), px(90. - trim));
+            assert_eq!(outline.right() - fill.right(), px(cap));
         }
     }
 

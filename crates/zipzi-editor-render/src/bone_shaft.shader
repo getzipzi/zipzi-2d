@@ -28,8 +28,9 @@ float2 bone_shaft_coverage(float2 local, float2 size, float shoulder, float open
         slope = (w - nose) * (2.0 * curvature * t - 1.0 - curvature) / run;
     }
     float normal = rsqrt(1.0 + slope * slope);
-    // Start the fade at a half-width of 0.65 logical pixels, even for a thinner rim.
-    float rim = min(stroke / normal, max(0.0, h - 1.3 * stroke) * 0.6);
+    // Ease the rim in at the collar and carry its full width to the tip.
+    float collar = clamp((x - heel) / max(shoulder - heel, 1e-8), 0.0, 1.0);
+    float rim = stroke * collar / normal;
     float2 coverage = bone_band(y, h, normal, rim);
     if (opening > 0.0) {
         // The aperture flares behind the collar, then closes halfway down the shaft.
@@ -47,6 +48,8 @@ float2 bone_shaft_coverage(float2 local, float2 size, float shoulder, float open
     // Fit the collar to the circular pivot, even at the two side corners.
     if (seat > 0.0)
         coverage *= clamp(0.5 + length(local) - seat, 0.0, 1.0);
-    return coverage * clamp(0.5 + x, 0.0, 1.0)
-                    * clamp(0.5 + len - tip_trim - x, 0.0, 1.0);
+    // Close the outline around a free tip. A neighboring joint already caps a trimmed shaft.
+    float cap = tip_trim > 0.0 ? 0.0 : stroke;
+    float2 end = 0.5 + len - tip_trim - x + float2(0.0, cap);
+    return coverage * clamp(0.5 + x, 0.0, 1.0) * clamp(end, 0.0, 1.0);
 }

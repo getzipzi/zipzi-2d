@@ -17,7 +17,6 @@ const BONE_HOVER_RIM: f32 = 1.5;
 const ICON_FACE_OPACITY: f32 = 0.45;
 /// Logical pixels. Bone shapes and glyphs use this width at every zoom.
 pub const BONE_OUTLINE_WIDTH: f32 = 0.50;
-pub const BONE_OUTLINE_TIP_CLEARANCE: f32 = 0.65;
 pub const BONE_OUTLINE_OPACITY: f32 = 0.60;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
