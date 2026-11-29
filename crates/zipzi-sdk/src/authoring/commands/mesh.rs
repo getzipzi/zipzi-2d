@@ -8,15 +8,7 @@ impl Commands<'_> {
         displacements: &[(usize, [f64; 2])],
     ) -> Result<(), Status> {
         if let Some(skinning) = &mut mesh.skinning {
-            let document = self.builder.preview()?;
-            let rig = document.rig().expect("admitted skinning");
-            let prepared = document.prepared_rig().map_err(Clone::clone)?.unwrap();
-            let worlds: HashMap<_, _> = rig
-                .bones
-                .iter()
-                .zip(prepared.bind_worlds())
-                .map(|(bone, world)| (bone.id.as_str(), world))
-                .collect();
+            let worlds = self.builder.bone_bind_worlds()?;
             let deltas: HashMap<_, _> = displacements
                 .iter()
                 .map(|&(slot, delta)| (mesh.vertex_ids[slot], delta))
@@ -26,7 +18,10 @@ impl Commands<'_> {
                     continue;
                 };
                 for influence in vertex.influences.iter_mut().filter(|i| i.bind.weight != 0.) {
-                    let [x, y] = worlds[influence.bind.bone_id.as_str()]
+                    let world = worlds
+                        .get(&influence.bind.bone_id)
+                        .ok_or_else(|| Status::error("MISSING_BONE", &influence.bind.bone_id))?;
+                    let [x, y] = world
                         .inverse_vector(delta)
                         .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", &mesh.id))?;
                     let p = &mut influence.bind.local;
@@ -52,7 +47,12 @@ impl Commands<'_> {
                 .filter_map(|f| f.positions.as_mut())
             {
                 for &(slot, [x, y]) in displacements {
-                    let p = &mut positions[slot];
+                    let p = positions.get_mut(slot).ok_or_else(|| {
+                        Status::error(
+                            "INVALID_LENGTH",
+                            "Sequence frame does not match mesh vertex count",
+                        )
+                    })?;
                     p.x = (f64::from(p.x) + x) as f32;
                     p.y = (f64::from(p.y) + y) as f32;
                 }
@@ -63,13 +63,33 @@ impl Commands<'_> {
         Ok(())
     }
 
+    fn mesh_transfer(
+        &mut self,
+        id: &str,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+        plan: impl FnOnce(&ManualMeshSource<'_>) -> Result<MeshTransfer, Status>,
+    ) -> Result<ManualMeshOutcome, Status> {
+        self.track_failure(|this| {
+            control.check()?;
+            if !this.mesh_transfer_inputs_ready {
+                this.builder.validate_candidate()?;
+            }
+            let source = ManualMeshSource::new(this.builder.mesh_transfer_source(id)?, limits)?;
+            let changes = plan(&source)?;
+            let result = this.install_mesh_transfer(changes, limits, control)?;
+            this.mesh_transfer_inputs_ready = true;
+            Ok(result)
+        })
+    }
+
     fn install_mesh_transfer(
         &mut self,
         mut changes: MeshTransfer,
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.builder.replace_mesh_topology_with_sources(
+        self.builder.stage_mesh_topology_with_sources(
             changes.mesh,
             changes.binding,
             changes.blend_bindings,
@@ -92,11 +112,8 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.run(|this| {
-            let state = this.builder.preview()?;
-            let source = ManualMeshSource::new(&state, id, limits)?;
-            let changes = source.plan(operation, limits, control)?;
-            this.install_mesh_transfer(changes, limits, control)
+        self.mesh_transfer(id, limits, control, |source| {
+            source.plan(operation, limits, control)
         })
     }
     pub fn remesh(
@@ -106,11 +123,8 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.run(|this| {
-            let state = this.builder.preview()?;
-            let source = ManualMeshSource::new(&state, id, limits)?;
-            let changes = source.plan_geometry(geometry, limits, control)?;
-            this.install_mesh_transfer(changes, limits, control)
+        self.mesh_transfer(id, limits, control, |source| {
+            source.plan_geometry(geometry, limits, control)
         })
     }
     pub fn remesh_with_texture_uvs(
@@ -121,12 +135,8 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.run(|this| {
-            let state = this.builder.preview()?;
-            let source = ManualMeshSource::new(&state, id, limits)?;
-            let changes =
-                source.plan_geometry_with_texture_uvs(geometry, texture_uvs, limits, control)?;
-            this.install_mesh_transfer(changes, limits, control)
+        self.mesh_transfer(id, limits, control, |source| {
+            source.plan_geometry_with_texture_uvs(geometry, texture_uvs, limits, control)
         })
     }
     pub fn create_mesh_spec(&mut self, spec: MeshCreateSpec) -> Result<String, Status> {
@@ -153,12 +163,9 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
-        self.run(|this| {
-            let state = this.builder.preview()?;
-            let source = ManualMeshSource::new(&state, id, limits)?;
+        self.mesh_transfer(id, limits, control, |source| {
             let geometry = crate::rectangle_grid_geometry(source.geometry(), columns, rows)?;
-            let changes = source.plan_geometry(geometry, limits, control)?;
-            this.install_mesh_transfer(changes, limits, control)
+            source.plan_geometry(geometry, limits, control)
         })
     }
 }

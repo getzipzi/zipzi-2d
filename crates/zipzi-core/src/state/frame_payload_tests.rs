@@ -659,6 +659,12 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         let rig = candidate.prepared_rig().unwrap().unwrap();
         let clean = full.prepared_rig().unwrap().unwrap();
         assert_eq!(rig.bind_worlds(), clean.bind_worlds());
+        // The drag reads unconstrained bind matrices from the live builder.
+        // Each iteration changed the bone setup after the previous lookup.
+        let bind_worlds = document.bone_bind_worlds().unwrap();
+        for (id, expected) in full.bone_order().iter().zip(clean.bind_worlds()) {
+            assert_eq!(&bind_worlds[id], expected);
+        }
         assert_eq!(rig.setup_worlds(), clean.setup_worlds());
         assert_ne!(rig.bind_worlds(), rig.setup_worlds());
         let mut locals = rig.bone_tree().setup().to_vec();

@@ -1,5 +1,5 @@
 mod brush_select;
-mod common;
+pub(super) mod common;
 mod inflation;
 mod lasso;
 mod object_frames;

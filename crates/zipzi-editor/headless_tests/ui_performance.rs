@@ -1,6 +1,7 @@
 //! Fast work-count regressions, using synthetic data and no wall-clock budgets.
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
 mod bone_keyform;
+mod skinned_mesh;
 
 use super::{setup, setup_with_document};
 use gpui_kit::test::TestWindowExt;

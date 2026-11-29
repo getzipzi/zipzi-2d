@@ -11,6 +11,7 @@ pub(crate) mod deletion;
 mod drawing_groups;
 mod rig_records;
 mod topology;
+pub use topology::MeshTransferSource;
 pub use crate::model_validation::mesh_topology::MeshTopologyTransfer;
 pub use deletion::DeletionOutcome;
 mod references;
@@ -82,7 +83,7 @@ struct Content {
     offscreens: Records<Offscreen>,
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
-    bones: Records<crate::skeleton::BoneRecord>,
+    bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
     slots: Records<crate::skeleton::Slot>,
     skins: Records<crate::skeleton::SkinRecord>,
     rig_attachments: Records<crate::skeleton::RigAttachmentRecord>,
@@ -483,6 +484,8 @@ impl DocumentBuilder {
     }
 
     fn freeze_inner(mut self, estimate_cost: bool) -> Result<FrozenDocument, Status> {
+        #[cfg(feature = "bench-instrumentation")]
+        crate::benchmark::count("core.freeze_candidate", 1);
         self.validate_candidate()?;
         let mut writes = WriteSet::default();
         if self.setup_touched && self.base.content.setup != self.content.setup {

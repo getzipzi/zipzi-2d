@@ -11,7 +11,7 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<CommandOutcome, Status> {
-        self.run(|this| {
+        self.track_failure(|this| {
             let created = match command {
                 Command::CreateParameter { spec } => Some(this.create_parameter_spec(spec)?),
                 Command::PutParameter { value } => {

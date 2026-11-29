@@ -2,7 +2,7 @@
 use crate::{manual_mesh::edit_manual_uv_candidate, *};
 use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use std::collections::{HashMap, HashSet};
-use zipzi_core::state::DocumentState;
+use zipzi_core::state::{DocumentState, MeshTransferSource};
 use zipzi_core::{DeltaKeyforms, Mesh, Vec2, VertexId};
 
 fn error(code: &str, message: impl Into<String>, ids: Vec<String>) -> Status {
@@ -355,7 +355,7 @@ impl ManualMeshInspection {
         mesh_id: &str,
         limits: ConversionLimits,
     ) -> Result<Self, Status> {
-        let source = ManualMeshSource::new(document, mesh_id, limits)?;
+        let source = ManualMeshSource::new(document.mesh_transfer_source(mesh_id)?, limits)?;
         Ok(Self {
             geometry: source.geometry.clone(),
             referenced_vertices: source.referenced_vertices,
@@ -378,31 +378,19 @@ impl ManualMeshInspection {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ManualMeshSource<'a> {
-    document: &'a DocumentState,
-    mesh_id: String,
+    source: MeshTransferSource<'a>,
     geometry: MeshGeometry,
     slots: HashMap<VertexId, usize>,
     sampler: UvSampler,
     meshing: zipzi_core::MeshMeshing,
     workspace_bytes: usize,
-    dependency_bytes: usize,
     affine_extension: Option<AffineUvMap>,
-    skeletal: bool,
     pub referenced_vertices: Vec<VertexId>,
 }
 impl<'a> ManualMeshSource<'a> {
-    pub fn new(
-        document: &'a DocumentState,
-        mesh_id: &str,
-        limits: ConversionLimits,
-    ) -> Result<Self, Status> {
-        let mesh = document.mesh(mesh_id).ok_or_else(|| {
-            error(
-                "MISSING_MESH",
-                "Mesh no longer exists",
-                vec![mesh_id.into()],
-            )
-        })?;
+    pub fn new(source: MeshTransferSource<'a>, limits: ConversionLimits) -> Result<Self, Status> {
+        let mesh = source.mesh;
+        let mesh_id = mesh.id.as_str();
         let workspace = mesh
             .vertex_ids
             .len()
@@ -415,10 +403,7 @@ impl<'a> ManualMeshSource<'a> {
                         .saturating_mul(std::mem::size_of::<zipzi_core::MeshConstraint>()),
                 )
             }));
-        limits.check_conversion(
-            1,
-            workspace.saturating_add(document.mesh_dependency_bytes(mesh_id)),
-        )?;
+        limits.check_conversion(1, workspace.saturating_add(source.dependency_bytes))?;
         let geometry = MeshGeometry {
             vertex_ids: mesh.vertex_ids.clone(),
             positions: mesh.base_positions.clone(),
@@ -428,10 +413,9 @@ impl<'a> ManualMeshSource<'a> {
         };
         let meshing = extract_manual_meshing(&geometry)?;
         image_domain(&geometry, mesh_id)?;
-        let mut referenced_vertices: Vec<_> = document
-            .glue_order()
+        let mut referenced_vertices: Vec<_> = source
+            .glues
             .iter()
-            .filter_map(|id| document.glue(id))
             .flat_map(|g| {
                 g.pairs.iter().flat_map(|p| {
                     [
@@ -445,20 +429,11 @@ impl<'a> ManualMeshSource<'a> {
             .collect();
         referenced_vertices.sort_unstable();
         referenced_vertices.dedup();
-        let skeletal = document.mesh_has_skeletal_topology(mesh_id);
         let dependent = mesh.parent_id.is_some()
-            || skeletal
-            || document.binding_for_mesh(mesh_id).is_some()
-            || document
-                .blend_binding_order()
-                .iter()
-                .filter_map(|id| document.blend_binding(id))
-                .any(|b| b.target_id == mesh_id)
-            || document
-                .glue_order()
-                .iter()
-                .filter_map(|id| document.glue(id))
-                .any(|g| g.mesh_a_id == mesh_id || g.mesh_b_id == mesh_id);
+            || source.skeletal
+            || source.binding.is_some()
+            || !source.blends.is_empty()
+            || !source.glues.is_empty();
         let workspace_bytes = geometry
             .vertex_ids
             .len()
@@ -470,10 +445,8 @@ impl<'a> ManualMeshSource<'a> {
             );
         Ok(Self {
             workspace_bytes,
-            dependency_bytes: document.mesh_dependency_bytes(mesh_id),
             meshing,
-            document,
-            mesh_id: mesh_id.into(),
+            source,
             sampler: UvSampler::new(&geometry),
             slots: geometry
                 .vertex_ids
@@ -485,7 +458,6 @@ impl<'a> ManualMeshSource<'a> {
                 .then(|| AffineUvMap::from_geometry(&geometry).ok())
                 .flatten(),
             geometry,
-            skeletal,
             referenced_vertices,
         })
     }
@@ -502,7 +474,7 @@ impl<'a> ManualMeshSource<'a> {
             combinations,
             payload
                 .saturating_add(self.workspace_bytes)
-                .saturating_add(self.dependency_bytes),
+                .saturating_add(self.source.dependency_bytes),
         )
     }
 
@@ -514,7 +486,7 @@ impl<'a> ManualMeshSource<'a> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<MeshTransfer, Status> {
-        image_domain(&geometry, &self.mesh_id)?;
+        image_domain(&geometry, &self.source.mesh.id)?;
         self.build_geometry(geometry, limits, control)
     }
     /// Explicit texture-padding path: sample in the previous image coordinates,
@@ -529,7 +501,7 @@ impl<'a> ManualMeshSource<'a> {
         let mut final_geometry = geometry.clone();
         final_geometry.uvs = texture_uvs;
         extract_manual_meshing(&final_geometry)?;
-        image_domain(&final_geometry, &self.mesh_id)?;
+        image_domain(&final_geometry, &self.source.mesh.id)?;
         let mut plan = self.build_geometry(geometry, limits, control)?;
         plan.mesh.uvs = final_geometry.uvs;
         Ok(plan)
@@ -553,10 +525,10 @@ impl<'a> ManualMeshSource<'a> {
     ) -> Result<MeshTransfer, Status> {
         control.check().map_err(status)?;
         let old = &self.geometry;
-        let doc = &self.document;
-        let id = &self.mesh_id;
+        let source = &self.source;
+        let id = &self.source.mesh.id;
         let kept: HashSet<_> = geometry.vertex_ids.iter().copied().collect();
-        for g in doc.glue_order().iter().filter_map(|id| doc.glue(id)) {
+        for g in &source.glues {
             for pair in &g.pairs {
                 for endpoint in [
                     (g.mesh_a_id == *id).then_some(pair.vertex_a).flatten(),
@@ -580,13 +552,8 @@ impl<'a> ManualMeshSource<'a> {
                 }
             }
         }
-        let ordinary = doc.binding_for_mesh(id);
-        let blends: Vec<_> = doc
-            .blend_binding_order()
-            .iter()
-            .filter_map(|b| doc.blend_binding(b))
-            .filter(|b| b.target_id == *id)
-            .collect();
+        let ordinary = source.binding;
+        let blends = &source.blends;
         let shape_count = 1
             + ordinary.map_or(0, |b| b.keyforms.len())
             + blends
@@ -684,7 +651,7 @@ impl<'a> ManualMeshSource<'a> {
             }
             Ok(())
         };
-        let mut mesh: Mesh = doc.mesh(id).unwrap().clone();
+        let mut mesh: Mesh = source.mesh.clone();
         remap(&mut mesh.base_positions)?;
         mesh.vertex_ids = geometry.vertex_ids.clone();
         mesh.uvs = geometry.uvs.clone();
@@ -696,7 +663,7 @@ impl<'a> ManualMeshSource<'a> {
                 remap(&mut f.positions)?;
             }
         }
-        let mut blend_bindings: Vec<_> = blends.into_iter().cloned().collect();
+        let mut blend_bindings: Vec<_> = blends.iter().copied().cloned().collect();
         for b in &mut blend_bindings {
             if let DeltaKeyforms::Mesh(forms) = &mut b.keyforms {
                 for f in forms {
@@ -704,20 +671,14 @@ impl<'a> ManualMeshSource<'a> {
                 }
             }
         }
-        let glues: Vec<_> = doc
-            .glue_order()
-            .iter()
-            .filter_map(|g| doc.glue(g))
-            .filter(|g| g.mesh_a_id == *id || g.mesh_b_id == *id)
-            .cloned()
-            .collect();
+        let glues: Vec<_> = source.glues.iter().copied().cloned().collect();
         let mut mapping: HashMap<_, _> = old
             .vertex_ids
             .iter()
             .map(|&v| (v, kept.contains(&v).then_some(v)))
             .collect();
         let mut seeds = HashMap::new();
-        if self.skeletal {
+        if source.skeletal {
             for ((&vertex, &uv), origin) in geometry
                 .vertex_ids
                 .iter()
@@ -754,16 +715,7 @@ impl<'a> ManualMeshSource<'a> {
         let glue_endpoints = geometry.vertex_ids.iter().zip(&provenance).any(|(id, p)| {
             self.referenced_vertices.contains(id) && !matches!(p, VertexProvenance::Retained(_))
         });
-        let mut parent = mesh.parent();
-        let mut seen = HashSet::new();
-        let mut non_affine_parent = false;
-        while !parent.is_empty() && seen.insert(parent) {
-            let Some(t) = doc.transform(parent) else {
-                break;
-            };
-            non_affine_parent |= matches!(t.data, zipzi_core::TransformData::Warp(_));
-            parent = t.parent();
-        }
+        let non_affine_parent = source.non_affine_parent;
         let reconnected = old.triangles != mesh.triangles;
         let mut appearance_limits = vec![];
         if provenance
@@ -835,7 +787,11 @@ impl<'a> ManualMeshSource<'a> {
             .build_replacement(result.geometry, limits, control, true)
             .map_err(|e| {
                 if e.code == "INVALID_MESH_MESHING" {
-                    error("INVALID_MANUAL_MESH", e.message, vec![self.mesh_id.clone()])
+                    error(
+                        "INVALID_MANUAL_MESH",
+                        e.message,
+                        vec![self.source.mesh.id.clone()],
+                    )
                 } else {
                     e
                 }

@@ -51,9 +51,9 @@ objc2.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+zipzi-core = { workspace = true, features = ["bench-instrumentation"] }
 zipzi-observe = { version = "=0.7.0-alpha.1", path = "../zipzi-observe" }
 gpui-kit = { workspace = true, features = ["test-support"] }
-zipzi-core.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 toml = "0.8"

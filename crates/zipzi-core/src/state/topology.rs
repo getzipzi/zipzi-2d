@@ -3,7 +3,66 @@ use crate::evaluation::EvaluationModel;
 use crate::model_validation::mesh_topology::MeshTopologyChanges;
 use crate::{BlendShapeTargetKind, VertexId};
 use std::collections::HashSet;
+
+/// Inputs for a single topology transfer, borrowed from the current workspace.
+/// Glue and blend bindings keep document order, including inactive bindings.
+#[derive(Debug, Clone)]
+pub struct MeshTransferSource<'a> {
+    pub mesh: &'a Mesh,
+    pub binding: Option<&'a MeshBinding>,
+    pub blends: Vec<&'a BlendShapeBinding>,
+    pub glues: Vec<&'a Glue>,
+    pub skeletal: bool,
+    pub non_affine_parent: bool,
+    pub dependency_bytes: usize,
+}
+
+impl Content {
+    fn mesh_transfer_source(&self, id: &str) -> Result<MeshTransferSource<'_>, Status> {
+        let mesh = self.meshes.get(id).ok_or_else(|| {
+            Status::error("MISSING_MESH", format!("Mesh no longer exists [{id}]"))
+        })?;
+        let mut parent = mesh.parent();
+        let mut seen = HashSet::new();
+        let mut non_affine_parent = false;
+        while !parent.is_empty() && seen.insert(parent) {
+            let Some(transform) = self.transforms.get(parent) else {
+                break;
+            };
+            non_affine_parent |= matches!(transform.data, crate::TransformData::Warp(_));
+            parent = transform.parent();
+        }
+        Ok(MeshTransferSource {
+            mesh,
+            binding: self.bindings.ordered().find(|b| b.mesh_id == id),
+            blends: self
+                .blend_bindings
+                .ordered()
+                .filter(|b| b.target_id == id)
+                .collect(),
+            glues: self
+                .glues
+                .ordered()
+                .filter(|g| g.mesh_a_id == id || g.mesh_b_id == id)
+                .collect(),
+            skeletal: self.mesh_has_skeletal_topology(id),
+            non_affine_parent,
+            dependency_bytes: scene_payload(&self.model(), &HashSet::from([id.to_owned()])),
+        })
+    }
+}
+
+impl DocumentState {
+    pub fn mesh_transfer_source(&self, id: &str) -> Result<MeshTransferSource<'_>, Status> {
+        self.content.mesh_transfer_source(id)
+    }
+}
+
 impl DocumentBuilder {
+    pub fn mesh_transfer_source(&self, id: &str) -> Result<MeshTransferSource<'_>, Status> {
+        self.content.mesh_transfer_source(id)
+    }
+
     pub fn replace_mesh_topology(
         &mut self,
         mesh: Mesh,
@@ -29,6 +88,39 @@ impl DocumentBuilder {
 
     #[allow(clippy::too_many_arguments)]
     pub fn replace_mesh_topology_with_sources(
+        &mut self,
+        mesh: Mesh,
+        binding: Option<MeshBinding>,
+        blend_bindings: Vec<BlendShapeBinding>,
+        glues: Vec<Glue>,
+        transfer: MeshTopologyTransfer,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+        work: &mut ConversionWork,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            let mut candidate_cost = *work;
+            this.stage_mesh_topology_with_sources(
+                mesh,
+                binding,
+                blend_bindings,
+                glues,
+                transfer,
+                limits,
+                control,
+                &mut candidate_cost,
+            )?;
+            this.validate_candidate()?;
+            control.check()?;
+            *work = candidate_cost;
+            Ok(())
+        })
+    }
+
+    /// Install a transfer in an enclosing SDK batch. Its publication boundary
+    /// validates the complete candidate, including all preceding transfers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage_mesh_topology_with_sources(
         &mut self,
         mesh: Mesh,
         binding: Option<MeshBinding>,
@@ -123,7 +215,6 @@ impl DocumentBuilder {
             for glue in glues {
                 this.replace_glue(glue)?;
             }
-            this.validate_candidate()?;
             control.check()?;
             *work = cost;
             Ok(())

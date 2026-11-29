@@ -37,6 +37,9 @@ pub struct Commands<'a> {
     builder: &'a mut DocumentBuilder,
     resources: &'a mut ResourceView,
     failure: Option<Status>,
+    // Consecutive transfers produce valid source layouts for each other. Any
+    // other command may have staged raw records or unresolved forward references.
+    mesh_transfer_inputs_ready: bool,
 }
 impl<'a> Commands<'a> {
     /// Freeze the current candidate for dependent reads within this batch.
@@ -48,12 +51,21 @@ impl<'a> Commands<'a> {
             builder,
             resources,
             failure: None,
+            mesh_transfer_inputs_ready: false,
         }
     }
     pub(super) fn finish(self) -> Result<(), Status> {
         self.failure.map_or(Ok(()), Err)
     }
     fn run<T>(&mut self, run: impl FnOnce(&mut Self) -> Result<T, Status>) -> Result<T, Status> {
+        self.mesh_transfer_inputs_ready = false;
+        self.track_failure(run)
+    }
+
+    fn track_failure<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<T, Status>,
+    ) -> Result<T, Status> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }

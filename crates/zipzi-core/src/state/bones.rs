@@ -1,7 +1,33 @@
 use super::*;
 use crate::skeleton::{
-    Bone, BoneDisplay, BoneRecord, Rig, SkeletalRecords, Skeleton, SkinSettings,
+    Bone, BoneDisplay, BoneRecord, BoneTree, BoneWorld, Rig, SkeletalRecords, Skeleton,
+    SkinSettings,
 };
+
+pub(super) type BindWorldCache =
+    Arc<std::sync::OnceLock<Result<HashMap<String, BoneWorld>, Status>>>;
+
+impl DocumentBuilder {
+    /// Unconstrained bind transforms depend only on the current bone records.
+    pub fn bone_bind_worlds(&self) -> Result<&HashMap<String, BoneWorld>, Status> {
+        self.content
+            .bones
+            .cache
+            .get_or_init(|| {
+                let bones: Vec<_> = self
+                    .content
+                    .bones
+                    .ordered()
+                    .map(|record| record.bone.clone())
+                    .collect();
+                let tree = BoneTree::prepare(&bones)?;
+                let worlds = tree.evaluate(tree.setup())?;
+                Ok(bones.into_iter().map(|bone| bone.id).zip(worlds).collect())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
 
 impl Content {
     pub(super) fn rig(&self) -> Option<&Skeleton> {

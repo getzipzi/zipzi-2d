@@ -118,8 +118,20 @@ impl DocumentState {
 impl DocumentState {
     /// Whether topology transfer must supply source data for skeletal channels.
     pub fn mesh_has_skeletal_topology(&self, id: &str) -> bool {
-        let model = self.content.model();
-        self.mesh(id).is_some_and(|mesh| mesh.skinning.is_some())
+        self.content.mesh_has_skeletal_topology(id)
+    }
+
+    pub fn mesh_dependency_bytes(&self, id: &str) -> usize {
+        super::cost::scene_payload(&self.content.model(), &[id.to_owned()].into())
+    }
+}
+
+impl Content {
+    pub(super) fn mesh_has_skeletal_topology(&self, id: &str) -> bool {
+        let model = self.model();
+        self.meshes
+            .get(id)
+            .is_some_and(|mesh| mesh.skinning.is_some())
             || self.rig().is_some_and(|rig| {
                 rig.attachments.iter().any(|a| {
                     a.mesh_id == id
@@ -130,10 +142,6 @@ impl DocumentState {
             || model
                 .skeletal_motions()
                 .any(|motion| motion.channels.deforms.contains_key(id))
-    }
-
-    pub fn mesh_dependency_bytes(&self, id: &str) -> usize {
-        super::cost::scene_payload(&self.content.model(), &[id.to_owned()].into())
     }
 }
 

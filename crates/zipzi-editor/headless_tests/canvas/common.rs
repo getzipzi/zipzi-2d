@@ -44,7 +44,10 @@ pub(super) fn navigation_view(
     harness.view.read_with(cx, |view, _| view.editor.view())
 }
 
-pub(super) fn present_canvas(harness: &super::super::Harness, cx: &mut TestAppContext) {
+pub(in crate::headless_tests) fn present_canvas(
+    harness: &super::super::Harness,
+    cx: &mut TestAppContext,
+) {
     cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();

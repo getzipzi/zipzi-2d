@@ -37,6 +37,7 @@ spade = "2.15.1"
 rstar = "0.12.2"
 
 [dev-dependencies]
+zipzi-core = { workspace = true, features = ["bench-instrumentation"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 tempfile.workspace = true
 png = { workspace = true }

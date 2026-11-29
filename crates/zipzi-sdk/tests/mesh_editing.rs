@@ -564,3 +564,111 @@ fn selected_mesh_api_defaults_are_owned_by_rust_serde_and_exported_consistently(
         Some(DefaultValue::Null)
     );
 }
+
+#[test]
+fn batch_remesh_reads_current_geometry_without_freezing_each_target() {
+    use zipzi_contract::kernel_commands::Command;
+    use zipzi_sdk::{ManualMeshOperation, MeshGeometry, ResourceStore};
+
+    let mut session = fixture();
+    let original = session.snapshot().document().mesh(MESH_ID).unwrap().clone();
+    let ids: Vec<_> = (0..16)
+        .map(|i| uuid::Uuid::from_u128(0x200 + i).to_string())
+        .collect();
+    let (_, prepared) = crate::support::prepared(&session, |edit| {
+        for id in &ids {
+            let mut mesh = original.clone();
+            mesh.id = id.clone();
+            mesh.runtime_id = id.clone();
+            edit.create_mesh(mesh)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    session.publish(prepared).unwrap();
+    let store = ResourceStore::default();
+    let original_version = session.snapshot().document().content_id();
+    for count in [1, ids.len()] {
+        let mut draft = session.begin_draft();
+        let capture = zipzi_core::benchmark::Capture::start();
+        draft
+            .batch(draft.source(), |edit| {
+                for id in &ids[..count] {
+                    // Give every vertex a fresh ID. The next command must see these IDs.
+                    let geometry = MeshGeometry {
+                        vertex_ids: original.vertex_ids.iter().map(|v| v + 100).collect(),
+                        positions: original.base_positions.clone(),
+                        uvs: original.uvs.clone(),
+                        triangles: original
+                            .triangles
+                            .iter()
+                            .map(|t| t.map(|v| v + 100))
+                            .collect(),
+                        meshing: None,
+                    };
+                    edit.execute(
+                        Command::Remesh {
+                            mesh: id.clone(),
+                            geometry,
+                        },
+                        &store,
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                    edit.edit_manual_mesh(
+                        id,
+                        ManualMeshOperation::InsertConnectedVertex {
+                            from: original.vertex_ids[0] + 100,
+                            id: 200,
+                            uv: Vec2::new(0.5, 0.5),
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let work = capture.finish();
+        assert!(!work.contains_key("core.freeze_candidate"), "{work:?}");
+        assert_eq!(work["core.validate_document"].calls, 1, "{work:?}");
+        session
+            .publish(draft.prepare("Remesh selection").unwrap())
+            .unwrap();
+        for (i, id) in ids.iter().enumerate() {
+            let mesh = session.snapshot().document().mesh(id).unwrap();
+            assert_eq!(mesh.vertex_ids.contains(&200), i < count);
+            assert_eq!(
+                mesh.vertex_ids.contains(&original.vertex_ids[0]),
+                i >= count
+            );
+        }
+        session.undo(session.version()).unwrap();
+        assert_eq!(session.snapshot().document().content_id(), original_version);
+    }
+
+    // An intervening raw write must be validated before another transfer reads the batch.
+    let mut draft = session.begin_draft();
+    let error = draft.batch(draft.source(), |edit| {
+        edit.remesh_rectangle_grid(&ids[0], 2, 2, Default::default(), &Default::default())?;
+        let mut invalid = original.clone();
+        invalid.uvs.pop();
+        edit.replace_mesh(invalid)?;
+        let rejected =
+            edit.remesh_rectangle_grid(&ids[1], 2, 2, Default::default(), &Default::default());
+        assert!(rejected.is_err());
+        Ok(())
+    });
+    assert!(error.is_err());
+    assert_eq!(session.snapshot().document().content_id(), original_version);
+
+    let mut draft = session.begin_draft();
+    assert!(draft
+        .batch(draft.source(), |edit| {
+            edit.remesh_rectangle_grid(&ids[0], 2, 2, Default::default(), &Default::default())?;
+            edit.remesh_rectangle_grid("missing", 2, 2, Default::default(), &Default::default())
+        })
+        .is_err());
+    assert!(draft.prepare("Failed batch").is_err());
+    assert_eq!(session.snapshot().document().content_id(), original_version);
+}

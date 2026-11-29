@@ -49,6 +49,8 @@ impl Content {
         })
     }
     pub(super) fn validate(&self, base: &Content) -> Result<(), Status> {
+        #[cfg(feature = "bench-instrumentation")]
+        crate::benchmark::count("core.validate_document", 1);
         let model = self.model();
         model.validate_attachment_records()?;
         let mut ids = std::collections::HashSet::new();
