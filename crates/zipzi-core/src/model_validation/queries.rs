@@ -157,28 +157,24 @@ impl Model<'_> {
             .map(|g| g.id.as_str())
     }
     pub fn motion_identity_exists(&self, id: &str) -> bool {
-        self.motion_ids
+        self.get_motion(id).is_some()
+            || self.get_motion_group(id).is_some()
+            || self.motion_registrations().any(|entry| entry.id == id)
+            || self.motion_child_ids().contains(id)
+    }
+
+    pub(crate) fn motion_child_ids(&self) -> &HashSet<String> {
+        self.content
+            .motion_child_ids
+            .unwrap_or(&self.local_motion_child_ids)
             .get_or_init(|| {
-                let mut ids = HashSet::new();
-                ids.extend(self.content.motions.keys().cloned());
-                ids.extend(self.content.motion_groups.iter().map(|g| g.id.clone()));
-                ids.extend(self.motion_registrations().map(|r| r.id.clone()));
-                for clip in self.content.motions.values() {
-                    for track in &clip.tracks {
-                        ids.insert(track.id.clone());
-                        ids.extend(track.keys().map(|key| key.id.clone()));
-                    }
-                    ids.extend(clip.events.iter().map(|event| event.id.clone()));
-                    ids.extend(
-                        clip.skeletal
-                            .iter()
-                            .flat_map(|s| s.channels.timeline_ids())
-                            .map(str::to_owned),
-                    );
-                }
-                ids
+                self.content
+                    .motions
+                    .values()
+                    .flat_map(crate::state::motion_child_ids)
+                    .map(str::to_owned)
+                    .collect()
             })
-            .contains(id)
     }
 
     pub fn reference_identities(&self) -> &[ReferenceIdentity] {
@@ -236,7 +232,7 @@ impl Model<'_> {
             || self.binding_identity(id).is_some()
             || self.reference_identity(id).is_some()
             || self.get_glue_pair(id).is_some()
-            || self.motion_identity_exists(id)
+            || self.motion_child_ids().contains(id)
     }
     pub fn check_binding_ids(
         &self,
@@ -253,7 +249,7 @@ impl Model<'_> {
                 || base.contains(id.as_str())
                 || self.reference_identity(&id).is_some()
                 || self.get_glue_pair(&id).is_some()
-                || self.motion_identity_exists(&id)
+                || self.motion_child_ids().contains(&id)
             {
                 return Err(Status::error("DUPLICATE_ID", id));
             }

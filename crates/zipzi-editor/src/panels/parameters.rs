@@ -56,6 +56,7 @@ struct ParameterRow {
     input_dirty: bool,
     desired: Option<(u64, f32)>,
     view: Entity<ParameterRowView>,
+    _subscriptions: [Subscription; 2],
 }
 
 struct KeyformToolbarState {
@@ -170,7 +171,6 @@ pub struct ParametersPanel {
     rows_disabled: bool,
     owner_disabled: bool,
     scroll: UniformListScrollHandle,
-    subscriptions: Vec<Subscription>,
     drag: drag::ParameterDragState,
     sorting: Entity<SortState>,
     _sorting_observe: Subscription,
@@ -229,7 +229,6 @@ impl ParametersPanel {
                 rows_disabled: false,
                 owner_disabled: false,
                 scroll: UniformListScrollHandle::new(),
-                subscriptions: Vec::new(),
                 drag: Default::default(),
                 sorting,
                 _sorting_observe: sorting_observe,
@@ -341,6 +340,16 @@ impl ParametersPanel {
     ) -> Option<zipzi_editor_core::ParameterValue> {
         self.benchmark_track(crate::benchmark::parameter_overlay::track_parameter(), cx)
             .map(|(row, _, _)| row.parameter.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn row_input_in_test(&self, id: &str) -> Entity<InputState> {
+        self.rows
+            .iter()
+            .find(|row| row.parameter.id == id)
+            .unwrap()
+            .input
+            .clone()
     }
 
     #[cfg(test)]

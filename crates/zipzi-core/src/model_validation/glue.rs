@@ -1,6 +1,12 @@
 use super::*;
 impl Model<'_> {
     pub(crate) fn validate_glue(&self, glue: &Glue) -> Status {
+        self.validate_glue_fields(glue, false)
+    }
+    pub(crate) fn validate_admitted_glue(&self, glue: &Glue) -> Status {
+        self.validate_glue_fields(glue, true)
+    }
+    fn validate_glue_fields(&self, glue: &Glue, identities_validated: bool) -> Status {
         if !valid_uuid(&glue.id) {
             return Status::error("INVALID_ID", &glue.id);
         }
@@ -26,16 +32,17 @@ impl Model<'_> {
             .and_then(|id| self.get_mesh(id));
         let mut ids = HashSet::new();
         for pair in &glue.pairs {
-            if !valid_uuid(&pair.id)
-                || pair.id == glue.id
-                || glue.binding.as_ref().is_some_and(|b| {
-                    b.axes
-                        .iter()
-                        .any(|a| a.id == pair.id || a.samples.iter().any(|s| s.id == pair.id))
-                })
-                || !ids.insert(pair.id.as_str())
-                || (self.contains_id(&pair.id)
-                    && self.glue_pair_owner(&pair.id) != Some(glue.id.as_str()))
+            if !identities_validated
+                && (!valid_uuid(&pair.id)
+                    || pair.id == glue.id
+                    || glue.binding.as_ref().is_some_and(|b| {
+                        b.axes
+                            .iter()
+                            .any(|a| a.id == pair.id || a.samples.iter().any(|s| s.id == pair.id))
+                    })
+                    || !ids.insert(pair.id.as_str())
+                    || (self.contains_id(&pair.id)
+                        && self.glue_pair_owner(&pair.id) != Some(glue.id.as_str())))
             {
                 return Status::error("DUPLICATE_PAIR_ID", &pair.id);
             }

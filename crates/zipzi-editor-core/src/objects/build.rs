@@ -119,6 +119,10 @@ impl ObjectIndex {
         self.bindings.push(info);
     }
     pub fn build(m: &Model) -> Self {
+        Self::build_from_previous(m, None)
+    }
+
+    pub(crate) fn build_from_previous(m: &Model, previous: Option<&ObjectIndex>) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.object_index_build");
         use ObjectKind as K;
@@ -829,7 +833,7 @@ impl ObjectIndex {
                 s.objects.last_mut().unwrap().diagnostic = Some("Missing attachment".into());
             }
         }
-        s.build_influences();
+        s.build_influences(previous);
         s.refresh_combined_parameter_rows(m, &references);
         s
     }

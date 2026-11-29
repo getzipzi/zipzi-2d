@@ -159,6 +159,35 @@ fn bulk_motion_validation_excludes_only_the_current_clips_nested_keys() {
 }
 
 #[test]
+fn parameter_edits_use_motion_key_identities_from_their_own_snapshot() {
+    let mut initial = fixture();
+    initial.create_motion(clip()).unwrap();
+    let base = initial.freeze().unwrap().state;
+    assert!(base.contains_id(&id(102)));
+
+    let parameter = Parameter {
+        id: id(102),
+        ..Default::default()
+    };
+    let mut collision = base.builder();
+    collision.create_parameter(parameter.clone()).unwrap();
+    assert_eq!(collision.freeze().unwrap_err().code, "DUPLICATE_ID");
+
+    let mut replacement = clip();
+    replacement.tracks[0].initial.id = id(104);
+    let mut edit = base.builder();
+    edit.replace_motion(replacement).unwrap();
+    let changed = edit.freeze().unwrap().state;
+    assert!(changed.contains_id(&id(104)));
+    assert!(!changed.contains_id(&id(102)));
+    assert!(base.contains_id(&id(102)));
+    assert!(!base.contains_id(&id(104)));
+    let mut edit = changed.builder();
+    edit.create_parameter(parameter).unwrap();
+    edit.freeze().unwrap();
+}
+
+#[test]
 fn scoped_motion_replacement_reuses_layout_and_checks_identity_changes() {
     let mut d = fixture();
     let original = clip();

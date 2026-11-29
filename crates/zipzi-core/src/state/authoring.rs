@@ -151,6 +151,11 @@ impl DocumentState {
     pub fn contains_id(&self, id: &str) -> bool {
         self.content.model().contains_id(id)
     }
+    /// Check multiple identities against one immutable view and its lazy lookup tables.
+    pub fn identity_lookup(&self) -> impl Fn(&str) -> bool + '_ {
+        let model = self.content.model();
+        move |id| model.contains_id(id)
+    }
 }
 impl DocumentBuilder {
     pub fn validate_motion(&self, clip: &MotionClip) -> Status {

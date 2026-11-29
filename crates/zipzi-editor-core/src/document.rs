@@ -713,7 +713,10 @@ impl Document {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             *cache = Some((
                 self.projection_revision,
-                Arc::new(crate::ObjectIndex::build(&model)),
+                Arc::new(crate::ObjectIndex::build_from_previous(
+                    &model,
+                    cache.as_ref().map(|(_, index)| index.as_ref()),
+                )),
             ));
         }
         cache.as_ref().unwrap().1.clone()

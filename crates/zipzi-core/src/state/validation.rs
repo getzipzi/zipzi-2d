@@ -37,6 +37,7 @@ impl Content {
             expressions: RecordView::Shared(self.expressions.shared_map()),
             motion_order: self.motions.order_vec(),
             motions: RecordView::Shared(self.motions.shared_map()),
+            motion_child_ids: Some(&self.motions.cache),
             display_info: &self.display_info,
             editor_state: &self.editor_state,
             motion_groups: &self.motion_groups,
@@ -169,24 +170,6 @@ impl Content {
                 admit(entry.id.as_str())?;
             }
         }
-        for clip in self.motions.shared_map().values() {
-            for id in clip
-                .skeletal
-                .iter()
-                .flat_map(|motion| motion.channels.timeline_ids())
-            {
-                admit(id)?;
-            }
-            for track in &clip.tracks {
-                admit(track.id.as_str())?;
-                for key in track.keys() {
-                    admit(key.id.as_str())?;
-                }
-            }
-            for event in &clip.events {
-                admit(event.id.as_str())?;
-            }
-        }
         for pose in self.pose.iter() {
             for id in pose.entity_ids() {
                 admit(id)?;
@@ -207,6 +190,20 @@ impl Content {
             admit(attachment.id.as_str())?;
             if !valid_attachment_path(&attachment.path) || !paths.insert(&attachment.path) {
                 return Err(Status::error("INVALID_ATTACHMENT_PATH", &attachment.path));
+            }
+        }
+        if self.motions.shares_values(&base.motions) {
+            // The base admitted all motion children. Only collisions with other
+            // domains can have changed since then.
+            let children = model.motion_child_ids();
+            if let Some(id) = ids.iter().find(|id| children.contains(**id)) {
+                return Err(Status::error("DUPLICATE_ID", *id));
+            }
+        } else {
+            for clip in self.motions.shared_map().values() {
+                for id in motion_child_ids(clip) {
+                    admit(id)?;
+                }
             }
         }
         for path in self.missing_attachments.iter() {
@@ -272,7 +269,7 @@ impl Content {
             checked(model.validate_blend_binding(value))?;
         }
         for value in self.glues.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_glue(value))?;
+            checked(model.validate_admitted_glue(value))?;
         }
         for value in self.offscreens.shared_map().values().map(Arc::as_ref) {
             checked(model.validate_offscreen(value))?;

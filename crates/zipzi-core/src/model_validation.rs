@@ -45,7 +45,7 @@ pub(crate) struct Model<'a> {
     binding_id_index: OnceLock<HashMap<String, usize>>,
     reference_ids: OnceLock<Vec<ReferenceIdentity>>,
     base_ids: OnceLock<HashSet<String>>,
-    motion_ids: OnceLock<HashSet<String>>,
+    local_motion_child_ids: OnceLock<HashSet<String>>,
 }
 impl<'a> Model<'a> {
     pub fn new(content: ModelContent<'a>) -> Self {
@@ -59,7 +59,7 @@ impl<'a> Model<'a> {
             binding_id_index: OnceLock::new(),
             reference_ids: OnceLock::new(),
             base_ids: OnceLock::new(),
-            motion_ids: OnceLock::new(),
+            local_motion_child_ids: OnceLock::new(),
         }
     }
 }

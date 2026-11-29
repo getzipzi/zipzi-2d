@@ -562,7 +562,11 @@ impl Retained for PhysicsTarget {
         }
     }
 }
-fn records<T: Retained>(records: &Records<T>, ids: &[&str], cost: &mut Footprint) {
+fn records<T: Retained, Cache: Default>(
+    records: &Records<T, Cache>,
+    ids: &[&str],
+    cost: &mut Footprint,
+) {
     for id in ids {
         if let Some(value) = records.shared_map().get(*id) {
             value.retained(cost);

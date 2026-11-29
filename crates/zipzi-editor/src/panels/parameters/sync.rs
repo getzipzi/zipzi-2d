@@ -1,6 +1,5 @@
 //! Reconcile document changes without rebuilding unchanged row entities.
-//! Structure changes replace controls and subscriptions; value changes retain
-//! them, including focused drafts. Keep notification gates at each update site.
+//! Each row owns the controls and subscriptions for one parameter in one document.
 use super::*;
 
 impl ParametersPanel {
@@ -32,27 +31,12 @@ impl ParametersPanel {
                 }),
             )
         };
-        let by_id: HashMap<_, _> = self
-            .rows
-            .iter()
-            .map(|row| (row.parameter.id.as_str(), &row.parameter))
-            .collect();
         let structure_changed = self.document_id != document_id
             || self.rows.len() != parameters.len()
-            || parameters.iter().any(|parameter| {
-                by_id.get(parameter.id.as_str()).is_none_or(|old| {
-                    old.minimum != parameter.minimum
-                        || old.maximum != parameter.maximum
-                        || old.decimal_places != parameter.decimal_places
-                })
+            || self.rows.iter().zip(&parameters).any(|(row, parameter)| {
+                row.parameter.id != parameter.id || !row.accepts_range(parameter)
             });
-        let order_changed = self
-            .rows
-            .iter()
-            .zip(&parameters)
-            .any(|(row, parameter)| row.parameter.id != parameter.id);
         let layout_changed = structure_changed
-            || order_changed
             || self.visual_revision != revision
             || self
                 .rows
@@ -100,9 +84,39 @@ impl ParametersPanel {
         self.visual_selection = selection;
 
         if structure_changed {
-            self.rebuild_rows(document_id, parameters, visuals.as_ref(), window, cx);
+            if self.document_id != document_id {
+                self.rows.clear();
+                self.scroll = UniformListScrollHandle::new();
+            }
+            let mut previous = std::mem::take(&mut self.rows)
+                .into_iter()
+                .map(|row| (row.parameter.id.clone(), row))
+                .collect::<HashMap<_, _>>();
+            self.document_id = document_id;
+            self.rows = parameters
+                .into_iter()
+                .map(|parameter| {
+                    let visual = visuals
+                        .as_ref()
+                        .and_then(|values| values.get(&parameter.id));
+                    if let Some(mut row) = previous
+                        .remove(&parameter.id)
+                        .filter(|row| row.accepts_range(&parameter))
+                    {
+                        row.update(parameter, visual, window, cx);
+                        row
+                    } else {
+                        self.create_row(parameter, visual, window, cx)
+                    }
+                })
+                .collect();
         } else {
-            self.update_rows(parameters, visuals.as_ref(), order_changed, window, cx);
+            for (row, parameter) in self.rows.iter_mut().zip(parameters) {
+                let visual = visuals
+                    .as_ref()
+                    .and_then(|values| values.get(&parameter.id));
+                row.update(parameter, visual, window, cx);
+            }
         }
         if visuals_changed {
             self.refresh_binding_hints(&owner, cx);
@@ -115,181 +129,128 @@ impl ParametersPanel {
         self.sync_navigation(cx);
     }
 
-    fn rebuild_rows(
-        &mut self,
-        document_id: Option<DocumentId>,
-        parameters: Vec<ParameterValue>,
-        visuals: Option<&HashMap<String, ParameterVisual>>,
+    fn create_row(
+        &self,
+        parameter: ParameterValue,
+        visual: Option<&ParameterVisual>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.cancel_parameter_drag(window, cx);
-        self.document_id = document_id;
-        self.scroll = UniformListScrollHandle::new();
-        self.subscriptions.clear();
+    ) -> ParameterRow {
+        let document_id = self.document_id;
         let panel = cx.weak_entity();
-        self.rows = parameters
-            .into_iter()
-            .map(|parameter| {
-                let visual = visuals
-                    .and_then(|visuals| visuals.get(&parameter.id))
-                    .cloned()
-                    .unwrap_or_else(|| ParameterVisual {
-                        kind: Default::default(),
-                        repeat: false,
-                        keys: Vec::new(),
-                    });
-                let slider = cx.new(|_| {
-                    let span = parameter.maximum - parameter.minimum;
-                    SliderState::new()
-                        .min(parameter.minimum)
-                        .max(parameter.maximum)
-                        .step(
-                            10_f32
-                                .powi(-(parameter.decimal_places as i32))
-                                .min(span)
-                                .max(span / 1000.)
-                                .max(f32::EPSILON),
-                        )
-                        .default_value(parameter.value)
-                });
-                let input = cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .step(0.1)
-                        .default_value(format_value(parameter.value))
-                });
-                let number_input = cx.new(|cx| {
-                    SlideNumberInput::new(
-                        input.clone(),
-                        parameter.name.clone(),
-                        slide_number_options(&parameter, parameter.value, false),
+        let visual = visual.cloned().unwrap_or_else(|| ParameterVisual {
+            kind: Default::default(),
+            repeat: false,
+            keys: Vec::new(),
+        });
+        let slider = cx.new(|_| {
+            let span = parameter.maximum - parameter.minimum;
+            SliderState::new()
+                .min(parameter.minimum)
+                .max(parameter.maximum)
+                .step(
+                    10_f32
+                        .powi(-(parameter.decimal_places as i32))
+                        .min(span)
+                        .max(span / 1000.)
+                        .max(f32::EPSILON),
+                )
+                .default_value(parameter.value)
+        });
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .step(0.1)
+                .default_value(format_value(parameter.value))
+        });
+        let number_input = cx.new(|cx| {
+            SlideNumberInput::new(
+                input.clone(),
+                parameter.name.clone(),
+                slide_number_options(&parameter, parameter.value, false),
+                window,
+                cx,
+            )
+        });
+        let view = cx.new(|cx| ParameterRowView {
+            panel: panel.clone(),
+            document_id,
+            parameter: parameter.clone(),
+            visual: visual.clone(),
+            slider: slider.clone(),
+            input: input.clone(),
+            number_input: number_input.clone(),
+            disabled: self.rows_disabled,
+            summary: String::new(),
+            directly_related: false,
+            indirectly_related: false,
+            selected: false,
+            cursor: false,
+            depth: 0,
+            linked: None,
+            _observe: cx.observe(&slider, |_, _, cx| cx.notify()),
+            _partner_observe: None,
+            sorting: self.sorting.clone(),
+            _sorting_observe: cx.observe(&self.sorting, |_, _, cx| cx.notify()),
+        });
+        let parameter_id = parameter.id.clone();
+        let slide_subscription = cx.subscribe_in(
+            &number_input,
+            window,
+            move |this: &mut Self, source, event: &SlideNumberChange, window, cx| {
+                let Some(document_id) = document_id else {
+                    return;
+                };
+                if this
+                    .rows
+                    .iter()
+                    .any(|row| row.parameter.id == parameter_id && &row.number_input == source)
+                {
+                    this.apply_values(
+                        document_id,
+                        &[(parameter_id.clone(), event.0 as f32)],
                         window,
                         cx,
-                    )
-                });
-                let view = cx.new(|cx| ParameterRowView {
-                    panel: panel.clone(),
-                    document_id,
-                    parameter: parameter.clone(),
-                    visual: visual.clone(),
-                    slider: slider.clone(),
-                    input: input.clone(),
-                    number_input: number_input.clone(),
-                    disabled: self.rows_disabled,
-                    summary: String::new(),
-                    directly_related: false,
-                    indirectly_related: false,
-                    selected: false,
-                    cursor: false,
-                    depth: 0,
-                    linked: None,
-                    _observe: cx.observe(&slider, |_, _, cx| cx.notify()),
-                    _partner_observe: None,
-                    sorting: self.sorting.clone(),
-                    _sorting_observe: cx.observe(&self.sorting, |_, _, cx| cx.notify()),
-                });
-                ParameterRow {
-                    view,
-                    parameter,
-                    visual,
-                    slider,
-                    input,
-                    number_input,
-                    input_dirty: false,
-                    desired: None,
+                    );
                 }
-            })
-            .collect();
-        for row in &self.rows {
-            let parameter_id = row.parameter.id.clone();
-            self.subscriptions.push(cx.subscribe_in(
-                &row.number_input,
-                window,
-                move |this: &mut Self, source, event: &SlideNumberChange, window, cx| {
-                    let Some(document_id) = document_id else {
-                        return;
-                    };
-                    if this
-                        .rows
-                        .iter()
-                        .any(|row| row.parameter.id == parameter_id && &row.number_input == source)
-                    {
-                        this.apply_values(
-                            document_id,
-                            &[(parameter_id.clone(), event.0 as f32)],
-                            window,
-                            cx,
-                        );
-                    }
-                },
-            ));
-            let input = row.input.clone();
-            let parameter_id = row.parameter.id.clone();
-            let input_subscription = cx.subscribe_in(
-                &input,
-                window,
-                move |this: &mut Self, source, event: &InputEvent, window, cx| {
-                    let Some(document_id) = document_id else {
-                        return;
-                    };
-                    if this.document_id != Some(document_id) {
-                        return;
-                    }
-                    let Some(row) = this
-                        .rows
-                        .iter_mut()
-                        .find(|row| row.parameter.id == parameter_id && &row.input == source)
-                    else {
-                        return;
-                    };
-                    match event {
-                        InputEvent::Change => row.input_dirty = true,
-                        InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                            this.commit_input(document_id, &parameter_id, window, cx)
-                        }
-                        InputEvent::Focus => {}
-                    }
-                },
-            );
-            self.subscriptions.push(input_subscription);
-        }
-    }
-
-    fn update_rows(
-        &mut self,
-        parameters: Vec<ParameterValue>,
-        visuals: Option<&HashMap<String, ParameterVisual>>,
-        order_changed: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if order_changed {
-            let ranks: HashMap<_, _> = parameters
-                .iter()
-                .enumerate()
-                .map(|(index, parameter)| (parameter.id.as_str(), index))
-                .collect();
-            self.rows
-                .sort_by_key(|row| ranks[row.parameter.id.as_str()]);
-        }
-        for (row, parameter) in self.rows.iter_mut().zip(parameters) {
-            if let Some(visual) = visuals.and_then(|v| v.get(&parameter.id)) {
-                if row.visual != *visual {
-                    row.visual = visual.clone();
-                    row.view.update(cx, |view, cx| {
-                        view.visual = visual.clone();
-                        cx.notify();
-                    });
+            },
+        );
+        let parameter_id = parameter.id.clone();
+        let input_subscription = cx.subscribe_in(
+            &input,
+            window,
+            move |this: &mut Self, source, event: &InputEvent, window, cx| {
+                let Some(document_id) = document_id else {
+                    return;
+                };
+                if this.document_id != Some(document_id) {
+                    return;
                 }
-            }
-            row.view.update(cx, |view, cx| {
-                if view.parameter != parameter {
-                    view.parameter = parameter.clone();
-                    cx.notify();
+                let Some(row) = this
+                    .rows
+                    .iter_mut()
+                    .find(|row| row.parameter.id == parameter_id && &row.input == source)
+                else {
+                    return;
+                };
+                match event {
+                    InputEvent::Change => row.input_dirty = true,
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                        this.commit_input(document_id, &parameter_id, window, cx)
+                    }
+                    InputEvent::Focus => {}
                 }
-            });
-            row.parameter = parameter;
-            row.sync_value_display(true, window, cx);
+            },
+        );
+        ParameterRow {
+            view,
+            parameter,
+            visual,
+            slider,
+            input,
+            number_input,
+            input_dirty: false,
+            desired: None,
+            _subscriptions: [slide_subscription, input_subscription],
         }
     }
 
@@ -317,6 +278,13 @@ impl ParametersPanel {
                 let indirectly_related = selection
                     .iter()
                     .any(|r| bindings.indirect.iter().any(|path| &path.target == r));
+                let view = row.view.read(cx);
+                if view.directly_related == directly_related
+                    && view.indirectly_related == indirectly_related
+                    && view.summary == summary
+                {
+                    continue;
+                }
                 row.view.update(cx, |v, cx| {
                     v.directly_related = directly_related;
                     v.indirectly_related = indirectly_related;
@@ -325,5 +293,37 @@ impl ParametersPanel {
                 });
             }
         }
+    }
+}
+
+impl ParameterRow {
+    fn accepts_range(&self, parameter: &ParameterValue) -> bool {
+        self.parameter.minimum == parameter.minimum
+            && self.parameter.maximum == parameter.maximum
+            && self.parameter.decimal_places == parameter.decimal_places
+    }
+
+    fn update(
+        &mut self,
+        parameter: ParameterValue,
+        visual: Option<&ParameterVisual>,
+        window: &mut Window,
+        cx: &mut Context<ParametersPanel>,
+    ) {
+        let visual = visual.filter(|visual| self.visual != **visual);
+        if self.view.read(cx).parameter != parameter || visual.is_some() {
+            if let Some(visual) = visual {
+                self.visual = visual.clone();
+            }
+            self.view.update(cx, |view, cx| {
+                view.parameter = parameter.clone();
+                if let Some(visual) = visual {
+                    view.visual = visual.clone();
+                }
+                cx.notify();
+            });
+        }
+        self.parameter = parameter;
+        self.sync_value_display(true, window, cx);
     }
 }

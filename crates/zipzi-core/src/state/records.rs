@@ -6,21 +6,23 @@ use std::{
 
 /// Directory and order detach separately. Reading/deleting never clones payloads.
 #[derive(Debug, Clone)]
-pub(super) struct Records<T> {
+pub(super) struct Records<T, Cache = ()> {
+    pub(super) cache: Cache,
     values: Arc<HashMap<String, Arc<T>>>,
     order: Arc<Vec<String>>,
 }
 
-impl<T> Default for Records<T> {
+impl<T, Cache: Default> Default for Records<T, Cache> {
     fn default() -> Self {
         Self {
+            cache: Cache::default(),
             values: Arc::default(),
             order: Arc::default(),
         }
     }
 }
 
-impl<T> Records<T> {
+impl<T, Cache: Default> Records<T, Cache> {
     pub fn shared_map(&self) -> &HashMap<String, Arc<T>> {
         &self.values
     }
@@ -58,30 +60,37 @@ impl<T> Records<T> {
     pub fn order(&self) -> &[String] {
         &self.order
     }
+    // The derived index belongs to the values, independent of their display order.
+    fn values_mut(&mut self) -> &mut HashMap<String, Arc<T>> {
+        self.cache = Cache::default();
+        Arc::make_mut(&mut self.values)
+    }
+
     pub fn insert(&mut self, id: String, value: T) {
         if !self.values.contains_key(&id) {
             Arc::make_mut(&mut self.order).push(id.clone());
         }
-        Arc::make_mut(&mut self.values).insert(id, Arc::new(value));
+        self.values_mut().insert(id, Arc::new(value));
     }
     pub fn remove_many(&mut self, ids: &[String]) {
         if ids.is_empty() {
             return;
         }
-        let values = Arc::make_mut(&mut self.values);
+        let values = self.values_mut();
         for id in ids {
             values.remove(id);
         }
+        let values = &self.values;
         Arc::make_mut(&mut self.order).retain(|id| values.contains_key(id));
     }
 
     pub fn remove(&mut self, id: &str) {
-        Arc::make_mut(&mut self.values).remove(id);
+        self.values_mut().remove(id);
         Arc::make_mut(&mut self.order).retain(|entry| entry != id);
     }
 }
 
-impl<T: PartialEq> Records<T> {
+impl<T: PartialEq, Cache: Default> Records<T, Cache> {
     pub fn replace_all(
         &mut self,
         records: Vec<(String, T)>,
@@ -157,10 +166,8 @@ impl<T: PartialEq> Records<T> {
     }
 }
 
-impl<T: Clone> Records<T> {
+impl<T: Clone, Cache: Default> Records<T, Cache> {
     pub(super) fn get_mut(&mut self, id: &str) -> Option<&mut T> {
-        Arc::make_mut(&mut self.values)
-            .get_mut(id)
-            .map(Arc::make_mut)
+        self.values_mut().get_mut(id).map(Arc::make_mut)
     }
 }

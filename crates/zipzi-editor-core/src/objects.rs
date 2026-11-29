@@ -52,6 +52,7 @@ struct ObjectStructure {
     incoming: HashMap<ObjectRef, Vec<usize>>,
     binding_slots: HashMap<ObjectRef, usize>,
     parameters: HashMap<String, ParameterBindings>,
+    influence_children: HashMap<ObjectRef, Vec<ObjectRef>>,
 }
 impl ObjectIndex {
     /// A manual topology transfer preserves objects, bindings and relationships.
@@ -88,11 +89,8 @@ impl ObjectIndex {
             .map(|&i| &self.bindings[i])
     }
     pub fn parameter(&self, id: &str) -> &ParameterBindings {
-        static EMPTY: ParameterBindings = ParameterBindings {
-            regular: Vec::new(),
-            blend: Vec::new(),
-            indirect: Vec::new(),
-        };
+        static EMPTY: std::sync::LazyLock<ParameterBindings> =
+            std::sync::LazyLock::new(Default::default);
         self.structure.parameters.get(id).unwrap_or(&EMPTY)
     }
     pub fn outgoing(&self, r: &ObjectRef) -> impl Iterator<Item = &Relation> {

@@ -57,6 +57,7 @@ use crate::types::*;
 use crate::{
     document::valid_uuid, document::validate_parameter_range, ModelSetup, Parameter, Status,
 };
+pub(crate) use motions::motion_child_ids;
 use records::Records;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -80,7 +81,7 @@ struct Content {
     glues: Records<Glue>,
     offscreens: Records<Offscreen>,
     expressions: Records<ExpressionAsset>,
-    motions: Records<MotionClip>,
+    motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
     bones: Records<crate::skeleton::BoneRecord>,
     slots: Records<crate::skeleton::Slot>,
     skins: Records<crate::skeleton::SkinRecord>,

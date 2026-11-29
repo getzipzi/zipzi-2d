@@ -7,10 +7,15 @@ use crate::BindingAxisEditing;
 
 impl DocumentBuilder {
     fn binding_metadata_ids(&self) -> Vec<String> {
+        let flags = &self.editor_state().objects;
+        if flags.is_empty() {
+            return Vec::new();
+        }
         self.content
             .model()
             .binding_identities()
             .iter()
+            .filter(|identity| flags.contains_key(&identity.id))
             .map(|i| i.id.clone())
             .collect()
     }

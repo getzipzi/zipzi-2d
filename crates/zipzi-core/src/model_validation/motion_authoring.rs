@@ -1250,6 +1250,7 @@ impl<'a, 'b> MotionWorkspace<'a, 'b> {
     fn model(&self) -> Model<'_> {
         Model::new(ModelContent {
             motions: RecordView::Shared(&self.content.motions),
+            motion_child_ids: None,
             motion_order: &self.content.motion_order,
             motion_groups: &self.content.motion_groups,
             motion_roots: &self.content.motion_roots,

@@ -128,8 +128,9 @@ impl crate::OperationResult {
         let after = preview.snapshot().snapshot.document();
         let writes = &self.receipt.writes;
         let mut created = Vec::new();
+        let existed = before.identity_lookup();
         let mut add = |kind, id: &str| {
-            if !before.contains_id(id) {
+            if !existed(id) {
                 created.push(ObjectRef::new(kind, id));
             }
         };

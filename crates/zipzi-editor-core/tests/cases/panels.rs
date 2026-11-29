@@ -203,7 +203,7 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
         })
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
-    let doc = Document::open(&saved.path)?;
+    let mut doc = Document::open(&saved.path)?;
     let index = doc.object_index();
     let summary = index.parameter(&p);
     let deformer = index.get(&ObjectRef::new(K::Deformer, &parent)).unwrap();
@@ -239,6 +239,30 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
         doc.part_tree()
             .iter()
             .any(|n| n.kind == zipzi_editor_core::TreeNodeKind::Group)
+    );
+    doc.select_object(ObjectRef::new(K::Deformer, &parent))?;
+    doc.set_preview_parameter(&p, 0.)?;
+    doc.edit_selected_parameter_keyforms(
+        &p,
+        zipzi_editor_core::ParameterKeyformAction::AddCurrent,
+    )?;
+    let updated = doc.object_index();
+    assert!(std::ptr::eq(
+        summary.indirect.as_slice(),
+        updated.parameter(&p).indirect.as_slice()
+    ));
+
+    doc.select_object(ObjectRef::new(K::Deformer, &child))?;
+    doc.edit_selected_parameter_keyforms(
+        &p,
+        zipzi_editor_core::ParameterKeyformAction::AddCurrent,
+    )?;
+    let extended = doc.object_index();
+    assert_eq!(extended.parameter(&p).direct_count(&extended), 2);
+    let rebuilt = zipzi_editor_core::ObjectIndex::build(&doc.skeletal_document());
+    assert_eq!(
+        extended.parameter(&p).indirect,
+        rebuilt.parameter(&p).indirect
     );
     Ok(())
 }

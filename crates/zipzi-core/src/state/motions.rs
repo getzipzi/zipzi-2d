@@ -3,12 +3,13 @@ use crate::skeleton::{LegacyRigClip, SkeletalEvent, SkeletalMotion};
 use std::collections::HashSet;
 
 pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
-    std::iter::once(clip.id.as_str())
-        .chain(
-            clip.tracks.iter().flat_map(|t| {
-                std::iter::once(t.id.as_str()).chain(t.keys().map(|k| k.id.as_str()))
-            }),
-        )
+    std::iter::once(clip.id.as_str()).chain(motion_child_ids(clip))
+}
+
+pub(crate) fn motion_child_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
+    clip.tracks
+        .iter()
+        .flat_map(|t| std::iter::once(t.id.as_str()).chain(t.keys().map(|k| k.id.as_str())))
         .chain(clip.events.iter().map(|e| e.id.as_str()))
         .chain(clip.skeletal.iter().flat_map(|s| s.channels.timeline_ids()))
 }

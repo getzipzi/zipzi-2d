@@ -138,15 +138,13 @@ impl Document {
         action: ParameterKeyformAction,
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
-        let parameter = self
-            .parameters()
-            .into_iter()
-            .find(|parameter| parameter.id == parameter_id)
+        let source = self.session.capture_authoring();
+        let document = source.captured.snapshot.document();
+        let parameter = document
+            .parameter(parameter_id)
             .ok_or_else(|| anyhow::anyhow!("Parameter no longer exists"))?;
         ensure!(
-            self.model()
-                .parameter(parameter_id)
-                .is_some_and(|parameter| parameter.kind == zipzi_core::ParameterKind::Normal),
+            parameter.kind == zipzi_core::ParameterKind::Normal,
             "Only normal parameters support ordinary keyforms"
         );
         let targets: Vec<_> = self
@@ -163,20 +161,22 @@ impl Document {
             .collect();
         ensure!(!targets.is_empty(), "Select an editable object first");
 
-        let version = self.session.version();
-        let mut edit = self.session.begin_draft(
-            match action {
-                ParameterKeyformAction::AddCurrent => "Add parameter keyform",
-                ParameterKeyformAction::DeleteCurrent => "Delete parameter keyform",
-                ParameterKeyformAction::AddEndpoints => "Add parameter endpoint keyforms",
-                ParameterKeyformAction::AddEndpointsAndMidpoint => {
-                    "Add parameter endpoint and midpoint keyforms"
-                }
-                ParameterKeyformAction::DeleteAll => "Delete all parameter keyforms",
-            },
-            Some(version),
-        )?;
-        let value = parameter.value;
+        let mut edit = source.begin_draft(match action {
+            ParameterKeyformAction::AddCurrent => "Add parameter keyform",
+            ParameterKeyformAction::DeleteCurrent => "Delete parameter keyform",
+            ParameterKeyformAction::AddEndpoints => "Add parameter endpoint keyforms",
+            ParameterKeyformAction::AddEndpointsAndMidpoint => {
+                "Add parameter endpoint and midpoint keyforms"
+            }
+            ParameterKeyformAction::DeleteAll => "Delete all parameter keyforms",
+        })?;
+        let value = self
+            .session
+            .preview_values()
+            .get(parameter_id)
+            .copied()
+            .unwrap_or(parameter.default_value)
+            .clamp(parameter.minimum, parameter.maximum);
         let mut added_values = match action {
             ParameterKeyformAction::AddCurrent => vec![value],
             ParameterKeyformAction::AddEndpoints => {
@@ -194,17 +194,16 @@ impl Document {
         let changed = edit.apply(|candidate| {
             let mut changed = 0usize;
             for target in &targets {
-                let existing = {
-                    let document = candidate.read_document()?;
-                    match target.kind {
-                        ObjectKind::Mesh => document
-                            .binding_for_mesh(&target.id)
-                            .map(|binding| (binding.id.clone(), binding.axes.clone())),
-                        ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone => document
-                            .binding_for_scene(&target.id)
-                            .map(|binding| (binding.id.clone(), binding.axes.clone())),
-                        _ => None,
-                    }
+                // Each distinct selected target owns its grid. Earlier target edits in
+                // this batch cannot change the binding or axes looked up here.
+                let existing = match target.kind {
+                    ObjectKind::Mesh => document
+                        .binding_for_mesh(&target.id)
+                        .map(|binding| (binding.id.clone(), binding.axes.as_slice())),
+                    ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone => document
+                        .binding_for_scene(&target.id)
+                        .map(|binding| (binding.id.clone(), binding.axes.as_slice())),
+                    _ => None,
                 };
                 let (binding_id, axes) = if let Some(existing) = existing {
                     existing
@@ -222,7 +221,7 @@ impl Document {
                         Default::default(),
                         &Default::default(),
                     )?;
-                    (id, Vec::new())
+                    (id, &[][..])
                 } else {
                     continue;
                 };

@@ -126,6 +126,17 @@ fn creation_keeps_rename_and_creation_in_separate_history(cx: &mut TestAppContex
 fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(3).unwrap();
     let h = setup_with_document(cx, document, assets);
+    let anchor = h.view.read_with(cx, |view, _| {
+        view.editor.document().unwrap().parameters()[0].id.clone()
+    });
+    let anchor_input = h.view.read_with(cx, |view, cx| {
+        view.dock
+            .as_ref()
+            .unwrap()
+            .parameters
+            .read(cx)
+            .row_input_in_test(&anchor)
+    });
     for source in [
         CommandSource::Direct,
         CommandSource::NativeMenu,
@@ -149,6 +160,17 @@ fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut Tes
         cx.run_until_parked();
         cx.update_window(h.window, |_, window, cx| {
             window.render_frame(cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .parameters
+                    .read(cx)
+                    .row_input_in_test(&anchor),
+                anchor_input
+            );
             let doc = h.view.read(cx).editor.document().unwrap();
             assert_eq!(
                 doc.parameters()[1].id,
