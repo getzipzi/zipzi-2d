@@ -270,6 +270,23 @@ current preview accepted by the Editor (polled at 5 ms). Import, fixture setup
 and undo are outside these timings. Keep the bone, viewport size and zoom,
 display settings and requested input rate fixed when comparing Release builds.
 
+The same runner exercises these grips in two other workspaces. In the command
+above replace `ZIPZI_BENCH_BONE_DRAGS=1` with one of the following settings,
+and give each run its own output directory.
+
+| Interaction | Settings for the c474 fixture |
+| --- | --- |
+| Animation clip keys, at frame zero of *angry* | `ZIPZI_BENCH_ANIMATION_BONE_DRAGS=1 ZIPZI_BENCH_BONE=bone ZIPZI_BENCH_MOTION=angry ZIPZI_BENCH_TIME=0` |
+| Modeling bone keyforms and Parameter slider | `ZIPZI_BENCH_BONE_PARAM_DRAGS=1 ZIPZI_BENCH_BONE=bone ZIPZI_BENCH_BONE_PARAM_COUNT=96` |
+
+The Modeling fixture binds the chosen bone and editable descendants to one
+parameter in a single edit. The count defaults to 16 and is limited by available
+descendants. Read the actual count in `bone-param-fixture.json`. The three grip
+cases verify the committed keyform and its restoration on Undo. The fourth
+case drags the parameter slider and checks that visible artwork moves.
+See the [c474 Animation and parameter-bound Modeling measurements](../../docs/archive/benchmarks/2026-11-29-bone-drags.md)
+for the paired Release results, viewport sizes and input-to-presentation timings.
+
 ## Windows GPUI CPU and image-upload diagnosis
 
 For ordinary Mesh control-point dragging, use `ZIPZI_BENCH_DEFORMATIONS=1`.

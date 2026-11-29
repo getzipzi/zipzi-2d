@@ -17,6 +17,7 @@ pub fn skin_vertex<'a>(influences: impl Iterator<Item = (&'a BoneWorld, Vec2, f3
 struct Influence {
     bone: usize,
     weight: f32,
+    local: Vec2,
 }
 
 #[derive(Clone, Debug)]
@@ -85,6 +86,7 @@ impl PreparedSkinning {
                 influences.push(Influence {
                     bone,
                     weight: bind.weight,
+                    local: bind.local,
                 });
             }
             vertices.push(VertexBinding {
@@ -96,6 +98,20 @@ impl PreparedSkinning {
             vertices,
             influences,
         })
+    }
+
+    /// Use the packed bind points when the mesh still owns the admitted skinning
+    /// and neither a shape keyform nor a deform channel displaced these points.
+    pub(super) fn apply_bind_points(&self, worlds: &[BoneWorld], positions: &mut [Vec2]) {
+        let mut start = 0;
+        for (point, vertex) in positions.iter_mut().zip(&self.vertices) {
+            *point = skin_vertex(
+                self.influences[start..vertex.end]
+                    .iter()
+                    .map(|i| (&worlds[i.bone], i.local, i.weight)),
+            );
+            start = vertex.end;
+        }
     }
 
     pub(super) fn apply(

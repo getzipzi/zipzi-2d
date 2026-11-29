@@ -104,6 +104,129 @@ impl TimelineRow {
     }
 }
 
+/// Persistent track lookup map that shares unchanged tracks across incremental
+/// value edits without cloning the full track table on every move.
+#[derive(Debug, Clone, Default)]
+pub struct TimelineTrackMap {
+    base: Arc<HashMap<String, Arc<TimelineTrack>>>,
+    overrides: HashMap<String, Arc<TimelineTrack>>,
+}
+
+impl TimelineTrackMap {
+    pub fn get(&self, id: &str) -> Option<&Arc<TimelineTrack>> {
+        self.overrides.get(id).or_else(|| self.base.get(id))
+    }
+
+    pub fn contains_key(&self, id: &str) -> bool {
+        self.overrides.contains_key(id) || self.base.contains_key(id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.base.is_empty() && self.overrides.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        if self.overrides.is_empty() {
+            self.base.len()
+        } else {
+            self.base.len()
+                + self
+                    .overrides
+                    .keys()
+                    .filter(|key| !self.base.contains_key(*key))
+                    .count()
+        }
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Arc<TimelineTrack>> {
+        let overrides = &self.overrides;
+        overrides.values().chain(
+            self.base
+                .iter()
+                .filter(move |(id, _)| !overrides.contains_key(*id))
+                .map(|(_, track)| track),
+        )
+    }
+
+    fn insert(&mut self, id: String, track: Arc<TimelineTrack>) {
+        if self.overrides.is_empty() {
+            if let Some(base) = Arc::get_mut(&mut self.base) {
+                base.insert(id, track);
+                return;
+            }
+        }
+        self.overrides.insert(id, track);
+    }
+}
+
+impl std::ops::Index<&str> for TimelineTrackMap {
+    type Output = Arc<TimelineTrack>;
+    fn index(&self, id: &str) -> &Self::Output {
+        self.get(id).expect("no entry found for track id")
+    }
+}
+
+impl std::ops::Index<&String> for TimelineTrackMap {
+    type Output = Arc<TimelineTrack>;
+    fn index(&self, id: &String) -> &Self::Output {
+        self.get(id.as_str()).expect("no entry found for track id")
+    }
+}
+
+/// Ordered channels shared by snapshots, with sparse updates for live curve ranges.
+#[derive(Debug, Clone, Default)]
+pub struct TimelineChannels {
+    base: Arc<Vec<TimelineChannel>>,
+    updated: HashMap<usize, TimelineChannel>,
+}
+
+impl TimelineChannels {
+    pub fn len(&self) -> usize {
+        self.base.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.base.is_empty()
+    }
+
+    pub fn get(&self, index: usize) -> Option<&TimelineChannel> {
+        self.updated.get(&index).or_else(|| self.base.get(index))
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &TimelineChannel> + DoubleEndedIterator {
+        self.base
+            .iter()
+            .enumerate()
+            .map(|(index, channel)| self.updated.get(&index).unwrap_or(channel))
+    }
+
+    fn update(&mut self, index: usize, edit: impl FnOnce(&mut TimelineChannel)) {
+        if self.updated.is_empty()
+            && let Some(base) = Arc::get_mut(&mut self.base)
+        {
+            edit(&mut base[index]);
+        } else {
+            edit(
+                self.updated
+                    .entry(index)
+                    .or_insert_with(|| self.base[index].clone()),
+            );
+        }
+    }
+
+    fn push(&mut self, channel: TimelineChannel) {
+        Arc::make_mut(&mut self.base).push(channel);
+    }
+}
+
+impl std::ops::Index<usize> for TimelineChannels {
+    type Output = TimelineChannel;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        self.get(index).expect("invalid timeline channel index")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TimelineProjection {
     pub clip_id: String,
@@ -112,8 +235,9 @@ pub struct TimelineProjection {
     pub fps: f32,
     pub restricted_beziers: bool,
     pub editable: bool,
-    pub channels: Arc<Vec<TimelineChannel>>,
-    pub tracks: HashMap<String, Arc<TimelineTrack>>,
+    pub channels: Arc<TimelineChannels>,
+    channel_indices: Arc<HashMap<TimelineChannelId, usize>>,
+    pub tracks: TimelineTrackMap,
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
     bone_preview: Option<Arc<TimelineBonePreview>>,
@@ -183,6 +307,20 @@ impl TimelineBonePreview {
     }
 }
 
+fn bone_curve_range(curve: &ScalarCurve, channel: BoneChannel) -> (f32, f32) {
+    let neutral = channel.neutral();
+    std::iter::once(&curve.initial)
+        .chain(
+            curve
+                .segments
+                .iter()
+                .flat_map(|s| s.interior.iter().chain(std::iter::once(&s.end))),
+        )
+        .fold((neutral, neutral), |(min, max), point| {
+            (min.min(point.value), max.max(point.value))
+        })
+}
+
 impl TimelineProjection {
     /// Numeric channel edits keep key identities, times and row layout intact.
     /// Share that structure and every unchanged track with earlier projections.
@@ -193,13 +331,16 @@ impl TimelineProjection {
     ) -> Option<Self> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_incremental_projection");
-        if self.bone_preview.is_some()
-            || previous.id != next.id
+        if previous.id != next.id
+            || previous.duration != next.duration
             || previous.tracks.len() != next.tracks.len()
             || previous.track_order != next.track_order
             || previous.restricted_beziers != next.restricted_beziers
             || previous.fps != next.fps
-            || previous.skeletal != next.skeletal
+            || previous.events.len() != next.events.len()
+            || (!(previous.events.is_empty()
+                || std::ptr::eq(previous.events.as_slice(), next.events.as_slice()))
+                && previous.events != next.events)
         {
             return None;
         }
@@ -210,6 +351,9 @@ impl TimelineProjection {
             }
             if before.initial == track.initial && Arc::ptr_eq(&before.segments, &track.segments) {
                 continue;
+            }
+            if self.bone_preview.is_some() {
+                return None;
             }
             let existing = self.tracks.get(&track.id)?;
             let points: Vec<_> = track.keys().collect();
@@ -260,6 +404,74 @@ impl TimelineProjection {
             changed.curve = Some(curve);
             result.tracks.insert(track.id.clone(), Arc::new(changed));
         }
+        match (&previous.skeletal, &next.skeletal) {
+            (None, None) => {}
+            (Some(prev_sk), Some(next_sk)) => {
+                if !Arc::ptr_eq(&prev_sk.channels, &next_sk.channels) {
+                    let old_c = &prev_sk.channels;
+                    let new_c = &next_sk.channels;
+                    if old_c.scalars.len() != new_c.scalars.len()
+                        || old_c.attachments != new_c.attachments
+                        || old_c.physics_resets != new_c.physics_resets
+                        || old_c.draw_order != new_c.draw_order
+                        || old_c.sequences != new_c.sequences
+                        || old_c.deforms != new_c.deforms
+                    {
+                        return None;
+                    }
+                    for (before, track) in old_c.scalars.iter().zip(&new_c.scalars) {
+                        if before.id != track.id
+                            || before.target != track.target
+                            || before.channel != track.channel
+                        {
+                            return None;
+                        }
+                        if before.initial_key_id == track.initial_key_id
+                            && before.curve.initial == track.curve.initial
+                            && Arc::ptr_eq(&before.curve.segments, &track.curve.segments)
+                        {
+                            continue;
+                        }
+                        let Channel::Bone(bone_channel) = track.channel else {
+                            return None;
+                        };
+                        let existing = self.tracks.get(&track.id)?;
+                        let points: Vec<_> = track.keys().collect();
+                        if points.len() != existing.keys.len()
+                            || points.iter().zip(&existing.keys).any(|((id, point), key)| {
+                                *id != key.reference.key_id || f64::from(point.time) != key.time
+                            })
+                        {
+                            return None;
+                        }
+                        let mut changed = (**existing).clone();
+                        for ((_, point), key) in points.iter().zip(&mut changed.keys) {
+                            key.value = point.value;
+                        }
+                        for (index, segment) in track.curve.segments.iter().enumerate() {
+                            let key = &mut changed.keys[index];
+                            key.outgoing_sampled = !segment.stepped && !segment.interior.is_empty();
+                            key.outgoing = if key.outgoing_sampled {
+                                None
+                            } else if segment.stepped {
+                                Some(MotionInterpolation::Stepped)
+                            } else {
+                                Some(MotionInterpolation::Linear)
+                            };
+                        }
+                        changed.bone_curve = Some(track.curve.clone());
+                        let range = Some(bone_curve_range(&track.curve, bone_channel));
+                        let index = result.channel_index(&existing.channel)?;
+                        if result.channels[index].curve_range != range {
+                            Arc::make_mut(&mut result.channels)
+                                .update(index, |channel| channel.curve_range = range);
+                        }
+                        result.tracks.insert(track.id.clone(), Arc::new(changed));
+                    }
+                }
+            }
+            _ => return None,
+        }
         Some(result)
     }
 
@@ -280,8 +492,9 @@ impl TimelineProjection {
             fps: clip.fps,
             restricted_beziers: clip.restricted_beziers,
             editable: !clip.has_extensions(),
-            channels: Arc::new(vec![]),
-            tracks: HashMap::new(),
+            channels: Arc::default(),
+            channel_indices: Arc::new(HashMap::new()),
+            tracks: TimelineTrackMap::default(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
             bone_preview: TimelineBonePreview::new(&model, clip).map(Arc::new),
@@ -458,12 +671,12 @@ impl TimelineProjection {
                 .collect();
             result.display_end = result.display_end.max(f64::from(all.last().unwrap().time));
             if monotonic.iter().any(|value| !value) {
-                Arc::make_mut(&mut result.channels)
-                    .iter_mut()
-                    .find(|c| c.id == channel)
-                    .unwrap()
-                    .diagnostics
-                    .push(TimelineDiagnostic::NonMonotonicBezier);
+                let index = result.channel_indices[&channel];
+                Arc::make_mut(&mut result.channels).update(index, |channel| {
+                    channel
+                        .diagnostics
+                        .push(TimelineDiagnostic::NonMonotonicBezier);
+                });
             }
             result.tracks.insert(
                 track.id.clone(),
@@ -591,7 +804,7 @@ impl TimelineProjection {
                 );
             } else {
                 let id = channel.id.clone();
-                Arc::make_mut(&mut self.channels).push(channel);
+                self.push_channel(channel);
                 self.append_channel(&id, 1);
             }
         }
@@ -632,20 +845,7 @@ impl TimelineProjection {
                     ),
                     runtime_id: String::new(),
                     range: None,
-                    curve_range: track.map(|track| {
-                        let curve = &track.curve;
-                        let neutral = channel.neutral();
-                        std::iter::once(&curve.initial)
-                            .chain(
-                                curve
-                                    .segments
-                                    .iter()
-                                    .flat_map(|s| s.interior.iter().chain(std::iter::once(&s.end))),
-                            )
-                            .fold((neutral, neutral), |(min, max), point| {
-                                (min.min(point.value), max.max(point.value))
-                            })
-                    }),
+                    curve_range: track.map(|track| bone_curve_range(&track.curve, channel)),
                     default_value: channel.value(bone.setup),
                     tracks: track.into_iter().map(|track| track.id.clone()).collect(),
                     editable: self.editable
@@ -665,7 +865,7 @@ impl TimelineProjection {
                             .map(|(id, point)| (id, point.time, point.value)),
                     );
                 } else {
-                    Arc::make_mut(&mut self.channels).push(channel);
+                    self.push_channel(channel);
                     self.append_channel(&id, 1);
                 }
             }
@@ -856,7 +1056,7 @@ impl TimelineProjection {
             .collect();
         let channel_id = channel.id.clone();
         let editable = channel.editable;
-        Arc::make_mut(&mut self.channels).push(channel);
+        self.push_channel(channel);
         self.tracks.insert(
             id.into(),
             Arc::new(TimelineTrack {
@@ -870,6 +1070,12 @@ impl TimelineProjection {
             }),
         );
         self.append_channel(&channel_id, 1);
+    }
+
+    fn push_channel(&mut self, channel: TimelineChannel) {
+        let index = self.channels.len();
+        Arc::make_mut(&mut self.channel_indices).insert(channel.id.clone(), index);
+        Arc::make_mut(&mut self.channels).push(channel);
     }
 
     fn add_channel(
@@ -889,7 +1095,7 @@ impl TimelineProjection {
             && !matches!(&id, TimelineChannelId::Unresolved { .. })
             && !matches!(&id, TimelineChannelId::Model(id) if !supported_model_motion_channel(id));
         let tracks = tracks_by_channel.remove(&id).unwrap_or_default();
-        Arc::make_mut(&mut self.channels).push(TimelineChannel {
+        self.push_channel(TimelineChannel {
             id,
             name,
             runtime_id,
@@ -902,12 +1108,7 @@ impl TimelineProjection {
         });
     }
     fn append_channel(&mut self, id: &TimelineChannelId, depth: usize) {
-        let channel = self
-            .channels
-            .last()
-            .filter(|channel| &channel.id == id)
-            .or_else(|| self.channel(id))
-            .unwrap();
+        let channel = self.channel(id).unwrap();
         let name = channel.name.clone();
         let tracks = channel.tracks.clone();
         let track_id = (tracks.len() == 1).then(|| tracks[0].clone());
@@ -946,7 +1147,10 @@ impl TimelineProjection {
         }
     }
     pub fn channel(&self, id: &TimelineChannelId) -> Option<&TimelineChannel> {
-        self.channels.iter().find(|channel| &channel.id == id)
+        self.channels.get(self.channel_index(id)?)
+    }
+    pub fn channel_index(&self, id: &TimelineChannelId) -> Option<usize> {
+        self.channel_indices.get(id).copied()
     }
     pub fn display_handles(&self, end: &TimelineKeyRef) -> Option<TimelineBezierHandles> {
         use zipzi_animation::CompiledCurve;

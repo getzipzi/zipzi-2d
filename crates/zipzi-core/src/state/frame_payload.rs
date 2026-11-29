@@ -355,6 +355,10 @@ fn same_scene_track_layout(old: &SceneTrack, new: &SceneTrack) -> bool {
             .iter()
             .zip(b)
             .all(|(a, b)| a.keys == b.keys && a.samples == b.samples),
+        (SceneTrack::Bone { keyforms: a, .. }, SceneTrack::Bone { keyforms: b, .. }) => a
+            .iter()
+            .zip(b)
+            .all(|(a, b)| a.keys == b.keys && a.samples == b.samples),
         _ => false,
     }
 }

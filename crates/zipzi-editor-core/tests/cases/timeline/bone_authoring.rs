@@ -210,6 +210,18 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         updated.channel(&channel).unwrap().curve_range,
         Some((0., 35.))
     );
+    let index = updated.channel_index(&channel).unwrap();
+    assert_eq!(updated.channels[index].curve_range, Some((0., 35.)));
+    assert_eq!(
+        updated
+            .channels
+            .iter()
+            .find(|c| c.id == channel)
+            .unwrap()
+            .curve_range,
+        Some((0., 35.))
+    );
+    assert_eq!(projection.channels[index].curve_range, Some((0., 30.)));
     assert_eq!(updated.key(&key).unwrap().value, 35.);
     assert_eq!(updated.tracks[&key.track_id].keys.len(), 2);
     editor.execute(EditorCommand::Undo)?;

@@ -161,6 +161,34 @@ impl Editor {
         ))
     }
 
+    pub fn animation_pose_selection(&self) -> Option<&ObjectRef> {
+        self.animation()?.pose_selection.as_ref()
+    }
+
+    pub fn select_animation_pose_bone(
+        &mut self,
+        document: DocumentId,
+        object: ObjectRef,
+    ) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        ensure!(
+            self.animation_pose_active()
+                && self.animation_canvas_tool() == AnimationCanvasTool::Bones,
+            "Enable the Animation bone pose tool first"
+        );
+        ensure!(
+            object.kind == ObjectKind::Bone
+                && self
+                    .document()
+                    .is_some_and(|doc| doc.model().bone(&object.id).is_some()),
+            "Bone no longer exists"
+        );
+        let session = self.active_session_mut().unwrap();
+        session.animation.playback.pose_selection = Some(object);
+        session.animation.playback.inspected = None;
+        Ok(())
+    }
+
     pub fn animation_pose_active(&self) -> bool {
         self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {

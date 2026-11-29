@@ -243,6 +243,22 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
+                let continuing_bone_edit = if matches!(
+                    input,
+                    CanvasInput::Move {
+                        left_down: true,
+                        ..
+                    }
+                ) && owner.editor.animation_canvas_tool()
+                    == AnimationCanvasTool::Bones
+                {
+                    owner
+                        .editor
+                        .canvas_pose_candidate()
+                        .map(|candidate| candidate.edit)
+                } else {
+                    None
+                };
                 let result = match input {
                     CanvasInput::Down {
                         point,
@@ -286,7 +302,27 @@ impl ViewportSurface {
                     _ => return false,
                 };
                 match result {
-                    Ok(update) => self.interaction = update.capture,
+                    Ok(update) => {
+                        self.interaction = update.capture;
+                        if let Some(edit) = continuing_bone_edit
+                            && self.interaction.is_some()
+                            && owner
+                                .editor
+                                .canvas_pose_candidate()
+                                .is_some_and(|candidate| candidate.edit == edit)
+                            && let Some(worker) = &mut owner.animation_worker
+                            && let Some(request) = owner.editor.animation_request()
+                        {
+                            // Only the clip candidate changed within this captured drag.
+                            // The worker notifies the canvas when the new pose is ready.
+                            worker.send_for_input(request, frame_trace::current_input());
+                            if let Some(dock) = &owner.dock {
+                                App::notify(cx, dock.timeline.entity_id());
+                                App::notify(cx, dock.properties.entity_id());
+                            }
+                            return false;
+                        }
+                    }
                     Err(error) => {
                         self.interaction = None;
                         owner.set_edit_error(error.to_string(), cx);

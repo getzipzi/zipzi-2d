@@ -270,3 +270,177 @@ fn motion_curve_validation_checks_frame_counts_and_preset_provenance() {
     Arc::make_mut(&mut clip.tracks[0].segments)[0].curve = MotionCurve::AutoSmooth {};
     assert!(d.validate_motion(&clip).is_ok());
 }
+
+#[test]
+fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and_curves() {
+    use crate::skeleton::{
+        Bone, BoneChannel, BoneLocal, Channel, Inherit, ScalarCurve, ScalarSegment, ScalarTrack,
+        SkeletalChannels, SkeletalMotion,
+    };
+    let mut d = fixture();
+    d.create_part(crate::Part {
+        id: id(40),
+        runtime_id: "PartRig".into(),
+        name: "Rig".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    d.create_bone(
+        id(40).into(),
+        Bone {
+            id: id(41),
+            name: "Root".into(),
+            parent_id: None,
+            length: 40.,
+            inherit: Inherit::Normal,
+            setup: BoneLocal::default(),
+        },
+    )
+    .unwrap();
+    let scalar_track = |track_id: u32, key0: u32, channel: BoneChannel, value: f32| ScalarTrack {
+        id: id(track_id),
+        initial_key_id: id(key0),
+        target: id(41),
+        channel: Channel::Bone(channel),
+        curve: ScalarCurve {
+            initial: MotionPoint { time: 0., value },
+            segments: Arc::new(vec![]),
+        },
+    };
+    let mut original = clip();
+    original.skeletal = Some(SkeletalMotion {
+        binding_name: "walk".into(),
+        channels: Arc::new(SkeletalChannels {
+            scalars: vec![scalar_track(500, 501, BoneChannel::Rotation, 10.)],
+            ..Default::default()
+        }),
+    });
+    d.create_motion(original.clone()).unwrap();
+    let mut other = clip();
+    other.id = id(200);
+    other.name = "Other".into();
+    other.tracks[0].id = id(201);
+    other.tracks[0].initial.id = id(202);
+    other.events[0].id = id(203);
+    other.skeletal = Some(SkeletalMotion {
+        binding_name: "idle".into(),
+        channels: Arc::new(SkeletalChannels {
+            scalars: vec![scalar_track(600, 601, BoneChannel::Rotation, 0.)],
+            ..Default::default()
+        }),
+    });
+    d.create_motion(other).unwrap();
+    let base = d.freeze().unwrap().state;
+
+    // The first bone channel added to an ordinary motion follows the same
+    // validation path and must preserve the unique skeletal binding name.
+    let mut without_bones = original.clone();
+    without_bones.skeletal = None;
+    let mut strip = base.builder();
+    strip.replace_motion(without_bones).unwrap();
+    let ordinary = strip.freeze().unwrap().state;
+    let mut first = ordinary.builder();
+    first.replace_motion(original.clone()).unwrap();
+    assert!(first.validate_motion_payload().unwrap());
+    assert_eq!(
+        first.freeze().unwrap().state.evaluation_layout_id(),
+        ordinary.evaluation_layout_id()
+    );
+    let mut duplicate_name = original.clone();
+    duplicate_name.skeletal.as_mut().unwrap().binding_name = "idle".into();
+    let mut invalid = ordinary.builder();
+    invalid.replace_motion(duplicate_name).unwrap();
+    assert!(invalid.freeze().is_err());
+
+    // Value-only skeletal scalar edit + newly appended X/Y tracks (4 added IDs)
+    // must take the scoped path and share EvaluationLayout.
+    let mut next = original.clone();
+    {
+        let channels = Arc::make_mut(&mut next.skeletal.as_mut().unwrap().channels);
+        channels.scalars[0].curve.initial.value = 25.;
+        channels
+            .scalars
+            .push(scalar_track(510, 511, BoneChannel::X, 5.));
+        channels
+            .scalars
+            .push(scalar_track(512, 513, BoneChannel::Y, -3.));
+    }
+    let mut update = base.builder();
+    assert!(update.validate_motion(&next).is_ok());
+    update.replace_authored_motion(next.clone()).unwrap();
+    assert!(update.validate_motion_payload().unwrap());
+    let frozen = update.freeze().unwrap();
+    assert_eq!(
+        frozen.state.evaluation_layout_id(),
+        base.evaluation_layout_id()
+    );
+    assert!(frozen.writes.animation_inputs_changed());
+
+    // Duplicate ID against another motion's skeletal key must match full validation.
+    let mut dup_other = next.clone();
+    Arc::make_mut(&mut dup_other.skeletal.as_mut().unwrap().channels).scalars[1].initial_key_id =
+        id(601);
+    assert_eq!(
+        base.builder().validate_motion(&dup_other).code,
+        base.content.model().validate_motion(&dup_other).code
+    );
+    assert!(!base.builder().validate_motion(&dup_other).is_ok());
+    let mut invalid = base.builder();
+    invalid.replace_motion(dup_other).unwrap();
+    assert!(!invalid.validate_motion_payload().unwrap());
+    assert_eq!(invalid.freeze().unwrap_err().code, "DUPLICATE_ID");
+
+    // Duplicate ID against an unchanged track in the same clip must be rejected.
+    let mut dup_same = next.clone();
+    Arc::make_mut(&mut dup_same.skeletal.as_mut().unwrap().channels).scalars[1].initial_key_id =
+        id(501);
+    assert_eq!(
+        base.builder().validate_motion(&dup_same).code,
+        base.content.model().validate_motion(&dup_same).code
+    );
+    assert!(!base.builder().validate_motion(&dup_same).is_ok());
+
+    // Non-finite scalar curve value must fail scoped validation with INVALID_SKELETAL_CLIP.
+    let mut bad_curve = original.clone();
+    Arc::make_mut(&mut bad_curve.skeletal.as_mut().unwrap().channels).scalars[0]
+        .curve
+        .initial
+        .value = f32::NAN;
+    assert_eq!(
+        base.builder().validate_motion(&bad_curve).code,
+        "INVALID_SKELETAL_CLIP"
+    );
+
+    // Out-of-order segment time must fail scoped validation.
+    let mut bad_time = original.clone();
+    {
+        let channels = Arc::make_mut(&mut bad_time.skeletal.as_mut().unwrap().channels);
+        channels.scalars[0].curve.initial.time = 0.5;
+        Arc::make_mut(&mut channels.scalars[0].curve.segments).push(ScalarSegment {
+            key_id: id(520),
+            end: MotionPoint {
+                time: 0.25,
+                value: 1.,
+            },
+            stepped: false,
+            interior: vec![],
+        });
+    }
+    assert_eq!(
+        base.builder().validate_motion(&bad_time).code,
+        "INVALID_SKELETAL_CLIP"
+    );
+
+    // Unknown bone target on appended track must fail scoped validation.
+    let mut bad_target = original.clone();
+    {
+        let channels = Arc::make_mut(&mut bad_target.skeletal.as_mut().unwrap().channels);
+        let mut t = scalar_track(530, 531, BoneChannel::X, 1.);
+        t.target = id(999);
+        channels.scalars.push(t);
+    }
+    assert_eq!(
+        base.builder().validate_motion(&bad_target).code,
+        "INVALID_SKELETAL_CLIP"
+    );
+}

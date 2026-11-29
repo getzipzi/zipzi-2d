@@ -42,10 +42,10 @@ impl DocumentState {
     }
 
     fn motion_id_collision(&self, added: &BTreeSet<&str>) -> bool {
-        // An interactive insertion reuses the same key and optional track ID
-        // throughout its gesture. Remember that query without indexing the
+        // A two-axis bone drag inserts up to two keys and two tracks
+        // with stable IDs throughout the gesture. Remember that query without indexing the
         // whole library or keeping a growing cache of inserted IDs.
-        let mut cache = (added.len() <= 2).then(|| self.read_cache.motion_id_check.lock().unwrap());
+        let mut cache = (added.len() <= 4).then(|| self.read_cache.motion_id_check.lock().unwrap());
         if let Some(check) = cache.as_ref().and_then(|cache| cache.as_ref()) {
             if check.source == self.content_id
                 && check
@@ -359,6 +359,123 @@ impl DocumentBuilder {
         Ok(true)
     }
 
+    /// Changed scalar curves keep rig dependencies intact. Collect IDs only from
+    /// tracks whose key sequence may have changed, including newly added tracks.
+    fn check_bone_curves<'a>(
+        &self,
+        before: &'a MotionClip,
+        after: &'a MotionClip,
+        old_ids: &mut Vec<&'a str>,
+        new_ids: &mut Vec<&'a str>,
+    ) -> Option<Result<(), Status>> {
+        use crate::skeleton::{Channel, ScalarTrack, animation::curve_duration};
+        let Some(motion) = &after.skeletal else {
+            return before.skeletal.is_none().then_some(Ok(()));
+        };
+        let new = &motion.channels;
+        let old_tracks = if let Some(previous) = &before.skeletal {
+            if previous.binding_name != motion.binding_name {
+                return None;
+            }
+            let old = &previous.channels;
+            if Arc::ptr_eq(old, new) {
+                return Some(Ok(()));
+            }
+            if new.scalars.len() < old.scalars.len()
+                || old.attachments != new.attachments
+                || old.draw_order != new.draw_order
+                || old.sequences != new.sequences
+                || old.physics_resets != new.physics_resets
+                || old.deforms != new.deforms
+            {
+                return None;
+            }
+            old.scalars.as_slice()
+        } else {
+            // A clip can acquire its first bone channels during this drag.
+            if !new.attachments.is_empty()
+                || !new.draw_order.id.is_empty()
+                || !new.draw_order.keys.is_empty()
+                || !new.sequences.is_empty()
+                || !new.physics_resets.is_empty()
+                || !new.deforms.is_empty()
+                || self
+                    .base
+                    .skeletal_motion_by_name(&motion.binding_name)
+                    .is_some()
+            {
+                return None;
+            }
+            &[]
+        };
+        let collect_ids = |ids: &mut Vec<&'a str>, track: &'a ScalarTrack| {
+            ids.push(&track.id);
+            ids.extend(track.keys().map(|(id, _)| id));
+        };
+        for (index, track) in new.scalars.iter().enumerate() {
+            if let Some(previous) = old_tracks.get(index) {
+                if previous.target != track.target || previous.channel != track.channel {
+                    return None;
+                }
+                let shared_segments = Arc::ptr_eq(&previous.curve.segments, &track.curve.segments);
+                if !shared_segments
+                    || previous.id != track.id
+                    || previous.initial_key_id != track.initial_key_id
+                {
+                    collect_ids(old_ids, previous);
+                    collect_ids(new_ids, track);
+                }
+                if shared_segments && previous.curve.initial == track.curve.initial {
+                    continue;
+                }
+            } else {
+                if !matches!(track.channel, Channel::Bone(_)) {
+                    return None;
+                }
+                if self.rig().is_none() {
+                    return None;
+                }
+                if self.bone(&track.target).is_none()
+                    || new.scalars[..index]
+                        .iter()
+                        .any(|t| t.target == track.target && t.channel == track.channel)
+                {
+                    return Some(Err(Status::error(
+                        "INVALID_SKELETAL_CLIP",
+                        "Invalid or overlapping timeline target",
+                    )));
+                }
+                collect_ids(new_ids, track);
+            }
+            if let Err(status) = curve_duration(&track.curve) {
+                return Some(Err(status));
+            }
+        }
+        Some(Ok(()))
+    }
+
+    fn valid_motion_id_changes<'a>(
+        &self,
+        old_ids: impl Iterator<Item = &'a str>,
+        new_ids: impl Iterator<Item = &'a str>,
+    ) -> bool {
+        let old: HashSet<_> = old_ids.collect();
+        let mut new = HashSet::with_capacity(old.len());
+        for id in new_ids {
+            if !new.insert(id) || (!old.contains(id) && !valid_uuid(id)) {
+                return false;
+            }
+        }
+        if old
+            .difference(&new)
+            .any(|id| self.editor_state().objects.contains_key(*id))
+        {
+            return false;
+        }
+        let added: BTreeSet<_> = new.difference(&old).copied().collect();
+        added.is_empty() || !self.base.motion_id_collision(&added)
+    }
+
     /// Check a replacement against the admitted clip and its dependents.
     pub(super) fn scoped_motion_validation(&self, clip: &MotionClip) -> Option<Status> {
         if self.setup_touched
@@ -377,27 +494,20 @@ impl DocumentBuilder {
             return None;
         }
         let old = self.base.motion(&clip.id)?;
-        if old.skeletal != clip.skeletal {
-            return None;
+        let (mut old_ids, mut new_ids) = (Vec::new(), Vec::new());
+        if let Err(status) = self.check_bone_curves(old, clip, &mut old_ids, &mut new_ids)? {
+            return Some(status);
         }
-        if !clip_ids(old).eq(clip_ids(clip)) {
-            let old_ids: HashSet<_> = clip_ids(old).collect();
-            let mut new_ids = HashSet::with_capacity(old_ids.len());
-            for id in clip_ids(clip) {
-                if !new_ids.insert(id) || (!old_ids.contains(id) && !valid_uuid(id)) {
-                    return None;
-                }
-            }
-            if old_ids
-                .difference(&new_ids)
-                .any(|id| self.editor_state().objects.contains_key(*id))
+        if std::ptr::eq(&*old.tracks, &*clip.tracks) && std::ptr::eq(&*old.events, &*clip.events) {
+            if old_ids != new_ids
+                && !self.valid_motion_id_changes(old_ids.into_iter(), new_ids.into_iter())
             {
                 return None;
             }
-            let added: BTreeSet<_> = new_ids.difference(&old_ids).copied().collect();
-            if !added.is_empty() && self.base.motion_id_collision(&added) {
-                return None;
-            }
+        } else if !clip_ids(old).eq(clip_ids(clip))
+            && !self.valid_motion_id_changes(clip_ids(old), clip_ids(clip))
+        {
+            return None;
         }
         // CAN3 expression source scenes are also validated as motions on load.
         if old.name != clip.name
@@ -448,12 +558,18 @@ impl DocumentBuilder {
                 .motion(&clip.id)
                 .ok_or_else(|| Status::error("MISSING_MOTION", &clip.id))?;
             this.content.model().validate_motion_unlocked(&clip)?;
-            let retained: std::collections::HashSet<_> = clip_ids(&clip).collect();
-            let removed: Vec<_> = clip_ids(old)
-                .filter(|id| !retained.contains(id))
-                .map(str::to_owned)
-                .collect();
-            this.clear_owned_editor_objects(&removed);
+            if !this.editor_state().objects.is_empty() {
+                let mut candidates: HashSet<_> = clip_ids(old)
+                    .filter(|id| this.editor_state().objects.contains_key(*id))
+                    .collect();
+                if !candidates.is_empty() {
+                    for id in clip_ids(&clip) {
+                        candidates.remove(id);
+                    }
+                    let removed: Vec<_> = candidates.into_iter().map(str::to_owned).collect();
+                    this.clear_owned_editor_objects(&removed);
+                }
+            }
             this.replace_motion(clip)
         })
     }

@@ -406,7 +406,7 @@ impl ManualMeshMode {
             return Hit::Vertex(id);
         }
         for (edges, kind) in [
-            (topology.boundary.as_slice(), EdgeHitKind::Boundary),
+            (topology.boundary.as_ref(), EdgeHitKind::Boundary),
             (topology.user_edges.as_ref(), EdgeHitKind::Constraint),
             (topology.support_edges.as_ref(), EdgeHitKind::Constraint),
             (topology.automatic_edges.as_ref(), EdgeHitKind::Automatic),

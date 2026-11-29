@@ -1054,9 +1054,7 @@ impl Editor {
                 if replace {
                     commands.replace_motion(clip)?;
                 }
-                for curve in curves {
-                    commands.edit_motion_curve(&clip_id, curve)?;
-                }
+                commands.edit_motion_curves(&clip_id, curves)?;
                 Ok(())
             })?;
         }

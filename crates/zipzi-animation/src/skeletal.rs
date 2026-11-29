@@ -209,6 +209,7 @@ pub struct SkeletalClip {
     targets: Vec<usize>,
     deforms: std::collections::HashMap<String, BoundDeform>,
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
+    last_event_time: f32,
     duration: f32,
     physics: bool,
 }
@@ -442,13 +443,13 @@ impl SkeletalClip {
                 ))
             })
             .collect::<Result<_, Status>>()?;
-        let last_event = motion
+        let last_event_time = motion
             .events
             .iter()
             .filter(|event| event.skeletal.is_some())
             .map(|event| event.time)
             .fold(0., f32::max);
-        let duration = clip.duration().max(last_event);
+        let duration = clip.duration().max(last_event_time);
         let physics = rig
             .into_iter()
             .flat_map(|rig| &rig.constraints)
@@ -462,16 +463,40 @@ impl SkeletalClip {
             targets,
             deforms,
             events: Default::default(),
+            last_event_time,
             duration,
         })
     }
-    pub(crate) fn matches_clip(&self, motion: &MotionClip) -> bool {
-        motion.id == self.motion_id
-            && motion
-                .skeletal
-                .as_ref()
-                .is_some_and(|s| std::sync::Arc::ptr_eq(&s.channels, &self.channels))
-            && std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())
+    /// Adopt new curve data if the cached rig indices, deform layouts and events
+    /// still describe this clip. On a mismatch the caller binds it from scratch.
+    pub(crate) fn update_clip(&mut self, document: &DocumentState, motion: &MotionClip) -> bool {
+        let Some(skeletal) = &motion.skeletal else {
+            return false;
+        };
+        if document.content_id() != self.document.content_id()
+            || motion.id != self.motion_id
+            || !std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())
+        {
+            return false;
+        }
+        let next = &skeletal.channels;
+        if std::sync::Arc::ptr_eq(next, &self.channels) {
+            return true;
+        }
+        if self.channels.scalars.len() != next.scalars.len()
+            || self
+                .channels
+                .scalars
+                .iter()
+                .zip(&next.scalars)
+                .any(|(old, new)| old.target != new.target || old.channel != new.channel)
+            || !self.channels.deforms.keys().eq(next.deforms.keys())
+        {
+            return false;
+        }
+        self.duration = next.duration().max(self.last_event_time);
+        self.channels = next.clone();
+        true
     }
     pub fn document(&self) -> &DocumentState {
         &self.document

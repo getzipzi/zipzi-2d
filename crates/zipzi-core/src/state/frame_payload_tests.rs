@@ -482,7 +482,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
         channels: Some(&channels),
         ..Default::default()
     };
-    let mut animated_x = |document: &DocumentState| {
+    let mut posed_x = |document: &DocumentState, pose: RigPoseInput| {
         let mut frame = DrawableFrame::default();
         assert!(evaluator
             .evaluate_rig(document, &Default::default(), pose, &mut frame)
@@ -493,7 +493,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
             .map(|p| p.x)
             .collect::<Vec<_>>()
     };
-    let baseline = animated_x(&base);
+    let baseline = posed_x(&base, pose);
     assert_eq!(baseline, vec![10., 12., 10.]);
 
     let mut builder = base.builder();
@@ -510,9 +510,18 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
     assert!(Arc::ptr_eq(&base.read_cache, &fast.read_cache));
     assert_ne!(base.frame_input_id(), fast.frame_input_id());
     assert_eq!(fast.canvas_topology_id(), base.canvas_topology_id());
-    assert_eq!(animated_x(&fast), vec![10., 14., 10.]);
-    assert_eq!(animated_x(&fast), animated_x(&full));
-    assert_eq!(animated_x(&base), baseline);
+    assert_eq!(posed_x(&fast, pose), vec![10., 14., 10.]);
+    assert_eq!(posed_x(&fast, pose), posed_x(&full, pose));
+    assert_eq!(posed_x(&base, pose), baseline);
+
+    // No deform offsets: the retained layout must read the edited snapshot's
+    // bind points, while the fully rebuilt layout can use its own packed copy.
+    assert_eq!(posed_x(&base, Default::default()), vec![10., 11., 10.]);
+    assert_eq!(posed_x(&fast, Default::default()), vec![10., 13., 10.]);
+    assert_eq!(
+        posed_x(&fast, Default::default()),
+        posed_x(&full, Default::default())
+    );
 
     let mut non_finite = changed.clone();
     Arc::make_mut(non_finite.skinning.as_mut().unwrap()).vertices[1].influences[0]
@@ -539,7 +548,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
         let full = freeze_full(builder.clone()).unwrap();
         let next = builder.freeze().unwrap().state;
         assert_ne!(base.evaluation_layout_id(), next.evaluation_layout_id());
-        assert_eq!(animated_x(&next), animated_x(&full));
+        assert_eq!(posed_x(&next, pose), posed_x(&full, pose));
     }
 }
 
@@ -1175,4 +1184,172 @@ fn validation_proofs_survive_only_validated_physics_patches() {
         assert!(b.validate_candidate().is_err());
         assert!(b.freeze().is_err());
     }
+}
+
+#[test]
+fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
+    let base = {
+        let mut builder = fixture(true).builder();
+        builder
+            .create_part(Part {
+                id: id(24),
+                runtime_id: "rig".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        builder
+            .admit_imported_skeleton(
+                id(24).into(),
+                crate::skeleton::Skeleton {
+                    bones: vec![crate::skeleton::Bone {
+                        id: id(20),
+                        name: "RootBone".into(),
+                        parent_id: None,
+                        length: 10.,
+                        inherit: crate::skeleton::Inherit::Normal,
+                        setup: crate::skeleton::BoneLocal::default(),
+                    }],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let binding = SceneBinding {
+            id: id(21),
+            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+            track: SceneTrack::Bone {
+                target_id: id(20).into(),
+                keyforms: vec![
+                    BoneKeyform {
+                        keys: vec![0.],
+                        samples: vec![],
+                        local: crate::skeleton::BoneLocal::default(),
+                    },
+                    BoneKeyform {
+                        keys: vec![1.],
+                        samples: vec![],
+                        local: crate::skeleton::BoneLocal {
+                            rotation: 30.,
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+        };
+        builder.create_scene_binding(binding).unwrap();
+        let state = builder.freeze().unwrap().state;
+        state.prepared_evaluation().unwrap();
+        state
+    };
+    let sample_id = base.scene_binding(&id(21)).unwrap().axes[0].samples[1]
+        .id
+        .clone();
+    let mut builder = base.builder();
+    builder.validate_candidate().unwrap();
+    builder
+        .set_scene_keyform(
+            &id(21),
+            SceneKeyform::Bone(BoneKeyform {
+                keys: vec![],
+                samples: vec![sample_id.clone()],
+                local: crate::skeleton::BoneLocal {
+                    x: 4.,
+                    y: -2.,
+                    rotation: 45.,
+                    scale_x: 1.25,
+                    ..Default::default()
+                },
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        builder.validation,
+        CandidateValidation::ValidatedWithSharedLayout
+    );
+    let expected = freeze_full(builder.clone()).unwrap();
+    let actual = builder.freeze().unwrap().state;
+    assert_eq!(base.evaluation_layout_id(), actual.evaluation_layout_id());
+    assert_eq!(base.canvas_topology_id(), actual.canvas_topology_id());
+    for value in [0., 0.5, 1.] {
+        assert_eq!(
+            frame(&mut FrameEvaluator::default(), &actual, value),
+            frame(&mut FrameEvaluator::default(), &expected, value)
+        );
+    }
+
+    // Even a fresh builder (NeedsValidation) validates bone keyform payload edits with shared layout.
+    let mut fresh = base.builder();
+    let mut binding = fresh.scene_binding(&id(21)).unwrap().clone();
+    let SceneTrack::Bone { keyforms, .. } = &mut binding.track else {
+        unreachable!()
+    };
+    keyforms[1].local.x = 7.;
+    fresh.replace_scene_binding(binding).unwrap();
+    assert_eq!(fresh.validation, CandidateValidation::NeedsValidation);
+    fresh.validate_candidate().unwrap();
+    assert_eq!(
+        fresh.validation,
+        CandidateValidation::ValidatedWithSharedLayout
+    );
+    let actual = fresh.freeze().unwrap().state;
+    assert_eq!(base.evaluation_layout_id(), actual.evaluation_layout_id());
+    assert_eq!(base.canvas_topology_id(), actual.canvas_topology_id());
+
+    // An untouched builder from an admitted DocumentState preserves shared layout on
+    // set_scene_keyform without first calling validate_candidate or canonicalize_scene_binding.
+    let mut untouched = base.builder();
+    untouched
+        .set_scene_keyform(
+            &id(21),
+            SceneKeyform::Bone(BoneKeyform {
+                keys: vec![],
+                samples: vec![sample_id.clone()],
+                local: crate::skeleton::BoneLocal {
+                    x: 11.,
+                    y: -3.,
+                    rotation: 22.,
+                    scale_x: 1.1,
+                    ..Default::default()
+                },
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        untouched.validation,
+        CandidateValidation::ValidatedWithSharedLayout
+    );
+    let untouched_expected = freeze_full(untouched.clone()).unwrap();
+    let untouched_actual = untouched.freeze().unwrap().state;
+    assert_eq!(
+        base.evaluation_layout_id(),
+        untouched_actual.evaluation_layout_id()
+    );
+    assert_eq!(
+        base.canvas_topology_id(),
+        untouched_actual.canvas_topology_id()
+    );
+    for value in [0., 0.5, 1.] {
+        assert_eq!(
+            frame(&mut FrameEvaluator::default(), &untouched_actual, value),
+            frame(&mut FrameEvaluator::default(), &untouched_expected, value)
+        );
+    }
+
+    // Non-finite bone keyform payload is rejected immediately.
+    let mut bad = base.builder();
+    assert_eq!(
+        bad.set_scene_keyform(
+            &id(21),
+            SceneKeyform::Bone(BoneKeyform {
+                keys: vec![],
+                samples: vec![sample_id],
+                local: crate::skeleton::BoneLocal {
+                    x: f32::NAN,
+                    ..Default::default()
+                },
+            }),
+        )
+        .unwrap_err()
+        .code,
+        "INVALID_BONE_KEYFORM"
+    );
 }

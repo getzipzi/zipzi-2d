@@ -340,6 +340,10 @@ impl CurveWorkspace {
         self.clip
     }
 
+    pub(crate) fn validate_clip(&self, document: &DocumentBuilder) -> Result<(), Status> {
+        validate(document, &self.clip)
+    }
+
     fn apply(
         &mut self,
         document: &DocumentBuilder,

@@ -318,6 +318,15 @@ impl DocumentBuilder {
         self.content.setup
     }
 
+    pub(super) fn is_unmodified(&self) -> bool {
+        !self.setup_touched
+            && self.touched_assets.is_empty()
+            && self.touched_parameters.is_empty()
+            && self.touched.is_empty()
+            && self.roots_touched.is_empty()
+            && self.scene_initializations.is_empty()
+    }
+
     fn write(
         &mut self,
         command: impl FnOnce(&mut Self) -> Result<(), Status>,
@@ -468,7 +477,11 @@ impl DocumentBuilder {
 
     /// Net writes compare only touched records; validation checks the whole graph.
     /// No transaction, saved baseline or legacy Document is needed to freeze.
-    pub fn freeze(mut self) -> Result<FrozenDocument, Status> {
+    pub fn freeze(self) -> Result<FrozenDocument, Status> {
+        self.freeze_inner(true)
+    }
+
+    fn freeze_inner(mut self, estimate_cost: bool) -> Result<FrozenDocument, Status> {
         self.validate_candidate()?;
         let mut writes = WriteSet::default();
         if self.setup_touched && self.base.content.setup != self.content.setup {
@@ -494,7 +507,9 @@ impl DocumentBuilder {
         {
             self.content.parameter_runtime_ids = self.base.content.parameter_runtime_ids.clone();
         }
-        writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
+        if estimate_cost {
+            writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
+        }
         let frame_changed = self.frame_inputs_changed(&writes);
         writes.animation_inputs_changed = frame_changed || self.animation_inputs_changed(&writes);
         let state = if writes.is_empty() {
@@ -676,7 +691,7 @@ impl DocumentBuilder {
     /// Validate a read-only candidate without consuming the working builder.
     /// Shared roots remain immutable; only touched normalization records detach.
     pub fn preview(&self) -> Result<DocumentState, Status> {
-        Ok(self.clone().freeze()?.state)
+        Ok(self.clone().freeze_inner(false)?.state)
     }
 }
 

@@ -92,63 +92,102 @@ impl CurveWorkspace {
         value: Option<f32>,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            time_in_clip(clip, time)?;
-            if document.bone(bone).is_none() {
-                return Err(error("MISSING_BONE", bone));
-            }
-            if value.is_some_and(|value| !value.is_finite()) {
-                return Err(error("INVALID_MOTION_VALUE", bone));
-            }
-            let channels = authored_channels(document, &clip.id, &mut clip.skeletal);
-            let target = Channel::Bone(channel);
-            let Some(track) = channels
-                .scalars
-                .iter_mut()
-                .find(|track| track.target == bone && track.channel == target)
-            else {
-                channels.scalars.push(ScalarTrack {
-                    id: new_track.into(),
-                    initial_key_id: new_key.into(),
-                    target: bone.into(),
-                    channel: target,
-                    curve: ScalarCurve {
-                        initial: MotionPoint {
-                            time,
-                            value: value.unwrap_or_else(|| channel.neutral()),
-                        },
-                        segments: Arc::default(),
-                    },
-                });
-                return Ok(());
-            };
-            let track_id = track.id.clone();
-            let existing = {
-                let mut matching = track.keys().filter(|(_, point)| point.time == time);
-                let existing = matching.next().map(|(id, _)| id.to_owned());
-                if let (Some(first), Some((other, _))) = (&existing, matching.next()) {
-                    return Err(collision(&track_id, first, other));
-                }
-                existing
-            };
-            let key_id = match existing {
-                Some(id) => id,
-                None => {
-                    insert_bone_key(track, new_key, time, channel.neutral(), value.is_none())?;
-                    new_key.to_owned()
-                }
-            };
-            if let Some(value) = value {
-                move_track(
-                    document,
-                    &clip.id,
-                    channels,
-                    &track_id,
-                    &HashMap::from([(key_id.as_str(), MotionPoint { time, value })]),
-                )?;
-            }
-            Ok(())
+            write_bone_key_in_clip(
+                clip, document, bone, channel, new_track, new_key, time, value,
+            )
         })
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_bone_key_unchecked(
+        &mut self,
+        document: &DocumentBuilder,
+        bone: &str,
+        channel: BoneChannel,
+        new_track: &str,
+        new_key: &str,
+        time: f32,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        write_bone_key_in_clip(
+            &mut self.clip,
+            document,
+            bone,
+            channel,
+            new_track,
+            new_key,
+            time,
+            value,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_bone_key_in_clip(
+    clip: &mut MotionClip,
+    document: &DocumentBuilder,
+    bone: &str,
+    channel: BoneChannel,
+    new_track: &str,
+    new_key: &str,
+    time: f32,
+    value: Option<f32>,
+) -> Result<(), Status> {
+    time_in_clip(clip, time)?;
+    if document.bone(bone).is_none() {
+        return Err(error("MISSING_BONE", bone));
+    }
+    if value.is_some_and(|value| !value.is_finite()) {
+        return Err(error("INVALID_MOTION_VALUE", bone));
+    }
+    let channels = authored_channels(document, &clip.id, &mut clip.skeletal);
+    let target = Channel::Bone(channel);
+    let Some(track) = channels
+        .scalars
+        .iter_mut()
+        .find(|track| track.target == bone && track.channel == target)
+    else {
+        channels.scalars.push(ScalarTrack {
+            id: new_track.into(),
+            initial_key_id: new_key.into(),
+            target: bone.into(),
+            channel: target,
+            curve: ScalarCurve {
+                initial: MotionPoint {
+                    time,
+                    value: value.unwrap_or_else(|| channel.neutral()),
+                },
+                segments: Arc::default(),
+            },
+        });
+        return Ok(());
+    };
+    let track_id = track.id.clone();
+    let existing = {
+        let mut matching = track.keys().filter(|(_, point)| point.time == time);
+        let existing = matching.next().map(|(id, _)| id.to_owned());
+        if let (Some(first), Some((other, _))) = (&existing, matching.next()) {
+            return Err(collision(&track_id, first, other));
+        }
+        existing
+    };
+    let key_id = match existing {
+        Some(id) => id,
+        None => {
+            insert_bone_key(track, new_key, time, channel.neutral(), value.is_none())?;
+            new_key.to_owned()
+        }
+    };
+    if let Some(value) = value {
+        move_track(
+            document,
+            &clip.id,
+            channels,
+            &track_id,
+            &HashMap::from([(key_id.as_str(), MotionPoint { time, value })]),
+        )?;
+    }
+    Ok(())
 }
 
 fn insert_bone_key(

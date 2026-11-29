@@ -310,11 +310,6 @@ impl CanvasScene {
                 .zip(local.into_iter().map(|p| space.to_model(p)))
                 .collect();
             m.bounds = bounds(m.vertices.iter().map(|(_, p)| *p));
-            m.boundary = self.topology.meshes[id]
-                .boundary
-                .iter()
-                .map(|&(a, b)| (m.vertices[a].1, m.vertices[b].1))
-                .collect();
         }
         scene.meshes = meshes.into();
         for g in scene.topology.glues.iter() {
@@ -359,11 +354,6 @@ impl CanvasScene {
                     }))
                     .collect();
                 m.bounds = bounds(m.vertices.iter().map(|(_, p)| *p));
-                m.boundary = self.topology.meshes[&target.object.id]
-                    .boundary
-                    .iter()
-                    .map(|&(a, b)| (m.vertices[a].1, m.vertices[b].1))
-                    .collect();
                 scene.meshes = meshes.into();
             }
         }
@@ -451,18 +441,13 @@ impl CanvasScene {
                     .copied()
                     .zip(d.positions.iter().copied().map(to_model))
                     .collect();
-                let boundary = m
-                    .boundary
-                    .iter()
-                    .filter_map(|&(a, b)| Some((vertices.get(a)?.1, vertices.get(b)?.1)))
-                    .collect();
                 Some(Arc::new(MeshGeometry {
                     id: d.id.clone(),
                     bounds: bounds(vertices.iter().map(|(_, p)| *p)),
                     vertices,
                     triangles: m.triangles.clone(),
                     edges: m.edges.clone(),
-                    boundary,
+                    boundary_edges: m.boundary.clone(),
                 }))
             })
             .collect();

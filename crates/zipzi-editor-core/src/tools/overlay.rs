@@ -390,9 +390,8 @@ impl ToolController {
                         .and_then(|id| scene.mesh(id))
                     {
                         out.accent_lines.extend(
-                            mesh.boundary
-                                .iter()
-                                .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                            mesh.boundary()
+                                .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
                         );
                     }
                 }
@@ -661,9 +660,8 @@ impl ToolController {
                     projected_vertices.clear();
                     projected_vertices.extend(m.vertices.iter().map(|(_, p)| t.to_viewport(*p)));
                     out.accent_lines.extend(
-                        m.boundary
-                            .iter()
-                            .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                        m.boundary()
+                            .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
                     );
                     out.lines.extend(m.edges.iter().filter_map(|&(a, b)| {
                         Some((*projected_vertices.get(a)?, *projected_vertices.get(b)?))
@@ -692,9 +690,8 @@ impl ToolController {
                 let members = scene.member_meshes(r);
                 for m in &members {
                     out.accent_lines.extend(
-                        m.boundary
-                            .iter()
-                            .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                        m.boundary()
+                            .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
                     );
                 }
                 if let Some([x0, y0, x1, y1]) = crate::picking::bounds(
@@ -798,9 +795,8 @@ impl ToolController {
                         if outlined_meshes.insert(id.as_str()) {
                             if let Some(mesh) = scene.mesh(id) {
                                 out.reference_lines.extend(
-                                    mesh.boundary
-                                        .iter()
-                                        .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                                    mesh.boundary()
+                                        .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
                                 );
                             }
                         }
@@ -1023,9 +1019,8 @@ impl ToolController {
                 .filter(|_| hit.object().kind == ObjectKind::Mesh)
             {
                 out.hover_lines.extend(
-                    mesh.boundary
-                        .iter()
-                        .map(|(a, b)| (t.to_viewport(*a), t.to_viewport(*b))),
+                    mesh.boundary()
+                        .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
                 );
             }
         }

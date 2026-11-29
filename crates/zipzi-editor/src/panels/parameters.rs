@@ -286,20 +286,31 @@ impl ParametersPanel {
             }
             return None;
         }
-        self.benchmark_track(cx)
+        self.benchmark_track(crate::benchmark::parameter_overlay::track_parameter(), cx)
             .map(|(_, bounds, thumb)| (bounds, thumb))
     }
 
-    fn benchmark_track(&self, cx: &App) -> Option<(&ParameterRow, Bounds<Pixels>, Point<Pixels>)> {
+    pub(crate) fn benchmark_parameter_slider(
+        &self,
+        id: &str,
+        cx: &App,
+    ) -> Option<(Bounds<Pixels>, Point<Pixels>)> {
+        self.benchmark_track(Some(id), cx)
+            .map(|(_, bounds, thumb)| (bounds, thumb))
+    }
+
+    fn benchmark_track(
+        &self,
+        id: Option<&str>,
+        cx: &App,
+    ) -> Option<(&ParameterRow, Bounds<Pixels>, Point<Pixels>)> {
         let viewport = self.scroll.0.borrow().base_handle.bounds();
         self.visible_rows.iter().find_map(|entry| {
             let ListRow::Parameter { index, .. } = entry else {
                 return None;
             };
             let row = &self.rows[*index];
-            if crate::benchmark::parameter_overlay::track_parameter()
-                .is_some_and(|id| id != row.parameter.id)
-            {
+            if id.is_some_and(|id| id != row.parameter.id) {
                 return None;
             }
             let bounds = row.slider.read(cx).bounds();
@@ -328,7 +339,7 @@ impl ParametersPanel {
         &self,
         cx: &App,
     ) -> Option<zipzi_editor_core::ParameterValue> {
-        self.benchmark_track(cx)
+        self.benchmark_track(crate::benchmark::parameter_overlay::track_parameter(), cx)
             .map(|(row, _, _)| row.parameter.clone())
     }
 

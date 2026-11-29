@@ -30,7 +30,15 @@ pub struct MeshGeometry {
     /// Stable vertex slots, shared with all frames using the same topology.
     pub edges: Arc<[(usize, usize)]>,
     pub bounds: Option<[f32; 4]>,
-    pub boundary: Vec<(ModelPoint, ModelPoint)>,
+    boundary_edges: Arc<[(usize, usize)]>,
+}
+
+impl MeshGeometry {
+    pub fn boundary(&self) -> impl Iterator<Item = (ModelPoint, ModelPoint)> + '_ {
+        self.boundary_edges
+            .iter()
+            .filter_map(|&(a, b)| Some((self.vertices.get(a)?.1, self.vertices.get(b)?.1)))
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ControlKind {

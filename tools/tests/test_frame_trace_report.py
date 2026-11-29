@@ -274,6 +274,87 @@ class TraceReportTest(unittest.TestCase):
         _, summary = report.analyze(missing)
         self.assertIn("mesh_scale: missing or duplicate verified release", summary["issues"])
 
+    def test_animation_bone_workloads_correlate_through_animation_enqueued(self):
+        events = []
+        for mode in (17, 18, 19):
+            for sample, warmup in [(0, 1), (1, 0)]:
+                id = mode * 1000 + sample * 100
+                start = mode * 100 + sample * 20
+                events.extend([
+                    event(id, "input_begin", start, parent=0),
+                    event(id, "benchmark_tick", start, mode=mode,
+                          sample=sample, warmup=warmup, timer_late_ns=0),
+                    event(id + 10, "animation_enqueued", start + 0.5, request=sample + 1, input=id, time_us=0),
+                    event(id, "input_end", start + 1.0),
+                    event(id + 10, "animation_evaluate_begin", start + 1.2),
+                    event(id + 10, "animation_evaluate_end", start + 2.2, success=1),
+                    event(id + 10, "enqueued", start + 2.5),
+                    event(id + 10, "published", start + 4.0, texture=id),
+                    event(id + 10, "accepted", start + 4.5),
+                    *composition(id + 20, start + 5.0, texture=id, present=start + 10.0),
+                ])
+            release = mode * 1000 + 300
+            start = mode * 100 + 50
+            events.extend([
+                event(release, "benchmark_release", start, mode=mode),
+                event(release, "input_end", start + 2),
+                event(release, "benchmark_settled", start + 7, mode=mode),
+                event(release, "bone_drag_verified", start + 8, mode=mode, changed_drawables=12),
+            ])
+        raw = capture(*events, event(99999, "benchmark_done", 3000))
+        raw[0].update(automatic=True, workloads=[17, 18, 19], samples=1, warmup=1)
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        self.assertEqual(set(summary["modes"]),
+                         {"animation_bone_translate", "animation_bone_rotate", "animation_bone_scale_x"})
+        for mode in summary["modes"].values():
+            self.assertEqual(mode["outcomes"], {"presented": 1})
+            self.assertEqual(mode["metrics_ms"]["animation_edit_dispatch_ms"]["p50"], 0.5)
+            self.assertEqual(mode["metrics_ms"]["animation_eval_ms"]["p50"], 1.0)
+            self.assertEqual(mode["metrics_ms"]["input_to_present_ms"]["p50"], 10.0)
+            self.assertEqual(mode["release"], {"dispatch_ms": 2, "current_preview_ms": 7, "changed_drawables": 12})
+
+    def test_modeling_bone_parameter_modes_report_keyform_and_slider_workloads(self):
+        events = []
+        for mode in (20, 21, 22):
+            for sample, warmup in [(0, 1), (1, 0)]:
+                id = mode * 1000 + sample * 100
+                start = mode * 100 + sample * 20
+                events.extend([
+                    event(id, "benchmark_tick", start, mode=mode,
+                          sample=sample, warmup=warmup, timer_late_ns=0),
+                    *request(id + 10, id, start, texture=id),
+                    *composition(id + 20, start + 5.0, texture=id, present=start + 10.0),
+                ])
+            release = mode * 1000 + 300
+            start = mode * 100 + 50
+            events.extend([
+                event(release, "benchmark_release", start, mode=mode),
+                event(release, "input_end", start + 2),
+                event(release, "benchmark_settled", start + 7, mode=mode),
+                event(release, "bone_drag_verified", start + 8, mode=mode, changed_drawables=256),
+            ])
+        for sample, warmup in [(0, 1), (1, 0)]:
+            id = 23000 + sample * 100
+            start = 2300 + sample * 20
+            events.extend([
+                event(id, "benchmark_tick", start, mode=23,
+                      sample=sample, warmup=warmup, timer_late_ns=0),
+                *request(id + 10, id, start, texture=id),
+                *composition(id + 20, start + 5.0, texture=id, present=start + 10.0),
+            ])
+        raw = capture(*events, event(99999, "benchmark_done", 3500))
+        raw[0].update(automatic=True, workloads=[20, 21, 22, 23], samples=1, warmup=1)
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        self.assertEqual(
+            set(summary["modes"]),
+            {"bone_keyform_translate", "bone_keyform_rotate",
+             "bone_keyform_scale_x", "bone_parameter_slider"},
+        )
+        for name in ("bone_keyform_translate", "bone_keyform_rotate", "bone_keyform_scale_x"):
+            self.assertEqual(summary["modes"][name]["release"]["changed_drawables"], 256)
+
     def test_quantiles_keep_outliers(self):
         self.assertEqual(report.quantiles([1] * 99 + [40])["max"], 40)
         self.assertEqual(report.quantiles([1] * 99 + [40])["p99"], 1)

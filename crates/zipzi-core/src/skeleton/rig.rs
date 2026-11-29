@@ -58,6 +58,7 @@ struct AttachmentPlan {
 
 #[derive(Clone, Debug)]
 struct MeshSkinningPlan {
+    bind_source: std::sync::Weak<super::MeshSkinning>,
     skinning: super::skinning::PreparedSkinning,
     attachment_source: Option<String>,
 }
@@ -216,6 +217,7 @@ impl PreparedRig {
                     ));
                 }
                 mesh_skinning[slot] = Some(MeshSkinningPlan {
+                    bind_source: Arc::downgrade(binding),
                     skinning: super::skinning::PreparedSkinning::new(
                         &mesh.id,
                         &mesh.vertex_ids,
@@ -952,18 +954,28 @@ impl PreparedRig {
                 .and_then(|ch| ch.deforms.get(id))
                 .map(Vec::as_slice)
         };
-        plan.skinning.apply(
-            mesh.skinning
-                .as_deref()
-                .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?,
-            worlds,
-            positions,
-            [
-                plan.attachment_source.as_deref().and_then(offsets),
-                offsets(&mesh.id),
-            ],
-            Some((&mesh.base_positions, &self.bind_worlds)),
-        )?;
+        let binding = mesh
+            .skinning
+            .as_ref()
+            .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?;
+        let offsets = [
+            plan.attachment_source.as_deref().and_then(offsets),
+            offsets(&mesh.id),
+        ];
+        if plan.bind_source.as_ptr() == Arc::as_ptr(binding)
+            && offsets.iter().all(Option::is_none)
+            && positions == mesh.base_positions.as_slice()
+        {
+            plan.skinning.apply_bind_points(worlds, positions);
+        } else {
+            plan.skinning.apply(
+                binding,
+                worlds,
+                positions,
+                offsets,
+                Some((&mesh.base_positions, &self.bind_worlds)),
+            )?;
+        }
         if positions
             .iter()
             .any(|p| !p.x.is_finite() || !p.y.is_finite())

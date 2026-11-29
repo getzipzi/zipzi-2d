@@ -13,6 +13,54 @@ impl Commands<'_> {
 }
 
 impl Commands<'_> {
+    /// Apply a batch of curve edits to one clip in a single workspace pass so
+    /// multi-channel operations (such as 2D bone translation) detach and
+    /// validate the skeletal clip once.
+    pub fn edit_motion_curves(
+        &mut self,
+        id: &str,
+        intents: Vec<crate::MotionCurveEdit>,
+    ) -> Result<(), Status> {
+        if intents.is_empty() {
+            return Ok(());
+        }
+        if intents
+            .iter()
+            .all(|intent| matches!(intent, crate::MotionCurveEdit::WriteBoneKey { .. }))
+        {
+            return self.run(|this| {
+                let document = &*this.builder;
+                let original = document
+                    .motion(id)
+                    .cloned()
+                    .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
+                let mut workspace = crate::motion_curve::CurveWorkspace::new(document, original)?;
+                for intent in intents {
+                    let crate::MotionCurveEdit::WriteBoneKey {
+                        bone,
+                        channel,
+                        track_id,
+                        key_id,
+                        time,
+                        value,
+                    } = intent
+                    else {
+                        unreachable!()
+                    };
+                    workspace.write_bone_key_unchecked(
+                        document, &bone, channel, &track_id, &key_id, time, value,
+                    )?;
+                }
+                workspace.validate_clip(document)?;
+                this.builder.replace_authored_motion(workspace.into_clip())
+            });
+        }
+        for intent in intents {
+            self.edit_motion_curve(id, intent)?;
+        }
+        Ok(())
+    }
+
     /// Apply one curve operation to a clip and install it through the same tracked
     /// Builder path as other motion writes. Any error aborts the enclosing Draft.
     pub fn edit_motion_curve(

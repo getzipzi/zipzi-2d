@@ -121,8 +121,8 @@ impl MotionEditingPreview {
         if let Some(motion) = clip.filter(|motion| motion.skeletal.is_some()) {
             if self
                 .skeletal
-                .as_ref()
-                .is_none_or(|bound| !bound.matches_clip(motion))
+                .as_mut()
+                .is_none_or(|bound| !bound.update_clip(document, motion))
             {
                 self.skeletal = Some(
                     crate::skeletal::SkeletalClip::bind_clip(document, motion)
@@ -281,6 +281,113 @@ impl MotionEditingPreview {
 mod tests {
     use super::*;
     use zipzi_core::{Canvas, Parameter, Part, Vec2};
+
+    #[test]
+    fn skeletal_curve_updates_preserve_targets_and_rebind_after_structural_edits() {
+        use crate::skeletal::SkeletalClip;
+        use zipzi_core::document::{MotionContainer, MotionEdit, MotionPoint};
+        use zipzi_core::skeleton::{
+            Bone, BoneChannel, Channel, ScalarCurve, ScalarTrack, SkeletalChannels, SkeletalMotion,
+        };
+        let id = |n| format!("00000000-0000-4000-8000-{n:012x}");
+        let mut builder = DocumentState::new(id(1), Default::default())
+            .unwrap()
+            .builder();
+        builder
+            .create_part(Part {
+                id: id(2),
+                runtime_id: "Part0".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        for n in [3, 4] {
+            builder
+                .create_bone(
+                    id(2).into(),
+                    Bone {
+                        id: id(n),
+                        name: format!("Bone {n}"),
+                        parent_id: None,
+                        length: 10.,
+                        setup: Default::default(),
+                        inherit: Default::default(),
+                    },
+                )
+                .unwrap();
+        }
+        builder
+            .edit_motion(MotionEdit::Create {
+                id: id(5),
+                name: "Turn".into(),
+                registration_id: id(6),
+                destination: MotionContainer::Root,
+            })
+            .unwrap();
+        let mut clip = builder.motion(&id(5)).unwrap().clone();
+        clip.skeletal = Some(SkeletalMotion {
+            binding_name: "Turn".into(),
+            channels: Arc::new(SkeletalChannels {
+                scalars: [3, 4]
+                    .map(|bone| ScalarTrack {
+                        id: id(10 + bone),
+                        initial_key_id: id(20 + bone),
+                        target: id(bone),
+                        channel: Channel::Bone(BoneChannel::Rotation),
+                        curve: ScalarCurve {
+                            initial: MotionPoint {
+                                time: 0.,
+                                value: bone as f32,
+                            },
+                            segments: Default::default(),
+                        },
+                    })
+                    .into(),
+                ..Default::default()
+            }),
+        });
+        clip.events.push(
+            serde_json::from_value(serde_json::json!({
+                "id":id(7), "time":0.5, "value":"cue", "extensions":{},
+                "skeletal":{"int":0,"float":0.0,"string":""}
+            }))
+            .unwrap(),
+        );
+        builder.replace_motion(clip.clone()).unwrap();
+        let document = builder.freeze().unwrap().state;
+        let mut bound = SkeletalClip::bind_clip(&document, &clip).unwrap();
+        assert_eq!(bound.events_between(None, 1.).unwrap()[0].name, "cue");
+        for (time, duration) in [(0.75, 0.75), (0.25, 0.5)] {
+            let tracks = &mut Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels).scalars;
+            tracks[0].curve.initial = MotionPoint { time, value: 20. };
+            assert!(bound.update_clip(&document, &clip));
+            assert_eq!(bound.duration(), duration);
+            let fresh = SkeletalClip::bind_clip(&document, &clip).unwrap();
+            assert_eq!(
+                bound.sample(1.).unwrap().locals,
+                fresh.sample(1.).unwrap().locals
+            );
+        }
+        let mut added_deform = clip.clone();
+        Arc::make_mut(&mut added_deform.skeletal.as_mut().unwrap().channels)
+            .deforms.insert(id(30), Default::default());
+        assert!(!bound.update_clip(&document, &added_deform));
+        let mut preview = MotionEditingPreview::new(&document);
+        preview.sample_clip(Some(&clip), 1.).unwrap();
+        Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+            .scalars
+            .swap(0, 1);
+        assert!(!bound.update_clip(&document, &clip));
+        preview.sample_clip(Some(&clip), 1.).unwrap();
+        let rebound = preview.skeletal.as_ref().unwrap();
+        assert_eq!(
+            rebound.sample(1.).unwrap().locals,
+            bound.sample(1.).unwrap().locals
+        );
+        clip.events[0].value = "new cue".into();
+        preview.sample_clip(Some(&clip), 1.).unwrap();
+        let rebound = preview.skeletal.as_ref().unwrap();
+        assert_eq!(rebound.events_between(None, 1.).unwrap()[0].name, "new cue");
+    }
 
     #[test]
     fn candidate_sampling_recompiles_only_changed_tracks_and_restores_the_base_clip() {

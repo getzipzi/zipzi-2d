@@ -394,6 +394,11 @@ impl Timeline {
     }
 
     #[cfg(test)]
+    pub(crate) fn row_value_text(&self, row: &TimelineRowId, cx: &App) -> SharedString {
+        self.fields[&values::Field::RowValue(row.clone())].input.read(cx).value()
+    }
+
+    #[cfg(test)]
     pub(crate) fn axis_ticks(&self) -> Vec<(f64, String, f32)> {
         let cache = self.scene.borrow();
         let Some(scene) = &cache.scene else {

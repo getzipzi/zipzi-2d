@@ -153,7 +153,15 @@ fn updated_positions_reuse_other_meshes_and_refresh_bounds_and_boundaries() -> a
     assert!(Arc::ptr_eq(&original.meshes[0], &updated.meshes[0]));
     assert!(!Arc::ptr_eq(&original.meshes[1], &updated.meshes[1]));
     assert_ne!(original.meshes[1].bounds, updated.meshes[1].bounds);
-    assert_ne!(original.meshes[1].boundary, updated.meshes[1].boundary);
+    assert!(Arc::ptr_eq(
+        &original.meshes[1].boundary_edges,
+        &updated.meshes[1].boundary_edges
+    ));
+    assert!(
+        original.meshes[1]
+            .boundary()
+            .ne(updated.meshes[1].boundary())
+    );
     assert_eq!(original.meshes[1].vertices[0].1.x, 24.);
     assert_eq!(updated.meshes[1].vertices[0].1.x, -26.);
     assert!(

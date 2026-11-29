@@ -13,14 +13,23 @@ import math
 from pathlib import Path
 
 BONE_MODES = {11: "bone_translate", 12: "bone_rotate", 13: "bone_scale_x"}
+BONE_PARAM_MODES = {20: "bone_keyform_translate", 21: "bone_keyform_rotate",
+                    22: "bone_keyform_scale_x"}
+ANIMATION_BONE_MODES = {17: "animation_bone_translate", 18: "animation_bone_rotate",
+                        19: "animation_bone_scale_x"}
 MESH_MODES = {5: "mesh_single_vertex", 6: "mesh_multi_vertex",
               14: "mesh_scale", 15: "mesh_rotate", 16: "mesh_move"}
 MODES = {1: "pan", 2: "zoom", 3: "opacity", 4: "parameter_slider",
-         7: "warp_deformer", 8: "rotation_deformer", **MESH_MODES, **BONE_MODES}
+         7: "warp_deformer", 8: "rotation_deformer", 23: "bone_parameter_slider",
+         **MESH_MODES, **BONE_MODES, **BONE_PARAM_MODES, **ANIMATION_BONE_MODES}
 # Each metric is a difference on ONE correlated request, never a sum of percentiles.
 PAIRS = {
     "input_handler_ms": ("input_begin", "input_end"),
     "edit_dispatch_ms": ("input_begin", "scene_begin"),
+    "animation_edit_dispatch_ms": ("input_begin", "animation_enqueued"),
+    "animation_mailbox_ms": ("animation_enqueued", "animation_evaluate_begin"),
+    "animation_eval_ms": ("animation_evaluate_begin", "animation_evaluate_end"),
+    "animation_handoff_ms": ("animation_evaluate_end", "enqueued"),
     "scene_ms": ("scene_begin", "scene_end"),
     "mailbox_ms": ("enqueued", "worker_begin"),
     "textures_ms": ("worker_begin", "textures_ready"),
@@ -162,15 +171,20 @@ def analyze(records, budget_ms=1000 / 120):
 
     rows, used_ticks = [], set()
     for request_id, group in list(groups.items()):
-        if "request" not in group:
+        if "request" in group:
+            input_id = group["scene_begin"]["fields"].get("input", 0)
+            req_fields = group["request"]["fields"]
+        elif "animation_enqueued" in group:
+            input_id = group["animation_enqueued"]["fields"].get("input", 0)
+            req_fields = {"revision": group["animation_enqueued"]["fields"].get("request", 0)}
+        else:
             continue
-        input_id = group["scene_begin"]["fields"].get("input", 0)
         tick_id, tick = ancestor(input_id)
         if tick_id:
             used_ticks.add(tick_id)
         row = {"request_id": request_id, "input_id": input_id, "tick_id": tick_id,
                "mode": MODES.get(tick.get("mode"), "manual"), "sample": tick.get("sample", ""),
-               "warmup": tick.get("warmup", 0), **group["request"]["fields"]}
+               "warmup": tick.get("warmup", 0), **req_fields}
         if tick:
             row["timer_late_ms"] = tick["timer_late_ns"] / 1e6
         times = {name: e["at_ns"] for name, e in group.items()}
@@ -188,7 +202,7 @@ def analyze(records, budget_ms=1000 / 120):
             row["outcome"] = "submitted_not_presented"
         else:
             compose = None
-            row["outcome"] = next((s for s in ("delivery_coalesced", "coalesced", "cancelled", "rejected", "render_error", "send_error") if s in group),
+            row["outcome"] = next((s for s in ("delivery_coalesced", "animation_coalesced", "animation_cancelled", "animation_rejected_cpu", "coalesced", "cancelled", "rejected", "render_error", "send_error") if s in group),
                                   "painted_unconfirmed" if "compose_image" in group or "paint_shared_surface" in group else
                                   "accepted_not_composed" if "accepted" in group else "incomplete")
         if compose:
@@ -284,6 +298,12 @@ def analyze(records, budget_ms=1000 / 120):
         if mode_id in BONE_MODES:
             mode = BONE_MODES[mode_id]
             verified_stage, change_field = "bone_drag_verified", "changed_drawables"
+        elif mode_id in BONE_PARAM_MODES:
+            mode = BONE_PARAM_MODES[mode_id]
+            verified_stage, change_field = "bone_drag_verified", "changed_drawables"
+        elif mode_id in ANIMATION_BONE_MODES:
+            mode = ANIMATION_BONE_MODES[mode_id]
+            verified_stage, change_field = "bone_drag_verified", "changed_drawables"
         elif mode_id in MESH_MODES and (metadata.get("mesh_drag") or {}).get("transforms"):
             mode = MESH_MODES[mode_id]
             verified_stage, change_field = "mesh_drag_verified", "changed_vertices"
@@ -341,8 +361,9 @@ def main():
         ) if data[key] is not None}
         if rates and mode != "manual":
             print(f"  rates: {rates}")
-        for metric in ("scene_ms", "mailbox_ms", "preview_gpu_ms", "ui_draw_ms", "input_to_submit_ms", "input_to_present_ms"):
-            print(f"  {metric}: {data['metrics_ms'][metric]}")
+        for metric in ("input_handler_ms", "animation_edit_dispatch_ms", "animation_eval_ms", "scene_ms", "mailbox_ms", "preview_gpu_ms", "ui_draw_ms", "input_to_submit_ms", "input_to_present_ms"):
+            if data["metrics_ms"][metric]["count"]:
+                print(f"  {metric}: {data['metrics_ms'][metric]}")
         if "release" in data:
             print(f"  release: {data['release']}")
     for issue in summary["issues"]:

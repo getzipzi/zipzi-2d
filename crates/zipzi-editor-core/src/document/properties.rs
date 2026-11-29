@@ -1240,18 +1240,19 @@ impl Document {
             let mut edit = self.session.begin_draft("Edit object property", None)?;
             let organization = self.prepare_property_organization(object, patch)?;
             edit.apply(|sdk| Self::apply_properties(sdk, object, patch, payload, organization))?;
-            let mut preview = PreviewState::default();
-            preview
+            let pending = self.pending.as_mut().unwrap();
+            // Evaluate against the last good preview so a drag can reuse its buffers.
+            // replace() installs the frame only after successful evaluation.
+            pending
+                .preview
                 .replace(
                     &edit.candidate_document(),
                     0,
                     self.session.preview_values().clone(),
                 )
                 .map_err(|s| anyhow!("{}: {}", s.code, s.message))?;
-            let pending = self.pending.as_mut().unwrap();
             pending.edit = edit;
             pending.edit.claim_interaction()?;
-            pending.preview = preview;
         }
         let pending = self.pending.as_mut().unwrap();
         pending.changed.take();

@@ -230,6 +230,14 @@ impl Model<'_> {
         Ok(())
     }
     pub(crate) fn validate_motion_unlocked(&self, clip: &MotionClip) -> Result<(), Status> {
+        if !self
+            .editor_state()
+            .objects
+            .values()
+            .any(|flags| flags.locked)
+        {
+            return Ok(());
+        }
         if self.get_motion(&clip.id) == Some(clip) {
             return Ok(());
         }

@@ -50,12 +50,23 @@ fn present_motion(
 fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
     cx: &mut TestAppContext,
 ) {
+    check_modeling_bone_drag(cx, false);
+}
+
+#[gpui_kit::test]
+fn modeling_bone_keyform_moves_refresh_properties(cx: &mut TestAppContext) {
+    check_modeling_bone_drag(cx, true);
+}
+
+fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, property::bone};
+    use zipzi_editor_core::{
+        EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope, property::bone,
+    };
 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
-    let (bone_id, history) = h.view.update(cx, |view, cx| {
+    let (bone_id, initial_x, history) = h.view.update(cx, |view, cx| {
         let document = view.editor.active_id().unwrap();
         let plan = view
             .editor
@@ -82,11 +93,29 @@ fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
                 &bone_id,
             )))
             .unwrap();
+        if bind_parameter {
+            let parameter_id = view.editor.document().unwrap().parameters()[0].id.clone();
+            view.editor
+                .execute(EditorCommand::EditSelectedParameterKeyforms {
+                    parameter_id,
+                    action: ParameterKeyformAction::AddEndpointsAndMidpoint,
+                })
+                .unwrap();
+        }
         view.requests = Some(crate::preview::RequestSender::deferred());
         view.redraw(cx);
-        (bone_id, view.editor.document().unwrap().history_lengths())
+        let document = view.editor.document().unwrap();
+        let initial_x = document.skeletal_document().bone(&bone_id).unwrap().setup.x;
+        (bone_id, initial_x, document.history_lengths())
     });
     super::common::present_canvas(&h, cx);
+    if !bind_parameter {
+        super::super::scene_creation_commands::expand_bone_section(
+            &h,
+            crate::properties::bone::TRANSFORM_SECTION,
+            cx,
+        );
+    }
     let origin = cx
         .update_window(h.window, |_, window, cx| {
             let origin = h.view.read(cx).editor.overlay().bone_ring.unwrap().origin;
@@ -132,53 +161,92 @@ fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
     })
     .unwrap();
     cx.run_until_parked();
-    let property_x = |view: &crate::EditorView| {
-        let target = crate::properties::target(&view.editor).unwrap();
-        view.property_forms.entries[&target].fields[&bone::X.key]
-            .raw
-            .clone()
-    };
-    let first = h.view.read_with(cx, |view, _| {
-        assert!(view.editor.document().unwrap().has_pending_edit());
-        property_x(view)
+    let object = ObjectRef::new(ObjectKind::Bone, &bone_id);
+    let scope = h.view.read_with(cx, |view, _| {
+        view.editor.document().unwrap().property_scope(&object)
     });
+    assert_eq!(
+        matches!(scope, PropertyScope::BoneKeyform { .. }),
+        bind_parameter
+    );
+    let candidate_x = |document: &zipzi_editor_core::Document| {
+        let model = document.skeletal_document();
+        if let PropertyScope::BoneKeyform { binding, samples } = &scope {
+            let zipzi_core::SceneTrack::Bone { keyforms, .. } =
+                &model.scene_binding(binding).unwrap().track
+            else {
+                panic!("expected bone keyforms");
+            };
+            keyforms
+                .iter()
+                .find(|form| &form.samples == samples)
+                .unwrap()
+                .local
+                .x
+        } else {
+            model.bone(&bone_id).unwrap().setup.x
+        }
+    };
+    let mut last_x = h
+        .view
+        .read_with(cx, |view, _| candidate_x(view.editor.document().unwrap()));
     let notifications = Rc::new(Cell::new(0));
     let count = notifications.clone();
     let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
-    cx.update_window(h.window, |_, window, cx| {
-        window.dispatch_event(move_to(16.), cx);
-        h.view.update(cx, |view, cx| {
-            let request = view
-                .requests
-                .as_ref()
-                .unwrap()
-                .take_pending()
-                .expect("bone move did not request a preview");
-            view.receive_viewport_frame(
-                crate::preview::Frame {
-                    binding: Some(request.binding),
-                    trace_id: request.trace_id,
-                    revision: request.revision,
-                    canvas: request.canvas,
-                    animation: None,
-                    stats: (0, 0, 0),
-                    image: Ok(crate::preview::test_image()),
-                },
-                cx,
+    for offset in [12., 16., 20.] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.dispatch_event(move_to(offset), cx);
+            h.view.update(cx, |view, cx| {
+                let request = view
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .expect("bone move did not request a preview");
+                view.receive_viewport_frame(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: (0, 0, 0),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    cx,
+                );
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+            });
+        })
+        .unwrap();
+        cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        let x = h.view.read_with(cx, |view, cx| {
+            let doc = view.editor.document().unwrap();
+            assert!(doc.has_pending_edit());
+            let x = candidate_x(doc);
+            let panel = view.dock.as_ref().unwrap().properties.read(cx);
+            let displayed: f32 = panel
+                .field_input(bone::X.key)
+                .read(cx)
+                .value()
+                .parse()
+                .unwrap();
+            assert!(
+                (displayed - x).abs() < 0.001,
+                "Properties X {displayed}, candidate X {x}"
             );
-            assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+            x
         });
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert_eq!(notifications.get(), 0);
-    assert_ne!(h.view.read_with(cx, |view, _| property_x(view)), first);
+        assert_ne!(x, last_x);
+        last_x = x;
+        assert_eq!(notifications.get(), 0);
+    }
     cx.update_window(h.window, |_, window, cx| {
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
-                position: origin + point(px(16.), px(0.)),
+                position: origin + point(px(20.), px(0.)),
                 modifiers: Default::default(),
                 click_count: 1,
             }
@@ -187,14 +255,19 @@ fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
         );
     })
     .unwrap();
-    h.view.read_with(cx, |view, _| {
+    h.view.update(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(!document.has_pending_edit());
         assert_eq!(document.history_lengths().0, history.0 + 1);
-        assert_ne!(
-            document.skeletal_document().bone(&bone_id).unwrap().setup.x,
-            0.
-        );
+        assert_eq!(candidate_x(document), last_x);
+        if bind_parameter {
+            assert_eq!(
+                document.skeletal_document().bone(&bone_id).unwrap().setup.x,
+                initial_x
+            );
+        }
+        view.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(candidate_x(view.editor.document().unwrap()), initial_x);
     });
 }
 
@@ -218,81 +291,156 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
             .unwrap();
         document
     });
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
-        h.view.update(cx, |view, cx| {
-            view.editor.create_timeline_motion(doc).unwrap();
-            view.redraw(cx);
-        });
-        window.render_frame(cx);
-        window.click("animation-pose-tool", cx);
-        assert!(h.view.read(cx).editor.animation_pose_active());
-        window.render_frame(cx);
+    let mut evaluator = AnimationEvaluator::default();
+    let mut present = |view: &mut crate::EditorView, cx: &mut gpui_kit::Context<_>| {
+        let (viewport, _, _) = present_motion(view, cx, &mut evaluator);
+        view.editor.animation_pose_overlay(viewport).bones[0].clone()
+    };
+    let press = |position| {
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input()
+    };
+    let move_to = |position| {
+        MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Default::default(),
+        }
+        .to_platform_input()
+    };
+    let release = |position| {
+        MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+        }
+        .to_platform_input()
+    };
+    let (origin, shaft, row, history) = cx
+        .update_window(h.window, |_, window, cx| {
+            window.click("workspace-animation", cx);
+            h.view.update(cx, |view, cx| {
+                view.editor.create_timeline_motion(doc).unwrap();
+                view.redraw(cx);
+            });
+            window.render_frame(cx);
+            window.click("animation-pose-tool", cx);
+            assert!(h.view.read(cx).editor.animation_pose_active());
+            window.render_frame(cx);
 
-        let mut evaluator = AnimationEvaluator::default();
-        let mut present = |view: &mut crate::EditorView, cx: &mut gpui_kit::Context<_>| {
-            let (viewport, _, _) = present_motion(view, cx, &mut evaluator);
-            view.editor.animation_pose_overlay(viewport).bones[0].clone()
-        };
-        let bone = h.view.update(cx, &mut present);
-        window.render_frame(cx);
-        let canvas = window.find("canvas-body").bounds().origin;
-        let origin = canvas + point(px(bone.origin.x), px(bone.origin.y));
-        let shaft = origin + point(px((bone.tip.x - bone.origin.x) * 0.6), px(0.));
-        let press = |position| {
-            MouseDownEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input()
-        };
-        let move_to = |position| {
-            MouseMoveEvent {
-                position,
-                pressed_button: Some(MouseButton::Left),
-                modifiers: Default::default(),
-            }
-            .to_platform_input()
-        };
-        let release = |position| {
-            MouseUpEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Default::default(),
-                click_count: 1,
-            }
-            .to_platform_input()
-        };
-        // A joint click only selects. The rotation ring offers a fixed-size grip at any zoom.
-        window.dispatch_event(press(origin), cx);
-        window.dispatch_event(release(origin), cx);
-        let from = origin + point(px(24.), px(0.));
-        window.dispatch_event(press(from), cx);
+            let bone = h.view.update(cx, &mut present);
+            window.render_frame(cx);
+            let canvas = window.find("canvas-body").bounds().origin;
+            let origin = canvas + point(px(bone.origin.x), px(bone.origin.y));
+            let shaft = origin + point(px((bone.tip.x - bone.origin.x) * 0.6), px(0.));
+            // A joint click only selects. The rotation ring offers a fixed-size grip at any zoom.
+            window.dispatch_event(press(origin), cx);
+            window.dispatch_event(release(origin), cx);
+            let from = origin + point(px(24.), px(0.));
+            window.dispatch_event(press(from), cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .current_viewport_interaction()
+                    .unwrap()
+                    .kind,
+                ViewportInteractionKind::Pose
+            );
+            window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
+            assert!(h.view.read(cx).editor.timeline_edit().is_some());
+            let editor = &h.view.read(cx).editor;
+            let properties = crate::properties::target(editor)
+                .unwrap()
+                .values(editor)
+                .unwrap();
+            let rotation = properties[&crate::properties::timeline::VALUE.key]
+                .number()
+                .unwrap();
+            assert!((rotation - 26.565).abs() < 0.002);
+            let id = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
+            let row = zipzi_editor_core::TimelineRowId::Channel(
+                zipzi_editor_core::TimelineChannelId::Bone {
+                    bone_id: id,
+                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
+                },
+            );
+            let history = editor.document().unwrap().history_lengths();
+            (origin, shaft, row, history)
+        })
+        .unwrap();
+    // Finish the first key insertion and its deferred Timeline row reveal before
+    // observing the value-only moves. Hold worker results for manual frame delivery.
+    let (worker, _results) = crate::animation::AnimationWorker::start();
+    h.view.update(cx, |view, cx| {
+        view.animation_worker = Some(worker);
+        present(view, cx);
+    });
+    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    let status_renders = h
+        .view
+        .read_with(cx, |view, cx| view.status_bar.read(cx).renders());
+    for (dx, dy) in [(24_f32, -24_f32), (12., -24.), (8., -24.)] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.dispatch_event(move_to(origin + point(px(dx), px(dy))), cx);
+            h.view.update(cx, &mut present);
+        })
+        .unwrap();
+        cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        h.view.read_with(cx, |view, cx| {
+            let dock = view.dock.as_ref().unwrap();
+            let expected = (-dy).atan2(dx).to_degrees();
+            let timeline: f32 = dock
+                .timeline
+                .read(cx)
+                .row_value_text(&row, cx)
+                .parse()
+                .unwrap();
+            let properties: f32 = dock
+                .properties
+                .read(cx)
+                .field_input(crate::properties::timeline::VALUE.key)
+                .read(cx)
+                .value()
+                .parse()
+                .unwrap();
+            assert!(
+                (timeline - expected).abs() < 0.002,
+                "Timeline rotation {timeline}, expected {expected}"
+            );
+            assert!(
+                (properties - expected).abs() < 0.002,
+                "Properties rotation {properties}, expected {expected}"
+            );
+            assert_eq!(view.status_bar.read(cx).renders(), status_renders);
+            assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+        });
+    }
+    cx.update_window(h.window, |_, window, cx| {
+        window.dispatch_event(release(origin + point(px(0.), px(-24.))), cx);
+        assert!(h.view.read(cx).editor.timeline_edit().is_none());
         assert_eq!(
             h.view
                 .read(cx)
                 .editor
-                .current_viewport_interaction()
+                .document()
                 .unwrap()
-                .kind,
-            ViewportInteractionKind::Pose
+                .history_lengths()
+                .0,
+            history.0 + 1
         );
-        window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
-        assert!(h.view.read(cx).editor.timeline_edit().is_some());
-        let editor = &h.view.read(cx).editor;
-        let properties = crate::properties::target(editor)
-            .unwrap()
-            .values(editor)
-            .unwrap();
-        let rotation = properties[&crate::properties::timeline::VALUE.key]
-            .number()
-            .unwrap();
-        assert!((rotation - 26.565).abs() < 0.002);
-        window.dispatch_event(release(origin + point(px(0.), px(-24.))), cx);
-        assert!(h.view.read(cx).editor.timeline_edit().is_none());
         let history = h.view.read(cx).editor.document().unwrap().history_lengths();
         let updated = h.view.update(cx, &mut present);
         assert!((updated.tip.x - updated.origin.x).abs() < 0.001);

@@ -533,7 +533,7 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
     assert!(native_action(&h, C::CreateMesh, cx).2);
 }
 
-fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppContext) {
+pub(super) fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppContext) {
     let button = format!("property-group-{section}");
     super::properties::show(h, &button, cx);
     cx.update_window(h.window, |_, window, cx| {

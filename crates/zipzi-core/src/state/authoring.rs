@@ -84,7 +84,16 @@ impl DocumentBuilder {
     }
 
     pub fn set_scene_keyform(&mut self, id: &str, mut form: SceneKeyform) -> Result<(), Status> {
-        let validation = self.validation;
+        // A fresh gesture candidate starts from the admitted document. Its existing
+        // sample grid and identities remain valid when only a keyform payload changes.
+        let validation = if matches!(&form, SceneKeyform::Bone(_))
+            && self.validation == CandidateValidation::NeedsValidation
+            && self.is_unmodified()
+        {
+            CandidateValidation::ValidatedWithSharedLayout
+        } else {
+            self.validation
+        };
         let mut preserve_validation = false;
         self.write(|this| {
             this.authoring_unlocked(id)?;
@@ -101,7 +110,7 @@ impl DocumentBuilder {
             coordinates(&binding.axes, keys, samples)?;
 
             // Coordinates resolve to an existing slot in the admitted grid.
-            // Warp/Rotation payload edits leave that grid and its layout intact.
+            // Pose payload edits leave that grid and its layout intact.
             if validation != CandidateValidation::NeedsValidation {
                 let payload = match (&binding.track, &form) {
                     (SceneTrack::Warp { target_id, .. }, SceneKeyform::Warp(form)) => {
@@ -110,6 +119,13 @@ impl DocumentBuilder {
                     }
                     (SceneTrack::Rotation { .. }, SceneKeyform::Rotation(form)) => {
                         Some(validate_rotation_keyform_payload(id, form))
+                    }
+                    (SceneTrack::Bone { .. }, SceneKeyform::Bone(form)) => {
+                        Some(if form.local.is_finite() {
+                            Status::ok()
+                        } else {
+                            Status::error("INVALID_BONE_KEYFORM", id)
+                        })
                     }
                     _ => None,
                 };

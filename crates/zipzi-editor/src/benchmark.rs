@@ -60,6 +60,8 @@ struct Config {
     input_burst: usize,
     manual_mesh: bool,
     bone_drags: bool,
+    bone_param_drags: bool,
+    animation_bone_drags: bool,
     animation: bool,
     properties: bool,
     deformer_selection: bool,
@@ -176,6 +178,10 @@ pub fn init() -> anyhow::Result<()> {
         );
         let manual_mesh = std::env::var("ZIPZI_BENCH_MANUAL_MESH").is_ok_and(|s| s == "1");
         let bone_drags = std::env::var("ZIPZI_BENCH_BONE_DRAGS").is_ok_and(|s| s == "1");
+        let bone_param_drags =
+            std::env::var("ZIPZI_BENCH_BONE_PARAM_DRAGS").is_ok_and(|s| s == "1");
+        let animation_bone_drags =
+            std::env::var("ZIPZI_BENCH_ANIMATION_BONE_DRAGS").is_ok_and(|s| s == "1");
         let properties = std::env::var("ZIPZI_BENCH_PROPERTIES").is_ok_and(|s| s == "1");
         let deformer_selection =
             std::env::var("ZIPZI_BENCH_DEFORMER_SELECTION").is_ok_and(|s| s == "1");
@@ -211,6 +217,8 @@ pub fn init() -> anyhow::Result<()> {
                 + mesh_transforms as u8
                 + manual_mesh as u8
                 + bone_drags as u8
+                + bone_param_drags as u8
+                + animation_bone_drags as u8
                 + animation as u8
                 + properties as u8
                 + deformer_selection as u8
@@ -226,6 +234,8 @@ pub fn init() -> anyhow::Result<()> {
                     || mesh_transforms
                     || manual_mesh
                     || bone_drags
+                    || bone_param_drags
+                    || animation_bone_drags
                     || animation
                     || properties
                     || deformer_selection
@@ -259,6 +269,8 @@ pub fn init() -> anyhow::Result<()> {
                 input_burst,
                 manual_mesh,
                 bone_drags,
+                bone_param_drags,
+                animation_bone_drags,
                 animation,
                 properties,
                 deformer_selection,
@@ -337,7 +349,7 @@ pub fn init() -> anyhow::Result<()> {
                 "selection_objects": std::env::var("ZIPZI_BENCH_SELECTION_OBJECTS").ok(),
                 "property_cases": property_cases,
                 "property_case": std::env::var("ZIPZI_BENCH_PROPERTY_CASE").ok(),
-                "workloads": config.map(|c| if first_frame::enabled() { vec![10] } else if c.deformer_selection { vec![310] } else if c.ui_only { vec![0] } else if c.properties { property_workloads.clone() } else if c.animation { vec![9] } else if c.bone_drags { bone::workloads() } else if c.mesh_transforms { deformation::MESH_WORKLOADS.to_vec() } else if c.manual_mesh { vec![5] } else if c.mesh_only { vec![5, 6] } else if c.deformations { vec![5, 6, 7, 8] }
+                "workloads": config.map(|c| if first_frame::enabled() { vec![10] } else if c.deformer_selection { vec![310] } else if c.ui_only { vec![0] } else if c.properties { property_workloads.clone() } else if c.animation { vec![9] } else if c.animation_bone_drags { bone::animation_workloads() } else if c.bone_param_drags { bone::parameter_workloads() } else if c.bone_drags { bone::workloads() } else if c.mesh_transforms { deformation::MESH_WORKLOADS.to_vec() } else if c.manual_mesh { vec![5] } else if c.mesh_only { vec![5, 6] } else if c.deformations { vec![5, 6, 7, 8] }
                     else if c.parameters_only { vec![4] } else if c.navigation_only { vec![1, 2] } else { vec![1, 2, 3] }),
                 "multi_vertices": config.map(|c| c.vertices),
                 "input_hz": config.map(|c| c.hz), "pid": std::process::id(),
@@ -520,7 +532,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
             }
             view.update_in(cx, |view, window, cx| -> anyhow::Result<()> {
                 view.editor.finish_load(completion)?;
-                if !config.bone_drags && let Some(layer) = view
+                if !(config.bone_drags || config.bone_param_drags || config.animation_bone_drags) && let Some(layer) = view
                     .editor
                     .layers()
                     .into_iter()
@@ -546,6 +558,18 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                 );
             }
             executor.timer(Duration::from_millis(500)).await;
+            if config.animation_bone_drags {
+                bone::run_animation(&view, cx, config).await?;
+                executor.timer(Duration::from_secs(2)).await;
+                frame_trace::emit(frame_trace::next_id(), "benchmark_done", &[]);
+                return Ok(());
+            }
+            if config.bone_param_drags {
+                bone::run_parameter_bound(&view, cx, config).await?;
+                executor.timer(Duration::from_secs(2)).await;
+                frame_trace::emit(frame_trace::next_id(), "benchmark_done", &[]);
+                return Ok(());
+            }
             if config.bone_drags {
                 bone::run(&view, cx, config).await?;
                 executor.timer(Duration::from_secs(2)).await;
