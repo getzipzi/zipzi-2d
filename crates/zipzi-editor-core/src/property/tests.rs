@@ -136,3 +136,20 @@ fn preview_capability_write_backend_and_effects_are_independent() {
     assert_eq!(mesh::NAME.effect, PropertyEffect::Properties);
     assert!(!mesh::NAME.preview);
 }
+
+#[test]
+fn only_pose_fields_written_to_a_bone_keyform_use_the_keyform_preview() {
+    let mut patch = PropertyPatch {
+        scope: PropertyScope::Object,
+        expected: PropertyValues::new(),
+        changes: [(bone::X.key, PropertyValue::Float(2.))].into(),
+    };
+    assert_eq!(patch.preview_write(), Some(PropertyWrite::ReplaceObject));
+    patch.scope = PropertyScope::BoneKeyform {
+        binding: "binding".into(),
+        samples: vec!["sample".into()],
+    };
+    assert_eq!(patch.preview_write(), Some(PropertyWrite::BoneKeyformPose));
+    patch.changes = [(bone::LENGTH.key, PropertyValue::Float(2.))].into();
+    assert_eq!(patch.preview_write(), Some(PropertyWrite::ReplaceObject));
+}

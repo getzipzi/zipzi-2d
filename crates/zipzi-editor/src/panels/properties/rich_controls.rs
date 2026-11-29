@@ -46,6 +46,7 @@ impl PropertiesPanel {
                     ColorPickerEvent::Preview(color) => this.update_preview_value(
                         id,
                         PropertyValue::Color([color.r, color.g, color.b]),
+                        window,
                         cx,
                     ),
                     ColorPickerEvent::Commit(_)

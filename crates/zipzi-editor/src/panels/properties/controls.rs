@@ -78,6 +78,18 @@ pub(super) struct FieldControl {
     _events: Vec<Subscription>,
 }
 
+impl FieldControl {
+    fn sync_draft(&mut self, field: &property_form::FieldDraft, window: &mut Window, cx: &mut App) {
+        if self.input.read(cx).value().as_ref() != field.raw {
+            self.input.update(cx, |input, cx| {
+                input.set_value(field.raw.clone(), window, cx)
+            });
+        }
+        self.displayed.clone_from(&field.raw);
+        self.settled = field.revision;
+    }
+}
+
 impl PropertiesPanel {
     #[cfg(feature = "test-support")]
     pub(crate) fn benchmark_isolate_pointers(&mut self, cx: &mut Context<Self>) {
@@ -341,6 +353,90 @@ impl PropertiesPanel {
         }
     }
 
+    /// Update live modeling pose numeric inputs directly without re-rendering
+    /// the entire PropertiesPanel or stamping a retained-dependency write on
+    /// EditorView during draw.
+    pub(crate) fn sync_modeling_pose_in_place(
+        &mut self,
+        editor: &zipzi_editor_core::Editor,
+        forms: &mut crate::properties::form::PropertyForms,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.preview.is_some() || self.disabled || editor.is_busy() || editor.exiting() {
+            return false;
+        }
+        let next = self.resolved_target(editor);
+        let context = editor.editing_context_token();
+        if self.target != next || self.context != context {
+            return false;
+        }
+        let Some(target) = self.target.as_ref() else {
+            return false;
+        };
+        if !target.editable(editor) {
+            return false;
+        }
+        let details_unaffected = matches!(
+            target.scope,
+            zipzi_editor_core::PropertyScope::BoneKeyform { .. }
+        ) || self.collapsed.contains("$details");
+        if !details_unaffected {
+            return false;
+        }
+        let Some(doc) = editor.document() else {
+            return false;
+        };
+        let snapshot = Some(super::PropertySnapshot {
+            target: target.clone(),
+            model_generation: doc.model_generation(),
+            sample_time: target.sample_time(editor),
+            modeling_pose: editor
+                .canvas_modeling_pose_preview()
+                .then(|| doc.properties_revision()),
+            animation_pose: editor.canvas_pose_candidate(),
+        });
+        if snapshot == self.snapshot {
+            return true;
+        }
+        let definition = target.definition(editor);
+        if !self.definition.same_controls(&definition) {
+            return false;
+        }
+        let Ok(values) = target.values(editor) else {
+            return false;
+        };
+        // Only take the in-place path when every changed value already has a
+        // live text/number control and none of those controls are focused.
+        let mut any_changed = false;
+        for (key, value) in &values {
+            if self
+                .form
+                .fields
+                .get(key)
+                .is_some_and(|field| field.baseline == *value)
+            {
+                continue;
+            }
+            any_changed = true;
+            let Some(control) = self.controls.get(key) else {
+                return false;
+            };
+            if control.input.read(cx).focus_handle(cx).is_focused(window) {
+                return false;
+            }
+        }
+        self.definition = definition;
+        self.form = forms
+            .sync(target, self.definition.clone(), values)
+            .clone();
+        self.snapshot = snapshot;
+        if any_changed {
+            self.sync_control_values(window, cx);
+        }
+        true
+    }
+
     pub(super) fn allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
         self.visible
             && !self.disabled
@@ -393,7 +489,7 @@ impl PropertiesPanel {
                     if self.preview.is_none() {
                         self.begin_preview(id, cx);
                     }
-                    if !self.try_update_preview_value(id, value, cx) {
+                    if !self.try_update_preview_value(id, value, None, cx) {
                         self.cancel_preview(cx);
                         if let Some(owner) = self.owner.upgrade() {
                             owner.update(cx, |state, _| {
@@ -515,7 +611,7 @@ impl PropertiesPanel {
             return;
         };
         let keyframed = self.field_spec(id).binding.keyframed;
-        let result = owner.update(cx, |state, _| {
+        let result = owner.update(cx, |state, cx| -> anyhow::Result<_> {
             let form = state
                 .property_forms
                 .entries
@@ -531,7 +627,16 @@ impl PropertiesPanel {
                 patch.scope = target.scope.clone();
             }
             patch.changes.insert(id, form.fields[&id].baseline.clone());
-            properties::begin_edit(&mut state.editor, &target, &patch)
+            let token = properties::begin_edit(&mut state.editor, &target, &patch)?;
+            if state
+                .editor
+                .document()
+                .is_some_and(|doc| doc.previews_bone_keyform_values())
+            {
+                // Entering a draft changes command availability. Later moves only change its pose.
+                state.redraw(cx);
+            }
+            Ok(token)
         });
         match result {
             Ok(token) => self.preview = Some((id, token)),
@@ -544,7 +649,13 @@ impl PropertiesPanel {
         }
     }
 
-    fn update_preview(&mut self, id: PropertyKey, value: f64, cx: &mut Context<Self>) {
+    fn update_preview(
+        &mut self,
+        id: PropertyKey,
+        value: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let field = self.field_spec(id);
         let value = value / field.scale;
         let raw = if field.binding.value_type == zipzi_editor_core::PropertyType::Integer {
@@ -555,7 +666,7 @@ impl PropertiesPanel {
             (value as f32).to_string()
         };
         if let Ok(value) = field.binding.parse(&raw) {
-            self.update_preview_value(id, value, cx);
+            self.update_preview_value(id, value, window, cx);
         }
     }
 
@@ -563,15 +674,17 @@ impl PropertiesPanel {
         &mut self,
         id: PropertyKey,
         value: PropertyValue,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.try_update_preview_value(id, value, cx);
+        self.try_update_preview_value(id, value, Some(window), cx);
     }
 
     fn try_update_preview_value(
         &mut self,
         id: PropertyKey,
         value: PropertyValue,
+        mut window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((field, token)) = self.preview.clone() else {
@@ -585,6 +698,7 @@ impl PropertiesPanel {
         };
         let spec = self.field_spec(id).binding;
         if let Some(owner) = self.owner.upgrade() {
+            let mut notify_panel = true;
             let updated = owner.update(cx, |state, cx| {
                 let Some(form) = state.property_forms.entries.get_mut(&target) else {
                     return false;
@@ -611,6 +725,28 @@ impl PropertiesPanel {
                     properties::update_edit(&mut state.editor, &token, &patch)
                 });
                 let updated = result.is_ok();
+                if updated
+                    && state
+                        .editor
+                        .document()
+                        .is_some_and(|doc| doc.previews_bone_keyform_values())
+                {
+                    if let Some(window) = window.as_deref_mut()
+                        && let Some(control) = self.controls.get_mut(&id)
+                    {
+                        let field = &form.fields[&id];
+                        notify_panel =
+                            previous.dirty() != field.dirty() || previous.conflict != field.conflict;
+                        self.form.fields.insert(id, field.clone());
+                        control.sync_draft(field, window, cx);
+                    }
+                    state.refresh_modeling_pose_preview(
+                        gpui_kit::frame_trace::current_input(),
+                        window,
+                        cx,
+                    );
+                    return true;
+                }
                 if let Err(error) = result {
                     form.fields.insert(id, previous);
                     state.set_edit_error(error.to_string(), cx);
@@ -634,7 +770,9 @@ impl PropertiesPanel {
                 }
                 updated
             });
-            cx.notify();
+            if notify_panel {
+                cx.notify();
+            }
             return updated;
         }
         false
@@ -748,13 +886,7 @@ impl PropertiesPanel {
     fn sync_control_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (id, control) in &mut self.controls {
             if let Some(field) = self.form.fields.get(id) {
-                if control.input.read(cx).value().as_ref() != field.raw {
-                    control.input.update(cx, |input, cx| {
-                        input.set_value(field.raw.clone(), window, cx)
-                    });
-                }
-                control.displayed = field.raw.clone();
-                control.settled = field.revision;
+                control.sync_draft(field, window, cx);
             }
         }
     }
@@ -981,7 +1113,7 @@ impl PropertiesPanel {
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
                     if spec.binding.preview && this.allowed(epoch, window, cx) {
-                        this.update_preview(id, event.0, cx);
+                        this.update_preview(id, event.0, window, cx);
                     }
                 },
             ));
@@ -1371,13 +1503,7 @@ impl PropertiesPanel {
             let control = self.controls.get_mut(&id).unwrap();
             let input = control.input.clone();
             if control.displayed != field.raw || control.settled != field.revision {
-                control.settled = field.revision;
-                control.displayed = field.raw.clone();
-                if input.read(cx).value().as_ref() != field.raw {
-                    input.update(cx, |input, cx| {
-                        input.set_value(field.raw.clone(), window, cx)
-                    });
-                }
+                control.sync_draft(&field, window, cx);
             }
             let number = control.number.clone();
             let mut body = div()

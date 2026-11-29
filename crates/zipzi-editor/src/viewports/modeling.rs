@@ -421,11 +421,7 @@ impl ViewportSurface {
                                 .is_some_and(|doc| doc.has_pending_edit())
                     {
                         if update.model_changed {
-                            // Refresh the canvas and pose panels together on preview delivery.
-                            if !owner.request_preview_for_input(trace) {
-                                owner.notify_canvas(cx);
-                                owner.notify_modeling_pose_panels(cx);
-                            }
+                            owner.refresh_modeling_pose_preview(trace, Some(window), cx);
                         } else {
                             // The input handler already holds this surface for update.
                             App::notify(cx, surface_id);

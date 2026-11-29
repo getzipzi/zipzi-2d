@@ -159,10 +159,12 @@ impl EditorView {
         if !std::env::var("ZIPZI_PREVIEW_LATCH").is_ok_and(|value| value == "0") {
             self.ready_previews = Some(frames.drain_handle());
         }
-        self._frames = Some(cx.spawn(async move |this, cx| {
+        self._frames = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(frame) = frames.recv().await {
                 if this
-                    .update(cx, |this, cx| this.receive_viewport_frame(frame, cx))
+                    .update_in(cx, |this, window, cx| {
+                        this.receive_viewport_frame_in(frame, Some(window), cx)
+                    })
                     .is_err()
                 {
                     break;
@@ -172,9 +174,19 @@ impl EditorView {
         self.requests = Some(requests);
         self.redraw(cx);
     }
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn receive_viewport_frame(
         &mut self,
+        frame: preview::Frame,
+        cx: &mut Context<Self>,
+    ) {
+        self.receive_viewport_frame_in(frame, None, cx);
+    }
+
+    pub(crate) fn receive_viewport_frame_in(
+        &mut self,
         mut frame: preview::Frame,
+        window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
         frame_trace::emit(frame.trace_id, "ui_received", &[]);
@@ -248,26 +260,67 @@ impl EditorView {
         workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
         frame_trace::emit(trace_id, "preview_frame_refresh", &[]);
         self.notify_viewport(binding.viewport, cx);
-        self.notify_adopted_pose_panels(binding, cx);
+        self.notify_adopted_pose_panels(binding, window, cx);
+    }
+
+    /// Adopt the new pose before updating dependent views. The inspector owns its
+    /// active field while scrubbing; a canvas gesture needs the inspector synced too.
+    pub(crate) fn refresh_modeling_pose_preview(
+        &mut self,
+        input: u64,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.request_preview_for_input(input) {
+            self.notify_canvas(cx);
+            if self.editor.canvas_modeling_pose_preview() {
+                self.notify_modeling_pose_panels(window, cx);
+            }
+        }
     }
 
     fn notify_adopted_pose_panels(
-        &self,
+        &mut self,
         binding: zipzi_editor_core::ViewportBinding,
+        window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
         if self.editor.canvas_modeling_pose_preview()
             && self.editor.viewport_interaction_binding() == Some(binding)
         {
-            self.notify_modeling_pose_panels(cx);
+            self.notify_modeling_pose_panels(window, cx);
         }
     }
 
-    pub(crate) fn notify_modeling_pose_panels(&self, cx: &mut Context<Self>) {
+    fn notify_modeling_pose_panels(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         use zipzi_editor_core::PanelKind;
         if let Some(dock) = &self.dock {
+            let keyform = self
+                .editor
+                .document()
+                .is_some_and(|doc| doc.previews_bone_keyform_values());
             if dock.displayed(PanelKind::Properties, cx) {
-                App::notify(cx, dock.properties.entity_id());
+                let synced = keyform
+                    && window.is_some_and(|window| {
+                        dock.properties.update(cx, |panel, cx| {
+                            panel.sync_modeling_pose_in_place(
+                                &self.editor,
+                                &mut self.property_forms,
+                                window,
+                                cx,
+                            )
+                        })
+                    });
+                if !synced {
+                    App::notify(cx, dock.properties.entity_id());
+                }
+            }
+            if keyform {
+                return;
             }
             for kind in [PanelKind::Keyforms, PanelKind::DrawOrder] {
                 if dock.displayed(kind, cx) {
@@ -435,21 +488,25 @@ impl EditorView {
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    pub(crate) fn latch_ready_preview(&mut self, viewport: ViewportId, cx: &mut Context<Self>) {
+    pub(crate) fn take_ready_preview(&self, viewport: ViewportId) -> Option<preview::Frame> {
         if !self
             .editor
             .viewport_binding(viewport)
             .is_some_and(|b| b.kind == ViewportKind::Modeling)
         {
-            return;
+            return None;
         }
-        let Some(frame) = self
-            .ready_previews
-            .as_ref()
-            .and_then(|ready| ready.try_take(Some(viewport)))
-        else {
-            return;
-        };
+        self.ready_previews.as_ref()?.try_take(Some(viewport))
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub(crate) fn latch_ready_preview(
+        &mut self,
+        frame: preview::Frame,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let binding = frame.binding;
         frame_trace::emit(frame.trace_id, "preview_latched", &[]);
         frame_trace::emit(frame.trace_id, "ui_received", &[]);
         if self.install_modeling_frame(frame) {
@@ -457,8 +514,8 @@ impl EditorView {
             // delivery still notifies when a result arrives after this point.
             self.sync_viewport_notice(cx);
             workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
-            if let Some(binding) = self.editor.viewport_binding(viewport) {
-                self.notify_adopted_pose_panels(binding, cx);
+            if let Some(binding) = binding {
+                self.notify_adopted_pose_panels(binding, window, cx);
             }
         }
     }

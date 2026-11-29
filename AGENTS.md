@@ -85,6 +85,15 @@ the affected target. Omit a filter only when the entire selected gate is needed.
 | Shared authoring contract / isolated Python generation | `cargo test --locked -p zipzi-contract`; `uv run --locked python tools/test_tools.py -p test_python_codegen.py` |
 | Repository tooling | `uv run --locked python tools/test_tools.py -p test_<tool>.py` |
 
+For new continuous editing inputs, reuse the existing preview for the same edit.
+Exercise the new input through its real UI entry point in the focused
+`headless_tests::ui_performance` gate. Check that consecutive moves update
+the candidate, the presented result and the affected controls without rebuilding
+unrelated projections or notifying the whole editor. Check gesture start,
+release and cancellation separately, including Undo for document edits.
+The [UI performance reference](docs/references/ui-performance.md) covers when
+native frame measurements are needed.
+
 For integration targets, inspect the affected crate's README and `tests/`, or
 list cases with `cargo test --locked -p <crate> --test <target> -- --list`.
 Plain `cargo test` selects only `zipzi-core`, `zipzi-project` and `zipzi-sdk`;

@@ -127,6 +127,7 @@ impl PropertyValue {
 pub(crate) enum PropertyWrite {
     ReplaceObject,
     ScalarPatch,
+    BoneKeyformPose,
 }
 
 /// Effects on editor structural projections. Core edits independently own
@@ -559,6 +560,19 @@ impl PropertyPatch {
             (self.changes.len() == 1).then_some(first)
         }
     }
+    pub(crate) fn preview_write(&self) -> Option<PropertyWrite> {
+        if matches!(self.scope, PropertyScope::BoneKeyform { .. })
+            && !self.changes.is_empty()
+            && self.changes.keys().all(|key| {
+                key.object_kind() == ObjectKind::Bone
+                    && property_spec(*key).is_some_and(|spec| spec.keyframed)
+            })
+        {
+            return Some(PropertyWrite::BoneKeyformPose);
+        }
+        property_spec(*self.changes.keys().next()?).map(|spec| spec.write)
+    }
+
     pub(crate) fn uses_scalar_patch(&self, kind: ObjectKind) -> bool {
         // An empty drag update restores the committed descriptor. Keep that
         // reset on the scalar path without serializing motion curves/geometry.

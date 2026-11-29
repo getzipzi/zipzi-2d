@@ -1015,6 +1015,15 @@ impl Document {
         Ok(())
     }
 
+    pub(super) fn advance_object_index_revision(&self, previous_revision: u64) {
+        let mut cache = self.object_index.lock().unwrap();
+        if let Some((revision, _)) = cache.as_mut() {
+            if *revision == previous_revision {
+                *revision = self.projection_revision;
+            }
+        }
+    }
+
     pub(super) fn refresh_property_index(
         &self,
         previous_revision: u64,
@@ -1110,12 +1119,7 @@ impl Document {
             changed: OnceLock::new(),
             topology_changed: !patch.preserves_structure(),
             draw_groups_changed: patch.affects_draw_groups(),
-            property_write: patch
-                .changes
-                .keys()
-                .next()
-                .and_then(|key| crate::property_spec(*key))
-                .map(|s| s.write),
+            property_write: patch.preview_write(),
         });
         Ok(serial)
     }
@@ -1258,9 +1262,15 @@ impl Document {
         pending.changed.take();
         pending.draw_groups_changed |= keyform_order_changed;
         pending.topology_changed |= !patch.preserves_structure();
+        if pending.edits_bone_keyform_values() && patch.preview_write() != pending.property_write {
+            pending.property_write = Some(crate::property::PropertyWrite::ReplaceObject);
+        }
         let structure_changed = pending.topology_changed;
+        let bone_keyform = pending.edits_bone_keyform_values();
         self.invalidate_projection(structure_changed);
-        if !structure_changed {
+        if bone_keyform {
+            self.advance_object_index_revision(previous_revision);
+        } else if !structure_changed {
             self.refresh_property_index(previous_revision, object, keyform_order_changed);
         }
         Ok(())

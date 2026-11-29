@@ -2,6 +2,12 @@
 use super::*;
 
 impl PendingEdit {
+    pub(super) fn edits_bone_keyform_values(&self) -> bool {
+        !self.topology_changed
+            && !self.draw_groups_changed
+            && self.property_write == Some(crate::property::PropertyWrite::BoneKeyformPose)
+    }
+
     fn property_index_target(&self) -> Option<crate::ObjectRef> {
         match &self.original {
             PendingOriginal::Properties(object, _, _) => Some(object.clone()),
@@ -16,6 +22,13 @@ impl PendingEdit {
 }
 
 impl Document {
+    /// The candidate changes the local pose of an existing, selected bone keyform.
+    pub fn previews_bone_keyform_values(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(PendingEdit::edits_bone_keyform_values)
+    }
+
     pub(crate) fn begin_rotation_length_edit(&mut self, object: &crate::ObjectRef) -> Result<()> {
         self.ensure_editable(std::slice::from_ref(object))?;
         ensure!(
@@ -349,6 +362,7 @@ impl Document {
         if let Some(mut pending) = self.pending.take() {
             let previous_revision = self.projection_revision;
             let property = pending.property_index_target();
+            let bone_keyform = pending.edits_bone_keyform_values();
             if changed
                 && property.as_ref().is_some_and(|p| {
                     matches!(
@@ -430,11 +444,15 @@ impl Document {
                 self.pristine_blank = None;
             }
             if let Some(object) = property {
-                self.refresh_property_index(
-                    previous_revision,
-                    &object,
-                    pending.draw_groups_changed,
-                );
+                if bone_keyform {
+                    self.advance_object_index_revision(previous_revision);
+                } else {
+                    self.refresh_property_index(
+                        previous_revision,
+                        &object,
+                        pending.draw_groups_changed,
+                    );
+                }
             }
         }
         Ok(())
@@ -481,15 +499,20 @@ impl Document {
             let property = pending
                 .property_index_target()
                 .filter(|_| !pending.topology_changed);
+            let bone_keyform = pending.edits_bone_keyform_values();
             self.invalidate_projection(
                 matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
             );
             if let Some(object) = property {
-                self.refresh_property_index(
-                    previous_revision,
-                    &object,
-                    pending.draw_groups_changed,
-                );
+                if bone_keyform {
+                    self.advance_object_index_revision(previous_revision);
+                } else {
+                    self.refresh_property_index(
+                        previous_revision,
+                        &object,
+                        pending.draw_groups_changed,
+                    );
+                }
             }
         }
     }

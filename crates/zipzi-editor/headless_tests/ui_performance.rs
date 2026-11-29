@@ -1,5 +1,7 @@
 //! Fast work-count regressions, using synthetic data and no wall-clock budgets.
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
+mod bone_keyform;
+
 use super::{setup, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext as _, TestAppContext};
@@ -119,7 +121,8 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
             let (sender, receiver) = crate::worker_queue::mailbox();
             view.ready_previews = Some(receiver.drain_handle());
             sender.send(Some(viewport), latest).unwrap();
-            view.latch_ready_preview(viewport, cx);
+            let frame = view.take_ready_preview(viewport).unwrap();
+            view.latch_ready_preview(frame, None, cx);
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         view.receive_viewport_frame(latest, cx);
