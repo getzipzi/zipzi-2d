@@ -92,6 +92,7 @@ impl Editor {
                             ObjectKind::Mesh
                                 | ObjectKind::Part
                                 | ObjectKind::Deformer
+                                | ObjectKind::Bone
                                 | ObjectKind::Offscreen
                                 | ObjectKind::Glue
                         )
@@ -125,38 +126,41 @@ impl Editor {
                     }
                 }
             }
-            let scope: HashSet<_> =
-                geometry
-                    .index
-                    .objects
-                    .iter()
-                    .filter(|info| {
-                        if roots.contains(&info.reference) {
+            let mut scope: HashSet<_> = geometry
+                .index
+                .objects
+                .iter()
+                .filter(|info| {
+                    if roots.contains(&info.reference) {
+                        return true;
+                    }
+                    if geometry.ancestors(&info.reference).iter().any(|parent| {
+                        matches!(parent.kind, ObjectKind::Deformer | ObjectKind::Bone)
+                            && roots.contains(parent)
+                    }) {
+                        return true;
+                    }
+                    // Part membership follows ownership only, never a deformation link
+                    // from a mesh in another Part.
+                    let mut part = info.part_id.as_str();
+                    let mut seen = HashSet::new();
+                    while !part.is_empty() && seen.insert(part) {
+                        let reference = ObjectRef::new(ObjectKind::Part, part);
+                        if roots.contains(&reference) {
                             return true;
                         }
-                        if geometry.ancestors(&info.reference).iter().any(|parent| {
-                            parent.kind == ObjectKind::Deformer && roots.contains(parent)
-                        }) {
-                            return true;
-                        }
-                        // Part membership follows ownership only, never a deformation link
-                        // from a mesh in another Part.
-                        let mut part = info.part_id.as_str();
-                        let mut seen = HashSet::new();
-                        while !part.is_empty() && seen.insert(part) {
-                            let reference = ObjectRef::new(ObjectKind::Part, part);
-                            if roots.contains(&reference) {
-                                return true;
-                            }
-                            part = geometry
-                                .index
-                                .get(&reference)
-                                .map_or("", |parent| &parent.part_id);
-                        }
-                        false
-                    })
-                    .map(|info| info.reference.clone())
-                    .collect();
+                        part = geometry
+                            .index
+                            .get(&reference)
+                            .map_or("", |parent| &parent.part_id);
+                    }
+                    false
+                })
+                .map(|info| info.reference.clone())
+                .collect();
+            if roots.iter().any(|root| root.kind == ObjectKind::Bone) {
+                include_bone_meshes(&session.document().model(), &mut scope);
+            }
             ensure!(!scope.is_empty(), "Select canvas objects to isolate");
             Some(Arc::new(scope))
         };
@@ -193,5 +197,42 @@ impl Editor {
             }
         }
         Ok(())
+    }
+}
+
+fn include_bone_meshes(model: &zipzi_core::state::DocumentState, scope: &mut HashSet<ObjectRef>) {
+    let bones: HashSet<_> = scope
+        .iter()
+        .filter(|object| object.kind == ObjectKind::Bone)
+        .map(|bone| bone.id.clone())
+        .collect();
+
+    // A skinned mesh lives in model space, so it has no bone parent in the canvas index.
+    for id in model.mesh_order() {
+        let Some(skin) = model.mesh(id).and_then(|mesh| mesh.skinning.as_ref()) else {
+            continue;
+        };
+        if skin
+            .vertices
+            .iter()
+            .flat_map(|v| &v.influences)
+            .any(|i| i.bind.weight > 0. && bones.contains(&i.bind.bone_id))
+        {
+            scope.insert(ObjectRef::new(ObjectKind::Mesh, id));
+        }
+    }
+    // A slot can display artwork weighted to bones outside the slot's branch.
+    for attachment in model
+        .rig_attachment_order()
+        .iter()
+        .filter_map(|id| model.rig_attachment(id))
+    {
+        if !attachment.mesh_id.is_empty()
+            && model
+                .slot(&attachment.slot_id)
+                .is_some_and(|slot| bones.contains(&slot.bone_id))
+        {
+            scope.insert(ObjectRef::new(ObjectKind::Mesh, &attachment.mesh_id));
+        }
     }
 }

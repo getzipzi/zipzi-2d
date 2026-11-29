@@ -223,6 +223,151 @@ fn isolation_expands_parts_and_deformers_but_preserves_document_visibility() -> 
 }
 
 #[test]
+fn isolation_follows_the_selected_bone_branch() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (document, _) = Document::import_spine(&path)?;
+    let model = document.skeletal_document();
+    let rig = model.rig().unwrap();
+    let root = rig.bones.iter().find(|b| b.parent_id.is_none()).unwrap();
+    let tip = rig.bones.iter().find(|b| b.parent_id.is_some()).unwrap();
+    let root_object = ObjectRef::new(ObjectKind::Bone, &root.id);
+    let tip_object = ObjectRef::new(ObjectKind::Bone, &tip.id);
+    let mut editor = support::editor_from_document(document);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(binding, 1., None)?;
+    editor.set_viewport_isolation_display(binding, IsolationDisplay::Hide)?;
+    let command = editor.command_for_viewport(
+        CommandId::ToggleViewportIsolation,
+        binding,
+        CommandSource::Shortcut,
+    );
+    for selected in [&tip_object, &root_object] {
+        editor.execute(EditorCommand::SelectObject(selected.clone()))?;
+        assert!(editor.command_available(command));
+        editor.dispatch(command)?;
+        let frame = editor.preview_for(binding)?.canvas.unwrap();
+        let candidates_at = |x| {
+            frame.geometry.candidates(
+                frame.transform.to_viewport(ModelPoint { x, y: 0. }),
+                frame.transform,
+                &[],
+                ToolId::Select,
+                Default::default(),
+            )
+        };
+        assert!(
+            candidates_at(tip.setup.x)
+                .iter()
+                .any(|c| c.object == tip_object)
+        );
+        assert_eq!(
+            candidates_at(root.setup.x)
+                .iter()
+                .any(|c| c.object == root_object),
+            selected == &root_object
+        );
+        assert!(frame.geometry.mesh_visible(&rig.attachments[0].mesh_id));
+        assert!(editor.present_frame(frame));
+        let bones = editor.overlay_for_viewport(binding).bones;
+        assert_eq!(bones.len(), if selected == &root_object { 2 } else { 1 });
+        assert!(bones.iter().any(|bone| bone.selected));
+        editor.dispatch(command)?;
+        let restored = editor.preview_for(binding)?.canvas.unwrap();
+        assert!(editor.present_frame(restored));
+        assert_eq!(editor.overlay_for_viewport(binding).bones.len(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn bone_isolation_includes_weighted_meshes_and_slot_artwork() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("rig.json");
+    std::fs::write(
+        tmp.path().join("page.png"),
+        include_bytes!("../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        tmp.path().join("rig.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    // The slot and the weighted vertex belong to separate branches. The last bone has zero weight.
+    std::fs::write(
+        &path,
+        r#"{
+        "skeleton":{"spine":"4.2.0"},
+        "bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"hand","parent":"arm"},
+                 {"name":"slot_owner","parent":"root"},{"name":"unused","parent":"root"}],
+        "slots":[{"name":"fabric","bone":"slot_owner","attachment":"tile"},
+                 {"name":"background","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{
+            "fabric":{"tile":{"type":"mesh","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],
+                "vertices":[1,0,0,0,1, 1,0,20,0,1, 2,4,0,20,0,2,0,20,1]}},
+            "background":{"tile":{"width":2,"height":2}}
+        }}]
+    }"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let model = document.skeletal_document();
+    let rig = model.rig().unwrap();
+    let mut editor = support::editor_from_document(document);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_isolation_display(view, IsolationDisplay::Hide)?;
+    assert_eq!(rig.attachments.len(), 2);
+    for (bone_name, expect_fabric) in [
+        ("hand", true),
+        ("arm", true),
+        ("slot_owner", true),
+        ("unused", false),
+    ] {
+        let bone = rig
+            .bones
+            .iter()
+            .find(|bone| bone.name == bone_name)
+            .unwrap();
+        editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+            ObjectKind::Bone,
+            &bone.id,
+        )))?;
+        editor.toggle_viewport_isolation(view)?;
+        let preview = editor.preview_for(view)?;
+        let geometry = preview.canvas.unwrap().geometry;
+        for attachment in &rig.attachments {
+            let slot = model.slot(&attachment.slot_id).unwrap();
+            let expected = slot.name == "fabric" && expect_fabric;
+            let mesh = &attachment.mesh_id;
+            let drawable = preview
+                .scene
+                .viewport_frame
+                .drawables
+                .iter()
+                .find(|d| d.id == *mesh)
+                .unwrap();
+            assert_eq!(drawable.visible, expected, "{bone_name} / {}", slot.name);
+            assert_eq!(
+                geometry.mesh_visible(mesh),
+                expected,
+                "{bone_name} / {}",
+                slot.name
+            );
+        }
+        editor.toggle_viewport_isolation(view)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn isolation_allows_navigation_but_blocks_modeling_interactions() -> anyhow::Result<()> {
     for kind in [
         ViewportInteractionKind::Navigation,
