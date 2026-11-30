@@ -972,6 +972,10 @@ pub(super) fn deletion_payload(
             }
         };
     }
+    if let Some(rig) = model.content.rig {
+        add!(rig.skins.iter().filter(|s| ids.contains(&s.id)));
+        add!(rig.attachments.iter().filter(|a| ids.contains(&a.id)));
+    }
     add!(model
         .content
         .blend_key_tables

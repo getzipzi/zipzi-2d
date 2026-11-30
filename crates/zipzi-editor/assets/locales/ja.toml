@@ -1365,6 +1365,8 @@ needs_replacement = "削除する前に、すべての使用先に対する代�
 stale_load = "この画像の読み込みは期限切れです。画像をもう一度選択してください。"
 
 [deletion]
+skin_mapping = "スキンのマッピング"
+mesh_attachment_in_use = "アニメーション、画像シーケンス、またはリンクメッシュがこのスロット候補を使用しています。"
 confirm_single = "削除"
 previous = "前へ"
 next = "次へ"

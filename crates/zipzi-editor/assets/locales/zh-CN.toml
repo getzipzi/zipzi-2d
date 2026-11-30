@@ -1457,6 +1457,8 @@ non_affine = "当前网格的位置与 UV 无法还原一致的源图映射。"
 invalid_boundary = "网格编辑需要单个闭合外围，暂不支持孔洞或分离区域。"
 
 [deletion]
+skin_mapping = "皮肤映射"
+mesh_attachment_in_use = "动画、序列帧或联动网格仍在使用这个槽候选。"
 include_motion = "将动作资源也加入删除清单"
 conversion_unavailable = "无法自动保留当前外观，请选择其他处理方式。"
 confirm_single = "删除"

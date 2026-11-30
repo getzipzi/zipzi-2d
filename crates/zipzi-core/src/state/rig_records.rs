@@ -720,15 +720,19 @@ impl DocumentBuilder {
                 };
                 return Err(Status::error(code, id));
             }
-            this.content.rig_attachments.remove(id);
-            this.touched
-                .entry(RecordDomain::RigAttachment)
-                .or_default()
-                .insert(id.into());
-            this.clear_owned_editor_objects(&[id.into()]);
-            this.content.invalidate_rig_attachment_projection();
+            this.remove_rig_attachment_records(&[id.into()]);
             Ok(())
         })
+    }
+
+    pub(super) fn remove_rig_attachment_records(&mut self, ids: &[String]) {
+        self.content.rig_attachments.remove_many(ids);
+        self.touched
+            .entry(RecordDomain::RigAttachment)
+            .or_default()
+            .extend(ids.iter().cloned());
+        self.clear_owned_editor_objects(ids);
+        self.content.invalidate_rig_attachment_projection();
     }
 
     /// Replace frame data and image references while retaining the attachment identity.

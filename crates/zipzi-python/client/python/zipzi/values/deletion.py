@@ -58,6 +58,8 @@ class DeletionKind(StrEnum):
     CDI_COMBINED_SET = 'CdiCombinedSet'
     CDI_COMBINED_MEMBER = 'CdiCombinedMember'
     BONE = 'Bone'
+    RIG_ATTACHMENT = 'RigAttachment'
+    SKIN = 'Skin'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DeletionObject(Value):

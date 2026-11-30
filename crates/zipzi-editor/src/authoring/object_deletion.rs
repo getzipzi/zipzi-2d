@@ -646,6 +646,8 @@ fn object_reference(object: &DeletionObject) -> Option<ObjectRef> {
         K::Part => ObjectKind::Part,
         K::Deformer => ObjectKind::Deformer,
         K::Bone => ObjectKind::Bone,
+        K::RigAttachment => ObjectKind::RigAttachment,
+        K::Skin => ObjectKind::Skin,
         K::Glue => ObjectKind::Glue,
         K::Offscreen => ObjectKind::Offscreen,
         K::MeshBinding => ObjectKind::MeshBinding,

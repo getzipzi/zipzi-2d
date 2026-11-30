@@ -489,6 +489,8 @@ impl Render for DeletionDialog {
                             format!("{}: {}", blocker.code, blocker.reason)
                         } else if blocker.code == "LAST_MOTION_REGISTRATION" {
                             t!("deletion.last_registration").into_owned()
+                        } else if blocker.code == "MESH_ATTACHMENT_IN_USE" {
+                            t!("deletion.mesh_attachment_in_use").into_owned()
                         } else {
                             t!("deletion.invalid_structure").into_owned()
                         };

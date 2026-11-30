@@ -8,6 +8,7 @@ mod business;
 mod dependents;
 pub(crate) mod index;
 mod leaves;
+mod mesh_attachments;
 mod migration;
 mod parameters;
 mod scope;
@@ -42,6 +43,7 @@ impl Model<'_> {
         self.analyze_parameter_deletion(request, &removed, &mut report, control)?;
         self.analyze_business_deletion(request, &removed, &mut report, control)?;
         self.deletion_migrations(request, &removed, &mut report, control)?;
+        self.check_mesh_attachment_users(&removed, &mut report, control)?;
         self.analyze_bone_deletion(&removed, &mut report, control)?;
         report.removed = removed
             .into_iter()
@@ -354,6 +356,7 @@ impl DocumentBuilder {
                     .collect(),
                 ..Default::default()
             };
+            candidate.remove_reviewed_mesh_attachments(&report, control)?;
             candidate.install_scene_delta(delta)?;
             model.install_business_deletion(candidate, request, &report, control)?;
             let bone_ids: Vec<_> = report

@@ -221,9 +221,28 @@ impl IndexBuilder {
                 index.group(|i| &mut i.deformation, parent.into(), key);
             }
         }
-        for bone in d.content.rig.into_iter().flat_map(|rig| &rig.bones) {
-            index.checkpoint(control)?;
-            index.record(object(DeletionKind::Bone, &bone.id));
+        if let Some(rig) = d.content.rig {
+            for bone in &rig.bones {
+                index.checkpoint(control)?;
+                index.record(object(DeletionKind::Bone, &bone.id));
+            }
+            for attachment in rig.attachments.iter().filter(|a| !a.mesh_id.is_empty()) {
+                index.checkpoint(control)?;
+                index.own(
+                    object(DeletionKind::Mesh, &attachment.mesh_id),
+                    object(DeletionKind::RigAttachment, &attachment.id),
+                );
+            }
+            for skin in &rig.skins {
+                for (entry, mapping) in skin.entries.iter().enumerate() {
+                    index.checkpoint(control)?;
+                    index.edge(
+                        object(DeletionKind::Skin, &skin.id),
+                        DeletionField::SkinMapping { entry },
+                        object(DeletionKind::RigAttachment, &mapping.attachment_id),
+                    );
+                }
+            }
         }
         for id in d.binding_order() {
             index.checkpoint(control)?;

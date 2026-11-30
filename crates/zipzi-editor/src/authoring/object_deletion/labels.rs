@@ -66,6 +66,7 @@ pub(super) fn field_label(f: &zipzi_contract::document::DeletionField) -> String
         ParameterFolder | ModelParameter | CdiParameter { .. } | CdiCombinedParameter =>
             "deletion.display",
         RequestedScope => "deletion.scope",
+        SkinMapping { .. } => "deletion.skin_mapping",
     })
     .into_owned()
 }

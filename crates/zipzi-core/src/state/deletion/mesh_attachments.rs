@@ -1,0 +1,127 @@
+use super::*;
+use std::collections::HashSet;
+
+impl DocumentBuilder {
+    pub(super) fn remove_reviewed_mesh_attachments(
+        &mut self,
+        report: &DeletionReport,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        let ids: Vec<_> = report
+            .removed
+            .iter()
+            .filter(|r| r.object.kind == DeletionKind::RigAttachment)
+            .map(|r| r.object.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let attachments: HashSet<_> = ids.iter().map(String::as_str).collect();
+        let skins: BTreeSet<_> = report
+            .rewritten
+            .iter()
+            .filter(|r| matches!(r.field, DeletionField::SkinMapping { .. }))
+            .map(|r| &r.owner.id)
+            .collect();
+        for id in skins {
+            control.checkpoint()?;
+            let mut skin = self.skin(id).expect("reviewed mapping owner").clone();
+            skin.entries
+                .retain(|entry| !attachments.contains(entry.attachment_id.as_str()));
+            self.replace_skin(skin)?;
+        }
+        self.remove_rig_attachment_records(&ids);
+        Ok(())
+    }
+}
+
+impl Model<'_> {
+    pub(super) fn check_mesh_attachment_users(
+        &self,
+        removed: &BTreeMap<DeletionObject, DeletionReason>,
+        report: &mut DeletionReport,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        let attachments: HashSet<_> = removed
+            .keys()
+            .filter(|o| o.kind == DeletionKind::RigAttachment)
+            .map(|o| o.id.as_str())
+            .collect();
+        if attachments.is_empty() {
+            return Ok(());
+        }
+        let rig = self.content.rig.expect("reviewed mesh attachment");
+        let mut placeholders = HashSet::new();
+        for skin in &rig.skins {
+            for entry in &skin.entries {
+                control.checkpoint()?;
+                if attachments.contains(entry.attachment_id.as_str()) {
+                    placeholders.insert(entry.placeholder_id.as_str());
+                }
+            }
+        }
+        let mut block = |id: &str, reason: String| {
+            report.structural_blockers.push(DeletionStructuralBlocker {
+                object_id: id.into(),
+                code: "MESH_ATTACHMENT_IN_USE".into(),
+                reason,
+            });
+        };
+        for (target, source) in rig.timeline_sources.iter() {
+            control.checkpoint()?;
+            if attachments.contains(source.as_str()) && !attachments.contains(target.as_str()) {
+                block(
+                    target,
+                    format!("Linked attachment {target} uses the deform timeline of {source}"),
+                );
+            }
+        }
+        for id in rig.sequences.keys() {
+            control.checkpoint()?;
+            if attachments.contains(id.as_str()) {
+                block(id, format!("Attachment {id} owns an image sequence"));
+            }
+        }
+        for id in self.motion_order() {
+            control.checkpoint()?;
+            if removed.contains_key(&object(DeletionKind::Motion, id)) {
+                continue;
+            }
+            let Some(motion) = self.get_motion(id).and_then(|m| m.skeletal.as_ref()) else {
+                continue;
+            };
+            let channels = &motion.channels;
+            if let Some(target) = channels
+                .deforms
+                .keys()
+                .chain(channels.sequences.keys())
+                .find(|target| {
+                    attachments.contains(target.as_str())
+                        || removed.contains_key(&object(DeletionKind::Mesh, target))
+                })
+            {
+                block(
+                    id,
+                    format!("Action {} animates geometry {target}", motion.binding_name),
+                );
+            }
+            for track in &channels.attachments {
+                for key in &track.keys {
+                    control.checkpoint()?;
+                    if let Some(p) = key
+                        .placeholder_id
+                        .as_deref()
+                        .filter(|p| placeholders.contains(p))
+                    {
+                        block(
+                            id,
+                            format!("Action {} selects placeholder {p}", motion.binding_name),
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

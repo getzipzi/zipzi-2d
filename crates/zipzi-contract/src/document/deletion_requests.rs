@@ -107,6 +107,10 @@ pub enum DeletionKind {
     CdiCombinedMember,
     /// Identifies a bone in the native deformation hierarchy.
     Bone,
+    /// Drawable attachment owned by a Mesh in a deletion review.
+    RigAttachment,
+    /// Retained skin whose mappings are rewritten during Mesh deletion.
+    Skin,
 }
 
 #[derive(

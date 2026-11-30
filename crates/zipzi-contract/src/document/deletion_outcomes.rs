@@ -187,6 +187,8 @@ pub enum DeletionField {
     },
     /// CDI combined-parameter member reference.
     CdiCombinedParameter,
+    /// Mapping removed from a retained skin at its frozen entry index.
+    SkinMapping { entry: usize },
 }
 #[derive(
     Debug,

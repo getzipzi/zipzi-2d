@@ -325,9 +325,16 @@ fn legacy_display_admission_validates_owned_entries() {
 }
 
 #[test]
-fn attachment_mesh_deletion_reports_its_owner_before_applying() {
-    use zipzi_core::document::{DeletionRequest, DeletionTarget};
-    let doc = DocumentState::from_owned(setup()).unwrap();
+fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
+    use zipzi_core::document::{DeletionField, DeletionKind, DeletionRequest, DeletionTarget};
+    let mut input = setup();
+    let rig = input.rig.as_mut().unwrap();
+    rig.slots[0].placeholders.push(Placeholder {
+        id: id(41),
+        name: "Spare".into(),
+    });
+    rig.skins[1].entries.push(entry(10, 41, 15));
+    let doc = DocumentState::from_owned(input).unwrap();
     let request = DeletionRequest {
         roots: vec![DeletionTarget::Mesh(id(20))],
         ..Default::default()
@@ -335,17 +342,89 @@ fn attachment_mesh_deletion_reports_its_owner_before_applying() {
     let report = doc
         .analyze_deletion(&request, Default::default(), &Default::default())
         .unwrap();
-    assert!(report
-        .structural_blockers
-        .iter()
-        .any(|blocker| blocker.code == "ATTACHMENT_USES_MESH" && blocker.object_id == id(15)));
+    assert!(report.structural_blockers.is_empty());
+    assert!(
+        report
+            .removed
+            .iter()
+            .any(|r| r.object.kind == DeletionKind::RigAttachment && r.object.id == id(15))
+    );
+    assert_eq!(
+        report
+            .rewritten
+            .iter()
+            .filter(|r| matches!(r.field, DeletionField::SkinMapping { .. }))
+            .count(),
+        2
+    );
     let mut edit = doc.builder();
-    let review = edit
+    edit.edit_deletion(&request, Default::default(), &Default::default())
+        .unwrap();
+    let deleted = edit.freeze().unwrap().state;
+    assert!(deleted.mesh(&id(20)).is_none());
+    assert!(deleted.rig_attachment_record(&id(15)).is_none());
+    assert_eq!(deleted.skin(&id(18)).unwrap().entries, [entry(13, 14, 17)]);
+    assert_eq!(deleted.skin(&id(19)).unwrap().entries, [entry(10, 11, 16)]);
+    assert_eq!(deleted.slot(&id(10)), doc.slot(&id(10)));
+    assert!(deleted.mesh(&id(21)).is_some());
+    for locked in [2, 20] {
+        let mut edit = doc.builder();
+        let mut flags = doc.editor_state().clone();
+        flags.objects.entry(id(locked)).or_default().locked = true;
+        edit.set_editor_state(flags).unwrap();
+        let locked_doc = edit.freeze().unwrap().state;
+        let mut edit = locked_doc.builder();
+        let outcome = edit
+            .review_deletion(&request, Default::default(), &Default::default())
+            .unwrap();
+        assert!(
+            outcome
+                .report
+                .blockers
+                .iter()
+                .any(|b| b.source_id == id(locked))
+        );
+        assert!(edit.freeze().unwrap().writes.is_empty());
+    }
+}
+
+#[test]
+fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
+    use zipzi_core::document::{DeletionRequest, DeletionTarget};
+    use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack, LegacyRigClip};
+    let mut input = setup();
+    let rig = input.rig.as_mut().unwrap();
+    rig.timeline_sources.insert(id(16), id(15));
+    std::sync::Arc::make_mut(&mut rig.clips).insert(
+        "Equip".into(),
+        LegacyRigClip {
+            attachments: vec![AttachmentTrack {
+                id: id(50),
+                slot: id(10),
+                keys: vec![AttachmentKey {
+                    id: id(51),
+                    time: 0.,
+                    placeholder_id: Some(id(11)),
+                }],
+            }],
+            ..Default::default()
+        },
+    );
+    let doc = DocumentState::from_owned(input).unwrap();
+    let request = DeletionRequest {
+        roots: vec![DeletionTarget::Mesh(id(20))],
+        ..Default::default()
+    };
+    let mut edit = doc.builder();
+    let outcome = edit
         .review_deletion(&request, Default::default(), &Default::default())
         .unwrap();
-    assert_eq!(
-        review.report.structural_blockers,
-        report.structural_blockers
+    let blockers = &outcome.report.structural_blockers;
+    assert!(blockers.iter().any(|b| b.object_id == id(16)));
+    assert!(
+        blockers
+            .iter()
+            .any(|b| b.object_id == doc.skeletal_motion_by_name("Equip").unwrap().id)
     );
     assert!(edit.freeze().unwrap().writes.is_empty());
 }

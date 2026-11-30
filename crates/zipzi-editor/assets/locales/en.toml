@@ -1458,6 +1458,8 @@ non_affine = "The mesh UVs do not define a consistent source image mapping."
 invalid_boundary = "Mesh Edit requires one closed outline without holes or separate regions."
 
 [deletion]
+skin_mapping = "Skin mapping"
+mesh_attachment_in_use = "An animation, image sequence, or linked mesh still uses this slot candidate."
 include_motion = "Also delete the motion resource"
 conversion_unavailable = "The current appearance cannot be preserved automatically. Choose another option."
 confirm_single = "Delete"

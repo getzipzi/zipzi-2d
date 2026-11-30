@@ -4937,6 +4937,20 @@
           "form": "unit",
           "name": "Bone",
           "rust_name": "Bone"
+        },
+        {
+          "doc": "Drawable attachment owned by a Mesh in a deletion review.",
+          "fields": [],
+          "form": "unit",
+          "name": "RigAttachment",
+          "rust_name": "RigAttachment"
+        },
+        {
+          "doc": "Retained skin whose mappings are rewritten during Mesh deletion.",
+          "fields": [],
+          "form": "unit",
+          "name": "Skin",
+          "rust_name": "Skin"
         }
       ]
     },
