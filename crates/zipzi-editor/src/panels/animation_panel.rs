@@ -3,7 +3,6 @@ pub(crate) use crate::properties::expression_info;
 mod physics_list;
 mod pose;
 mod resources;
-mod skeleton;
 use crate::{EditorView, t};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
@@ -122,19 +121,7 @@ impl AnimationPanel {
             self.kind,
             PanelKind::AnimationMotions | PanelKind::AnimationExpressions
         ) {
-            let resources = self.render_resources(window, cx);
-            if self.kind == PanelKind::AnimationMotions {
-                if let Some(controls) = self.skeletal_controls(window, cx) {
-                    return div()
-                        .flex()
-                        .flex_col()
-                        .size_full()
-                        .child(controls)
-                        .child(div().flex_1().min_h_0().child(resources))
-                        .into_any_element();
-                }
-            }
-            return resources;
+            return self.render_resources(window, cx);
         }
         unreachable!("invalid animation panel kind")
     }
