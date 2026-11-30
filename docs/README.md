@@ -11,6 +11,7 @@
 - [Zipzi 原生骨骼动画与 Spine 数据导入方案](plans/native-skeletal-animation.md)记录实施前的求值设计、首版编辑范围与样本验收标准。
 - [Modeling 骨骼与 Warp 融合方案](plans/modeling-rig-warp.md)描述目标工作流、文档关系、求值顺序、兼容范围与分阶段验收。
 - [骨骼树中的 Mesh 创建与 Slot 关联方案](plans/mesh-tree-authoring.md)评估按目标创建 Mesh、三棵树的显示规则和 SDK 的分阶段改造范围。
+- [Part Tree 与 Deformer Tree 的骨骼拖放方案](plans/rig-tree-drag.md)梳理 Bone、Slot、Mesh 的同级排序、换父级和加入槽的规则，以及手工顺序的持久化方式。
 - [Editor 画布建骨与动作编辑方案](plans/editor-canvas-rig-authoring.md)覆盖 Modeling 画骨链、Animation 拖骨与顶点打键，以及两个视口共用手柄的交付顺序。
 - [Zipzi 统一原生创作模型重构方案](plans/unified-native-document.md)定义骨骼对象、动作轨道与几何绑定的所有权，以及从 v22 起的迁移与验收路径。
 - [Test domains and CI](../tools/README.md#test-coverage)
