@@ -70,7 +70,7 @@ Core 改动集中在当前先求 Deformer、随后执行 rig.apply 的交界处�
 
 ## 兼容范围与取舍
 
-- **原生文档。** v26 在 Mesh 的 `deformer_id` 和 Warp 的 `parent_id` 中用 `{"bone_id": "…"}` 表示骨父，空串表示模型空间，字符串 ID 指向旧 Transform。v27 将旧刚性附件隐含的槽骨父级写入 Mesh。v22–v26 可继续打开，已有 Warp、Rotation 和加权附件沿用各自的数据。验收要覆盖旧工程打开、保存为新版、重开以及新混合工程的撤销和往返。
+- **原生文档。** v26 在 Mesh 的 `deformer_id` 和 Warp 的 `parent_id` 中用 `{"bone_id": "…"}` 表示骨父，空串表示模型空间，字符串 ID 指向旧 Transform。v27 将旧刚性附件隐含的槽骨父级写入 Mesh。v36 在 Mesh 属性和 Transform 记录中统一写入 `geometry_parent`，用 `kind` 和 `id` 指定父级，模型空间省略该字段。v22–v35 可继续打开，已有 Warp、Rotation 和加权附件沿用各自的数据。验收要覆盖旧工程打开、保存为新版、重开以及新混合工程的撤销和往返。
 - **Cubism。** 现有 Rotation 继续支持读取、编辑、求值和旧工程导出。Modeling 可分别新建 Bone 和 Cubism 旋转变形器。显式转换时，需核对参数关键形和启用状态、透明度、乘色及屏幕色的继承。多个顶层 Rotation 迁入同一骨架时，还须处理单根骨和跨 Part 归属。含新混合绑定的 MOC3 / CMO3 导出沿用相应格式的可表达性检查，报告受影响对象。目前 MOC3 编码拒绝带 rig 的模型，CMO3 检查报告损失。要支持反向转换，须用目标格式重开并比对几何与外观。[外观继承](../../crates/zipzi-core/src/evaluation/selection.rs)
 - **Spine。** 保留现有 JSON / skel 导入、骨继承、约束、linked mesh、sequence、deform 及换肤语义。含原版 deform 轨道或 sequence 位置帧的刚性附件改挂 Warp 时，两者局部空间不同；首版对需要重映射这些数据的操作给出诊断。普通刚性附件换装优先打通。导入后继续校验 Mesh 的唯一引用、所属 Part 与绘制顺序分组，按原 ID 解析 linked mesh、sequence 几何帧与 deform 轨道来源。
 - **交付范围。** 首版支持单骨带 Warp 与现有多骨附件在同一模型中共同工作。时间轴骨骼关键帧创作、多 rig 以及跨 rig 绑定另行规划。

@@ -111,13 +111,122 @@ fn historical_v22_projects_upgrade_in_place_with_identical_resources() {
         assert_eq!(expected["format_version"], 22);
         expected["format_version"] = zipzi_project::codec::CURRENT_DOCUMENT_VERSION.into();
         let saved = fs::read(&path).unwrap();
-        let actual = project_json(&saved);
+        let mut actual = project_json(&saved);
+        move_geometry_parents_to_legacy(&mut actual);
         assert_eq!(actual, expected, "{name}");
         let reopened = io.load(&path, || true).unwrap();
         assert!(reopened.diagnostics.is_empty());
         assert!(reopened.stats.unique_assets > 0);
         assert_eq!(reopened.stats.unique_assets, old.stats.unique_assets);
         assert_eq!(reopened.stats.asset_bytes, old.stats.asset_bytes);
+    }
+}
+
+#[test]
+fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
+    let archive =
+        include_bytes!("../../../fixtures/observe_inspection/projects/rotated-warp.zipzi");
+    let mut old = project_json(archive);
+    let rotation = old["document"]["transforms"][0]["id"].clone();
+    let warp = old["document"]["transforms"][1]["id"].clone();
+    let mesh = old["document"]["meshes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for version in 22..=35 {
+        old["format_version"] = version.into();
+        let loaded = load_native_with_resources(&replace_project_json(archive, &old)).unwrap();
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let wire = project_json(&saved);
+        assert_eq!(
+            wire["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
+        let transforms = wire["document"]["transforms"].as_array().unwrap();
+        assert!(transforms.iter().all(|t| t.get("parent_id").is_none()));
+        assert!(transforms[0].get("geometry_parent").is_none());
+        assert_eq!(
+            transforms[1]["geometry_parent"],
+            json!({"kind":"transform","id":rotation})
+        );
+        let properties = &wire["document"]["meshes"][0]["properties"];
+        assert!(properties.get("deformer_id").is_none());
+        assert_eq!(
+            properties["geometry_parent"],
+            json!({"kind":"transform","id":warp})
+        );
+        let reopened = load_native(&saved).unwrap();
+        for id in loaded.document.transform_order() {
+            assert_eq!(reopened.transform(id), loaded.document.transform(id));
+        }
+        assert_eq!(reopened.mesh(&mesh), loaded.document.mesh(&mesh));
+    }
+}
+
+#[test]
+fn geometry_parent_fields_must_match_the_document_version() {
+    let archive =
+        include_bytes!("../../../fixtures/observe_inspection/projects/rotated-warp.zipzi");
+    let loaded = load_native_with_resources(archive).unwrap();
+    let current = project_json(&native_bytes_with_resources(
+        &loaded.document,
+        &loaded.resources,
+    ));
+    let mut old = project_json(archive);
+    old["format_version"] = 35.into();
+    for (path, legacy_key) in [
+        ("/document/meshes/0/properties", "deformer_id"),
+        ("/document/transforms/1", "parent_id"),
+    ] {
+        let tagged = &current.pointer(path).unwrap()["geometry_parent"];
+        let id = &tagged["id"];
+        let rejected = |wire: &Value| {
+            assert_eq!(
+                load_native(&replace_project_json(archive, wire))
+                    .unwrap_err()
+                    .code,
+                "INVALID_PROJECT",
+                "{path}"
+            );
+        };
+        for malformed in [
+            Value::Null,
+            json!(""),
+            id.clone(),
+            json!({"bone_id": id}),
+            json!({"kind":"transform"}),
+            json!({"kind":"transform","id":""}),
+            json!({"kind":"bone","id":id}),
+            json!({"kind":"part","id":id}),
+            json!({"kind":{"transform":null},"id":id}),
+            json!({"kind":"transform","id":id,"extra":true}),
+            json!(["transform", id]),
+        ] {
+            let mut invalid = current.clone();
+            invalid.pointer_mut(path).unwrap()["geometry_parent"] = malformed;
+            rejected(&invalid);
+        }
+        for (base, geometry_parent, legacy_parent) in [
+            (&current, Some(tagged), Some(id)),
+            (&current, None, Some(id)),
+            (&old, Some(tagged), Some(id)),
+            (&old, Some(tagged), None),
+            (&old, None, Some(tagged)),
+            (&old, None, None),
+        ] {
+            let mut invalid = base.clone();
+            let fields = invalid.pointer_mut(path).unwrap().as_object_mut().unwrap();
+            for (key, value) in [
+                ("geometry_parent", geometry_parent),
+                (legacy_key, legacy_parent),
+            ] {
+                fields.remove(key);
+                if let Some(value) = value {
+                    fields.insert(key.into(), value.clone());
+                }
+            }
+            rejected(&invalid);
+        }
     }
 }
 
@@ -310,15 +419,30 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     let current = project_json(&bytes);
     let meshes = current["document"]["meshes"].as_array().unwrap();
     let i = meshes.iter().position(|m| m["id"] == mesh.id).unwrap();
-    let field = format!("/document/meshes/{i}/properties/deformer_id");
+    let properties = format!("/document/meshes/{i}/properties");
     assert_eq!(
         current["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    assert_eq!(current.pointer(&field), Some(&json!({"bone_id":bone})));
+    assert_eq!(
+        current.pointer(&properties).unwrap()["geometry_parent"],
+        json!({"kind": "bone", "id": bone})
+    );
+    assert!(current
+        .pointer(&properties)
+        .unwrap()
+        .get("deformer_id")
+        .is_none());
     let reopened = load_native(&bytes).unwrap();
     assert_eq!(reopened.mesh(&mesh.id), Some(&mesh));
     assert_eq!(reopened.rig(), old.rig());
+    let mut v35 = current.clone();
+    move_geometry_parents_to_legacy(&mut v35);
+    v35["format_version"] = 35.into();
+    let previous = load_native_with_resources(&replace_project_json(&bytes, &v35)).unwrap();
+    let saved = native_bytes_with_resources(&previous.document, &previous.resources);
+    assert_eq!(project_json(&saved), current);
+    assert_eq!(load_native(&saved).unwrap().mesh(&mesh.id), Some(&mesh));
     let mut v26 = current.clone();
     v26["format_version"] = 26.into();
     move_channels_to_legacy_rig(&mut v26);
@@ -347,17 +471,40 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
                 m["properties"]["deformer_id"] = json!("");
             }
         }
-        *invalid.pointer_mut(&field).unwrap() = value;
+        invalid.pointer_mut(&properties).unwrap()["deformer_id"] = value;
         assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
+    }
+}
+
+/// Rebuild the parent fields shared by documents through v35.
+fn move_geometry_parents_to_legacy(wire: &mut Value) {
+    fn downgrade(record: &mut Value, legacy_key: &str) {
+        let record = record.as_object_mut().unwrap();
+        let parent = match record.remove("geometry_parent") {
+            None => json!(""),
+            Some(parent) => match parent["kind"].as_str().unwrap() {
+                "transform" => parent["id"].clone(),
+                "bone" => json!({ "bone_id": parent["id"] }),
+                kind => panic!("unexpected parent kind {kind}"),
+            },
+        };
+        assert!(record.insert(legacy_key.into(), parent).is_none());
+    }
+    for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
+        downgrade(&mut mesh["properties"], "deformer_id");
+    }
+    for transform in wire["document"]["transforms"].as_array_mut().unwrap() {
+        downgrade(transform, "parent_id");
     }
 }
 
 /// Rebuild the v34 layout before applying a test's version-specific downgrades.
 fn move_records_to_legacy_rig(wire: &mut Value) {
-    let document = wire["document"].as_object_mut().unwrap();
-    if document.contains_key("rig") {
+    if wire["document"].get("rig").is_some() {
         return;
     }
+    move_geometry_parents_to_legacy(wire);
+    let document = wire["document"].as_object_mut().unwrap();
     let mut rig = json!({
         "id": "00000000-0000-4000-8000-000000000099",
         "bone_display": {}, "bones": [], "skin_required": [],
@@ -1235,7 +1382,10 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
         let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
         let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
         let wire = project_json(&saved);
-        assert_eq!(wire["format_version"], 35);
+        assert_eq!(
+            wire["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
         assert!(wire["document"].get("rig").is_none());
         let reopened_project = load_native_with_resources(&saved).unwrap();
         let reopened = reopened_project.document;

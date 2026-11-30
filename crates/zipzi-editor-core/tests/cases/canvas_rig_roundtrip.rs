@@ -72,7 +72,7 @@ fn present_animation(
 }
 
 #[test]
-fn canvas_arm_cuff_and_wave_roundtrip_v35_and_continue_editing() -> anyhow::Result<()> {
+fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<()> {
     let mut blank = Document::new_blank()?;
     let part = blank.plan_scene_object_creation(SceneObjectType::Part, "Arm".into(), &[])?;
     let part = blank
@@ -301,7 +301,18 @@ fn canvas_arm_cuff_and_wave_roundtrip_v35_and_continue_editing() -> anyhow::Resu
     editor.finish_save(&mut done)?;
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&path)?)?;
     let payload: serde_json::Value = serde_json::from_reader(archive.by_name("project.json")?)?;
-    assert_eq!(payload["format_version"], 35);
+    assert_eq!(
+        payload["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    assert_eq!(
+        payload["document"]["transforms"][0]["geometry_parent"],
+        serde_json::json!({"kind": "bone", "id": forearm.id})
+    );
+    assert_eq!(
+        payload["document"]["meshes"][0]["properties"]["geometry_parent"],
+        serde_json::json!({"kind": "transform", "id": id(102)})
+    );
 
     let reopened = Document::open(&path)?;
     let reconnect = reopened.skeletal_document();

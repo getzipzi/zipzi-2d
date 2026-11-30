@@ -23,42 +23,47 @@ fn decode_blend_mode(mode: i32) -> Result<BlendMode, Status> {
     }
 }
 
-pub(super) fn transform_from_wire(transform: &TransformWire) -> Result<Transform, Status> {
+pub(super) fn transform_from_wire(
+    transform: TransformWire,
+    version: u64,
+) -> Result<Transform, Status> {
     let kind = decode_transform_kind(transform.kind)?;
     let data = match kind {
         TransformKind::Warp => TransformData::Warp(WarpTransform {
-            bezier: transform.bezier.clone(),
+            bezier: transform.bezier,
             rows: transform.rows,
             columns: transform.columns,
             quad: transform.quad,
             points: transform
                 .points
-                .iter()
+                .into_iter()
                 .map(|p| Vec2::new(p[0], p[1]))
                 .collect(),
         }),
         TransformKind::Rotation => TransformData::Rotation(RotationTransform {
             base_angle: transform.base_angle,
-            pose: RotationPose::from(transform.rotation.clone()),
+            pose: RotationPose::from(transform.rotation),
         }),
     };
 
     Ok(Transform {
         rotation_scale_unit: transform.rotation_scale_unit,
-        original_shape: transform.original_shape.clone(),
-        warp_authoring: transform.warp_authoring.clone(),
-        id: transform.id.clone(),
-        runtime_id: transform.runtime_id.clone(),
-        name: transform.name.clone(),
-        part_id: zipzi_core::PartId::optional(transform.part_id.clone()),
-        parent_id: transform.parent_id.to_parent(),
+        original_shape: transform.original_shape,
+        warp_authoring: transform.warp_authoring,
+        id: transform.id,
+        runtime_id: transform.runtime_id,
+        name: transform.name,
+        part_id: zipzi_core::PartId::optional(transform.part_id),
+        parent_id: transform
+            .geometry_parent
+            .into_parent(transform.legacy_parent, version)?,
         enabled: transform.enabled,
-        appearance: transform.appearance.clone().into(),
+        appearance: transform.appearance.into(),
         data,
     })
 }
 
-pub(super) fn mesh_from_wire(mesh: &MeshWire, masks: Vec<String>) -> Result<Mesh, Status> {
+pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Status> {
     if !mesh.triangles.len().is_multiple_of(3) {
         return Err(Status::error(
             "INVALID_PROJECT",
@@ -68,31 +73,38 @@ pub(super) fn mesh_from_wire(mesh: &MeshWire, masks: Vec<String>) -> Result<Mesh
 
     let blend_mode = decode_blend_mode(mesh.properties.blend_mode)?;
     Ok(Mesh {
-        id: mesh.id.clone(),
-        runtime_id: mesh.runtime_id.clone(),
-        name: mesh.name.clone(),
-        texture_asset_id: mesh.texture_asset_id.clone(),
-        part_id: mesh.properties.part_id.clone(),
-        parent_id: mesh.properties.deformer_id.to_parent(),
-        vertex_ids: mesh.vertex_ids.clone(),
+        id: mesh.id,
+        runtime_id: mesh.runtime_id,
+        name: mesh.name,
+        texture_asset_id: mesh.texture_asset_id,
+        part_id: mesh.properties.part_id,
+        parent_id: mesh
+            .properties
+            .geometry_parent
+            .into_parent(mesh.properties.legacy_parent, version)?,
+        vertex_ids: mesh.vertex_ids,
         base_positions: mesh
             .base_positions
-            .iter()
+            .into_iter()
             .map(|p| Vec2::new(p[0], p[1]))
             .collect(),
-        uvs: mesh.uvs.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
+        uvs: mesh
+            .uvs
+            .into_iter()
+            .map(|p| Vec2::new(p[0], p[1]))
+            .collect(),
         triangles: mesh.triangles.as_chunks::<3>().0.to_vec(),
-        meshing: mesh.meshing.clone(),
-        skinning: mesh.skinning.clone(),
+        meshing: mesh.meshing,
+        skinning: mesh.skinning,
         draw_order: mesh.properties.draw_order,
         raw_blend_mode: mesh.properties.raw_blend_mode,
         texture_repeat: mesh.properties.texture_repeat,
-        appearance: mesh.properties.appearance.clone().into(),
+        appearance: mesh.properties.appearance.into(),
         blend_mode,
         enabled: mesh.properties.enabled,
         double_sided: mesh.properties.double_sided,
         inverted_mask: mesh.properties.inverted_mask,
-        masks,
+        masks: mesh.properties.masks,
     })
 }
 

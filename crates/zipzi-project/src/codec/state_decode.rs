@@ -57,32 +57,6 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Native skeletal records require document v35",
         ));
     }
-    let bones: std::collections::HashSet<_> = legacy_rig
-        .into_iter()
-        .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
-        .chain(
-            wire.document
-                .skeletal
-                .bones
-                .iter()
-                .map(|record| record.bone.id.as_str()),
-        )
-        .collect();
-    for parent in wire
-        .document
-        .meshes
-        .iter()
-        .map(|m| &m.properties.deformer_id)
-        .chain(wire.document.transforms.iter().map(|t| &t.parent_id))
-    {
-        let tagged = matches!(parent, SpaceParentWire::Bone { .. });
-        if (tagged && wire.format_version < 26) || tagged != bones.contains(parent.id()) {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                format!("Invalid geometry parent: {}", parent.id()),
-            ));
-        }
-    }
     if version < 33
         && wire
             .document
@@ -234,13 +208,40 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
     for t in doc.transforms {
         input
             .transforms
-            .push(super::decode::transform_from_wire(&t)?);
+            .push(super::decode::transform_from_wire(t, version)?);
     }
     for m in doc.meshes {
-        input.meshes.push(super::decode::mesh_from_wire(
-            &m,
-            m.properties.masks.clone(),
-        )?);
+        input
+            .meshes
+            .push(super::decode::mesh_from_wire(m, version)?);
+    }
+    let bones: std::collections::HashSet<_> = input
+        .rig
+        .iter()
+        .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
+        .chain(
+            input
+                .skeletal
+                .bones
+                .iter()
+                .map(|record| record.bone.id.as_str()),
+        )
+        .collect();
+    for parent in input
+        .meshes
+        .iter()
+        .filter_map(|m| m.parent_id.as_ref())
+        .chain(input.transforms.iter().filter_map(|t| t.parent_id.as_ref()))
+    {
+        let id = parent.as_str();
+        if id.is_empty()
+            || matches!(parent, zipzi_core::SpaceParentId::Bone(_)) != bones.contains(id)
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                format!("Invalid geometry parent: {id}"),
+            ));
+        }
     }
     for asset in &doc.assets {
         if let Some(content) = &asset.content {

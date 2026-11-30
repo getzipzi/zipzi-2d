@@ -58,10 +58,14 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 34. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 36. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v34. Meshes (since v33) and control shapes
+Save As atomically write document v36. Mesh properties and Transform records
+use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
+or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
+Opening v22–v35 reads the historical Mesh `deformer_id` and Transform `parent_id`.
+Meshes (since v33) and control shapes
 (since v34) own their skinning bindings. Opening an older document transfers
 attachment weights to the owning geometry and preserves the influence order
 used by imported deform tracks. Native Mesh keys address each bone influence

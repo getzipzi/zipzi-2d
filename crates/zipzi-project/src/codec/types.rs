@@ -7,6 +7,7 @@ use zipzi_core::draw_order::DrawOrderGroup;
 use zipzi_core::types::{
     Appearance, BindingAxis, BlendShapeTargetKind, ImageAsset, OffscreenKeyform, Part, RotationPose,
 };
+use zipzi_core::{SpaceParentId, Status};
 
 #[derive(Debug, Default)]
 pub(super) enum Present<T> {
@@ -36,36 +37,64 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Present<T> {
     }
 }
 
-/// Legacy parent fields contain a transform ID or the empty model root. v26
-/// adds an explicit bone reference in the same field so there is one owner.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-pub(super) enum SpaceParentWire {
-    Transform(String),
-    Bone { bone_id: String },
+pub(super) enum GeometryParentWire {
+    Reference {
+        kind: String,
+        id: String,
+    },
+    /// Through v35 a string selected a transform (or the model root).
+    #[serde(skip_serializing)]
+    LegacyTransform(String),
+    /// Introduced in v26.
+    #[serde(skip_serializing)]
+    LegacyBone {
+        bone_id: String,
+    },
 }
 
-impl SpaceParentWire {
-    pub(super) fn from_parent(parent: Option<&zipzi_core::SpaceParentId>) -> Self {
-        match parent {
-            Some(zipzi_core::SpaceParentId::Bone(id)) => Self::Bone {
-                bone_id: id.clone(),
-            },
-            Some(zipzi_core::SpaceParentId::Transform(id)) => Self::Transform(id.clone()),
-            None => Self::Transform(String::new()),
-        }
-    }
-    pub(super) fn to_parent(&self) -> Option<zipzi_core::SpaceParentId> {
-        match self {
-            Self::Transform(id) => zipzi_core::SpaceParentId::transform(id.clone()),
-            Self::Bone { bone_id } => Some(zipzi_core::SpaceParentId::Bone(bone_id.clone())),
-        }
+impl Present<GeometryParentWire> {
+    pub(super) fn from_parent(parent: Option<&SpaceParentId>) -> Self {
+        let (kind, id) = match parent {
+            Some(SpaceParentId::Transform(id)) => ("transform", id),
+            Some(SpaceParentId::Bone(id)) => ("bone", id),
+            None => return Self::Absent,
+        };
+        Self::Present(GeometryParentWire::Reference {
+            kind: kind.into(),
+            id: id.clone(),
+        })
     }
 
-    pub(super) fn id(&self) -> &str {
-        match self {
-            Self::Transform(id) => id,
-            Self::Bone { bone_id } => bone_id,
+    pub(super) fn into_parent(
+        self,
+        legacy: Self,
+        version: u64,
+    ) -> Result<Option<SpaceParentId>, Status> {
+        use self::Present::{Absent, Present};
+        match (version, self, legacy) {
+            (36.., Absent, Absent) => Ok(None),
+            (36.., Present(GeometryParentWire::Reference { kind, id }), Absent) => {
+                match kind.as_str() {
+                    "transform" => Ok(Some(SpaceParentId::Transform(id))),
+                    "bone" => Ok(Some(SpaceParentId::Bone(id))),
+                    _ => Err(Status::error(
+                        "INVALID_PROJECT",
+                        format!("Unknown geometry parent kind: {kind}"),
+                    )),
+                }
+            }
+            (..=35, Absent, Present(GeometryParentWire::LegacyTransform(id))) => {
+                Ok(SpaceParentId::transform(id))
+            }
+            (26..=35, Absent, Present(GeometryParentWire::LegacyBone { bone_id })) => {
+                Ok(Some(SpaceParentId::Bone(bone_id)))
+            }
+            _ => Err(Status::error(
+                "INVALID_PROJECT",
+                format!("Invalid geometry parent fields for document v{version}"),
+            )),
         }
     }
 }
@@ -75,7 +104,10 @@ pub(super) struct MeshPropertiesWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) texture_repeat: Option<bool>,
     pub(super) part_id: String,
-    pub(super) deformer_id: SpaceParentWire,
+    #[serde(default, skip_serializing_if = "Present::is_absent")]
+    pub(super) geometry_parent: Present<GeometryParentWire>,
+    #[serde(default, rename = "deformer_id", skip_serializing)]
+    pub(super) legacy_parent: Present<GeometryParentWire>,
     pub(super) appearance: AppearanceWire,
     pub(super) blend_mode: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,7 +211,10 @@ pub(super) struct TransformWire {
     pub(super) runtime_id: String,
     pub(super) name: String,
     pub(super) part_id: String,
-    pub(super) parent_id: SpaceParentWire,
+    #[serde(default, skip_serializing_if = "Present::is_absent")]
+    pub(super) geometry_parent: Present<GeometryParentWire>,
+    #[serde(default, rename = "parent_id", skip_serializing)]
+    pub(super) legacy_parent: Present<GeometryParentWire>,
     pub(super) kind: i32,
     pub(super) base_angle: f32,
     pub(super) rotation: RotationPoseWire,

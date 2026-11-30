@@ -37,7 +37,8 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             skinning: m.skinning.clone(),
             properties: MeshPropertiesWire {
                 part_id: m.part_id.clone(),
-                deformer_id: SpaceParentWire::from_parent(m.parent_id.as_ref()),
+                geometry_parent: Present::from_parent(m.parent_id.as_ref()),
+                legacy_parent: Present::Absent,
                 appearance: AppearanceWire::from(&m.appearance),
                 blend_mode: match m.blend_mode {
                     BlendMode::Normal => 0,
@@ -72,7 +73,8 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             runtime_id: t.runtime_id.clone(),
             name: t.name.clone(),
             part_id: t.part().to_owned(),
-            parent_id: SpaceParentWire::from_parent(t.parent_id.as_ref()),
+            geometry_parent: Present::from_parent(t.parent_id.as_ref()),
+            legacy_parent: Present::Absent,
             kind: match t.kind() {
                 TransformKind::Rotation => 1,
                 TransformKind::Warp => 0,
