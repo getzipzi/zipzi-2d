@@ -33,7 +33,9 @@ pub(crate) fn command_at(editor: &Editor, id: CommandId, target: Option<LocalTar
         (CommandScope::Objects, Some(LocalTarget::Panel(panel)))
             if matches!(
                 panel,
-                zipzi_editor_core::PanelKind::PartsTree | zipzi_editor_core::PanelKind::Deformers
+                zipzi_editor_core::PanelKind::PartsTree
+                    | zipzi_editor_core::PanelKind::Deformers
+                    | zipzi_editor_core::PanelKind::BoneTree
             ) =>
         {
             Command {
@@ -45,6 +47,8 @@ pub(crate) fn command_at(editor: &Editor, id: CommandId, target: Option<LocalTar
                         document,
                         projection: if panel == zipzi_editor_core::PanelKind::Deformers {
                             zipzi_editor_core::PaletteProjection::Deformation
+                        } else if panel == zipzi_editor_core::PanelKind::BoneTree {
+                            zipzi_editor_core::PaletteProjection::Skeleton
                         } else {
                             zipzi_editor_core::PaletteProjection::Organization
                         },
@@ -93,6 +97,7 @@ pub(super) fn object_panel(panel: zipzi_editor_core::PanelKind) -> bool {
         panel,
         PartsTree
             | Deformers
+            | BoneTree
             | DrawOrder
             | Parameters
             | Properties

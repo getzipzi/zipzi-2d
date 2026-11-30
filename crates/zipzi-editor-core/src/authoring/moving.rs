@@ -1,7 +1,7 @@
 //! Stable palette destinations adapted to native collection plans. The SDK owns
 //! ordering, subtree normalization, locks, cycles and atomic publication.
 use super::*;
-use anyhow::{anyhow, ensure, Result};
+use anyhow::{Result, anyhow, ensure};
 use zipzi_contract::document::OrganizationCollection as Collection;
 use zipzi_contract::document::OrganizationEdit;
 use zipzi_contract::document::ReparentEdit;
@@ -15,6 +15,7 @@ pub enum PaletteProjection {
     Organization,
     Parameters,
     Deformation,
+    Skeleton,
 }
 
 /// Lightweight destination metadata; a host plans only the chosen destination.
@@ -92,6 +93,10 @@ impl Document {
         }
     }
     fn validate_move_objects(&self, request: &PaletteMove) -> Result<()> {
+        ensure!(
+            request.projection != PaletteProjection::Skeleton,
+            "Bone Tree sorting is unavailable"
+        );
         for source in &request.sources {
             self.organization_authoring_capabilities(source)?;
         }
@@ -145,6 +150,9 @@ impl Document {
         &self,
         projection: PaletteProjection,
     ) -> Result<Vec<PaletteMoveDestination>> {
+        if projection == PaletteProjection::Skeleton {
+            return Ok(Vec::new());
+        }
         if projection == PaletteProjection::Deformation {
             return Ok(self.deformation_move_destinations());
         }
@@ -365,7 +373,7 @@ impl Document {
                 };
                 Collection::PartMembers { part_id }
             }
-            PaletteProjection::Deformation => unreachable!(),
+            PaletteProjection::Deformation | PaletteProjection::Skeleton => unreachable!(),
         };
         let before = if let Some(target) = &request.target {
             if request.position == PalettePosition::Inside {

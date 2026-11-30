@@ -7,6 +7,7 @@ use zipzi_contract::document::OrganizationEdit;
 use zipzi_contract::document::SceneCollection;
 use zipzi_contract::document::SceneCreate;
 use zipzi_contract::document::SceneEdit;
+use zipzi_contract::kernel_commands::ObjectAddress;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneObjectType {
@@ -47,7 +48,7 @@ impl SceneObjectCreationPlan {
 }
 #[derive(Clone, Debug)]
 enum CreationPlan {
-    Skeleton(crate::EditPreview<ObjectRef>),
+    Object(crate::EditPreview<ObjectRef>),
     Organization(crate::EditPreview<zipzi_core::state::OrganizationOutcome>),
     Scene(crate::EditPreview<zipzi_core::state::SceneOutcome>),
 }
@@ -61,7 +62,11 @@ impl Document {
         kind: SceneObjectType,
         selection: &[ObjectRef],
     ) -> anyhow::Result<()> {
-        self.validate_scene_object_creation_in(PaletteProjection::Organization, kind, selection)
+        self.validate_scene_object_creation_in(
+            self.default_creation_projection(kind, selection),
+            kind,
+            selection,
+        )
     }
 
     pub fn validate_scene_object_creation_in(
@@ -91,6 +96,30 @@ impl Document {
             self.bone_placement(projection, selection)?;
             return Ok(());
         }
+        if kind == SceneObjectType::Mesh
+            && let Some(under) = self.mesh_creation_target(projection, selection)
+        {
+            let model = self.model();
+            // An unassigned fallback skin requires an explicit choice at invocation.
+            if under.kind == zipzi_contract::authoring::ObjectKind::Slot
+                && model.skin_settings().default_skin_id.is_none()
+                && !model.skin_order().is_empty()
+            {
+                for skin in model.skin_order() {
+                    if model.mesh_creation_parents(&under, Some(skin)).is_ok() {
+                        return Ok(());
+                    }
+                }
+                model.mesh_creation_parents(&under, Some(&model.skin_order()[0]))?;
+            } else {
+                model.mesh_creation_parents(&under, None)?;
+            }
+            return Ok(());
+        }
+        anyhow::ensure!(
+            projection != PaletteProjection::Skeleton,
+            AuthoringPlanningError::new("SELECT_MESH_BONE_OR_SLOT")
+        );
         if matches!(kind, SceneObjectType::Warp | SceneObjectType::Rotation) {
             self.ensure_editable(&self.deformer_creation_members(selection)?)?;
         }
@@ -107,7 +136,7 @@ impl Document {
                 let (part, parent, _) = self.deformation_creation_container(kind, selection)?;
                 (part, parent)
             }
-            PaletteProjection::Parameters => {
+            PaletteProjection::Skeleton | PaletteProjection::Parameters => {
                 anyhow::bail!(AuthoringPlanningError::new("NO_SCENE_COLLECTION"))
             }
         };
@@ -163,7 +192,12 @@ impl Document {
         name: String,
         selection: &[ObjectRef],
     ) -> anyhow::Result<SceneObjectCreationPlan> {
-        self.plan_scene_object_creation_in(PaletteProjection::Organization, kind, name, selection)
+        self.plan_scene_object_creation_in(
+            self.default_creation_projection(kind, selection),
+            kind,
+            name,
+            selection,
+        )
     }
 
     pub fn plan_scene_object_creation_in(
@@ -225,12 +259,21 @@ impl Document {
             })?;
             return Ok(SceneObjectCreationPlan {
                 projection,
-                plan: CreationPlan::Skeleton(plan),
+                plan: CreationPlan::Object(plan),
             });
         }
         if kind == SceneObjectType::Bone {
             return self.plan_bone_creation(projection, name, selection, empty_origin, None);
         }
+        if kind == SceneObjectType::Mesh
+            && let Some(under) = self.mesh_creation_target(projection, selection)
+        {
+            return self.plan_targeted_mesh(projection, under, name, None);
+        }
+        anyhow::ensure!(
+            projection != PaletteProjection::Skeleton,
+            AuthoringPlanningError::new("SELECT_MESH_BONE_OR_SLOT")
+        );
         if projection == PaletteProjection::Deformation {
             anyhow::ensure!(
                 selection.iter().all(|o| matches!(
@@ -321,7 +364,7 @@ impl Document {
                 };
                 (part, parent, None, before)
             }
-            PaletteProjection::Parameters => {
+            PaletteProjection::Skeleton | PaletteProjection::Parameters => {
                 anyhow::bail!(AuthoringPlanningError::new("NO_SCENE_COLLECTION"))
             }
         };
@@ -371,6 +414,86 @@ impl Document {
         })
     }
 
+    fn default_creation_projection(
+        &self,
+        kind: SceneObjectType,
+        selection: &[ObjectRef],
+    ) -> PaletteProjection {
+        if matches!(
+            kind,
+            SceneObjectType::Bone | SceneObjectType::Slot | SceneObjectType::Placeholder
+        ) || (kind == SceneObjectType::Mesh
+            && self
+                .mesh_creation_target(PaletteProjection::Skeleton, selection)
+                .is_some())
+        {
+            PaletteProjection::Skeleton
+        } else {
+            PaletteProjection::Organization
+        }
+    }
+
+    pub fn mesh_creation_target(
+        &self,
+        projection: PaletteProjection,
+        selection: &[ObjectRef],
+    ) -> Option<ObjectAddress> {
+        let [object] = selection else { return None };
+        let target = match (projection, object.kind) {
+            (PaletteProjection::Organization, ObjectKind::Part)
+            | (PaletteProjection::Skeleton, ObjectKind::Slot | ObjectKind::Bone)
+            | (PaletteProjection::Deformation, ObjectKind::Bone) => object.clone(),
+            (PaletteProjection::Organization, ObjectKind::Bone) => ObjectRef::new(
+                ObjectKind::Part,
+                self.model().bone_record(&object.id)?.part_id.as_str(),
+            ),
+            (PaletteProjection::Skeleton, ObjectKind::Mesh) => {
+                let model = self.model();
+                if let Some(attachment) = model.attachment_for_mesh(&object.id) {
+                    ObjectRef::new(ObjectKind::Slot, &attachment.slot_id)
+                } else if let Some(zipzi_core::SpaceParentId::Bone(bone)) =
+                    model.mesh(&object.id)?.parent_id.as_ref()
+                {
+                    ObjectRef::new(ObjectKind::Bone, bone.as_str())
+                } else {
+                    return None;
+                }
+            }
+            _ => return None,
+        };
+        Some(ObjectAddress {
+            kind: target.kind.sdk_kind()?,
+            id: target.id,
+        })
+    }
+
+    pub fn plan_targeted_mesh(
+        &self,
+        projection: PaletteProjection,
+        under: ObjectAddress,
+        name: String,
+        skin: Option<String>,
+    ) -> anyhow::Result<SceneObjectCreationPlan> {
+        self.ensure_authoring_idle()?;
+        let model = self.model();
+        let (part, _) = model.mesh_creation_parents(&under, skin.as_deref())?;
+        let name = self.scene_creation_name(name, Some(part))?;
+        let plan = crate::EditPreview::prepare(&self.session, "Create mesh", None, move |cmd| {
+            let spec = zipzi_sdk::MeshCreateSpec {
+                id: None,
+                name,
+                texture_asset_id: String::new(),
+                geometry: zipzi_sdk::MeshGeometry::default(),
+            };
+            let id = cmd.create_mesh_under(&under, spec, skin.as_deref())?;
+            Ok(ObjectRef::new(ObjectKind::Mesh, id))
+        })?;
+        Ok(SceneObjectCreationPlan {
+            projection,
+            plan: CreationPlan::Object(plan),
+        })
+    }
+
     fn rig_creation_owner(
         &self,
         projection: PaletteProjection,
@@ -378,7 +501,12 @@ impl Document {
         selection: &[ObjectRef],
     ) -> anyhow::Result<String> {
         anyhow::ensure!(
-            projection == PaletteProjection::Organization,
+            projection
+                == if kind == SceneObjectType::Skin {
+                    PaletteProjection::Organization
+                } else {
+                    PaletteProjection::Skeleton
+                },
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
         let model = self.model();
@@ -483,7 +611,7 @@ impl Document {
             })?;
         Ok(SceneObjectCreationPlan {
             projection,
-            plan: CreationPlan::Skeleton(preview),
+            plan: CreationPlan::Object(preview),
         })
     }
 
@@ -505,7 +633,7 @@ impl Document {
             }
         };
         self.plan_bone_creation(
-            PaletteProjection::Organization,
+            PaletteProjection::Skeleton,
             "Bone".into(),
             std::slice::from_ref(selection),
             None,
@@ -520,7 +648,10 @@ impl Document {
         selection: &[ObjectRef],
     ) -> anyhow::Result<(Option<String>, Option<(String, f32)>)> {
         anyhow::ensure!(
-            projection == PaletteProjection::Organization,
+            matches!(
+                projection,
+                PaletteProjection::Skeleton | PaletteProjection::Organization
+            ),
             AuthoringPlanningError::new("NO_SCENE_COLLECTION")
         );
         let model = self.model();
@@ -547,7 +678,8 @@ impl Document {
                 self.ensure_editable(selection)?;
                 Ok((
                     Some(record.part_id.as_str().to_owned()),
-                    Some((o.id.clone(), record.bone.length)),
+                    (projection == PaletteProjection::Skeleton)
+                        .then(|| (o.id.clone(), record.bone.length)),
                 ))
             }
             _ => anyhow::bail!(AuthoringPlanningError::new("EXPECTED_BONE_OR_PART")),
@@ -774,7 +906,7 @@ impl Document {
         plan: &SceneObjectCreationPlan,
     ) -> anyhow::Result<OperationResult> {
         match &plan.plan {
-            CreationPlan::Skeleton(plan) => {
+            CreationPlan::Object(plan) => {
                 self.ensure_authoring_idle()?;
                 let receipt = plan.publish(&mut self.session)?;
                 self.pristine_blank = None;

@@ -199,6 +199,128 @@ fn row_context_creates_after_clicked_mesh_and_keeps_its_separate_part_owner(
 }
 
 #[gpui_kit::test]
+fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
+    cx: &mut TestAppContext,
+) {
+    let mut doc = Document::new_blank().unwrap();
+    let bone = create(&mut doc, T::Bone, &[]);
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone));
+    doc.select_object(bone.clone()).unwrap();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock.as_ref().unwrap().show(
+                zipzi_editor_core::PanelKind::BoneTree,
+                None,
+                window,
+                cx,
+            )
+        });
+        window.render_frame(cx);
+        window.click_with_options(
+            format!("bone-item-Skeletal(Slot):{}", slot.id),
+            ClickOptions::new().with_button(MouseButton::Right),
+            cx,
+        );
+    })
+    .unwrap();
+    choose(&h, "New Mesh", cx);
+    let mesh = inspected(&h, cx);
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        assert_eq!(mesh.kind, zipzi_editor_core::ObjectKind::Mesh);
+        assert_eq!(doc.context().selections, [mesh.clone()]);
+        assert_eq!(
+            model.attachment_for_mesh(&mesh.id).unwrap().slot_id,
+            slot.id
+        );
+        assert_eq!(model.mesh(&mesh.id).unwrap().parent(), bone.id);
+    });
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find(format!("slot-active-{}", mesh.id)).visible());
+    })
+    .unwrap();
+    super::properties::show(&h, &format!("mesh-slot-{}", mesh.id), cx);
+}
+
+#[gpui_kit::test]
+fn newly_created_slot_mesh_can_be_deleted_from_its_row(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    let bone = create(&mut doc, T::Bone, &[]);
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone));
+    let first = create(&mut doc, T::Mesh, std::slice::from_ref(&slot));
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock.as_ref().unwrap().show(
+                zipzi_editor_core::PanelKind::BoneTree,
+                None,
+                window,
+                cx,
+            )
+        });
+        window.render_frame(cx);
+        window.click_with_options(
+            format!("bone-item-Skeletal(Slot):{}", slot.id),
+            ClickOptions::new().with_button(MouseButton::Right),
+            cx,
+        );
+    })
+    .unwrap();
+    choose(&h, "New Mesh", cx);
+    let second = inspected(&h, cx);
+    cx.update_window(h.window, |_, window, cx| window.press("backspace", cx))
+        .unwrap();
+    cx.run_until_parked();
+    super::settle_object_deletion(&h, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("tree-deletion-cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click_with_options(
+            format!("bone-item-Mesh:{}", second.id),
+            ClickOptions::new().with_button(MouseButton::Right),
+            cx,
+        );
+    })
+    .unwrap();
+    choose(&h, "Delete Object", cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("tree-deletion-submit", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.update(cx, |view, _| {
+        let model = view.editor.document().unwrap().skeletal_document();
+        assert!(model.mesh(&second.id).is_none());
+        let first_attachment = model.attachment_for_mesh(&first.id).unwrap();
+        assert!(
+            model
+                .rig()
+                .unwrap()
+                .skins
+                .iter()
+                .flat_map(|s| &s.entries)
+                .any(|e| e.attachment_id == first_attachment.id)
+        );
+        view.editor.execute(EditorCommand::Undo).unwrap();
+        let restored = view.editor.document().unwrap().skeletal_document();
+        assert_eq!(
+            restored.attachment_for_mesh(&second.id).unwrap().slot_id,
+            slot.id
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn row_menu_wraps_all_selected_meshes_instead_of_the_clicked_parent(cx: &mut TestAppContext) {
     let (h, parent, part, meshes) = fixture(cx, false);
     let history = h.view.read_with(cx, |view, _| {

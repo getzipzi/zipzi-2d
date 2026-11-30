@@ -162,12 +162,12 @@ pub(super) fn button(
         )
 }
 
-pub(super) fn menu<const DEFORMER: bool, E: ContextMenuExt + IntoElement + 'static>(
+pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
     element: E,
     owner: WeakEntity<EditorView>,
     document: DocumentId,
     object: ObjectRef,
-    panel: WeakEntity<super::HierarchyTreePanel<DEFORMER>>,
+    panel: WeakEntity<super::HierarchyTreePanel>,
 ) -> impl IntoElement {
     element.context_menu(move |mut menu, window, cx| {
         menu = crate::ui::compact::menu(menu);
@@ -201,12 +201,15 @@ pub(super) fn menu<const DEFORMER: bool, E: ContextMenuExt + IntoElement + 'stat
         };
         let creation_selection = objects.clone();
         let deletion_selection = objects.clone();
-        let objects: Vec<_> = objects.into_iter().filter(|r| states.contains(r)).collect();
-        let nodes = if DEFORMER {
-            doc.deformer_tree()
-        } else {
-            doc.part_tree()
+        let objects: Vec<_> = objects
+            .into_iter()
+            .filter(|r| states.contains(r))
+            .collect();
+        let Some(panel_entity) = panel.upgrade() else {
+            return menu;
         };
+        let hierarchy = panel_entity.read(cx).kind;
+        let nodes = doc.structure_tree(hierarchy);
         let selected: HashSet<_> = objects.iter().cloned().collect();
         let mut others = Vec::new();
         for node in &nodes {
@@ -280,18 +283,18 @@ pub(super) fn menu<const DEFORMER: bool, E: ContextMenuExt + IntoElement + 'stat
                 cx,
             );
         }
-        let menu = super::sorting::move_menu(
-            menu.separator(),
-            owner.clone(),
-            document,
-            if DEFORMER {
-                zipzi_editor_core::PaletteProjection::Deformation
-            } else {
-                zipzi_editor_core::PaletteProjection::Organization
-            },
-            object.clone(),
-            cx,
-        );
+        let menu = if hierarchy == zipzi_editor_core::HierarchyKind::Bone {
+            menu
+        } else {
+            super::sorting::move_menu(
+                menu.separator(),
+                owner.clone(),
+                document,
+                hierarchy.projection(),
+                object.clone(),
+                cx,
+            )
+        };
         crate::authoring::object_deletion::append_menu(
             menu,
             owner.clone(),
@@ -300,11 +303,7 @@ pub(super) fn menu<const DEFORMER: bool, E: ContextMenuExt + IntoElement + 'stat
                 source: zipzi_editor_core::CommandSource::ContextMenu,
                 target: zipzi_editor_core::CommandTarget::Hierarchy {
                     document,
-                    projection: if DEFORMER {
-                        zipzi_editor_core::PaletteProjection::Deformation
-                    } else {
-                        zipzi_editor_core::PaletteProjection::Organization
-                    },
+                    projection: hierarchy.projection(),
                 },
             },
             &deletion_selection,

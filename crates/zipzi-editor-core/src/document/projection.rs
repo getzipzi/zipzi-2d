@@ -1,5 +1,6 @@
 //! Parameter and hierarchy presentation derived from the current document.
 use super::*;
+use crate::HierarchyKind;
 use zipzi_core::document::ReferenceEntryAllocation;
 
 #[cfg(test)]
@@ -123,8 +124,10 @@ impl Document {
         let layout = crate::ParameterLayout::new(&self.parameter_groups(), &parameters, "");
         let mut adjacent_next = HashMap::new();
         for window in layout.rows().windows(2) {
-            if let [crate::ParameterRow::Parameter { index: top, .. }, crate::ParameterRow::Parameter { index: bottom, .. }] =
-                window
+            if let [
+                crate::ParameterRow::Parameter { index: top, .. },
+                crate::ParameterRow::Parameter { index: bottom, .. },
+            ] = window
             {
                 let a = &parameters[*top];
                 let b = &parameters[*bottom];
@@ -390,21 +393,24 @@ impl Document {
     }
 
     pub fn part_tree(&self) -> Vec<TreeNode> {
-        self.structure_tree(false)
+        self.structure_tree(HierarchyKind::Part)
     }
     pub fn deformer_tree(&self) -> Vec<TreeNode> {
-        self.structure_tree(true)
+        self.structure_tree(HierarchyKind::Deformer)
     }
-    fn structure_tree(&self, deformer: bool) -> Vec<TreeNode> {
+    pub fn bone_tree(&self) -> Vec<TreeNode> {
+        self.structure_tree(HierarchyKind::Bone)
+    }
+    pub fn structure_tree(&self, hierarchy: HierarchyKind) -> Vec<TreeNode> {
         let index = self.object_index();
         let mut cache = self.tree_cache.lock().unwrap();
-        let cached = &mut cache[usize::from(deformer)];
+        let cached = &mut cache[hierarchy as usize];
         if cached
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(&old.index, &index))
         {
             *cached = Some(crate::tree::TreeProjection {
-                nodes: self.build_structure_tree(deformer, &index),
+                nodes: self.build_structure_tree(hierarchy, &index),
                 index,
             });
         }
@@ -423,17 +429,37 @@ impl Document {
         nodes
     }
 
-    fn build_structure_tree(&self, deformer: bool, index: &crate::ObjectIndex) -> Vec<TreeNode> {
+    fn build_structure_tree(
+        &self,
+        hierarchy: HierarchyKind,
+        index: &crate::ObjectIndex,
+    ) -> Vec<TreeNode> {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.build_structure_tree");
         use crate::{ObjectKind as K, RelationKind as R};
         let mut nodes = Vec::new();
         let mut references = Vec::new();
+        let mut parent_refs = Vec::new();
         let model = self.model();
         let rig = model.rig();
+        let mut active = std::collections::HashSet::new();
+        if hierarchy == HierarchyKind::Bone
+            && !model.rig_attachment_order().is_empty()
+            && let Ok(Some(prepared)) = model.prepared_rig()
+            && let Ok(selected) = prepared.slot_attachments(None, &[])
+        {
+            active.extend(
+                selected
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|i| model.rig_attachment_order().get(i)),
+            );
+        }
         // The default skin's direct attachments already have a row under the slot.
         let mut direct_keys = std::collections::HashSet::new();
-        if let Some(rig) = rig {
+        if hierarchy == HierarchyKind::Bone
+            && let Some(rig) = rig
+        {
             if let Some(default) = rig
                 .skins
                 .iter()
@@ -456,20 +482,68 @@ impl Document {
                 continue;
             }
             let kind = match x.reference.kind {
-                K::Part if !deformer => TreeNodeKind::Part,
-                K::Skin | K::RigConstraint => continue,
-                kind if kind.is_skeletal() && (!deformer || kind == K::Bone) => {
+                K::Part if hierarchy == HierarchyKind::Part => TreeNodeKind::Part,
+                K::RigAttachment
+                    if x.properties["mesh"]
+                        .as_str()
+                        .is_some_and(|id| !id.is_empty()) =>
+                {
+                    continue;
+                }
+                K::Bone => TreeNodeKind::Skeletal(K::Bone),
+                kind @ (K::Slot | K::Placeholder | K::RigAttachment)
+                    if hierarchy == HierarchyKind::Bone =>
+                {
                     TreeNodeKind::Skeletal(kind)
                 }
                 K::Mesh => TreeNodeKind::Mesh,
-                K::Deformer => match self.model().transform(&x.reference.id).map(|t| t.kind()) {
-                    Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
-                    _ => TreeNodeKind::WarpDeformer,
-                },
+                K::Deformer if hierarchy != HierarchyKind::Bone => {
+                    match model.transform(&x.reference.id).map(|t| t.kind()) {
+                        Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
+                        _ => TreeNodeKind::WarpDeformer,
+                    }
+                }
                 _ => continue,
             };
+            let slot_attachment = (hierarchy == HierarchyKind::Bone && kind == TreeNodeKind::Mesh)
+                .then(|| {
+                    index
+                        .incoming(&x.reference)
+                        .find(|e| e.kind == R::Resource && e.source.kind == K::RigAttachment)
+                        .and_then(|e| model.rig_attachment_record(&e.source.id))
+                })
+                .flatten();
+            let relation = match hierarchy {
+                HierarchyKind::Part => R::PartOwner,
+                HierarchyKind::Deformer => R::DeformParent,
+                HierarchyKind::Bone if kind == TreeNodeKind::Mesh => R::DeformParent,
+                HierarchyKind::Bone => R::RigParent,
+            };
+            let parent = if let Some(attachment) = slot_attachment {
+                Some(crate::ObjectRef::new(
+                    K::Slot,
+                    &attachment.attachment.slot_id,
+                ))
+            } else {
+                index
+                    .outgoing(&x.reference)
+                    .find(|edge| edge.kind == relation)
+                    .map(|edge| edge.target.clone())
+            };
+            if hierarchy == HierarchyKind::Bone
+                && kind == TreeNodeKind::Mesh
+                && !parent
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.kind, K::Slot | K::Bone))
+            {
+                continue;
+            }
+            parent_refs.push(parent);
             let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
-            node.mesh_attachment = x.properties["mesh_attachment"].as_bool() == Some(true);
+            node.slot_setup_active = slot_attachment
+                .is_some_and(|a| active.contains(&a.attachment.id))
+                || (x.reference.kind == K::RigAttachment && active.contains(&x.reference.id));
+            node.region = slot_attachment.is_some_and(|a| a.region);
             if x.reference.kind == K::Bone {
                 let display = rig.and_then(|r| r.bone_display.get(&x.reference.id));
                 node.bone_icon = Some(
@@ -502,34 +576,18 @@ impl Document {
             nodes.push(node);
         }
         let slots: HashMap<_, _> = references.iter().enumerate().map(|(i, r)| (r, i)).collect();
-        let relation = if deformer {
-            R::DeformParent
-        } else {
-            R::PartOwner
-        };
         let mut parents = Vec::new();
         let mut unowned = Vec::new();
         let mut broken = Vec::new();
         for (i, r) in references.iter().enumerate() {
-            let edge = if r.kind.is_skeletal() {
-                index
-                    .outgoing(r)
-                    .find(|e| e.kind == R::RigParent)
-                    .or_else(|| {
-                        (!deformer && r.kind == K::Bone)
-                            .then(|| index.outgoing(r).find(|e| e.kind == R::PartOwner))
-                            .flatten()
-                    })
-            } else {
-                index.outgoing(r).find(|e| e.kind == relation)
-            };
-            let parent = edge.and_then(|e| slots.get(&e.target)).copied();
-            if let Some(e) = edge.filter(|_| parent.is_none()) {
-                nodes[i].diagnostic = Some(format!("Missing parent: {}", e.target.id));
+            let target = parent_refs[i].as_ref();
+            let parent = target.and_then(|r| slots.get(r)).copied();
+            if let Some(target) = target.filter(|_| parent.is_none()) {
+                nodes[i].diagnostic = Some(format!("Missing parent: {}", target.id));
                 broken.push(i);
             } else if parent.is_none()
                 && (r.kind == K::Mesh
-                    || (!deformer && matches!(r.kind, K::Deformer | K::Offscreen)))
+                    || (hierarchy == HierarchyKind::Part && r.kind == K::Deformer))
             {
                 unowned.push(i);
             }
@@ -560,7 +618,7 @@ impl Document {
         unowned.retain(|i| !broken.contains(i));
         add_group(
             "unowned",
-            if deformer {
+            if hierarchy == HierarchyKind::Deformer {
                 "No deformer parent"
             } else {
                 "Unassigned to Part"
@@ -575,23 +633,23 @@ impl Document {
             &mut nodes,
         );
         let mut tree = nest_nodes(nodes, parents);
-        let model_read_guard_54 = self.model();
-        let order = model_read_guard_54.hierarchy_order();
-        let ids = if deformer {
-            &order.deformation
-        } else {
-            &order.organization
+        let order = model.hierarchy_order();
+        let ids: &[String] = match hierarchy {
+            HierarchyKind::Part => &order.organization,
+            HierarchyKind::Deformer => &order.deformation,
+            HierarchyKind::Bone => &[],
         };
         let ranks: HashMap<_, _> = ids
             .iter()
             .enumerate()
             .map(|(i, id)| (id.as_str(), i))
             .collect();
-        fn sort(nodes: &mut [TreeNode], ranks: &HashMap<&str, usize>) {
+        fn sort(nodes: &mut [TreeNode], ranks: &HashMap<&str, usize>, hierarchy: HierarchyKind) {
             nodes.sort_by_key(|node| ranks.get(node.id.as_str()).copied().unwrap_or(usize::MAX));
             for node in nodes {
-                sort(&mut node.children, ranks);
-                if node.kind == TreeNodeKind::Skeletal(K::Bone) {
+                sort(&mut node.children, ranks, hierarchy);
+                if hierarchy == HierarchyKind::Bone && node.kind == TreeNodeKind::Skeletal(K::Bone)
+                {
                     // Compare digit runs numerically (Pelvis2 precedes Pelvis10).
                     let name_key = |name: &str| {
                         name.to_lowercase()
@@ -611,7 +669,7 @@ impl Document {
                 }
             }
         }
-        sort(&mut tree, &ranks);
+        sort(&mut tree, &ranks, hierarchy);
         tree
     }
 }

@@ -111,12 +111,150 @@ fn node<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
     })
 }
 fn children(d: &Document, id: &str) -> Vec<String> {
-    node(&d.part_tree(), id)
+    child_ids(&d.part_tree(), id)
+}
+fn child_ids(tree: &[TreeNode], id: &str) -> Vec<String> {
+    node(tree, id)
         .unwrap()
         .children
         .iter()
         .map(|n| n.id.clone())
         .collect()
+}
+
+#[test]
+fn newly_created_meshes_can_be_deleted_from_the_structure_trees() -> anyhow::Result<()> {
+    use zipzi_editor_core::PaletteProjection as P;
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let bone = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone))?;
+    for parent in [&part, &bone, &slot] {
+        let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(parent))?;
+        let before = doc.part_tree();
+        for projection in [P::Organization, P::Deformation, P::Skeleton] {
+            let plan = doc.plan_tree_deletion(projection, std::slice::from_ref(&mesh))?;
+            use zipzi_contract::authoring::DeletionReviewState;
+            let expected = if parent == &slot {
+                DeletionReviewState::NeedsConfirmation
+            } else {
+                DeletionReviewState::Ready
+            };
+            assert_eq!(
+                plan.summary().state,
+                expected,
+                "new Mesh under {:?} in {projection:?}",
+                parent.kind
+            );
+            doc.execute_tree_deletion(&plan)?;
+            let model = doc.skeletal_document();
+            assert!(model.mesh(&mesh.id).is_none());
+            assert!(model.attachment_for_mesh(&mesh.id).is_none());
+            assert!(model.slot(&slot.id).is_some());
+            doc.undo()?;
+            assert_eq!(doc.part_tree(), before);
+            doc.redo()?;
+            assert!(doc.skeletal_document().mesh(&mesh.id).is_none());
+            doc.undo()?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn targeted_mesh_creation_selects_one_mesh_and_preserves_slot_setup_through_history()
+-> anyhow::Result<()> {
+    use zipzi_editor_core::PaletteProjection as P;
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let hand = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&hand))?;
+    for projection in [P::Deformation, P::Skeleton] {
+        let plan = doc.plan_scene_object_creation_in(
+            projection,
+            T::Mesh,
+            "Cuff".into(),
+            std::slice::from_ref(&hand),
+        )?;
+        let result = doc.execute_scene_object_creation(&plan)?;
+        let [mesh] = &result.suggested_selection[..] else {
+            panic!("expected one Mesh")
+        };
+        let model = doc.skeletal_document();
+        assert_eq!(model.mesh(&mesh.id).unwrap().parent(), hand.id);
+        assert!(model.attachment_for_mesh(&mesh.id).is_none());
+        assert!(child_ids(&doc.bone_tree(), &hand.id).contains(&mesh.id));
+    }
+    // The Part projection creates a Part member even on the same bone row.
+    let plan = doc.plan_scene_object_creation_in(
+        P::Organization,
+        T::Mesh,
+        "Part member".into(),
+        std::slice::from_ref(&hand),
+    )?;
+    let member = doc
+        .execute_scene_object_creation(&plan)?
+        .suggested_selection
+        .remove(0);
+    assert!(children(&doc, &part.id).contains(&member.id));
+    assert!(node(&doc.bone_tree(), &member.id).is_none());
+    let start = doc.history_lengths();
+    let sword = create(&mut doc, T::Mesh, std::slice::from_ref(&slot))?;
+    let axe = create(&mut doc, T::Mesh, std::slice::from_ref(&sword))?;
+    assert_eq!(doc.history_lengths().0, start.0 + 2);
+    let model = doc.skeletal_document();
+    assert_eq!(model.slot(&slot.id).unwrap().placeholders.len(), 2);
+    let tree = doc.bone_tree();
+    assert!(node(&tree, &sword.id).unwrap().slot_setup_active);
+    assert!(!node(&tree, &axe.id).unwrap().slot_setup_active);
+    assert_eq!(
+        child_ids(&doc.bone_tree(), &slot.id),
+        [sword.id.clone(), axe.id.clone()]
+    );
+    let deformer = doc.deformer_tree();
+    assert!(
+        node(&deformer, &hand.id)
+            .unwrap()
+            .children
+            .iter()
+            .any(|n| n.id == axe.id)
+    );
+    let parts = doc.part_tree();
+    assert!(child_ids(&parts, &part.id).contains(&axe.id));
+    assert!(node(&parts, &slot.id).is_none());
+    assert!(node(&deformer, &slot.id).is_none());
+    assert!(node(&tree, &part.id).is_none());
+    assert!(!child_ids(&tree, &hand.id).contains(&axe.id));
+    doc.undo()?;
+    assert_eq!(child_ids(&doc.bone_tree(), &slot.id), [sword.id.clone()]);
+    doc.undo()?;
+    assert!(doc.skeletal_document().skin_order().is_empty());
+    doc.redo()?;
+    doc.redo()?;
+    let folder = tempfile::tempdir()?;
+    let saved = doc.save(&folder.path().join("weapons.zipzi"))?;
+    let reopened = Document::open(&saved.path)?;
+    assert_eq!(tree, reopened.bone_tree());
+    assert_eq!(parts, reopened.part_tree());
+    assert_eq!(deformer, reopened.deformer_tree());
+
+    // Slot membership and the actual deformation parent may point to different branches.
+    let warp_plan = doc.plan_scene_object_creation_in(
+        P::Deformation,
+        T::Warp,
+        "Weapon warp".into(),
+        std::slice::from_ref(&hand),
+    )?;
+    let warp = doc
+        .execute_scene_object_creation(&warp_plan)?
+        .suggested_selection
+        .remove(0);
+    doc.set_object_property(&axe, "deformer_id", serde_json::json!(warp.id))?;
+    assert!(child_ids(&doc.bone_tree(), &slot.id).contains(&axe.id));
+    assert!(node(&doc.bone_tree(), &warp.id).is_none());
+    assert!(child_ids(&doc.deformer_tree(), &warp.id).contains(&axe.id));
+    assert!(children(&doc, &part.id).contains(&axe.id));
+    Ok(())
 }
 
 #[test]
@@ -293,10 +431,22 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
         .iter()
         .find(|n| n.id == rig.bone_part(&root.id).unwrap())
         .unwrap();
-    assert_eq!(owner.children[0].reference(), Some(root.clone()));
+    assert!(
+        owner
+            .children
+            .iter()
+            .any(|n| n.reference() == Some(root.clone()))
+    );
+    assert!(
+        owner
+            .children
+            .iter()
+            .any(|n| n.reference() == Some(child.clone()))
+    );
+    assert_eq!(child_ids(&doc.bone_tree(), &root.id), [child.id.clone()]);
     assert_eq!(
-        owner.children[0].children[0].reference(),
-        Some(child.clone())
+        child_ids(&doc.deformer_tree(), &root.id),
+        [child.id.clone()]
     );
 
     let mut editor = support::editor_from_document(doc);
@@ -1092,12 +1242,7 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
     let b = create(&mut doc, T::Bone, &[part])?;
     let a_child = create(&mut doc, T::Bone, std::slice::from_ref(&a))?;
     let b_child = create(&mut doc, T::Bone, std::slice::from_ref(&b))?;
-    let tree = doc.part_tree();
-    let roots = &tree
-        .iter()
-        .find(|node| node.id == part_id.as_str())
-        .unwrap()
-        .children;
+    let roots = doc.bone_tree();
     assert_eq!(
         roots
             .iter()

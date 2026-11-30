@@ -495,7 +495,14 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>(),
             ["PartsTree", "DrawOrder"]
         );
-        assert_eq!(columns[0].children[1].children[0].panel_name, "Deformers");
+        assert_eq!(
+            columns[0].children[1]
+                .children
+                .iter()
+                .map(|panel| panel.panel_name.as_str())
+                .collect::<Vec<_>>(),
+            ["Deformers", "BoneTree"]
+        );
         assert_eq!(columns[1].children[0].panel_name, "ModelingViewport");
         assert_eq!(
             columns[2].children[0]

@@ -420,7 +420,7 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     let root = rig.bones.iter().find(|b| b.parent_id.is_none()).unwrap();
     let r = |kind, id: &str| ObjectRef::new(kind, id);
     let slot = &rig.slots[0];
-    let tree = doc.part_tree();
+    let tree = doc.bone_tree();
     fn node<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
         tree.iter().find_map(|n| {
             if n.id == id {
@@ -432,6 +432,9 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     }
     let skin = &rig.skins[0];
     assert!(node(&tree, &skin.id).is_none());
+    let attachment = model
+        .rig_attachment(&skin.entries[0].attachment_id)
+        .unwrap();
     let bone_node = node(&tree, &tip.id).unwrap();
     assert!(bone_node.children.iter().any(|n| n.id == slot.id));
     let slot_row = node(&tree, &slot.id).unwrap();
@@ -439,8 +442,9 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
         slot_row
             .children
             .iter()
-            .any(|row| row.id == skin.entries[0].attachment_id)
+            .any(|row| row.id == attachment.mesh_id && row.region)
     );
+    assert!(node(&tree, &attachment.id).is_none());
     assert!(node(&tree, &slot.placeholders[0].id).is_none());
 
     let mut editor = Editor::from_document(doc);

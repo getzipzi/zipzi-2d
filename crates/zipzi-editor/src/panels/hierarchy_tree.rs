@@ -7,15 +7,16 @@ mod visibility;
 
 use super::sorting::{self, SortItem, SortState};
 use super::toolbar::{PanelToolbar, PanelToolbarPopover, PanelToolbarSearch};
-use crate::{t, EditorView};
-use filter::{highlight_ranges, node_key, visible_rows, TreeFilter, VisibleRow};
+use crate::{EditorView, t};
+pub(crate) use filter::RevealKind;
+use filter::{TreeFilter, VisibleRow, highlight_ranges, node_key, visible_rows};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
+    ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     dock::{BasePanel, Panel, PanelEvent},
     input::{InputEvent, InputState},
-    ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt,
 };
 use gpui_kit::{prelude::*, *};
 use state_sweep::{StateColumn, StateSweep};
@@ -23,7 +24,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
 };
-use zipzi_editor_core::{DocumentId, EditorCommand, TreeNode, TreeNodeKind};
+use zipzi_editor_core::{DocumentId, EditorCommand, HierarchyKind, TreeNode, TreeNodeKind};
 
 fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
     use zipzi_editor_render::bone_icons::{self, ARTWORK_SIZE, MASK_SIZE};
@@ -67,8 +68,8 @@ fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{size, DevicePixels, SvgSize, TestAppContext};
-    use zipzi_editor_render::bone_icons::{get, ARTWORK_SIZE, MASK_SIZE};
+    use gpui_kit::{DevicePixels, SvgSize, TestAppContext, size};
+    use zipzi_editor_render::bone_icons::{ARTWORK_SIZE, MASK_SIZE, get};
 
     #[gpui_kit::test]
     fn bone_tree_icons_rasterize_aligned_antialiased_masks(cx: &mut TestAppContext) {
@@ -95,7 +96,9 @@ mod tests {
                         let pixels = image.as_bytes(0).unwrap();
                         assert_eq!(pixels[3], 0, "{name} must retain transparent padding");
                         assert!(
-                            pixels.chunks_exact(4).any(|pixel| (1..255).contains(&pixel[3])),
+                            pixels
+                                .chunks_exact(4)
+                                .any(|pixel| (1..255).contains(&pixel[3])),
                             "{name} needs fractional edge coverage at {device_scale}x"
                         );
                     }
@@ -111,7 +114,8 @@ struct TreeViewState {
     filter: TreeFilter,
 }
 
-pub struct HierarchyTreePanel<const DEFORMER: bool> {
+pub struct HierarchyTreePanel {
+    kind: HierarchyKind,
     owner: WeakEntity<EditorView>,
     focus: FocusHandle,
     _observe: Subscription,
@@ -139,8 +143,9 @@ pub struct HierarchyTreePanel<const DEFORMER: bool> {
     _sorting_observe: Subscription,
 }
 
-impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
+impl HierarchyTreePanel {
     pub fn new(
+        kind: HierarchyKind,
         owner: WeakEntity<EditorView>,
         thumbnails: Entity<crate::mesh_thumbnails::MeshThumbnails>,
         window: &mut Window,
@@ -173,6 +178,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                     }
                 });
             Self {
+                kind,
                 owner,
                 focus,
                 sorting,
@@ -206,28 +212,11 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         })
     }
 
-    pub(crate) fn locate_moved_object(
+    pub(crate) fn locate_object(
         &mut self,
         document: DocumentId,
         object: zipzi_editor_core::ObjectRef,
-        cx: &mut Context<Self>,
-    ) {
-        if self.document_id != Some(document) {
-            return;
-        }
-        if self.view.filter.is_active() {
-            self.view.filter.revealed = Some(object.clone());
-            self.view.filter.reveal_kind = filter::RevealKind::Moved;
-        }
-        self.locate_target = Some(object);
-        self.rows_dirty = true;
-        cx.notify();
-    }
-
-    pub(crate) fn locate_created_object(
-        &mut self,
-        document: DocumentId,
-        object: zipzi_editor_core::ObjectRef,
+        reveal: RevealKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -235,20 +224,24 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         if self.document_id != Some(document) {
             return;
         }
-        self.view.filter.revealed = Some(object.clone());
-        self.view.filter.reveal_kind = filter::RevealKind::Created;
-        self.last_selection = None;
-        self.selection = selection::TreeSelection::default();
+        if self.view.filter.is_active() || matches!(reveal, RevealKind::Created) {
+            self.view.filter.revealed = Some(object.clone());
+            self.view.filter.reveal_kind = reveal;
+        }
+        if !matches!(reveal, RevealKind::Moved) {
+            self.last_selection = None;
+            self.selection = selection::TreeSelection::default();
+        }
         self.locate_target = Some(object);
         self.rows_dirty = true;
         cx.notify();
     }
 
-    fn prefix() -> &'static str {
-        if DEFORMER {
-            "deformer"
-        } else {
-            "parts"
+    fn prefix(&self) -> &'static str {
+        match self.kind {
+            HierarchyKind::Part => "parts",
+            HierarchyKind::Deformer => "deformer",
+            HierarchyKind::Bone => "bone",
         }
     }
 
@@ -257,29 +250,25 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         self.scroll.clone()
     }
 
-    fn object_types() -> &'static [TreeNodeKind] {
+    fn object_types(&self) -> &'static [TreeNodeKind] {
         use TreeNodeKind::*;
-        if DEFORMER {
-            &[
+        use zipzi_editor_core::ObjectKind as K;
+        match self.kind {
+            HierarchyKind::Part => &[
+                Part,
                 Mesh,
                 WarpDeformer,
                 RotationDeformer,
-                Skeletal(zipzi_editor_core::ObjectKind::Bone),
-            ]
-        } else {
-            {
-                use zipzi_editor_core::ObjectKind as K;
-                &[
-                    Part,
-                    Mesh,
-                    WarpDeformer,
-                    RotationDeformer,
-                    Skeletal(K::Bone),
-                    Skeletal(K::Slot),
-                    Skeletal(K::Placeholder),
-                    Skeletal(K::RigAttachment),
-                ]
-            }
+                Skeletal(K::Bone),
+            ],
+            HierarchyKind::Deformer => &[Mesh, WarpDeformer, RotationDeformer, Skeletal(K::Bone)],
+            HierarchyKind::Bone => &[
+                Skeletal(K::Bone),
+                Skeletal(K::Slot),
+                Mesh,
+                Skeletal(K::Placeholder),
+                Skeletal(K::RigAttachment),
+            ],
         }
     }
 
@@ -366,7 +355,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         };
         crate::ui::compact::header_button(Button::new(SharedString::from(format!(
             "{}-tree-toggle-expansion",
-            Self::prefix()
+            self.prefix()
         ))))
         .icon(if expanded {
             IconName::ChevronRight
@@ -441,10 +430,11 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let prefix = Self::prefix();
+        let prefix = self.prefix();
+        let object_types = self.object_types();
         let active = self.view.filter.is_active();
         let type_active = !self.view.filter.excluded.is_empty();
-        let included = Self::object_types().len() - self.view.filter.excluded.len();
+        let included = object_types.len() - self.view.filter.excluded.len();
         let filter_label = if type_active {
             t!("editor.tree_visible_types", count = included).into_owned()
         } else {
@@ -478,7 +468,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                     let popover = cx.weak_entity();
                     let type_actions = [
                         ("tree-all-types", t!("editor.tree_all_types"), &[][..]),
-                        ("tree-no-types", t!("editor.tree_no_types"), Self::object_types()),
+                        ("tree-no-types", t!("editor.tree_no_types"), object_types),
                     ]
                     .into_iter()
                     .map(|(id, label, excluded)| {
@@ -514,7 +504,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                                 .child(t!("editor.tree_filter_types"))
                                 .child(div().flex().gap_1().children(type_actions)),
                         )
-                        .children(Self::object_types().iter().map(|&kind| {
+                        .children(object_types.iter().map(|&kind| {
                             let panel = panel.downgrade();
                             let popover = popover.clone();
                             let label = match kind {
@@ -564,40 +554,32 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
     }
 }
 
-impl<const DEFORMER: bool> EventEmitter<PanelEvent> for HierarchyTreePanel<DEFORMER> {}
-impl<const DEFORMER: bool> Focusable for HierarchyTreePanel<DEFORMER> {
+impl EventEmitter<PanelEvent> for HierarchyTreePanel {}
+impl Focusable for HierarchyTreePanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
-impl<const DEFORMER: bool> BasePanel for HierarchyTreePanel<DEFORMER> {
+impl BasePanel for HierarchyTreePanel {
     fn panel_name(&self) -> &'static str {
-        if DEFORMER {
-            "Deformers"
-        } else {
-            "PartsTree"
-        }
+        self.kind.panel().name()
     }
     fn zoomable(&self, _: &App) -> bool {
         false
     }
 }
-impl<const DEFORMER: bool> Panel for HierarchyTreePanel<DEFORMER> {
+impl Panel for HierarchyTreePanel {
     fn inner_padding(&self, _: &App) -> bool {
         // The toolbar owns spacing below both single and grouped dock titles.
         false
     }
 
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        if DEFORMER {
-            t!("editor.deformer_tree")
-        } else {
-            t!("editor.part_tree")
-        }
+        t!(self.kind.panel().label())
     }
 }
 
-impl<const DEFORMER: bool> crate::docking::header::PanelHeader for HierarchyTreePanel<DEFORMER> {
+impl crate::docking::header::PanelHeader for HierarchyTreePanel {
     fn header_filtered(&self, _: &App) -> bool {
         self.view.filter.is_active()
     }
@@ -608,8 +590,10 @@ impl<const DEFORMER: bool> crate::docking::header::PanelHeader for HierarchyTree
     }
 }
 
-impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
+impl Render for HierarchyTreePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hierarchy = self.kind;
+        let prefix = self.prefix();
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
@@ -638,11 +622,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
         self.sync_header(window, cx);
         if document_changed || self.revision != revision {
             self.revision = revision;
-            self.nodes = if DEFORMER {
-                owner.read(cx).editor.deformer_tree()
-            } else {
-                owner.read(cx).editor.part_tree()
-            };
+            self.nodes = owner.read(cx).editor.structure_tree(self.kind);
             if let Some(doc) = owner.read(cx).editor.document() {
                 self.selection.reconcile(&doc.object_index());
             }
@@ -724,14 +704,10 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
         thumbnails.update(cx, |cache, cx| cache.sync_document(target, window, cx));
         let theme = cx.theme().clone();
 
-        sorting::panel_actions(
-            div().id(if DEFORMER {
-                "deformer-tree-panel"
-            } else {
-                "parts-tree-panel"
-            }),
-            &self.sorting,
-        )
+        div().id(SharedString::from(format!("{prefix}-tree-panel")))
+        .when(hierarchy != HierarchyKind::Bone, |element| {
+            sorting::panel_actions(element, &self.sorting).key_context("ZipziPalette")
+        })
         .test_support()
         .size_full()
         .min_h_0()
@@ -741,19 +717,20 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
         .bg(theme.background)
         .text_color(theme.foreground)
         .text_sm()
-        .key_context("ZipziPalette")
         .track_focus(&self.focus)
         .on_key_down(cx.listener(Self::tree_key_down))
         .child(if rows.is_empty() {
             div()
-                .id(SharedString::from(format!("{}-tree-empty", Self::prefix())))
+                .id(SharedString::from(format!("{}-tree-empty", prefix)))
                 .test_support()
                 .p_4()
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(if filtered {
                     t!("editor.tree_no_matches")
-                } else if DEFORMER {
+                } else if hierarchy == HierarchyKind::Bone {
+                    t!("editor.no_bones")
+                } else if hierarchy == HierarchyKind::Deformer {
                     t!("editor.no_deformers")
                 } else {
                     t!("editor.no_meshes")
@@ -763,11 +740,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
         } else {
             sorting::scroll_area(
                 uniform_list(
-                    if DEFORMER {
-                        "deformer-tree-scroll-area"
-                    } else {
-                        "parts-tree-scroll-area"
-                    },
+                    SharedString::from(format!("{prefix}-tree-scroll-area")),
                     rows.len(),
                     move |range, window, cx| {
                         panel.update(cx, |this, cx| {
@@ -793,13 +766,11 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                         None
                                     };
                                     let reference = node.reference();
-                                    let created_revealed = filtered
-                                        && reference.as_ref().is_some_and(|object| {
-                                            this.view.filter.revealed.as_ref() == Some(object)
-                                        });
-                                    let scene_object = reference.clone().filter(|r| !r.kind.is_skeletal());
-                                    let visibility_object = scene_object.clone();
-                                    let lock_object = scene_object.clone();
+                                    let reveal_badge = this.view.filter.reveal_kind.badge().filter(|_| {
+                                        filtered && reference.is_some()
+                                            && this.view.filter.revealed == reference
+                                    });
+                                    let state_object = reference.as_ref().filter(|_| node.visible.is_some());
                                     let lock_owner = this.owner.clone();
                                     let locked =
                                         reference.as_ref().is_some_and(|r| {
@@ -807,12 +778,14 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                 d.object_state_index().is_locked(r)
                                             })
                                         });
-                                    let sort_item =
-                                        scene_object.map(|object| SortItem::Tree {
-                                            deformer: DEFORMER,
-                                            object,
+                                    let sort_item = reference.as_ref()
+                                        .filter(|_| hierarchy != HierarchyKind::Bone)
+                                        .filter(|object| !object.kind.is_skeletal())
+                                        .map(|object| SortItem::Tree {
+                                            deformer: hierarchy == HierarchyKind::Deformer,
+                                            object: object.clone(),
                                         });
-                                    let drop_item = sort_item.clone().or_else(|| reference.as_ref().filter(|o| DEFORMER && o.kind == zipzi_editor_core::ObjectKind::Bone).map(|bone| SortItem::Tree { deformer: true, object: bone.clone() }));
+                                    let drop_item = sort_item.clone().or_else(|| reference.as_ref().filter(|o| hierarchy == HierarchyKind::Deformer && o.kind == zipzi_editor_core::ObjectKind::Bone).map(|bone| SortItem::Tree { deformer: true, object: bone.clone() }));
                                     let panel = cx.weak_entity();
                                     let expand_key = node_key(&node);
                                     let expand: sorting::ExpandTarget = Rc::new(move |_, _, cx| {
@@ -855,13 +828,12 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                 Icon::new(match kind {
                                                     K::Slot => IconName::CircleDot,
                                                     K::Placeholder => IconName::SquareDashed,
-                                                    K::RigAttachment if node.mesh_attachment => IconName::Grid2x2,
                                                     K::RigAttachment => IconName::Image,
-                                                    K::RigConstraint => IconName::Link,
                                                     _ => IconName::Layers,
                                                 })
                                             }
                                             TreeNodeKind::Offscreen => Icon::new(IconName::Layers),
+                                            TreeNodeKind::Mesh if node.region => Icon::new(IconName::Image),
                                             TreeNodeKind::Mesh => Icon::new(IconName::Grid2x2),
                                             TreeNodeKind::WarpDeformer => Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg")),
                                             TreeNodeKind::RotationDeformer => Icon::default().data(include_bytes!("../../assets/icons/rotation-visible.svg")),
@@ -888,7 +860,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                     div()
                                         .id(SharedString::from(format!(
                                             "{}-item-{key}",
-                                            if DEFORMER { "deformer" } else { "parts" }
+                                            prefix
                                         )))
                                         .group("layer-row")
                                         .flex()
@@ -971,7 +943,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                             div()
                                                 .id(SharedString::from(format!(
                                                     "{}-drag-{id}",
-                                                    Self::prefix()
+                                                    prefix
                                                 )))
                                                 .test_support()
                                                 .h_full()
@@ -995,7 +967,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                     div()
                                                         .id(SharedString::from(format!(
                                                             "{}-icon-{id}",
-                                                            Self::prefix()
+                                                            prefix
                                                         )))
                                                         .test_support()
                                                         .mr_1p5()
@@ -1011,7 +983,7 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                     div()
                                                         .id(SharedString::from(format!(
                                                             "{}-label-{id}",
-                                                            Self::prefix()
+                                                            prefix
                                                         )))
                                                         .test_support()
                                                         .h_full()
@@ -1049,40 +1021,27 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                         }),
                                                 ),
                                         )
-                                        .when(created_revealed, |element| {
-                                            element.child(
-                                                div()
-                                                    .id(match this.view.filter.reveal_kind {
-                                                        filter::RevealKind::Created => {
-                                                            "tree-created-item"
-                                                        }
-                                                        filter::RevealKind::Moved => {
-                                                            "tree-moved-item"
-                                                        }
-                                                    })
-                                                    .test_support()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(t!(
-                                                        match this.view.filter.reveal_kind {
-                                                            filter::RevealKind::Created =>
-                                                                "authoring.new_item",
-                                                            filter::RevealKind::Moved =>
-                                                                "authoring.moved_item",
-                                                        }
-                                                    )),
-                                            )
+                                        .when(node.slot_setup_active, |element| {
+                                            element.child(div().id(SharedString::from(format!("slot-active-{id}"))).test_support()
+                                                .child(Icon::new(IconName::Link).small())
+                                                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(
+                                                    t!("skeletal.slot_active_content").into_owned()
+                                                ).build(window, cx)))
                                         })
-                                        .when_some(visibility_object, |element, object| {
+                                        .when_some(reveal_badge, |element, (id, label)| {
+                                            element.child(div().id(id).test_support().text_xs()
+                                                .text_color(theme.muted_foreground).child(t!(label)))
+                                        })
+                                        .when_some(state_object, |element, object| {
                                             element.when_some(target, |element, target| {
                                                 let column = StateColumn::Visibility;
                                                 let button = visibility::button(
                                                     this.owner.clone(),
                                                     target,
-                                                    object,
+                                                    object.clone(),
                                                     SharedString::from(format!(
                                                         "{}-vis-{id}",
-                                                        Self::prefix()
+                                                        prefix
                                                     )),
                                                     disabled,
                                                     this.preview_state(column, index),
@@ -1093,16 +1052,16 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                 ))
                                             })
                                         })
-                                        .when_some(lock_object.clone(), |element, object| {
+                                        .when_some(state_object, |element, object| {
                                             element.when_some(target, |element, target| {
                                                 let column = StateColumn::Lock;
                                                 let button = locking::button(
                                                     lock_owner.clone(),
                                                     target,
-                                                    object,
+                                                    object.clone(),
                                                     SharedString::from(format!(
                                                         "{}-lock-{id}",
-                                                        Self::prefix()
+                                                        prefix
                                                     )),
                                                     disabled,
                                                     this.preview_state(column, index),
@@ -1113,15 +1072,18 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                                                 ))
                                             })
                                         })
-                                        .map(|element| match (lock_object, target) {
+                                        .map(|element| match (state_object, target) {
                                             (Some(object), Some(target)) => locking::menu(
                                                 element,
                                                 lock_owner.clone(),
                                                 target,
-                                                object,
+                                                object.clone(),
                                                 cx.weak_entity(),
                                             )
                                             .into_any_element(),
+                                            _ if reference.as_ref().is_some_and(|r| r.kind == zipzi_editor_core::ObjectKind::Slot) => management::row_menu(
+                                                element, cx.weak_entity(), target, reference.clone().unwrap(),
+                                            ).into_any_element(),
                                             _ => management::root_menu(
                                                 element,
                                                 cx.weak_entity(),
@@ -1143,24 +1105,16 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
             .track_scroll(&self.scroll)
             .map(|list| {
                 crate::ui::compact::scroll_frame(list, &self.scroll)
-                    .id(if DEFORMER {
-                        "deformer-tree-scroll-frame"
-                    } else {
-                        "parts-tree-scroll-frame"
-                    })
+                    .id(SharedString::from(format!("{prefix}-tree-scroll-frame")))
                     .test_support()
             })
             .into_any_element()
         })
-        .when(target.is_some(), |element| {
+        .when(target.is_some() && hierarchy != HierarchyKind::Bone, |element| {
             element.child(management::root_menu(
                 sorting::drop_target(
                     div()
-                        .id(if DEFORMER {
-                            "deformer-tree-root-drop"
-                        } else {
-                            "parts-tree-root-drop"
-                        })
+                        .id(SharedString::from(format!("{prefix}-tree-root-drop")))
                         .test_support()
                         .h(crate::ui::compact::rem(crate::ui::compact::ROW))
                         .flex_shrink_0()
@@ -1169,9 +1123,13 @@ impl<const DEFORMER: bool> Render for HierarchyTreePanel<DEFORMER> {
                         .items_center()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(t!("editor.tree_drop_root")),
+                        .child(if hierarchy == HierarchyKind::Deformer {
+                            t!("editor.tree_drop_model_space")
+                        } else {
+                            t!("editor.tree_drop_root")
+                        }),
                     &self.sorting,
-                    SortItem::TreeRoot { deformer: DEFORMER },
+                    SortItem::TreeRoot { deformer: hierarchy == HierarchyKind::Deformer },
                     None,
                     cx,
                 ),

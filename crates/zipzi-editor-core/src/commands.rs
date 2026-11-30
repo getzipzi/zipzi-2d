@@ -118,6 +118,8 @@ pub enum CommandId {
     CreatePlaceholder,
     #[serde(rename = "scene.create-offscreen")]
     CreateOffscreen,
+    #[serde(rename = "skeleton.create-mesh")]
+    CreateBoneTreeMesh,
     #[serde(rename = "deformation.create-mesh")]
     CreateDeformationMesh,
     #[serde(rename = "deformation.create-warp")]
@@ -206,6 +208,8 @@ pub enum CommandId {
     CancelGesture,
     #[serde(rename = "panel.parts-tree", alias = "panel.layers")]
     PartsTree,
+    #[serde(rename = "panel.bone-tree")]
+    BoneTree,
     #[serde(rename = "panel.deformers")]
     Deformers,
     #[serde(rename = "panel.parameters")]
@@ -494,6 +498,13 @@ specs![
         []
     ),
     (
+        CreateBoneTreeMesh,
+        "authoring.new_bone_tree_mesh",
+        Document,
+        false,
+        []
+    ),
+    (
         CreateDeformationMesh,
         "authoring.new_deformation_mesh",
         Document,
@@ -693,6 +704,7 @@ specs![
         ["escape"]
     ),
     (PartsTree, "editor.part_tree", Window, false, []),
+    (BoneTree, "editor.bone_tree", Window, false, []),
     (Deformers, "editor.deformer_tree", Window, false, []),
     (Parameters, "editor.parameters", Window, false, []),
     (Properties, "editor.properties", Window, false, []),
@@ -717,7 +729,7 @@ impl CommandId {
         use crate::SceneObjectType as T;
         Some(match self {
             Self::CreatePart => T::Part,
-            Self::CreateMesh | Self::CreateDeformationMesh => T::Mesh,
+            Self::CreateMesh | Self::CreateDeformationMesh | Self::CreateBoneTreeMesh => T::Mesh,
             Self::CreateWarp | Self::CreateDeformationWarp => T::Warp,
             Self::CreateRotation | Self::CreateDeformationRotation => T::Rotation,
             Self::CreateBone => T::Bone,
@@ -738,6 +750,14 @@ impl CommandId {
                     | Self::CreateDeformationRotation
             ) {
                 crate::PaletteProjection::Deformation
+            } else if matches!(
+                self,
+                Self::CreateBone
+                    | Self::CreateSlot
+                    | Self::CreatePlaceholder
+                    | Self::CreateBoneTreeMesh
+            ) {
+                crate::PaletteProjection::Skeleton
             } else {
                 crate::PaletteProjection::Organization
             },

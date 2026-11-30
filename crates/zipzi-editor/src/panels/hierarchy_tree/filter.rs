@@ -2,10 +2,21 @@ use std::{collections::HashSet, ops::Range};
 use zipzi_editor_core::{TreeNode, TreeNodeKind};
 
 #[derive(Clone, Copy, Default)]
-pub(super) enum RevealKind {
+pub(crate) enum RevealKind {
     #[default]
     Created,
     Moved,
+    Located,
+}
+
+impl RevealKind {
+    pub(super) fn badge(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Created => Some(("tree-created-item", "authoring.new_item")),
+            Self::Moved => Some(("tree-moved-item", "authoring.moved_item")),
+            Self::Located => None,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -56,9 +67,9 @@ fn row(node: &TreeNode, depth: usize, context_only: bool) -> VisibleRow {
             id: node.id.clone(),
             name: node.name.clone(),
             kind: node.kind,
-            mapped_attachment: node.mapped_attachment.clone(),
             diagnostic: node.diagnostic.clone(),
-            mesh_attachment: node.mesh_attachment,
+            region: node.region,
+            slot_setup_active: node.slot_setup_active,
             bone_icon: node.bone_icon.clone(),
             bone_color: node.bone_color,
             triangles: node.triangles,

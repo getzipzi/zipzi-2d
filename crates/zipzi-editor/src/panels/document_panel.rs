@@ -111,12 +111,12 @@ impl DocumentPanel {
                         let skin_content =
                             self.kind == PanelKind::Skins && object.kind != ObjectKind::Skin;
                         if skin_content && let Some(dock) = &owner.dock {
-                            dock.show(PanelKind::PartsTree, None, window, cx);
+                            dock.show(PanelKind::BoneTree, None, window, cx);
                         }
                         owner.defer_authoring_location(
                             document,
                             object.clone(),
-                            None,
+                            skin_content.then_some(zipzi_editor_core::PaletteProjection::Skeleton),
                             false,
                             true,
                             window,

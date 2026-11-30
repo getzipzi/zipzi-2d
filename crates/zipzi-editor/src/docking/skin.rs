@@ -796,6 +796,7 @@ pub(super) fn panel_icon(name: &str) -> IconName {
     match PanelKind::from_name(name) {
         Some(ModelingViewport | AnimationViewport) => IconName::Image,
         Some(PartsTree) => IconName::Layers,
+        Some(BoneTree) => IconName::Bone,
         Some(Deformers) => IconName::Network,
         Some(DrawOrder) => IconName::ListOrdered,
         Some(Properties) => IconName::Settings,

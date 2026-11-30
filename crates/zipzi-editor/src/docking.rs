@@ -39,8 +39,9 @@ pub struct DockWorkspace {
     pub animation_inspectors:
         HashMap<PanelKind, Entity<crate::panels::animation_panel::AnimationPanel>>,
     pub properties: Entity<crate::panels::PropertiesPanel>,
-    pub part_tree: Entity<crate::panels::PartsTreePanel>,
-    pub deformer_tree: Entity<crate::panels::DeformerTreePanel>,
+    pub part_tree: Entity<crate::panels::HierarchyTreePanel>,
+    pub bone_tree: Entity<crate::panels::HierarchyTreePanel>,
+    pub deformer_tree: Entity<crate::panels::HierarchyTreePanel>,
     pub parameters: Entity<crate::panels::ParametersPanel>,
     pub document_panels: std::collections::HashMap<
         zipzi_editor_core::PanelKind,
@@ -138,6 +139,9 @@ impl DockWorkspace {
                     match kind {
                         PanelKind::PartsTree => {
                             area.remove_panel(self.part_tree.clone(), window, cx)
+                        }
+                        PanelKind::BoneTree => {
+                            area.remove_panel(self.bone_tree.clone(), window, cx)
                         }
                         PanelKind::Deformers => {
                             area.remove_panel(self.deformer_tree.clone(), window, cx)

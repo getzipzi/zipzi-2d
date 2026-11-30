@@ -186,7 +186,7 @@ pub struct Document {
     preview_revision: u64,
     object_state_index: std::sync::Mutex<Option<(u64, Arc<ObjectStateIndex>)>>,
     object_index: std::sync::Mutex<Option<(u64, Arc<crate::ObjectIndex>)>>,
-    tree_cache: std::sync::Mutex<[Option<crate::tree::TreeProjection>; 2]>,
+    tree_cache: std::sync::Mutex<[Option<crate::tree::TreeProjection>; 3]>,
     authoring_capability_cache: std::sync::Mutex<authoring::AuthoringCapabilityCache>,
     #[cfg(test)]
     object_index_builds: std::sync::atomic::AtomicUsize,

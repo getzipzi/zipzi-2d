@@ -148,6 +148,7 @@ impl Document {
         }
         anyhow::ensure!(
             objects.iter().all(|object| match projection {
+                PaletteProjection::Skeleton => false,
                 PaletteProjection::Organization => matches!(
                     object.kind,
                     ObjectKind::Part
@@ -213,6 +214,7 @@ impl Document {
         for id in roots {
             let owner = model.organization_owner(&id).map(str::to_owned);
             let collection = match projection {
+                PaletteProjection::Skeleton => unreachable!(),
                 PaletteProjection::Organization => StepCollection::Organization {
                     root_parts: owner.is_none() && model.part(&id).is_some(),
                     owner,

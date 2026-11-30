@@ -63,7 +63,7 @@ pub use document::{
 pub use document::{OrganizationDestination, ParameterDestination, ReorderPosition};
 pub use editor::{CloseDisposition, EditorCommand, EditorPreview, LoadRequest};
 pub use scene::{MAX_ZOOM, MIN_ZOOM, SceneSnapshot, SceneTexture, ViewState};
-pub use tree::{TreeNode, TreeNodeKind};
+pub use tree::{HierarchyKind, TreeNode, TreeNodeKind};
 
 use session::DocumentSession;
 pub use workspace::{

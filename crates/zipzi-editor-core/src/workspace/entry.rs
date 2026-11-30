@@ -23,8 +23,7 @@ struct FrozenDocument {
     summary: DocumentSummary,
     layers: Vec<Layer>,
     selected: Option<Layer>,
-    part_tree: Vec<TreeNode>,
-    deformer_tree: Vec<TreeNode>,
+    trees: [Vec<TreeNode>; 3],
     views: HashMap<crate::ViewportId, crate::ViewportState>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,8 +101,12 @@ impl Entry {
             summary: DocumentSummary::read(self.id, session),
             layers: session.document().layers(),
             selected: session.document().selected_layer(),
-            part_tree: session.document().part_tree(),
-            deformer_tree: session.document().deformer_tree(),
+            trees: [
+                crate::HierarchyKind::Part,
+                crate::HierarchyKind::Deformer,
+                crate::HierarchyKind::Bone,
+            ]
+            .map(|kind| session.document().structure_tree(kind)),
             views: session.views.clone(),
         };
         let state = std::mem::replace(
@@ -135,16 +138,10 @@ impl Entry {
             EntryState::Saving(saving) => saving.frozen.layers.clone(),
         }
     }
-    pub(super) fn part_tree(&self) -> Vec<TreeNode> {
+    pub(super) fn structure_tree(&self, kind: crate::HierarchyKind) -> Vec<TreeNode> {
         match &self.state {
-            EntryState::Ready(session) => session.document().part_tree(),
-            EntryState::Saving(saving) => saving.frozen.part_tree.clone(),
-        }
-    }
-    pub(super) fn deformer_tree(&self) -> Vec<TreeNode> {
-        match &self.state {
-            EntryState::Ready(session) => session.document().deformer_tree(),
-            EntryState::Saving(saving) => saving.frozen.deformer_tree.clone(),
+            EntryState::Ready(session) => session.document().structure_tree(kind),
+            EntryState::Saving(saving) => saving.frozen.trees[kind as usize].clone(),
         }
     }
     pub(super) fn selected_layer_id(&self) -> Option<&str> {

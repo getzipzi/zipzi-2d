@@ -235,7 +235,12 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
         CommandSource::NativeMenu,
         CommandSource::Shortcut,
     ] {
-        for id in [C::CreateMesh, C::CreateWarp, C::CreateRotation, C::CreateBone] {
+        for id in [
+            C::CreateMesh,
+            C::CreateWarp,
+            C::CreateRotation,
+            C::CreateBone,
+        ] {
             select(&h, part.clone(), cx);
             invoke(&h, id, source, cx);
             history += 1;
@@ -538,7 +543,9 @@ pub(super) fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppCo
     super::properties::show(h, &button, cx);
     cx.update_window(h.window, |_, window, cx| {
         assert_eq!(
-            window.find(format!("property-group-state-{section}")).expanded(),
+            window
+                .find(format!("property-group-state-{section}"))
+                .expanded(),
             Some(false)
         );
         window.click(button, cx);
@@ -821,6 +828,66 @@ fn bone_setup_slide_previews_and_commits_once(cx: &mut TestAppContext) {
     assert_eq!(read(cx), (f64::from(0.2f32), (2, 0)));
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     assert_eq!(read(cx), (0., (1, 1)));
+}
+
+#[gpui_kit::test]
+fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut TestAppContext) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (document, _) = Document::import_spine(&path).unwrap();
+    let model = document.skeletal_document();
+    let skin = &model.skin_order()[0];
+    let constraint = &model.skeletal_constraint_order()[0];
+    let entry = &model.skin(skin).unwrap().entries[0];
+    let mesh = &model.rig_attachment(&entry.attachment_id).unwrap().mesh_id;
+    let tree = document.part_tree();
+    assert!(
+        tree.iter()
+            .all(|node| !matches!(node.id.as_str(), "skeletal/skins" | "skeletal/constraints"))
+    );
+    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, w, cx| {
+        for id in [skin, constraint] {
+            assert!(w.try_find(format!("parts-label-{id}")).is_none());
+        }
+        w.click("parts-tree-filter", cx);
+        assert!(w.try_find("tree-kind-Skeletal(Skin)").is_none());
+        assert!(w.try_find("tree-kind-Skeletal(RigConstraint)").is_none());
+        w.press("escape", cx);
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx)
+        });
+        w.render_frame(cx);
+        w.click("bone-tree-search", cx);
+        w.input("missing", cx);
+    })
+    .unwrap();
+    invoke(&h, C::Constraints, CommandSource::Direct, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("Constraints-{constraint}"), cx)
+    })
+    .unwrap();
+    assert_eq!(
+        inspected(&h, cx),
+        ObjectRef::new(K::RigConstraint, constraint)
+    );
+    invoke(&h, C::Skins, CommandSource::Direct, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("Skins-{skin}"), cx);
+        w.click(format!("skin-mapping-{skin}-{}", entry.placeholder_id), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(inspected(&h, cx), ObjectRef::new(K::Mesh, mesh));
+    cx.update_window(h.window, |_, w, _| {
+        assert_eq!(w.find("bone-tree-search").value(), Some("missing"));
+        assert!(w.find(format!("bone-label-{mesh}")).visible());
+        assert!(w.find(format!("bone-label-{}", entry.slot_id)).visible());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

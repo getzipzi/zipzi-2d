@@ -7,6 +7,7 @@ use zipzi_editor_core::{EditingContext, ObjectRef};
 pub(super) struct TreeSelection {
     pub cursor: Option<String>,
     anchor: Option<ObjectRef>,
+    anchor_key: Option<String>,
 }
 
 impl TreeSelection {
@@ -17,11 +18,12 @@ impl TreeSelection {
             .is_some_and(|anchor| index.get(anchor).is_none())
         {
             self.anchor = None;
+            self.anchor_key = None;
         }
     }
 }
 
-impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
+impl HierarchyTreePanel {
     pub(crate) fn movement_object(&self) -> Option<ObjectRef> {
         match &self.selection.cursor {
             Some(key) => self
@@ -51,10 +53,10 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
         if self.document_id != Some(document) || window.has_active_dialog(cx) {
             return;
         }
-        let Some(row) = self.rows.iter().find(|row| node_key(&row.node) == key) else {
+        let Some(index) = self.rows.iter().position(|row| node_key(&row.node) == key) else {
             return;
         };
-        let reference = row.node.reference();
+        let reference = self.rows[index].node.reference();
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
@@ -74,9 +76,23 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
             .or(context.selection.clone())
             .or(reference.clone());
         let objects = reference.as_ref().map(|reference| {
+            let anchor_index = if modifiers.shift {
+                self.selection
+                    .anchor_key
+                    .as_ref()
+                    .and_then(|key| self.rows.iter().position(|row| node_key(&row.node) == *key))
+                    .or_else(|| {
+                        self.rows
+                            .iter()
+                            .position(|row| anchor.is_some() && row.node.reference() == anchor)
+                    })
+            } else {
+                None
+            };
             selected_objects(
                 &self.rows,
-                anchor.as_ref(),
+                anchor_index,
+                index,
                 reference,
                 &context.selections,
                 modifiers.shift,
@@ -99,6 +115,9 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
             }
         });
         if ready {
+            if !modifiers.shift {
+                self.selection.anchor_key = reference.as_ref().map(|_| key.to_owned());
+            }
             self.selection.anchor = if modifiers.shift { anchor } else { reference };
             self.selection.cursor = Some(key.to_owned());
             window.focus(&self.focus, cx);
@@ -206,27 +225,21 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
 
 fn selected_objects(
     rows: &[VisibleRow],
-    anchor: Option<&ObjectRef>,
+    anchor: Option<usize>,
+    clicked_index: usize,
     clicked: &ObjectRef,
     current: &[ObjectRef],
     range: bool,
     additive: bool,
 ) -> Vec<ObjectRef> {
     let mut objects = if range {
-        let anchor = anchor.and_then(|anchor| {
-            rows.iter()
-                .position(|row| row.node.reference().as_ref() == Some(anchor))
-        });
-        let clicked_index = rows
-            .iter()
-            .position(|row| row.node.reference().as_ref() == Some(clicked));
         let mut objects = if additive {
             current.to_vec()
         } else {
             Vec::new()
         };
-        if let (Some(a), Some(b)) = (anchor, clicked_index) {
-            for object in rows[a.min(b)..=a.max(b)]
+        if let Some(a) = anchor {
+            for object in rows[a.min(clicked_index)..=a.max(clicked_index)]
                 .iter()
                 .filter_map(|row| row.node.reference())
             {

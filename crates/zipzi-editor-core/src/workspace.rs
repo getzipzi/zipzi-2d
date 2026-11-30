@@ -278,14 +278,18 @@ impl Editor {
     }
 
     pub fn part_tree(&self) -> Vec<TreeNode> {
-        self.active
-            .and_then(|id| self.entry(id).ok())
-            .map_or_else(Vec::new, Entry::part_tree)
+        self.structure_tree(crate::HierarchyKind::Part)
     }
     pub fn deformer_tree(&self) -> Vec<TreeNode> {
+        self.structure_tree(crate::HierarchyKind::Deformer)
+    }
+    pub fn bone_tree(&self) -> Vec<TreeNode> {
+        self.structure_tree(crate::HierarchyKind::Bone)
+    }
+    pub fn structure_tree(&self, kind: crate::HierarchyKind) -> Vec<TreeNode> {
         self.active
             .and_then(|id| self.entry(id).ok())
-            .map_or_else(Vec::new, Entry::deformer_tree)
+            .map_or_else(Vec::new, |entry| entry.structure_tree(kind))
     }
     pub fn selected_layer_id(&self) -> Option<&str> {
         self.entry(self.active?).ok()?.selected_layer_id()

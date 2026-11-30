@@ -1,6 +1,7 @@
 //! Explicit post-operation intent. All entry points share the same guarded
 //! deferred location; inspection and resource activation remain separate.
 use super::*;
+use crate::panels::RevealKind;
 use zipzi_editor_core::{PaletteProjection, PanelKind};
 
 #[derive(Clone)]
@@ -22,11 +23,11 @@ fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjecti
     let kind = match object.kind {
         K::Skin => PanelKind::Skins,
         K::RigConstraint => PanelKind::Constraints,
-        K::Bone | K::Slot | K::RigAttachment | K::Placeholder => {
-            PanelKind::PartsTree
-        }
+        K::Slot | K::RigAttachment | K::Placeholder => PanelKind::BoneTree,
+        K::Bone if projection.is_none() => PanelKind::BoneTree,
+        K::Mesh | K::Bone if projection == Some(PaletteProjection::Skeleton) => PanelKind::BoneTree,
         K::Parameter | K::ParameterGroup => PanelKind::Parameters,
-        K::Part | K::Mesh | K::Deformer | K::Offscreen => {
+        K::Bone | K::Part | K::Mesh | K::Deformer | K::Offscreen => {
             if projection == Some(PaletteProjection::Deformation) {
                 PanelKind::Deformers
             } else {
@@ -184,16 +185,23 @@ impl EditorView {
             {
                 return;
             }
-            locate(&owner, document, object, projection, created, window, cx);
+            let reveal = if created {
+                RevealKind::Created
+            } else if require_inspection {
+                RevealKind::Located
+            } else {
+                RevealKind::Moved
+            };
+            locate(&owner, document, object, projection, reveal, window, cx);
         });
     }
 }
-pub(crate) fn locate(
+fn locate(
     owner: &Entity<EditorView>,
     document: DocumentId,
     object: ObjectRef,
     projection: Option<PaletteProjection>,
-    created: bool,
+    reveal: RevealKind,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -212,6 +220,7 @@ pub(crate) fn locate(
         state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation),
         projection,
     );
+    let bone = dock.bone_tree.clone();
     let parts = dock.part_tree.clone();
     let deformer = dock.deformer_tree.clone();
     let parameters = dock.parameters.clone();
@@ -220,19 +229,14 @@ pub(crate) fn locate(
     let document_panel = dock.document_panels.get(&kind).cloned();
     let animation_panel = dock.animation_inspectors.get(&kind).cloned();
     match kind {
+        PanelKind::BoneTree => bone.update(cx, |p, cx| {
+            p.locate_object(document, object, reveal, window, cx)
+        }),
         PanelKind::PartsTree => parts.update(cx, |p, cx| {
-            if created {
-                p.locate_created_object(document, object, window, cx)
-            } else {
-                p.locate_moved_object(document, object, cx)
-            }
+            p.locate_object(document, object, reveal, window, cx)
         }),
         PanelKind::Deformers => deformer.update(cx, |p, cx| {
-            if created {
-                p.locate_created_object(document, object, window, cx)
-            } else {
-                p.locate_moved_object(document, object, cx)
-            }
+            p.locate_object(document, object, reveal, window, cx)
         }),
         PanelKind::Parameters => parameters.update(cx, |p, cx| {
             p.locate_moved_object(document, &object, window, cx)

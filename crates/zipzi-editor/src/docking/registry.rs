@@ -23,10 +23,19 @@ impl DockWorkspace {
             crate::viewports::AnimationViewport::new(owner.clone(), viewport_slots[1], window, cx);
         let timeline = crate::panels::timeline::Timeline::new(owner.clone(), window, cx);
         let properties = crate::panels::PropertiesPanel::new(owner.clone(), window, cx);
-        let part_tree =
-            crate::panels::PartsTreePanel::new(owner.clone(), thumbnails.clone(), window, cx);
-        let deformer_tree =
-            crate::panels::DeformerTreePanel::new(owner.clone(), thumbnails, window, cx);
+        use zipzi_editor_core::HierarchyKind;
+        let mut tree = |kind| {
+            crate::panels::HierarchyTreePanel::new(
+                kind,
+                owner.clone(),
+                thumbnails.clone(),
+                window,
+                cx,
+            )
+        };
+        let part_tree = tree(HierarchyKind::Part);
+        let deformer_tree = tree(HierarchyKind::Deformer);
+        let bone_tree = tree(HierarchyKind::Bone);
         let parameters = crate::panels::ParametersPanel::new(owner.clone(), window, cx);
         use crate::panels::animation_panel::AnimationPanel;
         let animation_motions =
@@ -61,6 +70,7 @@ impl DockWorkspace {
             (PanelKind::Properties, panel_handle(properties.clone())),
             (PanelKind::PartsTree, panel_handle(part_tree.clone())),
             (PanelKind::Deformers, panel_handle(deformer_tree.clone())),
+            (PanelKind::BoneTree, panel_handle(bone_tree.clone())),
             (PanelKind::Parameters, panel_handle(parameters.clone())),
         ] {
             panels.insert(kind, handle);
@@ -90,6 +100,7 @@ impl DockWorkspace {
         );
         header::register(&mut headers, &part_tree, cx);
         header::register(&mut headers, &deformer_tree, cx);
+        header::register(&mut headers, &bone_tree, cx);
         header::register(&mut headers, &parameters, cx);
         header::register_with_state(
             &mut headers,
@@ -194,6 +205,7 @@ impl DockWorkspace {
             properties,
             part_tree,
             deformer_tree,
+            bone_tree,
             parameters,
             document_panels,
             panels,

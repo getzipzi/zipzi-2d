@@ -40,7 +40,7 @@ pub(super) struct StateSweep {
     last_row: usize,
 }
 
-impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
+impl HierarchyTreePanel {
     pub(super) fn state_control(
         &self,
         document: DocumentId,

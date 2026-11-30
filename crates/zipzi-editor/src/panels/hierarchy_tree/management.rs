@@ -4,9 +4,9 @@ use crate::authoring::scene_creation::{COMMANDS, DEFORMATION_COMMANDS, creation_
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use zipzi_editor_core::ObjectRef;
 
-pub(super) fn button<const DEFORMER: bool>(
-    panel: &HierarchyTreePanel<DEFORMER>,
-    cx: &Context<HierarchyTreePanel<DEFORMER>>,
+pub(super) fn button(
+    panel: &HierarchyTreePanel,
+    cx: &Context<HierarchyTreePanel>,
 ) -> impl IntoElement {
     let weak = cx.weak_entity();
     let document = panel.document_id;
@@ -18,11 +18,7 @@ pub(super) fn button<const DEFORMER: bool>(
             || state.editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling)
     });
     super::super::toolbar::new_object_button(
-        if DEFORMER {
-            "deformer-tree-create"
-        } else {
-            "parts-tree-create"
-        },
+        SharedString::from(format!("{}-tree-create", panel.prefix())),
         disabled,
     )
     .dropdown_menu(move |menu, window, cx| {
@@ -31,9 +27,9 @@ pub(super) fn button<const DEFORMER: bool>(
 }
 
 /// Row context is explicit; toolbar context is captured once when it opens.
-pub(super) fn creation_menu<const DEFORMER: bool>(
+pub(super) fn creation_menu(
     mut menu: PopupMenu,
-    panel: WeakEntity<HierarchyTreePanel<DEFORMER>>,
+    panel: WeakEntity<HierarchyTreePanel>,
     document: Option<DocumentId>,
     selection: Option<Vec<ObjectRef>>,
     window: &mut Window,
@@ -66,11 +62,25 @@ pub(super) fn creation_menu<const DEFORMER: bool>(
     };
     let doc = state.editor.document().unwrap();
     let selection = selection.unwrap_or_else(|| doc.context().selections.clone());
-    for &command in if DEFORMER {
-        &DEFORMATION_COMMANDS[..]
-    } else {
-        &COMMANDS[..]
-    } {
+    use zipzi_editor_core::CommandId as C;
+    let hierarchy = entity.read(cx).kind;
+    let commands: &[C] = match hierarchy {
+        HierarchyKind::Deformer => &DEFORMATION_COMMANDS,
+        HierarchyKind::Part => &[
+            C::CreatePart,
+            C::CreateMesh,
+            C::CreateWarp,
+            C::CreateRotation,
+            C::CreateBone,
+        ],
+        HierarchyKind::Bone => &[
+            C::CreateBone,
+            C::CreateSlot,
+            C::CreateBoneTreeMesh,
+            C::CreatePlaceholder,
+        ],
+    };
+    for &command in commands {
         let kind = command.scene_creation_type().unwrap();
         let selection = if matches!(
             kind,
@@ -81,11 +91,8 @@ pub(super) fn creation_menu<const DEFORMER: bool>(
         } else {
             selection.clone()
         };
-        let availability = doc.validate_scene_object_creation_in(
-            command.scene_creation_projection().unwrap(),
-            kind,
-            &selection,
-        );
+        let availability =
+            doc.validate_scene_object_creation_in(hierarchy.projection(), kind, &selection);
         let label_command = COMMANDS
             .iter()
             .find(|id| id.scene_creation_type() == Some(kind))
@@ -109,7 +116,7 @@ pub(super) fn creation_menu<const DEFORMER: bool>(
                         }
                         state.create_scene_object(
                             context,
-                            command.scene_creation_projection().unwrap(),
+                            hierarchy.projection(),
                             kind,
                             &selection,
                             window,
@@ -122,9 +129,27 @@ pub(super) fn creation_menu<const DEFORMER: bool>(
     menu
 }
 
-pub(super) fn root_menu<const DEFORMER: bool, E: ContextMenuExt + IntoElement + 'static>(
+pub(super) fn row_menu<E: ContextMenuExt + IntoElement + 'static>(
     element: E,
-    panel: WeakEntity<HierarchyTreePanel<DEFORMER>>,
+    panel: WeakEntity<HierarchyTreePanel>,
+    document: Option<DocumentId>,
+    object: ObjectRef,
+) -> impl IntoElement {
+    element.context_menu(move |menu, window, cx| {
+        creation_menu(
+            menu,
+            panel.clone(),
+            document,
+            Some(vec![object.clone()]),
+            window,
+            cx,
+        )
+    })
+}
+
+pub(super) fn root_menu<E: ContextMenuExt + IntoElement + 'static>(
+    element: E,
+    panel: WeakEntity<HierarchyTreePanel>,
     document: Option<DocumentId>,
 ) -> impl IntoElement {
     element.context_menu(move |menu, window, cx| {

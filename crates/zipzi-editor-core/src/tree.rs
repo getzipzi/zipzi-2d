@@ -1,4 +1,28 @@
-//! Read-only projections of the model's two independent parent relationships.
+//! Read-only projections for organization, deformation and skeletal slot contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HierarchyKind {
+    Part,
+    Deformer,
+    Bone,
+}
+
+impl HierarchyKind {
+    pub fn panel(self) -> crate::PanelKind {
+        match self {
+            Self::Part => crate::PanelKind::PartsTree,
+            Self::Deformer => crate::PanelKind::Deformers,
+            Self::Bone => crate::PanelKind::BoneTree,
+        }
+    }
+
+    pub fn projection(self) -> crate::PaletteProjection {
+        match self {
+            Self::Part => crate::PaletteProjection::Organization,
+            Self::Deformer => crate::PaletteProjection::Deformation,
+            Self::Bone => crate::PaletteProjection::Skeleton,
+        }
+    }
+}
 
 pub(crate) struct TreeProjection {
     pub index: std::sync::Arc<crate::ObjectIndex>,
@@ -21,10 +45,11 @@ pub struct TreeNode {
     pub id: String,
     pub name: String,
     pub kind: TreeNodeKind,
-    /// Skin entries have distinct row identities and inspect the mapped attachment.
-    pub mapped_attachment: Option<crate::ObjectRef>,
     pub diagnostic: Option<String>,
-    pub mesh_attachment: bool,
+    /// The drawable is an imported Region backed by native mesh geometry.
+    pub region: bool,
+    /// Setup selection from the rig evaluator, independent of editor visibility.
+    pub slot_setup_active: bool,
     pub bone_icon: Option<String>,
     pub bone_color: Option<u32>,
     pub triangles: Option<usize>,
@@ -39,9 +64,9 @@ impl TreeNode {
             id,
             name,
             kind,
-            mapped_attachment: None,
             diagnostic: None,
-            mesh_attachment: false,
+            region: false,
+            slot_setup_active: false,
             bone_icon: None,
             bone_color: None,
             triangles: None,
@@ -54,9 +79,6 @@ impl TreeNode {
 
 impl TreeNode {
     pub fn reference(&self) -> Option<crate::ObjectRef> {
-        if let Some(target) = &self.mapped_attachment {
-            return Some(target.clone());
-        }
         use crate::ObjectKind as K;
         let kind = match self.kind {
             TreeNodeKind::Group => return None,
