@@ -1,6 +1,5 @@
 use super::toolbar::SECONDARY;
 use crate::{t, ui::compact, viewports::ViewportSurface};
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable,
     button::Button,
@@ -28,6 +27,32 @@ pub(super) fn render_secondary(
     }
     if state.editor.manual_for_viewport(canvas.viewport) {
         return render_mesh_edit_bar(canvas, &owner, modal, cx);
+    }
+    if canvas
+        .binding(&state.editor)
+        .is_some_and(|binding| state.editor.bone_chain_active_for(binding))
+    {
+        let title = t!(CommandId::DrawBoneChain.spec().label);
+        return div()
+            .absolute()
+            .top_0()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .id("create-bones-title")
+                    .test_support()
+                    .aria_label(title.clone())
+                    .relative()
+                    .px(compact::rem(SECONDARY.end_padding() + 4.))
+                    .py(compact::rem(4.))
+                    .text_size(compact::rem(compact::BODY))
+                    .text_color(cx.theme().foreground)
+                    .child(SECONDARY.background(cx))
+                    .child(title),
+            )
+            .into_any_element();
     }
     // Glue tool first exposes the canvas labels. Brush controls belong to the
     // selected Glue and must not cover the labels before a target is chosen.
@@ -95,12 +120,12 @@ fn render_mesh_edit_bar(
     for (id, icon, command) in [
         (
             "tool_manual_select",
-            Icon::new(IconName::SquareDashed),
+            Icon::default().data(include_bytes!("../../assets/icons/mesh-box-select.svg")),
             CommandId::ManualSelect,
         ),
         (
             "tool_manual_lasso",
-            Icon::new(IconName::Lasso),
+            Icon::default().data(include_bytes!("../../assets/icons/mesh-lasso-select.svg")),
             CommandId::ManualLasso,
         ),
         (

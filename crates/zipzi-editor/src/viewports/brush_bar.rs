@@ -509,13 +509,13 @@ impl BrushSelectionBar {
                 "glue-mode-reattach",
                 GlueBrushMode::Reattach,
                 t!("editor.glue_brush_reattach").into_owned(),
-                include_bytes!("../../assets/icons/glue-bind.svg").as_slice(),
+                include_bytes!("../../assets/icons/glue-reattach.svg").as_slice(),
             ),
             (
                 "glue-mode-release",
                 GlueBrushMode::Release,
                 t!("editor.glue_brush_release").into_owned(),
-                include_bytes!("../../assets/icons/glue-unbind.svg").as_slice(),
+                include_bytes!("../../assets/icons/glue-release.svg").as_slice(),
             ),
         ] {
             if matches!(mode, GlueBrushMode::A | GlueBrushMode::B) != advanced {

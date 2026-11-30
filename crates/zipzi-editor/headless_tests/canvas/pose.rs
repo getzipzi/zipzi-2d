@@ -484,6 +484,8 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         window.render_frame(cx);
         let tool = window.within("canvas-toolbar").find("draw-bone-chain");
         assert!(tool.visible());
+        assert_eq!(tool.label(), Some("Create Bones"));
+        assert!(window.try_find("create-bones-title").is_none());
         assert!(!tool_state(&h.view.read(cx).editor, CommandId::DrawBoneChain).enabled);
     })
     .unwrap();
@@ -516,7 +518,9 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             window.render_frame(cx);
             window.within("canvas-toolbar").click("draw-bone-chain", cx);
             window.render_frame(cx);
-            assert!(window.try_find("bone-chain-tools").is_none());
+            let title = window.find("create-bones-title");
+            assert!(title.visible());
+            assert_eq!(title.label(), Some("Create Bones"));
             let editor = &h.view.read(cx).editor;
             assert!(tool_state(editor, CommandId::DrawBoneChain).checked);
             assert!(!tool_state(editor, CommandId::SelectTool).checked);
@@ -524,6 +528,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
 
             window.click("tool_select", cx);
             window.render_frame(cx);
+            assert!(window.try_find("create-bones-title").is_none());
             let editor = &h.view.read(cx).editor;
             assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
             assert!(tool_state(editor, CommandId::SelectTool).checked);

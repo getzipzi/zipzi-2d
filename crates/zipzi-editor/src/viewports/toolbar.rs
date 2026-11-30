@@ -183,6 +183,29 @@ impl RenderOnce for CanvasToolbar {
             let enabled = !modal && state.enabled;
             let owner = owner.clone();
             let canvas = canvas.clone();
+            let label = t!(command.spec().label).into_owned();
+            let hint = crate::i18n::shortcut_hint(match command {
+                CommandId::SelectTool => "editor.tool_select_hint",
+                CommandId::LassoTool => "editor.tool_lasso_hint",
+                CommandId::BrushSelectTool => "editor.tool_brush_select_hint",
+                CommandId::DrawBoneChain if !state.enabled => "editor.draw_bone_chain_unavailable",
+                CommandId::DrawBoneChain => "editor.draw_bone_chain_hint",
+                CommandId::GlueStitch
+                    if state.disabled_reason
+                        == Some(zipzi_editor_core::CommandDisabledReason::RequiresTwoMeshes) =>
+                {
+                    "editor.glue_select_two_meshes"
+                }
+                CommandId::GlueStitch => "editor.glue_stitch_intro",
+                CommandId::GlueTool => "editor.tool_glue_hint",
+                CommandId::ManualMesh => "editor.manual_mesh_edit_hint",
+                _ => command.spec().label,
+            });
+            let tooltip = if command == CommandId::DrawBoneChain {
+                format!("{label}\n{hint}")
+            } else {
+                hint
+            };
             tools = tools.content(
                 compact::toggle(Button::new(item.id), selected)
                     .xsmall()
@@ -191,27 +214,8 @@ impl RenderOnce for CanvasToolbar {
                     .min_w(compact::rem(PRIMARY.button_size))
                     .map(|button| attached_button(button, PRIMARY, cx))
                     .icon(item.icon.render())
-                    .accessibility_label(t!(command.spec().label).into_owned())
-                    .tooltip(crate::i18n::shortcut_hint(match command {
-                        CommandId::SelectTool => "editor.tool_select_hint",
-                        CommandId::LassoTool => "editor.tool_lasso_hint",
-                        CommandId::BrushSelectTool => "editor.tool_brush_select_hint",
-                        CommandId::DrawBoneChain if !state.enabled => {
-                            "editor.draw_bone_chain_unavailable"
-                        }
-                        CommandId::GlueStitch
-                            if state.disabled_reason
-                                == Some(
-                                    zipzi_editor_core::CommandDisabledReason::RequiresTwoMeshes,
-                                ) =>
-                        {
-                            "editor.glue_select_two_meshes"
-                        }
-                        CommandId::GlueStitch => "editor.glue_stitch_intro",
-                        CommandId::GlueTool => "editor.tool_glue_hint",
-                        CommandId::ManualMesh => "editor.manual_mesh_edit_hint",
-                        _ => command.spec().label,
-                    }))
+                    .accessibility_label(label)
+                    .tooltip(tooltip)
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
                         let id = canvas.entity_id();
