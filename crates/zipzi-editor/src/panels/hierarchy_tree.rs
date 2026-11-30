@@ -494,7 +494,7 @@ impl HierarchyTreePanel {
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap(crate::ui::compact::rem(crate::ui::compact::GAP))
                         .w(crate::ui::compact::rem(200.))
                         .text_xs()
                         .child(
@@ -524,8 +524,8 @@ impl HierarchyTreePanel {
                             };
                             Checkbox::new(SharedString::from(format!("tree-kind-{kind:?}")))
                                 .label(label.into_owned())
-                                .small()
-                                .h(crate::ui::compact::rem(24.))
+                                .xsmall()
+                                .h(crate::ui::compact::rem(20.))
                                 .w_full()
                                 .checked(filter.includes(kind))
                                 .on_change(move |checked, _, cx| {
