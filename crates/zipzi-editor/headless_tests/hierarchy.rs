@@ -218,28 +218,49 @@ fn tree_search_keeps_ungrouped_objects_at_root_and_clear_restores_rows(cx: &mut 
 
 #[gpui_kit::test]
 fn tree_type_filter_keeps_popover_open_and_empty_results_keep_selection(cx: &mut TestAppContext) {
+    use zipzi_editor_core::PanelKind;
+
     let harness = setup(cx);
     let selection = harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().context().selections.clone()
     });
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("parts-tree-search", cx);
-        window.input("second", cx);
-        window.click("parts-tree-filter", cx);
-        assert_eq!(window.find("tree-kind-Mesh").checked(), Some(true));
-        window.click("tree-kind-Mesh", cx);
-        assert_eq!(window.find("tree-kind-Mesh").checked(), Some(false));
-        assert!(window.find("parts-tree-empty").visible());
-        // Continuous multi-select updates in place instead of closing the popup.
-        window.click("tree-kind-Part", cx);
-        assert_eq!(window.find("tree-kind-Part").checked(), Some(false));
-        window.click("tree-all-types", cx);
-        assert_eq!(window.find("tree-kind-Mesh").checked(), Some(true));
-        assert_eq!(window.find("tree-kind-Part").checked(), Some(true));
-        assert!(window.try_find("parts-tree-empty").is_none());
-        assert_eq!(window.find("parts-tree-search").value(), Some("second"));
-        window.press("escape", cx);
-        assert!(window.try_find("tree-kind-Mesh").is_none());
+        for (prefix, panel) in [
+            ("parts", PanelKind::PartsTree),
+            ("deformer", PanelKind::Deformers),
+        ] {
+            harness.view.update(cx, |view, cx| {
+                view.dock.as_ref().unwrap().show(panel, None, window, cx);
+            });
+            window.render_frame(cx);
+            let search = format!("{prefix}-tree-search");
+            let empty = format!("{prefix}-tree-empty");
+            window.click(search.clone(), cx);
+            window.input("second", cx);
+            window.click(format!("{prefix}-tree-filter"), cx);
+            assert_eq!(window.find("tree-kind-Mesh").checked(), Some(true));
+            window.click("tree-kind-WarpDeformer", cx);
+            assert!(window.try_find(empty.clone()).is_none());
+
+            window.click("tree-no-types", cx);
+            for kind in ["Mesh", "WarpDeformer", "Skeletal(Bone)"] {
+                assert_eq!(
+                    window.find(format!("tree-kind-{kind}")).checked(),
+                    Some(false)
+                );
+            }
+            assert!(window.find(empty.clone()).visible());
+
+            window.click("tree-kind-Mesh", cx);
+            assert!(window.try_find(empty).is_none());
+            assert_eq!(window.find("tree-kind-WarpDeformer").checked(), Some(false));
+            window.click("tree-all-types", cx);
+            assert_eq!(window.find("tree-kind-Mesh").checked(), Some(true));
+            assert_eq!(window.find("tree-kind-WarpDeformer").checked(), Some(true));
+            assert_eq!(window.find(search).value(), Some("second"));
+            window.press("escape", cx);
+            assert!(window.try_find("tree-kind-Mesh").is_none());
+        }
         harness.view.read_with(cx, |view, _| {
             assert_eq!(
                 view.editor.document().unwrap().context().selections,

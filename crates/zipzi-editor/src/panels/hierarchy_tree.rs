@@ -476,13 +476,35 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                     };
                     let filter = panel.read(cx).view.filter.clone();
                     let popover = cx.weak_entity();
-                    let reset_panel = panel.downgrade();
-                    let reset_popover = popover.clone();
+                    let type_actions = [
+                        ("tree-all-types", t!("editor.tree_all_types"), &[][..]),
+                        ("tree-no-types", t!("editor.tree_no_types"), Self::object_types()),
+                    ]
+                    .into_iter()
+                    .map(|(id, label, excluded)| {
+                        let panel = panel.downgrade();
+                        let popover = popover.clone();
+                        Button::new(id)
+                            .label(label)
+                            .ghost()
+                            .xsmall()
+                            .disabled(filter.excluded.len() == excluded.len())
+                            .on_click(move |_, _, cx| {
+                                _ = panel.update(cx, |this, cx| {
+                                    if this.document_id != target {
+                                        return;
+                                    }
+                                    this.view.filter.excluded = excluded.to_vec();
+                                    this.filter_changed(cx);
+                                });
+                                _ = popover.update(cx, |_, cx| cx.notify());
+                            })
+                    });
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .w(crate::ui::compact::rem(172.))
+                        .w(crate::ui::compact::rem(200.))
                         .text_xs()
                         .child(
                             div()
@@ -490,23 +512,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                                 .items_center()
                                 .justify_between()
                                 .child(t!("editor.tree_filter_types"))
-                                .child(
-                                    Button::new("tree-all-types")
-                                        .label(t!("editor.tree_all_types"))
-                                        .ghost()
-                                        .xsmall()
-                                        .disabled(filter.excluded.is_empty())
-                                        .on_click(move |_, _, cx| {
-                                            _ = reset_panel.update(cx, |this, cx| {
-                                                if this.document_id != target {
-                                                    return;
-                                                }
-                                                this.view.filter.excluded.clear();
-                                                this.filter_changed(cx);
-                                            });
-                                            _ = reset_popover.update(cx, |_, cx| cx.notify());
-                                        }),
-                                ),
+                                .child(div().flex().gap_1().children(type_actions)),
                         )
                         .children(Self::object_types().iter().map(|&kind| {
                             let panel = panel.downgrade();
