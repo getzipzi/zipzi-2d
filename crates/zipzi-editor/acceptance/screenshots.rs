@@ -14,6 +14,7 @@ mod deletion_scene;
 mod dock_and_layout;
 mod external_status_scene;
 mod glue_scene;
+mod hierarchy_guides;
 mod load_status_scene;
 mod manual_mesh_scene;
 mod mesh_generation_scene;
@@ -43,6 +44,9 @@ pub(super) fn run() -> anyhow::Result<()> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/headless-screenshots")
         });
     std::fs::create_dir_all(&directory)?;
+    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("hierarchy-guides") {
+        return hierarchy_guides::run(&directory);
+    }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("rig-authoring") {
         return rig_authoring_scene::run(&directory);
     }

@@ -54,6 +54,9 @@ pub(super) struct VisibleRow {
     pub depth: usize,
     pub has_children: bool,
     pub context_only: bool,
+    /// Indices in the flattened, filtered list, including rows outside the viewport.
+    pub parent: Option<usize>,
+    pub last_child: Option<usize>,
 }
 
 pub(super) fn node_key(node: &TreeNode) -> String {
@@ -80,6 +83,8 @@ fn row(node: &TreeNode, depth: usize, context_only: bool) -> VisibleRow {
         depth,
         has_children: !node.children.is_empty(),
         context_only,
+        parent: None,
+        last_child: None,
     }
 }
 
@@ -162,6 +167,15 @@ pub(super) fn visible_rows(
         for node in nodes {
             unfiltered(node, 0, collapsed, &mut rows);
         }
+    }
+    let mut path: Vec<usize> = Vec::new();
+    for i in 0..rows.len() {
+        path.truncate(rows[i].depth);
+        if let Some(&parent) = path.last() {
+            rows[i].parent = Some(parent);
+            rows[parent].last_child = Some(i);
+        }
+        path.push(i);
     }
     rows
 }
@@ -300,6 +314,44 @@ mod tests {
                 &TreeFilter::default()
             )),
             ["root"]
+        );
+    }
+
+    #[test]
+    fn branch_ends_follow_visible_siblings_after_folding_and_filtering() {
+        let tree = fixture();
+        let links = |collapsed: HashSet<String>, filter: TreeFilter| {
+            visible_rows(&tree, &collapsed, &filter)
+                .iter()
+                .map(|row| (row.parent, row.last_child))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            links(Default::default(), TreeFilter::default()),
+            [
+                (None, Some(4)),
+                (Some(0), Some(3)),
+                (Some(1), None),
+                (Some(1), None),
+                (Some(0), None)
+            ]
+        );
+        assert_eq!(
+            links(
+                HashSet::from([node_key(&tree[0].children[0])]),
+                TreeFilter::default()
+            ),
+            [(None, Some(2)), (Some(0), None), (Some(0), None)]
+        );
+        assert_eq!(
+            links(
+                Default::default(),
+                TreeFilter {
+                    query: "eye".into(),
+                    ..Default::default()
+                }
+            ),
+            [(None, Some(1)), (Some(0), Some(2)), (Some(1), None)]
         );
     }
 

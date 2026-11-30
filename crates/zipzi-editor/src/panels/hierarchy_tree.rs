@@ -1,4 +1,5 @@
 mod filter;
+mod guides;
 mod locking;
 mod management;
 mod selection;
@@ -863,12 +864,13 @@ impl Render for HierarchyTreePanel {
                                             prefix
                                         )))
                                         .group("layer-row")
+                                        .relative()
                                         .flex()
                                         .w_full()
                                         .min_w_0()
                                         .items_center()
                                         .h(crate::ui::compact::rem(crate::ui::compact::ROW))
-                                        .pl(crate::ui::compact::rem(4. + row.depth as f32 * 6.))
+                                        .pl(guides::indent(row.depth))
                                         .pr_2()
                                         .rounded_none()
                                         .bg(if is_selected {
@@ -914,13 +916,18 @@ impl Render for HierarchyTreePanel {
                                                 }
                                             }
                                         }))
+                                        .child(guides::lines(rows.clone(), index))
                                         .child(
                                             div()
                                                 .id(SharedString::from(format!(
                                                     "tree-expand-{key}"
                                                 )))
                                                 .test_support()
-                                                .w(crate::ui::compact::rem(16.))
+                                                .w(crate::ui::compact::rem(guides::DISCLOSURE))
+                                                .flex_shrink_0()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.stop_propagation();
                                                     if row.has_children {
