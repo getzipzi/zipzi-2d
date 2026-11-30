@@ -310,7 +310,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         serde_json::json!({"kind": "bone", "id": forearm.id})
     );
     assert_eq!(
-        payload["document"]["meshes"][0]["properties"]["geometry_parent"],
+        payload["document"]["meshes"][0]["geometry_parent"],
         serde_json::json!({"kind": "transform", "id": id(102)})
     );
 

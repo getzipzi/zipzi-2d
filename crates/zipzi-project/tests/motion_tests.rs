@@ -143,7 +143,7 @@ fn key_ids_persist_in_project_and_reimport_allocates_fresh_identities() {
         "UNSUPPORTED_VERSION"
     );
     let mut missing_id = wire;
-    missing_id["document"]["animation_assets"]["motions"][0]["tracks"][0]["initial"]
+    missing_id["document"]["motions"][0]["tracks"][0]["initial"]
         .as_object_mut()
         .unwrap()
         .remove("id");

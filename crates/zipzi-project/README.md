@@ -58,10 +58,15 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 38. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 39. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v38. A Mesh can use a Bone as its geometry parent.
+Save As atomically write document v39. Mesh fields formerly inside `properties`
+and document fields formerly inside `animation_assets` now sit directly on their
+owning records. Each BlendShape binding stores a `keyforms` array whose element
+type is selected by `target_kind`. Opening v22–v38 reads the grouped layouts.
+
+A Mesh can use a Bone as its geometry parent.
 A Slot stores switchable Mesh references and control shapes in its `members` array.
 Skin entries resolve a Slot and placeholder to the geometry's `target_id`.
 Projects with legacy skeletal attachment records (v25–v37) are rejected on open.
@@ -70,7 +75,7 @@ their individual tracks when they target the same Mesh.
 
 Slots store their numeric setup draw order. Stepped keys store
 values by Slot ID. Opening v36 or earlier converts setup indices and keyed
-permutations to the same priorities. Mesh properties and Transform records
+permutations to the same priorities. Mesh and Transform records
 use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
 or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
 Opening v22–v35 reads the historical Mesh `deformer_id` and Transform `parent_id`.

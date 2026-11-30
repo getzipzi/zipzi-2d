@@ -31,8 +31,8 @@ def main() -> None:
                 format_data["document_sha256"] != hashlib.sha256(original_json).hexdigest()):
             raise ValueError("Expected a native v1 project")
         input_data = json.loads(original_json)
-        if input_data["format"] != "zipzi-project" or input_data["format_version"] not in range(22, 37):
-            raise ValueError("Expected native document v22 through v36")
+        if input_data["format"] != "zipzi-project" or input_data["format_version"] not in range(22, 40):
+            raise ValueError("Expected native document v22 through v39")
         assets = {name: archive.read(name) for name in archive.namelist()
                   if name.startswith("assets/") and not name.endswith("/")}
         if any(name != f"assets/{hashlib.sha256(data).hexdigest()}.png"
@@ -54,7 +54,8 @@ def main() -> None:
             mesh["id"] = ids[original["id"]]
             mesh["runtime_id"] = f"{original['runtime_id']}_stress_{index}"
             mesh["name"] = f"{original['name']} stress {index}"
-            mesh["properties"]["masks"] = [ids.get(mask, mask) for mask in mesh["properties"]["masks"]]
+            fields = mesh if input_data["format_version"] >= 39 else mesh["properties"]
+            fields["masks"] = [ids.get(mask, mask) for mask in fields["masks"]]
             document["meshes"].append(mesh)
         for original in original_bindings:
             binding = copy.deepcopy(original)

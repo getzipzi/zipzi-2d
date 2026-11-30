@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+pub mod legacy_layout;
+
 use std::io::{Cursor, Read, Write};
 use zipzi_core::{
     state::{DocumentBuilder, DocumentState},

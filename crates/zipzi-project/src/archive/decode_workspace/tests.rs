@@ -8,6 +8,8 @@ use zipzi_core::{
 };
 
 mod allocation;
+#[path = "../../../tests/support/legacy_layout.rs"]
+mod legacy_layout;
 
 fn id(n: usize) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
@@ -59,7 +61,7 @@ fn geometry(objects: usize, vertices: usize, forms: usize) -> Vec<u8> {
 
 fn with_metadata(value: Value) -> Vec<u8> {
     let mut root: Value = serde_json::from_slice(&geometry(0, 0, 0)).unwrap();
-    root["document"]["animation_assets"]["model3_settings"]["extensions"]["calibration"] = value;
+    root["document"]["model3_settings"]["extensions"]["calibration"] = value;
     serde_json::to_vec(&root).unwrap()
 }
 
@@ -227,6 +229,7 @@ fn decode_estimate_covers_motion_tracks_and_keys_at_multiple_sizes() {
         let bytes = motions(clips, tracks, keys);
         calibrate(&format!("motions_{clips}_{tracks}_{keys}"), &bytes, None);
         let mut legacy: Value = serde_json::from_slice(&bytes).unwrap();
+        legacy_layout::group_v38_fields(&mut legacy);
         legacy["format_version"] = 22.into();
         for clip in legacy["document"]["animation_assets"]["motions"]
             .as_array_mut()
@@ -250,8 +253,7 @@ fn decode_estimate_covers_motion_tracks_and_keys_at_multiple_sizes() {
 #[test]
 fn decode_estimate_covers_dense_bezier_motions() {
     let mut document: Value = serde_json::from_slice(&motions(1, 1, 8193)).unwrap();
-    let segments =
-        &mut document["document"]["animation_assets"]["motions"][0]["tracks"][0]["segments"];
+    let segments = &mut document["document"]["motions"][0]["tracks"][0]["segments"];
     for (index, segment) in segments.as_array_mut().unwrap().iter_mut().enumerate() {
         let time = index as f64;
         segment["curve"] = json!({
@@ -263,12 +265,11 @@ fn decode_estimate_covers_dense_bezier_motions() {
     let current = serde_json::to_vec(&document).unwrap();
     let estimate = document_decode_workspace(&current, &mut || true).unwrap();
     calibrate("typed_bezier_8193", &current, None);
+    legacy_layout::group_v38_fields(&mut document);
     document["format_version"] = 23.into();
     let previous = serde_json::to_vec(&document).unwrap();
-    assert_eq!(
-        document_decode_workspace(&previous, &mut || true).unwrap(),
-        estimate
-    );
+    let previous_estimate = document_decode_workspace(&previous, &mut || true).unwrap();
+    assert!(previous_estimate.abs_diff(estimate) < OBJECT_ALLOWANCE + 2 * MEMBER_ALLOWANCE);
     calibrate("v23_bezier_8193", &previous, None);
 }
 
@@ -288,7 +289,16 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     let initial_generic = generic_estimate(&document);
     assert!(initial < initial_generic * 3 / 4);
 
-    let motion = &mut document["document"]["animation_assets"]["motions"][0];
+    let mut misplaced = document.clone();
+    legacy_layout::group_v38_fields(&mut misplaced);
+    assert_eq!(estimate(&misplaced), generic_estimate(&misplaced));
+    calibrate(
+        "v39_grouped_motions",
+        &serde_json::to_vec(&misplaced).unwrap(),
+        Some("UNSUPPORTED_VERSION"),
+    );
+
+    let motion = &mut document["document"]["motions"][0];
     motion["extensions"]["data"] = json!(vec![json!({"shape":{"kind":"linear"}}); 8193]);
     assert_eq!(
         estimate(&document) - initial,

@@ -3,9 +3,9 @@ use zipzi_core::document::MotionClip;
 use zipzi_core::state::{AssetContent, AssetRecord, OwnedDocument};
 use zipzi_core::types::{
     Appearance, BindingAxis, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
-    DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform, DeltaPartKeyform,
-    DeltaRotationKeyform, DeltaWarpKeyform, Glue, GlueVertexPair, MeshBinding, MeshKeyform,
-    Offscreen, OffscreenKeyform, SceneBinding, Status, TransformKind, Vec2,
+    BlendShapeTargetKind, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform,
+    DeltaPartKeyform, DeltaRotationKeyform, DeltaWarpKeyform, Glue, GlueVertexPair, MeshBinding,
+    MeshKeyform, Offscreen, OffscreenKeyform, SceneBinding, Status, TransformKind, Vec2,
 };
 use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
 
@@ -19,9 +19,14 @@ pub(crate) struct DecodedState {
     pub images: Vec<zipzi_core::ImageAsset>,
 }
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
-    match super::decode::document_version(text)? {
-        22 => decode_wire::<super::v22::V22Motion>(text),
-        23..=super::CURRENT_DOCUMENT_VERSION => decode_wire::<MotionClip>(text),
+    let version = super::decode::document_version(text)?;
+    match version {
+        22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
+        23..=38 => super::legacy_layout::decode::<MotionClip>(text),
+        39..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
+            serde_json::from_str::<ProjectWire>(text)
+                .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
+        ),
         _ => Err(Status::error(
             "UNSUPPORTED_VERSION",
             "Unsupported project document version",
@@ -29,11 +34,13 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     }
 }
 
-fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
-    text: &str,
+pub(super) fn decode_wire<
+    M: Into<MotionClip>,
+    G: Into<MeshWire>,
+    B: Into<BlendShapeBindingWire>,
+>(
+    wire: ProjectWire<DocumentWire<M, G, B>>,
 ) -> Result<DecodedState, Status> {
-    let wire: ProjectWire<M> =
-        serde_json::from_str(text).map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?;
     let version = wire.format_version;
     let legacy_rig = match &wire.document.rig {
         Present::Present(_) if version >= 35 => {
@@ -71,19 +78,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Native skeletal records require document v35",
         ));
     }
-    if version < 33
-        && wire
-            .document
-            .meshes
-            .iter()
-            .any(|mesh| mesh.skinning.is_some())
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Mesh skinning requires document v33",
-        ));
-    }
-    let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
+    let (doc, display_info) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
         rig: match doc.rig {
@@ -99,24 +94,20 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         parameters: doc.parameters,
         draw_order_groups: doc.draw_order_groups,
         hierarchy_order: doc.hierarchy_order,
-        display_info: display_info.expect("admitted display info"),
+        display_info,
         editor_state: match doc.editor_state {
             Present::Present(value) => value,
             Present::Absent => Default::default(),
         },
-        expressions: animation_assets.expressions,
-        motions: animation_assets
-            .motions
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-        motion_groups: animation_assets.motion_groups,
-        motion_roots: animation_assets.motion_roots,
-        pose: animation_assets.pose.map(Arc::new),
-        physics: animation_assets.physics.map(Arc::new),
-        missing_attachments: animation_assets.missing_attachments,
-        package_attachments: animation_assets.package_attachments,
-        model3_settings: serde_json::from_value(animation_assets.model3_settings)
+        expressions: doc.expressions,
+        motions: doc.motions.into_iter().map(Into::into).collect(),
+        motion_groups: doc.motion_groups,
+        motion_roots: doc.motion_roots,
+        pose: doc.pose.map(Arc::new),
+        physics: doc.physics.map(Arc::new),
+        missing_attachments: doc.missing_attachments,
+        package_attachments: doc.package_attachments,
+        model3_settings: serde_json::from_value(doc.model3_settings)
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
@@ -233,6 +224,13 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             .push(super::decode::transform_from_wire(t, version)?);
     }
     for m in doc.meshes {
+        let m = m.into();
+        if version < 33 && m.skinning.is_some() {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Mesh skinning requires document v33",
+            ));
+        }
         input
             .meshes
             .push(super::decode::mesh_from_wire(m, version)?);
@@ -474,6 +472,40 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
     }
 
     for b in doc.blend_bindings {
+        let b = b.into();
+        let valid = zipzi_core::document::valid_uuid;
+        let (target_kind, invalid) = match &b.keyforms {
+            DeltaKeyformsWire::Mesh(f) => (
+                BlendShapeTargetKind::Mesh,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+            DeltaKeyformsWire::Warp(f) => (
+                BlendShapeTargetKind::Warp,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+            DeltaKeyformsWire::Rotation(f) => (
+                BlendShapeTargetKind::Rotation,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+            DeltaKeyformsWire::Part(f) => (
+                BlendShapeTargetKind::Part,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+            DeltaKeyformsWire::Glue(f) => (
+                BlendShapeTargetKind::Glue,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+            DeltaKeyformsWire::Offscreen(f) => (
+                BlendShapeTargetKind::Offscreen,
+                f.iter().any(|f| !valid(&f.sample_id)),
+            ),
+        };
+        if invalid {
+            return Err(Status::error(
+                "INVALID_SAMPLE_REFERENCE",
+                "Native delta sample identity is required",
+            ));
+        }
         let keyforms = match b.keyforms {
             DeltaKeyformsWire::Mesh(forms) => DeltaKeyforms::Mesh(
                 forms
@@ -555,7 +587,7 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         input.blend_bindings.push(BlendShapeBinding {
             id: b.id,
             target_id: b.target_id,
-            target_kind: b.target_kind,
+            target_kind,
             key_table_id: b.key_table_id,
             constraint_ids: b.constraint_ids,
             keyforms,

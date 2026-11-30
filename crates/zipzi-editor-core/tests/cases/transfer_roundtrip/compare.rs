@@ -100,7 +100,7 @@ pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
         }
     }
     for field in ["motions", "expressions"] {
-        if let Some(items) = wire["animation_assets"][field].as_array() {
+        if let Some(items) = wire[field].as_array() {
             for item in items {
                 ids.insert(
                     item["id"].as_str().unwrap().into(),

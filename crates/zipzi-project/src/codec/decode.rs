@@ -71,17 +71,16 @@ pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Statu
         ));
     }
 
-    let blend_mode = decode_blend_mode(mesh.properties.blend_mode)?;
+    let blend_mode = decode_blend_mode(mesh.blend_mode)?;
     Ok(Mesh {
         id: mesh.id,
         runtime_id: mesh.runtime_id,
         name: mesh.name,
         texture_asset_id: mesh.texture_asset_id,
-        part_id: mesh.properties.part_id,
+        part_id: mesh.part_id,
         parent_id: mesh
-            .properties
             .geometry_parent
-            .into_parent(mesh.properties.legacy_parent, version)?,
+            .into_parent(mesh.legacy_parent, version)?,
         vertex_ids: mesh.vertex_ids,
         base_positions: mesh
             .base_positions
@@ -96,15 +95,15 @@ pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Statu
         triangles: mesh.triangles.as_chunks::<3>().0.to_vec(),
         meshing: mesh.meshing,
         skinning: mesh.skinning,
-        draw_order: mesh.properties.draw_order,
-        raw_blend_mode: mesh.properties.raw_blend_mode,
-        texture_repeat: mesh.properties.texture_repeat,
-        appearance: mesh.properties.appearance.into(),
+        draw_order: mesh.draw_order,
+        raw_blend_mode: mesh.raw_blend_mode,
+        texture_repeat: mesh.texture_repeat,
+        appearance: mesh.appearance.into(),
         blend_mode,
-        enabled: mesh.properties.enabled,
-        double_sided: mesh.properties.double_sided,
-        inverted_mask: mesh.properties.inverted_mask,
-        masks: mesh.properties.masks,
+        enabled: mesh.enabled,
+        double_sided: mesh.double_sided,
+        inverted_mask: mesh.inverted_mask,
+        masks: mesh.masks,
     })
 }
 
@@ -129,16 +128,9 @@ pub(super) fn document_version(text: &str) -> Result<u64, Status> {
         .ok_or_else(|| Status::error("UNSUPPORTED_VERSION", "Missing project document version"))
 }
 
-pub(super) fn admit_wire<M>(
-    mut root: ProjectWire<M>,
-) -> Result<
-    (
-        DocumentWire<M>,
-        Option<zipzi_core::document::DisplayInfo>,
-        AnimationAssetsWire<M>,
-    ),
-    Status,
-> {
+pub(super) fn admit_wire<M, G, B>(
+    mut root: ProjectWire<DocumentWire<M, G, B>>,
+) -> Result<(DocumentWire<M, G, B>, zipzi_core::document::DisplayInfo), Status> {
     if root
         .document
         .extra
@@ -157,7 +149,7 @@ pub(super) fn admit_wire<M>(
         ));
     }
     let display_info = match std::mem::take(&mut root.document.display_info) {
-        Present::Present(Some(info)) => Some(info),
+        Present::Present(Some(info)) => info,
         _ => {
             return Err(Status::error(
                 "INVALID_PROJECT",
@@ -165,16 +157,6 @@ pub(super) fn admit_wire<M>(
             ));
         }
     };
-    let animation_assets = match std::mem::take(&mut root.document.animation_assets) {
-        Present::Present(Some(assets)) => assets,
-        _ => {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Project requires non-null animation_assets",
-            ));
-        }
-    };
-
     for (id, samples) in root
         .document
         .bindings
@@ -235,22 +217,6 @@ pub(super) fn admit_wire<M>(
             ));
         }
     }
-    for binding in &root.document.blend_bindings {
-        let invalid = match &binding.keyforms {
-            DeltaKeyformsWire::Mesh(f) => f.iter().any(|f| !valid(&f.sample_id)),
-            DeltaKeyformsWire::Warp(f) => f.iter().any(|f| !valid(&f.sample_id)),
-            DeltaKeyformsWire::Rotation(f) => f.iter().any(|f| !valid(&f.sample_id)),
-            DeltaKeyformsWire::Part(f) => f.iter().any(|f| !valid(&f.sample_id)),
-            DeltaKeyformsWire::Glue(f) => f.iter().any(|f| !valid(&f.sample_id)),
-            DeltaKeyformsWire::Offscreen(f) => f.iter().any(|f| !valid(&f.sample_id)),
-        };
-        if invalid {
-            return Err(Status::error(
-                "INVALID_SAMPLE_REFERENCE",
-                "Native delta sample identity is required",
-            ));
-        }
-    }
     let doc = root.document;
 
     // Check prototype relationships
@@ -277,5 +243,5 @@ pub(super) fn admit_wire<M>(
         }
     }
 
-    Ok((doc, display_info, animation_assets))
+    Ok((doc, display_info))
 }

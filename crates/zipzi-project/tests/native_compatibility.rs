@@ -10,7 +10,7 @@ use zipzi_project::{export_motion3, ProjectIo, ResourceStore};
 const V22: &[u8] = include_bytes!("../../../fixtures/animation_curves/v22-motion.zipzi");
 const MOTION3: &str = include_str!("../../../fixtures/animation_curves/v22-motion.motion3.json");
 const MOTION: &str = "00000000-0000-4000-8000-000000000c03";
-const TRACK: &str = "/document/animation_assets/motions/0/tracks/0";
+const LEGACY_TRACK: &str = "/document/animation_assets/motions/0/tracks/0";
 
 #[test]
 fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
@@ -23,8 +23,8 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
         upgraded["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    let before = original.pointer(TRACK).unwrap();
-    let after = upgraded.pointer(TRACK).unwrap();
+    let before = original.pointer(LEGACY_TRACK).unwrap();
+    let after = upgraded.pointer("/document/motions/0/tracks/0").unwrap();
     assert_eq!(before["id"], after["id"]);
     assert_eq!(before["initial"], after["initial"]);
     let old_segments = before["segments"].as_array().unwrap();
@@ -75,7 +75,9 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
         "/document/animation_assets/motions/0/events",
     ] {
         assert_eq!(
-            upgraded.pointer(path).unwrap(),
+            upgraded
+                .pointer(&path.replace("/animation_assets", ""))
+                .unwrap(),
             original.pointer(path).unwrap()
         );
     }
@@ -149,7 +151,8 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
             transforms[1]["geometry_parent"],
             json!({"kind":"transform","id":rotation})
         );
-        let properties = &wire["document"]["meshes"][0]["properties"];
+        let properties = &wire["document"]["meshes"][0];
+        assert!(properties.get("properties").is_none());
         assert!(properties.get("deformer_id").is_none());
         assert_eq!(
             properties["geometry_parent"],
@@ -178,7 +181,8 @@ fn geometry_parent_fields_must_match_the_document_version() {
         ("/document/meshes/0/properties", "deformer_id"),
         ("/document/transforms/1", "parent_id"),
     ] {
-        let tagged = &current.pointer(path).unwrap()["geometry_parent"];
+        let current_path = path.trim_end_matches("/properties");
+        let tagged = &current.pointer(current_path).unwrap()["geometry_parent"];
         let id = &tagged["id"];
         let rejected = |wire: &Value| {
             assert_eq!(
@@ -203,7 +207,7 @@ fn geometry_parent_fields_must_match_the_document_version() {
             json!(["transform", id]),
         ] {
             let mut invalid = current.clone();
-            invalid.pointer_mut(path).unwrap()["geometry_parent"] = malformed;
+            invalid.pointer_mut(current_path).unwrap()["geometry_parent"] = malformed;
             rejected(&invalid);
         }
         for (base, geometry_parent, legacy_parent) in [
@@ -215,6 +219,11 @@ fn geometry_parent_fields_must_match_the_document_version() {
             (&old, None, None),
         ] {
             let mut invalid = base.clone();
+            let path = if base["format_version"] == 35 {
+                path
+            } else {
+                current_path
+            };
             let fields = invalid.pointer_mut(path).unwrap().as_object_mut().unwrap();
             for (key, value) in [
                 ("geometry_parent", geometry_parent),
@@ -234,9 +243,10 @@ fn geometry_parent_fields_must_match_the_document_version() {
 fn each_native_version_enforces_its_own_segment_schema() {
     let original = project_json(V22);
     let current = project_json(&native_bytes(&load_native(V22).unwrap()));
-    let segment_path = format!("{TRACK}/segments/0");
+    let segment_path = format!("{LEGACY_TRACK}/segments/0");
     let old_segment = original.pointer(&segment_path).unwrap();
-    let new_segment = current.pointer(&segment_path).unwrap();
+    let current_path = "/document/motions/0/tracks/0/segments/0";
+    let new_segment = current.pointer(current_path).unwrap();
     let end = &old_segment["end"];
     let mut missing_id = old_segment.clone();
     missing_id["end"].as_object_mut().unwrap().remove("id");
@@ -251,7 +261,12 @@ fn each_native_version_enforces_its_own_segment_schema() {
         (&current, old_segment.clone()),
     ] {
         let mut invalid = base.clone();
-        *invalid.pointer_mut(&segment_path).unwrap() = replacement;
+        let path = if base["format_version"] == 22 {
+            &segment_path
+        } else {
+            current_path
+        };
+        *invalid.pointer_mut(path).unwrap() = replacement;
         assert_eq!(
             load_native(&replace_project_json(V22, &invalid))
                 .unwrap_err()
@@ -274,7 +289,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
 #[test]
 fn v22_opaque_provenance_survives_edits_and_restoration() {
     let mut old = project_json(V22);
-    old.pointer_mut(TRACK).unwrap()["initial"]["value"] = 0.125.into();
+    old.pointer_mut(LEGACY_TRACK).unwrap()["initial"]["value"] = 0.125.into();
     let imported = load_native(&replace_project_json(V22, &old)).unwrap();
     let reopened = roundtrip(&imported);
     assert_eq!(
@@ -395,7 +410,7 @@ fn v26_bone_parents_roundtrip_as_explicit_geometry() {
     let current = project_json(&bytes);
     let meshes = current["document"]["meshes"].as_array().unwrap();
     let i = meshes.iter().position(|m| m["id"] == mesh.id).unwrap();
-    let properties = format!("/document/meshes/{i}/properties");
+    let properties = format!("/document/meshes/{i}");
     assert_eq!(
         current["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
@@ -438,7 +453,7 @@ fn v26_bone_parents_roundtrip_as_explicit_geometry() {
                 m["properties"]["deformer_id"] = json!("");
             }
         }
-        invalid.pointer_mut(&properties).unwrap()["deformer_id"] = value;
+        invalid.pointer_mut(&properties).unwrap()["properties"]["deformer_id"] = value;
         assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
     }
 }
@@ -461,7 +476,7 @@ fn actor_without_slot_members(fixture: &str) -> zipzi_project::LoadedProject {
     for skin in doc["skins"].as_array_mut().unwrap() {
         skin["skin"]["entries"] = json!([]);
     }
-    for motion in doc["animation_assets"]["motions"].as_array_mut().unwrap() {
+    for motion in doc["motions"].as_array_mut().unwrap() {
         let channels = motion["skeletal"]["channels"].as_object_mut().unwrap();
         channels.remove("sequences");
         channels.remove("source_deforms");
@@ -471,6 +486,7 @@ fn actor_without_slot_members(fixture: &str) -> zipzi_project::LoadedProject {
 
 /// Rebuild the parent fields shared by documents through v35.
 fn move_geometry_parents_to_legacy(wire: &mut Value) {
+    support::legacy_layout::group_v38_fields(wire);
     fn downgrade(record: &mut Value, legacy_key: &str) {
         let record = record.as_object_mut().unwrap();
         let parent = match record.remove("geometry_parent") {
@@ -751,9 +767,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
     let imported = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&bytes);
-    let motions = wire["document"]["animation_assets"]["motions"]
-        .as_array_mut()
-        .unwrap();
+    let motions = wire["document"]["motions"].as_array_mut().unwrap();
     for motion in motions {
         remove_skeletal_timeline_ids(&mut motion["skeletal"]["channels"]);
     }
@@ -805,7 +819,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
     let original_clip =
         zipzi_animation::skeletal::SkeletalClip::bind_motion(&imported.document, id).unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let channels_path = "/document/animation_assets/motions/0/skeletal/channels";
+    let channels_path = "/document/motions/0/skeletal/channels";
     let mut historical = project_json(&archive);
     let mut missing_reset_id = historical.clone();
     let resets = missing_reset_id.pointer_mut(channels_path).unwrap()["physics_resets"]
@@ -1400,7 +1414,7 @@ fn legacy_skeletal_attachment_tables_are_rejected_while_empty_tables_roundtrip()
             25..=27 => move_channels_to_legacy_rig(&mut wire),
             28..=34 => move_records_to_legacy_rig(&mut wire),
             35 => move_geometry_parents_to_legacy(&mut wire),
-            _ => {}
+            _ => support::legacy_layout::group_v38_fields(&mut wire),
         }
         if version == 25 {
             for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
@@ -1454,6 +1468,7 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     let imported = actor_without_slot_members("timed-tracks.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut old = project_json(&archive);
+    support::legacy_layout::group_v38_fields(&mut old);
     old["format_version"] = 36.into();
     let slots = old
         .pointer_mut("/document/slots")
@@ -1482,7 +1497,9 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
         current["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    let key = current.pointer(path).unwrap();
+    let key = current
+        .pointer(&path.replace("/animation_assets", ""))
+        .unwrap();
     assert_eq!(key["values"], values);
     assert!(key.get("slots").is_none());
     let reopened_project = load_native_with_resources(&saved).unwrap();

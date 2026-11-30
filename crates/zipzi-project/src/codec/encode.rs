@@ -35,24 +35,22 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             triangles: triangles_flat,
             meshing: m.meshing.clone(),
             skinning: m.skinning.clone(),
-            properties: MeshPropertiesWire {
-                part_id: m.part_id.clone(),
-                geometry_parent: Present::from_parent(m.parent_id.as_ref()),
-                legacy_parent: Present::Absent,
-                appearance: AppearanceWire::from(&m.appearance),
-                blend_mode: match m.blend_mode {
-                    BlendMode::Normal => 0,
-                    BlendMode::Additive => 1,
-                    BlendMode::Multiplicative => 2,
-                },
-                enabled: m.enabled,
-                double_sided: m.double_sided,
-                inverted_mask: m.inverted_mask,
-                masks: m.masks.clone(),
-                raw_blend_mode: m.raw_blend_mode,
-                texture_repeat: m.texture_repeat,
-                draw_order: m.draw_order,
+            part_id: m.part_id.clone(),
+            geometry_parent: Present::from_parent(m.parent_id.as_ref()),
+            legacy_parent: Present::Absent,
+            appearance: AppearanceWire::from(&m.appearance),
+            blend_mode: match m.blend_mode {
+                BlendMode::Normal => 0,
+                BlendMode::Additive => 1,
+                BlendMode::Multiplicative => 2,
             },
+            enabled: m.enabled,
+            double_sided: m.double_sided,
+            inverted_mask: m.inverted_mask,
+            masks: m.masks.clone(),
+            raw_blend_mode: m.raw_blend_mode,
+            texture_repeat: m.texture_repeat,
+            draw_order: m.draw_order,
         });
     }
 
@@ -249,7 +247,6 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         blend_bindings_wire.push(BlendShapeBindingWire {
             id: b.id.clone(),
             target_id: b.target_id.clone(),
-            target_kind: b.target_kind,
             key_table_id: b.key_table_id.clone(),
             constraint_ids: b.constraint_ids.clone(),
             keyforms,
@@ -334,36 +331,34 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             } else {
                 Present::Present(document.editor_state().clone())
             },
-            animation_assets: Present::Present(Some(AnimationAssetsWire {
-                expressions: document
-                    .expression_order()
-                    .iter()
-                    .map(|id| {
-                        document
-                            .get_expression(id)
-                            .expect("ordered expression exists")
-                            .clone()
-                    })
-                    .collect(),
-                motions: document
-                    .motion_order()
-                    .iter()
-                    .map(|id| {
-                        document
-                            .get_motion(id)
-                            .expect("ordered motion exists")
-                            .clone()
-                    })
-                    .collect(),
-                motion_groups: document.motion_groups().to_vec(),
-                motion_roots: document.motion_roots().to_vec(),
-                pose: document.pose().cloned(),
-                physics: document.physics().cloned(),
-                missing_attachments: document.missing_attachments().to_vec(),
-                model3_settings: serde_json::to_value(document.model3_settings())
-                    .expect("valid model3 settings"),
-                package_attachments: document.package_attachments().to_vec(),
-            })),
+            expressions: document
+                .expression_order()
+                .iter()
+                .map(|id| {
+                    document
+                        .get_expression(id)
+                        .expect("ordered expression exists")
+                        .clone()
+                })
+                .collect(),
+            motions: document
+                .motion_order()
+                .iter()
+                .map(|id| {
+                    document
+                        .get_motion(id)
+                        .expect("ordered motion exists")
+                        .clone()
+                })
+                .collect(),
+            motion_groups: document.motion_groups().to_vec(),
+            motion_roots: document.motion_roots().to_vec(),
+            pose: document.pose().cloned(),
+            physics: document.physics().cloned(),
+            missing_attachments: document.missing_attachments().to_vec(),
+            model3_settings: serde_json::to_value(document.model3_settings())
+                .expect("valid model3 settings"),
+            package_attachments: document.package_attachments().to_vec(),
             deformers: None,
             deformation_links: None,
             organization_links: None,

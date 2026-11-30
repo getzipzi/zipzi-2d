@@ -1,7 +1,8 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 38;
+pub const CURRENT_DOCUMENT_VERSION: u64 = 39;
 
 mod decode;
 mod encode;
+mod legacy_layout;
 mod types;
 mod v22;
 mod validation;

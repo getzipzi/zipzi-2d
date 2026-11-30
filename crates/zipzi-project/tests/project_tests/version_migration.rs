@@ -302,10 +302,7 @@ fn test_project_v4_preserves_offscreen() {
         wire["document"]["offscreens"][0]["runtime_id"],
         "Offscreen0"
     );
-    assert_eq!(
-        wire["document"]["meshes"][0]["properties"]["raw_blend_mode"],
-        262
-    );
+    assert_eq!(wire["document"]["meshes"][0]["raw_blend_mode"], 262);
 
     let decoded = load_native(&encoded).expect("decode_project failed");
     assert_eq!(decoded.offscreen_order().len(), 1);
@@ -497,9 +494,37 @@ fn test_project_v4_blendshape_glue_roundtrip() {
     let encoded = fixture_bytes(&doc);
     let wire: serde_json::Value = project_json(&encoded);
     assert_eq!(
-        wire["document"]["blend_bindings"][0]["keyforms"]["items"][1]["intensity"],
+        wire["document"]["blend_bindings"][0]["keyforms"][1]["intensity"],
         0.5
     );
+
+    let mut v38 = wire.clone();
+    crate::support::legacy_layout::group_v38_fields(&mut v38);
+    v38["format_version"] = 38.into();
+    v38["document"]["meshes"][0]["ignored_extension"] = true.into();
+    let migrated = resaved_native(&replace_project_json(&encoded, &v38));
+    assert_eq!(project_json(&migrated), wire);
+    assert_eq!(
+        load_native(&migrated).unwrap().blend_binding(&id(25)),
+        doc.blend_binding(&id(25))
+    );
+
+    let mut mismatched = v38.clone();
+    mismatched["document"]["blend_bindings"][0]["keyforms"]["type"] = "mesh".into();
+    assert!(load_native(&replace_project_json(&encoded, &mismatched)).is_err());
+
+    for (parent, field) in [
+        ("/document", "animation_assets"),
+        ("/document/meshes/0", "properties"),
+        ("/document/blend_bindings/0", "keyforms"),
+    ] {
+        let mut mixed = wire.clone();
+        mixed.pointer_mut(parent).unwrap()[field] = v38.pointer(parent).unwrap()[field].clone();
+        assert!(
+            load_native(&replace_project_json(&encoded, &mixed)).is_err(),
+            "{field}"
+        );
+    }
 
     // Decode and verify
     let decoded = load_native(&encoded).expect("decode_project failed");

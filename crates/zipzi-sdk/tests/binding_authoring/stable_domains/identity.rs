@@ -235,7 +235,7 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
         "/document/blend_key_tables/0/base_sample_id",
         "/document/blend_key_tables/0/samples/0/id",
         "/document/blend_constraints/0/samples/0/id",
-        "/document/blend_bindings/0/keyforms/items/0/sample_id",
+        "/document/blend_bindings/0/keyforms/0/sample_id",
     ] {
         let mut invalid = wire.clone();
         *invalid.pointer_mut(path).unwrap() = serde_json::json!("");

@@ -5,7 +5,7 @@ use zipzi_core::document::{
 };
 use zipzi_core::draw_order::DrawOrderGroup;
 use zipzi_core::types::{
-    Appearance, BindingAxis, BlendShapeTargetKind, ImageAsset, OffscreenKeyform, Part, RotationPose,
+    Appearance, BindingAxis, ImageAsset, OffscreenKeyform, Part, RotationPose,
 };
 use zipzi_core::{SpaceParentId, Status};
 
@@ -100,7 +100,20 @@ impl Present<GeometryParentWire> {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct MeshPropertiesWire {
+#[serde(deny_unknown_fields)]
+pub(super) struct MeshWire {
+    pub(super) id: String,
+    pub(super) runtime_id: String,
+    pub(super) name: String,
+    pub(super) texture_asset_id: zipzi_core::SceneReference,
+    pub(super) vertex_ids: Vec<u32>,
+    pub(super) base_positions: Vec<[f32; 2]>,
+    pub(super) uvs: Vec<[f32; 2]>,
+    pub(super) triangles: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) meshing: Option<zipzi_core::MeshMeshing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) skinning: Option<std::sync::Arc<zipzi_core::skeleton::MeshSkinning>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) texture_repeat: Option<bool>,
     pub(super) part_id: String,
@@ -118,23 +131,6 @@ pub(super) struct MeshPropertiesWire {
     pub(super) masks: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) draw_order: Option<f32>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct MeshWire {
-    pub(super) id: String,
-    pub(super) runtime_id: String,
-    pub(super) name: String,
-    pub(super) texture_asset_id: zipzi_core::SceneReference,
-    pub(super) vertex_ids: Vec<u32>,
-    pub(super) base_positions: Vec<[f32; 2]>,
-    pub(super) uvs: Vec<[f32; 2]>,
-    pub(super) triangles: Vec<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) meshing: Option<zipzi_core::MeshMeshing>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) skinning: Option<std::sync::Arc<zipzi_core::skeleton::MeshSkinning>>,
-    pub(super) properties: MeshPropertiesWire,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -372,7 +368,7 @@ pub(super) struct DeltaOffscreenKeyformWire {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "type", content = "items", rename_all = "snake_case")]
+#[serde(tag = "target_kind", content = "keyforms", rename_all = "snake_case")]
 pub(super) enum DeltaKeyformsWire {
     Mesh(Vec<DeltaMeshKeyformWire>),
     Warp(Vec<DeltaWarpKeyformWire>),
@@ -386,9 +382,9 @@ pub(super) enum DeltaKeyformsWire {
 pub(super) struct BlendShapeBindingWire {
     pub(super) id: String,
     pub(super) target_id: String,
-    pub(super) target_kind: BlendShapeTargetKind,
     pub(super) key_table_id: String,
     pub(super) constraint_ids: Vec<String>,
+    #[serde(flatten)]
     pub(super) keyforms: DeltaKeyformsWire,
 }
 
@@ -508,8 +504,10 @@ fn read_rig<'de, D: serde::Deserializer<'de>>(
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(bound(deserialize = "M: Deserialize<'de>"))]
-pub(super) struct DocumentWire<M = MotionClip> {
+#[serde(bound(
+    deserialize = "M: Deserialize<'de>, Mesh: Deserialize<'de>, Blend: Deserialize<'de>"
+))]
+pub(super) struct DocumentWire<M = MotionClip, Mesh = MeshWire, Blend = BlendShapeBindingWire> {
     #[serde(
         default,
         deserialize_with = "read_rig",
@@ -525,7 +523,7 @@ pub(super) struct DocumentWire<M = MotionClip> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) draw_order_groups: Option<Vec<DrawOrderGroup>>,
     pub(super) assets: Vec<ImageAsset>,
-    pub(super) meshes: Vec<MeshWire>,
+    pub(super) meshes: Vec<Mesh>,
     pub(super) parts: Vec<Part>,
     pub(super) transforms: Vec<TransformWire>,
     pub(super) parameters: Vec<zipzi_core::types::Parameter>,
@@ -536,7 +534,7 @@ pub(super) struct DocumentWire<M = MotionClip> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) blend_constraints: Vec<BlendShapeConstraintWire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) blend_bindings: Vec<BlendShapeBindingWire>,
+    pub(super) blend_bindings: Vec<Blend>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) glues: Vec<GlueWire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -550,21 +548,6 @@ pub(super) struct DocumentWire<M = MotionClip> {
     pub(super) hierarchy_order: zipzi_core::document::HierarchyOrder,
     #[serde(default, skip_serializing_if = "Present::is_absent")]
     pub(super) editor_state: Present<zipzi_core::document::EditorState>,
-    #[serde(default, skip_serializing_if = "Present::is_absent")]
-    pub(super) animation_assets: Present<Option<AnimationAssetsWire<M>>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) deformers: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) deformation_links: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) organization_links: Option<serde_json::Value>,
-    #[serde(flatten)]
-    pub(super) extra: BTreeMap<String, serde_json::Value>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields, bound(deserialize = "M: Deserialize<'de>"))]
-pub(super) struct AnimationAssetsWire<M = MotionClip> {
     #[serde(default)]
     pub(super) expressions: Vec<ExpressionAsset>,
     #[serde(default)]
@@ -583,14 +566,21 @@ pub(super) struct AnimationAssetsWire<M = MotionClip> {
     pub(super) model3_settings: serde_json::Value,
     #[serde(default)]
     pub(super) package_attachments: Vec<PackageAttachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) deformers: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) deformation_links: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) organization_links: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub(super) extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(bound(deserialize = "M: Deserialize<'de>"))]
-pub(super) struct ProjectWire<M = MotionClip> {
+pub(super) struct ProjectWire<D = DocumentWire> {
     pub(super) format: String,
     pub(super) format_version: u64,
-    pub(super) document: DocumentWire<M>,
+    pub(super) document: D,
     #[serde(flatten)]
     pub(super) extra: BTreeMap<String, serde_json::Value>,
 }

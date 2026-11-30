@@ -23,7 +23,7 @@ zipzi-cmo3 = { version = "=0.7.0-alpha.1", path = "../zipzi-cmo3" }
 zipzi-moc3 = { version = "=0.7.0-alpha.1", path = "../zipzi-moc3" }
 zipzi-psd = { version = "=0.7.0-alpha.1", path = "../zipzi-psd" }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
 png = { workspace = true }

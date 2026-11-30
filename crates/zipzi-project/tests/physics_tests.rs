@@ -73,7 +73,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
     let second = &original.data.settings[1];
     let native = native_bytes(&doc);
     let mut json = project_json(&native);
-    let group_path = "/document/animation_assets/physics/data/settings/1";
+    let group_path = "/document/physics/data/settings/1";
     assert!(json.pointer(&format!("{group_path}/enabled")).is_none());
 
     let disable = |state: &DocumentState, group_id: &str| {
@@ -88,6 +88,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
             })
         })
     };
+    support::legacy_layout::group_v38_fields(&mut json);
     for version in [22, 23, 24] {
         json["format_version"] = version.into();
         let legacy = load_native(&replace_project_json(&native, &json)).unwrap();

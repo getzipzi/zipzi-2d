@@ -79,7 +79,7 @@ impl Shape {
             (Project, b"format_version") => Version,
             (Project, b"document") => Document,
             (Document, b"animation_assets") => AnimationAssets,
-            (AnimationAssets, b"motions") => Motions,
+            (Document | AnimationAssets, b"motions") => Motions,
             (Motion, b"tracks") => Tracks,
             (Track, b"segments") => Segments,
             (Track, b"initial") | (Segment, b"end") => Key,
@@ -180,9 +180,7 @@ impl Scope {
     }
 }
 
-fn typed_motion_version(rest: &[u8]) -> bool {
-    // These versions decode directly into MotionClip. Keep v22's Value-based
-    // migration and versions without a known schema on the generic estimate.
+fn document_version(rest: &[u8]) -> Option<u64> {
     let digits = rest
         .iter()
         .take_while(|b| b.is_ascii_digit())
@@ -191,10 +189,10 @@ fn typed_motion_version(rest: &[u8]) -> bool {
     let version = std::str::from_utf8(&rest[..digits])
         .ok()
         .and_then(|v| v.parse().ok());
-    matches!(version, Some(23..=crate::codec::CURRENT_DOCUMENT_VERSION))
-        && rest
-            .get(digits)
+    version.filter(|_| {
+        rest.get(digits)
             .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'}'))
+    })
 }
 
 pub(super) fn document_decode_workspace(
@@ -212,7 +210,9 @@ pub(super) fn document_decode_workspace(
     let mut parents = [Scope::GENERIC; 12];
     let mut scope = Scope::ROOT;
     let mut depth: usize = 0;
-    let mut typed_motions = false;
+    let mut version = None;
+    let mut grouped_assets = false;
+    let mut flat_motions = false;
     let mut reading_version = false;
     let mut string_start: Option<usize> = None;
     let mut escaped = false;
@@ -233,6 +233,9 @@ pub(super) fn document_decode_workspace(
                     string_start = None;
                     if scope.reading_key {
                         scope.next = scope.object.field(&bytes[start..position]);
+                        grouped_assets |= scope.next == Shape::AnimationAssets;
+                        flat_motions |=
+                            scope.object == Shape::Document && scope.next == Shape::Motions;
                         scope.reading_key = false;
                     }
                 }
@@ -240,7 +243,7 @@ pub(super) fn document_decode_workspace(
             }
             if reading_version && !byte.is_ascii_whitespace() {
                 let position = chunk_index * CHUNK_BYTES + offset;
-                typed_motions = typed_motion_version(&bytes[position..]);
+                version = document_version(&bytes[position..]);
                 reading_version = false;
             }
             let overhead = match byte {
@@ -297,7 +300,12 @@ pub(super) fn document_decode_workspace(
         workspace =
             workspace.saturating_add((bytes.len() - start).saturating_mul(STRING_BYTE_ALLOWANCE));
     }
-    // Leave documents whose version is unknown on the generic estimate.
+    // Only discount motion data reached through the typed path for its version.
+    let typed_motions = match version {
+        Some(23..=38) => !flat_motions,
+        Some(39..=crate::codec::CURRENT_DOCUMENT_VERSION) => !grouped_assets,
+        _ => false,
+    };
     Ok(if typed_motions && workspace != usize::MAX {
         workspace - motion_savings
     } else {
