@@ -20,23 +20,41 @@ impl Model<'_> {
                 );
             }
         }
-        if self.get_mesh(id).is_some() {
-            refs.extend(
-                self.motion_order()
-                    .iter()
-                    .filter(|key| {
-                        self.get_motion(key)
-                            .and_then(|m| m.skeletal.as_ref())
-                            .is_some_and(|s| {
-                                s.channels
-                                    .draw_order
-                                    .keys
-                                    .iter()
-                                    .any(|key| key.mesh_values.contains_key(id))
-                            })
-                    })
-                    .cloned(),
+        let is_bone = self.content.bones.contains_key(id);
+        if let Some(rig) = self.content.rig {
+            let mut reference =
+                |source: crate::skeleton::SkeletalNode<'_>,
+                 target: crate::skeleton::SkeletalNode<'_>| {
+                    if target.id() == id {
+                        refs.push(source.id().to_owned());
+                    }
+                };
+            rig.visit_rig_parents(self.hierarchy_order(), &mut reference);
+            rig.visit_skeletal_references(
+                |target| self.get_mesh(target).is_some(),
+                |source, target, _| reference(source, target),
             );
+            if is_bone {
+                for member in rig.members() {
+                    if member
+                        .control()
+                        .and_then(|s| s.skinning.as_ref())
+                        .is_some_and(|s| s.references_bone(id))
+                    {
+                        refs.push(member.target_id().to_owned());
+                    }
+                }
+            }
+            if rig.default_skin_id.as_deref() == Some(id)
+                || rig.setup_skins.iter().any(|skin| skin == id)
+            {
+                refs.push(self.id().to_owned());
+            }
+            for (bone, part) in &rig.bone_parts {
+                if part.as_str() == id {
+                    refs.push(bone.clone());
+                }
+            }
         }
         for m in self.content.mesh_order {
             if self.content.meshes.get(m).unwrap().texture_asset_id == id {
@@ -64,7 +82,14 @@ impl Model<'_> {
             }
         }
         for (key, m) in &self.content.meshes {
-            if m.part_id == id || m.parent() == id || m.masks.iter().any(|mask| mask == id) {
+            if m.part_id == id
+                || m.parent() == id
+                || m.masks.iter().any(|mask| mask == id)
+                || (is_bone
+                    && m.skinning
+                        .as_ref()
+                        .is_some_and(|skin| skin.references_bone(id)))
+            {
                 refs.push(key.clone());
             }
         }
@@ -156,6 +181,15 @@ impl Model<'_> {
                 }
             }
         }
+        let skeletal_refers = |clip: &MotionClip| {
+            clip.skeletal.as_ref().is_some_and(|motion| {
+            motion.channels.tracks().any(|track| {
+                let mut found = false;
+                track.visit_skeletal_targets(|target| self.get_mesh(target).is_some(), |target| found |= target.id() == id);
+                found || matches!(track, MotionTrackView::Attachment(t) if t.selected_placeholders().any(|target| target == id))
+            })
+        })
+        };
         for expression in self.content.expressions.values() {
             for entry in &expression.entries {
                 if matches!(&entry.target, ExpressionTarget::Resolved { parameter_id } if parameter_id == id)
@@ -164,6 +198,9 @@ impl Model<'_> {
                 }
             }
             if let Some(scene) = expression.source_scene() {
+                if skeletal_refers(&scene) {
+                    refs.push(expression.id.clone());
+                }
                 for (index, track) in scene.tracks.iter().enumerate() {
                     if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
                         || matches!(&track.target, MotionTrackTarget::PartOpacity { part_id } if part_id == id)
@@ -177,6 +214,9 @@ impl Model<'_> {
             }
         }
         for motion in self.content.motions.values() {
+            if skeletal_refers(motion) {
+                refs.push(motion.id.clone());
+            }
             for (index, track) in motion.tracks.iter().enumerate() {
                 if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
                     || matches!(&track.target, MotionTrackTarget::PartOpacity { part_id } if part_id == id)

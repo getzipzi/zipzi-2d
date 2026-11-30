@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 mod animation;
 mod constraints;
+mod relations;
 pub use animation::*;
 pub use constraints::*;
+pub use relations::SkeletalNode;
 
 use crate::model::{PartId, Vec2, VertexId};
 

@@ -5,7 +5,8 @@ use super::{BindingInfo, ObjectIndex, ObjectInfo, ObjectKind, ObjectRef, Relatio
 use serde_json::{Value, json};
 use zipzi_core::SceneTrackEvaluation;
 use zipzi_core::document::{
-    CdiParameterEntry, ExpressionTarget, ModelTargetRef, MotionTrackTarget, PosePartRef,
+    CdiParameterEntry, ExpressionTarget, ModelTargetRef, MotionTrackTarget, MotionTrackView,
+    PosePartRef,
 };
 use zipzi_core::state::PhysicsTargetProjection;
 use zipzi_core::{BindingAxis, BlendShapeTargetKind, SceneTrack, state::DocumentState as Model};
@@ -138,7 +139,23 @@ impl ObjectIndex {
         let doc = ObjectRef::new(K::Document, m.id());
         s.add(doc.clone(), "Document", json!({"export_settings":m.setup().export,"source_canvas":m.setup().source_canvas,"model_settings":m.model3_settings(),"display_info":m.display_info(),"missing_attachments":m.missing_attachments(),"draw_groups":m.draw_order_groups()}), None);
         if let Some(rig) = m.rig() {
-            s.add_skeleton(rig, m.prepared_rig().ok().flatten());
+            s.add_skeleton(m, rig, m.prepared_rig().ok().flatten());
+            if let Some(id) = &rig.default_skin_id {
+                s.edge(
+                    &doc,
+                    R::ReferenceTarget,
+                    ObjectRef::new(K::Skin, id),
+                    "default skin",
+                );
+            }
+            for id in &rig.setup_skins {
+                s.edge(
+                    &doc,
+                    R::ReferenceTarget,
+                    ObjectRef::new(K::Skin, id),
+                    "setup skin",
+                );
+            }
         }
         for group in s.draw_groups.clone().iter() {
             let role = ObjectRef::new(
@@ -202,8 +219,8 @@ impl ObjectIndex {
                     parent_kind(x.parent_id.as_ref()),
                     x.parent(),
                 );
-                if let Some(bone) = m.hierarchy_order().mesh_bone_owners.get(id) {
-                    s.ref_edge(&r, R::RigParent, K::Bone, bone);
+                if let Some(skinning) = &x.skinning {
+                    s.add_skinning(&r, skinning);
                 }
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
                 for mask in &x.masks {
@@ -489,20 +506,40 @@ impl ObjectIndex {
                     super::motions::motion_properties(x),
                     None,
                 );
-                for t in &x.tracks {
-                    let tr = ObjectRef::new(K::MotionTrack, &t.id);
-                    s.add(
-                        tr.clone(),
-                        format!("Track {}", t.id),
-                        super::motions::motion_track_properties(t),
-                        None,
-                    );
+                for track in x.all_tracks() {
+                    let tr = ObjectRef::new(K::MotionTrack, track.id());
+                    let props = super::motions::indexed_track_properties(track);
+                    s.add(tr.clone(), format!("Track {}", track.id()), props, None);
                     s.edge(&r, R::Contains, tr.clone(), "");
-                    for k in t.keys() {
-                        let kr = ObjectRef::new(K::MotionKey, &k.id);
-                        s.add(kr.clone(), format!("Key {}", k.time), json!(k), None);
+                    for key in track.keys() {
+                        let kr = ObjectRef::new(K::MotionKey, key.id);
+                        s.add(
+                            kr.clone(),
+                            format!("Key {}", key.time),
+                            super::motions::key_properties(key),
+                            None,
+                        );
                         s.edge(&tr, R::Contains, kr, "");
                     }
+                    let MotionTrackView::Curve(t) = track else {
+                        if let MotionTrackView::Attachment(t) = track {
+                            for id in t.selected_placeholders() {
+                                s.edge(
+                                    &tr,
+                                    R::ReferenceTarget,
+                                    ObjectRef::new(K::Placeholder, id),
+                                    "selects",
+                                );
+                            }
+                        }
+                        track.visit_skeletal_targets(
+                            |id| m.mesh(id).is_some(),
+                            |target| {
+                                s.edge(&tr, R::MotionWrites, target.into(), "");
+                            },
+                        );
+                        continue;
+                    };
                     let target = match &t.target {
                         MotionTrackTarget::Unspecified => s.unresolved("NeedsConfiguration", &t.id),
                         MotionTrackTarget::Parameter { parameter_id } => {

@@ -1,7 +1,7 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
 use serde_json::{Value, json};
-use zipzi_core::skeleton::{Bone, BoneWorld, ConstraintKind, PreparedRig, Skeleton};
+use zipzi_core::skeleton::{Bone, BoneWorld, PreparedRig, Skeleton};
 use zipzi_core::state::DocumentState;
 
 fn bone_properties(bone: &Bone, part: &str, world: Option<&BoneWorld>) -> Value {
@@ -70,14 +70,34 @@ impl ObjectIndex {
         true
     }
 
-    pub(super) fn add_skeleton(&mut self, rig: &Skeleton, prepared: Option<&PreparedRig>) {
+    pub(super) fn add_skinning(
+        &mut self,
+        source: &ObjectRef,
+        skinning: &zipzi_core::skeleton::MeshSkinning,
+    ) {
+        for (id, active) in skinning.referenced_bones() {
+            let (kind, detail) = if active {
+                (R::Skinning, "")
+            } else {
+                (R::ReferenceTarget, "zero-weight bone")
+            };
+            self.edge(source, kind, ObjectRef::new(K::Bone, id), detail);
+        }
+    }
+
+    pub(super) fn add_skeleton(
+        &mut self,
+        model: &DocumentState,
+        rig: &Skeleton,
+        prepared: Option<&PreparedRig>,
+    ) {
         let first = self.objects.len();
         for (i, b) in rig.bones.iter().enumerate() {
-            let parent = b.parent_id.as_ref().map(|id| ObjectRef::new(K::Bone, id));
             let part = rig.bone_part(&b.id).expect("bone owner");
             let properties =
                 bone_properties(b, part, prepared.and_then(|p| p.setup_worlds().get(i)));
-            let bone = self.skeletal_object(K::Bone, &b.id, &b.name, properties, parent);
+            let bone = ObjectRef::new(K::Bone, &b.id);
+            self.add(bone.clone(), &b.name, properties, None);
             self.ref_edge(&bone, R::PartOwner, K::Part, part);
             if let Some(parent) = &b.parent_id {
                 self.ref_edge(&bone, R::DeformParent, K::Bone, parent);
@@ -85,9 +105,8 @@ impl ObjectIndex {
         }
         std::sync::Arc::make_mut(&mut self.structure).bone_slots = first..self.objects.len();
         for slot in &rig.slots {
-            let obj = self.skeletal_object(
-                K::Slot,
-                &slot.id,
+            self.add(
+                ObjectRef::new(K::Slot, &slot.id),
                 &slot.name,
                 json!({
                     "bone": slot.bone_id,
@@ -95,27 +114,20 @@ impl ObjectIndex {
                     "setup_placeholder": slot.setup_placeholder_id,
                     "color": slot.color,
                 }),
-                Some(ObjectRef::new(K::Bone, &slot.bone_id)),
+                None,
             );
             for p in &slot.placeholders {
-                self.skeletal_object(
-                    K::Placeholder,
-                    &p.id,
+                self.add(
+                    ObjectRef::new(K::Placeholder, &p.id),
                     &p.name,
                     json!({"slot":slot.id}),
-                    Some(obj.clone()),
+                    None,
                 );
             }
         }
-        let model_is_control: std::collections::HashSet<_> = rig
-            .members()
-            .filter(|m| m.control().is_some())
-            .map(|m| m.target_id())
-            .collect();
         for skin in &rig.skins {
-            let obj = self.skeletal_object(
-                K::Skin,
-                &skin.id,
+            self.add(
+                ObjectRef::new(K::Skin, &skin.id),
                 &skin.name,
                 json!({
                     "entries": skin.entries.len(),
@@ -126,49 +138,24 @@ impl ObjectIndex {
                 }),
                 None,
             );
-            for entry in &skin.entries {
-                self.edge(
-                    &obj,
-                    R::ReferenceTarget,
-                    ObjectRef::new(
-                        if model_is_control.contains(entry.target_id.as_str()) {
-                            K::ControlShape
-                        } else {
-                            K::Mesh
-                        },
-                        &entry.target_id,
-                    ),
-                    &entry.placeholder_id,
+        }
+        for member in rig.members() {
+            if let Some(shape) = member.control() {
+                let control = ObjectRef::new(K::ControlShape, member.target_id());
+                if let Some(skin) = &shape.skinning {
+                    self.add_skinning(&control, skin);
+                }
+                self.add(
+                    control,
+                    member.name(),
+                    json!({"weighted":shape.skinning.is_some()}),
+                    None,
                 );
             }
         }
-        for slot in &rig.slots {
-            for member in &slot.members {
-                match member {
-                    zipzi_core::skeleton::SlotMember::Mesh { mesh_id, .. } => {
-                        self.ref_edge(
-                            &ObjectRef::new(K::Mesh, mesh_id),
-                            R::RigParent,
-                            K::Slot,
-                            &slot.id,
-                        );
-                    }
-                    zipzi_core::skeleton::SlotMember::Control { id, name, shape } => {
-                        self.skeletal_object(
-                            K::ControlShape,
-                            id,
-                            name,
-                            json!({"weighted":shape.skinning.is_some()}),
-                            Some(ObjectRef::new(K::Slot, &slot.id)),
-                        );
-                    }
-                }
-            }
-        }
         for (order, c) in rig.constraints.iter().enumerate() {
-            let obj = self.skeletal_object(
-                K::RigConstraint,
-                &c.id,
+            self.add(
+                ObjectRef::new(K::RigConstraint, &c.id),
                 &c.name,
                 json!({
                     "kind": c.kind,
@@ -179,35 +166,16 @@ impl ObjectIndex {
                 }),
                 None,
             );
-            self.ref_edge(
-                &obj,
-                R::ReferenceTarget,
-                if matches!(c.kind, ConstraintKind::Path { .. }) {
-                    K::Slot
-                } else {
-                    K::Bone
-                },
-                &c.target,
-            );
-            for id in &c.bones {
-                self.ref_edge(&obj, R::ReferenceTarget, K::Bone, id);
-            }
         }
-    }
-    fn skeletal_object(
-        &mut self,
-        kind: K,
-        id: &str,
-        name: &str,
-        data: Value,
-        parent: Option<ObjectRef>,
-    ) -> ObjectRef {
-        let obj = ObjectRef::new(kind, id);
-        self.add(obj.clone(), name, data, None);
-        if let Some(parent) = parent {
-            self.edge(&obj, R::RigParent, parent, "");
-        }
-        obj
+        rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
+            self.edge(&child.into(), R::RigParent, parent.into(), "");
+        });
+        rig.visit_skeletal_references(
+            |id| model.mesh(id).is_some(),
+            |source, target, detail| {
+                self.edge(&source.into(), R::ReferenceTarget, target.into(), detail);
+            },
+        );
     }
 }
 
@@ -215,7 +183,7 @@ impl ObjectIndex {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use zipzi_core::skeleton::{BoneLocal, Inherit, Rig, RigConstraint};
+    use zipzi_core::skeleton::{BoneLocal, ConstraintKind, Inherit, Rig, RigConstraint};
     use zipzi_core::state::OwnedDocument;
 
     #[test]

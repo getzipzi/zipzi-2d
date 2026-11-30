@@ -222,10 +222,10 @@ impl crate::OperationResult {
                 }
                 D::Motion => {
                     if let Some(motion) = after.motion(&record.id) {
-                        for track in &motion.tracks {
-                            add(K::MotionTrack, &track.id);
+                        for track in motion.all_tracks() {
+                            add(K::MotionTrack, track.id());
                             for key in track.keys() {
-                                add(K::MotionKey, &key.id);
+                                add(K::MotionKey, key.id);
                             }
                         }
                         for event in &motion.events {

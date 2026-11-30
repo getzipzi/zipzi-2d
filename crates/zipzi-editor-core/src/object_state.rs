@@ -184,25 +184,9 @@ impl ObjectStateIndex {
         let mut add = |parent, kind, id| {
             children.entry(parent).or_default().push((kind, id));
         };
-        for bone in &rig.bones {
-            if let Some(parent) = bone.parent_id.as_deref() {
-                add(parent, K::Bone, &bone.id);
-            }
-        }
-        for slot in &rig.slots {
-            add(&slot.bone_id, K::Slot, &slot.id);
-            for placeholder in &slot.placeholders {
-                add(&slot.id, K::Placeholder, &placeholder.id);
-            }
-        }
-        for (slot, member) in rig.slot_members() {
-            let kind = if member.control().is_some() {
-                K::ControlShape
-            } else {
-                K::Mesh
-            };
-            add(&slot.id, kind, member.target_id());
-        }
+        rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
+            add(parent.id(), K::skeletal_node(child), child.id());
+        });
         for id in model.transform_order() {
             if let Some(parent) = &model.transform(id).unwrap().parent_id {
                 add(parent.as_str(), K::Deformer, id);

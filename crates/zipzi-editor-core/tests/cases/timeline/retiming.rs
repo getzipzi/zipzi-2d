@@ -583,6 +583,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     let projection = editor.timeline_projection().unwrap();
+    let original_index = editor.document().unwrap().object_index();
     let row_keys = |id: &str| &projection.tracks[id].keys;
     let moving = [
         row_keys(&recorded.draw_order.id)[0].reference.clone(),
@@ -702,6 +703,18 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let projection = editor.timeline_projection().unwrap();
     for key in &moving {
         assert_eq!(projection.key(key).unwrap().time, 0.625);
+        let object = ObjectRef::new(ObjectKind::MotionKey, &key.key_id);
+        assert_eq!(original_index.get(&object).unwrap().properties["time"], 0.5);
+        assert_eq!(
+            editor
+                .document()
+                .unwrap()
+                .object_index()
+                .get(&object)
+                .unwrap()
+                .properties["time"],
+            0.625
+        );
     }
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("timed-tracks.zipzi");
@@ -808,5 +821,126 @@ fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::R
             .tracks
             .contains_key(&track)
     );
+    Ok(())
+}
+
+#[test]
+fn skeletal_track_objects_agree_with_their_targets_and_keys() -> anyhow::Result<()> {
+    use zipzi_core::document::MotionTrackView;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    let index = doc.object_index();
+    let clip = model.motion(&model.motion_order()[0]).unwrap();
+    let motion = ObjectRef::new(ObjectKind::Motion, &clip.id);
+    let rig = model.rig().unwrap();
+    let mut count = 0;
+    for track in clip.all_tracks() {
+        let object = ObjectRef::new(ObjectKind::MotionTrack, track.id());
+        assert!(index.get(&object).is_some());
+        assert!(model.contains_object(object.kind.sdk_kind().unwrap(), track.id()));
+        assert!(matches!(
+            model.motion_capabilities(track.id())?.inspect,
+            zipzi_contract::authoring::CapabilityState::Available
+        ));
+        assert!(
+            index
+                .incoming(&object)
+                .any(|r| r.source == motion && r.kind == RelationKind::Contains)
+        );
+        let targets: Vec<_> = match track {
+            MotionTrackView::Scalar(t) => vec![ObjectRef::new(ObjectKind::Bone, &t.target)],
+            MotionTrackView::PhysicsReset(id, _) => {
+                vec![ObjectRef::new(ObjectKind::RigConstraint, id)]
+            }
+            MotionTrackView::Sequence(id, _)
+            | MotionTrackView::SourceDeform(id, _)
+            | MotionTrackView::MeshDeform(id, _) => vec![ObjectRef::new(ObjectKind::Mesh, id)],
+            MotionTrackView::DrawOrder(t) => t
+                .keys
+                .iter()
+                .flat_map(|k| k.values.keys())
+                .map(|id| ObjectRef::new(ObjectKind::Slot, id))
+                .collect(),
+            _ => panic!("unexpected track in timed-tracks fixture"),
+        };
+        for target in targets {
+            assert!(
+                index
+                    .incoming(&target)
+                    .any(|r| r.source == object && r.kind == RelationKind::MotionWrites)
+            );
+            assert!(model.references_to(&target.id).contains(&clip.id));
+        }
+        for key in track.keys() {
+            let key_ref = ObjectRef::new(ObjectKind::MotionKey, key.id);
+            assert!(model.contains_object(key_ref.kind.sdk_kind().unwrap(), key.id));
+            assert!(
+                index
+                    .incoming(&key_ref)
+                    .any(|r| r.source == object && r.kind == RelationKind::Contains)
+            );
+            assert_eq!(
+                index.get(&key_ref).unwrap().properties["time"],
+                serde_json::json!(key.time)
+            );
+        }
+        count += 1;
+    }
+    assert!(count >= 5);
+    let slot = &rig.slots[0];
+    let placeholder = slot.setup_placeholder_id.as_ref().unwrap();
+    assert!(model.references_to(placeholder).contains(&slot.id));
+    Ok(())
+}
+
+#[test]
+fn bone_reparent_finds_motions_that_only_reset_physics_or_change_draw_order() -> anyhow::Result<()>
+{
+    use zipzi_core::skeleton::SkeletalChannels;
+    use zipzi_project::{ProjectImporter, ProjectIo, ResourceStore};
+
+    let temp = tempfile::tempdir()?;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = ProjectImporter::default().import_spine_with_options(&path, false)?;
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    let model = &actor.document;
+    let rig = model.rig().unwrap();
+    let spring = ObjectRef::new(
+        ObjectKind::Bone,
+        &rig.bones.iter().find(|b| b.name == "spring").unwrap().id,
+    );
+    let clip = model.motion(&model.motion_order()[0]).unwrap();
+    let source = &clip.skeletal.as_ref().unwrap().channels;
+    for channels in [
+        SkeletalChannels {
+            physics_resets: source.physics_resets.clone(),
+            ..Default::default()
+        },
+        SkeletalChannels {
+            draw_order: source.draw_order.clone(),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(channels.tracks().count(), 1);
+        let saved = temp
+            .path()
+            .join(format!("{}.zipzi", channels.tracks().next().unwrap().id()));
+        let mut single = clip.clone();
+        single.skeletal.as_mut().unwrap().channels = std::sync::Arc::new(channels);
+        let mut builder = model.builder();
+        builder.replace_motion(single)?;
+        let state = builder.freeze()?.state;
+        io.save(&state, &actor.resources, &saved, None, || true)?;
+        let doc = Document::open(&saved)?;
+        let plan = doc.plan_bone_reparent(spring.clone(), None)?;
+        assert!(
+            plan.outcome
+                .affected
+                .contains(&ObjectRef::new(ObjectKind::Motion, &clip.id))
+        );
+    }
     Ok(())
 }

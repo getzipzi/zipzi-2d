@@ -530,3 +530,126 @@ fn runtime_enable_and_editor_visibility_are_independent_and_recoverable() -> any
     }
     Ok(())
 }
+
+#[test]
+fn bone_visibility_and_references_survive_weighted_slot_merge() -> anyhow::Result<()> {
+    use zipzi_project::{ProjectImporter, ProjectIo, ResourceStore};
+
+    let temp = tempfile::tempdir()?;
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat/dating");
+    std::fs::copy(
+        fixtures.join("dating.atlas"),
+        temp.path().join("coat.atlas"),
+    )?;
+    std::fs::copy(fixtures.join("tile.png"), temp.path().join("tile.png"))?;
+    let path = temp.path().join("coat.json");
+    // The coat belongs to one bone in the tree and is skinned to a different one.
+    let source = serde_json::json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root"},{"name":"owner","parent":"root"},{"name":"driver","parent":"root"}],
+        "slots":[{"name":"coat","bone":"owner","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"coat":{"tile":{"type":"mesh",
+            "uvs":[0,0, 1,0, 0,1],"triangles":[0,1,2],
+            "vertices":[2,0,0,0,0.5,2,0,0,0.5, 1,2,2,0,1, 1,2,0,2,1]}}}}],
+        "animations":{"lift":{"bones":{"driver":{"translatex":[{},{"time":1,"value":10}]}}}}
+    });
+    std::fs::write(&path, serde_json::to_vec(&source)?)?;
+    let io = ProjectIo::new(temp.path(), ResourceStore::default());
+    for merge in [false, true] {
+        let imported = ProjectImporter::default().import_spine_with_options(&path, merge)?;
+        let saved = temp.path().join(format!("coat-{merge}.zipzi"));
+        io.save(
+            &imported.document,
+            &imported.resources,
+            &saved,
+            None,
+            || true,
+        )?;
+        let mut doc = Document::open(&saved)?;
+        let model = doc.skeletal_document();
+        let bone = |name| {
+            let bone = model
+                .rig()
+                .unwrap()
+                .bones
+                .iter()
+                .find(|b| b.name == name)
+                .unwrap();
+            ObjectRef::new(ObjectKind::Bone, &bone.id)
+        };
+        let root = bone("root");
+        let owner = bone("owner");
+        let driver = bone("driver");
+        let mesh = ObjectRef::new(ObjectKind::Mesh, &model.mesh_order()[0]);
+        assert_eq!(model.slot_for_mesh(&mesh.id).is_none(), merge);
+        assert!(model.references_to(&root.id).contains(&owner.id));
+        assert!(model.references_to(&driver.id).contains(&mesh.id));
+        let index = doc.object_index();
+        assert!(
+            index
+                .incoming(&driver)
+                .any(|r| r.source == mesh && r.kind == RelationKind::Skinning)
+        );
+        use zipzi_core::{
+            BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
+        };
+        let mut builder = model.builder();
+        let parameter = uuid::Uuid::new_v4().to_string();
+        builder.create_parameter(Parameter {
+            id: parameter.clone(),
+            runtime_id: "Drive".into(),
+            ..Default::default()
+        })?;
+        let axis = BindingAxis::new(parameter, vec![0., 1.]);
+        let keyforms = axis
+            .samples
+            .iter()
+            .map(|sample| BoneKeyform {
+                keys: vec![sample.value],
+                samples: vec![sample.id.clone()],
+                local: zipzi_core::skeleton::BoneLocal {
+                    x: sample.value,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        builder.create_scene_binding(SceneBinding {
+            id: uuid::Uuid::new_v4().to_string(),
+            axes: vec![axis],
+            track: SceneTrack::Bone {
+                target_id: driver.id.clone(),
+                keyforms,
+            },
+        })?;
+        let bound = builder.freeze()?.state;
+        assert!(!ObjectIndex::build(&bound).influences_for(&mesh).is_empty());
+        if merge {
+            assert!(model.references_to(&owner.id).contains(&mesh.id));
+            assert!(
+                index
+                    .incoming(&owner)
+                    .any(|r| r.source == mesh && r.kind == RelationKind::RigParent)
+            );
+        }
+        let snap = doc.snapshot()?;
+        let scene = CanvasScene::new(&doc, snap);
+        let points = &scene.mesh(&mesh.id).unwrap().vertices;
+        let center = ModelPoint {
+            x: points.iter().map(|(_, p)| p.x).sum::<f32>() / 3.,
+            y: points.iter().map(|(_, p)| p.y).sum::<f32>() / 3.,
+        };
+        assert!(scene.mesh_hits(center).contains(&mesh.id));
+        for (hidden, visible) in [(&owner, false), (&driver, true), (&root, false)] {
+            doc.set_object_visible(hidden, false)?;
+            let snap = doc.snapshot()?;
+            let scene = CanvasScene::new(&doc, snap);
+            assert_eq!(doc.object_state(&mesh).visible(), visible);
+            assert_eq!(scene.mesh_visible(&mesh.id), visible);
+            assert_eq!(scene.mesh_hits(center).contains(&mesh.id), visible);
+            doc.undo()?;
+            assert!(doc.object_state(&mesh).visible());
+        }
+    }
+    Ok(())
+}

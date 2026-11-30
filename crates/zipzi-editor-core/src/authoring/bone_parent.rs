@@ -82,7 +82,9 @@ impl Document {
             }
             for relation in index.incoming(&parent) {
                 let object = &relation.source;
-                affected.insert(object.clone());
+                if relation.kind != RelationKind::MotionWrites {
+                    affected.insert(object.clone());
+                }
                 if matches!(
                     relation.kind,
                     RelationKind::RigParent | RelationKind::DeformParent
@@ -91,68 +93,18 @@ impl Document {
                 }
             }
         }
-        let bones: HashSet<_> = tree
-            .iter()
-            .filter(|o| o.kind == ObjectKind::Bone)
-            .map(|o| o.id.as_str())
-            .collect();
-        let weighted_by_subtree = |skin: &zipzi_core::skeleton::MeshSkinning| {
-            skin.vertices.iter().any(|v| {
-                v.influences
-                    .iter()
-                    .any(|i| bones.contains(i.bind.bone_id.as_str()))
-            })
-        };
-        for id in model.mesh_order() {
-            if model
-                .mesh(id)
-                .and_then(|m| m.skinning.as_deref())
-                .is_some_and(weighted_by_subtree)
-            {
-                affected.insert(ObjectRef::new(ObjectKind::Mesh, id));
-            }
-        }
-        if let Some(rig) = model.rig() {
-            for (id, control) in rig
-                .members()
-                .filter_map(|m| Some((m.target_id(), m.control()?)))
-            {
-                if control.skinning.as_ref().is_some_and(weighted_by_subtree) {
-                    affected.insert(ObjectRef::new(ObjectKind::ControlShape, id));
-                }
-            }
-        }
-        let affected_ids: HashSet<_> = affected
+        // A track may write more than one affected object, including weighted geometry
+        // outside the bone hierarchy and draw-order targets within it.
+        let motions: HashSet<_> = affected
             .iter()
             .chain(&tree)
-            .map(|o| o.id.as_str())
-            .collect();
-        let motions: Vec<_> = model
-            .motion_order()
-            .iter()
-            .filter(|id| {
-                model
-                    .motion(id)
-                    .and_then(|m| m.skeletal.as_ref())
-                    .is_some_and(|motion| {
-                        let channels = &motion.channels;
-                        channels
-                            .scalars
-                            .iter()
-                            .any(|track| affected_ids.contains(track.target.as_str()))
-                            || channels
-                                .attachments
-                                .iter()
-                                .any(|track| affected_ids.contains(track.slot.as_str()))
-                            || channels
-                                .deforms
-                                .keys()
-                                .chain(channels.sequences.keys())
-                                .chain(channels.source_deforms.keys())
-                                .any(|target| affected_ids.contains(target.as_str()))
-                    })
+            .flat_map(|target| index.incoming(target))
+            .filter(|edge| edge.kind == RelationKind::MotionWrites)
+            .flat_map(|edge| index.incoming(&edge.source))
+            .filter(|edge| {
+                edge.kind == RelationKind::Contains && edge.source.kind == ObjectKind::Motion
             })
-            .map(|id| ObjectRef::new(ObjectKind::Motion, id))
+            .map(|edge| edge.source.clone())
             .collect();
         affected.extend(motions);
         affected.remove(&bone);

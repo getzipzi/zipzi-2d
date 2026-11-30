@@ -98,6 +98,26 @@ impl ObjectRef {
         }
     }
 }
+impl ObjectKind {
+    pub(crate) fn skeletal_node(node: zipzi_core::skeleton::SkeletalNode<'_>) -> Self {
+        use zipzi_core::skeleton::SkeletalNode::*;
+        match node {
+            Bone(_) => Self::Bone,
+            Slot(_) => Self::Slot,
+            Placeholder(_) => Self::Placeholder,
+            Mesh(_) => Self::Mesh,
+            Texture(_) => Self::Texture,
+            Control(_) => Self::ControlShape,
+            Skin(_) => Self::Skin,
+            Constraint(_) => Self::RigConstraint,
+        }
+    }
+}
+impl From<zipzi_core::skeleton::SkeletalNode<'_>> for ObjectRef {
+    fn from(node: zipzi_core::skeleton::SkeletalNode<'_>) -> Self {
+        Self::new(ObjectKind::skeletal_node(node), node.id())
+    }
+}
 #[derive(Clone, Debug)]
 pub struct ObjectInfo {
     pub reference: ObjectRef,
@@ -112,6 +132,7 @@ pub enum RelationKind {
     PartOwner,
     RigParent,
     DeformParent,
+    Skinning,
     ParameterAxis,
     BindingTarget,
     BlendTarget,
@@ -155,6 +176,8 @@ impl RelationKind {
             (PartOwner, true) => "owns",
             (DeformParent, false) => "deformed by",
             (DeformParent, true) => "deforms",
+            (Skinning, false) => "weighted to",
+            (Skinning, true) => "deforms through skinning",
             (ParameterAxis, false) => "drives binding axis",
             (ParameterAxis, true) => "parameter axis",
             (BindingTarget, false) => "drives target",

@@ -275,6 +275,44 @@ impl DocumentState {
             ObjectKind::MotionKey
         } else if doc.get_motion_event(id).is_some() {
             ObjectKind::MotionEvent
+        } else if let Some((clip, track)) = self
+            .motion_track(id)
+            .or_else(|| self.motion_key(id).map(|(clip, track, _)| (clip, track)))
+        {
+            // Skeletal rows use the typed timeline operations. The generic MotionEdit
+            // patch, transfer and deletion commands accept ordinary curve children only.
+            let specialized = || CapabilityState::Unsupported {
+                code: "USE_SPECIALIZED_EDIT",
+            };
+            let flags = self.editor_state();
+            let content = if [id, track.id(), &clip.id]
+                .iter()
+                .any(|id| flags.get(id).locked)
+            {
+                CapabilityState::Unavailable {
+                    code: "OBJECT_LOCKED",
+                }
+            } else {
+                CapabilityState::Available
+            };
+            return Ok(MotionCapabilities {
+                inspect: CapabilityState::Available,
+                patch: specialized(),
+                duplicate: specialized(),
+                delete: specialized(),
+                move_object: specialized(),
+                preview: CapabilityState::Unsupported {
+                    code: "PREVIEW_CLIP_OR_REGISTRATION",
+                },
+                create_child: CapabilityState::Unsupported {
+                    code: "NO_CHILD_COLLECTION",
+                },
+                reorder: specialized(),
+                repair: CapabilityState::Unsupported {
+                    code: "NO_REFERENCE_SLOT",
+                },
+                edit_content: content,
+            });
         } else {
             return Err(Status::error("MISSING_OBJECT", id));
         };
@@ -456,8 +494,8 @@ impl DocumentState {
             ObjectKind::ExpressionEntry => doc.get_expression_entry(id).is_some(),
             ObjectKind::MotionGroup => doc.get_motion_group(id).is_some(),
             ObjectKind::MotionRegistration => doc.get_motion_registration(id).is_some(),
-            ObjectKind::MotionTrack => doc.get_motion_track(id).is_some(),
-            ObjectKind::MotionKey => doc.get_motion_key(id).is_some(),
+            ObjectKind::MotionTrack => self.motion_track(id).is_some(),
+            ObjectKind::MotionKey => self.motion_key(id).is_some(),
             ObjectKind::MotionEvent => doc.get_motion_event(id).is_some(),
             ObjectKind::Attachment => doc.get_attachment(id).is_some(),
             ObjectKind::Pose => doc.pose().is_some_and(|pose| pose.id == id),

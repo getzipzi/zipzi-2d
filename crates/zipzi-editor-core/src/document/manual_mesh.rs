@@ -253,6 +253,7 @@ impl Document {
                 changed: false,
             });
         }
+        let before = self.model();
         let result = self
             .manual_pending
             .as_mut()
@@ -267,7 +268,7 @@ impl Document {
         }
         let pending = self.manual_pending.as_mut().unwrap();
         pending.changed = true;
-        self.publish_manual_mesh_projection(&[target.object.clone()]);
+        self.publish_manual_mesh_projection(&before, std::slice::from_ref(&target.object));
         Ok(true)
     }
 
@@ -301,6 +302,7 @@ impl Document {
             .into_iter()
             .map(|(target, op)| (target.object.id, op))
             .collect();
+        let before = self.model();
         let result = self
             .manual_pending
             .as_mut()
@@ -314,11 +316,15 @@ impl Document {
             return Err(error.into());
         }
         self.manual_pending.as_mut().unwrap().changed = true;
-        self.publish_manual_mesh_projection(&objects);
+        self.publish_manual_mesh_projection(&before, &objects);
         Ok(true)
     }
 
-    fn publish_manual_mesh_projection(&mut self, objects: &[crate::ObjectRef]) {
+    fn publish_manual_mesh_projection(
+        &mut self,
+        before: &zipzi_core::state::DocumentState,
+        objects: &[crate::ObjectRef],
+    ) {
         let previous_revision = self.projection_revision;
         self.invalidate_projection(false);
         let changed = {
@@ -328,6 +334,18 @@ impl Document {
             {
                 let refreshed = objects.iter().all(|object| {
                     let mesh = model.mesh(&object.id).unwrap();
+                    let old = before.mesh(&object.id).expect("validated manual mesh");
+                    let same_bones = match (&old.skinning, &mesh.skinning) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => {
+                            std::sync::Arc::ptr_eq(a, b)
+                                || a.referenced_bones() == b.referenced_bones()
+                        }
+                        _ => false,
+                    };
+                    if !same_bones {
+                        return false;
+                    }
                     let unchanged = index.get(object).is_some_and(|object| {
                         object.properties["vertices"].as_u64() == Some(mesh.vertex_ids.len() as u64)
                             && object.properties["triangles"].as_u64()

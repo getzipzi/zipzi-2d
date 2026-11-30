@@ -35,7 +35,7 @@ impl ObjectIndex {
     pub(super) fn build_influences(&mut self, previous: Option<&ObjectIndex>) {
         let mut children: HashMap<ObjectRef, Vec<ObjectRef>> = HashMap::new();
         for e in &self.relations {
-            if e.kind == RelationKind::DeformParent {
+            if matches!(e.kind, RelationKind::DeformParent | RelationKind::Skinning) {
                 children
                     .entry(e.target.clone())
                     .or_default()

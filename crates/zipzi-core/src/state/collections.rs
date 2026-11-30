@@ -209,6 +209,12 @@ impl DocumentState {
                 id: id.into(),
                 owner_id: None,
             }),
+            ObjectKind::MotionTrack if self.content.model().get_motion_track(id).is_none() => {
+                return Err(Status::error("USE_SPECIALIZED_EDIT", id));
+            }
+            ObjectKind::MotionKey if self.content.model().get_motion_key(id).is_none() => {
+                return Err(Status::error("USE_SPECIALIZED_EDIT", id));
+            }
             ObjectKind::MotionTrack => DeletionTarget::Record(DeletionObject {
                 kind: DeletionKind::MotionTrack,
                 id: id.into(),

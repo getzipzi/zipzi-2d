@@ -380,12 +380,12 @@ impl Document {
         {
             if after.motion(&clip.id).is_none() {
                 removed.push(ObjectRef::new(ObjectKind::Motion, &clip.id));
-                for track in &clip.tracks {
-                    removed.push(ObjectRef::new(ObjectKind::MotionTrack, &track.id));
+                for track in clip.all_tracks() {
+                    removed.push(ObjectRef::new(ObjectKind::MotionTrack, track.id()));
                     removed.extend(
                         track
                             .keys()
-                            .map(|key| ObjectRef::new(ObjectKind::MotionKey, &key.id)),
+                            .map(|key| ObjectRef::new(ObjectKind::MotionKey, key.id)),
                     );
                 }
                 removed.extend(
