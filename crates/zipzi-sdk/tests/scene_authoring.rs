@@ -722,11 +722,13 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         LegacyRigClip {
             draw_order: vec![
                 DrawOrderKey {
+                    mesh_values: Default::default(),
                     id: String::new(),
                     time: 0.,
                     values: [(id(6), 0), (id(5), 1)].into(),
                 },
                 DrawOrderKey {
+                    mesh_values: Default::default(),
                     id: String::new(),
                     time: 1.,
                     values: Default::default(),

@@ -302,15 +302,19 @@ pub fn import_mesh_setup(
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
-    import_normalized_setup(builder, part_id, &json, regions)
+    let (mut staged, rig) = build_normalized_setup(builder, &part_id, &json, regions)?;
+    staged.admit_imported_skeleton(part_id, rig)?;
+    staged.validate_candidate()?;
+    *builder = staged;
+    Ok(())
 }
 
-pub(super) fn import_normalized_setup(
-    builder: &mut DocumentBuilder,
-    part_id: PartId,
+pub(super) fn build_normalized_setup(
+    builder: &DocumentBuilder,
+    part_id: &PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
-) -> Result<(), Status> {
+) -> Result<(DocumentBuilder, Skeleton), Status> {
     if builder
         .rig()
         .is_some_and(|skeleton| !skeleton.bones.is_empty())
@@ -640,10 +644,7 @@ pub(super) fn import_normalized_setup(
         rig.skins.push(skin);
     }
     add_to_drawing_group(&mut staged, part_id.as_str(), imported_meshes)?;
-    staged.admit_imported_skeleton(part_id, rig)?;
-    staged.validate_candidate()?;
-    *builder = staged;
-    Ok(())
+    Ok((staged, rig))
 }
 
 fn add_to_drawing_group(

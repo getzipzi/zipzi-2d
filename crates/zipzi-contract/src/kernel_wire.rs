@@ -23,6 +23,8 @@ pub enum ImportFormat {
     /// PSD artwork with editable bitmap-mask meshes and original layer pixels.
     PsdEditableMasks,
     Spine,
+    /// Spine data with losslessly mergeable single-mesh slots folded into bone children.
+    SpineMergeSingleMeshSlots,
 }
 
 /// Stable collection selector, interpreted only within its accompanying QuerySource.

@@ -173,3 +173,112 @@ fn cubism_export_exposes_allow_loss_checkbox(cx: &mut TestAppContext) {
     .unwrap();
     settle(cx);
 }
+fn open_settings_menu(harness: &Harness, cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(harness.window, |_, window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        let action = cx.get_menus().unwrap()[0]
+            .items
+            .iter()
+            .find_map(|item| {
+                if let gpui_kit::OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled,
+                    ..
+                } = item
+                    && name == "Preferences"
+                    && !disabled
+                {
+                    return Some(action.boxed_clone());
+                }
+                None
+            })
+            .expect("Preferences in application menu");
+        window.dispatch_action(action, cx);
+    })
+    .unwrap();
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
+    cx: &mut TestAppContext,
+) {
+    use crate::settings::Settings;
+    use std::{fs, path::Path};
+    use zipzi_editor_core::{Document, Editor};
+    let harness = setup(cx);
+    let dir = harness._config_dir.path();
+    let source = dir.join("test.json");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/external_v50/texture_00.png"),
+        dir.join("tile.png"),
+    )
+    .unwrap();
+    fs::write(
+        &source,
+        r#"{
+        "skeleton":{"spine":"4.3.26","images":"."},"bones":[{"name":"root"}],
+        "slots":[{"name":"body","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"body":{"tile":{"width":16,"height":16}}}}]
+    }"#,
+    )
+    .unwrap();
+
+    cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.replace_editor(Editor::empty(), cx);
+            view.show_welcome(window, cx);
+        });
+    })
+    .unwrap();
+    settle(cx);
+    for merge in [false, true] {
+        open_settings_menu(&harness, cx);
+        cx.update_window(harness.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("settings-import").visible());
+            assert!(window.try_find("settings-project-tab").is_none());
+            assert!(window.try_find("settings-export").is_none());
+            assert_eq!(window.find("settings-merge-spine").checked(), Some(!merge));
+            window.click("settings-merge-spine", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
+            let restored = Settings::from_store(
+                cx.global::<Settings>().store.clone(),
+                cx.keyboard_mapper().as_ref(),
+            );
+            assert_eq!(restored.import.spine_merge_single_mesh_slots, merge);
+            window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx);
+        })
+        .unwrap();
+        settle(cx);
+        open(&harness, CommandId::ImportSpine, cx);
+        cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
+        settle(cx);
+        harness.view.read_with(cx, |view, _| {
+            let state = view.editor.document().unwrap().skeletal_document();
+            assert_eq!(state.mesh_order().len(), 1);
+            assert_eq!(state.slot_order().len(), usize::from(!merge));
+            let mesh = state.mesh(&state.mesh_order()[0]).unwrap();
+            assert_eq!(mesh.parent(), state.bone_order()[0]);
+        });
+    }
+    cx.update_window(harness.window, |_, window, cx| {
+        harness
+            .view
+            .update(cx, |view, cx| view.save(false, window, cx));
+    })
+    .unwrap();
+    let path = dir.join("merged.zipzi");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    settle(cx);
+    let reopened = Document::open(&path).unwrap().skeletal_document();
+    assert!(reopened.slot_order().is_empty());
+    assert_eq!(
+        reopened.mesh(&reopened.mesh_order()[0]).unwrap().parent(),
+        reopened.bone_order()[0]
+    );
+}

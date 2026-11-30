@@ -513,6 +513,13 @@ impl Document {
             };
             let parent = if let Some((slot, _)) = mesh_member {
                 Some(crate::ObjectRef::new(K::Slot, &slot.id))
+            } else if hierarchy == HierarchyKind::Bone
+                && let Some(bone) = model
+                    .hierarchy_order()
+                    .mesh_bone_owners
+                    .get(&x.reference.id)
+            {
+                Some(crate::ObjectRef::new(K::Bone, bone))
             } else {
                 index
                     .outgoing(&x.reference)

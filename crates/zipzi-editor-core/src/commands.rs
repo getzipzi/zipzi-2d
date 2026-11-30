@@ -62,6 +62,8 @@ pub enum CommandId {
     SaveAs,
     #[serde(rename = "document.close")]
     Close,
+    #[serde(rename = "workspace.settings")]
+    Settings,
     #[serde(rename = "workspace.quit")]
     Quit,
     #[serde(rename = "document.previous")]
@@ -376,6 +378,7 @@ specs![
     (New, "menu.new", Window, false, ["secondary-n"]),
     (Open, "menu.open", Window, false, ["secondary-o"]),
     (ImportModel3, "menu.import_model3", Window, false, []),
+    (Settings, "settings.title", Window, false, []),
     (ImportSpine, "menu.import_spine", Window, false, []),
     (ImportPsd, "menu.import_psd", Window, false, []),
     (ImportCubism, "menu.import_cubism", Window, false, []),
@@ -1156,7 +1159,9 @@ impl Editor {
                     })
             }
 
-            New | Open | ImportModel3 | ImportSpine | ImportPsd | ImportCubism => !self.exiting(),
+            Settings | New | Open | ImportModel3 | ImportSpine | ImportPsd | ImportCubism => {
+                !self.exiting()
+            }
             Quit => true,
             Previous | Next => self.document_count() > 1,
             ResetLayout | ResetShortcuts | ShowShortcuts => true,

@@ -774,7 +774,10 @@ impl EditorView {
             | LoadRequest::Psd(path)
             | LoadRequest::Cubism(path) => (path.clone(), true),
         };
-        let task = match self.editor.prepare_load(request) {
+        let task = match self
+            .editor
+            .prepare_load_with_settings(request, cx.global::<crate::settings::Settings>().import)
+        {
             Ok(None) => {
                 if let Some(path) = self
                     .editor

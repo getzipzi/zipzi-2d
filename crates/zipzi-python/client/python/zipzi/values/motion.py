@@ -128,11 +128,13 @@ class DrawOrderKey(Value):
 
     Fields:
     values: Stepped draw_order values by Slot ID. Omitted slots use their setup value.
+    mesh_values: Stepped absolute priorities by independent Mesh ID. Omitted Meshes use their evaluated order.
     """
     _type = 'DrawOrderKey'
     id: str = field(default_factory=lambda: _default(DrawOrderKey, 'id'))
     time: float
     values: Mapping[str, int]
+    mesh_values: Mapping[str, int] = field(default_factory=lambda: _default(DrawOrderKey, 'mesh_values'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshInfluenceOffset(Value):

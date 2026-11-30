@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "cf115aee0780a329730f25da8d0a54b8a1c727c0ec5dae04dea25e9145be6930"
+      "sha256": "a6daa4d3ae8f5d42f7e5b3c6ea088f0380e3fe8c6a95a0a27b8c031a56912428"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -69,12 +69,12 @@
     {
       "path": "client/python/zipzi/docs/reference/values-motion.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8ba2466676928d0f325fcf19b67c7ce4b0da8e35bff5b76c19a217c682b20829"
+      "sha256": "0097ee97f0581fd4150c13d849c90204e775bc67801c9bb9606e9fdcdeddeeb3"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "f40accef48994460d2797e83da17a9c3a3bdbf104540c9920439151b8cd15d6b"
+      "sha256": "c838a240da5c4bfd541d7c89c47630f3536691314a7493a01a8320f6d6d278c9"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-organization.md",
@@ -169,12 +169,12 @@
     {
       "path": "client/python/zipzi/values/motion.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "e170348d83c5b339ff045274aebebf5bf74a5b02a8af42e30476a6c9e71df6b9"
+      "sha256": "0ccec26241c5adc8294be7d53a8ad678fde70fac900b7f2e126ff69bd6410353"
     },
     {
       "path": "client/python/zipzi/values/operations.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "5d6a0b668d3e4310fea0f972f457c6077bb540b8274656ded9c9b56c96269b28"
+      "sha256": "8de48516de41e7883a423a39b2aec7b353ed4811abc4bff9fb1a7679e79d5e20"
     },
     {
       "path": "client/python/zipzi/values/organization.py",
@@ -229,7 +229,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "3533c7118db4f088ba07145fd9535489f2238a9d612253b7f61206ad906f6b2e"
+      "sha256": "afeff6c99d0dccc5e5463069b31cfcaf89f7e982ff7b7392977efb25a9f774ac"
     }
   ]
 }

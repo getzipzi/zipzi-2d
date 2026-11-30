@@ -402,7 +402,7 @@ impl Document {
 
     pub fn import_spine(path: &Path) -> Result<(Self, Vec<String>)> {
         let (mut doc, notices) =
-            Self::load_document(path, Some(zipzi_contract::kernel_wire::ImportFormat::Spine))?;
+            Self::load_document(path, Some(crate::ImportSettings::default().spine_format()))?;
         doc.import_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
         Ok((doc, notices))
     }

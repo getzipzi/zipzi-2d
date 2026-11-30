@@ -160,6 +160,35 @@ pub(super) fn decode_wire<
         .motions
         .iter()
         .filter_map(|clip| clip.skeletal.as_ref());
+    if version < 42 {
+        let has_mesh_orders = |motion: &zipzi_core::skeleton::SkeletalMotion| {
+            motion
+                .channels
+                .draw_order
+                .keys
+                .iter()
+                .any(|k| !k.mesh_values.is_empty())
+        };
+        if !input.hierarchy_order.mesh_bone_owners.is_empty()
+            || motions.clone().any(has_mesh_orders)
+            || input
+                .rig
+                .iter()
+                .flat_map(|rig| rig.clips.values())
+                .flat_map(|clip| &clip.draw_order)
+                .any(|key| !key.mesh_values.is_empty())
+            || input
+                .expressions
+                .iter()
+                .filter_map(|e| e.source_scene())
+                .any(|scene| scene.skeletal.as_ref().is_some_and(has_mesh_orders))
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Mesh draw-order targets and bone-tree owners require document v42",
+            ));
+        }
+    }
     if version < 41 && contains_spine_bezier(&input) {
         return Err(Status::error(
             "INVALID_PROJECT",

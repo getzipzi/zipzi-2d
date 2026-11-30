@@ -335,6 +335,9 @@ impl Model<'_> {
         let mut hierarchy = self.hierarchy_order().clone();
         hierarchy.organization.retain(|id| !selected.contains(id));
         hierarchy.deformation.retain(|id| !selected.contains(id));
+        hierarchy
+            .mesh_bone_owners
+            .retain(|mesh, _| !selected.contains(mesh));
         hierarchy.glues.retain(|id| !selected.contains(id));
         plan.domain.delta.hierarchy = Some(hierarchy);
         if closure.iter().any(|id| self.get_mesh(id).is_some()) {

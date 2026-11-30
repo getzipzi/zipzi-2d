@@ -327,9 +327,7 @@ impl EditorView {
             }
             MenuItem::action(label, RunCommand::targeted(command))
                 .disabled(
-                    (modal
-                        && !(self.welcome.is_some()
-                            && matches!(id, CommandId::New | CommandId::Open | CommandId::Quit)))
+                    (modal && !(self.welcome.is_some() && crate::ui::welcome::allows_command(id)))
                         || !state.enabled
                         || (text && id == CommandId::DeleteObject),
                 )
@@ -346,6 +344,7 @@ impl EditorView {
         cx.set_menus([
             Menu::new(t!("app.title")).items([
                 MenuItem::action(t!("app.about"), About),
+                item(CommandId::Settings),
                 MenuItem::action(t!("welcome.show"), ShowWelcome).disabled(modal),
                 MenuItem::action(t!("updates.check"), CheckUpdates).disabled(modal),
                 MenuItem::submenu(

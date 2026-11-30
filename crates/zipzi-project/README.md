@@ -58,7 +58,7 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39 and 41. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 39 and 41 through 42. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
 Save As atomically write document v41. New Spine imports store the two Bézier controls for each curved
@@ -76,8 +76,11 @@ Projects with legacy skeletal attachment records (v25–v37) are rejected on ope
 Imported packed deforms and native Mesh edits retain
 their individual tracks when they target the same Mesh.
 
-Slots store their numeric setup draw order. Stepped keys store
-values by Slot ID. Opening v36 or earlier converts setup indices and keyed
+Slots store their numeric setup draw order. Stepped keys store priorities by Slot ID in
+`values` and by independent Mesh ID in `mesh_values` (v42). Each key replaces both
+override maps. A Mesh with no override uses its ordinary evaluated priority.
+For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its Bone
+in the tree while its geometry stays in model space. Opening v36 or earlier converts setup indices and keyed
 permutations to the same priorities. Mesh and Transform records
 use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
 or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.

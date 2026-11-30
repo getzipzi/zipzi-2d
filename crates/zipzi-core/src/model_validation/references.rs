@@ -20,6 +20,24 @@ impl Model<'_> {
                 );
             }
         }
+        if self.get_mesh(id).is_some() {
+            refs.extend(
+                self.motion_order()
+                    .iter()
+                    .filter(|key| {
+                        self.get_motion(key)
+                            .and_then(|m| m.skeletal.as_ref())
+                            .is_some_and(|s| {
+                                s.channels
+                                    .draw_order
+                                    .keys
+                                    .iter()
+                                    .any(|key| key.mesh_values.contains_key(id))
+                            })
+                    })
+                    .cloned(),
+            );
+        }
         for m in self.content.mesh_order {
             if self.content.meshes.get(m).unwrap().texture_asset_id == id {
                 refs.push(m.clone());

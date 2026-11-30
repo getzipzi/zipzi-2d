@@ -96,6 +96,9 @@ impl Model<'_> {
         };
         if members(&original) != members(&order) || !plan.delta.parents.is_empty() {
             let mut hierarchy = self.hierarchy_order().clone();
+            for (id, _) in &plan.delta.parents {
+                hierarchy.mesh_bone_owners.remove(id);
+            }
             hierarchy.organization = order;
             plan.delta.hierarchy = Some(hierarchy);
         }

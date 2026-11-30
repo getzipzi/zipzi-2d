@@ -114,6 +114,7 @@ class ImportFormat(StrEnum):
     CUBISM = 'cubism'
     PSD_EDITABLE_MASKS = 'psd_editable_masks'
     SPINE = 'spine'
+    SPINE_MERGE_SINGLE_MESH_SLOTS = 'spine_merge_single_mesh_slots'
 
 class Operation(Value):
     """Operation variants; inspect subclasses for constructors.

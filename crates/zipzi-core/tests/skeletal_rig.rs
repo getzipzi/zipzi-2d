@@ -1526,9 +1526,16 @@ fn drawing_members_share_slot_priority_across_skins_empty_slots_and_stepped_pose
         let skin = id(19);
         for skin_id in [None, Some(skin.as_str())] {
             let displayed_mesh = if skin_id.is_none() { 20 } else { 21 };
-            for value in [600, 500, 450, -200] {
+            for (value, scarf_order) in [
+                (600, 500),
+                (500, 500),
+                (450, 500),
+                (-200, -2000),
+                (4000, 5000),
+            ] {
                 let channels = RigPoseChannels {
                     draw_order: [(id(10), value)].into(),
+                    mesh_draw_order: [(id(23), scarf_order)].into(),
                     ..Default::default()
                 };
                 let pose = RigPoseInput {
@@ -1541,8 +1548,10 @@ fn drawing_members_share_slot_priority_across_skins_empty_slots_and_stepped_pose
                     .is_ok());
                 let hand = draw(&frame, displayed_mesh);
                 let scarf = draw(&frame, 23);
-                let in_front = value > 500 || (legacy && value == 500 && displayed_mesh == 20);
+                let in_front =
+                    value > scarf_order || (legacy && value == scarf_order && displayed_mesh == 20);
                 assert_eq!(hand.draw_order, value);
+                assert_eq!(scarf.draw_order, scarf_order);
                 assert_eq!(hand.render_order > scarf.render_order, in_front);
                 let [(DrawingMember::Group { group, .. }, _)] =
                     layout.drawing_members(0, &frame)[..]

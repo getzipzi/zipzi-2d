@@ -10,6 +10,13 @@ use zipzi_editor_core::CommandId;
 
 use super::compact;
 
+pub(crate) fn allows_command(id: CommandId) -> bool {
+    matches!(
+        id,
+        CommandId::New | CommandId::Open | CommandId::Settings | CommandId::Quit
+    )
+}
+
 impl EditorView {
     pub(crate) fn dismiss_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.welcome.take().is_some() {
@@ -112,10 +119,7 @@ impl Render for WelcomePanel {
             .test_support()
             .on_action(
                 cx.listener(|this, action: &crate::actions::RunCommand, window, cx| {
-                    if matches!(
-                        action.id,
-                        CommandId::New | CommandId::Open | CommandId::Quit
-                    ) {
+                    if allows_command(action.id) {
                         _ = this.owner.update(cx, |view, cx| {
                             view.dismiss_welcome(window, cx);
                             view.run_command(action.id, window, cx);

@@ -215,6 +215,7 @@ impl Model<'_> {
             self.authoring_unlocked(id)?;
             plan.copied.insert(id.clone(), new_id());
         }
+        let mut hierarchy = self.hierarchy_order().clone();
         let map = &mut plan.copied;
         let mut mesh_runtime: HashSet<_> = self
             .mesh_order()
@@ -277,6 +278,13 @@ impl Model<'_> {
                 }
                 for mask in &mut m.masks {
                     *mask = mapped(map, mask);
+                }
+                if let Some(owner) = self.hierarchy_order().mesh_bone_owners.get(id) {
+                    if self.bone_part(owner) == Some(m.part_id.as_str()) {
+                        hierarchy
+                            .mesh_bone_owners
+                            .insert(m.id.clone(), owner.clone());
+                    }
                 }
                 plan.delta.meshes.push(m);
             } else if let Some(t) = self.get_transform(id) {
@@ -460,7 +468,6 @@ impl Model<'_> {
                 .filter(|id| !roots.contains(id))
                 .map(|id| map[id].clone()),
         );
-        let mut hierarchy = self.hierarchy_order().clone();
         hierarchy.organization = order;
         for id in &self.hierarchy_order().deformation {
             if let Some(new) = map.get(id) {
@@ -627,6 +634,9 @@ impl Model<'_> {
             .unwrap_or_else(|| self.hierarchy_order().clone());
         hierarchy.organization.retain(|id| !removed.contains(id));
         hierarchy.deformation.retain(|id| !removed.contains(id));
+        hierarchy
+            .mesh_bone_owners
+            .retain(|mesh, _| !removed.contains(mesh));
         plan.delta.hierarchy = Some(hierarchy);
         if plan
             .delta

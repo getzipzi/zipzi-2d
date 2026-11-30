@@ -44,6 +44,38 @@ impl Model<'_> {
         report: &mut DeletionReport,
         control: &ConversionControl,
     ) -> Result<(), Status> {
+        let removed_meshes: HashSet<_> = removed
+            .keys()
+            .filter(|o| o.kind == DeletionKind::Mesh)
+            .map(|o| o.id.as_str())
+            .collect();
+        if removed_meshes.is_empty() {
+            return Ok(());
+        }
+        for id in self.motion_order() {
+            control.checkpoint()?;
+            if removed.contains_key(&object(DeletionKind::Motion, id)) {
+                continue;
+            }
+            if let Some(mesh) = self
+                .get_motion(id)
+                .and_then(|m| m.skeletal.as_ref())
+                .and_then(|s| {
+                    s.channels
+                        .draw_order
+                        .keys
+                        .iter()
+                        .flat_map(|key| key.mesh_values.keys())
+                        .find(|mesh| removed_meshes.contains(mesh.as_str()))
+                })
+            {
+                report.structural_blockers.push(DeletionStructuralBlocker {
+                    object_id: id.clone(),
+                    code: "MESH_DRAW_ORDER_IN_USE".into(),
+                    reason: format!("Action {id} animates the draw order of Mesh {mesh}"),
+                });
+            }
+        }
         let Some(rig) = self.content.rig else {
             return Ok(());
         };

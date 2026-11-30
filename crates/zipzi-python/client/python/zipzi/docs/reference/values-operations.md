@@ -294,6 +294,7 @@ ImportFormat choices.
 | `CUBISM` | `'cubism'` |  |
 | `PSD_EDITABLE_MASKS` | `'psd_editable_masks'` | PSD artwork with editable bitmap-mask meshes and original layer pixels. |
 | `SPINE` | `'spine'` |  |
+| `SPINE_MERGE_SINGLE_MESH_SLOTS` | `'spine_merge_single_mesh_slots'` | Spine data with losslessly mergeable single-mesh slots folded into bone children. |
 
 <a id="zipzi-values-operation"></a>
 

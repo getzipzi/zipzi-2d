@@ -207,6 +207,11 @@ fn include_bone_meshes(model: &zipzi_core::state::DocumentState, scope: &mut Has
         .map(|bone| bone.id.clone())
         .collect();
 
+    for (mesh, bone) in &model.hierarchy_order().mesh_bone_owners {
+        if bones.contains(bone) {
+            scope.insert(ObjectRef::new(ObjectKind::Mesh, mesh));
+        }
+    }
     // A skinned mesh lives in model space, so it has no bone parent in the canvas index.
     for id in model.mesh_order() {
         let Some(skin) = model.mesh(id).and_then(|mesh| mesh.skinning.as_ref()) else {

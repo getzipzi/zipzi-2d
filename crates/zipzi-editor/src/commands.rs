@@ -215,6 +215,7 @@ impl EditorView {
                 CommandId::AnimationWorkspace => {
                     self.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, window, cx)
                 }
+                CommandId::Settings => self.open_settings(window, cx),
                 CommandId::Open => self.open(window, cx),
                 CommandId::ImportModel3 => self.import(ImportKind::Model3, window, cx),
                 CommandId::ImportSpine => self.import(ImportKind::Spine, window, cx),

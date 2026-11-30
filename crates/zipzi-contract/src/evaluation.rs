@@ -204,6 +204,9 @@ pub struct DrawableFrame {
     /// Slot priorities in document Slot order.
     #[serde(default)]
     pub slot_draw_orders: Vec<i32>,
+    /// Explicit priorities for independent Meshes in drawable order. Empty when no override is active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mesh_draw_orders: Vec<Option<i32>>,
     #[serde(default)]
     /// Index within each Slot’s own members, or None for an empty selection.
     pub slot_members: Vec<Option<usize>>,

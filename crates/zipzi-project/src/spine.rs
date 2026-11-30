@@ -13,6 +13,15 @@ pub use zipzi_spine::*;
 impl ProjectImporter {
     /// Import a skeleton and retain its image resources with the frozen document.
     pub fn import_spine(&self, path: &Path) -> Result<ImportedProject, Status> {
+        self.import_spine_with_options(path, false)
+    }
+
+    /// Import a fresh project, optionally folding eligible slots into their only mesh.
+    pub fn import_spine_with_options(
+        &self,
+        path: &Path,
+        merge_single_mesh_slots: bool,
+    ) -> Result<ImportedProject, Status> {
         let source = SpineSource::open(path)?;
         let uid = || uuid::Uuid::new_v4().to_string();
         let part = uid();
@@ -66,7 +75,13 @@ impl ProjectImporter {
                 std::collections::HashSet::new(),
             )
         };
-        import_animation(&mut draft, part.into(), &source.data, &regions)?;
+        import_animation_with_options(
+            &mut draft,
+            part.into(),
+            &source.data,
+            &regions,
+            merge_single_mesh_slots,
+        )?;
         let document = draft.freeze()?.state;
         let resources = ResourceView::default().with_images(images);
         let (document, resources) = if atlas_assets.is_empty() {

@@ -12,6 +12,16 @@
 
 `Cloak_6_idle` 是独立的蒙皮样例。它位于 `hood_center` 的 Slot 下，Mesh 受多根骨骼影响。暂存原型会保留它的 Slot。即使先支持动态排序，这个 Mesh 仍需解决树归属与几何空间的区别。两个样例应分开验收。[网格导入](../../crates/zipzi-spine/src/regions.rs)
 
+## v42 实测
+
+同一份 `char000202.skel` 分别开关合并导入，保存为 v42 后重新打开。Slot 从 132 个降到 78 个，Mesh 均为 140 个。54 个合并项里有 53 个 Mesh 保留蒙皮绑定。源 Slot `Cloak_6_idle` 的唯一成员名为 `Cloak_6`，合并后树归属仍为 `hood_center`。源 Slot `leg_R_2` 的绘制优先级由其同名 Mesh 接收。
+
+保留的 78 个 Slot 按首个适用原因计数：2 个为空，10 个有多个成员，7 个在 setup 隐藏，41 个有附件切换轨，16 个有颜色轨，2 个使用导入的 packed deform 轨。最后两个是 `Cloak_7_idle` 和 `Cloak_4`，现有 packed deform 轨通过 Slot 成员绑定几何。
+
+按 30 fps 采样两条动作，并加入换序键前后相邻的浮点时间。setup、`idle` 的 102 个时刻以及 `motion` 的 56 个时刻，全部 Mesh 的优先级、渲染序号、可见性及整份绘制命令列表一致。顶点坐标按每轴 0.0001 个模型单位比较。两条换序键各保留 78 个 Slot 条目并改写了 54 个 Mesh 条目。
+
+复测命令为 `cargo test --locked -p zipzi-project --test spine_workflows char000202_merged -- --ignored --nocapture`。[完整模型回归](../../crates/zipzi-project/tests/spine_workflows.rs)
+
 ## 候选识别与处理
 
 在一个导入草稿中完成下面的操作。先扫描全部皮肤、动作和约束建立引用表，再确定映射，避免实体删除顺序影响后续判断。

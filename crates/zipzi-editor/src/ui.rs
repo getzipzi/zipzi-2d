@@ -9,6 +9,7 @@ pub(crate) mod manual_mesh;
 pub(crate) mod mesh_generation;
 pub(crate) mod object_identity;
 pub(crate) mod property_details;
+mod settings_dialog;
 pub(crate) mod slide_number_input;
 pub(crate) mod welcome;
 

@@ -1502,6 +1502,12 @@ zoom_in = "拡大"
 zoom_out = "縮小"
 fit = "画面に合わせる"
 
+[settings]
+title = "環境設定"
+import = "インポート設定"
+merge_spine_slots = "メッシュが1つの Spine スロットを統合"
+merge_spine_hint = "次回の Spine インポート時に、見た目やアニメーションを維持できる場合はスロットを取り除き、メッシュをボーンの直下に配置します。"
+
 [transfer]
 psd_hint = "デフォルトのパラメータ姿勢で、ArtMeshごとにラスターレイヤーを出力します。リグとアニメーションは含まれません。未対応の効果は出力後に通知されます。"
 settings = "エクスポート設定"

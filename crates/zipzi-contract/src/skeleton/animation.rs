@@ -111,6 +111,9 @@ pub struct DrawOrderKey {
     pub time: f32,
     /// Stepped draw_order values by Slot ID. Omitted slots use their setup value.
     pub values: BTreeMap<String, i32>,
+    /// Stepped absolute priorities by independent Mesh ID. Omitted Meshes use their evaluated order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mesh_values: BTreeMap<String, i32>,
 }
 
 impl<'de> Deserialize<'de> for DrawOrderKey {
@@ -126,12 +129,21 @@ impl<'de> Deserialize<'de> for DrawOrderKey {
         #[derive(Deserialize)]
         #[serde(untagged, deny_unknown_fields)]
         enum Orders {
-            Numeric { values: BTreeMap<String, i32> },
-            Legacy { slots: Vec<String> },
+            Numeric {
+                values: BTreeMap<String, i32>,
+                #[serde(default)]
+                mesh_values: BTreeMap<String, i32>,
+            },
+            Legacy {
+                slots: Vec<String>,
+            },
         }
         let Wire { id, time, orders } = Wire::deserialize(deserializer)?;
-        let values = match orders {
-            Orders::Numeric { values } => values,
+        let (values, mesh_values) = match orders {
+            Orders::Numeric {
+                values,
+                mesh_values,
+            } => (values, mesh_values),
             Orders::Legacy { slots } => {
                 let mut values = BTreeMap::new();
                 for (rank, slot) in slots.into_iter().enumerate() {
@@ -139,10 +151,15 @@ impl<'de> Deserialize<'de> for DrawOrderKey {
                         return Err(serde::de::Error::custom("Duplicate slot in draw order"));
                     }
                 }
-                values
+                (values, BTreeMap::new())
             }
         };
-        Ok(Self { id, time, values })
+        Ok(Self {
+            id,
+            time,
+            values,
+            mesh_values,
+        })
     }
 }
 

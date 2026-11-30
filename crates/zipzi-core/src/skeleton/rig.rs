@@ -25,6 +25,7 @@ pub struct RigPoseChannels {
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub colors: HashMap<String, [f32; 4]>,
     pub draw_order: std::collections::BTreeMap<String, i32>,
+    pub mesh_draw_order: std::collections::BTreeMap<String, i32>,
     pub source_deforms: HashMap<String, Vec<f32>>,
     pub deforms: HashMap<String, Vec<f32>>,
 }

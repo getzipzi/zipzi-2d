@@ -232,7 +232,7 @@ impl SkeletalSample<'_> {
         }
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum TrackTarget<'a> {
     Motion(&'a MotionTrackTarget),
     Bone(&'a str),
@@ -240,11 +240,14 @@ enum TrackTarget<'a> {
     Constraint(&'a str),
     Mesh(&'a str),
     Member(&'a str),
-    DrawOrder,
+    DrawOrder {
+        slots: std::collections::BTreeSet<&'a str>,
+        meshes: std::collections::BTreeSet<&'a str>,
+    },
 }
 
 impl TrackTarget<'_> {
-    fn exists(self, document: &DocumentState) -> bool {
+    fn exists(&self, document: &DocumentState) -> bool {
         match self {
             Self::Motion(MotionTrackTarget::Parameter { parameter_id }) => {
                 document.parameter(parameter_id).is_some()
@@ -258,7 +261,12 @@ impl TrackTarget<'_> {
             Self::Constraint(id) => document.skeletal_constraint(id).is_some(),
             Self::Mesh(id) => document.mesh(id).is_some(),
             Self::Member(id) => document.slot_member(id).is_some(),
-            Self::DrawOrder => true,
+            Self::DrawOrder { slots, meshes } => {
+                slots.iter().all(|id| document.slot(id).is_some())
+                    && meshes.iter().all(|id| {
+                        document.mesh(id).is_some() && document.slot_for_mesh(id).is_none()
+                    })
+            }
         }
     }
 }
@@ -326,10 +334,25 @@ fn skeletal_track_targets<'a>(
             };
             (track.id.as_str(), target)
         }))
-        .chain(
-            (!channels.draw_order.id.is_empty())
-                .then_some((channels.draw_order.id.as_str(), TrackTarget::DrawOrder)),
-        )
+        .chain((!channels.draw_order.id.is_empty()).then(|| {
+            (
+                channels.draw_order.id.as_str(),
+                TrackTarget::DrawOrder {
+                    slots: channels
+                        .draw_order
+                        .keys
+                        .iter()
+                        .flat_map(|key| key.values.keys().map(String::as_str))
+                        .collect(),
+                    meshes: channels
+                        .draw_order
+                        .keys
+                        .iter()
+                        .flat_map(|key| key.mesh_values.keys().map(String::as_str))
+                        .collect(),
+                },
+            )
+        }))
 }
 
 impl SkeletalClip {
@@ -636,6 +659,7 @@ impl SkeletalClip {
         let order = &data.draw_order.keys;
         if let Some(i) = at(order, time, |k| k.time) {
             channels.draw_order.clone_from(&order[i].values);
+            channels.mesh_draw_order.clone_from(&order[i].mesh_values);
         }
         for (id, track) in &data.sequences {
             if let Some(index) = sequence_frame(
@@ -874,6 +898,7 @@ impl<'a> SkeletalSample<'a> {
         if w >= 0.5 {
             self.slots = other.slots;
             a.draw_order = b.draw_order;
+            a.mesh_draw_order = b.mesh_draw_order;
             a.sequences = b.sequences;
             a.skins = b.skins;
         }

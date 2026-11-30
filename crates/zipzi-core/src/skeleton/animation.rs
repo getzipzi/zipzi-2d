@@ -78,7 +78,7 @@ pub(crate) fn validate_clips(
             && (!clip.scalars.is_empty()
                 || !clip.attachments.is_empty()
                 || !clip.physics_resets.is_empty()
-                || !clip.draw_order.keys.is_empty()
+                || clip.draw_order.keys.iter().any(|k| !k.values.is_empty())
                 || !clip.sequences.is_empty())
         {
             return Err(Status::error(
@@ -129,6 +129,12 @@ pub(crate) fn validate_clips(
         for k in &clip.draw_order.keys {
             if k.values.keys().any(|id| !slots.contains_key(id)) {
                 return Err(invalid("Unknown draw order slot"));
+            }
+            if k.mesh_values
+                .keys()
+                .any(|id| doc.get_mesh(id).is_none() || attachments.contains_key(id.as_str()))
+            {
+                return Err(invalid("Draw order target must be an independent Mesh"));
             }
         }
         for (id, track) in &clip.sequences {

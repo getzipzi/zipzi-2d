@@ -1107,6 +1107,12 @@ hint_brush_size = "笔刷大小"
 hint_lasso_select = "套索选择"
 hint_box_select = "框选"
 
+[settings]
+title = "偏好设置"
+import = "导入设置"
+merge_spine_slots = "合并只有一个网格的 Spine 插槽"
+merge_spine_hint = "下次导入 Spine 时，如果移除插槽能保留外观和动画，就将它唯一的网格直接放到骨骼下。"
+
 [transfer]
 psd_hint = "按默认参数姿态导出，每个 ArtMesh 为一个栅格图层。不包含绑定与动画；不支持的效果会在导出后提示。"
 settings = "导出设置"

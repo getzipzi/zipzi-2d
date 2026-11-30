@@ -6334,6 +6334,19 @@
             }
           },
           "skip": false
+        },
+        {
+          "default": {},
+          "doc": "Stepped absolute priorities by independent Mesh ID. Omitted Meshes use their evaluated order.",
+          "name": "mesh_values",
+          "rust_name": "mesh_values",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "i32"
+            }
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",
@@ -7535,6 +7548,13 @@
           "form": "unit",
           "name": "spine",
           "rust_name": "Spine"
+        },
+        {
+          "doc": "Spine data with losslessly mergeable single-mesh slots folded into bone children.",
+          "fields": [],
+          "form": "unit",
+          "name": "spine_merge_single_mesh_slots",
+          "rust_name": "SpineMergeSingleMeshSlots"
         }
       ]
     },

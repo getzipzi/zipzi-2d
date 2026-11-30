@@ -151,6 +151,13 @@ impl SaveCompletion {
 
 impl Editor {
     pub fn prepare_load(&mut self, request: LoadRequest) -> Result<Option<LoadTask>> {
+        self.prepare_load_with_settings(request, Default::default())
+    }
+    pub fn prepare_load_with_settings(
+        &mut self,
+        request: LoadRequest,
+        settings: crate::ImportSettings,
+    ) -> Result<Option<LoadTask>> {
         ensure!(!self.exiting, "Workspace is closing");
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
@@ -198,7 +205,7 @@ impl Editor {
                 host.client_id(),
                 version,
                 &path,
-                zipzi_contract::kernel_wire::ImportFormat::Spine,
+                settings.spine_format(),
                 Default::default(),
             ),
             LoadRequest::Psd(path) => host.write().start_import(

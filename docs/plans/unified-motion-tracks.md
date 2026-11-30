@@ -36,20 +36,14 @@
 | 变形 | Mesh 或控制形状，保留目标允许的键载荷 | 区分来源空间的逐影响项偏移与原生顶点偏移，保留顶点及影响项身份、共享变形来源和求值顺序。 |
 | 物理重置 | 约束与触发时间 | 保留跨越关键帧、循环和 seek 的既有语义。普通 MotionEvent 继续由 clip 的事件集合持有。 |
 
-下面以 `char000202` 的一次换序说明拟议的序列化形状。示例只摘出一个键的两个条目，用可读名字代替 UUID。示意未来的一种合法状态：腿是独立 Mesh，披风仍由 Slot 控制。
+v42 的 `draw_order` 轨沿用原轨道与关键帧 ID。`values` 按 Slot ID 存储绝对优先级，新增的 `mesh_values` 按独立 Mesh ID 存储同类数值。读入旧键时，Mesh 覆盖表默认为空。下面摘取一个键的两个条目，并用对象名代替 UUID。
 
 ```json
 {
-  "id": "<原绘制顺序轨 ID>",
-  "kind": "draw_order",
-  "keys": [{
-    "id": "<原 0.4 秒键 ID>",
-    "time": 0.40000004,
-    "values": [
-      {"target": {"kind": "mesh", "id": "<leg_R_2 的 Mesh ID>"}, "priority": 17},
-      {"target": {"kind": "slot", "id": "<Cloak_shoulder_(L)_1 的 Slot ID>"}, "priority": 5}
-    ]
-  }]
+  "id": "<原 0.4 秒键 ID>",
+  "time": 0.40000004,
+  "values": {"<保留的 Slot ID>": 5},
+  "mesh_values": {"<leg_R_2 的 Mesh ID>": 17}
 }
 ```
 

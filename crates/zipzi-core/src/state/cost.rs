@@ -158,7 +158,7 @@ fields! {
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
-    crate::skeleton::DrawOrderKey => [id, values];
+    crate::skeleton::DrawOrderKey => [id, values, mesh_values];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
     crate::skeleton::MeshSkinning => [vertices];
     crate::skeleton::MeshSkinVertex => [influences];
@@ -275,7 +275,7 @@ fields! {
 
  AssetRecord=>[id,name,content];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
- HierarchyOrder=>[organization,deformation,glues];
+ HierarchyOrder=>[organization,deformation,glues,mesh_bone_owners];
  Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
  Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];

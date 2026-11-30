@@ -160,6 +160,16 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
             }
         }
     }
+    let mut mesh_bounds = HashMap::<&str, (i32, i32)>::new();
+    for motion in doc.skeletal_motions() {
+        for key in &motion.channels.draw_order.keys {
+            for (id, &value) in &key.mesh_values {
+                let bounds = mesh_bounds.entry(id).or_insert((value, value));
+                bounds.0 = bounds.0.min(value);
+                bounds.1 = bounds.1.max(value);
+            }
+        }
+    }
     for group in &mut groups {
         let mut lo = group.min_order as f32;
         let mut hi = group.max_order as f32;
@@ -178,6 +188,10 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
             if let Some(mesh) = doc.get_mesh(id) {
                 let base = mesh.draw_order.unwrap_or(mesh_slots[id.as_str()] as f32);
                 add(base);
+                if let Some(&(min, max)) = mesh_bounds.get(id.as_str()) {
+                    add(min as f32);
+                    add(max as f32);
+                }
                 if let Some(binding) = doc.binding_for_mesh(id) {
                     for form in &binding.keyforms {
                         add(form.draw_order.unwrap_or(base));

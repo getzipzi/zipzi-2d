@@ -202,6 +202,9 @@ impl ObjectIndex {
                     parent_kind(x.parent_id.as_ref()),
                     x.parent(),
                 );
+                if let Some(bone) = m.hierarchy_order().mesh_bone_owners.get(id) {
+                    s.ref_edge(&r, R::RigParent, K::Bone, bone);
+                }
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
                 for mask in &x.masks {
                     s.ref_edge(&r, R::Mask, K::Mesh, mask);

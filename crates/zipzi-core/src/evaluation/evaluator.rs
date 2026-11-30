@@ -307,6 +307,31 @@ fn evaluate_into(
         return status;
     }
     record_stage!(transforms);
+    state.frame.mesh_draw_orders.clear();
+    if let Some(channels) = pose.channels {
+        if !channels.mesh_draw_order.is_empty() {
+            state
+                .frame
+                .mesh_draw_orders
+                .resize(layout.meshes.len(), None);
+        }
+        if prepared.rig.is_none() && !channels.draw_order.is_empty() {
+            return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
+        }
+        for (id, order) in &channels.mesh_draw_order {
+            let Some(&index) = layout.meshes.get(id) else {
+                return Status::error("INVALID_DRAW_ORDER", id);
+            };
+            if prepared
+                .rig
+                .as_ref()
+                .is_some_and(|rig| rig.mesh_slot(index).is_some())
+            {
+                return Status::error("INVALID_DRAW_ORDER", id);
+            }
+            state.frame.mesh_draw_orders[index] = Some(*order);
+        }
+    }
     state.frame.slot_members.clear();
     state.frame.slot_draw_orders.clear();
     if let Some(rig) = &prepared.rig {

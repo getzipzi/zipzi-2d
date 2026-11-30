@@ -366,6 +366,12 @@ impl DocumentBuilder {
                 .map(|r| r.object.id.clone())
                 .collect();
             candidate.remove_bone_records(&bone_ids);
+            if !candidate.hierarchy_order().mesh_bone_owners.is_empty() {
+                candidate
+                    .hierarchy_order_mut()
+                    .mesh_bone_owners
+                    .retain(|mesh, bone| !scene_ids.contains(mesh) && !bone_ids.contains(bone));
+            }
             let mask_owners: BTreeSet<_> = report
                 .rewritten
                 .iter()

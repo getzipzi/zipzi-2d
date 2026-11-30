@@ -397,6 +397,40 @@ fn test_blendshape_evaluation() {
     assert_eq!(mesh_a.positions[1], Vec2::new(12.5, 5.0));
     assert_eq!(mesh_a.draw_order, 25);
 
+    // An explicit independent Mesh order wins over the live BlendShape.
+    // Removing the override on the same evaluator restores the sampled order.
+    let channels = zipzi_core::skeleton::RigPoseChannels {
+        mesh_draw_order: [(MESH_A.to_owned(), -65)].into(),
+        ..Default::default()
+    };
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let pose = zipzi_core::skeleton::RigPoseInput {
+        channels: Some(&channels),
+        ..Default::default()
+    };
+    assert!(evaluator
+        .evaluate_rig(&doc, &preview, pose, &mut frame)
+        .is_ok());
+    assert_eq!(
+        frame
+            .drawables
+            .iter()
+            .find(|d| d.id == MESH_A)
+            .unwrap()
+            .draw_order,
+        -65
+    );
+    assert!(evaluator.evaluate(&doc, &preview, &mut frame).is_ok());
+    assert_eq!(
+        frame
+            .drawables
+            .iter()
+            .find(|d| d.id == MESH_A)
+            .unwrap()
+            .draw_order,
+        25
+    );
+
     // Case 4: PARAM_BS = 1.0, constraint param_bs2 = 0.5 (halfway between 0 and 1 -> weight 0.5)
     // Effective weight = 1.0 * 0.5 = 0.5 -> delta is (2.5, 5.0)
     preview.insert(PARAM_BS.to_string(), 1.0);

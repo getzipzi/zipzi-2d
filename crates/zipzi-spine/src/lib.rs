@@ -7,7 +7,10 @@ mod source;
 pub use atlas::{atlas_pages, resolve_atlas_regions};
 pub use source::SpineSource;
 mod clips;
-pub use clips::{import_animation, import_animation as import_fk_animation};
+mod merge_slots;
+pub use clips::{
+    import_animation, import_animation as import_fk_animation, import_animation_with_options,
+};
 mod mesh;
 mod properties;
 mod regions;

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use zipzi_animation::skeletal::{AttachmentKey, BoneChannel, SkeletalClip, SkeletalEvent};
 use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
-use super::{regions::import_normalized_setup, regions::invalid, ResolvedRegion};
+use super::{regions::build_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
     AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve, ScalarSegment,
     ScalarTrack, SkeletalChannels, SkeletalMotion, Skeleton,
@@ -83,6 +83,7 @@ struct ColorKey {
 fn order_key(rig: &Skeleton, k: OrderKey) -> Result<DrawOrderKey, Status> {
     if k.offsets.is_empty() {
         return Ok(DrawOrderKey {
+            mesh_values: Default::default(),
             id: String::new(),
             time: k.time,
             values: BTreeMap::new(),
@@ -112,6 +113,7 @@ fn order_key(rig: &Skeleton, k: OrderKey) -> Result<DrawOrderKey, Status> {
     }
     let mut others = (0..rig.slots.len()).filter(|i| !moved[*i]);
     Ok(DrawOrderKey {
+        mesh_values: Default::default(),
         id: String::new(),
         time: k.time,
         values: ranks
@@ -292,12 +294,20 @@ pub fn import_animation(
     data: impl AsRef<[u8]>,
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
-    let mut draft = builder.clone();
+    import_animation_with_options(builder, part_id, data, regions, false)
+}
+
+/// Fold eligible single-mesh slots into bone children and retarget their stepped draw orders.
+pub fn import_animation_with_options(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    data: impl AsRef<[u8]>,
+    regions: &HashMap<String, ResolvedRegion>,
+    merge_single_mesh_slots: bool,
+) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let normalized = super::compat::normalize_data(data.as_ref())?;
     let json = normalized.as_ref();
-    import_normalized_setup(&mut draft, part_id, json, regions)?;
-    let document = draft.preview()?;
-    let rig = document.rig().expect("imported setup");
+    let (mut draft, mut rig) = build_normalized_setup(builder, &part_id, json, regions)?;
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
     let fps = source
@@ -308,7 +318,7 @@ pub fn import_animation(
     if !fps.is_finite() || fps <= 0. {
         return Err(invalid("skeleton.fps", "expected positive fps"));
     }
-    let mut definitions = BTreeMap::new();
+    let mut motions = Vec::new();
     for (name, clip) in source.animations {
         let path = format!("animations.{name}");
         if let Some(key) = clip.other.keys().next() {
@@ -395,15 +405,15 @@ pub fn import_animation(
         for (id, groups) in clip.path {
             for (kind, keys) in groups {
                 constraint_tracks(
-                    rig,
+                    &rig,
                     &format!("path.{kind}"),
                     BTreeMap::from([(id.clone(), keys)]),
                     &mut tracks,
                 )?;
             }
         }
-        constraint_tracks(rig, "ik", clip.ik, &mut tracks)?;
-        constraint_tracks(rig, "transform", clip.transform, &mut tracks)?;
+        constraint_tracks(&rig, "ik", clip.ik, &mut tracks)?;
+        constraint_tracks(&rig, "transform", clip.transform, &mut tracks)?;
         for (bone, timelines) in clip.bones {
             let index = rig
                 .bones
@@ -426,13 +436,11 @@ pub fn import_animation(
         }
 
         for (slot, timelines) in clip.slots {
-            let id = rig
+            let slot = rig
                 .slots
-                .iter()
+                .iter_mut()
                 .find(|record| record.name == slot)
-                .map(|record| &record.id)
                 .ok_or_else(|| invalid(&path, &format!("unknown slot {slot}")))?;
-            let mut slot = draft.slot(id).expect("admitted slot").clone();
             for (kind, keys) in timelines {
                 let path = format!("{path}.slots.{}.{kind}", slot.name);
                 if kind != "attachment" {
@@ -451,7 +459,7 @@ pub fn import_animation(
                             return placeholder.id.clone();
                         }
                         // An unbound placeholder clears this slot until a skin supplies an attachment.
-                        super::regions::add_placeholder(&mut slot, name)
+                        super::regions::add_placeholder(slot, name)
                     });
                     timeline.push(AttachmentKey {
                         id: String::new(),
@@ -465,12 +473,11 @@ pub fn import_animation(
                     keys: timeline,
                 });
             }
-            draft.replace_slot(slot)?;
         }
         tracks.draw_order.keys = clip
             .draw_order
             .into_iter()
-            .map(|k| order_key(rig, k))
+            .map(|k| order_key(&rig, k))
             .collect::<Result<_, _>>()?;
         for (skin, slots) in clip.attachments {
             let skin = rig
@@ -603,9 +610,8 @@ pub fn import_animation(
             );
         }
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
-        let motion_id = uuid::Uuid::new_v4().to_string();
-        draft.create_authored_motion(zipzi_core::document::MotionClip {
-            id: motion_id.clone(),
+        motions.push(zipzi_core::document::MotionClip {
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
             duration: tracks.duration().max(1. / fps).max(event_duration),
             fps,
@@ -624,8 +630,16 @@ pub fn import_animation(
                 binding_name: name.clone(),
                 channels: tracks.into(),
             }),
-        })?;
-        definitions.insert(name, motion_id);
+        });
+    }
+    if merge_single_mesh_slots {
+        super::merge_slots::merge(&mut draft, &mut rig, &mut motions)?;
+    }
+    draft.admit_imported_skeleton(part_id, rig)?;
+    let mut definitions = BTreeMap::new();
+    for motion in motions {
+        definitions.insert(motion.name.clone(), motion.id.clone());
+        draft.create_authored_motion(motion)?;
     }
     let document = draft.preview()?;
     let result = definitions

@@ -1108,6 +1108,12 @@ hint_brush_size = "Brush Size"
 hint_lasso_select = "Lasso Select"
 hint_box_select = "Box Select"
 
+[settings]
+title = "Preferences"
+import = "Import Settings"
+merge_spine_slots = "Merge single-mesh Spine slots"
+merge_spine_hint = "On subsequent Spine imports, place a lone mesh directly under its bone when the slot can be removed without changing its appearance or animation."
+
 [transfer]
 psd_hint = "Exports the default parameter pose as one raster layer per ArtMesh. Rigging and animation are omitted; unsupported effects are reported after export."
 settings = "Export Settings"

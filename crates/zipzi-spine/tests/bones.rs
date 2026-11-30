@@ -306,3 +306,149 @@ fn bone_display_is_keyed_by_identity_and_does_not_change_setup_fk() {
         [4., 0.]
     );
 }
+
+#[test]
+fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
+    use std::collections::HashMap;
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_core::{DrawableFrame, FrameEvaluator};
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
+    let source = r#"{
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root","x":3},{"name":"coat","parent":"root","skin":true}],
+        "slots":[
+            {"name":"back","bone":"root","attachment":"a"},
+            {"name":"eye","bone":"root","attachment":"b"},
+            {"name":"fixed","bone":"root","attachment":"c","color":"80ff40aa","blend":"additive"},
+            {"name":"color","bone":"root","attachment":"d"},
+            {"name":"optional","bone":"root","attachment":"e"},
+            {"name":"variants","bone":"root","attachment":"f"},
+            {"name":"requires-bone","bone":"coat","attachment":"g"},
+            {"name":"empty","bone":"root"},
+            {"name":"hidden","bone":"root"},
+            {"name":"weighted","bone":"root","attachment":"w"},
+            {"name":"rigid-bind","bone":"root","attachment":"r"},
+            {"name":"source","bone":"root","attachment":"s"},
+            {"name":"linked","bone":"root","attachment":"l"},
+            {"name":"sequence","bone":"root","attachment":"seq"}
+        ],
+        "skins":[
+            {"name":"default","attachments":{
+                "back":{"a":{"path":"tile","width":2,"height":2}},
+                "eye":{"b":{"path":"tile","width":2,"height":2}},
+                "fixed":{"c":{"type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1],"color":"40ff8080"}},
+                "color":{"d":{"path":"tile","width":2,"height":2}},
+                "variants":{"f":{"path":"tile","width":2,"height":2},"f2":{"path":"tile","width":4,"height":4}},
+                "requires-bone":{"g":{"path":"tile","width":2,"height":2}},
+                "hidden":{"h":{"path":"tile","width":2,"height":2}},
+                "weighted":{"w":{"type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[2,0,0,0,0.5,1,1,0,0.5,1,0,1,0,1,1,0,0,1,1]}},
+                "rigid-bind":{"r":{"type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[1,0,0,0,1,1,0,1,0,1,1,0,0,1,1]}},
+                "source":{"s":{"type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1]}},
+                "linked":{"l":{"type":"linkedmesh","path":"tile","slot":"source","source":"s"}},
+                "sequence":{"seq":{"width":2,"height":2,"path":"tile","sequence":{"count":1}}}
+            }},
+            {"name":"coat","bones":["coat"],"attachments":{"optional":{"e":{"path":"tile","width":2,"height":2}}}}
+        ],
+        "animations":{"move":{
+            "bones":{"root":{"translate":[{"x":1},{"time":1,"x":4}]}},
+            "slots":{"color":{"alpha":[{"value":1},{"time":1,"value":0}]},
+                     "eye":{"attachment":[{"time":1,"name":null}]}},
+            "drawOrder":[{"time":0.5,"offsets":[{"slot":"back","offset":1}]},{"time":1}]
+        }}
+    }"#;
+    let asset = "00000000-0000-4000-8000-000000000003";
+    let mut input = document().builder();
+    input
+        .create_asset(AssetRecord {
+            id: asset.into(),
+            name: "tile".into(),
+            content: AssetContent::Image {
+                resource: ResourceKey::new(),
+                width: 16,
+                height: 16,
+            },
+        })
+        .unwrap();
+    let image = ResolvedRegion::whole_image(asset.into());
+    let regions = HashMap::from([("tile".into(), image.clone()), ("tile1".into(), image)]);
+    let import = |merge| {
+        let mut draft = input.clone();
+        let mut clips =
+            import_animation_with_options(&mut draft, PART.into(), source, &regions, merge)
+                .unwrap();
+        (draft.freeze().unwrap().state, clips.remove("move").unwrap())
+    };
+    let (original, original_clip) = import(false);
+    let (merged, merged_clip) = import(true);
+    let rig = merged.rig().unwrap();
+    assert_eq!(original.rig().unwrap().slots.len(), 14);
+    assert_eq!(
+        rig.slots
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        original
+            .rig()
+            .unwrap()
+            .slots
+            .iter()
+            .map(|s| s.name.as_str())
+            .filter(|name| !matches!(*name, "back" | "fixed" | "rigid-bind" | "weighted"))
+            .collect::<Vec<_>>()
+    );
+    let fixed = merged
+        .mesh_order()
+        .iter()
+        .map(|id| merged.mesh(id).unwrap())
+        .find(|mesh| mesh.name == "c")
+        .unwrap();
+    assert!(merged.slot_for_mesh(&fixed.id).is_none());
+    assert_eq!(fixed.parent(), rig.bones[0].id);
+    assert_eq!(fixed.draw_order, Some(2.));
+    for time in [0., 0.5, 1.] {
+        for coat in [false, true] {
+            let frame = |doc: &DocumentState, clip: &zipzi_animation::skeletal::SkeletalClip| {
+                let mut frame = DrawableFrame::default();
+                let skin = coat.then(|| doc.rig().unwrap().skins[1].id.as_str());
+                let sample = clip.sample(time).unwrap();
+                let status = FrameEvaluator::default().evaluate_rig(
+                    doc,
+                    &Default::default(),
+                    sample.pose(skin),
+                    &mut frame,
+                );
+                assert!(status.is_ok(), "{status:?}");
+                frame
+            };
+            let before = frame(&original, &original_clip);
+            let after = frame(&merged, &merged_clip);
+            assert_eq!(before.drawables.len(), after.drawables.len());
+            for (a, b) in before.drawables.iter().zip(&after.drawables) {
+                assert_eq!(
+                    original.mesh(&a.id).unwrap().name,
+                    merged.mesh(&b.id).unwrap().name
+                );
+                assert_eq!(
+                    (
+                        &a.positions,
+                        a.visible,
+                        a.opacity,
+                        a.multiply_color,
+                        a.blend_mode,
+                        a.draw_order,
+                        a.render_order
+                    ),
+                    (
+                        &b.positions,
+                        b.visible,
+                        b.opacity,
+                        b.multiply_color,
+                        b.blend_mode,
+                        b.draw_order,
+                        b.render_order
+                    )
+                );
+            }
+        }
+    }
+}

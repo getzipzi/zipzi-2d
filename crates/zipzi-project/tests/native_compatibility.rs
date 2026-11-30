@@ -1638,3 +1638,132 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
         }
     }
 }
+
+#[test]
+fn v41_slot_keys_and_v42_mixed_keys_roundtrip_with_sparse_resets() {
+    let original = actor_without_slot_members("timed-tracks.json");
+    let bytes = native_bytes_with_resources(&original.document, &original.resources);
+    let mut wire = project_json(&bytes);
+    let path = "/document/motions/0/skeletal/channels/draw_order/keys";
+    wire["format_version"] = 41.into();
+    let old = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let saved = native_bytes_with_resources(&old.document, &old.resources);
+    let current = project_json(&saved);
+    assert_eq!(current["format_version"], 42);
+    assert_eq!(wire.pointer(path), current.pointer(path));
+    assert!(load_native(&saved).is_ok());
+
+    let mesh = &original.document.mesh_order()[0];
+    let slot = &original.document.slot_order()[0];
+    let keys = wire.pointer_mut(path).unwrap().as_array_mut().unwrap();
+    keys[0]["values"] = json!({slot: 75});
+    keys[0]["mesh_values"] = json!({mesh: -80});
+    let reset_id = uuid::Uuid::new_v4().to_string();
+    keys.push(json!({"id":reset_id,"time":0.75,"values":{}}));
+    assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
+    wire["format_version"] = 42.into();
+    let mixed = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let saved = native_bytes_with_resources(&mixed.document, &mixed.resources);
+    let reopened = load_native(&saved).unwrap();
+    let id = &reopened.motion_order()[0];
+    assert_eq!(reopened.motion(id), mixed.document.motion(id));
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&reopened, id).unwrap();
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let base = reopened.mesh(mesh).unwrap().draw_order.unwrap_or_default() as i32;
+    let setup = reopened.slot(slot).unwrap().draw_order;
+    for (time, priority, slot_priority) in [
+        (0.25, base, setup),
+        (0.5, -80, 75),
+        (0.75, base, setup),
+        (0.6, -80, 75),
+        (0., base, setup),
+    ] {
+        clip.evaluate(time, None, &Default::default(), &mut evaluator, &mut frame)
+            .unwrap();
+        assert_eq!(frame.drawables[0].draw_order, priority);
+        assert_eq!(frame.slot_draw_orders[0], slot_priority);
+    }
+    wire.pointer_mut(path).unwrap()[0]["mesh_values"] = json!({slot: 2});
+    assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
+}
+
+#[test]
+fn standalone_mesh_order_keys_can_play_without_a_rig() {
+    use zipzi_core::skeleton::SkeletalChannels;
+    use zipzi_core::state::OwnedDocument;
+    let actor = actor_without_slot_members("timed-tracks.json");
+    let source = &actor.document;
+    let mut mesh = source.mesh(&source.mesh_order()[0]).unwrap().clone();
+    mesh.parent_id = None;
+    mesh.draw_order = Some(21.);
+    let mut motion = source.motion(&source.motion_order()[0]).unwrap().clone();
+    let payload = motion.skeletal.as_mut().unwrap();
+    let mut track = payload.channels.draw_order.clone();
+    track.keys[0].values.clear();
+    track.keys[0].mesh_values.insert(mesh.id.clone(), -191);
+    payload.channels = std::sync::Arc::new(SkeletalChannels {
+        draw_order: track,
+        ..Default::default()
+    });
+    let doc = DocumentState::from_owned(OwnedDocument {
+        id: source.id().into(),
+        parts: vec![source.part(&mesh.part_id).unwrap().clone()],
+        assets: source
+            .asset_order()
+            .iter()
+            .map(|id| source.asset(id).unwrap().clone())
+            .collect(),
+        meshes: vec![mesh],
+        motions: vec![motion.clone()],
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = load_native(&native_bytes_with_resources(&doc, &actor.resources)).unwrap();
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&doc, &motion.id).unwrap();
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    for (time, order) in [(0., 21), (1., -191), (0., 21)] {
+        clip.evaluate(time, None, &Default::default(), &mut evaluator, &mut frame)
+            .unwrap();
+        assert_eq!(frame.drawables[0].draw_order, order);
+    }
+    // Rebinding to an edited snapshot keeps the same targets and picks up new values.
+    let mut edit = doc.builder();
+    let channels = &mut motion.skeletal.as_mut().unwrap().channels;
+    let key = &mut std::sync::Arc::make_mut(channels).draw_order.keys[0];
+    *key.mesh_values.values_mut().next().unwrap() = 82;
+    edit.replace_authored_motion(motion.clone()).unwrap();
+    let edited = edit.freeze().unwrap().state;
+    clip.evaluate_on(
+        &edited,
+        1.,
+        None,
+        &Default::default(),
+        &mut evaluator,
+        &mut frame,
+    )
+    .unwrap();
+    assert_eq!(frame.drawables[0].draw_order, 82);
+    let mut edit = edited.builder();
+    std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels)
+        .draw_order
+        .keys[0]
+        .mesh_values
+        .clear();
+    edit.replace_authored_motion(motion).unwrap();
+    let edited = edit.freeze().unwrap().state;
+    assert_eq!(
+        clip.evaluate_on(
+            &edited,
+            1.,
+            None,
+            &Default::default(),
+            &mut evaluator,
+            &mut frame
+        )
+        .unwrap_err()
+        .code,
+        "STALE_CLIP_BINDING"
+    );
+}

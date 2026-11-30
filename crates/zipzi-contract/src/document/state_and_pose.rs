@@ -272,6 +272,9 @@ impl PoseAsset {
 /// Entries use globally unique scene object IDs, never visible row indices.
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub struct HierarchyOrder {
+    /// Bone-tree owners for independent model-space Meshes. Does not transform geometry.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mesh_bone_owners: BTreeMap<String, String>,
     #[serde(default)]
     /// Partial organization-palette order expressed as object IDs; unlisted IDs keep their
     /// source order.
@@ -286,7 +289,10 @@ pub struct HierarchyOrder {
 
 impl HierarchyOrder {
     pub fn is_empty(&self) -> bool {
-        self.organization.is_empty() && self.deformation.is_empty() && self.glues.is_empty()
+        self.mesh_bone_owners.is_empty()
+            && self.organization.is_empty()
+            && self.deformation.is_empty()
+            && self.glues.is_empty()
     }
 }
 

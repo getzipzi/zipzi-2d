@@ -79,6 +79,15 @@ pub(super) fn init(cx: &mut App) {
                         view.update(cx, |view, cx| view.close(window, cx));
                     });
                 }
+            } else if action.id == CommandId::Settings {
+                if let Some((handle, view)) = host::open_window(cx, true) {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| {
+                            view.dismiss_welcome(window, cx);
+                            view.open_settings(window, cx);
+                        });
+                    });
+                }
             } else if action.id == CommandId::New {
                 if let Some(host) = cx.try_global::<host::DesktopHost>() {
                     host.new_document();
@@ -110,10 +119,7 @@ impl EditorView {
             .track_focus(&self.focus)
             .when(self.welcome.is_some(), |e| {
                 e.on_action(cx.listener(|this, action: &RunCommand, window, cx| {
-                    if matches!(
-                        action.id,
-                        CommandId::New | CommandId::Open | CommandId::Quit
-                    ) {
+                    if ui::welcome::allows_command(action.id) {
                         this.dismiss_welcome(window, cx);
                         this.run_command(action.id, window, cx);
                     }

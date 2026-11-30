@@ -322,6 +322,7 @@ DrawOrderKey contract value.
 | `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 | `values` | `Mapping[str, int]` | Required | Stepped draw_order values by Slot ID. Omitted slots use their setup value. |
+| `mesh_values` | `Mapping[str, int]` | `{}` | Stepped absolute priorities by independent Mesh ID. Omitted Meshes use their evaluated order. |
 
 <a id="zipzi-values-meshinfluenceoffset"></a>
 

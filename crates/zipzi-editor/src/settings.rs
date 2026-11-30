@@ -57,6 +57,7 @@ pub struct Settings {
     pub workspace: WorkspaceKind,
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
+    pub import: zipzi_editor_core::ImportSettings,
     pub notices: Vec<String>,
 }
 impl Global for Settings {}
@@ -133,7 +134,15 @@ impl Settings {
                 AppearancePreference::default()
             }
         };
+        let import = match store.read::<zipzi_editor_core::ImportSettings>("import.json") {
+            Ok(preference) => preference.unwrap_or_default(),
+            Err(error) => {
+                notices.push(error.to_string());
+                Default::default()
+            }
+        };
         Self {
+            import,
             store,
             bindings,
             recent_files,
@@ -143,6 +152,12 @@ impl Settings {
             color_theme: appearance.color_theme,
             notices,
         }
+    }
+
+    pub fn set_import(&mut self, import: zipzi_editor_core::ImportSettings) -> anyhow::Result<()> {
+        self.store.write("import.json", &import)?;
+        self.import = import;
+        Ok(())
     }
 
     pub fn set_ui_scale(&mut self, ui_scale: UiScale) -> anyhow::Result<()> {

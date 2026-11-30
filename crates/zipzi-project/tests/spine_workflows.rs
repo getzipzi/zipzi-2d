@@ -587,3 +587,190 @@ fn editing_preview_uses_the_candidate_skeletal_pose_and_restores_the_published_o
     assert_ne!(setup, baseline);
     assert_eq!(positions(&mut preview, original), baseline);
 }
+
+/// The two imports allocate different UUIDs. Match meshes by their original import
+/// position and verify source names and topology before comparing render commands.
+#[test]
+#[ignore = "requires the local char000202 Spine model"]
+fn char000202_merged_draw_order_matches_original() {
+    use std::collections::HashMap;
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::{evaluation::RenderCommand, DrawableFrame, FrameEvaluator};
+
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/char000202/char000202.skel");
+    let dir = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let reopen = |merge| {
+        let actor = ProjectImporter::default()
+            .import_spine_with_options(&path, merge)
+            .unwrap();
+        let path = dir.path().join(format!("{merge}.zipzi"));
+        io.save(&actor.document, &actor.resources, &path, None, || true)
+            .unwrap();
+        io.load(&path, || true).unwrap().document
+    };
+    let source = reopen(false);
+    let merged = reopen(true);
+    let docs = [&source, &merged];
+    let indices = docs.map(|doc| {
+        doc.mesh_order()
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (id.as_str(), index))
+            .collect::<HashMap<_, _>>()
+    });
+    assert_eq!(source.mesh_order().len(), 140);
+    assert_eq!(merged.mesh_order().len(), source.mesh_order().len());
+    assert_eq!(source.slot_order().len(), 132);
+    assert_eq!(merged.slot_order().len(), 78);
+    let name = |doc: &DocumentState, mesh: &str| doc.mesh(mesh).unwrap().name.clone();
+    for (a, b) in source.mesh_order().iter().zip(merged.mesh_order()) {
+        assert_eq!(name(&source, a), name(&merged, b));
+    }
+    let weighted = &merged.hierarchy_order().mesh_bone_owners;
+    let cloak_slot = source
+        .rig()
+        .unwrap()
+        .slots
+        .iter()
+        .find(|s| s.name == "Cloak_6_idle")
+        .unwrap();
+    let cloak = &merged.mesh_order()[indices[0][cloak_slot.members[0].mesh_id().unwrap()]];
+    assert_eq!(merged.bone(&weighted[cloak]).unwrap().name, "hood_center");
+    assert!(merged.slot_for_mesh(cloak).is_none());
+    let leg = merged
+        .mesh_order()
+        .iter()
+        .find(|id| name(&merged, id) == "leg_R_2")
+        .unwrap();
+    assert!(merged.slot_for_mesh(leg).is_none());
+    assert_eq!(merged.mesh(leg).unwrap().draw_order, Some(16.));
+    eprintln!(
+        "slots {} -> {}, meshes {}, weighted merges {}",
+        source.slot_order().len(),
+        merged.slot_order().len(),
+        merged.mesh_order().len(),
+        weighted.len()
+    );
+    let compare = |frames: &[DrawableFrame; 2], motion: &str, time: f32| {
+        let orders = [0, 1].map(|i| {
+            frames[i]
+                .render_plan
+                .iter()
+                .map(|command| match command {
+                    RenderCommand::DrawMesh { mesh_id } => indices[i][mesh_id.as_str()],
+                    _ => panic!("unexpected offscreen in {motion} at {time}"),
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(orders[0], orders[1], "render list {motion} at {time}");
+        assert!(!orders[0].is_empty());
+        assert_eq!(frames[0].drawables.len(), 140);
+        assert_eq!(frames[1].drawables.len(), 140);
+        for (a, b) in frames[0].drawables.iter().zip(&frames[1].drawables) {
+            assert_eq!(indices[0][a.id.as_str()], indices[1][b.id.as_str()]);
+            assert_eq!(
+                (
+                    &a.indices,
+                    &a.uvs,
+                    a.draw_order,
+                    a.render_order,
+                    a.visible,
+                    a.enabled,
+                    a.opacity,
+                    a.multiply_color
+                ),
+                (
+                    &b.indices,
+                    &b.uvs,
+                    b.draw_order,
+                    b.render_order,
+                    b.visible,
+                    b.enabled,
+                    b.opacity,
+                    b.multiply_color
+                ),
+                "{motion} at {time}, {}",
+                name(&source, &a.id)
+            );
+            assert_eq!(a.positions.len(), b.positions.len());
+            assert!(
+                a.positions
+                    .iter()
+                    .zip(&b.positions)
+                    .all(|(a, b)| (a.x - b.x).abs() <= 0.0001 && (a.y - b.y).abs() <= 0.0001),
+                "geometry {motion} at {time}, {}",
+                name(&source, &a.id)
+            );
+        }
+    };
+    let mut evaluators = docs.map(|_| FrameEvaluator::default());
+    let mut frames = docs.map(|_| DrawableFrame::default());
+    for i in 0..2 {
+        assert!(evaluators[i]
+            .evaluate(docs[i], &Default::default(), &mut frames[i])
+            .is_ok());
+    }
+    compare(&frames, "setup", 0.);
+    assert_eq!(source.motion_order().len(), 2);
+    let mut remapped = 0;
+    for id in source.motion_order() {
+        let motion = source.motion(id).unwrap();
+        let other = merged.skeletal_motion_by_name(&motion.name).unwrap();
+        let clips = [
+            SkeletalClip::bind_motion(&source, id).unwrap(),
+            SkeletalClip::bind_motion(&merged, &other.id).unwrap(),
+        ];
+        let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
+        let after_keys = &other.skeletal.as_ref().unwrap().channels.draw_order.keys;
+        assert_eq!(keys.len(), after_keys.len());
+        if motion.name == "motion" {
+            assert_eq!(
+                after_keys
+                    .iter()
+                    .map(|key| key.mesh_values[leg])
+                    .collect::<Vec<_>>(),
+                [17, 16]
+            );
+        }
+        let mut times: Vec<_> = (0..=(motion.duration * motion.fps).ceil() as u32)
+            .map(|frame| (frame as f32 / motion.fps).min(motion.duration))
+            .collect();
+        for (a, b) in keys.iter().zip(after_keys) {
+            assert_eq!(a.time, b.time);
+            assert_eq!(a.values.len(), b.values.len() + b.mesh_values.len());
+            remapped += b.mesh_values.len();
+            times.extend([
+                a.time.next_down().max(0.),
+                a.time,
+                a.time.next_up().min(motion.duration),
+            ]);
+        }
+        times.sort_by(f32::total_cmp);
+        times.dedup();
+        for &time in &times {
+            for i in 0..2 {
+                clips[i]
+                    .evaluate(
+                        time,
+                        None,
+                        &Default::default(),
+                        &mut evaluators[i],
+                        &mut frames[i],
+                    )
+                    .unwrap();
+            }
+            compare(&frames, &motion.name, time);
+        }
+        eprintln!(
+            "{}: {} samples at {} fps, {} drawOrder keys",
+            motion.name,
+            times.len(),
+            motion.fps,
+            keys.len()
+        );
+    }
+    assert!(remapped > 0);
+    eprintln!("{remapped} mesh key entries");
+}

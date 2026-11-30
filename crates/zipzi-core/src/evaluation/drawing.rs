@@ -41,12 +41,23 @@ pub enum DrawingMember {
 impl DrawGroup {
     // An explicit pose may supply priorities outside the authored animation range.
     pub(super) fn order_bounds(&self, frame: &crate::DrawableFrame) -> (i32, i32) {
-        self.slots
+        let bounds = self
+            .slots
             .iter()
             .filter_map(|&i| frame.slot_draw_orders.get(i))
             .fold((self.min_order, self.max_order), |(min, max), &order| {
                 (min.min(order), max.max(order))
+            });
+        if frame.mesh_draw_orders.is_empty() {
+            return bounds;
+        }
+        self.members
+            .iter()
+            .filter_map(|member| match *member {
+                DrawingMember::Mesh(i) => frame.mesh_draw_orders.get(i).copied().flatten(),
+                _ => None,
             })
+            .fold(bounds, |(min, max), order| (min.min(order), max.max(order)))
     }
 }
 

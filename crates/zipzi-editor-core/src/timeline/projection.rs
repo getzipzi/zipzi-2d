@@ -767,6 +767,17 @@ impl TimelineProjection {
         }
         if model.rig().is_some() {
             result.append_skeletal_tracks(&model, &bone_tracks, skeletal_rows);
+        } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows
+            .into_iter()
+            .find(|t| matches!(t, MotionTrackView::DrawOrder(_)) && t.keys().len() != 0)
+        {
+            result.append_skeletal_track(
+                &model,
+                track.id(),
+                "Draw order".into(),
+                false,
+                track.keys().map(|k| (k.id, k.time, 0.)),
+            );
         }
         result.append_mesh_deforms(&model, clip, &mesh_deforms);
         Arc::make_mut(&mut result.rows).push(TimelineRow::group(
