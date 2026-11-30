@@ -614,49 +614,27 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
     })
     .unwrap();
-    let (forearm, before) = h.view.read_with(cx, |view, _| {
+    let (forearm, parent, before) = h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         let model = doc.skeletal_document();
         let forearm = model.bone_order()[1].clone();
-        assert!(model.bone(&forearm).unwrap().parent_id.is_some());
+        let parent = model.bone(&forearm).unwrap().parent_id.clone().unwrap();
         let rig = model.prepared_rig().unwrap().unwrap();
-        (forearm, rig.setup_worlds()[1])
+        (forearm, parent, rig.setup_worlds()[1])
     });
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("property-bone-parent", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        window.within("move-destination-select").click("input", cx);
-        window.input("Root collection", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(160));
-    cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
+    let field = "property-select-parent_id";
+    let root = crate::t!("properties.model_space");
+    let assert_selected = |id: &str, cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find(field).value().unwrap().contains(id));
+        })
         .unwrap();
-    cx.run_until_parked();
-    h.view.read_with(cx, |view, _| {
-        let doc = view.editor.document().unwrap();
-        assert_eq!(doc.history_lengths().0, history + 2);
-        assert!(
-            doc.skeletal_document()
-                .bone(&forearm)
-                .unwrap()
-                .parent_id
-                .is_some()
-        );
-    });
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("move-destination-submit", cx)
-    })
-    .unwrap();
-    cx.run_until_parked();
+    };
+    assert_selected(&parent, cx);
+    super::super::properties::choose_reference(&h, field, &root, cx);
+    assert_selected(&root, cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.history_lengths().0, history + 3);
@@ -677,6 +655,26 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-5);
         }
     });
+    super::super::properties::choose_reference(&h, field, &parent, cx);
+    assert_selected(&parent, cx);
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert_eq!(
+            doc.skeletal_document()
+                .bone(&forearm)
+                .unwrap()
+                .parent_id
+                .as_ref(),
+            Some(&parent)
+        );
+        assert_eq!(doc.history_lengths().0, history + 4);
+    });
+    h.view.update(cx, |view, cx| {
+        let result = view.editor.execute(EditorCommand::Undo);
+        view.complete_edit(result, cx);
+    });
+    cx.run_until_parked();
+    assert_selected(&root, cx);
 }
 
 #[gpui_kit::test]

@@ -13,12 +13,14 @@ use anyhow::bail;
 pub(crate) enum PreparedProperties {
     Draft(crate::runtime_host::HostedDraft),
     Parent(crate::PaletteMovePlan),
+    BoneParent(crate::BoneReparentPlan),
 }
 impl PreparedProperties {
     fn version(&self) -> zipzi_sdk::Version {
         match self {
             Self::Draft(draft) => draft.base_version(),
             Self::Parent(plan) => plan.source_version(),
+            Self::BoneParent(plan) => plan.version(),
         }
     }
 }
@@ -885,6 +887,17 @@ impl Document {
         object: &ObjectRef,
         patch: &PropertyPatch,
     ) -> Result<Option<PreparedProperties>> {
+        if let Some(parent) = patch.changes.get(&crate::property::bone::PARENT.key) {
+            self.validate_property_baseline(object, patch)?;
+            ensure!(
+                patch.changes.len() == 1,
+                "Parent changes must be independent"
+            );
+            let id = parent.text();
+            let parent = (!id.is_empty()).then(|| ObjectRef::new(ObjectKind::Bone, id));
+            let plan = self.plan_bone_reparent(object.clone(), parent)?;
+            return Ok(Some(PreparedProperties::BoneParent(plan)));
+        }
         let payload = self.checked_payload(object, patch)?;
         if object.kind == ObjectKind::Parameter {
             let draft = self.parameter_from_payload(object, payload.json()?)?;
@@ -950,6 +963,10 @@ impl Document {
             return self.update_parameter_group(&object.id, draft, self.parameter_model_revision());
         };
         let mut edit = match edit {
+            PreparedProperties::BoneParent(plan) => {
+                self.execute_bone_reparent(&plan)?;
+                return Ok(());
+            }
             PreparedProperties::Parent(plan) => {
                 self.execute_palette_move(&plan)?;
                 return Ok(());

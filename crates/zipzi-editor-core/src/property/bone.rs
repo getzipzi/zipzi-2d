@@ -9,6 +9,13 @@ use zipzi_core::state::DocumentState;
 use zipzi_core::{BoneKeyform, SceneKeyform, SceneTrack};
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "name", "name", PropertyType::Text);
+pub const PARENT: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "parent_id",
+    "parent_id",
+    PropertyType::Text,
+)
+.allow_empty();
 pub const LENGTH: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "length", "length", PropertyType::Float)
         .affects(PropertyEffect::Properties)
@@ -70,6 +77,7 @@ pub const SHEAR_Y: PropertySpec = PropertySpec::new(
 .preview();
 pub const FIELDS: &[PropertySpec] = &[
     NAME,
+    PARENT,
     LENGTH,
     X,
     Y,
@@ -169,6 +177,9 @@ pub(crate) fn scoped_payload(
 }
 
 pub(crate) fn values(mut payload: Value, pose: Option<BoneLocal>) -> Result<PropertyValues> {
+    if payload[PARENT.path].is_null() {
+        payload[PARENT.path] = Value::String(String::new());
+    }
     if let Some(pose) = pose {
         payload["setup"] = json!(pose);
     }

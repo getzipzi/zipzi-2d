@@ -7,9 +7,34 @@ pub(crate) const DISPLAY_SECTION: &str = "skeletal.bone_display";
 
 pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
     fields: |_| fields(),
+    choices: parent_choices,
     type_name: scene::scene_type_name,
     ..PropertyProvider::DEFAULT
 };
+
+fn parent_choices(
+    document: &Document,
+    object: &ObjectRef,
+    key: PropertyKey,
+) -> Option<Vec<Choice>> {
+    (key == PARENT.key).then(|| {
+        document
+            .bone_parent_destinations(object)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|destination| match destination.object {
+                Some(parent) => Choice {
+                    label: format!("{} · {}", destination.path, parent.id).into(),
+                    value: parent.id,
+                },
+                None => Choice {
+                    label: t!("properties.model_space").into(),
+                    value: String::new(),
+                },
+            })
+            .collect()
+    })
+}
 
 fn fields() -> FormDefinition {
     definition(&Default::default())
@@ -17,11 +42,16 @@ fn fields() -> FormDefinition {
 
 pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefinition {
     use FieldEditor::*;
-    let mut form = FormDefinition::new(&[
-        (NAME, "properties.name", Text),
-        (LENGTH, "properties.rotation_bone_length", Number),
-        (INHERIT, "skeletal.inherit", BoneInheritance),
-        (ICON, "skeletal.bone_icon", BoneIcon),
+    let mut form = FormDefinition::default();
+    form.fields.extend([
+        FieldSpec::new(NAME, "properties.name", Text),
+        FieldSpec {
+            searchable: true,
+            ..FieldSpec::new(PARENT, "skeletal.parent_bone", Select)
+        },
+        FieldSpec::new(LENGTH, "properties.rotation_bone_length", Number),
+        FieldSpec::new(INHERIT, "skeletal.inherit", BoneInheritance),
+        FieldSpec::new(ICON, "skeletal.bone_icon", BoneIcon),
     ]);
     form.fields.push(
         FieldSpec::new(COLOR, "skeletal.bone_color", Color)

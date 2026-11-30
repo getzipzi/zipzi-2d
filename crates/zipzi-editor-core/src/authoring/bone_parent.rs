@@ -24,13 +24,30 @@ impl Document {
             .bone_record(&bone.id)
             .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let mut destinations = self.palette_move_destinations(PaletteProjection::Deformation)?;
+        let states = self.object_state_index();
+        let mut subtree = HashSet::from([bone.id.as_str()]);
         destinations.retain(|destination| {
             destination.object.as_ref().is_none_or(|object| {
-                object.kind == ObjectKind::Bone
-                    && object != bone
-                    && model
-                        .bone_record(&object.id)
-                        .is_some_and(|parent| parent.part_id == record.part_id)
+                if object.kind != ObjectKind::Bone {
+                    return false;
+                }
+                let Some(candidate) = model.bone_record(&object.id) else {
+                    return false;
+                };
+                // Destinations are in preorder, so a parent is visited before its children.
+                if candidate
+                    .bone
+                    .parent_id
+                    .as_deref()
+                    .is_some_and(|id| subtree.contains(id))
+                {
+                    subtree.insert(&candidate.bone.id);
+                    return false;
+                }
+                object != bone
+                    && candidate.part_id == record.part_id
+                    && (record.bone.parent_id.as_ref() == Some(&object.id)
+                        || !states.is_locked(object))
             })
         });
         Ok(destinations)
@@ -161,7 +178,10 @@ impl Document {
         )?)
     }
 
-    fn execute_bone_reparent(&mut self, plan: &BoneReparentPlan) -> Result<OperationResult> {
+    pub(crate) fn execute_bone_reparent(
+        &mut self,
+        plan: &BoneReparentPlan,
+    ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
         let receipt = plan.publish(&mut self.session)?;
         self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));

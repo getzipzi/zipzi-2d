@@ -18,7 +18,7 @@ fn warp_grid_document() -> (
     (document, assets, object)
 }
 
-fn choose_deformer_reference(
+pub(super) fn choose_reference(
     h: &super::Harness,
     field: &str,
     query: &str,
@@ -48,7 +48,7 @@ fn deformer_properties_part_and_parent_choices_use_native_plans(cx: &mut TestApp
     use zipzi_editor_core::{ObjectKind, PropertyValue};
     let (document, assets, object) = warp_grid_document();
     let h = setup_with_document(cx, document, assets);
-    choose_deformer_reference(&h, "property-select-part_id", "Face", cx);
+    choose_reference(&h, "property-select-part_id", "Face", cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -57,7 +57,7 @@ fn deformer_properties_part_and_parent_choices_use_native_plans(cx: &mut TestApp
         );
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    choose_deformer_reference(&h, "property-select-parent_id", "Model space", cx);
+    choose_reference(&h, "property-select-parent_id", "Model space", cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
