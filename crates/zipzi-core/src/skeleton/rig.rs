@@ -24,7 +24,7 @@ pub struct RigPoseChannels {
     pub sequences: HashMap<String, usize>,
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub colors: HashMap<String, [f32; 4]>,
-    pub draw_order: Vec<String>,
+    pub draw_order: std::collections::BTreeMap<String, i32>,
     pub deforms: HashMap<String, Vec<f32>>,
 }
 
@@ -38,6 +38,7 @@ pub struct SlotSelection<'a> {
 #[derive(Debug, Clone)]
 struct SlotPlan {
     id: String,
+    draw_order: i32,
     bone: usize,
     color: [f32; 4],
     setup_placeholder: Option<usize>,
@@ -255,6 +256,7 @@ impl PreparedRig {
                 })
                 .transpose()?;
             slots.push(SlotPlan {
+                draw_order: slot.draw_order,
                 id: slot.id.clone(),
                 bone,
                 color: slot.color,
@@ -985,6 +987,31 @@ impl PreparedRig {
         Ok(())
     }
 
+    pub(crate) fn mesh_slot(&self, mesh: usize) -> Option<usize> {
+        let attachment = self.layout.mesh_attachments[mesh]?;
+        Some(self.layout.attachments[attachment].slot)
+    }
+
+    pub(crate) fn sample_slot_orders(
+        &self,
+        channels: Option<&RigPoseChannels>,
+        out: &mut Vec<i32>,
+    ) -> Result<(), Status> {
+        out.clear();
+        out.extend(self.layout.slots.iter().map(|slot| slot.draw_order));
+        if let Some(channels) = channels {
+            for (id, value) in &channels.draw_order {
+                let slot = self
+                    .layout
+                    .slot_indices
+                    .get(id)
+                    .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
+                out[*slot] = *value;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply(
         &self,
         input: RigPoseInput<'_>,
@@ -1001,30 +1028,7 @@ impl PreparedRig {
         scratch.inactive_meshes.clear();
         scratch.inactive_meshes.resize(frame.drawables.len(), false);
         let channels = input.channels;
-        scratch.ranks.clear();
-        if let Some(order) = channels
-            .map(|ch| &ch.draw_order)
-            .filter(|order| !order.is_empty())
-        {
-            if order.len() != self.layout.slots.len() {
-                return Err(Status::error(
-                    "INVALID_DRAW_ORDER",
-                    "Expected one rank per slot",
-                ));
-            }
-            scratch.ranks.resize(order.len(), usize::MAX);
-            for (rank, id) in order.iter().enumerate() {
-                let index = *self
-                    .layout
-                    .slot_indices
-                    .get(id)
-                    .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
-                if scratch.ranks[index] != usize::MAX {
-                    return Err(Status::error("INVALID_DRAW_ORDER", id));
-                }
-                scratch.ranks[index] = rank;
-            }
-        }
+        frame.slot_attachments.clone_from(&scratch.selected);
         for (i, plan) in self.layout.attachments.iter().enumerate() {
             let Some(mesh) = plan.mesh else { continue };
             let slot = &self.layout.slots[plan.slot];
@@ -1048,7 +1052,6 @@ impl PreparedRig {
                 .unwrap_or(&slot.color);
             d.opacity *= color[3];
             d.visible &= d.opacity != 0.;
-            d.draw_order = scratch.ranks.get(plan.slot).copied().unwrap_or(plan.slot) as i32;
             for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {
                 *out *= factor;
             }
@@ -1073,7 +1076,6 @@ impl PreparedRig {
 #[derive(Default, Debug)]
 pub(crate) struct RigWorkspace {
     locals: Vec<BoneLocal>,
-    ranks: Vec<usize>,
     pub(crate) inactive_meshes: Vec<bool>,
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,

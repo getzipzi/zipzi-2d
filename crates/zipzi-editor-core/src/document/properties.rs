@@ -304,10 +304,21 @@ impl Document {
             return crate::property::values_from(model, object);
         }
         let payload = crate::property::mesh::inspector_payload(model, &object.id, scope)?;
+        let attached = model.attachment_for_mesh(&object.id).is_some();
         crate::property_specs(object.kind)
             .iter()
+            .filter(|spec| !attached || spec.key != crate::property::mesh::DRAW_ORDER.key)
             .map(|spec| Ok((spec.key, spec.read(&payload)?)))
             .collect()
+    }
+
+    pub fn draw_order_owner(&self, object: &ObjectRef) -> ObjectRef {
+        if object.kind == ObjectKind::Mesh
+            && let Some(attachment) = self.session.document().attachment_for_mesh(&object.id)
+        {
+            return ObjectRef::new(ObjectKind::Slot, &attachment.slot_id);
+        }
+        object.clone()
     }
 
     pub fn set_object_property(
@@ -316,6 +327,13 @@ impl Document {
         field: &str,
         value: serde_json::Value,
     ) -> Result<()> {
+        let owner;
+        let object = if field == "draw_order" {
+            owner = self.draw_order_owner(object);
+            &owner
+        } else {
+            object
+        };
         let patch = self.object_property_patch(object, field, &value)?;
         self.set_object_properties(object, &patch)
     }
@@ -627,6 +645,25 @@ impl Document {
         if patch.uses_scalar_patch(object.kind) {
             let scalar = Self::scalar_patch(&edit.read_document()?, object, patch, &payload)?;
             return Ok(edit.patch_property(scalar)?);
+        }
+        if object.kind == ObjectKind::Slot {
+            if let Some(crate::PropertyValue::Integer(value)) =
+                patch.changes.get(&crate::property::SLOT_DRAW_ORDER.key)
+            {
+                edit.edit_rig(zipzi_sdk::RigEdit::SetSlotDrawOrder {
+                    slot: object.id.clone(),
+                    value: i32::try_from(*value)?,
+                })?;
+            }
+            if let Some(crate::PropertyValue::Text(id)) =
+                patch.changes.get(&crate::property::SLOT_PLACEHOLDER.key)
+            {
+                edit.edit_rig(zipzi_sdk::RigEdit::SetSlotPlaceholder {
+                    slot: object.id.clone(),
+                    placeholder: (!id.is_empty()).then(|| id.clone()),
+                })?;
+            }
+            return Ok(());
         }
         if object.kind == ObjectKind::Motion {
             return crate::property::motion::apply(edit, &object.id, payload);

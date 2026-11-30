@@ -338,6 +338,8 @@ navigate_back = "← Back"
 indirect_influences = "Indirect influences"
 direct_bindings = "Direct targets"
 used_by = "Used by"
+drawing_group = "Draw group"
+draw_order_no_gap = "No integer priority fits between these neighbors. Adjust a neighboring priority first."
 draw_order_direction = "Foreground ↑ · Background ↓ · Evaluated composition order"
 
 unused_object = "Unused"
@@ -1632,6 +1634,7 @@ open_project = "Open Project…"
 recent_projects = "Recent Projects"
 
 [skeletal]
+slot_draw_order = "Draw order (Slot)"
 other_placeholders = "Other placeholders"
 constraint_ik = "IK"
 constraint_path = "Path"

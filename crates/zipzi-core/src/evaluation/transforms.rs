@@ -98,14 +98,6 @@ impl TransformState {
     }
 }
 
-pub(super) fn f32_to_i32(v: f32) -> i32 {
-    if v.is_nan() {
-        0
-    } else {
-        v.clamp(-2147483648.0, 2147483520.0) as i32
-    }
-}
-
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &EvaluationLayout,

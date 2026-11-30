@@ -938,12 +938,44 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
             let model = doc.skeletal_document();
             let key = &model.rig().unwrap().slots[0].placeholders[0].id;
             if kind == K::Slot {
-                format!("slot-placeholder-{}", object.id)
+                "property-select-setup_placeholder".to_owned()
             } else {
                 format!("skin-map-{}-{key}", object.id)
             }
         });
         if kind == K::Slot {
+            let placeholder = h.view.read_with(cx, |view, _| {
+                view.editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .slot(&object.id)
+                    .unwrap()
+                    .setup_placeholder_id
+                    .clone()
+                    .unwrap()
+            });
+            super::properties::show(&h, &control, cx);
+            for (key, expected) in [("up", None), ("down", Some(&placeholder))] {
+                cx.update_window(h.window, |_, w, cx| {
+                    w.within(control.clone()).click("input", cx);
+                    w.press(key, cx);
+                    w.press("enter", cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+                h.view.read_with(cx, |v, _| {
+                    let model = v.editor.document().unwrap().skeletal_document();
+                    assert_eq!(
+                        model
+                            .slot(&object.id)
+                            .unwrap()
+                            .setup_placeholder_id
+                            .as_ref(),
+                        expected
+                    );
+                });
+            }
             fill(
                 &h,
                 &format!("slot-color-{}-input", object.id),
@@ -977,4 +1009,108 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppContext) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path).unwrap();
+    let model = doc.skeletal_document();
+    let attachment = model
+        .rig()
+        .unwrap()
+        .attachments
+        .iter()
+        .find(|a| !a.mesh_id.is_empty())
+        .unwrap();
+    let mesh = ObjectRef::new(K::Mesh, &attachment.mesh_id);
+    let slot = attachment.slot_id.clone();
+    let other = model
+        .rig()
+        .unwrap()
+        .slots
+        .iter()
+        .find(|s| s.id != slot)
+        .unwrap()
+        .id
+        .clone();
+    let original = model.mesh(&mesh.id).unwrap().draw_order;
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    select(&h, mesh.clone(), cx);
+    let control = format!("property-input-draw_order-{slot}");
+    super::properties::show(&h, &control, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        assert!(w.try_find("property-input-draw_order").is_none());
+        w.click(control, cx);
+        super::properties::select_all(w, cx);
+        w.input("600", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let check = |expected, cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let state = view.editor.document().unwrap().skeletal_document();
+            assert_eq!(state.slot(&slot).unwrap().draw_order, expected);
+            assert_eq!(state.mesh(&mesh.id).unwrap().draw_order, original);
+        })
+    };
+    check(600, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock.as_ref().unwrap().show(
+                zipzi_editor_core::PanelKind::DrawOrder,
+                None,
+                window,
+                cx,
+            )
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        assert!(w.try_find(format!("draw-order-{}", mesh.id)).is_none());
+        assert_eq!(w.find(format!("draw-order-{slot}")).selected(), Some(true));
+        let fold = format!("draw-order-{}-fold", model.mesh(&mesh.id).unwrap().part_id);
+        w.click(fold.clone(), cx);
+        assert!(w.try_find(format!("draw-order-{slot}")).is_none());
+        w.click(fold, cx);
+        assert!(w.find(format!("draw-order-{other}")).visible());
+        w.click(format!("draw-order-{slot}-value"), cx);
+        w.click("draw-order-value", cx);
+        super::properties::select_all(w, cx);
+        w.input("450", cx);
+        w.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    check(450, cx);
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    check(600, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let from = w.find(format!("draw-order-{slot}-name")).bounds().center();
+        let to = w.find(format!("draw-order-{other}-name")).bounds().center();
+        w.drag(from, to, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let state = view.editor.document().unwrap().skeletal_document();
+        assert!(state.slot(&slot).unwrap().draw_order <= state.slot(&other).unwrap().draw_order);
+    });
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    check(600, cx);
+    select(&h, ObjectRef::new(K::Slot, &slot), cx);
+    super::properties::show(&h, "property-input-draw_order", cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("property-input-draw_order", cx);
+        super::properties::select_all(w, cx);
+        w.input("-100", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    check(-100, cx);
 }

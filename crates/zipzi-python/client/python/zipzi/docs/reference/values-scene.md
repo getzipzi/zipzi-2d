@@ -48,6 +48,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.RigEditCreateSkin](values-scene.md#zipzi-values-rigeditcreateskin)
 - [zipzi.values.RigEditSetSlotPlaceholder](values-scene.md#zipzi-values-rigeditsetslotplaceholder)
 - [zipzi.values.RigEditSetSlotColor](values-scene.md#zipzi-values-rigeditsetslotcolor)
+- [zipzi.values.RigEditSetSlotDrawOrder](values-scene.md#zipzi-values-rigeditsetslotdraworder)
 - [zipzi.values.RigEditSetSlotOrder](values-scene.md#zipzi-values-rigeditsetslotorder)
 - [zipzi.values.RigEditRemoveSlot](values-scene.md#zipzi-values-rigeditremoveslot)
 - [zipzi.values.RigEditRenameSkin](values-scene.md#zipzi-values-rigeditrenameskin)
@@ -689,7 +690,7 @@ class RigEdit(Value)
 
 RigEdit variants; inspect subclasses for constructors.
 
-Variants: [RigEditCreateSlot](values-scene.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-scene.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-scene.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-scene.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-scene.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotOrder](values-scene.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-scene.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-scene.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-scene.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-scene.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-scene.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-scene.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-scene.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlAttachment](values-scene.md#zipzi-values-rigeditcreatecontrolattachment), [RigEditPutControlAttachment](values-scene.md#zipzi-values-rigeditputcontrolattachment), [RigEditRemoveControlAttachment](values-scene.md#zipzi-values-rigeditremovecontrolattachment), [RigEditSetSkinMapping](values-scene.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshAttachment](values-scene.md#zipzi-values-rigeditremovemeshattachment), [RigEditPutConstraint](values-scene.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-scene.md#zipzi-values-rigeditaddmeshtoslot)
+Variants: [RigEditCreateSlot](values-scene.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-scene.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-scene.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-scene.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-scene.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotDrawOrder](values-scene.md#zipzi-values-rigeditsetslotdraworder), [RigEditSetSlotOrder](values-scene.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-scene.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-scene.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-scene.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-scene.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-scene.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-scene.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-scene.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlAttachment](values-scene.md#zipzi-values-rigeditcreatecontrolattachment), [RigEditPutControlAttachment](values-scene.md#zipzi-values-rigeditputcontrolattachment), [RigEditRemoveControlAttachment](values-scene.md#zipzi-values-rigeditremovecontrolattachment), [RigEditSetSkinMapping](values-scene.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshAttachment](values-scene.md#zipzi-values-rigeditremovemeshattachment), [RigEditPutConstraint](values-scene.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-scene.md#zipzi-values-rigeditaddmeshtoslot)
 
 <a id="zipzi-values-rigeditcreateslot"></a>
 
@@ -779,6 +780,23 @@ SetSlotColor variant of RigEdit.
 
 Related: [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
 
+<a id="zipzi-values-rigeditsetslotdraworder"></a>
+
+## zipzi.values.RigEditSetSlotDrawOrder
+
+```python
+class RigEditSetSlotDrawOrder(RigEdit)
+```
+
+Set the same numeric priority used by independent Meshes in this drawing group.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `value` | `int` | Required |  |
+
+Related: [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
+
 <a id="zipzi-values-rigeditsetslotorder"></a>
 
 ## zipzi.values.RigEditSetSlotOrder
@@ -787,7 +805,7 @@ Related: [zipzi.values.RigEdit](values-scene.md#zipzi-values-rigedit)
 class RigEditSetSlotOrder(RigEdit)
 ```
 
-SetSlotOrder variant of RigEdit.
+Move a Slot among the setup priorities of the other slots.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -1236,6 +1254,8 @@ Slot contract value.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required |  |
+| `draw_order` | `int` | `0` | Setup drawing priority within the owning Part's drawing group. |
+| `legacy_attachment_ties` | `bool` | `false` | Preserve historical group-member ties for old documents with interleaved alternatives. |
 | `name` | `str` | Required |  |
 | `bone_id` | `str` | Required |  |
 | `placeholders` | `tuple[Placeholder, ...]` | Required |  |

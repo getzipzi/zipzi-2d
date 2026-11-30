@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::drawing::DrawGroup;
 use crate::evaluation::EvaluationModel;
 
 use crate::types::{BindingAxis, BlendShapeConstraint, Status, Vec2};
@@ -24,28 +25,6 @@ pub(super) struct SelectionAxis {
 pub(super) struct StaticGeometry {
     pub(super) uvs: Arc<[Vec2]>,
     pub(super) indices: Arc<[u32]>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) enum DrawItemSource {
-    Mesh(usize),
-    Part(usize),
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct DrawItem {
-    pub source: DrawItemSource,
-    pub order_slot: usize,
-    pub descendants: i32,
-    pub offscreen: Option<usize>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct DrawGroup {
-    pub owner: usize,
-    pub min_order: i32,
-    pub max_order: i32,
-    pub items: Vec<DrawItem>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -111,12 +90,6 @@ impl PreparedEvaluation {
     pub(crate) fn new(doc: &impl EvaluationModel) -> Result<Self, Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.prepare_evaluation");
-        let groups = crate::draw_order::resolved_groups(doc);
-        let totals: HashMap<_, _> =
-            crate::draw_order::descendant_counts_with_offscreens(doc, &groups)
-                .into_iter()
-                .map(|(id, n)| (id.to_owned(), n))
-                .collect();
         let mut geometry = Vec::new();
         for id in doc.mesh_order() {
             let mesh = doc.get_mesh(id).unwrap();
@@ -209,27 +182,13 @@ impl PreparedEvaluation {
             .enumerate()
             .map(|(i, id)| (id.clone(), i))
             .collect();
-        let groups = groups
-            .into_iter()
-            .map(|group| DrawGroup {
-                owner: order_slots[&group.owner],
-                min_order: group.min_order,
-                max_order: group.max_order,
-                items: group
-                    .items
-                    .iter()
-                    .map(|id| DrawItem {
-                        source: match meshes.get(id) {
-                            Some(&slot) => DrawItemSource::Mesh(slot),
-                            None => DrawItemSource::Part(part_slots[id]),
-                        },
-                        order_slot: order_slots[id],
-                        descendants: totals.get(id).copied().unwrap_or(1) as i32,
-                        offscreen: doc.offscreen_for_part(id).map(|os| offscreen_slots[&os.id]),
-                    })
-                    .collect(),
-            })
-            .collect();
+        let groups = super::drawing::prepare_groups(
+            doc,
+            &meshes,
+            &part_slots,
+            &order_slots,
+            &offscreen_slots,
+        );
         let parameter_slots: HashMap<_, _> = doc
             .parameter_order()
             .iter()

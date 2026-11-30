@@ -84,6 +84,160 @@ fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (mut doc, _) = Document::import_spine(&path).unwrap();
+    let model = doc.skeletal_document();
+    let attachment = &model.rig().unwrap().attachments[0];
+    let slot = &attachment.slot_id;
+    let mesh = &attachment.mesh_id;
+    let initial = model.slot(slot).unwrap().draw_order;
+    doc.navigate(ObjectRef::new(ObjectKind::Slot, slot))
+        .unwrap();
+    let history = doc.history_lengths();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    let panel = h.view.update(cx, |view, cx| {
+        view._frames = None;
+        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.sync_viewport_notice(cx);
+        view.dock.as_ref().unwrap().properties.clone()
+    });
+    super::properties::show(&h, "property-input-draw_order", cx);
+    let origin = cx
+        .update_window(h.window, |_, w, cx| {
+            w.activate_window();
+            let p = w
+                .within("property-input-draw_order")
+                .find("slide-number-input")
+                .bounds()
+                .center();
+            press(w, p, cx);
+            p
+        })
+        .unwrap();
+    let pos = |step: i32| origin + point(px((step * 12) as f32), px(0.));
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _subscription = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
+    let projections = panel.read_with(cx, |p, _| p.work_counts());
+    let mut last = initial;
+    for step in 1..=4 {
+        cx.update_window(h.window, |_, w, cx| slide(w, pos(step), false, cx))
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| {
+                let doc = v.editor.document().unwrap();
+                let value = doc.skeletal_document().slot(slot).unwrap().draw_order;
+                assert!(doc.has_pending_edit());
+                assert!(value > last);
+                assert_eq!(doc.history_lengths(), history);
+                let request = v
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .expect("slot preview");
+                v.receive_viewport_frame_in(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: (0, 0, 0),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    Some(w),
+                    cx,
+                );
+                let frame = &v
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .source
+                    .viewport_frame;
+                assert_eq!(
+                    frame
+                        .drawables
+                        .iter()
+                        .find(|d| d.id == *mesh)
+                        .unwrap()
+                        .draw_order,
+                    value
+                );
+                assert_eq!(
+                    panel
+                        .read(cx)
+                        .field_input(schema::SLOT_DRAW_ORDER.key)
+                        .read(cx)
+                        .value()
+                        .parse::<i32>()
+                        .unwrap(),
+                    value
+                );
+                last = value;
+            });
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let after = panel.read_with(cx, |p, _| p.work_counts());
+    assert_eq!((projections.0, projections.1), (after.0, after.1));
+    assert_eq!(notifications.get(), 0);
+    cx.update_window(h.window, |_, w, cx| release(w, pos(4), cx))
+        .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert!(!doc.has_pending_edit());
+        assert_eq!(doc.history_lengths().0, history.0 + 1);
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, origin, cx);
+        slide(w, pos(3), false, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert!(doc.has_pending_edit());
+        assert_ne!(doc.skeletal_document().slot(slot).unwrap().draw_order, last);
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        w.press("escape", cx);
+        release(w, pos(3), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert!(!doc.has_pending_edit());
+        assert_eq!(doc.skeletal_document().slot(slot).unwrap().draw_order, last);
+        assert_eq!(doc.history_lengths().0, history.0 + 1);
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .slot(slot)
+                .unwrap()
+                .draw_order,
+            initial
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppContext) {
     use zipzi_editor_core::EditorCommand;
     let (document, assets) = super::document_fixture::sample_document_with_binding(true).unwrap();

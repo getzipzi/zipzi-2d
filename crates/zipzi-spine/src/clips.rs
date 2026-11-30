@@ -85,7 +85,7 @@ fn order_key(rig: &Skeleton, k: OrderKey) -> Result<DrawOrderKey, Status> {
         return Ok(DrawOrderKey {
             id: String::new(),
             time: k.time,
-            slots: vec![],
+            values: BTreeMap::new(),
         });
     }
     let mut moved = vec![false; rig.slots.len()];
@@ -114,12 +114,13 @@ fn order_key(rig: &Skeleton, k: OrderKey) -> Result<DrawOrderKey, Status> {
     Ok(DrawOrderKey {
         id: String::new(),
         time: k.time,
-        slots: ranks
+        values: ranks
             .into_iter()
-            .map(|i| {
-                rig.slots[i.unwrap_or_else(|| others.next().expect("complete permutation"))]
-                    .id
-                    .clone()
+            .enumerate()
+            .map(|(rank, i)| {
+                let slot =
+                    &rig.slots[i.unwrap_or_else(|| others.next().expect("complete permutation"))];
+                (slot.id.clone(), rank as i32)
             })
             .collect(),
     })

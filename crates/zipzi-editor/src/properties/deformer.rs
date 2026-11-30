@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn basic_fields_share_mesh_presentation_and_retain_deformer_bindings() {
-        let mesh = mesh::fields();
+        let mesh = mesh::fields(None);
         for rotation in [false, true] {
             let definition = fields(rotation);
             let basic: Vec<_> = definition

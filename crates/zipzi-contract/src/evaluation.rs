@@ -201,6 +201,14 @@ pub struct OffscreenFrame {
 )]
 /// CPU-evaluated geometry, deformers and render plan for one pose.
 pub struct DrawableFrame {
+    /// Slot priorities and selected attachment indices in document Slot order, including empty slots.
+    #[serde(default)]
+    pub slot_draw_orders: Vec<i32>,
+    #[serde(default)]
+    pub slot_attachments: Vec<Option<usize>>,
+    /// Evaluated priorities of the Parts in parent-first evaluation order.
+    #[serde(default)]
+    pub part_draw_orders: Vec<i32>,
     /// Revision used to evaluate this immutable snapshot; later name edits may reuse it.
     pub source_revision: u64,
     /// Requested/effective/clamped parameter records for this evaluated pose.

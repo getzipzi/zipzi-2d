@@ -706,6 +706,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     );
     rig.slots = [5, 6]
         .map(|n| Slot {
+            legacy_attachment_ties: false,
+            draw_order: n as i32 - 5,
             id: id(n),
             name: format!("slot{n}"),
             bone_id: id(4),
@@ -721,12 +723,12 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
                 DrawOrderKey {
                     id: String::new(),
                     time: 0.,
-                    slots: vec![id(6), id(5)],
+                    values: [(id(6), 0), (id(5), 1)].into(),
                 },
                 DrawOrderKey {
                     id: String::new(),
                     time: 1.,
-                    slots: vec![],
+                    values: Default::default(),
                 },
             ],
             ..Default::default()
@@ -768,8 +770,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     assert_eq!(rig.slots[0].id, id(7));
     let motion = snapshot.document().skeletal_motion_by_name("swap").unwrap();
     let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
-    assert_eq!(keys[0].slots, [id(6), id(5), id(7)]);
-    assert!(keys[1].slots.is_empty());
+    assert_eq!(keys[0].values, [(id(6), 0), (id(5), 1)].into());
+    assert!(keys[1].values.is_empty());
 
     let (_, change) = crate::support::prepared(&session, |cmd| {
         cmd.edit_rig(RigEdit::RemoveSlot { slot: id(7) })
@@ -782,8 +784,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         .skeletal_motion_by_name("swap")
         .unwrap();
     let keys = &motion.skeletal.as_ref().unwrap().channels.draw_order.keys;
-    assert_eq!(keys[0].slots, [id(6), id(5)]);
-    assert!(keys[1].slots.is_empty());
+    assert_eq!(keys[0].values, [(id(6), 0), (id(5), 1)].into());
+    assert!(keys[1].values.is_empty());
 }
 
 #[test]

@@ -19,6 +19,15 @@ impl Commands<'_> {
             } => {
                 let name = rig_name(&name)?;
                 this.builder.create_slot(Slot {
+                    legacy_attachment_ties: false,
+                    draw_order: this.builder.rig().map_or(0, |rig| {
+                        rig.slots
+                            .iter()
+                            .map(|s| s.draw_order)
+                            .max()
+                            .unwrap_or(-1)
+                            .saturating_add(1)
+                    }),
                     id,
                     name: name.clone(),
                     bone_id: bone,
@@ -54,6 +63,11 @@ impl Commands<'_> {
             RigEdit::SetSlotColor { slot, color } => {
                 let mut slot = find_slot(this.builder, &slot)?.clone();
                 slot.color = color;
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::SetSlotDrawOrder { slot, value } => {
+                let mut slot = find_slot(this.builder, &slot)?.clone();
+                slot.draw_order = value;
                 this.builder.replace_slot(slot)
             }
             RigEdit::SetSlotOrder { slot, index } => this.builder.move_slot(&slot, index),

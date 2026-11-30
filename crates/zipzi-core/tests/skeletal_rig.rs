@@ -39,6 +39,8 @@ fn mesh(n: u32) -> Mesh {
 }
 fn slot(n: u32, key: Option<u32>) -> Slot {
     Slot {
+        draw_order: 0,
+        legacy_attachment_ties: false,
         id: id(n),
         name: format!("slot{n}"),
         bone_id: id(6),
@@ -76,6 +78,9 @@ fn setup() -> OwnedDocument {
         vec![bone(6, Some(5), 2.), bone(5, None, 3.)],
     );
     rig.slots = vec![slot(10, Some(11)), slot(12, None), slot(13, Some(14))];
+    for (rank, slot) in rig.slots.iter_mut().enumerate() {
+        slot.draw_order = rank as i32;
+    }
     rig.attachments = vec![
         attachment(15, 10, 20),
         attachment(16, 10, 21),
@@ -1397,7 +1402,11 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     draft.set_draw_order_groups(Some(groups.clone())).unwrap();
     let valid = draft.freeze().unwrap().state;
     let channels = zipzi_core::skeleton::RigPoseChannels {
-        draw_order: [12, 42, 43, 44, 10, 13].map(id).to_vec(),
+        draw_order: [12, 42, 43, 44, 10, 13]
+            .into_iter()
+            .enumerate()
+            .map(|(rank, n)| (id(n), rank as i32))
+            .collect(),
         ..Default::default()
     };
     let mut frame = DrawableFrame::default();
@@ -1480,4 +1489,93 @@ fn deleting_the_last_bone_keeps_an_independent_mesh_and_empty_skin() {
         .evaluate(&removed.state, &Default::default(), &mut frame)
         .is_ok());
     assert!(draw(&frame, 30).visible);
+}
+
+#[test]
+fn drawing_members_share_slot_priority_across_skins_empty_slots_and_stepped_poses() {
+    use zipzi_core::evaluation::{DrawingMember, EvaluationModel};
+    use zipzi_core::skeleton::RigPoseChannels;
+    for legacy in [false, true] {
+        let mut input = setup();
+        let scarf = Mesh {
+            draw_order: Some(500.),
+            ..mesh(23)
+        };
+        input.meshes.insert(2, scarf);
+        let rig = input.rig.as_mut().unwrap();
+        rig.slots[0].draw_order = 600;
+        rig.slots[1].draw_order = 200;
+        rig.slots[2].draw_order = 100;
+        rig.slots[0].legacy_attachment_ties = legacy;
+        let doc = DocumentState::from_owned(input).unwrap();
+        let layout = EvaluationModel::prepared_evaluation(&doc).unwrap();
+        let mut evaluator = FrameEvaluator::default();
+        let mut frame = DrawableFrame::default();
+        let skin = id(19);
+        for skin_id in [None, Some(skin.as_str())] {
+            let displayed_mesh = if skin_id.is_none() { 20 } else { 21 };
+            for value in [600, 500, 450, -200] {
+                let channels = RigPoseChannels {
+                    draw_order: [(id(10), value)].into(),
+                    ..Default::default()
+                };
+                let pose = RigPoseInput {
+                    skin_id,
+                    channels: Some(&channels),
+                    ..Default::default()
+                };
+                assert!(evaluator
+                    .evaluate_rig(&doc, &Default::default(), pose, &mut frame)
+                    .is_ok());
+                let hand = draw(&frame, displayed_mesh);
+                let scarf = draw(&frame, 23);
+                let in_front = value > 500 || (legacy && value == 500 && displayed_mesh == 20);
+                assert_eq!(hand.draw_order, value);
+                assert_eq!(hand.render_order > scarf.render_order, in_front);
+                let [(DrawingMember::Group { group, .. }, _)] =
+                    layout.drawing_members(0, &frame)[..]
+                else {
+                    panic!("expected Part group")
+                };
+                let rows = layout.drawing_members(group, &frame);
+                assert_eq!(rows.len(), 4);
+                assert!(rows.contains(&(DrawingMember::Slot(1), 200)));
+                assert_eq!(
+                    rows.iter().position(|r| r.0 == DrawingMember::Slot(0))
+                        < rows.iter().position(|r| r.0 == DrawingMember::Mesh(2)),
+                    in_front
+                );
+                assert_eq!(frame.slot_attachments[1], None);
+            }
+        }
+    }
+}
+
+#[test]
+fn negative_integer_priorities_match_for_mesh_slot_and_group() {
+    use zipzi_core::evaluation::{DrawingMember, EvaluationModel};
+    let mut input = setup();
+    input.parts[0].draw_order = -1.;
+    input.meshes.insert(
+        2,
+        Mesh {
+            draw_order: Some(-1.),
+            ..mesh(23)
+        },
+    );
+    input.rig.as_mut().unwrap().slots[0].draw_order = -1;
+    let doc = DocumentState::from_owned(input).unwrap();
+    let mut frame = DrawableFrame::default();
+    assert!(FrameEvaluator::default()
+        .evaluate(&doc, &Default::default(), &mut frame)
+        .is_ok());
+    assert_eq!(draw(&frame, 20).draw_order, -1);
+    assert_eq!(draw(&frame, 23).draw_order, -1);
+    let layout = EvaluationModel::prepared_evaluation(&doc).unwrap();
+    let [(DrawingMember::Group { group, .. }, -1)] = layout.drawing_members(0, &frame)[..] else {
+        panic!("expected the Part's negative priority");
+    };
+    let rows = layout.drawing_members(group, &frame);
+    assert!(rows.contains(&(DrawingMember::Mesh(2), -1)));
+    assert!(rows.contains(&(DrawingMember::Slot(0), -1)));
 }

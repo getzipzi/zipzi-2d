@@ -94,6 +94,16 @@ impl PropertyTarget {
                 .map(cursor_mapping::definition)
                 .unwrap_or_default();
         }
+        if self.object.kind == ObjectKind::Mesh && self.timeline.is_none() {
+            let slot = editor.document().and_then(|doc| {
+                let owner = doc.draw_order_owner(&self.object);
+                (owner.kind == ObjectKind::Slot).then(|| {
+                    let locked = doc.object_state(&owner).locked();
+                    (owner, locked)
+                })
+            });
+            return mesh::fields(slot);
+        }
         if self.object.kind == ObjectKind::Part && self.timeline.is_none() {
             return scene::part_definition(self, editor);
         }
@@ -146,14 +156,23 @@ impl PropertyTarget {
                 animation::values(self, editor)
             }
             None => {
-                if let Some(values) = editor.canvas_pose_properties(&self.object) {
-                    values
-                } else {
-                    editor
-                        .document()
-                        .ok_or_else(|| anyhow::anyhow!("Document closed"))?
-                        .property_values(&self.object)
+                let doc = editor
+                    .document()
+                    .ok_or_else(|| anyhow::anyhow!("Document closed"))?;
+                let mut values = editor
+                    .canvas_pose_properties(&self.object)
+                    .unwrap_or_else(|| doc.property_values(&self.object))?;
+                if self.object.kind == ObjectKind::Mesh {
+                    let owner = doc.draw_order_owner(&self.object);
+                    if owner.kind == ObjectKind::Slot {
+                        let key = zipzi_editor_core::property::SLOT_DRAW_ORDER.key;
+                        values.insert(
+                            key.for_entity(&owner.id),
+                            doc.property_values(&owner)?[&key].clone(),
+                        );
+                    }
                 }
+                Ok(values)
             }
         }
     }
@@ -188,7 +207,7 @@ impl PropertyTarget {
             let context = editor
                 .editing_context_token()
                 .ok_or_else(|| anyhow::anyhow!("Editing context changed"))?;
-            let (object, patch) = animation::field_target(self, &patch);
+            let (object, patch) = field_target(&self.object, &self.scope, &patch);
             editor.commit_properties(context, object, patch)
         }
     }
@@ -246,7 +265,7 @@ pub(crate) fn begin_edit(
             token,
         })
     } else {
-        let (object, patch) = animation::field_target(target, patch);
+        let (object, patch) = field_target(&target.object, &target.scope, patch);
         editor
             .begin_property_edit(context, object, &patch)
             .map(PreviewToken::Object)
@@ -260,35 +279,8 @@ pub(crate) fn update_edit(
     anyhow::ensure!(token.owned(editor), "Property edit ended");
     match token {
         PreviewToken::Object(token) => {
-            let remap = |values: &PropertyValues| {
-                values
-                    .iter()
-                    .map(|(key, value)| {
-                        (
-                            PropertyKey::new(key.object_kind(), key.name()),
-                            value.clone(),
-                        )
-                    })
-                    .collect()
-            };
-            let patch = if patch
-                .changes
-                .keys()
-                .chain(patch.expected.keys())
-                .any(|key| {
-                    matches!(
-                        key.object_kind(),
-                        ObjectKind::MotionRegistration | ObjectKind::ExpressionEntry
-                    ) && key.entity_id().is_some()
-                }) {
-                zipzi_editor_core::PropertyPatch {
-                    scope: patch.scope.clone(),
-                    expected: remap(&patch.expected),
-                    changes: remap(&patch.changes),
-                }
-            } else {
-                patch.clone()
-            };
+            let (owner, patch) = field_target(&token.object, &patch.scope, patch);
+            anyhow::ensure!(owner == token.object, "Property edit target changed");
             editor.update_property_edit(token, &patch)
         }
         PreviewToken::Timeline { target, token, .. } => {
@@ -302,4 +294,54 @@ pub(crate) fn update_edit(
                 .map(|_| ())
         }
     }
+}
+
+/// A form can include fields owned by another object, such as an attachment's slot.
+/// Resolve its owner and strip the form-specific identity before applying the patch.
+fn field_target(
+    object: &ObjectRef,
+    scope: &zipzi_editor_core::PropertyScope,
+    patch: &zipzi_editor_core::PropertyPatch,
+) -> (ObjectRef, zipzi_editor_core::PropertyPatch) {
+    let key = patch
+        .changes
+        .keys()
+        .next()
+        .or_else(|| patch.expected.keys().next());
+    let Some((key, id)) = key
+        .filter(|key| {
+            matches!(
+                key.object_kind(),
+                ObjectKind::MotionRegistration | ObjectKind::ExpressionEntry | ObjectKind::Slot
+            )
+        })
+        .and_then(|key| key.entity_id().map(|id| (*key, id)))
+    else {
+        let mut patch = patch.clone();
+        if matches!(scope, zipzi_editor_core::PropertyScope::Resource { .. }) {
+            patch.scope = scope.clone();
+        }
+        return (object.clone(), patch);
+    };
+    let remap = |values: &PropertyValues| {
+        values
+            .iter()
+            .filter(|(k, _)| {
+                k.object_kind() == key.object_kind() && k.entity_id().as_deref() == Some(&id)
+            })
+            .map(|(k, v)| (PropertyKey::new(k.object_kind(), k.name()), v.clone()))
+            .collect()
+    };
+    (
+        ObjectRef::new(key.object_kind(), &id),
+        zipzi_editor_core::PropertyPatch {
+            scope: if key.object_kind() == ObjectKind::Slot {
+                zipzi_editor_core::PropertyScope::Object
+            } else {
+                scope.clone()
+            },
+            expected: remap(&patch.expected),
+            changes: remap(&patch.changes),
+        },
+    )
 }

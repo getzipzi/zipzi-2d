@@ -5,13 +5,32 @@ use zipzi_core::{document::PosePartRef, skeleton::ConstraintKind};
 pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
     fields,
     type_name: scene_type_name,
-    choices: super::deformer::parent_choices,
+    choices: scene_choices,
     ..PropertyProvider::DEFAULT
 };
 
+fn scene_choices(doc: &Document, object: &ObjectRef, key: PropertyKey) -> Option<Vec<Choice>> {
+    if key == zipzi_editor_core::property::SLOT_PLACEHOLDER.key {
+        let model = doc.skeletal_document();
+        let slot = model.slot(&object.id)?;
+        return Some(
+            std::iter::once(Choice {
+                label: t!("skeletal.empty_slot").into(),
+                value: String::new(),
+            })
+            .chain(slot.placeholders.iter().map(|p| Choice {
+                label: p.name.clone().into(),
+                value: p.id.clone(),
+            }))
+            .collect(),
+        );
+    }
+    super::deformer::parent_choices(doc, object, key)
+}
+
 fn fields(kind: ObjectKind) -> FormDefinition {
     if kind == ObjectKind::Mesh {
-        return super::mesh::fields();
+        return super::mesh::fields(None);
     }
     if kind == ObjectKind::Part {
         return part_fields();
@@ -29,6 +48,18 @@ fn fields(kind: ObjectKind) -> FormDefinition {
         };
     }
     let fields: &[_] = match kind {
+        ObjectKind::Slot => &[
+            (
+                zipzi_editor_core::property::SLOT_DRAW_ORDER,
+                "properties.draw_order",
+                Number,
+            ),
+            (
+                zipzi_editor_core::property::SLOT_PLACEHOLDER,
+                "skeletal.setup_placeholder",
+                Select,
+            ),
+        ],
         ObjectKind::Offscreen => &[
             (offscreen::NAME, "properties.name", Text),
             (offscreen::RUNTIME_ID, "properties.runtime_id", Text),

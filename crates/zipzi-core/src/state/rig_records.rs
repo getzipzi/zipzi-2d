@@ -248,7 +248,6 @@ impl DocumentBuilder {
             for placeholder in &slot.placeholders {
                 this.check_new_id(&placeholder.id)?;
             }
-            this.extend_skeletal_draw_order(&slot.id)?;
             this.put_slot(slot);
             Ok(())
         })
@@ -298,6 +297,7 @@ impl DocumentBuilder {
         self.write(|this| {
             this.authoring_unlocked(id)?;
             let mut order = this.content.slots.order().to_vec();
+            order.sort_by_key(|key| this.slot(key).unwrap().draw_order);
             let old = order
                 .iter()
                 .position(|slot| slot == id)
@@ -306,9 +306,28 @@ impl DocumentBuilder {
                 return Err(Status::error("INVALID_DRAW_ORDER", id));
             }
             if old != index {
-                // Other slots retain their relative order.
+                let mut priorities: Vec<_> = order
+                    .iter()
+                    .map(|key| this.slot(key).unwrap().draw_order)
+                    .collect();
+                for i in 1..priorities.len() {
+                    if priorities[i] <= priorities[i - 1] {
+                        priorities[i] = priorities[i - 1]
+                            .checked_add(1)
+                            .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
+                    }
+                }
+                // Keep storage order compatible with indexed Slot APIs.
                 order.remove(old);
                 order.insert(index, id.to_owned());
+                for (key, value) in order.iter().zip(priorities) {
+                    let mut slot = this.slot(key).unwrap().clone();
+                    if slot.draw_order != value {
+                        this.authoring_unlocked(key)?;
+                        slot.draw_order = value;
+                        this.put_slot(slot);
+                    }
+                }
                 this.content.slots.set_order(order)?;
                 this.touched
                     .entry(RecordDomain::Slot)
@@ -365,7 +384,7 @@ impl DocumentBuilder {
                 this.authoring_unlocked(&p.id)?;
                 removed.push(p.id.clone());
             }
-            this.update_skeletal_draw_order(|slots| slots.retain(|slot| slot != id))?;
+            this.remove_slot_draw_keys(id)?;
             this.content.slots.remove(id);
             this.touched
                 .entry(RecordDomain::Slot)

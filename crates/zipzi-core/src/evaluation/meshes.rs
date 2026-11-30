@@ -5,7 +5,7 @@ use crate::types::{Appearance, DeltaKeyforms, Status, Vec2};
 use super::evaluator::EvalContext;
 use super::prepared::PreparedEvaluation;
 use super::selection::{blend_appearance, blend_positions, default_selection, inherit_appearance};
-use super::transforms::f32_to_i32;
+use crate::draw_order::sampled_order;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
@@ -37,6 +37,11 @@ pub(super) fn evaluate(
         d.positions.clear();
         d.uvs = layout.geometry[mesh_index].uvs.clone();
         d.indices = layout.geometry[mesh_index].indices.clone();
+        let slot_order = prepared
+            .rig
+            .as_ref()
+            .and_then(|rig| rig.mesh_slot(mesh_index))
+            .map(|slot| state.frame.slot_draw_orders[slot]);
         let mut order = mesh.draw_order.unwrap_or(mesh_index as f32);
         let mut appearance = mesh.appearance;
 
@@ -81,19 +86,21 @@ pub(super) fn evaluate(
 
             if let Some(b_ref) = b {
                 appearance = blend_appearance(sel_ref, |i| b_ref.keyforms[i].appearance);
-                let mut sum = 0.0f32;
-                for k in 0..sel_ref.indices.len() {
-                    sum += b_ref.keyforms[sel_ref.indices[k]]
-                        .draw_order
-                        .unwrap_or(order)
-                        * sel_ref.weights[k];
+                if slot_order.is_none() {
+                    let mut sum = 0.0f32;
+                    for k in 0..sel_ref.indices.len() {
+                        sum += b_ref.keyforms[sel_ref.indices[k]]
+                            .draw_order
+                            .unwrap_or(order)
+                            * sel_ref.weights[k];
+                    }
+                    order = sum;
                 }
-                order = sum;
             }
 
             let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
             if bs_list.peek().is_some() {
-                order = f32_to_i32(order + 0.001) as f32;
+                order = sampled_order(order) as f32;
                 for bs in bs_list {
                     if let DeltaKeyforms::Mesh(ref forms) = bs.keyforms {
                         let selection = state.blend_selections
@@ -106,7 +113,7 @@ pub(super) fn evaluate(
                                     p.x += dp.x * eff_w;
                                     p.y += dp.y * eff_w;
                                 }
-                                if let Some(d_do) = f.draw_order {
+                                if let Some(d_do) = f.draw_order.filter(|_| slot_order.is_none()) {
                                     order += d_do * eff_w;
                                 }
                                 if let Some(d_op) = f.opacity {
@@ -130,7 +137,7 @@ pub(super) fn evaluate(
                     }
                 }
 
-                order = f32_to_i32((order + 0.001).clamp(0.0, 1000.0)) as f32;
+                order = sampled_order(order.clamp(0.0, 1000.0)) as f32;
                 appearance.opacity = appearance.opacity.clamp(0.0, 1.0);
                 for c in 0..3 {
                     appearance.multiply[c] = appearance.multiply[c].clamp(0.0, 1.0);
@@ -174,7 +181,7 @@ pub(super) fn evaluate(
             order = 0.0;
         }
 
-        d.draw_order = f32_to_i32(order + 0.001);
+        d.draw_order = slot_order.unwrap_or_else(|| sampled_order(order));
         d.opacity = appearance.opacity;
         d.visible &= d.opacity != 0.0;
         for c in 0..3 {

@@ -3,8 +3,9 @@ use crate::evaluation::EvaluationModel;
 use crate::types::{DeltaKeyforms, Status};
 use zipzi_core::OffscreenLookup;
 
+use super::drawing::DrawItemSource;
 use super::evaluator::EvalContext;
-use super::prepared::{DrawItemSource, EvaluationLayout};
+use super::prepared::EvaluationLayout;
 use super::types::OffscreenFrame;
 
 pub(super) fn evaluate(
@@ -20,31 +21,23 @@ pub(super) fn evaluate(
         .offscreen_orders
         .resize(prepared.offscreen_slots.len(), 0);
     for group in groups {
+        let (min, max) = group.order_bounds(state.frame);
         state.items.clear();
         state
             .items
             .extend(group.items.iter().enumerate().map(|(item_slot, item)| {
-                let (order, enabled) = match item.source {
-                    DrawItemSource::Mesh(slot) => {
-                        let d = &state.frame.drawables[slot];
-                        (d.draw_order, d.enabled)
-                    }
-                    DrawItemSource::Part(slot) => {
-                        (state.part_orders[slot], state.enabled_parts[slot])
-                    }
+                let enabled = match item.source {
+                    DrawItemSource::Mesh(slot) => state.frame.drawables[slot].enabled,
+                    DrawItemSource::Part(slot) => state.enabled_parts[slot],
                 };
-                (
-                    item_slot,
-                    if enabled {
-                        order.clamp(group.min_order, group.max_order)
-                    } else {
-                        group.min_order
-                    },
-                )
+                let order = group.members[item.member]
+                    .order(state.frame)
+                    .expect("prepared drawing member");
+                (item_slot, if enabled { order.clamp(min, max) } else { min })
             }));
         state
             .items
-            .sort_unstable_by_key(|&(slot, order)| (order, slot));
+            .sort_unstable_by_key(|&(slot, order)| (order, group.items[slot].tie, slot));
         let mut rank = state.orders[group.owner];
         for &(item_slot, _) in state.items.iter() {
             let item = &group.items[item_slot];

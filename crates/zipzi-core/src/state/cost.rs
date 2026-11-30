@@ -159,7 +159,7 @@ fields! {
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
-    crate::skeleton::DrawOrderKey => [id, slots];
+    crate::skeleton::DrawOrderKey => [id, values];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
     crate::skeleton::MeshSkinning => [vertices];
     crate::skeleton::MeshSkinVertex => [influences];

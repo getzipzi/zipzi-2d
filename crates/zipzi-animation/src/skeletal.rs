@@ -613,7 +613,7 @@ impl SkeletalClip {
             .collect();
         let order = &data.draw_order.keys;
         if let Some(i) = at(order, time, |k| k.time) {
-            channels.draw_order.clone_from(&order[i].slots);
+            channels.draw_order.clone_from(&order[i].values);
         }
         for (id, track) in &data.sequences {
             if let Some(index) =

@@ -250,14 +250,7 @@ impl DocumentBuilder {
             .unwrap()
     }
 
-    pub fn extend_skeletal_draw_order(&mut self, slot: &str) -> Result<(), Status> {
-        self.update_skeletal_draw_order(|key| key.push(slot.into()))
-    }
-
-    pub(super) fn update_skeletal_draw_order(
-        &mut self,
-        update: impl Fn(&mut Vec<String>),
-    ) -> Result<(), Status> {
+    pub(super) fn remove_slot_draw_keys(&mut self, slot: &str) -> Result<(), Status> {
         self.write(|this| {
             let affected: Vec<_> = this
                 .motion_order()
@@ -270,7 +263,7 @@ impl DocumentBuilder {
                                 .draw_order
                                 .keys
                                 .iter()
-                                .any(|key| !key.slots.is_empty())
+                                .any(|key| key.values.contains_key(slot))
                         })
                 })
                 .cloned()
@@ -282,9 +275,9 @@ impl DocumentBuilder {
                     .draw_order
                     .keys
                     .iter_mut()
-                    .filter(|key| !key.slots.is_empty())
+                    .filter(|key| key.values.contains_key(slot))
                 {
-                    update(&mut key.slots);
+                    key.values.remove(slot);
                 }
                 this.replace_authored_motion(clip)?;
             }

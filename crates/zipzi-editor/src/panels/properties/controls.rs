@@ -725,11 +725,14 @@ impl PropertiesPanel {
                     properties::update_edit(&mut state.editor, &token, &patch)
                 });
                 let updated = result.is_ok();
+                let slot_order = PropertyKey::new(id.object_kind(), id.name())
+                    == zipzi_editor_core::property::SLOT_DRAW_ORDER.key;
                 if updated
-                    && state
-                        .editor
-                        .document()
-                        .is_some_and(|doc| doc.previews_bone_keyform_values())
+                    && (slot_order
+                        || state
+                            .editor
+                            .document()
+                            .is_some_and(|doc| doc.previews_bone_keyform_values()))
                 {
                     if let Some(window) = window.as_deref_mut()
                         && let Some(control) = self.controls.get_mut(&id)
@@ -740,11 +743,21 @@ impl PropertiesPanel {
                         self.form.fields.insert(id, field.clone());
                         control.sync_draft(field, window, cx);
                     }
-                    state.refresh_modeling_pose_preview(
-                        gpui_kit::frame_trace::current_input(),
-                        window,
-                        cx,
-                    );
+                    if slot_order {
+                        state.refresh_modeling_preview(Ok(()), cx);
+                        if let Some(dock) = &state.dock {
+                            let kind = zipzi_editor_core::PanelKind::DrawOrder;
+                            if dock.displayed(kind, cx) {
+                                App::notify(cx, dock.document_panels[&kind].entity_id());
+                            }
+                        }
+                    } else {
+                        state.refresh_modeling_pose_preview(
+                            gpui_kit::frame_trace::current_input(),
+                            window,
+                            cx,
+                        );
+                    }
                     return true;
                 }
                 if let Err(error) = result {

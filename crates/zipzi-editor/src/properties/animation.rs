@@ -325,53 +325,6 @@ pub(super) fn values(target: &PropertyTarget, editor: &Editor) -> anyhow::Result
     }
     Ok(values)
 }
-/// Repeated fields carry child identity in the key. Remap only the captured
-/// child's descriptors, preserving the captured revision and baseline.
-pub(super) fn field_target(
-    target: &PropertyTarget,
-    patch: &zipzi_editor_core::PropertyPatch,
-) -> (ObjectRef, zipzi_editor_core::PropertyPatch) {
-    let key = patch
-        .changes
-        .keys()
-        .next()
-        .or_else(|| patch.expected.keys().next());
-    let Some((key, id)) = key
-        .filter(|key| {
-            matches!(
-                key.object_kind(),
-                ObjectKind::MotionRegistration | ObjectKind::ExpressionEntry
-            )
-        })
-        .and_then(|key| key.entity_id().map(|id| (*key, id)))
-    else {
-        let mut patch = patch.clone();
-        if matches!(
-            target.scope,
-            zipzi_editor_core::PropertyScope::Resource { .. }
-        ) {
-            patch.scope = target.scope.clone();
-        }
-        return (target.object.clone(), patch);
-    };
-    let remap = |values: &PropertyValues| {
-        values
-            .iter()
-            .filter(|(k, _)| {
-                k.object_kind() == key.object_kind() && k.entity_id().as_deref() == Some(&id)
-            })
-            .map(|(k, v)| (PropertyKey::new(k.object_kind(), k.name()), v.clone()))
-            .collect()
-    };
-    (
-        ObjectRef::new(key.object_kind(), &id),
-        zipzi_editor_core::PropertyPatch {
-            scope: target.scope.clone(),
-            expected: remap(&patch.expected),
-            changes: remap(&patch.changes),
-        },
-    )
-}
 fn choices(document: &Document, _: &ObjectRef, key: PropertyKey) -> Option<Vec<Choice>> {
     use zipzi_editor_core::property::animation_entry as schema;
     let choice = |value: &str, label: SharedString| Choice {

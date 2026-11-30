@@ -1,10 +1,12 @@
 use zipzi_core::SceneTrackEvaluation;
 pub(crate) mod bones;
+mod drawing;
 mod evaluator;
 pub use bones::sample_bone_base;
 mod model;
 mod projection;
 pub use model::EvaluationModel;
+pub use drawing::DrawingMember;
 pub(crate) use projection::build_scene_projection;
 mod glue;
 mod glue_controls;

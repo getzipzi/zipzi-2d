@@ -127,12 +127,12 @@ class DrawOrderKey(Value):
     """DrawOrderKey contract value.
 
     Fields:
-    slots: Slot IDs back to front. An empty list restores setup order.
+    values: Stepped draw_order values by Slot ID. Omitted slots use their setup value.
     """
     _type = 'DrawOrderKey'
     id: str = field(default_factory=lambda: _default(DrawOrderKey, 'id'))
     time: float
-    slots: tuple[str, ...]
+    values: Mapping[str, int]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshInfluenceOffset(Value):

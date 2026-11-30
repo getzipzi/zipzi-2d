@@ -704,7 +704,7 @@ impl Model<'_> {
                     let equal_rank_proof = children.iter().all(|child| {
                         self.static_draw_item(child)
                             .is_some_and(|(order, enabled)| {
-                                enabled && order == (p.draw_order + 0.001) as i32
+                                enabled && order == crate::draw_order::sampled_order(p.draw_order)
                             })
                     });
                     if !static_proof && !equal_rank_proof {
@@ -801,7 +801,7 @@ impl Model<'_> {
             enabled &= t.enabled;
             transform = (!t.parent().is_empty()).then_some(t.parent());
         }
-        Some(((order + 0.001) as i32, enabled))
+        Some((crate::draw_order::sampled_order(order), enabled))
     }
     fn static_group_order(&self, group: &DrawOrderGroup) -> Option<Vec<String>> {
         let mut items = group

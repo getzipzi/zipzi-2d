@@ -609,7 +609,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     assert_eq!(switched.channels.sequences[attachment], 1);
     assert_eq!(
         switched.channels.draw_order,
-        recorded.draw_order.keys[0].slots
+        recorded.draw_order.keys[0].values
     );
     assert_eq!(after.sample(0.875)?.channels.sequences[attachment], 0);
     let constraint = recorded.physics_resets.first_key_value().unwrap().0;

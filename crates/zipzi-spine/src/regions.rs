@@ -378,6 +378,8 @@ pub(super) fn import_normalized_setup(
             other => return Err(unsupported(&path, other)),
         };
         let mut slot = Slot {
+            legacy_attachment_ties: false,
+            draw_order: i as i32,
             id: uid(),
             name: s.name.clone(),
             bone_id: (*bone_id).to_owned(),

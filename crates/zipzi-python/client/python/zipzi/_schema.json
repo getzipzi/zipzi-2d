@@ -6386,14 +6386,14 @@
           "skip": false
         },
         {
-          "doc": "Slot IDs back to front. An empty list restores setup order.",
-          "name": "slots",
-          "rust_name": "slots",
+          "doc": "Stepped draw_order values by Slot ID. Omitted slots use their setup value.",
+          "name": "values",
+          "rust_name": "values",
           "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
+            "kind": "string_map",
+            "value": {
+              "kind": "i32"
+            }
           },
           "skip": false
         }
@@ -19131,6 +19131,33 @@
           "rust_name": "SetSlotColor"
         },
         {
+          "doc": "Set the same numeric priority used by independent Meshes in this drawing group.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "i32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_draw_order",
+          "rust_name": "SetSlotDrawOrder"
+        },
+        {
+          "doc": "Move a Slot among the setup priorities of the other slots.",
           "fields": [
             {
               "doc": "",
@@ -23521,6 +23548,26 @@
           "rust_name": "id",
           "shape": {
             "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": 0,
+          "doc": "Setup drawing priority within the owning Part's drawing group.",
+          "name": "draw_order",
+          "rust_name": "draw_order",
+          "shape": {
+            "kind": "i32"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Preserve historical group-member ties for old documents with interleaved alternatives.",
+          "name": "legacy_attachment_ties",
+          "rust_name": "legacy_attachment_ties",
+          "shape": {
+            "kind": "bool"
           },
           "skip": false
         },

@@ -321,7 +321,7 @@ DrawOrderKey contract value.
 | --- | --- | --- | --- |
 | `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
-| `slots` | `tuple[str, ...]` | Required | Slot IDs back to front. An empty list restores setup order. |
+| `values` | `Mapping[str, int]` | Required | Stepped draw_order values by Slot ID. Omitted slots use their setup value. |
 
 <a id="zipzi-values-meshinfluenceoffset"></a>
 

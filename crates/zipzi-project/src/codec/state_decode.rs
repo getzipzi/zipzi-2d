@@ -137,6 +137,35 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 37 {
+        let slots = match &mut input.rig {
+            Some(rig) => &mut rig.slots,
+            None => &mut input.skeletal.slots,
+        };
+        for (rank, slot) in slots.iter_mut().enumerate() {
+            slot.draw_order = rank as i32;
+        }
+        let slot_count = slots.len();
+        let legacy = input
+            .rig
+            .iter()
+            .flat_map(|rig| rig.clips.values())
+            .flat_map(|clip| &clip.draw_order);
+        let keys = input
+            .motions
+            .iter()
+            .filter_map(|clip| clip.skeletal.as_ref())
+            .flat_map(|s| s.channels.draw_order.keys.iter());
+        if keys
+            .chain(legacy)
+            .any(|k| !k.values.is_empty() && k.values.len() != slot_count)
+        {
+            return Err(Status::error(
+                "INVALID_DRAW_ORDER",
+                "Incomplete legacy slot permutation",
+            ));
+        }
+    }
     if version < 28
         && input.motions.iter().any(|motion| {
             motion.skeletal.is_some() || motion.events.iter().any(|event| event.skeletal.is_some())
@@ -214,6 +243,9 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         input
             .meshes
             .push(super::decode::mesh_from_wire(m, version)?);
+    }
+    if version < 37 {
+        preserve_interleaved_attachment_ties(&mut input);
     }
     let bones: std::collections::HashSet<_> = input
         .rig
@@ -607,4 +639,62 @@ fn upgrade_slot_parents(doc: &mut OwnedDocument) -> Result<(), Status> {
         }
     }
     Ok(())
+}
+
+// Before v37 each attachment used its own Mesh position to break equal-priority ties.
+// Only a slot with another drawing member between its alternatives can affect visible stacking.
+fn preserve_interleaved_attachment_ties(input: &mut OwnedDocument) {
+    use std::collections::{HashMap, HashSet};
+    let (slots, attachments): (_, Vec<_>) = match &mut input.rig {
+        Some(rig) => (
+            &mut rig.skeleton.slots,
+            rig.skeleton.attachments.iter().collect(),
+        ),
+        None => (
+            &mut input.skeletal.slots,
+            input
+                .skeletal
+                .attachments
+                .iter()
+                .map(|r| &r.attachment)
+                .collect(),
+        ),
+    };
+    if slots.is_empty() {
+        return;
+    }
+    let owners: HashMap<_, _> = attachments
+        .into_iter()
+        .filter(|a| !a.mesh_id.is_empty())
+        .map(|a| (a.mesh_id.as_str(), a.slot_id.as_str()))
+        .collect();
+    let mut interleaved = HashSet::new();
+    let mut seen = HashMap::new();
+    let mut visit = |position: usize, id: &str| {
+        if let Some(&slot) = owners.get(id) {
+            if seen
+                .insert(slot, position)
+                .is_some_and(|last| last + 1 != position)
+            {
+                interleaved.insert(slot);
+            }
+        }
+    };
+    if let Some(groups) = &input.draw_order_groups {
+        for group in groups {
+            for (position, id) in group.items.iter().enumerate() {
+                visit(position, id);
+            }
+        }
+    } else {
+        let mut counts = HashMap::new();
+        for mesh in &input.meshes {
+            let position = counts.entry(&mesh.part_id).or_insert(0);
+            visit(*position, &mesh.id);
+            *position += 1;
+        }
+    }
+    for slot in slots {
+        slot.legacy_attachment_ties = interleaved.contains(slot.id.as_str());
+    }
 }

@@ -35,6 +35,12 @@ pub enum RigEdit {
         slot: String,
         color: [f32; 4],
     },
+    /// Set the same numeric priority used by independent Meshes in this drawing group.
+    SetSlotDrawOrder {
+        slot: String,
+        value: i32,
+    },
+    /// Move a Slot among the setup priorities of the other slots.
     SetSlotOrder {
         slot: String,
         index: usize,

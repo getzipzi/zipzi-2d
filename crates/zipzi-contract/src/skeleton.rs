@@ -99,7 +99,7 @@ pub struct Skeleton {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub bone_display: std::collections::BTreeMap<String, BoneDisplay>,
     pub bones: Vec<Bone>,
-    /// Setup drawing order, back to front.
+    /// Stable slot storage order; visual order comes from Slot::draw_order.
     pub slots: Vec<Slot>,
     pub skins: Vec<Skin>,
     pub default_skin_id: Option<String>,
@@ -179,6 +179,12 @@ impl Skeleton {
 )]
 pub struct Slot {
     pub id: String,
+    /// Setup drawing priority within the owning Part's drawing group.
+    #[serde(default)]
+    pub draw_order: i32,
+    /// Preserve historical group-member ties for old documents with interleaved alternatives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_attachment_ties: bool,
     pub name: String,
     pub bone_id: String,
     pub placeholders: Vec<Placeholder>,

@@ -196,6 +196,12 @@ impl DocumentSession {
     ) -> Result<()> {
         // Reject invalid property writes before releasing any current owner.
         // Keep the checked candidate through owner cancellation and publication.
+        let mut command = command;
+        if let EditorCommand::SetObjectProperty { object, field, .. } = &mut command
+            && field == "draw_order"
+        {
+            *object = self.document.draw_order_owner(object);
+        }
         let mut prepared_properties = None;
         match &command {
             EditorCommand::EditRig {expected_revision,..} | EditorCommand::SetBoneSetup {

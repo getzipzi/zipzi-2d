@@ -103,20 +103,47 @@ pub struct AttachmentTrack {
 }
 
 #[derive(
-    Clone,
-    Debug,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
+    Clone, Debug, PartialEq, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire,
 )]
 pub struct DrawOrderKey {
     #[serde(default)]
     pub id: String,
     pub time: f32,
-    /// Slot IDs back to front. An empty list restores setup order.
-    pub slots: Vec<String>,
+    /// Stepped draw_order values by Slot ID. Omitted slots use their setup value.
+    pub values: BTreeMap<String, i32>,
+}
+
+impl<'de> Deserialize<'de> for DrawOrderKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            #[serde(default)]
+            id: String,
+            time: f32,
+            #[serde(flatten)]
+            orders: Orders,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Orders {
+            Numeric { values: BTreeMap<String, i32> },
+            Legacy { slots: Vec<String> },
+        }
+        let Wire { id, time, orders } = Wire::deserialize(deserializer)?;
+        let values = match orders {
+            Orders::Numeric { values } => values,
+            Orders::Legacy { slots } => {
+                let mut values = BTreeMap::new();
+                for (rank, slot) in slots.into_iter().enumerate() {
+                    if values.insert(slot, rank as i32).is_some() {
+                        return Err(serde::de::Error::custom("Duplicate slot in draw order"));
+                    }
+                }
+                values
+            }
+        };
+        Ok(Self { id, time, values })
+    }
 }
 
 #[derive(

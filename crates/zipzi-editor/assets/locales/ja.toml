@@ -337,6 +337,8 @@ keyform_preview_help = "ドラッグしてプレビュー。保存済みの点�
 indirect_influences = "間接的な影響"
 direct_bindings = "直接の対象"
 used_by = "使用元"
+drawing_group = "描画順グループ"
+draw_order_no_gap = "隣り合う行の間に設定できる整数がありません。先に隣の行の描画順を調整してください。"
 draw_order_direction = "前景 ↑ · 背景 ↓ · 評価後の合成順"
 unused_object = "未使用"
 parameter_groups = "パラメータグループ"
@@ -1579,6 +1581,7 @@ open_project = "プロジェクトを開く…"
 recent_projects = "最近のプロジェクト"
 
 [skeletal]
+slot_draw_order = "描画順（スロット）"
 other_placeholders = "その他のプレースホルダー"
 constraint_ik = "IK"
 constraint_path = "パス"

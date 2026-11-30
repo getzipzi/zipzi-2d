@@ -10,8 +10,6 @@ pub(super) const OTHER_PLACEHOLDERS: &str = "skin-other-placeholders";
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum RigRow {
-    Placeholder(String),
-    Order(String),
     Color(String),
     Activation(String),
     MeshSlot(String),
@@ -46,11 +44,7 @@ impl RigRow {
                     vec![]
                 }
             }
-            ObjectKind::Slot => vec![
-                Row::Rig(Self::Placeholder(object.id.clone())),
-                Row::Rig(Self::Color(object.id.clone())),
-                Row::Rig(Self::Order(object.id.clone())),
-            ],
+            ObjectKind::Slot => vec![Row::Rig(Self::Color(object.id.clone()))],
             ObjectKind::RigAttachment
                 if rig
                     .attachments
@@ -107,9 +101,7 @@ impl RigRow {
         match self {
             Self::MeshSlot(id) => format!("mesh-slot-{id}"),
             Self::ReleaseMesh(id) => format!("release-mesh-{id}"),
-            Self::Placeholder(id) => format!("slot-placeholder-{id}"),
             Self::Color(id) => format!("slot-color-{id}"),
-            Self::Order(id) => format!("slot-order-{id}"),
             Self::Activation(id) => format!("skin-activate-{id}"),
             Self::Mapping {
                 skin, placeholder, ..
@@ -126,20 +118,6 @@ impl RigRow {
                     .and_then(|a| rig.slots.iter().find(|s| s.id == a.slot_id))
                     .map(|s| s.name.clone())
                     .unwrap_or_else(|| t!("skeletal.add_to_slot").into_owned()),
-            )),
-            Self::Placeholder(id) => {
-                let slot = rig.slots.iter().find(|s| s.id == *id)?;
-                let value = slot
-                    .placeholders
-                    .iter()
-                    .find(|p| Some(&p.id) == slot.setup_placeholder_id.as_ref())
-                    .map(|p| p.name.clone())
-                    .unwrap_or_else(|| t!("skeletal.empty_slot").into_owned());
-                Some((t!("skeletal.setup_placeholder").into_owned(), value))
-            }
-            Self::Order(id) => Some((
-                t!("skeletal.slot_order").into_owned(),
-                (rig.slots.iter().position(|s| s.id == *id)? + 1).to_string(),
             )),
             Self::Mapping {
                 skin,
@@ -199,43 +177,6 @@ impl RigRow {
                 }
                 choices
             }
-            Self::Placeholder(id) => {
-                let Some(s) = rig.slots.iter().find(|s| s.id == *id) else {
-                    return vec![];
-                };
-                std::iter::once((t!("skeletal.empty_slot").into_owned(), None))
-                    .chain(
-                        s.placeholders
-                            .iter()
-                            .map(|p| (p.name.clone(), Some(p.id.clone()))),
-                    )
-                    .map(|(label, p)| {
-                        (
-                            label,
-                            s.setup_placeholder_id == p,
-                            RigEdit::SetSlotPlaceholder {
-                                slot: id.clone(),
-                                placeholder: p,
-                            },
-                        )
-                    })
-                    .collect()
-            }
-            Self::Order(id) => rig
-                .slots
-                .iter()
-                .enumerate()
-                .map(|(index, s)| {
-                    (
-                        format!("{} · {}", index + 1, s.name),
-                        s.id == *id,
-                        RigEdit::SetSlotOrder {
-                            slot: id.clone(),
-                            index,
-                        },
-                    )
-                })
-                .collect(),
             Self::Mapping {
                 skin,
                 slot,
@@ -365,9 +306,7 @@ impl PropertiesPanel {
             RigRow::MeshSlot(id) => {
                 locked(ObjectKind::Mesh, id) || snapshot.attachment_for_mesh(id).is_some()
             }
-            RigRow::Placeholder(id) | RigRow::Color(id) | RigRow::Order(id) => {
-                locked(ObjectKind::Slot, id)
-            }
+            RigRow::Color(id) => locked(ObjectKind::Slot, id),
             RigRow::ReleaseMesh(id) => {
                 use zipzi_core::evaluation::EvaluationModel;
                 locked(ObjectKind::RigAttachment, id)
@@ -440,12 +379,7 @@ impl PropertiesPanel {
             picker.update(cx, |s, cx| {
                 s.sync(rgba, label.clone(), disabled, window, cx)
             });
-            return div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().child(label))
-                .child(ColorField::new(row.id(), &picker))
+            return compact::inline_property_row(label, ColorField::new(row.id(), &picker), cx)
                 .into_any_element();
         }
         let button = Button::new(SharedString::from(row.id()))

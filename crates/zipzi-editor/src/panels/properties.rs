@@ -480,6 +480,9 @@ impl PropertiesPanel {
             Row::BusinessActions(object) => self.business_actions(object, cx),
             Row::GlueActions(object) => self.glue_actions(object, cx),
             Row::GlueFollow(object) => self.glue_follow(object, cx),
+            Row::Field(id) if id.object_kind() == zipzi_editor_core::ObjectKind::Slot => {
+                self.render_inline_field(*id, window, cx)
+            }
             Row::Field(id) => self.render_field(*id, window, cx),
             Row::Detail(row) => details::render(row, cx),
             Row::Group {

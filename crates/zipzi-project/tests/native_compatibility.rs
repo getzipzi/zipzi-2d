@@ -1488,3 +1488,81 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
         );
     }
 }
+
+#[test]
+fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&fixture)
+        .unwrap();
+    // The old tie breaker used each individual mesh's location inside the group.
+    let mut edit = imported.document.builder();
+    let source = &imported.document.rig().unwrap().attachments[0];
+    let mesh = imported.document.mesh(&source.mesh_id).unwrap();
+    let mut alternative = source.clone();
+    alternative.id = uuid::Uuid::new_v4().to_string();
+    for name in ["scarf", "alternative"] {
+        let mut copy = mesh.clone();
+        copy.id = uuid::Uuid::new_v4().to_string();
+        copy.runtime_id = name.into();
+        alternative.mesh_id = copy.id.clone();
+        edit.create_mesh(copy).unwrap();
+    }
+    edit.create_rig_attachment(alternative, None).unwrap();
+    let mixed = edit.freeze().unwrap().state;
+    let archive = native_bytes_with_resources(&mixed, &imported.resources);
+    let mut old = project_json(&archive);
+    old["format_version"] = 36.into();
+    let slots = old
+        .pointer_mut("/document/slots")
+        .unwrap()
+        .as_array_mut()
+        .unwrap();
+    for slot in slots {
+        slot.as_object_mut().unwrap().remove("draw_order");
+    }
+    let path = "/document/animation_assets/motions/0/skeletal/channels/draw_order/keys/0";
+    let key = old.pointer_mut(path).unwrap().as_object_mut().unwrap();
+    let values = key.remove("values").unwrap();
+    let mut permutation: Vec<_> = values.as_object().unwrap().iter().collect();
+    permutation.sort_by_key(|(_, rank)| rank.as_i64().unwrap());
+    key.insert(
+        "slots".into(),
+        json!(permutation
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()),
+    );
+    let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let current = project_json(&saved);
+    assert_eq!(current["format_version"], 37);
+    let key = current.pointer(path).unwrap();
+    assert_eq!(key["values"], values);
+    assert!(key.get("slots").is_none());
+    let reopened_project = load_native_with_resources(&saved).unwrap();
+    let reopened = &reopened_project.document;
+    let rig = reopened.rig().unwrap();
+    for (i, slot) in rig.slots.iter().enumerate() {
+        assert_eq!(slot.draw_order, i as i32);
+    }
+    let motion_id = &reopened.motion_order()[0];
+    assert_eq!(
+        reopened.motion(motion_id),
+        imported.document.motion(motion_id)
+    );
+    assert!(
+        reopened
+            .slot(&source.slot_id)
+            .unwrap()
+            .legacy_attachment_ties
+    );
+    let mut edit = reopened.builder();
+    let mut moved = rig.slots[0].clone();
+    moved.draw_order = -450;
+    edit.replace_slot(moved.clone()).unwrap();
+    let edited = edit.freeze().unwrap().state;
+    let saved = native_bytes_with_resources(&edited, &reopened_project.resources);
+    assert_eq!(load_native(&saved).unwrap().slot(&moved.id), Some(&moved));
+}

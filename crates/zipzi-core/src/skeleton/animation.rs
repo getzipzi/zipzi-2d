@@ -117,12 +117,8 @@ pub(crate) fn validate_clips(
         }
         times(clip.draw_order.keys.iter().map(|k| k.time))?;
         for k in &clip.draw_order.keys {
-            if !k.slots.is_empty()
-                && (k.slots.len() != slots.len()
-                    || k.slots.iter().collect::<HashSet<_>>().len() != slots.len()
-                    || k.slots.iter().any(|s| !slots.contains_key(s)))
-            {
-                return Err(invalid("Invalid draw order permutation"));
+            if k.values.keys().any(|id| !slots.contains_key(id)) {
+                return Err(invalid("Unknown draw order slot"));
             }
         }
         for (id, track) in &clip.sequences {

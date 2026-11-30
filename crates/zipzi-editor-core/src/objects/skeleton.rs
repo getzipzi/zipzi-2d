@@ -89,14 +89,14 @@ impl ObjectIndex {
             }
         }
         std::sync::Arc::make_mut(&mut self.structure).bone_slots = first..self.objects.len();
-        for (order, slot) in rig.slots.iter().enumerate() {
+        for slot in &rig.slots {
             let obj = self.skeletal_object(
                 K::Slot,
                 &slot.id,
                 &slot.name,
                 json!({
                     "bone": slot.bone_id,
-                    "draw_order": order,
+                    "draw_order": slot.draw_order,
                     "setup_placeholder": slot.setup_placeholder_id,
                     "color": slot.color,
                 }),

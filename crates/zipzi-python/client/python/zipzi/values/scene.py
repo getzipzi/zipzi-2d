@@ -446,8 +446,16 @@ class RigEditSetSlotColor(RigEdit):
     color: tuple[float, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditSetSlotDrawOrder(RigEdit):
+    """Set the same numeric priority used by independent Meshes in this drawing group.
+    """
+    _variant = 'set_slot_draw_order'
+    slot: str
+    value: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditSetSlotOrder(RigEdit):
-    """SetSlotOrder variant of RigEdit.
+    """Move a Slot among the setup priorities of the other slots.
     """
     _variant = 'set_slot_order'
     slot: str
@@ -676,9 +684,15 @@ class SkinRecord(Value):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Slot(Value):
     """Slot contract value.
+
+    Fields:
+    draw_order: Setup drawing priority within the owning Part's drawing group.
+    legacy_attachment_ties: Preserve historical group-member ties for old documents with interleaved alternatives.
     """
     _type = 'Slot'
     id: str
+    draw_order: int = field(default_factory=lambda: _default(Slot, 'draw_order'))
+    legacy_attachment_ties: bool = field(default_factory=lambda: _default(Slot, 'legacy_attachment_ties'))
     name: str
     bone_id: str
     placeholders: tuple[Placeholder, ...]
@@ -927,16 +941,17 @@ __all__ = [
     'ObjectEditorState', 'Part', 'PartId', 'Placeholder',
     'RigAttachmentRecord', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
     'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
-    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
-    'RigEditCreateControlAttachment', 'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping',
-    'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RotationPose',
-    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
-    'SceneReferenceUnresolved', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform',
-    'TransformData', 'TransformDataWarp', 'TransformDataRotation', 'TransformId',
-    'TransformMapping', 'TransformProperty', 'WarpAuthoringSettings', 'WarpBezier',
-    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
-    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
+    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
+    'RigEditSetSetupSkins', 'RigEditCreateControlAttachment', 'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment',
+    'RigEditSetSkinMapping', 'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
+    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
+    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
+    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
+    'TransformId', 'TransformMapping', 'TransformProperty', 'WarpAuthoringSettings',
+    'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
+    'WarpBezierNode', 'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
+    'WeightedVertex',
 ]

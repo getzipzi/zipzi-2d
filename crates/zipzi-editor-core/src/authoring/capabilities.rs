@@ -213,7 +213,7 @@ impl Document {
             AuthoringPlanningError::new("MISSING_OBJECT")
         );
         match object.kind {
-            ObjectKind::Bone => {
+            ObjectKind::Bone | ObjectKind::Slot => {
                 let edit = if self.object_state(object).locked() {
                     C::Unavailable {
                         code: "OBJECT_LOCKED",
@@ -221,17 +221,14 @@ impl Document {
                 } else {
                     C::Available
                 };
-                result.states.extend([
-                    (A::Inspect, C::Available),
-                    (A::Patch, edit.clone()),
-                    (A::Delete, edit),
-                ]);
+                result
+                    .states
+                    .extend([(A::Inspect, C::Available), (A::Patch, edit.clone())]);
+                if object.kind == ObjectKind::Bone {
+                    result.states.push((A::Delete, edit));
+                }
             }
-            ObjectKind::Slot
-            | ObjectKind::Skin
-            | ObjectKind::RigAttachment
-            | ObjectKind::RigConstraint => {
-                // RigEdit commands expose the individual slot, skin and attachment operations.
+            ObjectKind::Skin | ObjectKind::RigAttachment | ObjectKind::RigConstraint => {
                 result.states.push((A::Inspect, C::Available));
             }
             ObjectKind::Part | ObjectKind::Parameter | ObjectKind::ParameterGroup => {

@@ -405,6 +405,24 @@ pub mod part;
 pub mod physics;
 pub mod texture;
 
+pub const SLOT_DRAW_ORDER: PropertySpec = PropertySpec::new(
+    ObjectKind::Slot,
+    "draw_order",
+    "draw_order",
+    PropertyType::Integer,
+)
+.range(i32::MIN as f64, i32::MAX as f64, 1.)
+.affects(PropertyEffect::DrawOrder)
+.preview();
+
+pub const SLOT_PLACEHOLDER: PropertySpec = PropertySpec::new(
+    ObjectKind::Slot,
+    "setup_placeholder",
+    "setup_placeholder",
+    PropertyType::Text,
+)
+.allow_empty();
+
 pub const SKELETAL_CONSTRAINT_NAME: PropertySpec = PropertySpec::new(
     ObjectKind::RigConstraint,
     "name",
@@ -424,6 +442,7 @@ pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
         ObjectKind::Offscreen => offscreen::FIELDS,
         ObjectKind::Bone => bone::FIELDS,
         ObjectKind::RigConstraint => &[SKELETAL_CONSTRAINT_NAME],
+        ObjectKind::Slot => &[SLOT_DRAW_ORDER, SLOT_PLACEHOLDER],
         ObjectKind::Texture => texture::FIELDS,
         ObjectKind::Glue => glue::FIELDS,
         ObjectKind::Motion => motion::FIELDS,
@@ -672,6 +691,15 @@ pub(crate) fn object_payload(
         K::Offscreen => get!(offscreen),
         K::Bone => bone::payload(model.bone_record(&object.id))?,
         K::RigConstraint => get!(skeletal_constraint),
+        K::Slot => {
+            let slot = model
+                .slot(&object.id)
+                .ok_or_else(|| anyhow::anyhow!("Slot no longer exists"))?;
+            serde_json::json!({
+                "draw_order": slot.draw_order,
+                "setup_placeholder": slot.setup_placeholder_id.as_deref().unwrap_or_default(),
+            })
+        }
         K::Texture => get!(asset),
         K::Motion => get!(motion),
         K::Expression => get!(expression),

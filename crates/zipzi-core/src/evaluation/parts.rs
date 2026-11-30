@@ -4,7 +4,7 @@ use zipzi_core::SceneTrackEvaluation;
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
-use super::transforms::f32_to_i32;
+use crate::draw_order::sampled_order;
 use crate::types::DeltaKeyforms;
 
 pub(super) fn evaluate(
@@ -13,7 +13,7 @@ pub(super) fn evaluate(
     state: &mut EvalContext<'_>,
 ) {
     state.enabled_parts.resize(prepared.parts.len(), false);
-    state.part_orders.resize(prepared.parts.len(), 0);
+    state.frame.part_draw_orders.resize(prepared.parts.len(), 0);
     for (slot, id) in prepared.parts.iter().enumerate() {
         let p = doc.get_part(id).unwrap();
         let mut enabled = p.enabled
@@ -34,7 +34,7 @@ pub(super) fn evaluate(
         }
         let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
         if bs_list.peek().is_some() {
-            order = f32_to_i32(order + 0.001) as f32;
+            order = sampled_order(order) as f32;
             for bs in bs_list {
                 if let DeltaKeyforms::Part(ref forms) = bs.keyforms {
                     for &(kf_idx, eff_w) in
@@ -46,9 +46,9 @@ pub(super) fn evaluate(
                     }
                 }
             }
-            order = f32_to_i32((order + 0.001).clamp(0.0, 1000.0)) as f32;
+            order = sampled_order(order.clamp(0.0, 1000.0)) as f32;
         }
         state.enabled_parts[slot] = enabled;
-        state.part_orders[slot] = f32_to_i32(order + 0.001);
+        state.frame.part_draw_orders[slot] = sampled_order(order);
     }
 }

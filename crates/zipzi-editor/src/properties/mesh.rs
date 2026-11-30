@@ -2,9 +2,20 @@
 use super::*;
 use zipzi_editor_core::property::mesh::*;
 
-pub(super) fn fields() -> FormDefinition {
+pub(super) fn fields(slot: Option<(ObjectRef, bool)>) -> FormDefinition {
     use FieldEditor::*;
     let field = |binding, label, editor| FieldSpec::new(binding, label, editor);
+    let draw_order = match slot {
+        Some((owner, locked)) => {
+            let mut binding = zipzi_editor_core::property::SLOT_DRAW_ORDER;
+            binding.key = binding.key.for_entity(&owner.id);
+            if locked {
+                binding = binding.readonly();
+            }
+            field(binding, "skeletal.slot_draw_order", Number)
+        }
+        None => field(DRAW_ORDER, "properties.draw_order", OptionalNumber),
+    };
     let common = scene_object::Bindings {
         name: NAME,
         runtime_id: RUNTIME_ID,
@@ -22,7 +33,7 @@ pub(super) fn fields() -> FormDefinition {
             .chain([
                 field(MASKS, "properties.masks", References).choices(true, meshes),
                 field(INVERTED_MASK, "properties.inverted_mask", Toggle),
-                field(DRAW_ORDER, "properties.draw_order", OptionalNumber),
+                draw_order,
             ])
             .chain(common.appearance())
             .chain([

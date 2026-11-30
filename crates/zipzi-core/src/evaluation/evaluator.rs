@@ -13,7 +13,6 @@ pub(super) struct EvalContext<'a> {
     pub(super) frame: &'a mut DrawableFrame,
     pub(super) blend_selections: &'a mut Vec<BlendSelection>,
     pub(super) enabled_parts: &'a mut Vec<bool>,
-    pub(super) part_orders: &'a mut Vec<i32>,
     pub(super) selections: &'a mut Vec<Selection>,
     pub(super) transforms: &'a mut Vec<TransformState>,
     pub(super) points: &'a mut Vec<crate::types::Vec2>,
@@ -33,7 +32,6 @@ pub struct FrameEvaluator {
     scratch: DrawableFrame,
     blend_selections: Vec<BlendSelection>,
     enabled_parts: Vec<bool>,
-    part_orders: Vec<i32>,
     selections: Vec<Selection>,
     transforms: Vec<TransformState>,
     points: Vec<crate::types::Vec2>,
@@ -221,7 +219,6 @@ fn evaluate_into(
         scratch: frame,
         blend_selections,
         enabled_parts,
-        part_orders,
         selections,
         transforms,
         points,
@@ -253,7 +250,6 @@ fn evaluate_into(
         frame,
         blend_selections,
         enabled_parts,
-        part_orders,
         selections,
         transforms,
         points,
@@ -311,6 +307,14 @@ fn evaluate_into(
         return status;
     }
     record_stage!(transforms);
+    state.frame.slot_attachments.clear();
+    state.frame.slot_draw_orders.clear();
+    if let Some(rig) = &prepared.rig {
+        if let Err(error) = rig.sample_slot_orders(pose.channels, &mut state.frame.slot_draw_orders)
+        {
+            return error;
+        }
+    }
     let status = super::meshes::evaluate(doc, prepared, worlds, pose.channels, &mut state);
     if !status.is_ok() {
         return status;

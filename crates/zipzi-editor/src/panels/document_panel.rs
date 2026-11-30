@@ -13,6 +13,7 @@ use zipzi_editor_core::{
 };
 
 mod binding;
+mod drawing;
 mod relations;
 mod skeletal;
 mod texture;
@@ -24,6 +25,7 @@ fn includes(panel: PanelKind, kind: ObjectKind) -> bool {
             kind,
             K::BlendBinding | K::BlendKeyTable | K::BlendConstraint
         ),
+        PanelKind::DrawOrder => matches!(kind, K::Slot | K::Mesh | K::Part | K::DrawOrderGroup),
         PanelKind::Glue => kind == K::Glue,
         PanelKind::Skins => kind == K::Skin,
         PanelKind::Constraints => kind == K::RigConstraint,
@@ -43,6 +45,8 @@ pub struct DocumentPanel {
     bounds: Bounds<Pixels>,
     dragging: Option<(DocumentId, ObjectRef, AuthoringContext)>,
     bounds_binding: Option<(DocumentId, ObjectRef)>,
+    collapsed_draw_groups: std::collections::HashSet<String>,
+    drawing_document: Option<DocumentId>,
     expanded_skins: std::collections::HashSet<String>,
     skin_document: Option<DocumentId>,
     row_sequence: usize,
@@ -70,6 +74,8 @@ impl DocumentPanel {
             bounds: Bounds::default(),
             dragging: None,
             bounds_binding: None,
+            collapsed_draw_groups: Default::default(),
+            drawing_document: None,
             expanded_skins: Default::default(),
             skin_document: None,
             row_sequence: 0,
@@ -586,6 +592,7 @@ impl Render for DocumentPanel {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
+        let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
         let Some(doc) = state.editor.document() else {
             return div()
@@ -635,7 +642,7 @@ impl Render for DocumentPanel {
                 &index,
                 document,
                 context.inspected.as_ref(),
-                disabled || window.has_active_dialog(cx),
+                disabled || dialog,
                 cx,
             ));
         } else if self.kind == PanelKind::Keyforms {
@@ -649,59 +656,16 @@ impl Render for DocumentPanel {
             ));
         } else if self.kind == PanelKind::DrawOrder {
             body = body.child(div().p_2().child(t!("editor.draw_order_direction")));
-            // The scene cache is evaluated by core/preview, independent of panel visibility.
             if let Some(frame) = state.editor.evaluated_frame() {
-                use zipzi_core::evaluation::RenderCommand;
-                let orders: std::collections::HashMap<_, _> = frame
-                    .drawables
-                    .iter()
-                    .map(|d| (&d.id, d.draw_order))
-                    .collect();
-                for (i, command) in frame.render_plan.iter().enumerate().rev() {
-                    let (r, detail) = match command {
-                        RenderCommand::DrawMesh { mesh_id } => (
-                            ObjectRef::new(ObjectKind::Mesh, mesh_id),
-                            format!(
-                                "#{i} · {} · draw order {}",
-                                index
-                                    .draw_group(mesh_id)
-                                    .map(|r| index.name(&r).to_owned())
-                                    .unwrap_or_default(),
-                                orders.get(mesh_id).copied().unwrap_or(0)
-                            ),
-                        ),
-                        RenderCommand::BeginOffscreen { offscreen_id } => (
-                            ObjectRef::new(ObjectKind::Offscreen, offscreen_id),
-                            format!("#{i} · begin composition"),
-                        ),
-                        RenderCommand::EndOffscreen { offscreen_id } => (
-                            ObjectRef::new(ObjectKind::Offscreen, offscreen_id),
-                            format!("#{i} · composite"),
-                        ),
-                    };
-                    body = body.child(self.row(
-                        &index,
-                        &r,
-                        detail,
-                        document,
-                        context.selection.as_ref() == Some(&r),
-                        cx,
-                    ));
-                }
-            }
-            for x in &index.objects {
-                if matches!(x.reference.kind, ObjectKind::Mesh | ObjectKind::Offscreen)
-                    && x.enabled == Some(false)
-                {
-                    body = body.child(self.row(
-                        &index,
-                        &x.reference,
-                        t!("editor.object_disabled").into_owned(),
-                        document,
-                        context.selection.as_ref() == Some(&x.reference),
-                        cx,
-                    ));
-                }
+                body = body.children(self.drawing_rows(
+                    doc,
+                    &frame,
+                    &index,
+                    document,
+                    context.selection.as_ref(),
+                    disabled || dialog,
+                    cx,
+                ));
             }
         } else {
             if self.kind == PanelKind::Resources {
