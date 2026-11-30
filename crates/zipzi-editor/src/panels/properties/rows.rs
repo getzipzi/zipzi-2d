@@ -107,7 +107,10 @@ impl PropertiesPanel {
                 ))
             .then(|| doc.model_generation()),
             target: target.clone(),
-            revision: if details_expanded || self.definition.navigation.is_some() {
+            revision: if details_expanded
+                || self.definition.navigation.is_some()
+                || target.object.kind == zipzi_editor_core::ObjectKind::RigConstraint
+            {
                 doc.properties_revision()
             } else {
                 0
@@ -152,7 +155,14 @@ impl PropertiesPanel {
             )
         {
             let model = doc.skeletal_document();
-            if let Some(rig) = model.rig() {
+            if inspected.kind == zipzi_editor_core::ObjectKind::Skin {
+                rows.extend(super::slot_skin::RigRow::skin_rows(
+                    &model,
+                    &inspected.id,
+                    self.collapsed
+                        .contains(super::slot_skin::OTHER_PLACEHOLDERS),
+                ));
+            } else if let Some(rig) = model.rig() {
                 rows.extend(super::slot_skin::RigRow::for_object(
                     &inspected, rig, &model,
                 ));
@@ -234,6 +244,15 @@ impl PropertiesPanel {
             {
                 rows.push(Row::Detail(status));
             }
+        }
+        if inspected.kind == zipzi_editor_core::ObjectKind::RigConstraint
+            && target.timeline.is_none()
+        {
+            rows.extend(
+                properties::constraint_details(doc, &inspected.id)
+                    .into_iter()
+                    .map(Row::Detail),
+            );
         }
         if target.object.kind == zipzi_editor_core::ObjectKind::Deformer {
             rows.extend(self.deformer_rows(doc));

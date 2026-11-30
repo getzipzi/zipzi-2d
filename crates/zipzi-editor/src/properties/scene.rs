@@ -1,6 +1,6 @@
 //! Scene-object field layouts and display names.
 use super::*;
-use zipzi_core::document::PosePartRef;
+use zipzi_core::{document::PosePartRef, skeleton::ConstraintKind};
 
 pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
     fields,
@@ -39,6 +39,64 @@ fn fields(kind: ObjectKind) -> FormDefinition {
         _ => &[],
     };
     FormDefinition::new(fields)
+}
+
+pub(crate) fn constraint_kind_label(kind: &ConstraintKind) -> SharedString {
+    t!(match kind {
+        ConstraintKind::Ik { .. } => "skeletal.constraint_ik",
+        ConstraintKind::Path { .. } => "skeletal.constraint_path",
+        ConstraintKind::Transform { .. } => "skeletal.constraint_transform",
+        ConstraintKind::Physics(_) => "editor.physics",
+    })
+    .into()
+}
+
+pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
+    let model = doc.skeletal_document();
+    let Some(constraint) = model.skeletal_constraint(id) else {
+        return vec![];
+    };
+    let index = doc.object_index();
+    let name = |kind, id: &str| index.name(&ObjectRef::new(kind, id)).to_owned();
+    let target_kind = if matches!(constraint.kind, ConstraintKind::Path { .. }) {
+        ObjectKind::Slot
+    } else {
+        ObjectKind::Bone
+    };
+    let bones = constraint
+        .bones
+        .iter()
+        .map(|id| name(ObjectKind::Bone, id))
+        .collect::<Vec<_>>();
+    let mut rows = vec![
+        DetailRow::property(
+            "constraint-kind",
+            t!("skeletal.constraint_type"),
+            constraint_kind_label(&constraint.kind),
+        ),
+        DetailRow::property(
+            "constraint-bones",
+            t!("skeletal.constrained_bones"),
+            bones.join(", "),
+        ),
+        DetailRow::property(
+            "constraint-target",
+            t!("skeletal.constraint_target"),
+            name(target_kind, &constraint.target),
+        ),
+    ];
+    if let Some(order) = model
+        .skeletal_constraint_order()
+        .iter()
+        .position(|key| key == id)
+    {
+        rows.push(DetailRow::property(
+            "constraint-order",
+            t!("skeletal.constraint_order"),
+            (order + 1).to_string(),
+        ));
+    }
+    rows
 }
 
 pub(super) fn glue_details(

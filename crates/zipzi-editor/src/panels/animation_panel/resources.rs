@@ -884,40 +884,13 @@ impl AnimationPanel {
         window: &Window,
         cx: &App,
     ) -> Stateful<Div> {
-        let theme = cx.theme();
-        div()
-            .id(id)
-            .w_full()
-            .min_w_0()
-            .h(crate::ui::compact::rem(crate::ui::compact::ROW))
-            .flex()
-            .items_center()
-            .gap(crate::ui::compact::rem(crate::ui::compact::GAP))
-            .px(crate::ui::compact::rem(crate::ui::compact::PADDING))
-            .rounded_none()
-            .border_1()
-            .border_color(
-                if self.focus.is_focused(window) && self.resources.view.cursor == Some(cursor) {
-                    theme.primary.opacity(0.6)
-                } else {
-                    gpui::transparent_black()
-                },
-            )
-            .bg(if selected {
-                theme.primary.opacity(0.15)
-            } else {
-                gpui::transparent_black()
-            })
-            .when(!disabled, |row| {
-                row.cursor_pointer().hover(|style| {
-                    style.bg(if selected {
-                        theme.primary.opacity(0.22)
-                    } else {
-                        theme.muted
-                    })
-                })
-            })
-            .when(disabled, |row| row.text_color(theme.muted_foreground))
+        group_header::item_style(
+            div().id(id),
+            selected,
+            self.focus.is_focused(window) && self.resources.view.cursor == Some(cursor),
+            disabled,
+            cx,
+        )
     }
 }
 

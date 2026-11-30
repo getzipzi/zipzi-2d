@@ -43,6 +43,8 @@ pub struct DocumentPanel {
     bounds: Bounds<Pixels>,
     dragging: Option<(DocumentId, ObjectRef, AuthoringContext)>,
     bounds_binding: Option<(DocumentId, ObjectRef)>,
+    expanded_skins: std::collections::HashSet<String>,
+    skin_document: Option<DocumentId>,
     row_sequence: usize,
     location: Option<(DocumentId, ObjectRef)>,
     scroll: ScrollHandle,
@@ -68,6 +70,8 @@ impl DocumentPanel {
             bounds: Bounds::default(),
             dragging: None,
             bounds_binding: None,
+            expanded_skins: Default::default(),
+            skin_document: None,
             row_sequence: 0,
             location: None,
             scroll: ScrollHandle::new(),
@@ -135,6 +139,19 @@ impl DocumentPanel {
             });
         }
     }
+    fn track_object_row(&mut self, document: DocumentId, object: &ObjectRef) {
+        self.row_sequence += 1;
+        if self
+            .location
+            .as_ref()
+            .is_some_and(|(id, r)| *id == document && r == object)
+        {
+            self.scroll.scroll_to_top_of_item(
+                self.row_sequence - 1 + usize::from(self.kind == PanelKind::DrawOrder),
+            );
+            self.location = None;
+        }
+    }
     fn row(
         &mut self,
         index: &ObjectIndex,
@@ -145,14 +162,8 @@ impl DocumentPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let r = r.clone();
-        self.row_sequence += 1;
+        self.track_object_row(document, &r);
         let sequence = self.row_sequence;
-        if self.location.as_ref() == Some(&(document, r.clone())) {
-            self.scroll.scroll_to_top_of_item(
-                sequence - 1 + usize::from(self.kind == PanelKind::DrawOrder),
-            );
-            self.location = None;
-        }
         let theme = cx.theme();
         let info = index.get(&r);
         let name = index.name(&r).to_owned();
@@ -162,23 +173,17 @@ impl DocumentPanel {
         } else {
             String::new()
         };
-        let rig_panel = matches!(self.kind, PanelKind::Skins | PanelKind::Constraints);
-        let id = if rig_panel {
-            format!("{}-{}", self.kind.name(), r.id)
-        } else {
-            format!(
-                "{}-{:?}-{}-{sequence}-{detail}",
-                self.kind.name(),
-                r.kind,
-                r.id
-            )
-        };
+        let id = format!(
+            "{}-{:?}-{}-{sequence}-{detail}",
+            self.kind.name(),
+            r.kind,
+            r.id
+        );
         div()
             .id(SharedString::from(id))
             .test_support()
             .rounded_none()
             .w_full()
-            .when(rig_panel, |row| row.flex_shrink_0())
             .px_2()
             .py_1()
             .border_b_1()
@@ -197,11 +202,13 @@ impl DocumentPanel {
                 })
             })
             .cursor_pointer()
-            .child(div().min_w_0().flex_1().truncate().child(if rig_panel {
-                name
-            } else {
-                format!("{name} · {:?}", r.kind)
-            }))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(format!("{name} · {:?}", r.kind)),
+            )
             .when(!detail.is_empty(), |s| {
                 s.child(div().text_color(theme.muted_foreground).child(detail))
             })
@@ -550,7 +557,10 @@ impl BasePanel for DocumentPanel {
 }
 impl Panel for DocumentPanel {
     fn inner_padding(&self, _: &App) -> bool {
-        self.kind != PanelKind::Relations
+        !matches!(
+            self.kind,
+            PanelKind::Relations | PanelKind::Skins | PanelKind::Constraints
+        )
     }
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         SharedString::from(t!(self.kind.label()).into_owned())
@@ -566,7 +576,7 @@ impl crate::docking::header::PanelHeader for DocumentPanel {
     }
 }
 impl Render for DocumentPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = crate::benchmark::parameter_overlay::ui_span(match self.kind {
             PanelKind::Keyforms => "ui.keyforms_render",
             PanelKind::DrawOrder => "ui.draw_order_render",
@@ -625,6 +635,7 @@ impl Render for DocumentPanel {
                 &index,
                 document,
                 context.inspected.as_ref(),
+                disabled || window.has_active_dialog(cx),
                 cx,
             ));
         } else if self.kind == PanelKind::Keyforms {

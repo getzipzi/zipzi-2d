@@ -6,6 +6,8 @@ use zipzi_core::state::DocumentState;
 use zipzi_editor_core::{EditorCommand, ObjectKind};
 use zipzi_sdk::{RigEdit, SkinMappingTarget};
 
+pub(super) const OTHER_PLACEHOLDERS: &str = "skin-other-placeholders";
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum RigRow {
     Placeholder(String),
@@ -49,19 +51,6 @@ impl RigRow {
                 Row::Rig(Self::Color(object.id.clone())),
                 Row::Rig(Self::Order(object.id.clone())),
             ],
-            ObjectKind::Skin => {
-                let mut rows = vec![Row::Rig(Self::Activation(object.id.clone()))];
-                for slot in &rig.slots {
-                    for p in &slot.placeholders {
-                        rows.push(Row::Rig(Self::Mapping {
-                            skin: object.id.clone(),
-                            slot: slot.id.clone(),
-                            placeholder: p.id.clone(),
-                        }));
-                    }
-                }
-                rows
-            }
             ObjectKind::RigAttachment
                 if rig
                     .attachments
@@ -72,6 +61,47 @@ impl RigRow {
             }
             _ => vec![],
         }
+    }
+    pub(super) fn skin_rows(model: &DocumentState, id: &str, other_collapsed: bool) -> Vec<Row> {
+        let Some(skin) = model.skin(id) else {
+            return Vec::new();
+        };
+        let mapped: std::collections::HashSet<_> = skin
+            .entries
+            .iter()
+            .map(|entry| entry.placeholder_id.as_str())
+            .collect();
+        let mut rows = vec![Row::Rig(Self::Activation(id.to_owned()))];
+        let mut other_rows = Vec::new();
+        let mut other_count = 0;
+        for slot in model.slot_order().iter().filter_map(|id| model.slot(id)) {
+            for p in &slot.placeholders {
+                let row = || {
+                    Row::Rig(Self::Mapping {
+                        skin: id.to_owned(),
+                        slot: slot.id.clone(),
+                        placeholder: p.id.clone(),
+                    })
+                };
+                if mapped.contains(p.id.as_str()) {
+                    rows.push(row());
+                } else {
+                    other_count += 1;
+                    if !other_collapsed {
+                        other_rows.push(row());
+                    }
+                }
+            }
+        }
+        if other_count > 0 {
+            rows.push(Row::Group {
+                key: OTHER_PLACEHOLDERS.into(),
+                label: format!("{} ({other_count})", t!("skeletal.other_placeholders")),
+                collapsed: other_collapsed,
+            });
+            rows.extend(other_rows);
+        }
+        rows
     }
     pub(super) fn id(&self) -> String {
         match self {
@@ -454,26 +484,26 @@ impl PropertiesPanel {
                 skin: (!default_skin).then(|| skin.clone()),
             };
             let default_owner = owner.clone();
-            let choose_default = Button::new(SharedString::from(format!("skin-default-{skin}")))
-                .small()
-                .disabled(disabled)
-                .label(t!("skeletal.default_skin").into_owned())
-                .selected(default_skin)
-                .on_click(move |_, window, cx| {
-                    apply(
-                        &default_owner,
-                        id,
-                        EditorCommand::EditRig {
-                            edit: default_edit.clone(),
-                            expected_revision: revision,
-                        },
-                        window,
-                        cx,
-                    );
-                });
-            let toggle = button
+            let choose_default = compact::toggle(
+                Button::new(SharedString::from(format!("skin-default-{skin}"))),
+                default_skin,
+            )
+            .disabled(disabled)
+            .label(t!("skeletal.default_skin").into_owned())
+            .on_click(move |_, window, cx| {
+                apply(
+                    &default_owner,
+                    id,
+                    EditorCommand::EditRig {
+                        edit: default_edit.clone(),
+                        expected_revision: revision,
+                    },
+                    window,
+                    cx,
+                );
+            });
+            let toggle = compact::toggle(button, active)
                 .label(t!("skeletal.active_skin").into_owned())
-                .selected(active)
                 .on_click(move |_, window, cx| {
                     apply(
                         &owner,
@@ -486,43 +516,61 @@ impl PropertiesPanel {
                         cx,
                     );
                 });
-            return div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(choose_default)
-                .child(toggle)
-                .into_any_element();
+            return compact::group(
+                "skin-setup",
+                t!("skeletal.skin"),
+                Axis::Horizontal,
+                vec![choose_default, toggle],
+            )
+            .into_any_element();
         }
         let Some((label, value)) = row.labels(rig) else {
             return div().into_any_element();
         };
+        let mapping = matches!(row, RigRow::Mapping { .. });
+        let button = if mapping {
+            compact::button(button)
+                .w_full()
+                .min_w_0()
+                .justify_start()
+                .dropdown_caret(true)
+                .tooltip(value.clone())
+                .label(value)
+        } else {
+            button.label(value)
+        };
         let row = row.clone();
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().flex_1().truncate().child(label))
-            .child(button.label(value).dropdown_menu(move |mut menu, _, _| {
-                for (name, checked, edit) in row.choices(&snapshot) {
-                    let owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(name).checked(checked).on_click(
-                        move |_, window, cx| {
-                            apply(
-                                &owner,
-                                id,
-                                EditorCommand::EditRig {
-                                    edit: edit.clone(),
-                                    expected_revision: revision,
-                                },
-                                window,
-                                cx,
-                            );
-                        },
-                    ));
-                }
-                menu
-            }))
-            .into_any_element()
+        let menu = button.dropdown_menu(move |menu, _, _| {
+            let mut menu = if mapping { compact::menu(menu) } else { menu };
+            for (name, checked, edit) in row.choices(&snapshot) {
+                let owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(name).checked(checked).on_click(
+                    move |_, window, cx| {
+                        apply(
+                            &owner,
+                            id,
+                            EditorCommand::EditRig {
+                                edit: edit.clone(),
+                                expected_revision: revision,
+                            },
+                            window,
+                            cx,
+                        );
+                    },
+                ));
+            }
+            menu
+        });
+        if mapping {
+            compact::inline_property_row(label, menu, cx).into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().truncate().child(label))
+                .child(menu)
+                .into_any_element()
+        }
     }
 }

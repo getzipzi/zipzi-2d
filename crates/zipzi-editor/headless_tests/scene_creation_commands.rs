@@ -874,10 +874,27 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
         inspected(&h, cx),
         ObjectRef::new(K::RigConstraint, constraint)
     );
+    cx.update_window(h.window, |_, w, _| {
+        assert_eq!(w.find("constraint-kind").label(), Some("Physics"));
+        assert_eq!(w.find("constraint-bones").label(), Some("spring"));
+        assert_eq!(w.find("constraint-target").label(), Some("spring"));
+        assert_eq!(w.find("constraint-order").label(), Some("1"));
+    })
+    .unwrap();
     invoke(&h, C::Skins, CommandSource::Direct, cx);
     cx.update_window(h.window, |_, w, cx| {
+        let mapping = format!("skin-mapping-{skin}-{}", entry.placeholder_id);
+        assert!(w.try_find(mapping.clone()).is_none());
         w.click(format!("Skins-{skin}"), cx);
-        w.click(format!("skin-mapping-{skin}-{}", entry.placeholder_id), cx);
+        assert!(w.find(mapping.clone()).visible());
+        assert!(
+            w.find(format!("skin-map-{skin}-{}", entry.placeholder_id))
+                .visible()
+        );
+        w.click(format!("skin-fold-{skin}"), cx);
+        assert!(w.try_find(mapping.clone()).is_none());
+        w.click(format!("skin-fold-{skin}"), cx);
+        w.click(mapping, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -945,8 +962,10 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
                 assert_eq!(rgba.map(|c| (c * 255.).round() as u8), [128, 64, 32, 128]);
             });
         } else {
-            cx.update_window(h.window, |_, w, _| {
+            cx.update_window(h.window, |_, w, cx| {
                 assert!(w.find(format!("Skins-{}", object.id)).visible());
+                assert!(w.try_find(control.clone()).is_none());
+                w.click("property-group-skin-other-placeholders", cx);
             })
             .unwrap();
         }

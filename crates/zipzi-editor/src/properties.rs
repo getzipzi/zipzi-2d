@@ -27,7 +27,7 @@ use zipzi_editor_core::{
 
 pub(crate) use animation::expression_info;
 pub(crate) use details::{DetailKey, DetailRow, Details};
-pub(crate) use scene::part_name;
+pub(crate) use scene::{constraint_details, constraint_kind_label, part_name};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PropertyTarget {

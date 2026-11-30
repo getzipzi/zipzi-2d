@@ -161,6 +161,7 @@ impl PropertiesPanel {
                 row_builds: 0,
                 collapsed: [
                     "$details".into(),
+                    slot_skin::OTHER_PLACEHOLDERS.into(),
                     "deformer-original".into(),
                     "deformer-bezier".into(),
                     properties::bone::TRANSFORM_SECTION.into(),

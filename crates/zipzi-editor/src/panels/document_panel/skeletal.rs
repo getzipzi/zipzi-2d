@@ -1,7 +1,10 @@
 use super::*;
+use crate::panels::group_header;
 use crate::panels::toolbar::{PanelToolbar, new_object_button};
-use gpui_kit::component::Sizable;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants};
+use gpui_kit::component::{Disableable, Sizable};
+use zipzi_core::skeleton::Skin;
 use zipzi_core::state::DocumentState;
 use zipzi_editor_core::CommandId;
 
@@ -33,62 +36,118 @@ impl DocumentPanel {
         index: &ObjectIndex,
         document: DocumentId,
         inspected: Option<&ObjectRef>,
+        disabled: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         if self.kind == PanelKind::Constraints {
             for id in model.skeletal_constraint_order() {
+                let Some(constraint) = model.skeletal_constraint(id) else {
+                    continue;
+                };
                 let object = ObjectRef::new(ObjectKind::RigConstraint, id);
-                rows.push(self.row(
-                    index,
-                    &object,
-                    String::new(),
-                    document,
-                    inspected == Some(&object),
-                    cx,
-                ));
+                self.track_object_row(document, &object);
+                let selected = inspected == Some(&object);
+                rows.push(
+                    group_header::item_style(
+                        div().id(SharedString::from(format!("Constraints-{id}"))),
+                        selected,
+                        false,
+                        disabled,
+                        cx,
+                    )
+                    .test_support()
+                    .aria_label(constraint.name.clone())
+                    .aria_selected(selected)
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(constraint.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(crate::properties::constraint_kind_label(&constraint.kind)),
+                    )
+                    .when(!disabled, |row| {
+                        row.on_click(cx.listener(move |this, _, window, cx| {
+                            this.run(
+                                document,
+                                EditorCommand::Navigate(object.clone()),
+                                window,
+                                cx,
+                            )
+                        }))
+                    })
+                    .into_any_element(),
+                );
             }
         } else {
+            if self.skin_document != Some(document) {
+                self.expanded_skins.clear();
+                self.skin_document = Some(document);
+            }
             for id in model.skin_order() {
+                let Some(skin) = model.skin(id) else { continue };
                 let object = ObjectRef::new(ObjectKind::Skin, id);
+                self.track_object_row(document, &object);
                 let selected = inspected == Some(&object);
-                let detail = if model.skin_settings().default_skin_id.as_ref() == Some(id) {
-                    t!("skeletal.default_skin").into_owned()
-                } else {
-                    String::new()
-                };
-                rows.push(self.row(index, &object, detail, document, selected, cx));
-                if selected {
-                    for entry in &model.skin(id).unwrap().entries {
-                        let attachment =
-                            ObjectRef::new(ObjectKind::RigAttachment, &entry.attachment_id);
-                        let target = index
-                            .outgoing(&attachment)
-                            .find(|edge| {
-                                edge.kind == RelationKind::Resource
-                                    && edge.target.kind == ObjectKind::Mesh
-                            })
-                            .map_or_else(|| attachment.clone(), |edge| edge.target.clone());
-                        let slot = ObjectRef::new(ObjectKind::Slot, &entry.slot_id);
-                        let key = ObjectRef::new(ObjectKind::Placeholder, &entry.placeholder_id);
-                        let label = format!(
-                            "{} / {} → {}",
-                            index.name(&slot),
-                            index.name(&key),
-                            index.name(&attachment)
-                        );
-                        self.row_sequence += 1;
-                        rows.push(
-                            Button::new(SharedString::from(format!(
-                                "skin-mapping-{id}-{}",
-                                key.id
-                            )))
+                let expanded = self.expanded_skins.contains(id);
+                rows.push(self.skin_folder(
+                    skin,
+                    document,
+                    selected,
+                    model.skin_settings().default_skin_id.as_ref() == Some(id),
+                    disabled,
+                    cx,
+                ));
+                if !expanded {
+                    continue;
+                }
+                for entry in &skin.entries {
+                    let attachment =
+                        ObjectRef::new(ObjectKind::RigAttachment, &entry.attachment_id);
+                    let target = index
+                        .outgoing(&attachment)
+                        .find(|edge| {
+                            edge.kind == RelationKind::Resource
+                                && edge.target.kind == ObjectKind::Mesh
+                        })
+                        .map_or_else(|| attachment.clone(), |edge| edge.target.clone());
+                    let slot = ObjectRef::new(ObjectKind::Slot, &entry.slot_id);
+                    let key = ObjectRef::new(ObjectKind::Placeholder, &entry.placeholder_id);
+                    let mapping = format!("{} / {}", index.name(&slot), index.name(&key));
+                    let name = index.name(&attachment).to_owned();
+                    let hint = format!("{mapping} → {name} · {}", t!("skeletal.locate_content"));
+                    self.row_sequence += 1;
+                    rows.push(
+                        Button::new(SharedString::from(format!("skin-mapping-{id}-{}", key.id)))
                             .ghost()
-                            .small()
+                            .xsmall()
+                            .rounded(ButtonRounded::None)
+                            .h(compact::rem(compact::ROW))
+                            .w_full()
+                            .min_w_0()
                             .justify_start()
-                            .flex_shrink_0()
-                            .label(label)
-                            .tooltip(t!("skeletal.locate_content"))
+                            .gap(compact::rem(compact::GAP))
+                            .pl(group_header::left_padding(1))
+                            .pr(compact::rem(compact::PADDING))
+                            .disabled(disabled)
+                            .accessibility_label(hint.clone())
+                            .tooltip(hint)
+                            .child(div().flex_1().min_w_0().truncate().child(mapping))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .max_w(relative(0.5))
+                                    .truncate()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(name),
+                            )
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.run(
                                     document,
@@ -98,8 +157,7 @@ impl DocumentPanel {
                                 )
                             }))
                             .into_any_element(),
-                        );
-                    }
+                    );
                 }
             }
         }
@@ -107,5 +165,91 @@ impl DocumentPanel {
             rows.push(div().p_3().child(t!("editor.no_items")).into_any_element());
         }
         rows
+    }
+    fn skin_folder(
+        &self,
+        skin: &Skin,
+        document: DocumentId,
+        selected: bool,
+        is_default: bool,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = &skin.id;
+        let has_entries = !skin.entries.is_empty();
+        let expanded = has_entries && self.expanded_skins.contains(id);
+        let object = ObjectRef::new(ObjectKind::Skin, id);
+        let fold_id = id.clone();
+        group_header::row_style(
+            div().id(SharedString::from(format!("skin-folder-{id}"))),
+            0,
+            cx,
+        )
+        .role(gpui::Role::Group)
+        .aria_label(skin.name.clone())
+        .aria_expanded(expanded)
+        .aria_selected(selected)
+        .when(selected, |row| row.bg(cx.theme().primary.opacity(0.15)))
+        .child(
+            Button::new(SharedString::from(format!("skin-fold-{id}")))
+                .rounded(ButtonRounded::None)
+                .icon(if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .ghost()
+                .xsmall()
+                .h_full()
+                .disabled(disabled || !has_entries)
+                .accessibility_label(skin.name.clone())
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    if !panel.expanded_skins.remove(&fold_id) {
+                        panel.expanded_skins.insert(fold_id.clone());
+                    }
+                    cx.notify();
+                })),
+        )
+        .child(
+            Button::new(SharedString::from(format!("Skins-{id}")))
+                .rounded(ButtonRounded::None)
+                .ghost()
+                .xsmall()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .justify_start()
+                .icon(IconName::Folder)
+                .accessibility_label(skin.name.clone())
+                .disabled(disabled)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(skin.name.clone()),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if has_entries && this.expanded_skins.insert(object.id.clone()) {
+                        cx.notify();
+                    }
+                    this.run(
+                        document,
+                        EditorCommand::Navigate(object.clone()),
+                        window,
+                        cx,
+                    )
+                })),
+        )
+        .when(is_default, |row| {
+            row.child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("skeletal.default_skin")),
+            )
+        })
+        .into_any_element()
     }
 }
