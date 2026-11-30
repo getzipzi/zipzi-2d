@@ -831,7 +831,13 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
         (C::CreateSlot, K::Slot, "Eyes"),
         (C::CreateSkin, K::Skin, "Blue"),
     ] {
-        invoke(&h, command, CommandSource::Direct, cx);
+        if command == C::CreateSkin {
+            invoke(&h, C::Skins, CommandSource::Direct, cx);
+            cx.update_window(h.window, |_, w, cx| w.click("skins-create", cx))
+                .unwrap();
+        } else {
+            invoke(&h, command, CommandSource::Direct, cx);
+        }
         cx.update_window(h.window, |_, window, cx| {
             window.click("rig-object-name", cx);
             super::properties::select_all(window, cx);
@@ -871,6 +877,11 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
                 let rgba = model.rig().unwrap().slots[0].color;
                 assert_eq!(rgba.map(|c| (c * 255.).round() as u8), [128, 64, 32, 128]);
             });
+        } else {
+            cx.update_window(h.window, |_, w, _| {
+                assert!(w.find(format!("Skins-{}", object.id)).visible());
+            })
+            .unwrap();
         }
         super::properties::show(&h, &control, cx);
         cx.update_window(h.window, |_, window, cx| {

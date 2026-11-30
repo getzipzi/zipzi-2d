@@ -14,6 +14,7 @@ use zipzi_editor_core::{
 
 mod binding;
 mod relations;
+mod skeletal;
 mod texture;
 
 fn includes(panel: PanelKind, kind: ObjectKind) -> bool {
@@ -24,6 +25,8 @@ fn includes(panel: PanelKind, kind: ObjectKind) -> bool {
             K::BlendBinding | K::BlendKeyTable | K::BlendConstraint
         ),
         PanelKind::Glue => kind == K::Glue,
+        PanelKind::Skins => kind == K::Skin,
+        PanelKind::Constraints => kind == K::RigConstraint,
         PanelKind::Pose => matches!(kind, K::Pose | K::PoseGroup | K::PoseEntry | K::PoseLink),
         PanelKind::Resources => matches!(kind, K::Texture | K::Attachment),
         _ => false,
@@ -105,6 +108,11 @@ impl DocumentPanel {
                     let result =
                         owner.inspect_authoring_object(document, object.clone(), false, window, cx);
                     if result.is_ok() {
+                        let skin_content =
+                            self.kind == PanelKind::Skins && object.kind != ObjectKind::Skin;
+                        if skin_content && let Some(dock) = &owner.dock {
+                            dock.show(PanelKind::PartsTree, None, window, cx);
+                        }
                         owner.defer_authoring_location(
                             document,
                             object.clone(),
@@ -154,16 +162,23 @@ impl DocumentPanel {
         } else {
             String::new()
         };
-        div()
-            .id(SharedString::from(format!(
+        let rig_panel = matches!(self.kind, PanelKind::Skins | PanelKind::Constraints);
+        let id = if rig_panel {
+            format!("{}-{}", self.kind.name(), r.id)
+        } else {
+            format!(
                 "{}-{:?}-{}-{sequence}-{detail}",
                 self.kind.name(),
                 r.kind,
                 r.id
-            )))
+            )
+        };
+        div()
+            .id(SharedString::from(id))
             .test_support()
             .rounded_none()
             .w_full()
+            .when(rig_panel, |row| row.flex_shrink_0())
             .px_2()
             .py_1()
             .border_b_1()
@@ -182,13 +197,11 @@ impl DocumentPanel {
                 })
             })
             .cursor_pointer()
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .child(format!("{name} · {:?}", r.kind)),
-            )
+            .child(div().min_w_0().flex_1().truncate().child(if rig_panel {
+                name
+            } else {
+                format!("{name} · {:?}", r.kind)
+            }))
             .when(!detail.is_empty(), |s| {
                 s.child(div().text_color(theme.muted_foreground).child(detail))
             })
@@ -545,7 +558,11 @@ impl Panel for DocumentPanel {
 }
 impl crate::docking::header::PanelHeader for DocumentPanel {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.texture_toolbar(window, cx)
+        match self.kind {
+            PanelKind::Skins => self.skins_toolbar(window, cx),
+            PanelKind::Resources => self.texture_toolbar(window, cx),
+            _ => Empty.into_any_element(),
+        }
     }
 }
 impl Render for DocumentPanel {
@@ -591,7 +608,6 @@ impl Render for DocumentPanel {
             }
         }
         let context = doc.context().clone();
-        let parameters = doc.parameters();
         let disabled = state.modal || state.editor.is_busy();
         let mut body = div()
             .id(SharedString::from(format!("{}-body", self.kind.name())))
@@ -603,10 +619,23 @@ impl Render for DocumentPanel {
             .flex()
             .flex_col()
             .w_full();
-        if self.kind == PanelKind::Keyforms {
-            body = body
-                .h_full()
-                .child(self.keyforms(index, context, parameters, document, disabled, cx));
+        if matches!(self.kind, PanelKind::Skins | PanelKind::Constraints) {
+            body = body.children(self.skeletal_rows(
+                &doc.skeletal_document(),
+                &index,
+                document,
+                context.inspected.as_ref(),
+                cx,
+            ));
+        } else if self.kind == PanelKind::Keyforms {
+            body = body.h_full().child(self.keyforms(
+                index,
+                context,
+                doc.parameters(),
+                document,
+                disabled,
+                cx,
+            ));
         } else if self.kind == PanelKind::DrawOrder {
             body = body.child(div().p_2().child(t!("editor.draw_order_direction")));
             // The scene cache is evaluated by core/preview, independent of panel visibility.

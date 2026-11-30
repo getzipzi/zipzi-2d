@@ -457,6 +457,7 @@ impl Document {
             }
             let kind = match x.reference.kind {
                 K::Part if !deformer => TreeNodeKind::Part,
+                K::Skin | K::RigConstraint => continue,
                 kind if kind.is_skeletal() && (!deformer || kind == K::Bone) => {
                     TreeNodeKind::Skeletal(kind)
                 }
@@ -573,62 +574,6 @@ impl Document {
             &broken,
             &mut nodes,
         );
-        if !deformer {
-            for (kind, key, label) in [
-                (K::Skin, "skins", "Skins"),
-                (K::RigConstraint, "constraints", "Constraints"),
-            ] {
-                let children: Vec<_> = references
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, r)| (r.kind == kind).then_some(i))
-                    .collect();
-                if children.is_empty() {
-                    continue;
-                }
-                let group = nodes.len();
-                nodes.push(TreeNode::new(
-                    format!("skeletal/{key}"),
-                    label.into(),
-                    TreeNodeKind::Group,
-                ));
-                parents.push(None);
-                for child in children {
-                    parents[child] = Some(group);
-                }
-            }
-            for (i, skin) in references
-                .iter()
-                .enumerate()
-                .filter(|(_, r)| r.kind == K::Skin)
-            {
-                for edge in index
-                    .outgoing(skin)
-                    .filter(|e| e.target.kind == K::RigAttachment)
-                {
-                    let placeholder = crate::ObjectRef::new(K::Placeholder, &edge.detail);
-                    let slot = index
-                        .outgoing(&placeholder)
-                        .find(|e| e.kind == R::RigParent);
-                    let slot_name = slot.map(|e| index.name(&e.target)).unwrap_or("");
-                    let mut node = TreeNode::new(
-                        format!("{}/{}", skin.id, placeholder.id),
-                        format!(
-                            "{slot_name} / {} → {}",
-                            index.name(&placeholder),
-                            index.name(&edge.target)
-                        ),
-                        TreeNodeKind::Skeletal(K::RigAttachment),
-                    );
-                    node.mesh_attachment = index
-                        .get(&edge.target)
-                        .is_some_and(|x| x.properties["mesh_attachment"].as_bool() == Some(true));
-                    node.mapped_attachment = Some(edge.target.clone());
-                    nodes.push(node);
-                    parents.push(Some(i));
-                }
-            }
-        }
         let mut tree = nest_nodes(nodes, parents);
         let model_read_guard_54 = self.model();
         let order = model_read_guard_54.hierarchy_order();

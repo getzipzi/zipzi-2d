@@ -439,6 +439,7 @@ impl EditorView {
                                         ),
                                     ),
                                     MenuItem::separator(),
+                                    item(CommandId::CreateSkin),
                                     item(CommandId::CreateParameter),
                                     item(CommandId::CreateParameterGroup),
                                     MenuItem::separator(),

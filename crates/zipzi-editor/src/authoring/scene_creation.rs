@@ -3,14 +3,13 @@
 use super::*;
 use zipzi_editor_core::{Command, CommandId, PaletteProjection, SceneObjectType};
 
-pub(crate) const COMMANDS: [CommandId; 8] = [
+pub(crate) const COMMANDS: [CommandId; 7] = [
     CommandId::CreatePart,
     CommandId::CreateMesh,
     CommandId::CreateWarp,
     CommandId::CreateRotation,
     CommandId::CreateBone,
     CommandId::CreateSlot,
-    CommandId::CreateSkin,
     CommandId::CreatePlaceholder,
 ];
 
@@ -23,7 +22,7 @@ pub(crate) fn all_commands() -> impl Iterator<Item = CommandId> {
     COMMANDS
         .into_iter()
         .chain(DEFORMATION_COMMANDS)
-        .chain([CommandId::CreateOffscreen])
+        .chain([CommandId::CreateOffscreen, CommandId::CreateSkin])
 }
 
 pub(crate) fn default_name(kind: SceneObjectType) -> String {

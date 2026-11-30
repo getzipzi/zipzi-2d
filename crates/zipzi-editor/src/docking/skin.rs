@@ -802,6 +802,8 @@ pub(super) fn panel_icon(name: &str) -> IconName {
         Some(Relations) => IconName::GitBranch,
         Some(Parameters) => IconName::SlidersHorizontal,
         Some(Keyforms) => IconName::Grid2x2,
+        Some(Skins) => IconName::Layers,
+        Some(Constraints) => IconName::Link,
         Some(BlendShapes) => IconName::Blend,
         Some(Glue) => IconName::Link,
         Some(AnimationMotions) => IconName::Film,

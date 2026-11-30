@@ -38,6 +38,8 @@ panels! {
     (PartsTree, Some(C::PartsTree), Some(Modeling), Left, 0, true),
     (DrawOrder, Some(C::DrawOrder), Some(Modeling), Left, 0, true),
     (Deformers, Some(C::Deformers), Some(Modeling), Left, 1, true),
+    (Skins, Some(C::Skins), Some(Modeling), Left, 0, false),
+    (Constraints, Some(C::Constraints), Some(Modeling), Left, 0, false),
     (Properties, Some(C::Properties), None, Right, 0, true),
     (Relations, Some(C::Relations), Some(Modeling), Right, 0, true),
     (Parameters, Some(C::Parameters), Some(Modeling), Right, 1, true),
@@ -68,7 +70,7 @@ impl PanelKind {
         matches!(self, Self::ModelingViewport | Self::AnimationViewport)
     }
 
-    pub const DOCUMENT_PANELS: [Self; 7] = [
+    pub const DOCUMENT_PANELS: [Self; 9] = [
         Self::DrawOrder,
         Self::Relations,
         Self::Keyforms,
@@ -76,6 +78,8 @@ impl PanelKind {
         Self::Glue,
         Self::Pose,
         Self::Resources,
+        Self::Skins,
+        Self::Constraints,
     ];
 
     pub fn name(self) -> &'static str {

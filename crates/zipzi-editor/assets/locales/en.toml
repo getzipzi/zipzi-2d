@@ -1625,8 +1625,10 @@ open_project = "Open Project…"
 recent_projects = "Recent Projects"
 
 [skeletal]
+constraints = "Constraints"
 release_mesh = "Detach mesh from slot"
 add_to_slot = "Add to slot"
+locate_content = "Locate in slot"
 inherit = "Transform inheritance"
 canvas_visible = "Visible on canvas"
 bone_color = "Bone color"

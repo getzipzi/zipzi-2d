@@ -431,11 +431,7 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
         })
     }
     let skin = &rig.skins[0];
-    let mapped = &node(&tree, &skin.id).unwrap().children[0];
-    assert_eq!(
-        mapped.reference(),
-        Some(r(ObjectKind::RigAttachment, &skin.entries[0].attachment_id))
-    );
+    assert!(node(&tree, &skin.id).is_none());
     let bone_node = node(&tree, &tip.id).unwrap();
     assert!(bone_node.children.iter().any(|n| n.id == slot.id));
     let slot_row = node(&tree, &slot.id).unwrap();

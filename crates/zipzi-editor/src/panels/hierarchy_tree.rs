@@ -277,9 +277,7 @@ impl<const DEFORMER: bool> HierarchyTreePanel<DEFORMER> {
                     Skeletal(K::Bone),
                     Skeletal(K::Slot),
                     Skeletal(K::Placeholder),
-                    Skeletal(K::Skin),
                     Skeletal(K::RigAttachment),
-                    Skeletal(K::RigConstraint),
                 ]
             }
         }

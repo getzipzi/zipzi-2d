@@ -1624,8 +1624,10 @@ open_project = "打开项目…"
 recent_projects = "最近项目"
 
 [skeletal]
+constraints = "约束"
 release_mesh = "解除网格与槽的关联"
 add_to_slot = "加入槽"
+locate_content = "定位到槽中"
 inherit = "变换继承"
 canvas_visible = "在画布上显示"
 bone_color = "骨骼颜色"

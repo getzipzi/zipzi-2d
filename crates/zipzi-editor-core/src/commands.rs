@@ -218,6 +218,10 @@ pub enum CommandId {
     Keyforms,
     #[serde(rename = "panel.blend-shapes")]
     BlendShapes,
+    #[serde(rename = "panel.skins")]
+    Skins,
+    #[serde(rename = "panel.constraints")]
+    Constraints,
     #[serde(rename = "panel.glue")]
     Glue,
     #[serde(rename = "panel.motions")]
@@ -696,6 +700,8 @@ specs![
     (Relations, "editor.relations", Window, false, []),
     (Keyforms, "editor.keyforms", Window, false, []),
     (BlendShapes, "editor.blend_shapes", Window, false, []),
+    (Skins, "skeletal.skins", Window, false, []),
+    (Constraints, "skeletal.constraints", Window, false, []),
     (Glue, "editor.glue", Window, false, []),
     (Motions, "editor.motions", Window, false, []),
     (Expressions, "editor.expressions", Window, false, []),

@@ -489,7 +489,10 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
             dock.document_panels[&zipzi_editor_core::PanelKind::Keyforms].entity_id(),
         );
         assert!(dock.area.read(cx).panel(keyforms).is_none());
-        assert_eq!(dock.document_panels.len(), 7);
+        assert_eq!(
+            dock.document_panels.len(),
+            zipzi_editor_core::PanelKind::DOCUMENT_PANELS.len()
+        );
     });
 }
 

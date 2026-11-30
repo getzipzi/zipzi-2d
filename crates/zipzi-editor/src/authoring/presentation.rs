@@ -20,7 +20,9 @@ pub(crate) enum AuthoringPresentation {
 fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjection>) -> PanelKind {
     use ObjectKind as K;
     let kind = match object.kind {
-        K::Bone | K::Slot | K::Skin | K::RigAttachment | K::RigConstraint | K::Placeholder => {
+        K::Skin => PanelKind::Skins,
+        K::RigConstraint => PanelKind::Constraints,
+        K::Bone | K::Slot | K::RigAttachment | K::Placeholder => {
             PanelKind::PartsTree
         }
         K::Parameter | K::ParameterGroup => PanelKind::Parameters,

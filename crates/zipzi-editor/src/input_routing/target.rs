@@ -97,6 +97,8 @@ pub(super) fn object_panel(panel: zipzi_editor_core::PanelKind) -> bool {
             | Parameters
             | Properties
             | Keyforms
+            | Skins
+            | Constraints
             | BlendShapes
             | Glue
             | Pose

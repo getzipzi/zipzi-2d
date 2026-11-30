@@ -111,7 +111,9 @@ impl DockWorkspace {
             &animation_inspectors[&PanelKind::AnimationPose],
             cx,
         );
-        header::register(&mut headers, &document_panels[&PanelKind::Resources], cx);
+        for kind in [PanelKind::Resources, PanelKind::Skins] {
+            header::register(&mut headers, &document_panels[&kind], cx);
+        }
         let headers = Rc::new(headers);
         let input_regions: HashMap<_, crate::input_routing::InputRegion> = panels
             .keys()
