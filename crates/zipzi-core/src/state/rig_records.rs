@@ -1,18 +1,9 @@
 use super::*;
 use crate::skeleton::{
-    Attachment, AttachmentSequence, ControlShape, RigAttachmentRecord, RigConstraint, Skeleton,
-    Skin, SkinRecord, SkinSettings, Slot,
+    AttachmentSequence, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord, SkinSettings,
+    Slot, SlotMember,
 };
 use std::collections::HashSet;
-
-#[derive(Debug)]
-pub(super) struct RigAttachmentProjection {
-    attachments: crate::SharedVec<Attachment>,
-    controls: Arc<BTreeMap<String, ControlShape>>,
-    sequences: Arc<BTreeMap<String, AttachmentSequence>>,
-    timeline_sources: BTreeMap<String, String>,
-    regions: Vec<String>,
-}
 
 impl Content {
     pub(super) fn project_rig_records(&self, view: &mut Skeleton) {
@@ -28,49 +19,15 @@ impl Content {
             }
             view.skins.push(record.skin.clone());
         }
-        let attachments = self.rig_attachment_projection.get_or_init(|| {
-            let mut projected = RigAttachmentProjection {
-                attachments: Default::default(),
-                controls: Default::default(),
-                sequences: Default::default(),
-                timeline_sources: Default::default(),
-                regions: Vec::new(),
-            };
-            for record in self.rig_attachments.ordered() {
-                let id = &record.attachment.id;
-                if let Some(control) = &record.control {
-                    Arc::make_mut(&mut projected.controls).insert(id.clone(), control.clone());
-                }
-                if let Some(sequence) = &record.sequence {
-                    Arc::make_mut(&mut projected.sequences).insert(id.clone(), sequence.clone());
-                }
-                if let Some(source) = &record.timeline_source {
-                    projected
-                        .timeline_sources
-                        .insert(id.clone(), source.clone());
-                }
-                if record.region {
-                    projected.regions.push(id.clone());
-                }
-                projected.attachments.push(record.attachment.clone());
-            }
-            projected
-        });
-        view.region_attachments.clone_from(&attachments.regions);
-        view.attachments = attachments.attachments.clone();
-        view.controls = attachments.controls.clone();
-        view.sequences = attachments.sequences.clone();
-        view.timeline_sources
-            .clone_from(&attachments.timeline_sources);
     }
 
-    pub(super) fn invalidate_rig_attachment_projection(&mut self) {
-        if let Some(cache) = Arc::get_mut(&mut self.rig_attachment_projection) {
-            cache.take();
-        } else {
-            self.rig_attachment_projection = Arc::default();
-        }
-        self.invalidate_rig_projection();
+    pub(super) fn slot_member(&self, id: &str) -> Option<(&Slot, &SlotMember)> {
+        self.slots.ordered().find_map(|slot| {
+            slot.members
+                .iter()
+                .find(|member| member.target_id() == id)
+                .map(|m| (slot, m))
+        })
     }
 }
 
@@ -99,93 +56,45 @@ impl DocumentState {
     pub fn skin_order(&self) -> &[String] {
         self.content.skins.order()
     }
-    pub fn rig_attachment(&self, id: &str) -> Option<&Attachment> {
-        self.rig_attachment_record(id)
-            .map(|record| &record.attachment)
+    pub fn slot_member(&self, id: &str) -> Option<(&Slot, &SlotMember)> {
+        self.content.slot_member(id)
     }
-    pub fn rig_attachment_record(&self, id: &str) -> Option<&RigAttachmentRecord> {
-        self.content.rig_attachments.get(id)
-    }
-    pub fn rig_attachment_order(&self) -> &[String] {
-        self.content.rig_attachments.order()
-    }
-    pub fn control_attachment(&self, id: &str) -> Option<&ControlShape> {
-        self.rig_attachment_record(id)?.control.as_ref()
+    pub fn control_shape(&self, id: &str) -> Option<&ControlShape> {
+        match self.slot_member(id)?.1 {
+            SlotMember::Control { shape, .. } => Some(shape),
+            _ => None,
+        }
     }
 }
 
 impl DocumentBuilder {
-    pub(super) fn admit_legacy_attachments(
-        &mut self,
-        skeleton: &mut Skeleton,
-    ) -> Result<Vec<RigAttachmentRecord>, Status> {
-        let controls = Arc::make_mut(&mut skeleton.controls);
-        let sequences = Arc::make_mut(&mut skeleton.sequences);
-        let regions: HashSet<_> = skeleton.region_attachments.iter().collect();
-        let attachments = std::mem::take(&mut skeleton.attachments)
-            .into_iter()
-            .map(|mut attachment| {
-                let id = &attachment.id;
-                let mut control = controls.remove(id);
-                if let Some(shape) = &mut control {
-                    admit_control_shape(id, shape, attachment.weights.take())?;
-                } else if attachment.mesh_id.is_empty() {
-                    return Err(Status::error("MISSING_CONTROL_ATTACHMENT", id));
-                } else if let Some(weights) = attachment.weights.take() {
-                    let mesh = self
-                        .meshes_mut(&attachment.mesh_id)
-                        .ok_or_else(|| Status::error("MISSING_MESH", &attachment.mesh_id))?;
-                    let skinning = crate::skeleton::MeshSkinning::from(weights);
-                    if mesh
-                        .skinning
-                        .as_deref()
-                        .is_some_and(|existing| *existing != skinning)
-                    {
-                        return Err(Status::error("DUPLICATE_MESH_SKINNING", &mesh.id));
-                    }
-                    mesh.skinning = Some(Arc::new(skinning));
-                }
-                Ok(RigAttachmentRecord {
-                    control,
-                    sequence: sequences.remove(id),
-                    timeline_source: skeleton.timeline_sources.remove(id),
-                    region: regions.contains(id),
-                    attachment,
-                })
-            })
-            .collect::<Result<_, Status>>()?;
-        if let Some(id) = skeleton.timeline_sources.keys().next() {
-            return Err(Status::error(
-                "INVALID_RIG",
-                format!("Unknown linked attachment: {id}"),
-            ));
-        }
-        Ok(attachments)
-    }
-
     pub(super) fn admit_drawing_records(
         &mut self,
         slots: Vec<Slot>,
         skins: Vec<SkinRecord>,
-        attachments: Vec<RigAttachmentRecord>,
     ) -> Result<(), Status> {
+        let mut targets: HashSet<_> = self
+            .content
+            .slots
+            .ordered()
+            .flat_map(|s| &s.members)
+            .map(SlotMember::target_id)
+            .collect();
+        for slot in &slots {
+            for member in &slot.members {
+                if !targets.insert(member.target_id()) {
+                    return Err(Status::error("DUPLICATE_SLOT_MEMBER", member.target_id()));
+                }
+                if let SlotMember::Control { id, shape, .. } = member {
+                    validate_control_shape(id, shape)?;
+                }
+            }
+        }
         for slot in slots {
             self.put_slot(slot);
         }
         for skin in skins {
             self.put_skin(skin);
-        }
-        for record in attachments {
-            let attachment = &record.attachment;
-            if attachment.weights.is_some()
-                || (attachment.mesh_id.is_empty() != record.control.is_some())
-            {
-                return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
-            }
-            if let Some(shape) = &record.control {
-                validate_control_shape(&attachment.id, shape)?;
-            }
-            self.put_rig_attachment(record);
         }
         Ok(())
     }
@@ -231,16 +140,16 @@ impl DocumentBuilder {
     pub fn skin(&self, id: &str) -> Option<&Skin> {
         self.content.skins.get(id).map(|record| &record.skin)
     }
-    pub fn rig_attachment(&self, id: &str) -> Option<&Attachment> {
-        self.content
-            .rig_attachments
-            .get(id)
-            .map(|record| &record.attachment)
+    pub fn slot_member(&self, id: &str) -> Option<(&Slot, &SlotMember)> {
+        self.content.slot_member(id)
     }
 
     pub fn create_slot(&mut self, slot: Slot) -> Result<(), Status> {
         self.write(|this| {
             this.check_new_id(&slot.id)?;
+            if !slot.members.is_empty() {
+                return Err(Status::error("USE_SLOT_MEMBER_EDIT", &slot.id));
+            }
             if this.bone(&slot.bone_id).is_none() {
                 return Err(Status::error("MISSING_BONE", &slot.bone_id));
             }
@@ -258,6 +167,9 @@ impl DocumentBuilder {
             let old = this
                 .slot(&slot.id)
                 .ok_or_else(|| Status::error("MISSING_RIG_SLOT", &slot.id))?;
+            if old.members != slot.members {
+                return Err(Status::error("USE_SLOT_MEMBER_EDIT", &slot.id));
+            }
             if old == &slot {
                 return Ok(());
             }
@@ -329,6 +241,7 @@ impl DocumentBuilder {
                     }
                 }
                 this.content.slots.set_order(order)?;
+                this.content.invalidate_rig_projection();
                 this.touched
                     .entry(RecordDomain::Slot)
                     .or_default()
@@ -348,11 +261,7 @@ impl DocumentBuilder {
                 .ok_or_else(|| Status::error("MISSING_RIG_SLOT", id))?;
             let model = this.content.model();
             let rig = model.rig().expect("admitted skeleton");
-            if this
-                .content
-                .rig_attachments
-                .ordered()
-                .any(|a| a.attachment.slot_id == id)
+            if !slot.members.is_empty()
                 || rig
                     .skins
                     .iter()
@@ -585,74 +494,76 @@ impl DocumentBuilder {
         })
     }
 
-    pub fn create_rig_attachment(
-        &mut self,
-        mut attachment: Attachment,
-        mut control: Option<ControlShape>,
-    ) -> Result<(), Status> {
+    pub fn add_mesh_member(&mut self, slot: &str, mesh: &str) -> Result<(), Status> {
         self.write(|this| {
-            this.check_new_id(&attachment.id)?;
-            this.authoring_unlocked(&attachment.slot_id)?;
-            if !attachment.mesh_id.is_empty() {
-                this.authoring_unlocked(&attachment.mesh_id)?;
-                if control.is_some() || attachment.weights.is_some() {
-                    return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
-                }
-            } else if let Some(shape) = &mut control {
-                admit_control_shape(&attachment.id, shape, attachment.weights.take())?;
-                validate_control_shape(&attachment.id, shape)?;
-            } else {
-                return Err(Status::error("INVALID_RIG_ATTACHMENT", &attachment.id));
+            if this.content.slot_member(mesh).is_some() {
+                return Err(Status::error("MESH_ALREADY_OWNED_BY_SLOT", mesh));
             }
-            this.put_rig_attachment(RigAttachmentRecord {
-                region: false,
-                attachment,
-                control,
-                sequence: None,
-                timeline_source: None,
-            });
-            Ok(())
+            this.authoring_unlocked(slot)?;
+            this.authoring_unlocked(mesh)?;
+            let name = this
+                .mesh(mesh)
+                .ok_or_else(|| Status::error("MISSING_MESH", mesh))?
+                .name
+                .clone();
+            this.put_member(
+                slot,
+                SlotMember::Mesh {
+                    mesh_id: mesh.into(),
+                    name,
+                    region: false,
+                    sequence: None,
+                    timeline_source: None,
+                },
+            )
         })
     }
 
-    pub fn move_rig_attachment(&mut self, id: &str, slot: &str) -> Result<(), Status> {
+    pub fn create_control_shape(
+        &mut self,
+        slot: &str,
+        id: String,
+        name: String,
+        mut shape: ControlShape,
+        weights: Option<Vec<crate::skeleton::WeightedVertex>>,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            this.check_new_id(&id)?;
+            this.authoring_unlocked(slot)?;
+            admit_control_shape(&id, &mut shape, weights)?;
+            validate_control_shape(&id, &shape)?;
+            this.put_member(slot, SlotMember::Control { id, name, shape })
+        })
+    }
+
+    pub fn move_mesh_to_slot(&mut self, id: &str, slot: &str) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            let mut record = this
+            let (owner, member) = this
                 .content
-                .rig_attachments
-                .get(id)
-                .cloned()
+                .slot_member(id)
                 .ok_or_else(|| Status::error("MISSING_RIG_ATTACHMENT", id))?;
-            if record.attachment.slot_id == slot {
+            if member.mesh_id().is_none() {
+                return Err(Status::error("MISSING_MESH", id));
+            }
+            if owner.id == slot {
                 return Ok(());
             }
             let model = this.content.model();
-            let rig = model.rig().expect("attachment has a skeleton");
-            if !rig.can_transfer_attachment(
-                &record.attachment,
-                model.attachment_has_animated_positions(rig, &record.attachment),
-            ) {
-                return Err(Status::error(
-                    "MESH_ALREADY_OWNED_BY_SLOT",
-                    &record.attachment.mesh_id,
-                ));
+            let rig = model.rig().expect("slot member has a skeleton");
+            if !rig.can_transfer_member(member, model.member_has_animated_positions(member)) {
+                return Err(Status::error("MESH_ALREADY_OWNED_BY_SLOT", id));
             }
-            for id in [
-                id,
-                &record.attachment.slot_id,
-                slot,
-                &record.attachment.mesh_id,
-            ] {
+            for id in [id, &owner.id, slot] {
                 this.authoring_unlocked(id)?;
             }
-            record.attachment.slot_id = slot.into();
-            this.put_rig_attachment(record);
-            Ok(())
+            let member = member.clone();
+            this.remove_slot_members(&[id.into()]);
+            this.put_member(slot, member)
         })
     }
 
-    pub fn update_control_attachment(
+    pub fn update_control_shape(
         &mut self,
         id: &str,
         mut shape: ControlShape,
@@ -660,25 +571,26 @@ impl DocumentBuilder {
     ) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            let mut record = this
+            let (slot, member) = this
                 .content
-                .rig_attachments
-                .get(id)
-                .cloned()
-                .ok_or_else(|| Status::error("MISSING_RIG_ATTACHMENT", id))?;
-            this.authoring_unlocked(id)?;
-            this.authoring_unlocked(&record.attachment.slot_id)?;
-            let previous = record
-                .control
-                .as_ref()
+                .slot_member(id)
                 .ok_or_else(|| Status::error("MISSING_CONTROL_ATTACHMENT", id))?;
+            let SlotMember::Control {
+                name,
+                shape: previous,
+                ..
+            } = member
+            else {
+                return Err(Status::error("MISSING_CONTROL_ATTACHMENT", id));
+            };
+            this.authoring_unlocked(id)?;
+            this.authoring_unlocked(&slot.id)?;
             if shape.vertex_ids.is_empty() && shape.vertices.len() == previous.vertices.len() {
                 shape.vertex_ids.clone_from(&previous.vertex_ids);
             }
             admit_control_shape(id, &mut shape, weights)?;
             let model = this.content.model();
-            let rig = model.rig().expect("admitted skeleton");
-            if model.attachment_has_animated_positions(rig, &record.attachment)
+            if model.member_has_animated_positions(member)
                 && (previous.vertex_ids != shape.vertex_ids
                     || previous
                         .skinning
@@ -692,28 +604,31 @@ impl DocumentBuilder {
                 return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
             }
             validate_control_shape(id, &shape)?;
-            record.control = Some(shape);
-            this.put_rig_attachment(record);
-            Ok(())
+            let slot = slot.id.clone();
+            let member = SlotMember::Control {
+                id: id.into(),
+                name: name.clone(),
+                shape,
+            };
+            this.put_member(&slot, member)
         })
     }
 
-    pub fn remove_control_attachment(&mut self, id: &str) -> Result<(), Status> {
-        self.remove_unused_rig_attachment(id, true)
+    pub fn remove_control_shape(&mut self, id: &str) -> Result<(), Status> {
+        self.remove_unused_slot_member(id, true)
     }
 
-    pub fn remove_mesh_attachment(&mut self, id: &str) -> Result<(), Status> {
-        self.remove_unused_rig_attachment(id, false)
+    pub fn release_mesh_from_slot(&mut self, id: &str) -> Result<(), Status> {
+        self.remove_unused_slot_member(id, false)
     }
 
-    fn remove_unused_rig_attachment(&mut self, id: &str, control: bool) -> Result<(), Status> {
+    fn remove_unused_slot_member(&mut self, id: &str, control: bool) -> Result<(), Status> {
         self.write(|this| {
             use crate::evaluation::EvaluationModel;
-            let record = this
+            let (slot, _) = this
                 .content
-                .rig_attachments
-                .get(id)
-                .filter(|record| record.control.is_some() == control)
+                .slot_member(id)
+                .filter(|(_, member)| matches!(member, SlotMember::Control { .. }) == control)
                 .ok_or_else(|| {
                     Status::error(
                         if control {
@@ -725,64 +640,85 @@ impl DocumentBuilder {
                     )
                 })?;
             this.authoring_unlocked(id)?;
-            this.authoring_unlocked(&record.attachment.slot_id)?;
-            if !record.attachment.mesh_id.is_empty() {
-                this.authoring_unlocked(&record.attachment.mesh_id)?;
-            }
+            this.authoring_unlocked(&slot.id)?;
             let model = this.content.model();
             let rig = model.rig().expect("admitted skeleton");
-            if model.rig_attachment_is_referenced(rig, id) {
-                let code = if record.control.is_some() {
+            if model.slot_member_is_referenced(rig, id) {
+                let code = if control {
                     "CONTROL_ATTACHMENT_IN_USE"
                 } else {
                     "MESH_ATTACHMENT_IN_USE"
                 };
                 return Err(Status::error(code, id));
             }
-            this.remove_rig_attachment_records(&[id.into()]);
+            this.remove_slot_members(&[id.into()]);
             Ok(())
         })
     }
 
-    pub(super) fn remove_rig_attachment_records(&mut self, ids: &[String]) {
-        self.content.rig_attachments.remove_many(ids);
-        self.touched
-            .entry(RecordDomain::RigAttachment)
-            .or_default()
-            .extend(ids.iter().cloned());
-        self.clear_owned_editor_objects(ids);
-        self.content.invalidate_rig_attachment_projection();
+    pub(super) fn remove_slot_members(&mut self, ids: &[String]) {
+        let removed: HashSet<_> = ids.iter().map(String::as_str).collect();
+        let slots: Vec<_> = self
+            .content
+            .slots
+            .ordered()
+            .filter(|s| s.members.iter().any(|m| removed.contains(m.target_id())))
+            .cloned()
+            .collect();
+        let mut controls = Vec::new();
+        for mut slot in slots {
+            slot.members.retain(|member| {
+                let keep = !removed.contains(member.target_id());
+                if !keep && matches!(member, SlotMember::Control { .. }) {
+                    controls.push(member.target_id().to_owned());
+                }
+                keep
+            });
+            self.put_slot(slot);
+        }
+        self.clear_owned_editor_objects(&controls);
     }
 
-    /// Replace frame data and image references while retaining the attachment identity.
-    pub fn replace_attachment_sequence(
+    /// Replace the sequence frames for a Mesh in a Slot.
+    pub fn replace_member_sequence(
         &mut self,
         id: &str,
         sequence: AttachmentSequence,
     ) -> Result<(), Status> {
         self.write(|this| {
-            let mut record = this
+            let (slot, member) = this
                 .content
-                .rig_attachments
-                .get(id)
-                .cloned()
-                .ok_or_else(|| Status::error("MISSING_RIG_ATTACHMENT", id))?;
-            record.sequence = Some(sequence);
-            this.put_rig_attachment(record);
-            Ok(())
+                .slot_member(id)
+                .ok_or_else(|| Status::error("MISSING_MESH_ATTACHMENT", id))?;
+            let mut member = member.clone();
+            let SlotMember::Mesh {
+                sequence: current, ..
+            } = &mut member
+            else {
+                return Err(Status::error("MISSING_MESH_ATTACHMENT", id));
+            };
+            *current = Some(sequence);
+            let slot = slot.id.clone();
+            this.put_member(&slot, member)
         })
     }
 
-    fn put_rig_attachment(&mut self, record: RigAttachmentRecord) {
-        let id = record.attachment.id.clone();
-        if self.content.rig_attachments.get(&id) != Some(&record) {
-            self.touched
-                .entry(RecordDomain::RigAttachment)
-                .or_default()
-                .insert(id.clone());
-            self.content.rig_attachments.insert(id, record);
-            self.content.invalidate_rig_attachment_projection();
+    fn put_member(&mut self, slot: &str, member: SlotMember) -> Result<(), Status> {
+        let mut slot = self
+            .slot(slot)
+            .cloned()
+            .ok_or_else(|| Status::error("MISSING_RIG_SLOT", slot))?;
+        match slot
+            .members
+            .iter_mut()
+            .find(|m| m.target_id() == member.target_id())
+        {
+            Some(previous) if previous == &member => return Ok(()),
+            Some(previous) => *previous = member,
+            None => slot.members.push(member),
         }
+        self.put_slot(slot);
+        Ok(())
     }
 }
 

@@ -34,7 +34,6 @@ impl Content {
         if self.bones.order().is_empty()
             && self.skins.order().is_empty()
             && self.slots.order().is_empty()
-            && self.rig_attachments.order().is_empty()
             && self.skeletal_constraints.order().is_empty()
             && *self.skin_settings == SkinSettings::default()
         {
@@ -191,7 +190,6 @@ impl DocumentBuilder {
                     }
                 })
                 .collect();
-            let attachments = this.admit_legacy_attachments(&mut skeleton)?;
             let skin_settings = SkinSettings {
                 default_skin_id: skeleton.default_skin_id,
                 setup_skins: skeleton.setup_skins,
@@ -200,7 +198,6 @@ impl DocumentBuilder {
                 bones,
                 slots: skeleton.slots,
                 skins,
-                attachments,
                 skeletal_constraints: skeleton.constraints,
                 skin_settings: (skin_settings != SkinSettings::default()).then_some(skin_settings),
             })
@@ -224,7 +221,16 @@ impl DocumentBuilder {
                     std::iter::once(&slot.id).chain(slot.placeholders.iter().map(|p| &p.id))
                 }))
                 .chain(records.skins.iter().map(|r| &r.skin.id))
-                .chain(records.attachments.iter().map(|r| &r.attachment.id))
+                .chain(
+                    records
+                        .slots
+                        .iter()
+                        .flat_map(|s| &s.members)
+                        .filter_map(|m| match m {
+                            crate::skeleton::SlotMember::Control { id, .. } => Some(id),
+                            _ => None,
+                        }),
+                )
                 .chain(records.skeletal_constraints.iter().map(|c| &c.id));
             for id in ids {
                 if !valid_uuid(id) {
@@ -241,7 +247,7 @@ impl DocumentBuilder {
                 }
                 this.put_bone_record(record);
             }
-            this.admit_drawing_records(records.slots, records.skins, records.attachments)?;
+            this.admit_drawing_records(records.slots, records.skins)?;
             for constraint in records.skeletal_constraints {
                 this.put_skeletal_constraint(constraint);
             }

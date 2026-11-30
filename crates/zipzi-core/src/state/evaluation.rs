@@ -132,12 +132,8 @@ impl Content {
         self.meshes
             .get(id)
             .is_some_and(|mesh| mesh.skinning.is_some())
-            || self.rig().is_some_and(|rig| {
-                rig.attachments.iter().any(|a| {
-                    a.mesh_id == id
-                        && (rig.sequences.contains_key(&a.id)
-                            || model.attachment_has_animated_positions(rig, a))
-                })
+            || self.slot_member(id).is_some_and(|(_, m)| {
+                m.sequence().is_some() || model.member_has_animated_positions(m)
             })
             || model
                 .skeletal_motions()

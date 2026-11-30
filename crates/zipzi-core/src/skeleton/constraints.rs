@@ -169,7 +169,7 @@ impl Solver {
                 .max()
                 .unwrap_or_default(),
             ConstraintKind::Path { .. }
-                if rig.has_path(selected[self.target])
+                if rig.has_path(self.target, selected[self.target])
                     && [C::MixRotate, C::MixX, C::MixY].into_iter().any(mixed) =>
             {
                 Effect::Pose

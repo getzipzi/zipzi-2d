@@ -86,7 +86,10 @@ fn native_roundtrip_preserves_bone_display_and_region_identity() {
             hidden: true,
         },
     );
-    assert_eq!(rig.region_attachments, [rig.attachments[0].id.clone()]);
+    assert!(matches!(
+        rig.slots[0].members[0],
+        zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
+    ));
     let state = support::prepare(&actor.document, |builder| {
         builder.replace_bone(
             rig.bone(&bone).unwrap().clone(),
@@ -96,10 +99,7 @@ fn native_roundtrip_preserves_bone_display_and_region_identity() {
     let bytes = support::native_bytes_with_resources(&state, &actor.resources);
     let reopened = support::load_native(&bytes).unwrap();
     assert_eq!(reopened.rig().unwrap().bone_display, rig.bone_display);
-    assert_eq!(
-        reopened.rig().unwrap().region_attachments,
-        rig.region_attachments
-    );
+    assert_eq!(reopened.rig().unwrap().slots, rig.slots);
     let mut old = support::project_json(&bytes);
     let record = old["document"]["bones"]
         .as_array_mut()

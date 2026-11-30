@@ -96,9 +96,12 @@ impl Document {
             }
         }
         if let Some(rig) = model.rig() {
-            for (id, control) in rig.controls.iter() {
+            for (id, control) in rig
+                .members()
+                .filter_map(|m| Some((m.target_id(), m.control()?)))
+            {
                 if control.skinning.as_ref().is_some_and(weighted_by_subtree) {
-                    affected.insert(ObjectRef::new(ObjectKind::RigAttachment, id));
+                    affected.insert(ObjectRef::new(ObjectKind::ControlShape, id));
                 }
             }
         }
@@ -128,6 +131,7 @@ impl Document {
                                 .deforms
                                 .keys()
                                 .chain(channels.sequences.keys())
+                                .chain(channels.source_deforms.keys())
                                 .any(|target| affected_ids.contains(target.as_str()))
                     })
             })

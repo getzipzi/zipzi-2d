@@ -45,6 +45,20 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         Present::Present(rig) => rig.as_ref(),
         Present::Absent => None,
     };
+    if version < 38
+        && wire
+            .document
+            .skeletal
+            .slots
+            .iter()
+            .chain(legacy_rig.into_iter().flat_map(|rig| rig.slots.iter()))
+            .any(|s| !s.members.is_empty())
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Slot members require document v38",
+        ));
+    }
     if version < 25 && legacy_rig.is_some() {
         return Err(Status::error(
             "INVALID_PROJECT",
@@ -69,37 +83,6 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
             "Mesh skinning requires document v33",
         ));
     }
-    if version >= 33
-        && legacy_rig
-            .into_iter()
-            .flat_map(|rig| rig.attachments.iter())
-            .any(|attachment| !attachment.mesh_id.is_empty() && attachment.weights.is_some())
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Renderable weights belong to Mesh skinning",
-        ));
-    }
-    if let Some(rig) = legacy_rig {
-        if version < 34
-            && rig
-                .controls
-                .values()
-                .any(|shape| shape.skinning.is_some() || !shape.vertex_ids.is_empty())
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Control shape vertex IDs and skinning require document v34",
-            ));
-        }
-        if version >= 34 && rig.attachments.iter().any(|a| a.weights.is_some()) {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Control weights belong to the control shape",
-            ));
-        }
-    }
-    let implicit_slot_parents = version < 27;
     let (doc, display_info, animation_assets) = super::decode::admit_wire(wire)?;
     let mut input = OwnedDocument {
         id: doc.id,
@@ -186,6 +169,16 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         .motions
         .iter()
         .filter_map(|clip| clip.skeletal.as_ref());
+    if version < 38
+        && motions
+            .clone()
+            .any(|m| !m.channels.source_deforms.is_empty())
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Geometry source deforms require document v38",
+        ));
+    }
     if version < 33 {
         let keys = motions
             .clone()
@@ -243,9 +236,6 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         input
             .meshes
             .push(super::decode::mesh_from_wire(m, version)?);
-    }
-    if version < 37 {
-        preserve_interleaved_attachment_ties(&mut input);
     }
     let bones: std::collections::HashSet<_> = input
         .rig
@@ -572,129 +562,8 @@ fn decode_wire<M: serde::de::DeserializeOwned + Into<MotionClip>>(
         });
     }
 
-    if implicit_slot_parents {
-        upgrade_slot_parents(&mut input)?;
-    }
     Ok(DecodedState {
         model: input,
         images: doc.assets,
     })
-}
-
-/// v25 and v26 stored rigid attachment vertices in slot-bone space with an empty mesh parent.
-fn upgrade_slot_parents(doc: &mut OwnedDocument) -> Result<(), Status> {
-    use std::collections::{HashMap, HashSet};
-    let Some(rig) = &doc.rig else { return Ok(()) };
-    let attachments: HashSet<_> = rig.attachments.iter().map(|a| a.mesh_id.as_str()).collect();
-    let active = |parameter: &str, keys: usize| !parameter.is_empty() && keys != 0;
-    let tables: HashSet<_> = doc
-        .blend_key_tables
-        .iter()
-        .filter(|t| active(&t.parameter_id, t.keys.len()))
-        .map(|t| t.id.as_str())
-        .collect();
-    let constraints: HashSet<_> = doc
-        .blend_constraints
-        .iter()
-        .filter(|c| active(&c.parameter_id, c.keys.len()))
-        .map(|c| c.id.as_str())
-        .collect();
-    if doc
-        .bindings
-        .iter()
-        .any(|b| attachments.contains(b.mesh_id.as_str()))
-        || doc.blend_bindings.iter().any(|b| {
-            attachments.contains(b.target_id.as_str())
-                && tables.contains(b.key_table_id.as_str())
-                && b.constraint_ids
-                    .iter()
-                    .all(|id| constraints.contains(id.as_str()))
-        })
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Legacy slot geometry has a conflicting mesh binding",
-        ));
-    }
-    let slots: HashMap<_, _> = rig.slots.iter().map(|s| (&s.id, &s.bone_id)).collect();
-    let mut meshes: HashMap<_, _> = doc
-        .meshes
-        .iter_mut()
-        .map(|m| (m.id.as_str(), &mut m.parent_id))
-        .collect();
-    for a in &rig.attachments {
-        if let Some(parent) = meshes.get_mut(a.mesh_id.as_str()) {
-            if parent.is_some() {
-                return Err(Status::error(
-                    "INVALID_PROJECT",
-                    "Legacy slot attachment has an explicit geometry parent",
-                ));
-            }
-            if a.weights.is_none() {
-                let bone = slots
-                    .get(&a.slot_id)
-                    .ok_or_else(|| Status::error("INVALID_RIG", &a.slot_id))?;
-                **parent = Some(zipzi_core::SpaceParentId::Bone((*bone).clone()));
-            }
-        }
-    }
-    Ok(())
-}
-
-// Before v37 each attachment used its own Mesh position to break equal-priority ties.
-// Only a slot with another drawing member between its alternatives can affect visible stacking.
-fn preserve_interleaved_attachment_ties(input: &mut OwnedDocument) {
-    use std::collections::{HashMap, HashSet};
-    let (slots, attachments): (_, Vec<_>) = match &mut input.rig {
-        Some(rig) => (
-            &mut rig.skeleton.slots,
-            rig.skeleton.attachments.iter().collect(),
-        ),
-        None => (
-            &mut input.skeletal.slots,
-            input
-                .skeletal
-                .attachments
-                .iter()
-                .map(|r| &r.attachment)
-                .collect(),
-        ),
-    };
-    if slots.is_empty() {
-        return;
-    }
-    let owners: HashMap<_, _> = attachments
-        .into_iter()
-        .filter(|a| !a.mesh_id.is_empty())
-        .map(|a| (a.mesh_id.as_str(), a.slot_id.as_str()))
-        .collect();
-    let mut interleaved = HashSet::new();
-    let mut seen = HashMap::new();
-    let mut visit = |position: usize, id: &str| {
-        if let Some(&slot) = owners.get(id) {
-            if seen
-                .insert(slot, position)
-                .is_some_and(|last| last + 1 != position)
-            {
-                interleaved.insert(slot);
-            }
-        }
-    };
-    if let Some(groups) = &input.draw_order_groups {
-        for group in groups {
-            for (position, id) in group.items.iter().enumerate() {
-                visit(position, id);
-            }
-        }
-    } else {
-        let mut counts = HashMap::new();
-        for mesh in &input.meshes {
-            let position = counts.entry(&mesh.part_id).or_insert(0);
-            visit(*position, &mesh.id);
-            *position += 1;
-        }
-    }
-    for slot in slots {
-        slot.legacy_attachment_ties = interleaved.contains(slot.id.as_str());
-    }
 }

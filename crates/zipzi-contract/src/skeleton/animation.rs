@@ -376,6 +376,9 @@ pub struct SkeletalChannels {
     pub sequences: BTreeMap<String, SkeletalKeyTrack<SequenceKey>>,
     #[serde(default)]
     pub deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
+    /// Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub source_deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
 }
 
 /// The layout used by v25–v27. Admission moves its data into a MotionClip.
@@ -415,7 +418,8 @@ impl LegacyRigClip {
                 .into_iter()
                 .map(|(target, keys)| (target, keys.into()))
                 .collect(),
-            deforms: self
+            deforms: Default::default(),
+            source_deforms: self
                 .deforms
                 .into_iter()
                 .map(|(target, keys)| (target, keys.into()))
@@ -728,7 +732,12 @@ impl SkeletalChannels {
                     .flat_map(SkeletalKeyTrack::entries),
             )
             .chain(self.sequences.values().flat_map(SkeletalKeyTrack::entries))
-            .chain(self.deforms.values().flat_map(SkeletalKeyTrack::entries))
+            .chain(
+                self.deforms
+                    .values()
+                    .chain(self.source_deforms.values())
+                    .flat_map(SkeletalKeyTrack::entries),
+            )
     }
 
     pub fn timeline_ids(&self) -> impl Iterator<Item = &str> {
@@ -786,7 +795,11 @@ impl SkeletalChannels {
         for track in self.sequences.values_mut() {
             track.assign_ids(renew, &mut assign);
         }
-        for track in self.deforms.values_mut() {
+        for track in self
+            .deforms
+            .values_mut()
+            .chain(self.source_deforms.values_mut())
+        {
             track.assign_ids(renew, &mut assign);
         }
     }
@@ -812,6 +825,7 @@ impl SkeletalChannels {
             .chain(
                 self.deforms
                     .iter()
+                    .chain(&self.source_deforms)
                     .map(|(target, t)| ("deform", t.id.as_str(), Some(target.as_str()))),
             )
             .chain(
@@ -863,6 +877,7 @@ impl SkeletalChannels {
             .chain(
                 self.deforms
                     .values()
+                    .chain(self.source_deforms.values())
                     .filter_map(|track| track.keys.last().map(|key| key.time)),
             )
             .fold(0., f32::max)

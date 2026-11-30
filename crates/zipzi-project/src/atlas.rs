@@ -25,17 +25,17 @@ pub(crate) fn unpack_atlas_images(
         unpacked_pages.insert(source_id);
     }
 
-    for id in state.rig_attachment_order() {
-        let record = state.rig_attachment_record(id).unwrap();
-        let Some(sequence) = &record.sequence else {
+    for member in state.rig().into_iter().flat_map(|rig| rig.members()) {
+        let Some(sequence) = member.sequence() else {
             continue;
         };
+        let id = member.target_id();
         if !sequence.frames.iter().any(|frame| {
             known_atlases.contains(&frame.asset) || unpacked_pages.contains(&frame.asset)
         }) {
             continue;
         }
-        let mesh = state.mesh(&record.attachment.mesh_id).unwrap();
+        let mesh = state.mesh(id).unwrap();
         let mut sequence = sequence.clone();
         for frame in &mut sequence.frames {
             if !known_atlases.contains(&frame.asset) && !unpacked_pages.contains(&frame.asset) {
@@ -59,7 +59,7 @@ pub(crate) fn unpack_atlas_images(
             unpacked_pages.insert(std::mem::replace(&mut frame.asset, asset));
             frame.uvs = uvs;
         }
-        builder.replace_attachment_sequence(id, sequence)?;
+        builder.replace_member_sequence(id, sequence)?;
     }
     for id in unpacked_pages {
         builder.remove_asset(&id)?;

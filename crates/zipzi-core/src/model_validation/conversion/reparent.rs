@@ -501,18 +501,18 @@ impl Model<'_> {
             }
         }
         if let Some(rig) = self.content.rig {
-            for a in &rig.attachments {
-                if changing.contains(&a.mesh_id)
-                    && (rig.attachment_has_static_positions(a)
-                        || crate::evaluation::EvaluationModel::attachment_has_animated_positions(
-                            self, rig, a,
+            for a in rig.members() {
+                if changing.iter().any(|id| a.mesh_id() == Some(id.as_str()))
+                    && (a.has_frame_positions()
+                        || crate::evaluation::EvaluationModel::member_has_animated_positions(
+                            self, a,
                         ))
                 {
                     return Err(Status::error(
                         "ATTACHMENT_OWNS_GEOMETRY",
                         format!(
                             "{}: weights, deform keys or sequence positions require the original geometry space",
-                            a.mesh_id
+                            a.target_id()
                         ),
                     ));
                 }

@@ -55,8 +55,8 @@ pub(crate) fn validate_clips(
         .collect();
     let attachments: HashMap<_, _> = rig
         .into_iter()
-        .flat_map(|r| &r.attachments)
-        .map(|a| (&a.id, a))
+        .flat_map(Skeleton::members)
+        .map(|m| (m.target_id(), m))
         .collect();
     let mut names = HashSet::new();
     for motion in doc.skeletal_motions() {
@@ -122,7 +122,7 @@ pub(crate) fn validate_clips(
             }
         }
         for (id, track) in &clip.sequences {
-            if !attachments.contains_key(id) {
+            if !attachments.contains_key(id.as_str()) {
                 return Err(invalid("Unknown sequence target"));
             }
             times(track.keys.iter().map(|k| k.time))?;
@@ -136,19 +136,21 @@ pub(crate) fn validate_clips(
         }
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
-            if let Some(mesh) = doc.get_mesh(id) {
-                validate_mesh_deform_keys(mesh, keys)?;
-                continue;
-            }
+            let mesh = doc
+                .get_mesh(id)
+                .ok_or_else(|| invalid("Unknown mesh deform target"))?;
+            validate_mesh_deform_keys(mesh, keys)?;
+        }
+        for (id, track) in &clip.source_deforms {
+            let keys = &track.keys;
             let a = attachments
-                .get(id)
+                .get(id.as_str())
                 .ok_or_else(|| invalid("Unknown deform target"))?;
-            let points = if let Some(control) = rig.expect("attachment has a rig").controls.get(id)
-            {
+            let points = if let Some(control) = a.control() {
                 control.deform_point_count()
             } else {
                 let mesh = doc
-                    .get_mesh(&a.mesh_id)
+                    .get_mesh(id)
                     .ok_or_else(|| invalid("Missing deform target"))?;
                 mesh.skinning
                     .as_ref()

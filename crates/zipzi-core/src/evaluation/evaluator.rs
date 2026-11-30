@@ -48,7 +48,7 @@ pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constrained: Vec<bool>,
-    pub attachments: Vec<Option<usize>>,
+    pub slot_members: Vec<Option<usize>>,
 }
 
 /// Wall-clock stages of one successful core frame evaluation. Durations are
@@ -307,7 +307,7 @@ fn evaluate_into(
         return status;
     }
     record_stage!(transforms);
-    state.frame.slot_attachments.clear();
+    state.frame.slot_members.clear();
     state.frame.slot_draw_orders.clear();
     if let Some(rig) = &prepared.rig {
         if let Err(error) = rig.sample_slot_orders(pose.channels, &mut state.frame.slot_draw_orders)
@@ -356,7 +356,7 @@ fn evaluate_into(
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
                 constrained,
-                attachments: rig_workspace.selected.clone(),
+                slot_members: rig_workspace.selected.clone(),
             }
         } else {
             EvaluatedRigPose::default()

@@ -4,7 +4,7 @@ use crate::evaluation::EvaluationModel;
 use crate::model_validation::conversion::{ConversionControl, ConversionLimits, ConversionWork};
 use crate::skeleton::{
     AttachmentSequence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence, MeshSkinVertex,
-    MeshSkinning, MeshVertexOffset, SequenceFrame, Skeleton,
+    MeshSkinning, MeshVertexOffset, SequenceFrame,
 };
 
 /// Complete identity map and optional interpolation sources for new or moved vertices.
@@ -469,12 +469,6 @@ impl PackedLayout {
     }
 }
 
-fn deform_source<'a>(rig: &'a Skeleton, attachment: &'a str) -> &'a str {
-    rig.timeline_sources
-        .get(attachment)
-        .map_or(attachment, String::as_str)
-}
-
 impl Model<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan_mesh_topology(
@@ -489,10 +483,8 @@ impl Model<'_> {
     ) -> Result<MeshTopologyChanges, Status> {
         let sources = VertexSources::prepare(old, &mesh, transfer)?;
         let rig = self.rig();
-        let attachment = rig.and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh.id));
-        let sequence = rig
-            .zip(attachment)
-            .and_then(|(rig, a)| rig.sequences.get(&a.id));
+        let member = rig.and_then(|r| r.slot_member(&mesh.id)).map(|(_, m)| m);
+        let sequence = member.and_then(|m| m.sequence());
         if old.vertex_ids == mesh.vertex_ids
             && sources.same_addresses()
             && transfer.seeds.is_empty()
@@ -508,11 +500,11 @@ impl Model<'_> {
             });
         }
         let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
-        if let Some((rig, attachment)) = rig.zip(attachment) {
-            for target in [attachment.id.as_str(), deform_source(rig, &attachment.id)] {
+        if let Some(member) = member {
+            for target in [member.target_id(), member.deform_source()] {
                 packed_tracks.entry(target).or_insert_with(|| {
                     self.skeletal_motions()
-                        .filter_map(|motion| motion.channels.deforms.get(target))
+                        .filter_map(|motion| motion.channels.source_deforms.get(target))
                         .collect()
                 });
             }
@@ -604,9 +596,9 @@ impl Model<'_> {
         let packed = (!packed_tracks.is_empty())
             .then(|| PackedLayout::prepare(old, &mesh, &sources, &seeded))
             .filter(|p| !p.unchanged());
-        if let Some((rig, attachment)) = rig.zip(attachment).filter(|_| packed.is_some()) {
-            if rig.attachments.iter().any(|a| {
-                a.id != attachment.id && packed_tracks.contains_key(deform_source(rig, &a.id))
+        if let Some((rig, member)) = rig.zip(member).filter(|_| packed.is_some()) {
+            if rig.members().any(|a| {
+                a.target_id() != member.target_id() && packed_tracks.contains_key(a.deform_source())
             }) {
                 return Err(Status::error("SHARED_ATTACHMENT_DEFORM_LAYOUT", &mesh.id));
             }
@@ -625,7 +617,12 @@ impl Model<'_> {
                     .copied()
                     .filter_map(|target| Some((target, Some(packed.as_ref()?))));
                 for (target, layout) in native.into_iter().chain(packed_targets) {
-                    let Some(track) = channels.deforms.get(target) else {
+                    let tracks = if layout.is_some() {
+                        &channels.source_deforms
+                    } else {
+                        &channels.deforms
+                    };
+                    let Some(track) = tracks.get(target) else {
                         continue;
                     };
                     let mut remapped = track.clone();
@@ -638,25 +635,31 @@ impl Model<'_> {
                         }
                     }
                     if &remapped != track {
-                        changed.push((target.to_owned(), remapped));
+                        changed.push((layout.is_some(), target.to_owned(), remapped));
                     }
                 }
                 if !changed.is_empty() {
                     let mut clip = clip.clone();
-                    Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
-                        .deforms
-                        .extend(changed);
+                    let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+                    for (source, target, track) in changed {
+                        let tracks = if source {
+                            &mut channels.source_deforms
+                        } else {
+                            &mut channels.deforms
+                        };
+                        tracks.insert(target, track);
+                    }
                     self.validate_motion_unlocked(&clip)?;
                     motions.push(clip);
                 }
             }
         }
         let mut sequence_update = None;
-        if let Some((attachment, sequence)) = attachment.zip(sequence) {
+        if let Some((member, sequence)) = member.zip(sequence) {
             let remapped = remap_sequence(sequence, old, &mesh, &sources, control)?;
             if &remapped != sequence {
-                self.authoring_unlocked(&attachment.id)?;
-                sequence_update = Some((attachment.id.clone(), remapped));
+                self.authoring_unlocked(member.target_id())?;
+                sequence_update = Some((member.target_id().to_owned(), remapped));
             }
         }
         control.check()?;

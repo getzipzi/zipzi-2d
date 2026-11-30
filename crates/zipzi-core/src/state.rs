@@ -12,9 +12,9 @@ pub(crate) mod deletion;
 mod drawing_groups;
 mod rig_records;
 mod topology;
-pub use topology::MeshTransferSource;
 pub use crate::model_validation::mesh_topology::MeshTopologyTransfer;
 pub use deletion::DeletionOutcome;
+pub use topology::MeshTransferSource;
 mod references;
 mod tracked;
 pub use references::ReferenceOutcome;
@@ -87,11 +87,9 @@ struct Content {
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
     slots: Records<crate::skeleton::Slot>,
     skins: Records<crate::skeleton::SkinRecord>,
-    rig_attachments: Records<crate::skeleton::RigAttachmentRecord>,
     skeletal_constraints: Records<crate::skeleton::RigConstraint>,
     skin_settings: Arc<crate::skeleton::SkinSettings>,
     rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Skeleton>>,
-    rig_attachment_projection: Arc<std::sync::OnceLock<rig_records::RigAttachmentProjection>>,
     drawing_groups: Records<DrawOrderGroup>,
     drawing_enabled: bool,
     drawing_projection: Arc<std::sync::OnceLock<Option<Vec<DrawOrderGroup>>>>,
@@ -163,11 +161,9 @@ impl DocumentState {
                 bones: Records::default(),
                 slots: Records::default(),
                 skins: Records::default(),
-                rig_attachments: Records::default(),
                 skeletal_constraints: Default::default(),
                 skin_settings: Default::default(),
                 rig_projection: Arc::default(),
-                rig_attachment_projection: Arc::default(),
                 drawing_groups: Records::default(),
                 drawing_enabled: false,
                 drawing_projection: Arc::default(),

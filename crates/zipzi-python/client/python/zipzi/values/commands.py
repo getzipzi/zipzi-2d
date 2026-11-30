@@ -109,7 +109,7 @@ class CommandPutMesh(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandSetMeshSkinning(Command):
-    """Replace or remove a Mesh's skinning independently of attachments and slots.
+    """Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.
     """
     _variant = 'set_mesh_skinning'
     mesh: str

@@ -127,11 +127,15 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
         (&reopened.document, &reopened.resources),
     ] {
         let rig = doc.rig().unwrap();
-        let sprite = rig.attachments.iter().find(|a| a.name == "sprite").unwrap();
-        let tile = rig.attachments.iter().find(|a| a.name == "tile").unwrap();
-        let tile_asset = doc.mesh(&tile.mesh_id).unwrap().texture_asset_id.as_str();
-        let sprite_mesh = doc.mesh(&sprite.mesh_id).unwrap();
-        let sequence = &rig.sequences[&sprite.id];
+        let sprite = rig.members().find(|a| a.name() == "sprite").unwrap();
+        let tile = rig.members().find(|a| a.name() == "tile").unwrap();
+        let tile_asset = doc
+            .mesh(tile.mesh_id().unwrap())
+            .unwrap()
+            .texture_asset_id
+            .as_str();
+        let sprite_mesh = doc.mesh(sprite.mesh_id().unwrap()).unwrap();
+        let sequence = sprite.sequence().unwrap();
         let [setup, alternate] = sequence.frames.as_slice() else {
             panic!("expected two sequence frames");
         };
@@ -178,7 +182,7 @@ fn deleting_a_motion_accounts_for_skeletal_keys_and_their_editor_state() {
         .as_ref()
         .unwrap()
         .channels;
-    let key = &channels.deforms.values().next().unwrap().keys[0].id;
+    let key = &channels.source_deforms.values().next().unwrap().keys[0].id;
     let request = DeletionRequest {
         roots: vec![document.deletion_target(ObjectKind::Motion, id).unwrap()],
         ..Default::default()
@@ -431,14 +435,14 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
         .diagnostics
         .iter()
         .any(|d| d.code == "SKELETAL_MODEL_NOT_REPRESENTABLE"));
-    let attachment = &document.rig().unwrap().attachments[0];
+    let (slot, member) = document.rig().unwrap().slot_members().next().unwrap();
     assert!(losses
         .diagnostics
         .iter()
         .any(|d| d.code == "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE"
-            && d.object_id == attachment.id
-            && d.message.contains(&attachment.mesh_id)
-            && d.message.contains(&attachment.slot_id)));
+            && d.object_id == member.target_id()
+            && d.message.contains(member.mesh_id().unwrap())
+            && d.message.contains(&slot.id)));
     let losses = zipzi_cmo3::inspect_can3(document).unwrap();
     assert!(losses
         .diagnostics

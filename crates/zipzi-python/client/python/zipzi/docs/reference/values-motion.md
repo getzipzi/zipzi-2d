@@ -1682,6 +1682,7 @@ SkeletalChannels contract value.
 | `draw_order` | `SkeletalKeyTrackDrawOrderKey` | `{"id": "", "keys": []}` |  |
 | `sequences` | `Mapping[str, SkeletalKeyTrackSequenceKey]` | `{}` |  |
 | `deforms` | `Mapping[str, SkeletalKeyTrackDeformKey]` | `{}` |  |
+| `source_deforms` | `Mapping[str, SkeletalKeyTrackDeformKey]` | `{}` | Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets. |
 
 Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SkeletalKeyTrackDeformKey](values-motion.md#zipzi-values-skeletalkeytrackdeformkey), [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey), [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey), [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
 

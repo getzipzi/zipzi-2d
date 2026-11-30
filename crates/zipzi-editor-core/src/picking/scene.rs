@@ -63,7 +63,7 @@ impl CanvasSkeleton {
         let Ok(effects) = prepared.bone_constraint_effects(pose) else {
             return Self::default();
         };
-        let selected = prepared.pose_attachments(pose).unwrap_or_default();
+        let selected = prepared.pose_members(pose).unwrap_or_default();
         Self::from_pose(
             rig,
             prepared,
@@ -97,7 +97,7 @@ impl CanvasSkeleton {
                     BoneConstraintEffect::None
                 }
             },
-            &pose.attachments,
+            &pose.slot_members,
         )
     }
 
@@ -179,9 +179,8 @@ impl CanvasSkeleton {
                     .get(i)
                     .copied()
                     .flatten()
-                    .and_then(|a| rig.attachments.get(a))
-                    .filter(|a| !a.mesh_id.is_empty())
-                    .map(|a| a.mesh_id.clone());
+                    .and_then(|index| s.members.get(index)?.mesh_id())
+                    .map(str::to_owned);
                 (s.id.clone(), (ObjectRef::new(K::Bone, &s.bone_id), mesh))
             })
             .collect();
@@ -576,12 +575,11 @@ impl CanvasScene {
             && let Some(rig) = model.rig()
         {
             let omitted: HashSet<&str> = rig
-                .attachments
-                .iter()
-                .filter_map(|attachment| {
-                    let mesh = attachment.mesh_id.as_str();
-                    let (_, active) = skeleton.slots.get(&attachment.slot_id)?;
-                    (!mesh.is_empty() && active.as_deref() != Some(mesh)).then_some(mesh)
+                .slot_members()
+                .filter_map(|(slot, member)| {
+                    let mesh = member.mesh_id()?;
+                    let (_, active) = skeleton.slots.get(&slot.id)?;
+                    (active.as_deref() != Some(mesh)).then_some(mesh)
                 })
                 .collect();
             glue_operations.retain(|op| {

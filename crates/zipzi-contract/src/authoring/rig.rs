@@ -3,7 +3,7 @@
 )]
 #[serde(rename_all = "snake_case")]
 pub enum SkinMappingTarget {
-    Attachment(String),
+    Control(String),
     Mesh(String),
 }
 
@@ -62,7 +62,7 @@ pub enum RigEdit {
     RemoveSkin {
         skin: String,
     },
-    /// Replace one Slot while preserving independent Skin and attachment records.
+    /// Replace one Slot while preserving its members and Skin mappings.
     PutSlot {
         slot: crate::skeleton::Slot,
     },
@@ -77,7 +77,7 @@ pub enum RigEdit {
         skins: Vec<String>,
     },
     /// Create a point, path, or bounding polygon in a Slot.
-    CreateControlAttachment {
+    CreateControlShape {
         id: String,
         name: String,
         slot: String,
@@ -85,14 +85,14 @@ pub enum RigEdit {
         weights: Option<Vec<crate::skeleton::WeightedVertex>>,
     },
     /// Replace control geometry and its optional bone weights in place.
-    PutControlAttachment {
-        attachment: String,
+    PutControlShape {
+        control: String,
         shape: crate::skeleton::ControlShape,
         weights: Option<Vec<crate::skeleton::WeightedVertex>>,
     },
     /// Remove a control whose Skin mappings and animated references have been cleared.
-    RemoveControlAttachment {
-        attachment: String,
+    RemoveControlShape {
+        control: String,
     },
     SetSkinMapping {
         skin: String,
@@ -100,9 +100,9 @@ pub enum RigEdit {
         placeholder: String,
         target: Option<SkinMappingTarget>,
     },
-    /// Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.
-    RemoveMeshAttachment {
-        attachment: String,
+    /// Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.
+    RemoveMeshFromSlot {
+        mesh: String,
     },
     /// Replace one skeletal constraint in place, preserving its identity and solve order.
     PutConstraint {

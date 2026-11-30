@@ -416,6 +416,7 @@ impl TimelineProjection {
                         || old_c.draw_order != new_c.draw_order
                         || old_c.sequences != new_c.sequences
                         || old_c.deforms != new_c.deforms
+                        || old_c.source_deforms != new_c.source_deforms
                     {
                         return None;
                     }
@@ -926,20 +927,12 @@ impl TimelineProjection {
                 .map_or(id.as_str(), |constraint| &constraint.name);
             self.append_timed_track(model, format!("{name} · Physics reset"), track, false);
         }
-        let attachment_name = |id: &str| {
-            rig.attachments
-                .iter()
-                .find(|attachment| attachment.id == id)
-                .map(|attachment| attachment.name.as_str())
-        };
+        let attachment_name = |id: &str| rig.slot_member(id).map(|(_, m)| m.name());
         for (id, track) in &channels.sequences {
             let name = attachment_name(id).unwrap_or(id);
             self.append_timed_track(model, format!("{name} · Sequence"), track, false);
         }
-        for (id, track) in &channels.deforms {
-            if model.mesh(id).is_some() {
-                continue;
-            }
+        for (id, track) in &channels.source_deforms {
             let name = attachment_name(id).unwrap_or(id);
             self.append_timed_track(model, format!("{name} · Deform"), track, true);
         }

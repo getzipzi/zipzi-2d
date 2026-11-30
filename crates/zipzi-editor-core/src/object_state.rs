@@ -72,12 +72,11 @@ impl ObjectStateIndex {
                     add(K::Placeholder, &placeholder.id, part);
                 }
             }
-            for attachment in &rig.attachments {
+            for (slot, member) in rig.slot_members().filter(|(_, m)| m.control().is_some()) {
                 add(
-                    K::RigAttachment,
-                    &attachment.id,
-                    rig.slot_part(&attachment.slot_id)
-                        .expect("attachment slot owner"),
+                    K::ControlShape,
+                    member.target_id(),
+                    rig.bone_part(&slot.bone_id).expect("slot owner"),
                 );
             }
         }
@@ -196,11 +195,13 @@ impl ObjectStateIndex {
                 add(&slot.id, K::Placeholder, &placeholder.id);
             }
         }
-        for attachment in &rig.attachments {
-            add(&attachment.slot_id, K::RigAttachment, &attachment.id);
-            if !attachment.mesh_id.is_empty() {
-                add(&attachment.id, K::Mesh, &attachment.mesh_id);
-            }
+        for (slot, member) in rig.slot_members() {
+            let kind = if member.control().is_some() {
+                K::ControlShape
+            } else {
+                K::Mesh
+            };
+            add(&slot.id, kind, member.target_id());
         }
         for id in model.transform_order() {
             if let Some(parent) = &model.transform(id).unwrap().parent_id {

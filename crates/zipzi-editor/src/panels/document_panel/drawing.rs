@@ -116,12 +116,12 @@ impl DocumentPanel {
                         continue;
                     };
                     let name = frame
-                        .slot_attachments
+                        .slot_members
                         .get(i)
                         .copied()
                         .flatten()
-                        .and_then(|a| rig.attachments.get(a))
-                        .map(|a| a.name.as_str())
+                        .and_then(|a| slot.members.get(a))
+                        .map(|a| a.name())
                         .filter(|name| !name.is_empty());
                     let content = name
                         .map(str::to_owned)

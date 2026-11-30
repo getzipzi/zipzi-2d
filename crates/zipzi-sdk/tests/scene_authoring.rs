@@ -706,6 +706,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     );
     rig.slots = [5, 6]
         .map(|n| Slot {
+            members: Default::default(),
             legacy_attachment_ties: false,
             draw_order: n as i32 - 5,
             id: id(n),
@@ -832,7 +833,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
             id: id(34),
             name: "Alt".into(),
         })?;
-        commands.edit_rig(RigEdit::CreateControlAttachment {
+        commands.edit_rig(RigEdit::CreateControlShape {
             id: id(35),
             name: "Point".into(),
             slot: id(31),
@@ -885,8 +886,13 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
         placeholder: id(32),
         target,
     };
+    let err = crate::support::prepared(&sdk, |commands| {
+        commands.edit_rig(map(Some(SkinMappingTarget::Mesh(id(35)))))
+    })
+    .unwrap_err();
+    assert_eq!(err.code, "MISSING_MESH");
     assert_record(
-        &publish(&mut sdk, map(Some(SkinMappingTarget::Attachment(id(35))))),
+        &publish(&mut sdk, map(Some(SkinMappingTarget::Control(id(35))))),
         RecordDomain::Skin,
         34,
     );
@@ -899,14 +905,14 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
     assert_record(
         &publish(
             &mut sdk,
-            RigEdit::PutControlAttachment {
-                attachment: id(35),
+            RigEdit::PutControlShape {
+                control: id(35),
                 shape: shape.clone(),
                 weights: None,
             },
         ),
-        RecordDomain::RigAttachment,
-        35,
+        RecordDomain::Slot,
+        31,
     );
     let setup = publish(
         &mut sdk,
@@ -922,14 +928,14 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
     let state = reopened.document();
     assert_eq!(state.rig(), sdk.snapshot().document().rig());
     assert_eq!(state.slot(&id(31)).unwrap().color, color);
-    assert_eq!(state.control_attachment(&id(35)), Some(&shape));
+    assert_eq!(state.control_shape(&id(35)), Some(&shape));
     assert_eq!(
         state.skin_record(&id(34)).unwrap().bones.as_deref(),
         Some([id(30)].as_slice())
     );
     let before = sdk.snapshot().content_id();
     let err = crate::support::prepared(&sdk, |commands| {
-        commands.edit_rig(RigEdit::RemoveControlAttachment { attachment: id(35) })
+        commands.edit_rig(RigEdit::RemoveControlShape { control: id(35) })
     })
     .unwrap_err();
     assert_eq!(err.code, "CONTROL_ATTACHMENT_IN_USE");
@@ -937,7 +943,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
 
     let (_, change) = crate::support::prepared(&sdk, |commands| {
         commands.edit_rig(map(None))?;
-        commands.edit_rig(RigEdit::RemoveControlAttachment { attachment: id(35) })?;
+        commands.edit_rig(RigEdit::RemoveControlShape { control: id(35) })?;
         commands.edit_rig(RigEdit::RemoveSlot { slot: id(31) })?;
         commands.edit_rig(RigEdit::SetSetupSkins { skins: vec![] })?;
         commands.edit_rig(RigEdit::RemoveSkin { skin: id(34) })
@@ -954,7 +960,6 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
         [
             (RecordDomain::Slot, RecordChange::Deleted),
             (RecordDomain::Skin, RecordChange::Deleted),
-            (RecordDomain::RigAttachment, RecordChange::Deleted),
         ]
     );
     sdk.undo(sdk.version()).unwrap();

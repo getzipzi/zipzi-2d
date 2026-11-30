@@ -839,7 +839,7 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
     let skin = &model.skin_order()[0];
     let constraint = &model.skeletal_constraint_order()[0];
     let entry = &model.skin(skin).unwrap().entries[0];
-    let mesh = &model.rig_attachment(&entry.attachment_id).unwrap().mesh_id;
+    let mesh = &entry.target_id;
     let tree = document.part_tree();
     assert!(
         tree.iter()
@@ -1017,15 +1017,14 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
     let (doc, _) = Document::import_spine(&path).unwrap();
     let model = doc.skeletal_document();
-    let attachment = model
+    let (slot, mesh) = model
         .rig()
         .unwrap()
-        .attachments
-        .iter()
-        .find(|a| !a.mesh_id.is_empty())
+        .slot_members()
+        .find_map(|(s, m)| Some((s, m.mesh_id()?)))
         .unwrap();
-    let mesh = ObjectRef::new(K::Mesh, &attachment.mesh_id);
-    let slot = attachment.slot_id.clone();
+    let mesh = ObjectRef::new(K::Mesh, mesh);
+    let slot = slot.id.clone();
     let other = model
         .rig()
         .unwrap()

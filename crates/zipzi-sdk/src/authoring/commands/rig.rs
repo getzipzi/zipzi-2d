@@ -4,7 +4,7 @@ use zipzi_core::document::{
     ConversionDomain, DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy,
     SceneCollection, SceneEdit,
 };
-use zipzi_core::skeleton::{Attachment, Placeholder, Skin, SkinEntry, Slot};
+use zipzi_core::skeleton::{Placeholder, Skin, SkinEntry, Slot};
 
 pub use zipzi_contract::authoring::{RigEdit, SkinMappingTarget};
 
@@ -19,6 +19,7 @@ impl Commands<'_> {
             } => {
                 let name = rig_name(&name)?;
                 this.builder.create_slot(Slot {
+                    members: Default::default(),
                     legacy_attachment_ties: false,
                     draw_order: this.builder.rig().map_or(0, |rig| {
                         rig.slots
@@ -84,6 +85,10 @@ impl Commands<'_> {
                 this.builder.replace_skin(skin)
             }
             RigEdit::PutSlot { mut slot } => {
+                if slot.members.is_empty() {
+                    slot.members
+                        .clone_from(&find_slot(this.builder, &slot.id)?.members);
+                }
                 slot.name = rig_name(&slot.name)?;
                 for placeholder in &mut slot.placeholders {
                     placeholder.name = rig_name(&placeholder.name)?;
@@ -96,35 +101,22 @@ impl Commands<'_> {
                 constraints,
             } => this.builder.set_skin_activation(&skin, bones, constraints),
             RigEdit::SetSetupSkins { skins } => this.builder.set_setup_skins(skins),
-            RigEdit::CreateControlAttachment {
+            RigEdit::CreateControlShape {
                 id,
                 name,
                 slot,
                 shape,
                 weights,
-            } => this.builder.create_rig_attachment(
-                Attachment {
-                    id,
-                    name: rig_name(&name)?,
-                    slot_id: slot,
-                    mesh_id: String::new(),
-                    weights,
-                },
-                Some(shape),
-            ),
-            RigEdit::PutControlAttachment {
-                attachment,
-                shape,
-                weights,
             } => this
                 .builder
-                .update_control_attachment(&attachment, shape, weights),
-            RigEdit::RemoveControlAttachment { attachment } => {
-                this.builder.remove_control_attachment(&attachment)
-            }
-            RigEdit::RemoveMeshAttachment { attachment } => {
-                this.builder.remove_mesh_attachment(&attachment)
-            }
+                .create_control_shape(&slot, id, rig_name(&name)?, shape, weights),
+            RigEdit::PutControlShape {
+                control,
+                shape,
+                weights,
+            } => this.builder.update_control_shape(&control, shape, weights),
+            RigEdit::RemoveControlShape { control } => this.builder.remove_control_shape(&control),
+            RigEdit::RemoveMeshFromSlot { mesh } => this.builder.release_mesh_from_slot(&mesh),
             RigEdit::AddMeshToSlot { mesh, slot, skin } => {
                 this.add_mesh_to_slot(&mesh, &slot, skin.as_deref())
             }
@@ -150,11 +142,11 @@ impl Commands<'_> {
                 this.unlocked(&placeholder)?;
                 let mapped = match target {
                     None => None,
-                    Some(SkinMappingTarget::Attachment(id)) => {
+                    Some(SkinMappingTarget::Control(id)) => {
                         if !this
                             .builder
-                            .rig_attachment(&id)
-                            .is_some_and(|a| a.slot_id == slot)
+                            .slot_member(&id)
+                            .is_some_and(|(owner, m)| m.control().is_some() && owner.id == slot)
                         {
                             return Err(error("ATTACHMENT_SLOT_MISMATCH", &id));
                         }
@@ -170,14 +162,14 @@ impl Commands<'_> {
                         .position(|e| e.slot_id == slot && e.placeholder_id == placeholder),
                     mapped,
                 ) {
-                    (Some(i), Some(id)) => skin.entries[i].attachment_id = id,
+                    (Some(i), Some(id)) => skin.entries[i].target_id = id,
                     (Some(i), None) => {
                         skin.entries.remove(i);
                     }
                     (None, Some(id)) => skin.entries.push(SkinEntry {
                         slot_id: slot,
                         placeholder_id: placeholder,
-                        attachment_id: id,
+                        target_id: id,
                     }),
                     (None, None) => (),
                 }
@@ -201,19 +193,14 @@ impl Commands<'_> {
             .mesh(mesh)
             .ok_or_else(|| error("MISSING_MESH", mesh))?;
         self.unlocked(mesh)?;
-        if let Some(attachment) = model.attachment_for_mesh(mesh) {
-            self.unlocked(&attachment.id)?;
-            if attachment.slot_id != slot {
+        if let Some(owner) = model.slot_for_mesh(mesh) {
+            if owner.id != slot {
                 return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh));
             }
             if skin
                 .as_deref()
                 .and_then(|id| model.skin(id))
-                .is_some_and(|s| {
-                    s.entries
-                        .iter()
-                        .any(|entry| entry.attachment_id == attachment.id)
-                })
+                .is_some_and(|s| s.entries.iter().any(|entry| entry.target_id == mesh))
             {
                 return Ok(());
             }
@@ -246,7 +233,7 @@ impl Commands<'_> {
             skin,
             slot: slot.into(),
             placeholder,
-            target: Some(SkinMappingTarget::Attachment(attachment)),
+            target: Some(SkinMappingTarget::Mesh(attachment)),
         })
     }
 
@@ -257,14 +244,9 @@ impl Commands<'_> {
         mesh_id: &str,
         bind_unparented: bool,
     ) -> Result<String, Status> {
-        if let Some(id) = self
-            .builder
-            .rig()
-            .and_then(|rig| rig.attachments.iter().find(|a| a.mesh_id == mesh_id))
-            .map(|attachment| attachment.id.clone())
-        {
-            self.builder.move_rig_attachment(&id, slot)?;
-            return Ok(id);
+        if self.builder.slot_member(mesh_id).is_some() {
+            self.builder.move_mesh_to_slot(mesh_id, slot)?;
+            return Ok(mesh_id.into());
         }
         self.unlocked(mesh_id)?;
         let model = self.read_document()?;
@@ -345,18 +327,8 @@ impl Commands<'_> {
                 )?;
             }
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        self.builder.create_rig_attachment(
-            Attachment {
-                id: id.clone(),
-                name: m.name.clone(),
-                slot_id: slot.into(),
-                mesh_id: m.id.clone(),
-                weights: None,
-            },
-            None,
-        )?;
-        Ok(id)
+        self.builder.add_mesh_member(slot, mesh_id)?;
+        Ok(mesh_id.into())
     }
 }
 

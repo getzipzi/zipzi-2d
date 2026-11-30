@@ -69,7 +69,15 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
     import_mesh_setup(&mut edit, PART.into(), &source.to_string(), &regions).unwrap();
     // Bindings keep their vertex IDs when their authoring order changes.
     let mut mesh = edit
-        .mesh(&edit.rig().unwrap().attachments[0].mesh_id)
+        .mesh(
+            edit.rig()
+                .unwrap()
+                .members()
+                .next()
+                .unwrap()
+                .mesh_id()
+                .unwrap(),
+        )
         .unwrap()
         .clone();
     std::sync::Arc::make_mut(mesh.skinning.as_mut().unwrap())
@@ -234,9 +242,8 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
     let doc = edit.freeze().unwrap().state;
     let rig = doc.rig().unwrap();
     let influence_counts: Vec<_> = rig
-        .attachments
-        .iter()
-        .filter_map(|a| doc.mesh(&a.mesh_id)?.skinning.as_deref())
+        .members()
+        .filter_map(|m| doc.mesh(m.mesh_id()?)?.skinning.as_deref())
         .flat_map(|skin| skin.vertices.iter())
         .map(|v| v.influences.len())
         .collect();
@@ -288,21 +295,17 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
                     .iter()
                     .find(|e| e.slot_id == slot.id && e.placeholder_id == key.id)
                     .unwrap();
-                let att = rig
-                    .attachments
+                let mesh = doc.mesh(&entry.target_id).unwrap();
+                assert!(slot
+                    .members
                     .iter()
-                    .find(|a| a.id == entry.attachment_id)
-                    .unwrap();
-                assert!(att.weights.is_none());
-                assert_eq!(
-                    doc.mesh(&att.mesh_id).unwrap().skinning.is_some(),
-                    m.weighted
-                );
+                    .any(|m| m.mesh_id() == Some(mesh.id.as_str())));
+                assert_eq!(mesh.skinning.is_some(), m.weighted);
                 selections.push(SlotSelection {
                     slot_id: &slot.id,
                     placeholder_id: Some(&key.id),
                 });
-                targets.push(&att.mesh_id);
+                targets.push(&mesh.id);
             }
             let status = evaluator.evaluate_rig(
                 &doc,

@@ -432,9 +432,7 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     }
     let skin = &rig.skins[0];
     assert!(node(&tree, &skin.id).is_none());
-    let attachment = model
-        .rig_attachment(&skin.entries[0].attachment_id)
-        .unwrap();
+    let mesh = &skin.entries[0].target_id;
     let bone_node = node(&tree, &tip.id).unwrap();
     assert!(bone_node.children.iter().any(|n| n.id == slot.id));
     let slot_row = node(&tree, &slot.id).unwrap();
@@ -442,9 +440,16 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
         slot_row
             .children
             .iter()
-            .any(|row| row.id == attachment.mesh_id && row.region)
+            .any(|row| row.id == *mesh && row.region)
     );
-    assert!(node(&tree, &attachment.id).is_none());
+    assert_eq!(
+        slot_row
+            .children
+            .iter()
+            .filter(|row| row.id == *mesh)
+            .count(),
+        1
+    );
     assert!(node(&tree, &slot.placeholders[0].id).is_none());
 
     let mut editor = Editor::from_document(doc);

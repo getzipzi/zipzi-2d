@@ -15,7 +15,6 @@ fn main() {
             "bone":zipzi_contract::skeleton::BoneRecord::api_shape(),
             "skin":zipzi_contract::skeleton::SkinRecord::api_shape(),
             "skeletal_constraint":zipzi_contract::skeleton::RigConstraint::api_shape(),
-            "rig_attachment":zipzi_contract::skeleton::RigAttachmentRecord::api_shape(),
         }))
         .unwrap()
     );

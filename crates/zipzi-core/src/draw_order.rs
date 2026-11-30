@@ -134,7 +134,7 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
     let mut slot_bounds = HashMap::<&str, (i32, i32)>::new();
     let mut attached = HashSet::new();
     if let Some(rig) = doc.rig() {
-        attached.extend(rig.attachments.iter().map(|a| a.mesh_id.as_str()));
+        attached.extend(rig.members().filter_map(|member| member.mesh_id()));
         let mut owners = HashMap::new();
         for slot in &rig.slots {
             if let Some(owner) = rig.bone_part(&slot.bone_id) {

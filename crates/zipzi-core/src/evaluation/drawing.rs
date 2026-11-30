@@ -89,7 +89,7 @@ impl PreparedEvaluation {
                 let order = member.order(frame)?;
                 let tie = match member {
                     DrawingMember::Slot(slot) => frame
-                        .slot_attachments
+                        .slot_members
                         .get(slot)
                         .copied()
                         .flatten()
@@ -168,26 +168,12 @@ pub(super) fn prepare_groups(
     let mut mesh_slots = HashMap::new();
     let mut owned_slots = vec![Vec::new(); groups.len()];
     if let Some(rig) = doc.rig() {
-        let slots: HashMap<_, _> = rig
-            .slots
-            .iter()
-            .enumerate()
-            .map(|(i, slot)| (slot.id.as_str(), i))
-            .collect();
-        for (attachment, a) in rig
-            .attachments
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| !a.mesh_id.is_empty())
-        {
-            if let Some(slot) = slots.get(a.slot_id.as_str()) {
-                mesh_slots.insert(
-                    a.mesh_id.as_str(),
-                    (*slot, attachment, rig.slots[*slot].legacy_attachment_ties),
-                );
-            }
-        }
         for (i, slot) in rig.slots.iter().enumerate() {
+            for (member_index, member) in slot.members.iter().enumerate() {
+                if let Some(mesh) = member.mesh_id() {
+                    mesh_slots.insert(mesh, (i, member_index, slot.legacy_attachment_ties));
+                }
+            }
             let mut owner = rig.bone_part(&slot.bone_id).unwrap_or("");
             while !group_indices.contains_key(owner) {
                 owner = doc.get_part(owner).map_or("", |p| p.parent_id.as_str());

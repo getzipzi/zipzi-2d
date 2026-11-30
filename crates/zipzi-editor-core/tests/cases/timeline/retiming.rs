@@ -424,7 +424,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
             .map(|time| {
                 let sample = skeletal.sample(time)?;
                 let bones = rig.pose_worlds(sample.pose(None))?;
-                let attachments = rig.pose_attachments(sample.pose(None))?;
+                let attachments = rig.pose_members(sample.pose(None))?;
                 let parameters = preview.sample(Some(clip), time)?.parameters.clone();
                 let draw = preview
                     .evaluate_drawables()?
@@ -539,7 +539,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let original = document.motion_definition(&motion_id).unwrap();
     let original_state = document.skeletal_document();
     let recorded = &original.skeletal.as_ref().unwrap().channels;
-    let (attachment, deform) = recorded.deforms.first_key_value().unwrap();
+    let (attachment, deform) = recorded.source_deforms.first_key_value().unwrap();
     let sequence = &recorded.sequences[attachment];
     let reset = recorded.physics_resets.values().next().unwrap();
 
@@ -592,14 +592,15 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     assert!(recorded.timeline_ids().eq(channels.timeline_ids()));
     assert_eq!(
         deform.keys[1].values.as_ptr(),
-        channels.deforms[attachment].keys[1].values.as_ptr(),
+        channels.source_deforms[attachment].keys[1].values.as_ptr(),
     );
     let before = SkeletalClip::bind_motion(&original_state, &motion_id)?;
     let after = SkeletalClip::bind_motion(&snapshot, &motion_id)?;
     let before_pose = before.sample(0.4)?;
     let after_pose = after.sample(0.6)?;
     assert!(
-        (before_pose.channels.deforms[attachment][0] - after_pose.channels.deforms[attachment][0])
+        (before_pose.channels.source_deforms[attachment][0]
+            - after_pose.channels.source_deforms[attachment][0])
             .abs()
             < 1e-5
     );

@@ -3,7 +3,7 @@ use super::mesh::{Geometry, MeshData};
 use super::{decode_bones, one, Header, Source, SourceBone};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
-use zipzi_core::skeleton::{Attachment, Placeholder, Skeleton, Skin, SkinEntry, Slot};
+use zipzi_core::skeleton::{Placeholder, Skeleton, Skin, SkinEntry, Slot, SlotMember};
 use zipzi_core::state::DocumentBuilder;
 use zipzi_core::{Appearance, BlendMode, Mesh, PartId, Status, Vec2};
 
@@ -378,6 +378,7 @@ pub(super) fn import_normalized_setup(
             other => return Err(unsupported(&path, other)),
         };
         let mut slot = Slot {
+            members: Default::default(),
             legacy_attachment_ties: false,
             draw_order: i as i32,
             id: uid(),
@@ -401,6 +402,7 @@ pub(super) fn import_normalized_setup(
         .map(|c| c.decode(&rig, reference_scale))
         .collect::<Result<_, _>>()?;
     let mut staged = builder.clone();
+    let mut imported_meshes = Vec::new();
     let mut skin_names = std::collections::HashSet::new();
     // Resolve linked geometry independently of serialization order, including cross-skin links.
     let mut sources = HashMap::new();
@@ -468,7 +470,7 @@ pub(super) fn import_normalized_setup(
                 let name = a.name.as_deref().unwrap_or(key);
                 let image = a.path.as_deref().unwrap_or(name);
                 let address = (s.name.clone(), slot_name.clone(), key.clone());
-                let attachment_id = addresses[&address].clone();
+                let geometry_id = addresses[&address].clone();
                 if matches!(kind, "point" | "path" | "boundingbox") {
                     use zipzi_core::skeleton::{ControlKind, ControlShape};
                     let (vertices, weights) = if kind == "point" {
@@ -493,32 +495,27 @@ pub(super) fn import_normalized_setup(
                         },
                         _ => ControlKind::BoundingBox,
                     };
-                    std::sync::Arc::make_mut(&mut rig.controls).insert(
-                        attachment_id.clone(),
-                        ControlShape {
+                    slot.members.push(SlotMember::Control {
+                        id: geometry_id.clone(),
+                        name: name.to_owned(),
+                        shape: ControlShape {
                             vertex_ids: (1..=vertices.len() as u32).collect(),
                             vertices,
                             kind: shape,
                             skinning: weights.map(Into::into),
                         },
-                    );
+                    });
                     skin.entries.push(SkinEntry {
                         slot_id: slot.id.clone(),
                         placeholder_id: placeholder(slot, &mut keys[i], key),
-                        attachment_id: attachment_id.clone(),
-                    });
-                    rig.attachments.push(Attachment {
-                        id: attachment_id,
-                        name: name.to_owned(),
-                        slot_id: slot.id.clone(),
-                        mesh_id: String::new(),
-                        weights: None,
+                        target_id: geometry_id,
                     });
                     continue;
                 }
                 if !matches!(kind, "region" | "mesh" | "linkedmesh") {
                     return Err(unsupported(&path, kind));
                 }
+                let mut timeline_source = None;
                 let mut base = a;
                 let mut base_slot = slot_name.clone();
                 let mut seen = std::collections::HashSet::new();
@@ -535,8 +532,7 @@ pub(super) fn import_normalized_setup(
                         let id = addresses
                             .get(&src)
                             .ok_or_else(|| invalid(&path, "missing linked mesh source"))?;
-                        rig.timeline_sources
-                            .insert(attachment_id.clone(), id.clone());
+                        timeline_source = Some(id.clone());
                     }
                     base = sources
                         .get(&src)
@@ -592,7 +588,7 @@ pub(super) fn import_normalized_setup(
                     a.region_geometry(&path, region)?
                 };
                 let [red, green, blue, opacity] = rgba(a.color.as_deref(), &path)?;
-                let mesh_id = uid();
+                let mesh_id = geometry_id;
                 let mesh = Mesh {
                     runtime_id: mesh_id.clone(),
                     id: mesh_id.clone(),
@@ -619,38 +615,31 @@ pub(super) fn import_normalized_setup(
                     },
                     ..Default::default()
                 };
-                if kind == "region" {
-                    rig.region_attachments.push(attachment_id.clone());
-                }
-                let attachment = Attachment {
-                    id: attachment_id.clone(),
-                    name: name.to_owned(),
-                    slot_id: slot.id.clone(),
-                    mesh_id,
-                    weights: None,
-                };
-                if !sequence.is_empty() {
-                    std::sync::Arc::make_mut(&mut rig.sequences).insert(
-                        attachment_id,
-                        zipzi_core::skeleton::AttachmentSequence {
-                            setup: setup_frame,
-                            frames: sequence.into_iter().map(|s| s.1).collect(),
-                        },
-                    );
-                }
                 staged.create_mesh(mesh)?;
+                imported_meshes.push(mesh_id.clone());
                 let key = placeholder(slot, &mut keys[i], key);
                 skin.entries.push(SkinEntry {
                     slot_id: slot.id.clone(),
                     placeholder_id: key,
-                    attachment_id: attachment.id.clone(),
+                    target_id: mesh_id.clone(),
                 });
-                rig.attachments.push(attachment);
+                slot.members.push(SlotMember::Mesh {
+                    mesh_id,
+                    name: name.to_owned(),
+                    region: kind == "region",
+                    timeline_source,
+                    sequence: (!sequence.is_empty()).then(|| {
+                        zipzi_core::skeleton::AttachmentSequence {
+                            setup: setup_frame,
+                            frames: sequence.into_iter().map(|s| s.1).collect(),
+                        }
+                    }),
+                });
             }
         }
         rig.skins.push(skin);
     }
-    add_to_drawing_group(&mut staged, part_id.as_str(), &rig)?;
+    add_to_drawing_group(&mut staged, part_id.as_str(), imported_meshes)?;
     staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
@@ -660,17 +649,12 @@ pub(super) fn import_normalized_setup(
 fn add_to_drawing_group(
     builder: &mut DocumentBuilder,
     owner: &str,
-    rig: &Skeleton,
+    mesh_ids: Vec<String>,
 ) -> Result<(), Status> {
     use zipzi_core::draw_order::DrawOrderGroup;
     let Some(mut groups) = builder.draw_order_groups().clone() else {
         return Ok(());
     };
-    let mesh_ids = rig
-        .attachments
-        .iter()
-        .filter(|a| !a.mesh_id.is_empty())
-        .map(|a| a.mesh_id.clone());
     if let Some(group) = groups.iter_mut().find(|g| g.owner == owner) {
         group.items.extend(mesh_ids);
     } else {
@@ -699,7 +683,7 @@ fn add_to_drawing_group(
             owner: owner.to_owned(),
             min_order: 0,
             max_order: 0,
-            items: mesh_ids.collect(),
+            items: mesh_ids,
         });
     }
     builder.set_draw_order_groups(Some(groups))

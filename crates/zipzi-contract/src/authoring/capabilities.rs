@@ -89,8 +89,8 @@ pub enum ObjectKind {
     Slot,
     /// Identifies an authored set of Skin mappings and activations.
     Skin,
-    /// Identifies a skeletal attachment with a drawable Mesh or control shape.
-    RigAttachment,
+    /// Identifies a point, path, or bounding shape in a Slot.
+    ControlShape,
     /// Identifies an ordered skeletal constraint.
     SkeletalConstraint,
 }

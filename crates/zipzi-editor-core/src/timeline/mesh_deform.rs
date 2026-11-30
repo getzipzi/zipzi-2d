@@ -45,8 +45,8 @@ pub(super) fn sample_mesh_deform(
     };
     if geometry.skinning.is_none()
         && let Some(rig) = model.rig()
-        && let Some(attachment) = rig.attachments.iter().find(|a| a.mesh_id == mesh)
-        && let Some(channels) = zipzi_animation::skeletal::sample_rigid_attachment_channels(
+        && let Some((_, attachment)) = model.slot_member(mesh)
+        && let Some(channels) = zipzi_animation::skeletal::sample_rigid_mesh_channels(
             rig,
             clip,
             attachment,
@@ -64,7 +64,7 @@ pub(super) fn sample_mesh_deform(
             .map_err(Clone::clone)?
             .expect("admitted skeleton");
         if let Some(frame) =
-            prepared.rigid_attachment_geometry(slot, geometry.vertex_ids.len(), Some(&channels))?
+            prepared.rigid_mesh_geometry(slot, geometry.vertex_ids.len(), Some(&channels))?
         {
             base = frame.position(index, geometry.base_positions[index], base);
         }

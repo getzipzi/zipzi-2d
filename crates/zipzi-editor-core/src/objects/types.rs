@@ -50,7 +50,7 @@ pub enum ObjectKind {
     Slot,
     Placeholder,
     Skin,
-    RigAttachment,
+    ControlShape,
     RigConstraint,
     Unresolved,
 }
@@ -62,7 +62,7 @@ impl ObjectKind {
                 | Self::Slot
                 | Self::Placeholder
                 | Self::Skin
-                | Self::RigAttachment
+                | Self::ControlShape
                 | Self::RigConstraint
         )
     }

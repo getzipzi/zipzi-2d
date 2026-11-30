@@ -18,7 +18,6 @@ pub enum RecordDomain {
     Bone,
     Slot,
     Skin,
-    RigAttachment,
     SkeletalConstraint,
     DrawingGroup,
 }

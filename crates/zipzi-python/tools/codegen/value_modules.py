@@ -26,7 +26,7 @@ SPECIAL = {
     "ControlKind": "scene",
     "ControlShape": "scene",
     "Placeholder": "scene",
-    "RigAttachmentRecord": "scene",
+    "SlotMember": "scene",
     "RigConstraint": "scene",
     "Skin": "scene",
     "SkinEntry": "scene",

@@ -442,17 +442,23 @@ impl Document {
         let mut parent_refs = Vec::new();
         let model = self.model();
         let rig = model.rig();
+        let mesh_slots: std::collections::HashMap<_, _> = rig
+            .into_iter()
+            .filter(|_| hierarchy == HierarchyKind::Bone)
+            .flat_map(|rig| rig.slot_members())
+            .filter_map(|(slot, m)| Some((m.mesh_id()?, (slot, m))))
+            .collect();
         let mut active = std::collections::HashSet::new();
         if hierarchy == HierarchyKind::Bone
-            && !model.rig_attachment_order().is_empty()
+            && let Some(rig) = rig
             && let Ok(Some(prepared)) = model.prepared_rig()
-            && let Ok(selected) = prepared.slot_attachments(None, &[])
+            && let Ok(selected) = prepared.slot_members(None, &[])
         {
             active.extend(
-                selected
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|i| model.rig_attachment_order().get(i)),
+                rig.slots
+                    .iter()
+                    .zip(selected)
+                    .filter_map(|(slot, index)| Some(slot.members.get(index?)?.target_id())),
             );
         }
         // The default skin's direct attachments already have a row under the slot.
@@ -483,15 +489,8 @@ impl Document {
             }
             let kind = match x.reference.kind {
                 K::Part if hierarchy == HierarchyKind::Part => TreeNodeKind::Part,
-                K::RigAttachment
-                    if x.properties["mesh"]
-                        .as_str()
-                        .is_some_and(|id| !id.is_empty()) =>
-                {
-                    continue;
-                }
                 K::Bone => TreeNodeKind::Skeletal(K::Bone),
-                kind @ (K::Slot | K::Placeholder | K::RigAttachment)
+                kind @ (K::Slot | K::Placeholder | K::ControlShape)
                     if hierarchy == HierarchyKind::Bone =>
                 {
                     TreeNodeKind::Skeletal(kind)
@@ -505,25 +504,15 @@ impl Document {
                 }
                 _ => continue,
             };
-            let slot_attachment = (hierarchy == HierarchyKind::Bone && kind == TreeNodeKind::Mesh)
-                .then(|| {
-                    index
-                        .incoming(&x.reference)
-                        .find(|e| e.kind == R::Resource && e.source.kind == K::RigAttachment)
-                        .and_then(|e| model.rig_attachment_record(&e.source.id))
-                })
-                .flatten();
+            let mesh_member = mesh_slots.get(x.reference.id.as_str()).copied();
             let relation = match hierarchy {
                 HierarchyKind::Part => R::PartOwner,
                 HierarchyKind::Deformer => R::DeformParent,
                 HierarchyKind::Bone if kind == TreeNodeKind::Mesh => R::DeformParent,
                 HierarchyKind::Bone => R::RigParent,
             };
-            let parent = if let Some(attachment) = slot_attachment {
-                Some(crate::ObjectRef::new(
-                    K::Slot,
-                    &attachment.attachment.slot_id,
-                ))
+            let parent = if let Some((slot, _)) = mesh_member {
+                Some(crate::ObjectRef::new(K::Slot, &slot.id))
             } else {
                 index
                     .outgoing(&x.reference)
@@ -540,10 +529,16 @@ impl Document {
             }
             parent_refs.push(parent);
             let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
-            node.slot_setup_active = slot_attachment
-                .is_some_and(|a| active.contains(&a.attachment.id))
-                || (x.reference.kind == K::RigAttachment && active.contains(&x.reference.id));
-            node.region = slot_attachment.is_some_and(|a| a.region);
+            node.slot_setup_active = mesh_member
+                .is_some_and(|(_, member)| active.contains(member.target_id()))
+                || (x.reference.kind == K::ControlShape
+                    && active.contains(x.reference.id.as_str()));
+            node.region = mesh_member.is_some_and(|(_, m)| {
+                matches!(
+                    m,
+                    zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
+                )
+            });
             if x.reference.kind == K::Bone {
                 let display = rig.and_then(|r| r.bone_display.get(&x.reference.id));
                 node.bone_icon = Some(

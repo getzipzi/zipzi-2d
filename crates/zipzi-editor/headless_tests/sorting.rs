@@ -812,7 +812,10 @@ fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut Test
     let rig = model.rig().unwrap();
     let slot = &rig.slots[0];
     let bone = ObjectRef::new(ObjectKind::Bone, &slot.bone_id);
-    let mesh = ObjectRef::new(ObjectKind::Mesh, &rig.attachments[0].mesh_id);
+    let mesh = ObjectRef::new(
+        ObjectKind::Mesh,
+        rig.members().next().unwrap().mesh_id().unwrap(),
+    );
     let root = rig.bones.iter().find(|b| b.parent_id.is_none()).unwrap();
     let selection = document.context().selections.clone();
     let harness = setup_with_document(cx, document, tempfile::tempdir().unwrap());

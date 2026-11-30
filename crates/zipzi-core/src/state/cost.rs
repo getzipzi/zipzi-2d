@@ -139,18 +139,17 @@ fields! {
 
     crate::skeleton::BoneDisplay => [icon];
     crate::skeleton::SkinRecord => [skin,bones,constraints];
-    crate::skeleton::RigAttachmentRecord => [attachment,control,sequence,timeline_source];
     crate::skeleton::BoneRecord => [bone,part_id,display];
     crate::skeleton::Rig => [id,part_id,clips,skeleton];
-    crate::skeleton::Skeleton => [region_attachments,bone_display,bones,slots,skins,default_skin_id,setup_skins,attachments,controls,sequences,timeline_sources,skin_required,skin_bones,constraints,skin_constraints];
-    crate::skeleton::SkeletalRecords => [bones,slots,skins,attachments,skeletal_constraints,skin_settings];
+    crate::skeleton::Skeleton => [bone_display,bones,slots,skins,default_skin_id,setup_skins,skin_required,skin_bones,constraints,skin_constraints];
+    crate::skeleton::SkeletalRecords => [bones,slots,skins,skeletal_constraints,skin_settings];
     crate::skeleton::SkinSettings => [default_skin_id,setup_skins];
     crate::skeleton::ControlShape=>[vertex_ids,vertices,kind,skinning];
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];
     crate::skeleton::LegacyRigClip => [physics_resets,motion_id,scalars,attachments,events,draw_order,deforms,sequences];
-    crate::skeleton::SkeletalChannels => [physics_resets,scalars,attachments,draw_order,deforms,sequences];
+    crate::skeleton::SkeletalChannels => [source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
     crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
     crate::skeleton::ScalarSegment => [key_id,interior];
@@ -167,11 +166,10 @@ fields! {
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
     crate::skeleton::Bone => [id, name, parent_id];
-    crate::skeleton::Slot => [id, name, bone_id, placeholders, setup_placeholder_id];
+    crate::skeleton::Slot => [members, id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];
     crate::skeleton::Skin => [id, name, entries];
-    crate::skeleton::SkinEntry => [slot_id, placeholder_id, attachment_id];
-    crate::skeleton::Attachment => [id, name, slot_id, mesh_id, weights];
+    crate::skeleton::SkinEntry => [slot_id, placeholder_id, target_id];
     crate::skeleton::WeightedVertex => [influences];
     crate::skeleton::BoneInfluence => [bone_id];
     MotionKey => [id];
@@ -824,7 +822,6 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
     }
     record_cost!(slots, Slot);
     record_cost!(skins, Skin);
-    record_cost!(rig_attachments, RigAttachment);
     record_cost!(skeletal_constraints, SkeletalConstraint);
     record_cost!(drawing_groups, DrawingGroup);
     if writes.root_changed(RootDomain::DisplayInfo) {
@@ -974,7 +971,7 @@ pub(super) fn deletion_payload(
     }
     if let Some(rig) = model.content.rig {
         add!(rig.skins.iter().filter(|s| ids.contains(&s.id)));
-        add!(rig.attachments.iter().filter(|a| ids.contains(&a.id)));
+        add!(rig.members().filter(|m| ids.contains(m.target_id())));
     }
     add!(model
         .content
@@ -1078,6 +1075,29 @@ pub(crate) fn expression_entries_bytes(entries: &Vec<ExpressionEntry>) -> usize 
         .fold(cost.owned, |n, b| n.saturating_add(*b))
 }
 
+impl Retained for crate::skeleton::SlotMember {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Mesh {
+                mesh_id,
+                name,
+                sequence,
+                timeline_source,
+                ..
+            } => {
+                mesh_id.retained(cost);
+                name.retained(cost);
+                sequence.retained(cost);
+                timeline_source.retained(cost);
+            }
+            Self::Control { id, name, shape } => {
+                id.retained(cost);
+                name.retained(cost);
+                shape.retained(cost);
+            }
+        }
+    }
+}
 impl Retained for crate::skeleton::ControlKind {
     fn retained(&self, c: &mut Footprint) {
         if let Self::Path { lengths, .. } = self {

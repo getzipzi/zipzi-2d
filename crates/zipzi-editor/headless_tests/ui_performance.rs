@@ -94,9 +94,9 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
     let (mut doc, _) = Document::import_spine(&path).unwrap();
     let model = doc.skeletal_document();
-    let attachment = &model.rig().unwrap().attachments[0];
-    let slot = &attachment.slot_id;
-    let mesh = &attachment.mesh_id;
+    let (slot, member) = model.rig().unwrap().slot_members().next().unwrap();
+    let slot = &slot.id;
+    let mesh = &member.target_id().to_owned();
     let initial = model.slot(slot).unwrap().draw_order;
     doc.navigate(ObjectRef::new(ObjectKind::Slot, slot))
         .unwrap();

@@ -392,7 +392,6 @@ const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
     RecordDomain::Bone,
     RecordDomain::Slot,
     RecordDomain::Skin,
-    RecordDomain::RigAttachment,
     RecordDomain::SkeletalConstraint,
     RecordDomain::DrawingGroup,
 ];
@@ -424,7 +423,6 @@ fn scene_record(domain: RecordDomain) -> bool {
             | RecordDomain::Offscreen
             | RecordDomain::Slot
             | RecordDomain::Skin
-            | RecordDomain::RigAttachment
             | RecordDomain::SkeletalConstraint
             | RecordDomain::DrawingGroup
     )

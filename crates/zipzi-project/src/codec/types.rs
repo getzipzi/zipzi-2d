@@ -471,10 +471,50 @@ fn is_enabled(value: &bool) -> bool {
     *value
 }
 
+pub(super) const UNSUPPORTED_SKELETAL_ATTACHMENTS: &str =
+    "Legacy skeletal attachment records are unsupported";
+
+fn read_rig<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Present<Option<zipzi_core::skeleton::Rig>>, D::Error> {
+    use serde::de::IgnoredAny;
+    #[derive(Deserialize)]
+    struct RigWire {
+        #[serde(default)]
+        attachments: Vec<IgnoredAny>,
+        #[serde(default)]
+        region_attachments: Vec<IgnoredAny>,
+        #[serde(default)]
+        controls: BTreeMap<String, IgnoredAny>,
+        #[serde(default)]
+        sequences: BTreeMap<String, IgnoredAny>,
+        #[serde(default)]
+        timeline_sources: BTreeMap<String, IgnoredAny>,
+        #[serde(flatten)]
+        rig: zipzi_core::skeleton::Rig,
+    }
+    let Some(wire) = Option::<RigWire>::deserialize(deserializer)? else {
+        return Ok(Present::Present(None));
+    };
+    if !wire.attachments.is_empty()
+        || !wire.region_attachments.is_empty()
+        || !wire.controls.is_empty()
+        || !wire.sequences.is_empty()
+        || !wire.timeline_sources.is_empty()
+    {
+        return Err(serde::de::Error::custom(UNSUPPORTED_SKELETAL_ATTACHMENTS));
+    }
+    Ok(Present::Present(Some(wire.rig)))
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(bound(deserialize = "M: Deserialize<'de>"))]
 pub(super) struct DocumentWire<M = MotionClip> {
-    #[serde(default, skip_serializing_if = "Present::is_absent")]
+    #[serde(
+        default,
+        deserialize_with = "read_rig",
+        skip_serializing_if = "Present::is_absent"
+    )]
     pub(super) rig: Present<Option<zipzi_core::skeleton::Rig>>,
     #[serde(flatten)]
     pub(super) skeletal: zipzi_core::skeleton::SkeletalRecords,

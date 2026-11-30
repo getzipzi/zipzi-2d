@@ -1,15 +1,13 @@
 use super::DocumentState;
+use crate::skeleton::Slot;
 use crate::Status;
-use crate::skeleton::{Attachment, Slot};
 use zipzi_contract::{authoring::ObjectKind, kernel_commands::ObjectAddress};
 
 impl DocumentState {
-    pub fn attachment_for_mesh(&self, mesh: &str) -> Option<&Attachment> {
-        self.content
-            .rig_attachments
-            .ordered()
-            .map(|record| &record.attachment)
-            .find(|attachment| !mesh.is_empty() && attachment.mesh_id == mesh)
+    pub fn slot_for_mesh(&self, mesh: &str) -> Option<&Slot> {
+        self.slot_member(mesh)
+            .filter(|(_, m)| m.mesh_id().is_some())
+            .map(|(slot, _)| slot)
     }
 
     /// Resolve both parents on the same snapshot used for creation or menu availability.
@@ -66,14 +64,10 @@ impl DocumentState {
             ));
         }
         // A Slot with any candidate or an intentionally empty setup keeps its setup selection.
-        let setup = slot.setup_placeholder_id.as_ref().filter(|_| {
-            slot.placeholders.len() == 1
-                && !self
-                    .content
-                    .rig_attachments
-                    .ordered()
-                    .any(|record| record.attachment.slot_id == slot.id)
-        });
+        let setup = slot
+            .setup_placeholder_id
+            .as_ref()
+            .filter(|_| slot.placeholders.len() == 1 && slot.members.is_empty());
         if let Some(id) = setup {
             model.authoring_unlocked(id)?;
         }

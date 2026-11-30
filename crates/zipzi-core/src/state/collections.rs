@@ -98,7 +98,7 @@ impl DocumentState {
             ObjectKind::Transform => DeletionTarget::Deformer(id.into()),
             ObjectKind::Slot
             | ObjectKind::Skin
-            | ObjectKind::RigAttachment
+            | ObjectKind::ControlShape
             | ObjectKind::SkeletalConstraint => {
                 return Err(Status::error(
                     "USE_RIG_EDIT",

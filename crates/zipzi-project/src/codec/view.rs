@@ -69,11 +69,6 @@ impl EncodeModel for StateProjection<'_> {
                 .iter()
                 .map(|id| state.skin_record(id).unwrap().clone())
                 .collect(),
-            attachments: state
-                .rig_attachment_order()
-                .iter()
-                .map(|id| state.rig_attachment_record(id).unwrap().clone())
-                .collect(),
             skeletal_constraints: state
                 .skeletal_constraint_order()
                 .iter()

@@ -167,18 +167,6 @@ fn migrate_skeletal_events(
 }
 
 impl DocumentBuilder {
-    pub fn attachment_has_animated_positions(
-        &self,
-        rig: &crate::skeleton::Skeleton,
-        attachment: &crate::skeleton::Attachment,
-    ) -> bool {
-        crate::evaluation::EvaluationModel::attachment_has_animated_positions(
-            &self.content.model(),
-            rig,
-            attachment,
-        )
-    }
-
     pub(super) fn admit_legacy_skeletal_motions(
         &mut self,
         clips: Arc<BTreeMap<String, LegacyRigClip>>,
@@ -381,6 +369,7 @@ impl DocumentBuilder {
                 || old.sequences != new.sequences
                 || old.physics_resets != new.physics_resets
                 || old.deforms != new.deforms
+                || old.source_deforms != new.source_deforms
             {
                 return None;
             }
@@ -393,6 +382,7 @@ impl DocumentBuilder {
                 || !new.sequences.is_empty()
                 || !new.physics_resets.is_empty()
                 || !new.deforms.is_empty()
+                || !new.source_deforms.is_empty()
                 || self
                     .base
                     .skeletal_motion_by_name(&motion.binding_name)

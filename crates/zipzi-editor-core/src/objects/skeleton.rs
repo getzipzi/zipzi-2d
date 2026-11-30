@@ -70,12 +70,7 @@ impl ObjectIndex {
         true
     }
 
-    pub(super) fn add_skeleton(
-        &mut self,
-        model: &DocumentState,
-        rig: &Skeleton,
-        prepared: Option<&PreparedRig>,
-    ) {
+    pub(super) fn add_skeleton(&mut self, rig: &Skeleton, prepared: Option<&PreparedRig>) {
         let first = self.objects.len();
         for (i, b) in rig.bones.iter().enumerate() {
             let parent = b.parent_id.as_ref().map(|id| ObjectRef::new(K::Bone, id));
@@ -112,6 +107,11 @@ impl ObjectIndex {
                 );
             }
         }
+        let model_is_control: std::collections::HashSet<_> = rig
+            .members()
+            .filter(|m| m.control().is_some())
+            .map(|m| m.target_id())
+            .collect();
         for skin in &rig.skins {
             let obj = self.skeletal_object(
                 K::Skin,
@@ -130,21 +130,40 @@ impl ObjectIndex {
                 self.edge(
                     &obj,
                     R::ReferenceTarget,
-                    ObjectRef::new(K::RigAttachment, &entry.attachment_id),
+                    ObjectRef::new(
+                        if model_is_control.contains(entry.target_id.as_str()) {
+                            K::ControlShape
+                        } else {
+                            K::Mesh
+                        },
+                        &entry.target_id,
+                    ),
                     &entry.placeholder_id,
                 );
             }
         }
-        let regions: std::collections::HashSet<_> = rig.region_attachments.iter().collect();
-        for attachment in &rig.attachments {
-            let obj = self.skeletal_object(
-                K::RigAttachment,
-                &attachment.id,
-                &attachment.name,
-                json!({"mesh_attachment": !attachment.mesh_id.is_empty() && !regions.contains(&attachment.id), "mesh":attachment.mesh_id,"weighted":rig.controls.get(&attachment.id).is_some_and(|c| c.skinning.is_some()) || model.mesh(&attachment.mesh_id).is_some_and(|mesh| mesh.skinning.is_some())}),
-                Some(ObjectRef::new(K::Slot, &attachment.slot_id)),
-            );
-            self.ref_edge(&obj, R::Resource, K::Mesh, &attachment.mesh_id);
+        for slot in &rig.slots {
+            for member in &slot.members {
+                match member {
+                    zipzi_core::skeleton::SlotMember::Mesh { mesh_id, .. } => {
+                        self.ref_edge(
+                            &ObjectRef::new(K::Mesh, mesh_id),
+                            R::RigParent,
+                            K::Slot,
+                            &slot.id,
+                        );
+                    }
+                    zipzi_core::skeleton::SlotMember::Control { id, name, shape } => {
+                        self.skeletal_object(
+                            K::ControlShape,
+                            id,
+                            name,
+                            json!({"weighted":shape.skinning.is_some()}),
+                            Some(ObjectRef::new(K::Slot, &slot.id)),
+                        );
+                    }
+                }
+            }
         }
         for (order, c) in rig.constraints.iter().enumerate() {
             let obj = self.skeletal_object(

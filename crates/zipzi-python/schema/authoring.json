@@ -146,68 +146,6 @@
       "transparent": false,
       "tuple": false
     },
-    "Attachment": {
-      "doc": "Associates drawable geometry or a control shape with a slot.",
-      "fields": [
-        {
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "name",
-          "rust_name": "name",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "slot_id",
-          "rust_name": "slot_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "mesh_id",
-          "rust_name": "mesh_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Legacy import payload, consumed when the geometry enters the document.",
-          "name": "weights",
-          "rust_name": "weights",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "ref",
-                "name": "WeightedVertex"
-              },
-              "kind": "sequence"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::Attachment",
-      "transparent": false,
-      "tuple": false
-    },
     "AttachmentEdit": {
       "content": null,
       "doc": "Create, edit, delete or assign package attachments and their references.",
@@ -2742,7 +2680,7 @@
           "rust_name": "PutMesh"
         },
         {
-          "doc": "Replace or remove a Mesh's skinning independently of attachments and slots.",
+          "doc": "Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.",
           "fields": [
             {
               "doc": "",
@@ -4980,11 +4918,11 @@
           "rust_name": "Bone"
         },
         {
-          "doc": "Drawable attachment owned by a Mesh in a deletion review.",
+          "doc": "A point, path, or bounding shape referenced by a Skin mapping.",
           "fields": [],
           "form": "unit",
-          "name": "RigAttachment",
-          "rust_name": "RigAttachment"
+          "name": "ControlShape",
+          "rust_name": "ControlShape"
         },
         {
           "doc": "Retained skin whose mappings are rewritten during Mesh deletion.",
@@ -11903,11 +11841,11 @@
           "rust_name": "Skin"
         },
         {
-          "doc": "Identifies a skeletal attachment with a drawable Mesh or control shape.",
+          "doc": "Identifies a point, path, or bounding shape in a Slot.",
           "fields": [],
           "form": "unit",
-          "name": "rig_attachment",
-          "rust_name": "RigAttachment"
+          "name": "control_shape",
+          "rust_name": "ControlShape"
         },
         {
           "doc": "Identifies an ordered skeletal constraint.",
@@ -18802,76 +18740,6 @@
         }
       ]
     },
-    "RigAttachmentRecord": {
-      "doc": "Geometry and playback inputs associated with one skeletal attachment.",
-      "fields": [
-        {
-          "default": false,
-          "doc": "",
-          "name": "region",
-          "rust_name": "region",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "attachment",
-          "rust_name": "attachment",
-          "shape": {
-            "kind": "ref",
-            "name": "Attachment"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "",
-          "name": "control",
-          "rust_name": "control",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "ControlShape"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "",
-          "name": "sequence",
-          "rust_name": "sequence",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "AttachmentSequence"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "",
-          "name": "timeline_source",
-          "rust_name": "timeline_source",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::RigAttachmentRecord",
-      "transparent": false,
-      "tuple": false
-    },
     "RigConstraint": {
       "fields": [
         {
@@ -19264,7 +19132,7 @@
           "rust_name": "RemoveSkin"
         },
         {
-          "doc": "Replace one Slot while preserving independent Skin and attachment records.",
+          "doc": "Replace one Slot while preserving its members and Skin mappings.",
           "fields": [
             {
               "doc": "",
@@ -19401,16 +19269,16 @@
             }
           ],
           "form": "record",
-          "name": "create_control_attachment",
-          "rust_name": "CreateControlAttachment"
+          "name": "create_control_shape",
+          "rust_name": "CreateControlShape"
         },
         {
           "doc": "Replace control geometry and its optional bone weights in place.",
           "fields": [
             {
               "doc": "",
-              "name": "attachment",
-              "rust_name": "attachment",
+              "name": "control",
+              "rust_name": "control",
               "shape": {
                 "kind": "string"
               },
@@ -19445,16 +19313,16 @@
             }
           ],
           "form": "record",
-          "name": "put_control_attachment",
-          "rust_name": "PutControlAttachment"
+          "name": "put_control_shape",
+          "rust_name": "PutControlShape"
         },
         {
           "doc": "Remove a control whose Skin mappings and animated references have been cleared.",
           "fields": [
             {
               "doc": "",
-              "name": "attachment",
-              "rust_name": "attachment",
+              "name": "control",
+              "rust_name": "control",
               "shape": {
                 "kind": "string"
               },
@@ -19462,8 +19330,8 @@
             }
           ],
           "form": "record",
-          "name": "remove_control_attachment",
-          "rust_name": "RemoveControlAttachment"
+          "name": "remove_control_shape",
+          "rust_name": "RemoveControlShape"
         },
         {
           "fields": [
@@ -19514,12 +19382,12 @@
           "rust_name": "SetSkinMapping"
         },
         {
-          "doc": "Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.",
+          "doc": "Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.",
           "fields": [
             {
               "doc": "",
-              "name": "attachment",
-              "rust_name": "attachment",
+              "name": "mesh",
+              "rust_name": "mesh",
               "shape": {
                 "kind": "string"
               },
@@ -19527,8 +19395,8 @@
             }
           ],
           "form": "record",
-          "name": "remove_mesh_attachment",
-          "rust_name": "RemoveMeshAttachment"
+          "name": "remove_mesh_from_slot",
+          "rust_name": "RemoveMeshFromSlot"
         },
         {
           "doc": "Replace one skeletal constraint in place, preserving its identity and solve order.",
@@ -23112,6 +22980,20 @@
             }
           },
           "skip": false
+        },
+        {
+          "default": {},
+          "doc": "Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.",
+          "name": "source_deforms",
+          "rust_name": "source_deforms",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "ref",
+              "name": "SkeletalKeyTrackDeformKey"
+            }
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",
@@ -23436,8 +23318,8 @@
         },
         {
           "doc": "",
-          "name": "attachment_id",
-          "rust_name": "attachment_id",
+          "name": "target_id",
+          "rust_name": "target_id",
           "shape": {
             "kind": "string"
           },
@@ -23468,8 +23350,8 @@
             }
           ],
           "form": "newtype",
-          "name": "attachment",
-          "rust_name": "Attachment"
+          "name": "control",
+          "rust_name": "Control"
         },
         {
           "fields": [
@@ -23542,6 +23424,20 @@
     },
     "Slot": {
       "fields": [
+        {
+          "default": [],
+          "doc": "",
+          "name": "members",
+          "rust_name": "members",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SlotMember"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
         {
           "doc": "",
           "name": "id",
@@ -23633,6 +23529,112 @@
       "name": "zipzi_contract::skeleton::Slot",
       "transparent": false,
       "tuple": false
+    },
+    "SlotMember": {
+      "content": null,
+      "doc": "Slot-owned candidates. Mesh members reference an existing drawable directly.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::SlotMember",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh_id",
+              "rust_name": "mesh_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "",
+              "name": "region",
+              "rust_name": "region",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "sequence",
+              "rust_name": "sequence",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "AttachmentSequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "timeline_source",
+              "rust_name": "timeline_source",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Mesh",
+          "rust_name": "Mesh"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "shape",
+              "rust_name": "shape",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlShape"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Control",
+          "rust_name": "Control"
+        }
+      ]
     },
     "SpaceParentId": {
       "content": "value",
@@ -24929,10 +24931,6 @@
     "query": {
       "kind": "ref",
       "name": "Query"
-    },
-    "rig_attachment": {
-      "kind": "ref",
-      "name": "RigAttachmentRecord"
     },
     "skeletal_constraint": {
       "kind": "ref",

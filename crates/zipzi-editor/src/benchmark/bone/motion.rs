@@ -108,7 +108,10 @@ fn prepare_animation(
                 .any(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)))
         });
         let (scalar_tracks, deform_tracks) = clip.skeletal.as_ref().map_or((0, 0), |s| {
-            (s.channels.scalars.len(), s.channels.deforms.len())
+            (
+                s.channels.scalars.len(),
+                s.channels.deforms.len() + s.channels.source_deforms.len(),
+            )
         });
         let trace = PathBuf::from(std::env::var_os("ZIPZI_FRAME_TRACE").unwrap());
         let fixture = serde_json::json!({

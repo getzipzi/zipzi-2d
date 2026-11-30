@@ -1,7 +1,8 @@
 # Working in this repository
 
 Internal interfaces may be refactored. Native `.zipzi` compatibility starts at
-document v22. When changing the format, test opening supported versions, saving
+document v22, except for v25–v37 projects containing legacy skeletal attachment
+records. When changing the format, test opening supported versions, saving
 in the current format, and reopening the result.
 
 Use this file as the development entrypoint. Reading the root README is not

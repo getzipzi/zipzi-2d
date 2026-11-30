@@ -1012,6 +1012,9 @@ class SequenceMode(StrEnum):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SkeletalChannels(Value):
     """SkeletalChannels contract value.
+
+    Fields:
+    source_deforms: Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.
     """
     _type = 'SkeletalChannels'
     physics_resets: Mapping[str, SkeletalKeyTrackPhysicsResetKey] = field(default_factory=lambda: _default(SkeletalChannels, 'physics_resets'))
@@ -1020,6 +1023,7 @@ class SkeletalChannels(Value):
     draw_order: SkeletalKeyTrackDrawOrderKey = field(default_factory=lambda: _default(SkeletalChannels, 'draw_order'))
     sequences: Mapping[str, SkeletalKeyTrackSequenceKey] = field(default_factory=lambda: _default(SkeletalChannels, 'sequences'))
     deforms: Mapping[str, SkeletalKeyTrackDeformKey] = field(default_factory=lambda: _default(SkeletalChannels, 'deforms'))
+    source_deforms: Mapping[str, SkeletalKeyTrackDeformKey] = field(default_factory=lambda: _default(SkeletalChannels, 'source_deforms'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SkeletalEventPayload(Value):

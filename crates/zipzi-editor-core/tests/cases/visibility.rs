@@ -273,7 +273,10 @@ fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyho
         ObjectKind::Bone,
         model.bone(&hand.id).unwrap().parent_id.as_ref().unwrap(),
     );
-    let artwork = ObjectRef::new(ObjectKind::Mesh, &rig.attachments[0].mesh_id);
+    let artwork = ObjectRef::new(
+        ObjectKind::Mesh,
+        rig.members().next().unwrap().mesh_id().unwrap(),
+    );
     let mut create = |projection, kind, parent: &ObjectRef| -> anyhow::Result<ObjectRef> {
         let plan = doc.plan_scene_object_creation_in(
             projection,

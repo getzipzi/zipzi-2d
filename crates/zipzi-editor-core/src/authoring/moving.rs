@@ -77,18 +77,26 @@ impl Document {
         let model = self.model();
         let Some(rig) = model.rig() else { return false };
         match source.kind {
-            ObjectKind::Mesh => {
-                model
-                    .mesh(&source.id)
-                    .is_some_and(|m| m.skinning.is_none() && rig.bone_parts.values().any(|part| part.as_str() == m.part_id))
-                    && !rig.attachments.iter().any(|a| {
-                        a.mesh_id == source.id && (rig.attachment_has_static_positions(a)
-                            || zipzi_core::evaluation::EvaluationModel::attachment_has_animated_positions(&*model, rig, a))
-                    })
-            }
-            ObjectKind::Deformer => model
-                .transform(&source.id)
-                .is_some_and(|t| t.warp().is_some() && rig.bone_parts.values().any(|part| part.as_str() == t.part())),
+            ObjectKind::Mesh => model.mesh(&source.id).is_some_and(|m| {
+                m.skinning.is_none()
+                    && rig
+                        .bone_parts
+                        .values()
+                        .any(|part| part.as_str() == m.part_id)
+            }) && !rig.members().any(|a| {
+                a.mesh_id() == Some(source.id.as_str())
+                    && (a.has_frame_positions()
+                        || zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                            &*model, a,
+                        ))
+            }),
+            ObjectKind::Deformer => model.transform(&source.id).is_some_and(|t| {
+                t.warp().is_some()
+                    && rig
+                        .bone_parts
+                        .values()
+                        .any(|part| part.as_str() == t.part())
+            }),
             _ => false,
         }
     }

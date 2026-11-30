@@ -449,8 +449,8 @@ impl Document {
             ),
             (PaletteProjection::Skeleton, ObjectKind::Mesh) => {
                 let model = self.model();
-                if let Some(attachment) = model.attachment_for_mesh(&object.id) {
-                    ObjectRef::new(ObjectKind::Slot, &attachment.slot_id)
+                if let Some(attachment) = model.slot_for_mesh(&object.id) {
+                    ObjectRef::new(ObjectKind::Slot, &attachment.id)
                 } else if let Some(zipzi_core::SpaceParentId::Bone(bone)) =
                     model.mesh(&object.id)?.parent_id.as_ref()
                 {

@@ -26,8 +26,8 @@ impl Model<'_> {
                     .find(|slot| slot.id == id || slot.placeholders.iter().any(|p| p.id == id))
                 {
                     pending.extend(rig.bone_part(&slot.bone_id));
-                } else if let Some(attachment) = rig.attachments.iter().find(|a| a.id == id) {
-                    pending.extend(rig.slot_part(&attachment.slot_id));
+                } else if let Some((slot, _)) = rig.slot_member(id) {
+                    pending.extend(rig.bone_part(&slot.bone_id));
                 }
             }
             if self.editor_state().get(id).locked {

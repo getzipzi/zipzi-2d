@@ -23,7 +23,7 @@ fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjecti
     let kind = match object.kind {
         K::Skin => PanelKind::Skins,
         K::RigConstraint => PanelKind::Constraints,
-        K::Slot | K::RigAttachment | K::Placeholder => PanelKind::BoneTree,
+        K::Slot | K::ControlShape | K::Placeholder => PanelKind::BoneTree,
         K::Bone if projection.is_none() => PanelKind::BoneTree,
         K::Mesh | K::Bone if projection == Some(PaletteProjection::Skeleton) => PanelKind::BoneTree,
         K::Parameter | K::ParameterGroup => PanelKind::Parameters,

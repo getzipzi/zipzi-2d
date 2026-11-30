@@ -29,10 +29,10 @@ impl RigRow {
     ) -> Vec<Row> {
         match object.kind {
             ObjectKind::Mesh => {
-                if let Some(a) = model.attachment_for_mesh(&object.id) {
+                if model.slot_for_mesh(&object.id).is_some() {
                     vec![
                         Row::Rig(Self::MeshSlot(object.id.clone())),
-                        Row::Rig(Self::ReleaseMesh(a.id.clone())),
+                        Row::Rig(Self::ReleaseMesh(object.id.clone())),
                     ]
                 } else if model.mesh(&object.id).is_some_and(|mesh| {
                     rig.slots
@@ -45,14 +45,6 @@ impl RigRow {
                 }
             }
             ObjectKind::Slot => vec![Row::Rig(Self::Color(object.id.clone()))],
-            ObjectKind::RigAttachment
-                if rig
-                    .attachments
-                    .iter()
-                    .any(|a| a.id == object.id && !a.mesh_id.is_empty()) =>
-            {
-                vec![Row::Rig(Self::ReleaseMesh(object.id.clone()))]
-            }
             _ => vec![],
         }
     }
@@ -112,11 +104,8 @@ impl RigRow {
         match self {
             Self::MeshSlot(mesh) => Some((
                 t!("skeletal.slot").into_owned(),
-                rig.attachments
-                    .iter()
-                    .find(|a| a.mesh_id == *mesh)
-                    .and_then(|a| rig.slots.iter().find(|s| s.id == a.slot_id))
-                    .map(|s| s.name.clone())
+                rig.slot_member(mesh)
+                    .map(|(slot, _)| slot.name.clone())
                     .unwrap_or_else(|| t!("skeletal.add_to_slot").into_owned()),
             )),
             Self::Mapping {
@@ -131,8 +120,8 @@ impl RigRow {
                     .entries
                     .iter()
                     .find(|e| e.placeholder_id == p.id)
-                    .and_then(|e| rig.attachments.iter().find(|a| a.id == e.attachment_id))
-                    .map(|a| a.name.clone())
+                    .and_then(|e| slot.members.iter().find(|m| m.target_id() == e.target_id))
+                    .map(|m| m.name().to_owned())
                     .unwrap_or_else(|| mapping_default(rig, &skin.id));
                 Some((format!("{} / {}", slot.name, p.name), name))
             }
@@ -187,7 +176,7 @@ impl RigRow {
                     .iter()
                     .find(|s| s.id == *skin)
                     .and_then(|s| s.entries.iter().find(|e| e.placeholder_id == *placeholder))
-                    .map(|e| &e.attachment_id);
+                    .map(|e| &e.target_id);
                 let edit = |target| RigEdit::SetSkinMapping {
                     skin: skin.clone(),
                     slot: slot.clone(),
@@ -196,22 +185,26 @@ impl RigRow {
                 };
                 let mut choices = vec![(mapping_default(rig, skin), current.is_none(), edit(None))];
                 let mut owned = std::collections::HashSet::new();
-                for a in &rig.attachments {
-                    if a.slot_id == *slot
-                        || !rig.can_transfer_attachment(
+                for (owner, a) in rig.slot_members() {
+                    if owner.id == *slot
+                        || !rig.can_transfer_member(
                             a,
-                            zipzi_core::evaluation::EvaluationModel::attachment_has_animated_positions(
-                                model, rig, a,
+                            zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                                model, a,
                             ),
                         )
                     {
-                        owned.insert(a.mesh_id.as_str());
+                        owned.extend(a.mesh_id());
                     }
-                    if a.slot_id == *slot {
+                    if owner.id == *slot {
                         choices.push((
-                            a.name.clone(),
-                            current == Some(&a.id),
-                            edit(Some(SkinMappingTarget::Attachment(a.id.clone()))),
+                            a.name().to_owned(),
+                            current.map(String::as_str) == Some(a.target_id()),
+                            edit(Some(if a.control().is_some() {
+                                SkinMappingTarget::Control(a.target_id().to_owned())
+                            } else {
+                                SkinMappingTarget::Mesh(a.target_id().to_owned())
+                            })),
                         ));
                     }
                 }
@@ -304,15 +297,14 @@ impl PropertiesPanel {
         let locked = |kind, id: &str| doc.object_state(&ObjectRef::new(kind, id)).locked();
         let row_locked = match row {
             RigRow::MeshSlot(id) => {
-                locked(ObjectKind::Mesh, id) || snapshot.attachment_for_mesh(id).is_some()
+                locked(ObjectKind::Mesh, id) || snapshot.slot_for_mesh(id).is_some()
             }
             RigRow::Color(id) => locked(ObjectKind::Slot, id),
             RigRow::ReleaseMesh(id) => {
                 use zipzi_core::evaluation::EvaluationModel;
-                locked(ObjectKind::RigAttachment, id)
-                    || snapshot.rig_attachment_is_referenced(rig, id)
-                    || snapshot.rig_attachment(id).is_none_or(|a| {
-                        locked(ObjectKind::Slot, &a.slot_id) || locked(ObjectKind::Mesh, &a.mesh_id)
+                snapshot.slot_member_is_referenced(rig, id)
+                    || snapshot.slot_for_mesh(id).is_none_or(|slot| {
+                        locked(ObjectKind::Slot, &slot.id) || locked(ObjectKind::Mesh, id)
                     })
             }
             RigRow::Activation(id) => locked(ObjectKind::Skin, id),
@@ -386,8 +378,8 @@ impl PropertiesPanel {
             .small()
             .disabled(disabled);
         if let RigRow::ReleaseMesh(attachment) = row {
-            let edit = RigEdit::RemoveMeshAttachment {
-                attachment: attachment.clone(),
+            let edit = RigEdit::RemoveMeshFromSlot {
+                mesh: attachment.clone(),
             };
             return button
                 .label(t!("skeletal.release_mesh").into_owned())

@@ -1,6 +1,6 @@
 use zipzi_core::skeleton::{
-    Attachment, Bone, BoneDisplay, BoneLocal, Inherit, Placeholder, Rig, RigPoseInput, Skin,
-    SkinEntry, Slot, SlotSelection,
+    Bone, BoneDisplay, BoneLocal, Inherit, Placeholder, Rig, RigPoseInput, Skin, SkinEntry, Slot,
+    SlotMember, SlotSelection,
 };
 use zipzi_core::state::{
     AssetContent, AssetRecord, DocumentState, OwnedDocument, RecordChange, RecordDomain,
@@ -40,6 +40,7 @@ fn mesh(n: u32) -> Mesh {
 fn slot(n: u32, key: Option<u32>) -> Slot {
     Slot {
         draw_order: 0,
+        members: Default::default(),
         legacy_attachment_ties: false,
         id: id(n),
         name: format!("slot{n}"),
@@ -55,20 +56,20 @@ fn slot(n: u32, key: Option<u32>) -> Slot {
         color: [1., 0.5, 1., 0.75],
     }
 }
-fn attachment(n: u32, slot: u32, mesh: u32) -> Attachment {
-    Attachment {
-        id: id(n),
-        name: format!("attachment{n}"),
-        slot_id: id(slot),
+fn mesh_member(mesh: u32) -> SlotMember {
+    SlotMember::Mesh {
         mesh_id: id(mesh),
-        weights: None,
+        name: format!("mesh{mesh}"),
+        region: false,
+        sequence: None,
+        timeline_source: None,
     }
 }
-fn entry(slot: u32, key: u32, attachment: u32) -> SkinEntry {
+fn entry(slot: u32, key: u32, target: u32) -> SkinEntry {
     SkinEntry {
         slot_id: id(slot),
         placeholder_id: id(key),
-        attachment_id: id(attachment),
+        target_id: id(target),
     }
 }
 fn setup() -> OwnedDocument {
@@ -81,23 +82,19 @@ fn setup() -> OwnedDocument {
     for (rank, slot) in rig.slots.iter_mut().enumerate() {
         slot.draw_order = rank as i32;
     }
-    rig.attachments = vec![
-        attachment(15, 10, 20),
-        attachment(16, 10, 21),
-        attachment(17, 13, 22),
-    ]
-    .into();
+    rig.slots[0].members = vec![mesh_member(20), mesh_member(21)].into();
+    rig.slots[2].members.push(mesh_member(22));
     rig.default_skin_id = Some(id(18));
     rig.skins = vec![
         Skin {
             id: id(18),
             name: "default".into(),
-            entries: vec![entry(10, 11, 15), entry(13, 14, 17)],
+            entries: vec![entry(10, 11, 20), entry(13, 14, 22)],
         },
         Skin {
             id: id(19),
             name: "alternate".into(),
-            entries: vec![entry(10, 11, 16)],
+            entries: vec![entry(10, 11, 21)],
         },
     ];
     OwnedDocument {
@@ -141,20 +138,21 @@ fn frames_follow_slot_order_pose_skin_and_visibility_without_changing_the_snapsh
     assert_eq!(mouth.positions[0], Vec2::new(6., 0.));
     assert_eq!((mouth.opacity, mouth.multiply_color[1]), (0.75, 0.5));
     assert!(mouth.render_order < draw(&setup_frame, 22).render_order);
+    assert_eq!(setup_frame.slot_members, [Some(0), None, Some(0)]);
     assert_eq!(draw(&setup_frame, 22).draw_order, 2);
     assert!(draw(&setup_frame, 21).indices.is_empty());
     let rig = doc.prepared_rig().unwrap().unwrap();
     assert_eq!(
-        rig.slot_attachments(None, &[]).unwrap(),
-        [Some(0), None, Some(2)]
+        rig.slot_members(None, &[]).unwrap(),
+        [Some(0), None, Some(0)]
     );
     let tree = rig.bone_tree();
     let mut locals = tree.setup().to_vec();
     locals[1].rotation = 90.;
     let skin = id(19);
     assert_eq!(
-        rig.slot_attachments(Some(&skin), &[]).unwrap(),
-        [Some(1), None, Some(2)]
+        rig.slot_members(Some(&skin), &[]).unwrap(),
+        [Some(1), None, Some(0)]
     );
     let input = RigPoseInput {
         skin_id: Some(&skin),
@@ -295,8 +293,8 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
     );
     assert_eq!(changed.state.rig().unwrap().bone_display[&id(5)], display);
     assert!(std::ptr::eq(
-        doc.rig().unwrap().attachments.as_ptr(),
-        changed.state.rig().unwrap().attachments.as_ptr(),
+        doc.rig().unwrap().slots[0].members.as_ptr(),
+        changed.state.rig().unwrap().slots[0].members.as_ptr(),
     ));
     assert!(std::ptr::eq(
         doc.bone(&id(6)).unwrap(),
@@ -338,7 +336,7 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
         id: id(41),
         name: "Spare".into(),
     });
-    rig.skins[1].entries.push(entry(10, 41, 15));
+    rig.skins[1].entries.push(entry(10, 41, 20));
     let doc = DocumentState::from_owned(input).unwrap();
     let request = DeletionRequest {
         roots: vec![DeletionTarget::Mesh(id(20))],
@@ -348,12 +346,10 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
         .analyze_deletion(&request, Default::default(), &Default::default())
         .unwrap();
     assert!(report.structural_blockers.is_empty());
-    assert!(
-        report
-            .removed
-            .iter()
-            .any(|r| r.object.kind == DeletionKind::RigAttachment && r.object.id == id(15))
-    );
+    assert!(report
+        .removed
+        .iter()
+        .any(|r| r.object.kind == DeletionKind::Mesh && r.object.id == id(20)));
     assert_eq!(
         report
             .rewritten
@@ -367,10 +363,19 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
         .unwrap();
     let deleted = edit.freeze().unwrap().state;
     assert!(deleted.mesh(&id(20)).is_none());
-    assert!(deleted.rig_attachment_record(&id(15)).is_none());
-    assert_eq!(deleted.skin(&id(18)).unwrap().entries, [entry(13, 14, 17)]);
-    assert_eq!(deleted.skin(&id(19)).unwrap().entries, [entry(10, 11, 16)]);
-    assert_eq!(deleted.slot(&id(10)), doc.slot(&id(10)));
+    assert!(deleted.slot_member(&id(20)).is_none());
+    assert_eq!(deleted.skin(&id(18)).unwrap().entries, [entry(13, 14, 22)]);
+    assert_eq!(deleted.skin(&id(19)).unwrap().entries, [entry(10, 11, 21)]);
+    assert_eq!(
+        deleted
+            .slot(&id(10))
+            .unwrap()
+            .members
+            .iter()
+            .map(SlotMember::target_id)
+            .collect::<Vec<_>>(),
+        [id(21)]
+    );
     assert!(deleted.mesh(&id(21)).is_some());
     for locked in [2, 20] {
         let mut edit = doc.builder();
@@ -382,13 +387,11 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
         let outcome = edit
             .review_deletion(&request, Default::default(), &Default::default())
             .unwrap();
-        assert!(
-            outcome
-                .report
-                .blockers
-                .iter()
-                .any(|b| b.source_id == id(locked))
-        );
+        assert!(outcome
+            .report
+            .blockers
+            .iter()
+            .any(|b| b.source_id == id(locked)));
         assert!(edit.freeze().unwrap().writes.is_empty());
     }
 }
@@ -399,7 +402,13 @@ fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
     use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack, LegacyRigClip};
     let mut input = setup();
     let rig = input.rig.as_mut().unwrap();
-    rig.timeline_sources.insert(id(16), id(15));
+    let SlotMember::Mesh {
+        timeline_source, ..
+    } = &mut rig.slots[0].members[1]
+    else {
+        unreachable!()
+    };
+    *timeline_source = Some(id(20));
     std::sync::Arc::make_mut(&mut rig.clips).insert(
         "Equip".into(),
         LegacyRigClip {
@@ -425,12 +434,10 @@ fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
         .review_deletion(&request, Default::default(), &Default::default())
         .unwrap();
     let blockers = &outcome.report.structural_blockers;
-    assert!(blockers.iter().any(|b| b.object_id == id(16)));
-    assert!(
-        blockers
-            .iter()
-            .any(|b| b.object_id == doc.skeletal_motion_by_name("Equip").unwrap().id)
-    );
+    assert!(blockers.iter().any(|b| b.object_id == id(21)));
+    assert!(blockers
+        .iter()
+        .any(|b| b.object_id == doc.skeletal_motion_by_name("Equip").unwrap().id));
     assert!(edit.freeze().unwrap().writes.is_empty());
 }
 
@@ -519,7 +526,7 @@ fn moving_an_attachment_in_a_blank_document_returns_a_missing_record_error() {
     let doc = DocumentState::new(id(1), Default::default()).unwrap();
     assert_eq!(
         doc.builder()
-            .move_rig_attachment(&id(15), &id(10))
+            .move_mesh_to_slot(&id(15), &id(10))
             .unwrap_err()
             .code,
         "MISSING_RIG_ATTACHMENT"
@@ -625,10 +632,12 @@ fn invalid_graph_edits_fail_before_publication() {
         "INVALID_RIG"
     );
     let mut input = setup();
-    input.rig.as_mut().unwrap().attachments[0].id = id(20);
+    input.rig.as_mut().unwrap().slots[2]
+        .members
+        .push(mesh_member(20));
     assert_eq!(
         DocumentState::from_owned(input).unwrap_err().code,
-        "DUPLICATE_ID"
+        "DUPLICATE_SLOT_MEMBER"
     );
     let mut input = setup();
     input.rig.as_mut().unwrap().bones[0].parent_id = Some(id(6));
@@ -1056,20 +1065,23 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         uvs: vec![Vec2::default(); 3],
         positions: Some(vec![Vec2::new(3., 4.); 3]),
     };
-    std::sync::Arc::make_mut(&mut rig.sequences).insert(
-        id(15),
-        AttachmentSequence {
-            setup: 0,
-            frames: vec![sequence],
-        },
-    );
+    let SlotMember::Mesh {
+        sequence: frames, ..
+    } = &mut rig.slots[0].members[0]
+    else {
+        unreachable!()
+    };
+    *frames = Some(AttachmentSequence {
+        setup: 0,
+        frames: vec![sequence],
+    });
     let mut uv_only = setup();
     uv_only.rig = owned.rig.clone();
     let state = DocumentState::from_owned(owned).unwrap();
     let mut channels = RigPoseChannels::default();
     channels
-        .deforms
-        .insert(id(15), vec![1., 2., 0., 0., -1., -2.]);
+        .source_deforms
+        .insert(id(20), vec![1., 2., 0., 0., -1., -2.]);
     channels
         .deforms
         .insert(id(20), vec![2., -1., 0., 0., 0., 0.]);
@@ -1095,11 +1107,14 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         "ATTACHMENT_OWNS_GEOMETRY"
     );
     let rig = uv_only.rig.as_mut().unwrap();
-    std::sync::Arc::make_mut(&mut rig.sequences)
-        .get_mut(&id(15))
-        .unwrap()
-        .frames[0]
-        .positions = None;
+    let SlotMember::Mesh {
+        sequence: Some(seq),
+        ..
+    } = &mut rig.slots[0].members[0]
+    else {
+        unreachable!()
+    };
+    seq.frames[0].positions = None;
     let uv_only = DocumentState::from_owned(uv_only).unwrap();
     assert!(bind_preserving(&uv_only, &[20], 5).is_ok());
 }
@@ -1118,13 +1133,14 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         ]),
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
     };
-    std::sync::Arc::make_mut(&mut owned.rig.as_mut().unwrap().sequences).insert(
-        id(15),
-        AttachmentSequence {
-            setup: 0,
-            frames: vec![frame(0.), frame(10.)],
-        },
-    );
+    let SlotMember::Mesh { sequence, .. } = &mut owned.rig.as_mut().unwrap().slots[0].members[0]
+    else {
+        unreachable!()
+    };
+    *sequence = Some(AttachmentSequence {
+        setup: 0,
+        frames: vec![frame(0.), frame(10.)],
+    });
     let state = DocumentState::from_owned(owned).unwrap();
     let edit = |builder: &mut zipzi_core::state::DocumentBuilder, edit| {
         builder.edit_scene_content(edit, Default::default(), &Default::default())
@@ -1171,17 +1187,17 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         }),
     )
     .unwrap();
-    assert!(outcome.affected.contains(&id(15)));
+    assert!(outcome.affected.contains(&id(20)));
     let frozen = builder.freeze().unwrap();
     assert!(!frozen.writes.root_changed(RootDomain::SkinSettings));
     assert!(frozen.writes.records().contains(&RecordWrite {
-        domain: RecordDomain::RigAttachment,
-        id: id(15),
+        domain: RecordDomain::Slot,
+        id: id(10),
         change: RecordChange::Replaced,
     }));
     let updated = frozen.state;
     assert_eq!(updated.mesh(&id(20)).unwrap().vertex_ids, [3, 90, 1, 2]);
-    let sequence = &updated.rig().unwrap().sequences[&id(15)];
+    let sequence = updated.slot_member(&id(20)).unwrap().1.sequence().unwrap();
     assert_eq!(
         sequence.frames[1].positions.as_ref().unwrap(),
         &[
@@ -1201,7 +1217,7 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         ]
     );
     let channels = RigPoseChannels {
-        sequences: [(id(15), 1)].into(),
+        sequences: [(id(20), 1)].into(),
         ..Default::default()
     };
     let mut result = DrawableFrame::default();
@@ -1363,20 +1379,16 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     assert!(doc.mesh(&id(30)).unwrap().skinning.is_none());
 
     let mut wrong = doc.builder();
-    wrong
-        .create_rig_attachment(attachment(31, 10, 30), None)
-        .unwrap();
+    wrong.add_mesh_member(&id(10), &id(30)).unwrap();
     assert_eq!(wrong.freeze().unwrap_err().code, "INVALID_RIG");
-    assert!(doc.rig_attachment(&id(31)).is_none());
+    assert!(doc.slot_member(&id(30)).is_none());
 
     let mut right = doc.builder();
     weighted.part_id = id(2);
     right.replace_mesh(weighted).unwrap();
-    right
-        .create_rig_attachment(attachment(31, 10, 30), None)
-        .unwrap();
+    right.add_mesh_member(&id(10), &id(30)).unwrap();
     let valid = right.freeze().unwrap().state;
-    assert_eq!(valid.rig_attachment(&id(31)).unwrap().slot_id, id(10));
+    assert_eq!(valid.slot_for_mesh(&id(30)).unwrap().id, id(10));
 
     let groups = vec![
         zipzi_core::draw_order::DrawOrderGroup {
@@ -1545,7 +1557,7 @@ fn drawing_members_share_slot_priority_across_skins_empty_slots_and_stepped_pose
                         < rows.iter().position(|r| r.0 == DrawingMember::Mesh(2)),
                     in_front
                 );
-                assert_eq!(frame.slot_attachments[1], None);
+                assert_eq!(frame.slot_members[1], None);
             }
         }
     }

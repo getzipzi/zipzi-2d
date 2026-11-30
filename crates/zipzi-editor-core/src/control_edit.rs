@@ -794,10 +794,8 @@ impl ControlEdit {
                 has_base_dependencies: matches!(&original, EditOriginal::Mesh(_))
                     && (native.skinning.is_some()
                         || doc.rig().is_some_and(|rig| {
-                            rig.attachments.iter().any(|attachment| {
-                                attachment.mesh_id == native.id
-                                    && rig.attachment_has_static_positions(attachment)
-                            })
+                            rig.slot_member(&native.id)
+                                .is_some_and(|(_, m)| m.has_frame_positions())
                         })),
             })
         } else {

@@ -103,10 +103,8 @@ impl DocumentState {
         builder.set_missing_attachments(input.missing_attachments)?;
         builder.set_model3_settings(input.model3_settings)?;
         builder.set_package_attachments(input.package_attachments)?;
-        if let Some(id) = legacy_rig_id {
-            if builder.content.model().contains_id(&id) {
-                return Err(Status::error("DUPLICATE_ID", id));
-            }
+        if let Some(id) = legacy_rig_id.filter(|id| builder.content.model().contains_id(id)) {
+            return Err(Status::error("DUPLICATE_ID", id));
         }
         Ok(builder.freeze()?.state)
     }
@@ -228,13 +226,15 @@ impl Content {
             || self.transforms.get(id).is_some()
             || self.bones.get(id).is_some()
             || self.slots.get(id).is_some()
-            || self
-                .slots
-                .ordered()
-                .any(|slot| slot.placeholders.iter().any(|p| p.id == id))
+            || self.slots.ordered().any(|slot| {
+                slot.placeholders.iter().any(|p| p.id == id)
+                    || slot
+                        .members
+                        .iter()
+                        .any(|m| m.control().is_some() && m.target_id() == id)
+            })
             || self.skeletal_constraints.get(id).is_some()
             || self.skins.get(id).is_some()
-            || self.rig_attachments.get(id).is_some()
             || self.meshes.get(id).is_some()
             || self.bindings.get(id).is_some()
             || self.scene_bindings.get(id).is_some()
@@ -481,7 +481,7 @@ impl DocumentBuilder {
                         .extend(this.content.skeletal_constraints.order().iter().cloned());
                     this.content.invalidate_rig_projection();
                 }
-                RecordDomain::Slot | RecordDomain::Skin | RecordDomain::RigAttachment => {
+                RecordDomain::Slot | RecordDomain::Skin => {
                     let ids = match domain {
                         RecordDomain::Slot => {
                             this.content.slots.set_order(order)?;
@@ -492,19 +492,14 @@ impl DocumentBuilder {
                             this.content.skins.order()
                         }
                         _ => {
-                            this.content.rig_attachments.set_order(order)?;
-                            this.content.rig_attachments.order()
+                            unreachable!()
                         }
                     };
                     this.touched
                         .entry(domain)
                         .or_default()
                         .extend(ids.iter().cloned());
-                    if domain == RecordDomain::RigAttachment {
-                        this.content.invalidate_rig_attachment_projection();
-                    } else {
-                        this.content.invalidate_rig_projection();
-                    }
+                    this.content.invalidate_rig_projection();
                 }
                 RecordDomain::DrawingGroup => {
                     this.content.drawing_groups.set_order(order)?;
@@ -726,7 +721,6 @@ impl DocumentBuilder {
         }
         finish!(slots, Slot);
         finish!(skins, Skin);
-        finish!(rig_attachments, RigAttachment);
         finish!(drawing_groups, DrawingGroup);
         finish!(skeletal_constraints, SkeletalConstraint);
         if self.roots_touched.contains(&RootDomain::SkinSettings) {

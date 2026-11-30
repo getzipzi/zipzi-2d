@@ -12,20 +12,6 @@ from . import motion as motion
 from . import pose as pose
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class Attachment(Value):
-    """Associates drawable geometry or a control shape with a slot.
-
-    Fields:
-    weights: Legacy import payload, consumed when the geometry enters the document.
-    """
-    _type = 'Attachment'
-    id: str
-    name: str
-    slot_id: str
-    mesh_id: str
-    weights: tuple[WeightedVertex, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class AttachmentSequence(Value):
     """AttachmentSequence contract value.
     """
@@ -373,17 +359,6 @@ class Placeholder(Value):
     name: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RigAttachmentRecord(Value):
-    """Geometry and playback inputs associated with one skeletal attachment.
-    """
-    _type = 'RigAttachmentRecord'
-    region: bool = field(default_factory=lambda: _default(RigAttachmentRecord, 'region'))
-    attachment: Attachment
-    control: ControlShape | None = None
-    sequence: AttachmentSequence | None = None
-    timeline_source: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class RigConstraint(Value):
     """RigConstraint contract value.
     """
@@ -492,7 +467,7 @@ class RigEditRemoveSkin(RigEdit):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditPutSlot(RigEdit):
-    """Replace one Slot while preserving independent Skin and attachment records.
+    """Replace one Slot while preserving its members and Skin mappings.
     """
     _variant = 'put_slot'
     slot: Slot
@@ -514,10 +489,10 @@ class RigEditSetSetupSkins(RigEdit):
     skins: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditCreateControlAttachment(RigEdit):
+class RigEditCreateControlShape(RigEdit):
     """Create a point, path, or bounding polygon in a Slot.
     """
-    _variant = 'create_control_attachment'
+    _variant = 'create_control_shape'
     id: str
     name: str
     slot: str
@@ -525,20 +500,20 @@ class RigEditCreateControlAttachment(RigEdit):
     weights: tuple[WeightedVertex, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditPutControlAttachment(RigEdit):
+class RigEditPutControlShape(RigEdit):
     """Replace control geometry and its optional bone weights in place.
     """
-    _variant = 'put_control_attachment'
-    attachment: str
+    _variant = 'put_control_shape'
+    control: str
     shape: ControlShape
     weights: tuple[WeightedVertex, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveControlAttachment(RigEdit):
+class RigEditRemoveControlShape(RigEdit):
     """Remove a control whose Skin mappings and animated references have been cleared.
     """
-    _variant = 'remove_control_attachment'
-    attachment: str
+    _variant = 'remove_control_shape'
+    control: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditSetSkinMapping(RigEdit):
@@ -551,11 +526,11 @@ class RigEditSetSkinMapping(RigEdit):
     target: SkinMappingTarget | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveMeshAttachment(RigEdit):
-    """Release an unmapped drawable attachment. Its Mesh, skinning and Mesh tracks survive.
+class RigEditRemoveMeshFromSlot(RigEdit):
+    """Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.
     """
-    _variant = 'remove_mesh_attachment'
-    attachment: str
+    _variant = 'remove_mesh_from_slot'
+    mesh: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditPutConstraint(RigEdit):
@@ -651,7 +626,7 @@ class SkinEntry(Value):
     _type = 'SkinEntry'
     slot_id: str
     placeholder_id: str
-    attachment_id: str
+    target_id: str
 
 class SkinMappingTarget(Value):
     """SkinMappingTarget variants; inspect subclasses for constructors.
@@ -659,10 +634,10 @@ class SkinMappingTarget(Value):
     _type = 'SkinMappingTarget'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SkinMappingTargetAttachment(SkinMappingTarget):
-    """Attachment variant of SkinMappingTarget.
+class SkinMappingTargetControl(SkinMappingTarget):
+    """Control variant of SkinMappingTarget.
     """
-    _variant = 'attachment'
+    _variant = 'control'
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -690,6 +665,7 @@ class Slot(Value):
     legacy_attachment_ties: Preserve historical group-member ties for old documents with interleaved alternatives.
     """
     _type = 'Slot'
+    members: tuple[SlotMember, ...] = field(default_factory=lambda: _default(Slot, 'members'))
     id: str
     draw_order: int = field(default_factory=lambda: _default(Slot, 'draw_order'))
     legacy_attachment_ties: bool = field(default_factory=lambda: _default(Slot, 'legacy_attachment_ties'))
@@ -698,6 +674,31 @@ class Slot(Value):
     placeholders: tuple[Placeholder, ...]
     setup_placeholder_id: str | None = None
     color: tuple[float, ...]
+
+class SlotMember(Value):
+    """Slot-owned candidates. Mesh members reference an existing drawable directly.
+    """
+    _type = 'SlotMember'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SlotMemberMesh(SlotMember):
+    """Mesh variant of SlotMember.
+    """
+    _variant = 'Mesh'
+    mesh_id: str
+    name: str
+    region: bool = field(default_factory=lambda: _default(SlotMemberMesh, 'region'))
+    sequence: AttachmentSequence | None = None
+    timeline_source: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SlotMemberControl(SlotMember):
+    """Control variant of SlotMember.
+    """
+    _variant = 'Control'
+    id: str
+    name: str
+    shape: ControlShape
 
 class SpaceParentId(Value):
     """The object whose local space contains a Mesh or Warp. An absent parent uses model space.
@@ -931,27 +932,27 @@ class WeightedVertex(Value):
     influences: tuple[meshes.BoneInfluence, ...]
 
 __all__ = [
-    'Attachment', 'AttachmentSequence', 'Bone', 'BoneDisplay',
-    'BoneLocal', 'BoneRecord', 'Canvas', 'ControlKind',
-    'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath', 'ControlShape',
-    'CursorPreviewAxis', 'CursorPreviewBinding', 'DeformerOriginal', 'DeformerOriginalAction',
-    'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate', 'DeformerOriginalShape',
-    'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot', 'DeformerOriginalSource',
-    'EditorState', 'ExportSettings', 'Inherit', 'ModelSetup',
-    'ObjectEditorState', 'Part', 'PartId', 'Placeholder',
-    'RigAttachmentRecord', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
-    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
-    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
-    'RigEditSetSetupSkins', 'RigEditCreateControlAttachment', 'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment',
-    'RigEditSetSkinMapping', 'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
-    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
-    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
-    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
-    'TransformId', 'TransformMapping', 'TransformProperty', 'WarpAuthoringSettings',
-    'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
-    'WarpBezierNode', 'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
-    'WeightedVertex',
+    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
+    'BoneRecord', 'Canvas', 'ControlKind', 'ControlKindPoint',
+    'ControlKindBoundingBox', 'ControlKindPath', 'ControlShape', 'CursorPreviewAxis',
+    'CursorPreviewBinding', 'DeformerOriginal', 'DeformerOriginalAction', 'DeformerOriginalActionUpdate',
+    'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate', 'DeformerOriginalShape', 'DeformerOriginalShapeWarp',
+    'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot', 'DeformerOriginalSource', 'EditorState',
+    'ExportSettings', 'Inherit', 'ModelSetup', 'ObjectEditorState',
+    'Part', 'PartId', 'Placeholder', 'RigConstraint',
+    'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin',
+    'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
+    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
+    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
+    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RotationPose', 'RotationTransform',
+    'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'SpaceParentId', 'SpaceParentIdTransform',
+    'SpaceParentIdBone', 'Transform', 'TransformData', 'TransformDataWarp',
+    'TransformDataRotation', 'TransformId', 'TransformMapping', 'TransformProperty',
+    'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode',
+    'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch', 'WarpShapeAction',
+    'WarpTransform', 'WeightedVertex',
 ]

@@ -58,19 +58,23 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 37. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 38. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v37. Slots store their numeric setup draw order. Stepped keys store
+Save As atomically write document v38. A Mesh can use a Bone as its geometry parent.
+A Slot stores switchable Mesh references and control shapes in its `members` array.
+Skin entries resolve a Slot and placeholder to the geometry's `target_id`.
+Projects with legacy skeletal attachment records (v25–v37) are rejected on open.
+Imported packed deforms and native Mesh edits retain
+their individual tracks when they target the same Mesh.
+
+Slots store their numeric setup draw order. Stepped keys store
 values by Slot ID. Opening v36 or earlier converts setup indices and keyed
 permutations to the same priorities. Mesh properties and Transform records
 use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
 or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
 Opening v22–v35 reads the historical Mesh `deformer_id` and Transform `parent_id`.
-Meshes (since v33) and control shapes
-(since v34) own their skinning bindings. Opening an older document transfers
-attachment weights to the owning geometry and preserves the influence order
-used by imported deform tracks. Native Mesh keys address each bone influence
+Meshes and control shapes own their skinning bindings. Native Mesh keys address each bone influence
 by its stable ID. v32 introduced Mesh-local deform keys addressed by vertex ID.
 v31 introduced ordinary parameter grids for bone-local poses.
 v30 stores stable IDs for every skeletal timeline and key,

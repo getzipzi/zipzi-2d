@@ -893,11 +893,11 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         setup=v.BoneLocal(x=8, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
                     v.CommandRig(edit=v.RigEditCreateSlot(
                         id=slot, bone=bone, name='Control slot', placeholder=placeholder)),
-                    v.CommandRig(edit=v.RigEditCreateControlAttachment(
+                    v.CommandRig(edit=v.RigEditCreateControlShape(
                         id=control, name='Point', slot=slot, shape=shape)),
                     v.CommandRig(edit=v.RigEditSetSkinMapping(
                         skin=skin, slot=slot, placeholder=placeholder,
-                        target=v.SkinMappingTargetAttachment(value=control))),
+                        target=v.SkinMappingTargetControl(value=control))),
                     v.CommandRig(edit=v.RigEditSetSlotColor(slot=slot, color=(0.5, 1, 0.25, 1))),
                 )
             def record(kind, identity, value_type):
@@ -909,10 +909,10 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                 self.assertEqual(root.part_id, v.PartId(value=part))
                 self.assertIsNone(root.bone.parent_id)
             self.assertEqual(record(v.ObjectKind.SLOT, slot, v.Slot).color, (0.5, 1, 0.25, 1))
-            self.assertEqual(record(v.ObjectKind.SKIN, skin, v.SkinRecord).skin.entries[0].attachment_id, control)
-            record_value = record(v.ObjectKind.RIG_ATTACHMENT, control, v.RigAttachmentRecord)
-            self.assertEqual(record_value.control, shape)
-            self.assertEqual(record_value.attachment.slot_id, slot)
+            self.assertEqual(record(v.ObjectKind.SKIN, skin, v.SkinRecord).skin.entries[0].target_id, control)
+            record_value = record(v.ObjectKind.CONTROL_SHAPE, control, v.SlotMemberControl)
+            self.assertEqual(record_value.shape, shape)
+            self.assertIn(record_value, record(v.ObjectKind.SLOT, slot, v.Slot).members)
 
     def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
         with tempfile.TemporaryDirectory() as folder, zipzi.local() as runtime:

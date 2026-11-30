@@ -369,40 +369,16 @@ fn v24_document_opens_saves_as_current_and_reopens() {
 }
 
 #[test]
-fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&path)
-        .unwrap();
+fn v26_bone_parents_roundtrip_as_explicit_geometry() {
+    let imported = actor_without_slot_members("neutral-tint.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&archive);
     move_channels_to_legacy_rig(&mut wire);
-    let rig = imported.document.rig().unwrap();
-    for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
-        if rig.attachments.iter().any(|a| mesh["id"] == a.mesh_id) {
-            mesh["properties"]["deformer_id"] = json!("");
-        }
-    }
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("legacy.zipzi");
     let io = ProjectIo::new(temp.path(), ResourceStore::default());
-    for version in [25, 26] {
-        wire["format_version"] = version.into();
-        fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
-        let loaded = io.load(&path, || true).unwrap();
-        let upgraded = native_bytes_with_resources(&loaded.document, &loaded.resources);
-        assert_eq!(
-            project_json(&upgraded)["format_version"],
-            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
-        );
-        let reopened = load_native(&upgraded).unwrap();
-        for id in imported.document.mesh_order() {
-            assert_eq!(loaded.document.mesh(id), imported.document.mesh(id));
-            assert_eq!(reopened.mesh(id), loaded.document.mesh(id));
-        }
-        assert_eq!(reopened.rig(), Some(rig));
-    }
+    wire["format_version"] = 26.into();
+    fs::write(&path, replace_project_json(&archive, &wire)).unwrap();
     let loaded = io.load(&path, || true).unwrap();
     let old = loaded.document;
     assert_eq!(old.rig(), imported.document.rig());
@@ -446,15 +422,6 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
     let mut v26 = current.clone();
     v26["format_version"] = 26.into();
     move_channels_to_legacy_rig(&mut v26);
-    assert!(
-        load_native(&replace_project_json(&bytes, &v26)).is_err(),
-        "v26 attachments use an implicit parent"
-    );
-    for m in v26["document"]["meshes"].as_array_mut().unwrap() {
-        if m["id"] != mesh.id {
-            m["properties"]["deformer_id"] = json!("");
-        }
-    }
     let old_with_hat = load_native(&replace_project_json(&bytes, &v26)).unwrap();
     assert_eq!(old_with_hat.mesh(&mesh.id), Some(&mesh));
     for (version, value) in [
@@ -474,6 +441,32 @@ fn legacy_rigid_slots_and_v26_bone_parents_roundtrip_as_explicit_geometry() {
         invalid.pointer_mut(&properties).unwrap()["deformer_id"] = value;
         assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
     }
+}
+
+/// Keep the fixture's bones, slots, placeholders and motions, with ordinary meshes
+/// and no switchable geometry. These records can roundtrip through older formats.
+fn actor_without_slot_members(fixture: &str) -> zipzi_project::LoadedProject {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating")
+        .join(fixture);
+    let actor = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let archive = native_bytes_with_resources(&actor.document, &actor.resources);
+    let mut wire = project_json(&archive);
+    let doc = &mut wire["document"];
+    for slot in doc["slots"].as_array_mut().unwrap() {
+        slot.as_object_mut().unwrap().remove("members");
+    }
+    for skin in doc["skins"].as_array_mut().unwrap() {
+        skin["skin"]["entries"] = json!([]);
+    }
+    for motion in doc["animation_assets"]["motions"].as_array_mut().unwrap() {
+        let channels = motion["skeletal"]["channels"].as_object_mut().unwrap();
+        channels.remove("sequences");
+        channels.remove("source_deforms");
+    }
+    load_native_with_resources(&replace_project_json(&archive, &wire)).unwrap()
 }
 
 /// Rebuild the parent fields shared by documents through v35.
@@ -553,71 +546,11 @@ fn move_records_to_legacy_rig(wire: &mut Value) {
         }
         rig["skins"].as_array_mut().unwrap().push(skin);
     }
-    for mut record in document
-        .remove("attachments")
-        .unwrap_or(json!([]))
-        .as_array_mut()
-        .unwrap()
-        .drain(..)
-    {
-        let attachment = record["attachment"].take();
-        let id = attachment["id"].as_str().unwrap();
-        for (field, dest) in [
-            ("control", "controls"),
-            ("sequence", "sequences"),
-            ("timeline_source", "timeline_sources"),
-        ] {
-            if !record[field].is_null() {
-                rig[dest][id] = record[field].take();
-            }
-        }
-        if record.get("region") == Some(&json!(true)) {
-            rig["region_attachments"]
-                .as_array_mut()
-                .unwrap()
-                .push(id.into());
-        }
-        rig["attachments"].as_array_mut().unwrap().push(attachment);
-    }
     document.insert("rig".into(), rig);
 }
 
-fn move_skinning_to_legacy_attachments(wire: &mut Value) {
-    move_records_to_legacy_rig(wire);
-    let document = wire["document"].as_object_mut().unwrap();
-    let mut bindings = std::collections::HashMap::new();
-    for mesh in document.get_mut("meshes").unwrap().as_array_mut().unwrap() {
-        if let Some(skinning) = mesh.as_object_mut().unwrap().remove("skinning") {
-            let weights = skinning["vertices"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|vertex| {
-                    let influences: Vec<_> = vertex["influences"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|influence| influence["bind"].clone())
-                        .collect();
-                    json!({"vertex_id": vertex["vertex_id"], "influences": influences})
-                })
-                .collect::<Vec<_>>();
-            bindings.insert(mesh["id"].as_str().unwrap().to_owned(), json!(weights));
-        }
-    }
-    for attachment in document.get_mut("rig").unwrap()["attachments"]
-        .as_array_mut()
-        .unwrap()
-    {
-        if let Some(weights) = bindings.remove(attachment["mesh_id"].as_str().unwrap()) {
-            attachment["weights"] = weights;
-        }
-    }
-    assert!(bindings.is_empty());
-}
-
 fn move_channels_to_legacy_rig(wire: &mut Value) {
-    move_skinning_to_legacy_attachments(wire);
+    move_records_to_legacy_rig(wire);
     let mut clips = serde_json::Map::new();
     for motion in wire["document"]["animation_assets"]["motions"]
         .as_array_mut()
@@ -679,7 +612,10 @@ fn flatten_timed_tracks(channels: &mut Value) {
     } else {
         json!([])
     };
-    for kind in ["sequences", "deforms"] {
+    for kind in ["sequences", "deforms", "source_deforms"] {
+        if channels.get(kind).is_none() {
+            continue;
+        }
         for track in channels[kind].as_object_mut().unwrap().values_mut() {
             *track = key_array(track).into();
         }
@@ -700,11 +636,7 @@ fn flatten_timed_tracks(channels: &mut Value) {
 
 #[test]
 fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&path)
-        .unwrap();
+    let imported = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&bytes);
     let id = &imported.document.motion_order()[0];
@@ -816,11 +748,7 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
 
 #[test]
 fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&fixture)
-        .unwrap();
+    let imported = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut wire = project_json(&bytes);
     let motions = wire["document"]["animation_assets"]["motions"]
@@ -835,7 +763,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
             .code,
         "INVALID_PROJECT"
     );
-    move_skinning_to_legacy_attachments(&mut wire);
+    move_records_to_legacy_rig(&mut wire);
     wire["format_version"] = 28.into();
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("legacy.zipzi");
@@ -858,7 +786,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
         }
     }
     assert!(!ids.is_empty());
-    move_skinning_to_legacy_attachments(&mut upgraded);
+    move_records_to_legacy_rig(&mut upgraded);
     upgraded["format_version"] = 28.into();
     for motion in upgraded["document"]["animation_assets"]["motions"]
         .as_array_mut()
@@ -871,11 +799,7 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
 
 #[test]
 fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&fixture)
-        .unwrap();
+    let imported = actor_without_slot_members("timed-tracks.json");
     let id = &imported.document.motion_order()[0];
     let motion = imported.document.motion(id).unwrap();
     let original_clip =
@@ -902,7 +826,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
             .code,
         "INVALID_PROJECT",
     );
-    move_skinning_to_legacy_attachments(&mut historical);
+    move_records_to_legacy_rig(&mut historical);
     historical["format_version"] = 29.into();
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("timed-tracks-v29.zipzi");
@@ -926,8 +850,6 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
         .channels
         .scalar_and_attachment_ids()));
     assert_eq!(channels.draw_order.keys.len(), 1);
-    assert_eq!(channels.sequences.values().next().unwrap().keys.len(), 2);
-    assert_eq!(channels.deforms.values().next().unwrap().keys.len(), 3);
     assert_eq!(
         channels.physics_resets.values().next().unwrap().keys.len(),
         1
@@ -950,16 +872,20 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
         assert_eq!(actual.channels.draw_order, expected.channels.draw_order);
         assert_eq!(actual.channels.sequences, expected.channels.sequences);
         assert_eq!(actual.channels.deforms, expected.channels.deforms);
+        assert_eq!(
+            actual.channels.source_deforms,
+            expected.channels.source_deforms
+        );
         assert_eq!(actual.channels.physics, expected.channels.physics);
     }
     flatten_timed_tracks(wire.pointer_mut(channels_path).unwrap());
-    move_skinning_to_legacy_attachments(&mut wire);
+    move_records_to_legacy_rig(&mut wire);
     wire["format_version"] = 29.into();
     assert_eq!(wire, historical);
 
     for version in [30, 31, 32] {
         let mut older = project_json(&archive);
-        move_skinning_to_legacy_attachments(&mut older);
+        move_records_to_legacy_rig(&mut older);
         older["format_version"] = version.into();
         let file = temp.path().join(format!("timed-tracks-v{version}.zipzi"));
         fs::write(&file, replace_project_json(&archive, &older)).unwrap();
@@ -975,11 +901,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
 
 #[test]
 fn legacy_direct_only_events_do_not_consume_the_motion_queues_loop_budget() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
-    let actor = zipzi_project::ProjectImporter::default()
-        .import_spine(&path)
-        .unwrap();
+    let actor = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
     let mut wire = project_json(&bytes);
     move_channels_to_legacy_rig(&mut wire);
@@ -1002,11 +924,7 @@ fn legacy_direct_only_events_do_not_consume_the_motion_queues_loop_budget() {
 
 #[test]
 fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
-    let actor = zipzi_project::ProjectImporter::default()
-        .import_spine(&path)
-        .unwrap();
+    let actor = actor_without_slot_members("neutral-tint.json");
     let imported = zipzi_project::import_motion3(&actor.document, MOTION, "Opaque", MOTION3)
         .unwrap()
         .candidate;
@@ -1051,7 +969,7 @@ fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
 }
 
 #[test]
-fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
+fn current_weighted_mesh_roundtrips_with_imported_and_native_deforms() {
     use zipzi_animation::skeletal::SkeletalClip;
     use zipzi_core::skeleton::{DeformKey, MeshInfluenceOffset, SkeletalKeyTrack};
     use zipzi_core::{DrawableFrame, FrameEvaluator, Vec2};
@@ -1087,14 +1005,7 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
     fs::write(&path, source.to_string()).unwrap();
     let imported = importer.import_spine(&path).unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut historical = project_json(&archive);
-    move_skinning_to_legacy_attachments(&mut historical);
-    historical["format_version"] = 32.into();
-    assert!(historical["document"]["rig"]["attachments"][0]["weights"].is_array());
-    let path = temp.path().join("weighted-v32.zipzi");
-    fs::write(&path, replace_project_json(&archive, &historical)).unwrap();
-    let io = ProjectIo::new(temp.path(), ResourceStore::default());
-    let loaded = io.load(&path, || true).unwrap();
+    let loaded = load_native_with_resources(&archive).unwrap();
     let binding = loaded
         .document
         .mesh(&loaded.document.mesh_order()[0])
@@ -1131,7 +1042,11 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert!(wire["document"].get("rig").is_none());
-    assert!(wire["document"]["attachments"][0]["attachment"]["weights"].is_null());
+    assert!(wire["document"].get("attachments").is_none());
+    assert_eq!(
+        wire["document"]["slots"][0]["members"][0]["Mesh"]["mesh_id"],
+        mesh
+    );
     assert!(wire["document"]["meshes"][0]["skinning"].is_object());
 
     let reopened_project = load_native_with_resources(&current).unwrap();
@@ -1187,9 +1102,21 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
         .iter()
         .map(|&id| (id, Some(if id == vertex { next_vertex } else { id })))
         .collect();
-    let attachment = updated.rig().unwrap().attachments[0].id.clone();
+    let attachment = updated
+        .rig()
+        .unwrap()
+        .members()
+        .next()
+        .unwrap()
+        .target_id()
+        .to_owned();
     let old_motion = updated.motion(motion).unwrap();
-    let old_track = &old_motion.skeletal.as_ref().unwrap().channels.deforms[&attachment];
+    let old_track = &old_motion
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .source_deforms[&attachment];
 
     let mut editor = updated.editor_state().clone();
     editor
@@ -1223,6 +1150,14 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
         deforms[mesh_id].keys[0].influence_offsets.as_ref().unwrap()[0].vertex_id,
         next_vertex
     );
+    let deforms = &reindexed
+        .motion(motion)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .source_deforms;
     assert_eq!(deforms[&attachment].id, old_track.id);
     assert_eq!(deforms[&attachment].keys[0].id, old_track.keys[0].id);
     let mut frame = DrawableFrame::default();
@@ -1241,19 +1176,17 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
     let mut other = previous.clone();
     other.id = uuid::Uuid::new_v4().to_string();
     other.runtime_id = other.id.clone();
-    let mut linked = updated.rig_attachment_record(&attachment).unwrap().clone();
-    linked.attachment.id = uuid::Uuid::new_v4().to_string();
-    linked.attachment.mesh_id = other.id.clone();
-    linked.timeline_source = Some(attachment);
+    let linked =
+        json!({"Mesh":{"mesh_id":other.id,"name":other.name,"timeline_source":attachment}});
     let mut edit = updated.builder();
     edit.create_mesh(other).unwrap();
     let with_other = edit.freeze().unwrap().state;
     let bytes = native_bytes_with_resources(&with_other, &reopened_project.resources);
     let mut wire = project_json(&bytes);
-    wire["document"]["attachments"]
+    wire["document"]["slots"][0]["members"]
         .as_array_mut()
         .unwrap()
-        .push(json!(linked));
+        .push(linked);
     let linked = load_native(&replace_project_json(&bytes, &wire)).unwrap();
     let mut edit = linked.builder();
     assert_eq!(
@@ -1266,7 +1199,7 @@ fn v32_weighted_attachment_moves_to_mesh_and_keeps_packed_deform_playback() {
 }
 
 #[test]
-fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
+fn current_weighted_path_roundtrips_with_packed_deform() {
     use zipzi_animation::skeletal::SkeletalClip;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("path.json");
@@ -1288,50 +1221,30 @@ fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
         .import_spine(&path)
         .unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut wire = project_json(&archive);
-    move_records_to_legacy_rig(&mut wire);
-    let rig = wire["document"]["rig"].as_object_mut().unwrap();
-    let id = rig["attachments"][0]["id"].as_str().unwrap().to_owned();
-    let control = rig.get_mut("controls").unwrap()[&id]
-        .as_object_mut()
-        .unwrap();
-    assert_eq!(
-        control.remove("vertex_ids").unwrap(),
-        json!([1, 2, 3, 4, 5, 6])
-    );
-    let binding = control.remove("skinning").unwrap();
-    rig.get_mut("attachments").unwrap()[0]["weights"] = json!(binding["vertices"]
-        .as_array()
+    let reopened = load_native(&archive).unwrap();
+    let id = imported
+        .document
+        .rig()
         .unwrap()
-        .iter()
-        .map(|v| {
-            let influences: Vec<_> = v["influences"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|i| i["bind"].clone())
-                .collect();
-            json!({"vertex_id":v["vertex_id"],"influences":influences})
-        })
-        .collect::<Vec<_>>());
-    assert!(load_native(&replace_project_json(&archive, &wire)).is_err());
-    wire["format_version"] = 33.into();
-    let migrated = load_native(&replace_project_json(&archive, &wire)).unwrap();
-    let reopened = load_native(&native_bytes(&migrated)).unwrap();
-    for doc in [&imported.document, &migrated, &reopened] {
-        let control = doc.control_attachment(&id).unwrap();
+        .members()
+        .next()
+        .unwrap()
+        .target_id()
+        .to_owned();
+    for doc in [&imported.document, &reopened] {
+        let control = doc.control_shape(&id).unwrap();
         let skinning = control.skinning.as_ref().unwrap();
         assert_eq!(control.vertex_ids, [1, 2, 3, 4, 5, 6]);
         assert_eq!(skinning.influence_count(), 12);
         assert_eq!(skinning.vertices[0].influences[1].id, 1);
-        assert!(doc.rig_attachment(&id).unwrap().weights.is_none());
+        assert!(doc.slot_member(&id).unwrap().1.control().is_some());
         let mut reordered = control.clone();
         reordered.vertex_ids.swap(0, 1);
         reordered.vertices.swap(0, 1);
         let mut draft = doc.builder();
         assert_eq!(
             draft
-                .update_control_attachment(&id, reordered, None)
+                .update_control_shape(&id, reordered, None)
                 .unwrap_err()
                 .code,
             "ATTACHMENT_INFLUENCE_LAYOUT_IN_USE"
@@ -1354,11 +1267,7 @@ fn v33_control_weights_migrate_to_path_geometry_and_keep_packed_deform() {
 fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
     use zipzi_contract::authoring::ObjectKind;
     use zipzi_core::document::ObjectEditorState;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&path)
-        .unwrap();
+    let imported = actor_without_slot_members("timed-tracks.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let current = project_json(&archive);
     let mut old = current.clone();
@@ -1400,7 +1309,7 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
             [0., 0.125, 0.5, 0.875, 0.25, 0.5].map(|time| {
                 let sample = player.advance_to(time, None).unwrap();
                 let world = prepared.pose_worlds(sample.pose(None)).unwrap();
-                let active = prepared.slot_attachments(None, &sample.slots).unwrap();
+                let active = prepared.slot_members(None, &sample.slots).unwrap();
                 let events = preview.seek(time).unwrap().fired_events.clone();
                 (world, active, events, preview.evaluate_drawables().unwrap())
             })
@@ -1438,20 +1347,11 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
     let rig = &mut orphaned["document"]["rig"];
     rig["bone_display"][orphan] =
         serde_json::to_value(zipzi_core::skeleton::BoneDisplay::default()).unwrap();
-    rig["region_attachments"]
-        .as_array_mut()
-        .unwrap()
-        .push(orphan.into());
     let skin = imported.document.skin_order()[0].clone();
     rig["skin_constraints"][&skin] = json!([orphan]);
     let migrated = load_native(&replace_project_json(&archive, &orphaned)).unwrap();
     assert!(!migrated.rig().unwrap().bone_display.contains_key(orphan));
-    assert!(!migrated
-        .rig()
-        .unwrap()
-        .region_attachments
-        .iter()
-        .any(|id| id == orphan));
+    assert!(migrated.slot_member(orphan).is_none());
     assert_eq!(
         migrated.skin_record(&skin).unwrap().constraints.as_deref(),
         Some([].as_slice())
@@ -1490,28 +1390,69 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
 }
 
 #[test]
-fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
-    let imported = zipzi_project::ProjectImporter::default()
-        .import_spine(&fixture)
-        .unwrap();
-    // The old tie breaker used each individual mesh's location inside the group.
-    let mut edit = imported.document.builder();
-    let source = &imported.document.rig().unwrap().attachments[0];
-    let mesh = imported.document.mesh(&source.mesh_id).unwrap();
-    let mut alternative = source.clone();
-    alternative.id = uuid::Uuid::new_v4().to_string();
-    for name in ["scarf", "alternative"] {
-        let mut copy = mesh.clone();
-        copy.id = uuid::Uuid::new_v4().to_string();
-        copy.runtime_id = name.into();
-        alternative.mesh_id = copy.id.clone();
-        edit.create_mesh(copy).unwrap();
+fn legacy_skeletal_attachment_tables_are_rejected_while_empty_tables_roundtrip() {
+    let actor = actor_without_slot_members("neutral-tint.json");
+    let archive = native_bytes_with_resources(&actor.document, &actor.resources);
+    for version in 25..=38 {
+        let mut wire = project_json(&archive);
+        wire["format_version"] = version.into();
+        match version {
+            25..=27 => move_channels_to_legacy_rig(&mut wire),
+            28..=34 => move_records_to_legacy_rig(&mut wire),
+            35 => move_geometry_parents_to_legacy(&mut wire),
+            _ => {}
+        }
+        if version == 25 {
+            for mesh in wire["document"]["meshes"].as_array_mut().unwrap() {
+                mesh["properties"]["deformer_id"] = json!("");
+            }
+        }
+        let path = if version < 35 {
+            "/document/rig"
+        } else {
+            "/document"
+        };
+        let slot_id = &actor.document.slot_order()[0];
+        let slot = actor.document.slot(slot_id).unwrap();
+        let old_id = "00000000-0000-4000-8000-000000007771";
+        let record = json!({
+            "id":old_id, "name":"tile", "slot_id":slot_id,
+            "mesh_id":actor.document.mesh_order()[0], "weights":null
+        });
+        let mut with_geometry = wire.clone();
+        let (table, skin) = if version < 35 {
+            (json!([record]), "/document/rig/skins/0")
+        } else {
+            (json!([{"attachment":record}]), "/document/skins/0/skin")
+        };
+        with_geometry.pointer_mut(path).unwrap()["attachments"] = table;
+        with_geometry.pointer_mut(skin).unwrap()["entries"] = json!([{
+            "slot_id":slot_id, "placeholder_id":slot.placeholders[0].id, "attachment_id":old_id
+        }]);
+        let rejected = load_native(&replace_project_json(&archive, &with_geometry)).unwrap_err();
+        assert_eq!(rejected.code, "INVALID_PROJECT", "v{version}");
+        assert!(
+            rejected.message.contains("Legacy skeletal attachment"),
+            "v{version}: {rejected:?}"
+        );
+
+        wire.pointer_mut(path).unwrap()["attachments"] = json!([]);
+        let loaded = load_native_with_resources(&replace_project_json(&archive, &wire)).unwrap();
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let current = project_json(&saved);
+        assert_eq!(
+            current["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
+        assert!(current["document"].get("attachments").is_none());
+        assert_eq!(load_native(&saved).unwrap().rig(), loaded.document.rig());
     }
-    edit.create_rig_attachment(alternative, None).unwrap();
-    let mixed = edit.freeze().unwrap().state;
-    let archive = native_bytes_with_resources(&mixed, &imported.resources);
+}
+
+#[test]
+fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
+    let imported = actor_without_slot_members("timed-tracks.json");
+    let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let mut old = project_json(&archive);
     old["format_version"] = 36.into();
     let slots = old
@@ -1537,7 +1478,10 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
     let current = project_json(&saved);
-    assert_eq!(current["format_version"], 37);
+    assert_eq!(
+        current["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     let key = current.pointer(path).unwrap();
     assert_eq!(key["values"], values);
     assert!(key.get("slots").is_none());
@@ -1551,12 +1495,6 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     assert_eq!(
         reopened.motion(motion_id),
         imported.document.motion(motion_id)
-    );
-    assert!(
-        reopened
-            .slot(&source.slot_id)
-            .unwrap()
-            .legacy_attachment_ties
     );
     let mut edit = reopened.builder();
     let mut moved = rig.slots[0].clone();

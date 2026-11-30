@@ -304,7 +304,7 @@ impl Document {
             return crate::property::values_from(model, object);
         }
         let payload = crate::property::mesh::inspector_payload(model, &object.id, scope)?;
-        let attached = model.attachment_for_mesh(&object.id).is_some();
+        let attached = model.slot_for_mesh(&object.id).is_some();
         crate::property_specs(object.kind)
             .iter()
             .filter(|spec| !attached || spec.key != crate::property::mesh::DRAW_ORDER.key)
@@ -314,9 +314,9 @@ impl Document {
 
     pub fn draw_order_owner(&self, object: &ObjectRef) -> ObjectRef {
         if object.kind == ObjectKind::Mesh
-            && let Some(attachment) = self.session.document().attachment_for_mesh(&object.id)
+            && let Some(attachment) = self.session.document().slot_for_mesh(&object.id)
         {
-            return ObjectRef::new(ObjectKind::Slot, &attachment.slot_id);
+            return ObjectRef::new(ObjectKind::Slot, &attachment.id);
         }
         object.clone()
     }

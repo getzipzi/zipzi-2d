@@ -389,6 +389,14 @@ impl Model<'_> {
                 same_deform_intervals,
             )?;
         }
+        for (id, track) in &previous.source_deforms {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.source_deforms.get(id)),
+                same_deform_intervals,
+            )?;
+        }
         Ok(())
     }
     fn motion_registration_position(&self, id: &str) -> Option<usize> {

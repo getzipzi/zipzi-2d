@@ -44,7 +44,7 @@ fn attrs(attrs: &[syn::Attribute]) -> syn::Result<Serde> {
             } else if m.path.is_ident("flatten") {
                 result.flatten = true;
             } else if m.path.is_ident("deny_unknown_fields") {
-            } else if m.path.is_ident("skip_serializing_if") {
+            } else if m.path.is_ident("skip_serializing_if") || m.path.is_ident("alias") {
                 let _: syn::LitStr = m.value()?.parse()?;
             } else if m.path.is_ident("deserialize_with") {
                 let path = m.value()?.parse::<syn::LitStr>()?;

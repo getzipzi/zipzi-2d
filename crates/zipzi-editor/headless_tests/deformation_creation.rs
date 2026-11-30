@@ -231,10 +231,7 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
         let model = doc.skeletal_document();
         assert_eq!(mesh.kind, zipzi_editor_core::ObjectKind::Mesh);
         assert_eq!(doc.context().selections, [mesh.clone()]);
-        assert_eq!(
-            model.attachment_for_mesh(&mesh.id).unwrap().slot_id,
-            slot.id
-        );
+        assert_eq!(model.slot_for_mesh(&mesh.id).unwrap().id, slot.id);
         assert_eq!(model.mesh(&mesh.id).unwrap().parent(), bone.id);
     });
     cx.update_window(h.window, |_, window, cx| {
@@ -301,7 +298,7 @@ fn newly_created_slot_mesh_can_be_deleted_from_its_row(cx: &mut TestAppContext) 
     h.view.update(cx, |view, _| {
         let model = view.editor.document().unwrap().skeletal_document();
         assert!(model.mesh(&second.id).is_none());
-        let first_attachment = model.attachment_for_mesh(&first.id).unwrap();
+        assert!(model.slot_for_mesh(&first.id).is_some());
         assert!(
             model
                 .rig()
@@ -309,14 +306,11 @@ fn newly_created_slot_mesh_can_be_deleted_from_its_row(cx: &mut TestAppContext) 
                 .skins
                 .iter()
                 .flat_map(|s| &s.entries)
-                .any(|e| e.attachment_id == first_attachment.id)
+                .any(|e| e.target_id == first.id)
         );
         view.editor.execute(EditorCommand::Undo).unwrap();
         let restored = view.editor.document().unwrap().skeletal_document();
-        assert_eq!(
-            restored.attachment_for_mesh(&second.id).unwrap().slot_id,
-            slot.id
-        );
+        assert_eq!(restored.slot_for_mesh(&second.id).unwrap().id, slot.id);
     });
 }
 

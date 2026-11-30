@@ -331,7 +331,12 @@ pub(super) fn track_points<'a>(
     {
         return Ok(timed_points(&track.keys));
     }
-    if let Some(track) = channels.deforms.values().find(|track| track.id == track_id) {
+    if let Some(track) = channels
+        .deforms
+        .values()
+        .chain(channels.source_deforms.values())
+        .find(|track| track.id == track_id)
+    {
         return Ok(timed_points(&track.keys));
     }
     if let Some(track) = channels
@@ -486,6 +491,7 @@ fn move_timed_track(
     } else if let Some(track) = channels
         .deforms
         .values_mut()
+        .chain(channels.source_deforms.values_mut())
         .find(|track| track.id == track_id)
     {
         let before: Vec<_> = track.keys.iter().map(|key| key.time).collect();

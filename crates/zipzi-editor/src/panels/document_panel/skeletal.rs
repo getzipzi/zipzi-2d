@@ -109,19 +109,16 @@ impl DocumentPanel {
                     continue;
                 }
                 for entry in &skin.entries {
-                    let attachment =
-                        ObjectRef::new(ObjectKind::RigAttachment, &entry.attachment_id);
-                    let target = index
-                        .outgoing(&attachment)
-                        .find(|edge| {
-                            edge.kind == RelationKind::Resource
-                                && edge.target.kind == ObjectKind::Mesh
-                        })
-                        .map_or_else(|| attachment.clone(), |edge| edge.target.clone());
+                    let kind = if model.mesh(&entry.target_id).is_some() {
+                        ObjectKind::Mesh
+                    } else {
+                        ObjectKind::ControlShape
+                    };
+                    let target = ObjectRef::new(kind, &entry.target_id);
                     let slot = ObjectRef::new(ObjectKind::Slot, &entry.slot_id);
                     let key = ObjectRef::new(ObjectKind::Placeholder, &entry.placeholder_id);
                     let mapping = format!("{} / {}", index.name(&slot), index.name(&key));
-                    let name = index.name(&attachment).to_owned();
+                    let name = index.name(&target).to_owned();
                     let hint = format!("{mapping} → {name} · {}", t!("skeletal.locate_content"));
                     self.row_sequence += 1;
                     rows.push(

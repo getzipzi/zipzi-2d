@@ -259,11 +259,11 @@ fn pma_page_import_keeps_the_shared_source_asset_and_straight_page_intact() {
     let snapshot = session.snapshot();
     let doc = snapshot.document();
     assert_eq!(doc.asset_order().len(), 2);
-    for a in &doc.rig().unwrap().attachments {
-        let mesh = doc.mesh(&a.mesh_id).unwrap();
+    for a in doc.rig().unwrap().members() {
+        let mesh = doc.mesh(a.mesh_id().unwrap()).unwrap();
         let asset = doc.asset(mesh.texture_asset_id.as_str()).unwrap();
         let pixels = snapshot.resources().read_texture(asset).unwrap().rgba;
-        if a.name == "red" {
+        if a.name() == "red" {
             assert_ne!(asset.id, id(4));
             assert_eq!(*pixels, [255, 64, 0, 128]);
         } else {
@@ -327,17 +327,21 @@ fn fengfan_attack_left_matches_converted_reference() {
                 matrix_error = matrix_error.max((actual - expected).abs());
             }
         }
-        let active = prepared.slot_attachments(None, &sample.slots).unwrap();
+        let active = prepared.slot_members(None, &sample.slots).unwrap();
         assert_eq!(active.len(), reference.slots.len());
         let mut last_order = None;
         for ((slot, index), (name, attachment, xy, _, kind)) in
             rig.slots.iter().zip(&active).zip(&reference.slots)
         {
             assert_eq!(&slot.name, name);
-            let a = &rig.attachments[index.unwrap()];
-            assert_eq!(Some(&a.name), attachment.as_ref());
+            let a = &slot.members[index.unwrap()];
+            assert_eq!(Some(a.name()), attachment.as_deref());
             assert_eq!(kind, "region");
-            let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
+            let d = frame
+                .drawables
+                .iter()
+                .find(|d| d.id == a.mesh_id().unwrap())
+                .unwrap();
             assert!(d.visible && !d.indices.is_empty());
             assert!(last_order.is_none_or(|prior| prior < d.render_order));
             last_order = Some(d.render_order);
@@ -349,16 +353,21 @@ fn fengfan_attack_left_matches_converted_reference() {
                         .hypot(f64::from(d.positions[j].y) - xy[2 * i + 1]),
                 );
             }
-            if a.name == "qz01" {
+            if a.name() == "qz01" {
                 assert_eq!(
                     d.uvs[0],
                     zipzi_core::Vec2::new(454. / 512., 1. - 439. / 512.)
                 );
             }
         }
-        for (i, a) in rig.attachments.iter().enumerate() {
-            if !active.contains(&Some(i)) {
-                let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
+        for (slot, a) in rig.slot_members() {
+            let selected = active[rig.slots.iter().position(|s| s.id == slot.id).unwrap()];
+            if selected.is_none_or(|i| slot.members[i].target_id() != a.target_id()) {
+                let d = frame
+                    .drawables
+                    .iter()
+                    .find(|d| d.id == a.mesh_id().unwrap())
+                    .unwrap();
                 assert!(!d.visible && d.indices.is_empty());
             }
         }
@@ -377,8 +386,8 @@ fn fengfan_attack_left_matches_converted_reference() {
         (0.33333, "qz01"),
     ] {
         let pose = clip.sample(time).unwrap();
-        let slots = prepared.slot_attachments(None, &pose.slots).unwrap();
-        assert_eq!(rig.attachments[slots[1].unwrap()].name, want);
+        let slots = prepared.slot_members(None, &pose.slots).unwrap();
+        assert_eq!(rig.slots[1].members[slots[1].unwrap()].name(), want);
     }
     assert_eq!(
         clip.events_between(None, clip.duration())
@@ -418,13 +427,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     let clip = &clips["blink"];
     let doc = s.snapshot();
     let rig = doc.document().rig().unwrap();
-    let mesh = |slot| {
-        &rig.attachments
-            .iter()
-            .find(|a| a.slot_id == rig.slots[slot as usize].id)
-            .unwrap()
-            .mesh_id
-    };
+    let mesh = |slot| rig.slots[slot as usize].members[0].mesh_id().unwrap();
     let mut frame = DrawableFrame::default();
     let mut eval = FrameEvaluator::default();
     for (time, shown) in [(1., true), (0.75, false), (0.5, false), (0.499, true)] {
@@ -736,15 +739,15 @@ fn compare_spine_input(case: &str, tolerance: f64, native: bool) {
                     }
                 }
             }
-            let active = prepared.pose_attachments(pose.pose(None)).unwrap();
+            let active = prepared.pose_members(pose.pose(None)).unwrap();
             let mut order = None;
             assert_eq!(rig.slots.len(), r.slots.len());
             for (name, attachment, xy, sequence, kind) in &r.slots {
                 let i = rig.slots.iter().position(|s| &s.name == name).unwrap();
-                let a = active[i].map(|i| &rig.attachments[i]);
+                let a = active[i].map(|j| &rig.slots[i].members[j]);
                 assert_eq!(
-                    a.map(|a| &a.name),
-                    attachment.as_ref(),
+                    a.map(|a| a.name()),
+                    attachment.as_deref(),
                     "{case} {name} t={}",
                     r.time
                 );
@@ -752,12 +755,16 @@ fn compare_spine_input(case: &str, tolerance: f64, native: bool) {
                     continue;
                 };
                 if kind == "other" {
-                    assert!(rig.controls.contains_key(&a.id));
+                    assert!(a.control().is_some());
                     continue;
                 }
-                let d = frame.drawables.iter().find(|d| d.id == a.mesh_id).unwrap();
-                if let Some(seq) = rig.sequences.get(&a.id).filter(|s| s.frames.len() > 1) {
-                    let target = rig.timeline_sources.get(&a.id).unwrap_or(&a.id);
+                let d = frame
+                    .drawables
+                    .iter()
+                    .find(|d| d.id == a.mesh_id().unwrap())
+                    .unwrap();
+                if let Some(seq) = a.sequence().filter(|s| s.frames.len() > 1) {
+                    let target = a.deform_source();
                     let index = pose
                         .channels
                         .sequences
@@ -909,7 +916,7 @@ fn native_motion_queue_blends_before_solving_and_rewinds() {
             frame
                 .drawables
                 .iter()
-                .find(|d| d.id == rig.attachments[0].mesh_id)
+                .find(|d| d.id == rig.slots[0].members[0].mesh_id().unwrap())
                 .unwrap()
                 .positions[0]
                 .x,
@@ -979,12 +986,12 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     player.advance_to(1., None).unwrap();
     assert_eq!(w, solve(&player.advance_to(0.5, None).unwrap()));
     let rig = doc.document().rig().unwrap();
-    let mesh = &rig
-        .attachments
-        .iter()
-        .find(|a| a.name == "tile")
+    let mesh = rig
+        .members()
+        .find(|m| m.name() == "tile")
         .unwrap()
-        .mesh_id;
+        .mesh_id()
+        .unwrap();
     let mut preview = zipzi_animation::MotionPreview::new(doc.document());
     preview
         .schedule_motion(

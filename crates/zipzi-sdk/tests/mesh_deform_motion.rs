@@ -435,7 +435,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
         Ok(())
     });
     let document = session.snapshot().document().clone();
-    assert!(document.rig().unwrap().attachments.is_empty());
+    assert!(document.rig().unwrap().members().next().is_none());
     let track = &document
         .motion(&id(10))
         .unwrap()
@@ -551,7 +551,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     });
     let attached = session.snapshot().document();
     assert_eq!(attached.mesh(&mesh.id), Some(&reordered));
-    assert!(attached.rig().unwrap().attachments[0].weights.is_none());
+    assert_eq!(attached.slot_for_mesh(&mesh.id).unwrap().id, id(40));
     assert_positions(attached);
     edit(&mut session, |commands| {
         commands.edit_rig(RigEdit::SetSlotPlaceholder {
@@ -566,9 +566,9 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     assert_eq!(frame.drawables.len(), 1);
     assert!(!frame.drawables[0].enabled && frame.drawables[0].indices.is_empty());
 
-    let attachment = hidden.rig_attachment_order()[0].clone();
-    let remove = || RigEdit::RemoveMeshAttachment {
-        attachment: attachment.clone(),
+    let attachment = mesh.id.clone();
+    let remove = || RigEdit::RemoveMeshFromSlot {
+        mesh: attachment.clone(),
     };
     let mut draft = session.begin_draft();
     assert_eq!(
@@ -589,7 +589,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
         c.edit_rig(RigEdit::RemoveSlot { slot: id(40) })
     });
     let released = session.snapshot().document();
-    assert!(released.rig_attachment(&attachment).is_none());
+    assert!(released.slot_member(&attachment).is_none());
     assert_eq!(released.mesh(&mesh.id), Some(&reordered));
     assert_positions(released);
 
@@ -651,8 +651,23 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         Ok(())
     });
     let document = session.snapshot().document();
-    let attachment = document.rig().unwrap().attachments[0].id.clone();
-    let mesh = document.rig().unwrap().attachments[0].mesh_id.clone();
+    let attachment = document
+        .rig()
+        .unwrap()
+        .members()
+        .next()
+        .unwrap()
+        .target_id()
+        .to_owned();
+    let mesh = document
+        .rig()
+        .unwrap()
+        .members()
+        .next()
+        .unwrap()
+        .mesh_id()
+        .unwrap()
+        .to_owned();
     let clip = document.motion_order()[0].clone();
     let first = document.mesh(&mesh).unwrap().vertex_ids[0];
     edit(&mut session, |commands| {
@@ -747,9 +762,14 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         .unwrap()
         .channels;
     let old_channels = &old_motion.skeletal.as_ref().unwrap().channels;
-    for target in [&mesh, &attachment] {
-        let new = &channels.deforms[target];
-        let old = &old_channels.deforms[target];
+    assert_eq!(mesh, attachment);
+    for (new, old) in [
+        (&channels.deforms[&mesh], &old_channels.deforms[&mesh]),
+        (
+            &channels.source_deforms[&mesh],
+            &old_channels.source_deforms[&mesh],
+        ),
+    ] {
         assert_eq!(new.id, old.id);
         for (new, old) in new.keys.iter().zip(&old.keys) {
             assert_eq!(

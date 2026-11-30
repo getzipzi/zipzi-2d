@@ -531,7 +531,7 @@ pub fn import_animation(
                             }
                             tracks
                                 .sequences
-                                .insert(entry.attachment_id.clone(), frames.into());
+                                .insert(entry.target_id.clone(), frames.into());
                             continue;
                         }
                         if kind != "deform" {
@@ -580,8 +580,8 @@ pub fn import_animation(
                             });
                         }
                         tracks
-                            .deforms
-                            .insert(entry.attachment_id.clone(), frames.into());
+                            .source_deforms
+                            .insert(entry.target_id.clone(), frames.into());
                     }
                 }
             }

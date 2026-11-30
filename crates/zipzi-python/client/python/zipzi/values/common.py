@@ -134,7 +134,7 @@ class ObjectKind(StrEnum):
     BONE = 'bone'
     SLOT = 'slot'
     SKIN = 'skin'
-    RIG_ATTACHMENT = 'rig_attachment'
+    CONTROL_SHAPE = 'control_shape'
     SKELETAL_CONSTRAINT = 'skeletal_constraint'
 
 class ObjectTarget(Value):

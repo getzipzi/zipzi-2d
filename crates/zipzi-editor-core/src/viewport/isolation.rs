@@ -222,17 +222,17 @@ fn include_bone_meshes(model: &zipzi_core::state::DocumentState, scope: &mut Has
         }
     }
     // A slot can display artwork weighted to bones outside the slot's branch.
-    for attachment in model
-        .rig_attachment_order()
+    for slot in model
+        .slot_order()
         .iter()
-        .filter_map(|id| model.rig_attachment(id))
+        .filter_map(|id| model.slot(id))
+        .filter(|slot| bones.contains(&slot.bone_id))
     {
-        if !attachment.mesh_id.is_empty()
-            && model
-                .slot(&attachment.slot_id)
-                .is_some_and(|slot| bones.contains(&slot.bone_id))
-        {
-            scope.insert(ObjectRef::new(ObjectKind::Mesh, &attachment.mesh_id));
-        }
+        scope.extend(
+            slot.members
+                .iter()
+                .filter_map(|m| m.mesh_id())
+                .map(|mesh| ObjectRef::new(ObjectKind::Mesh, mesh)),
+        );
     }
 }

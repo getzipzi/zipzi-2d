@@ -256,7 +256,7 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandSetMeshSkinning(Command)
 ```
 
-Replace or remove a Mesh's skinning independently of attachments and slots.
+Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

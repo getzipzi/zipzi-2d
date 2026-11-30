@@ -17,7 +17,7 @@ impl Model<'_> {
         for root in &roots {
             control.checkpoint()?;
             let key = root.object();
-            if matches!(key.kind, DeletionKind::RigAttachment | DeletionKind::Skin) {
+            if matches!(key.kind, DeletionKind::ControlShape | DeletionKind::Skin) {
                 return Err(Status::error(
                     "INVALID_DELETION_TARGET_KIND",
                     "Use the Mesh deletion scope or a rig edit",

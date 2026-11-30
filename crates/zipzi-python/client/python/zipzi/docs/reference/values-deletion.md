@@ -93,7 +93,7 @@ Native identity domain used in frozen deletion reports and typed roots.
 | `CDI_COMBINED_SET` | `'CdiCombinedSet'` | Identifies a CDI combined-parameter set. |
 | `CDI_COMBINED_MEMBER` | `'CdiCombinedMember'` | Identifies a member of a CDI combined-parameter set. |
 | `BONE` | `'Bone'` | Identifies a bone in the native deformation hierarchy. |
-| `RIG_ATTACHMENT` | `'RigAttachment'` | Drawable attachment owned by a Mesh in a deletion review. |
+| `CONTROL_SHAPE` | `'ControlShape'` | A point, path, or bounding shape referenced by a Skin mapping. |
 | `SKIN` | `'Skin'` | Retained skin whose mappings are rewritten during Mesh deletion. |
 
 <a id="zipzi-values-deletionobject"></a>

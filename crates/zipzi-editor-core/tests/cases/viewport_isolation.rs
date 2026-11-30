@@ -272,7 +272,11 @@ fn isolation_follows_the_selected_bone_branch() -> anyhow::Result<()> {
                 .any(|c| c.object == root_object),
             selected == &root_object
         );
-        assert!(frame.geometry.mesh_visible(&rig.attachments[0].mesh_id));
+        assert!(
+            frame
+                .geometry
+                .mesh_visible(rig.members().next().unwrap().mesh_id().unwrap())
+        );
         assert!(editor.present_frame(frame));
         let bones = editor.overlay_for_viewport(binding).bones;
         assert_eq!(bones.len(), if selected == &root_object { 2 } else { 1 });
@@ -324,7 +328,7 @@ fn bone_isolation_includes_weighted_meshes_and_slot_artwork() -> anyhow::Result<
     });
     let view = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_isolation_display(view, IsolationDisplay::Hide)?;
-    assert_eq!(rig.attachments.len(), 2);
+    assert_eq!(rig.members().count(), 2);
     for (bone_name, expect_fabric) in [
         ("hand", true),
         ("arm", true),
@@ -343,10 +347,9 @@ fn bone_isolation_includes_weighted_meshes_and_slot_artwork() -> anyhow::Result<
         editor.toggle_viewport_isolation(view)?;
         let preview = editor.preview_for(view)?;
         let geometry = preview.canvas.unwrap().geometry;
-        for attachment in &rig.attachments {
-            let slot = model.slot(&attachment.slot_id).unwrap();
+        for (slot, member) in rig.slot_members() {
             let expected = slot.name == "fabric" && expect_fabric;
-            let mesh = &attachment.mesh_id;
+            let mesh = member.mesh_id().unwrap();
             let drawable = preview
                 .scene
                 .viewport_frame

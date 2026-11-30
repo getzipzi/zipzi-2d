@@ -30,14 +30,13 @@ impl Commands<'_> {
                 }
             }
         }
-        let sequence = self.builder.rig().and_then(|rig| {
-            let attachment = rig.attachments.iter().find(|a| a.mesh_id == mesh.id)?;
-            let sequence = rig.sequences.get(&attachment.id)?;
+        let sequence = self.builder.slot_member(&mesh.id).and_then(|(_, member)| {
+            let sequence = member.sequence()?;
             sequence
                 .frames
                 .iter()
                 .any(|f| f.positions.is_some())
-                .then(|| (attachment.id.clone(), sequence.clone()))
+                .then(|| (mesh.id.clone(), sequence.clone()))
         });
         if let Some((attachment, mut sequence)) = sequence {
             self.unlocked(&attachment)?;
@@ -58,7 +57,7 @@ impl Commands<'_> {
                 }
             }
             self.builder
-                .replace_attachment_sequence(&attachment, sequence)?;
+                .replace_member_sequence(&attachment, sequence)?;
         }
         Ok(())
     }

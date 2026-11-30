@@ -226,20 +226,18 @@ impl IndexBuilder {
                 index.checkpoint(control)?;
                 index.record(object(DeletionKind::Bone, &bone.id));
             }
-            for attachment in rig.attachments.iter().filter(|a| !a.mesh_id.is_empty()) {
-                index.checkpoint(control)?;
-                index.own(
-                    object(DeletionKind::Mesh, &attachment.mesh_id),
-                    object(DeletionKind::RigAttachment, &attachment.id),
-                );
-            }
             for skin in &rig.skins {
                 for (entry, mapping) in skin.entries.iter().enumerate() {
                     index.checkpoint(control)?;
+                    let kind = if d.get_mesh(&mapping.target_id).is_some() {
+                        DeletionKind::Mesh
+                    } else {
+                        DeletionKind::ControlShape
+                    };
                     index.edge(
                         object(DeletionKind::Skin, &skin.id),
                         DeletionField::SkinMapping { entry },
-                        object(DeletionKind::RigAttachment, &mapping.attachment_id),
+                        object(kind, &mapping.target_id),
                     );
                 }
             }

@@ -150,7 +150,7 @@ impl PropertiesPanel {
                 inspected.kind,
                 zipzi_editor_core::ObjectKind::Slot
                     | zipzi_editor_core::ObjectKind::Skin
-                    | zipzi_editor_core::ObjectKind::RigAttachment
+                    | zipzi_editor_core::ObjectKind::ControlShape
                     | zipzi_editor_core::ObjectKind::Mesh
             )
         {

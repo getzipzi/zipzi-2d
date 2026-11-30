@@ -201,11 +201,12 @@ pub struct OffscreenFrame {
 )]
 /// CPU-evaluated geometry, deformers and render plan for one pose.
 pub struct DrawableFrame {
-    /// Slot priorities and selected attachment indices in document Slot order, including empty slots.
+    /// Slot priorities in document Slot order.
     #[serde(default)]
     pub slot_draw_orders: Vec<i32>,
     #[serde(default)]
-    pub slot_attachments: Vec<Option<usize>>,
+    /// Index within each Slot’s own members, or None for an empty selection.
+    pub slot_members: Vec<Option<usize>>,
     /// Evaluated priorities of the Parts in parent-first evaluation order.
     #[serde(default)]
     pub part_draw_orders: Vec<i32>,

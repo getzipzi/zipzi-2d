@@ -85,7 +85,6 @@ impl Document {
                 RecordDomain::Slot => ObjectKind::Slot,
                 RecordDomain::Skin => ObjectKind::Skin,
                 RecordDomain::SkeletalConstraint => ObjectKind::RigConstraint,
-                RecordDomain::RigAttachment => ObjectKind::RigAttachment,
                 RecordDomain::DrawingGroup => ObjectKind::DrawOrderGroup,
             };
             let id = if kind == ObjectKind::DrawOrderGroup && record.id.is_empty() {

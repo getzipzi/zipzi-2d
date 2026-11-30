@@ -238,7 +238,7 @@ Native identity domain used when capturing a source-bound SDK object reference.
 | `BONE` | `'bone'` | Identifies a bone in the native deformation hierarchy. |
 | `SLOT` | `'slot'` | Identifies an authored skeletal Slot. |
 | `SKIN` | `'skin'` | Identifies an authored set of Skin mappings and activations. |
-| `RIG_ATTACHMENT` | `'rig_attachment'` | Identifies a skeletal attachment with a drawable Mesh or control shape. |
+| `CONTROL_SHAPE` | `'control_shape'` | Identifies a point, path, or bounding shape in a Slot. |
 | `SKELETAL_CONSTRAINT` | `'skeletal_constraint'` | Identifies an ordered skeletal constraint. |
 
 <a id="zipzi-values-objecttarget"></a>

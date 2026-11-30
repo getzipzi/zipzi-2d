@@ -149,7 +149,7 @@ fn newly_created_meshes_can_be_deleted_from_the_structure_trees() -> anyhow::Res
             doc.execute_tree_deletion(&plan)?;
             let model = doc.skeletal_document();
             assert!(model.mesh(&mesh.id).is_none());
-            assert!(model.attachment_for_mesh(&mesh.id).is_none());
+            assert!(model.slot_for_mesh(&mesh.id).is_none());
             assert!(model.slot(&slot.id).is_some());
             doc.undo()?;
             assert_eq!(doc.part_tree(), before);
@@ -182,7 +182,7 @@ fn targeted_mesh_creation_selects_one_mesh_and_preserves_slot_setup_through_hist
         };
         let model = doc.skeletal_document();
         assert_eq!(model.mesh(&mesh.id).unwrap().parent(), hand.id);
-        assert!(model.attachment_for_mesh(&mesh.id).is_none());
+        assert!(model.slot_for_mesh(&mesh.id).is_none());
         assert!(child_ids(&doc.bone_tree(), &hand.id).contains(&mesh.id));
     }
     // The Part projection creates a Part member even on the same bone row.
@@ -961,7 +961,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     let doc = editor.document().unwrap();
     let state = doc.skeletal_document();
     let rig = state.rig().unwrap();
-    assert_eq!(rig.attachments.len(), 2);
+    assert_eq!(rig.members().count(), 2);
     assert_eq!(state.mesh(blue).unwrap().parent(), head.id);
     assert_eq!(state.mesh(brown).unwrap().parent(), warp.id);
     let active = frame(doc);
@@ -969,10 +969,10 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     assert!(draw(&active, brown).indices.is_empty());
     assert_eq!(active.drawables.len(), 2);
 
-    let attachment = rig.skins[0].entries[0].attachment_id.clone();
+    let attachment = rig.skins[0].entries[0].target_id.clone();
     edit(
         &mut editor,
-        mapping(&alternate, Some(SkinMappingTarget::Attachment(attachment))),
+        mapping(&alternate, Some(SkinMappingTarget::Mesh(attachment))),
     )?;
     assert_eq!(
         editor
@@ -981,8 +981,8 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
             .skeletal_document()
             .rig()
             .unwrap()
-            .attachments
-            .len(),
+            .members()
+            .count(),
         2
     );
     editor.execute(EditorCommand::Undo)?;
@@ -1087,18 +1087,14 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
     let inherited = frame(editor.document().unwrap());
     assert!(draw(&inherited, brown).indices.is_empty());
     close(&draw(&inherited, blue).positions, &expected);
-    let old_attachment = editor
-        .document()
-        .unwrap()
-        .skeletal_document()
-        .rig()
-        .unwrap()
-        .attachments
-        .iter()
-        .find(|a| &a.mesh_id == brown)
-        .unwrap()
-        .id
-        .clone();
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .slot_for_mesh(brown)
+            .is_some()
+    );
     edit(
         &mut editor,
         RigEdit::SetSkinMapping {
@@ -1109,14 +1105,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
         },
     )?;
     let moved = editor.document().unwrap().skeletal_document();
-    assert!(
-        moved
-            .rig()
-            .unwrap()
-            .attachments
-            .iter()
-            .any(|a| a.id == old_attachment && a.slot_id == second_slot.id)
-    );
+    assert_eq!(moved.slot_for_mesh(brown).unwrap().id, second_slot.id);
     assert_eq!(moved.mesh(brown).unwrap().parent(), warp.id);
     editor.execute(EditorCommand::Undo)?;
     editor.execute(EditorCommand::Undo)?;
@@ -1428,9 +1417,11 @@ fn cubism_import_can_author_native_bones_slots_skins_and_motion() -> anyhow::Res
     );
     assert_eq!(
         authored
-            .rig_attachment(&mapping.attachment_id)
+            .slot_member(&mapping.target_id)
             .unwrap()
-            .mesh_id,
+            .1
+            .mesh_id()
+            .unwrap(),
         mesh.id
     );
     let clip = SkeletalClip::bind_motion(&authored, &motion)?;

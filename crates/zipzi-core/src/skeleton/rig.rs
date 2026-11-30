@@ -25,6 +25,7 @@ pub struct RigPoseChannels {
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub colors: HashMap<String, [f32; 4]>,
     pub draw_order: std::collections::BTreeMap<String, i32>,
+    pub source_deforms: HashMap<String, Vec<f32>>,
     pub deforms: HashMap<String, Vec<f32>>,
 }
 
@@ -37,6 +38,7 @@ pub struct SlotSelection<'a> {
 
 #[derive(Debug, Clone)]
 struct SlotPlan {
+    members: Vec<MemberPlan>,
     id: String,
     draw_order: i32,
     bone: usize,
@@ -45,7 +47,7 @@ struct SlotPlan {
 }
 
 #[derive(Debug, Clone)]
-struct AttachmentPlan {
+struct MemberPlan {
     id: String,
     timeline: String,
     setup_frame: usize,
@@ -53,7 +55,6 @@ struct AttachmentPlan {
     mesh: Option<usize>,
     uses_slot_space: bool,
     control: Option<super::ControlShape>,
-    slot: usize,
     skinning: Option<super::skinning::PreparedSkinning>,
 }
 
@@ -61,7 +62,7 @@ struct AttachmentPlan {
 struct MeshSkinningPlan {
     bind_source: std::sync::Weak<super::MeshSkinning>,
     skinning: super::skinning::PreparedSkinning,
-    attachment_source: Option<String>,
+    deform_source: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -72,7 +73,7 @@ struct PreparedSequenceFrame {
     positions: Option<Vec<Vec2>>,
 }
 
-impl AttachmentPlan {
+impl MemberPlan {
     fn frame(&self, channels: Option<&RigPoseChannels>) -> Option<&PreparedSequenceFrame> {
         if self.sequence.is_empty() {
             return None;
@@ -86,12 +87,12 @@ impl AttachmentPlan {
 }
 
 /// Local geometry supplied by the active image sequence and imported deform track.
-pub struct AttachmentGeometry<'a> {
+pub struct RigidMeshGeometry<'a> {
     positions: Option<&'a [Vec2]>,
     offsets: Option<&'a [f32]>,
 }
 
-impl AttachmentGeometry<'_> {
+impl RigidMeshGeometry<'_> {
     pub fn position(&self, index: usize, setup: Vec2, shaped: Vec2) -> Vec2 {
         let mut p = self.positions.map_or(shaped, |positions| {
             let frame = positions[index];
@@ -122,11 +123,10 @@ pub struct PreparedRig {
 struct RigLayout {
     solvers: Vec<super::constraints::Solver>,
     mesh_skinning: Vec<Option<MeshSkinningPlan>>,
-    mesh_attachments: Vec<Option<usize>>,
+    mesh_members: Vec<Option<(usize, usize)>>,
     slot_indices: HashMap<String, usize>,
     slots: Vec<SlotPlan>,
     placeholders: HashMap<String, (usize, usize)>,
-    attachments: Vec<AttachmentPlan>,
     skin_indices: HashMap<String, usize>,
     skins: Vec<HashMap<usize, usize>>,
     default_skin: Option<usize>,
@@ -225,7 +225,7 @@ impl PreparedRig {
                         binding,
                         &bone_indices,
                     )?,
-                    attachment_source: None,
+                    deform_source: None,
                 });
             }
         }
@@ -256,6 +256,7 @@ impl PreparedRig {
                 })
                 .transpose()?;
             slots.push(SlotPlan {
+                members: Vec::with_capacity(slot.members.len()),
                 draw_order: slot.draw_order,
                 id: slot.id.clone(),
                 bone,
@@ -274,152 +275,143 @@ impl PreparedRig {
                 })
                 .collect::<HashMap<_, _>>()
         });
-        let mut attachment_indices = HashMap::new();
-        let mut meshes = HashSet::new();
-        let deformed_attachments: HashSet<_> = doc
+        let mut member_indices = HashMap::new();
+        let source_deform_targets: HashSet<_> = doc
             .skeletal_motions()
-            .flat_map(|motion| motion.channels.deforms.keys())
+            .flat_map(|motion| motion.channels.source_deforms.keys().map(String::as_str))
             .collect();
-        let mut mesh_attachments = vec![None; mesh_indices.len()];
-        let mut attachments = Vec::with_capacity(rig.attachments.len());
-        for (i, attachment) in rig.attachments.iter().enumerate() {
-            let &slot = slot_indices
-                .get(&attachment.slot_id)
-                .ok_or_else(|| invalid("Unknown attachment slot", &attachment.slot_id))?;
-            let id = attachment.mesh_id.as_str();
-            if let Some(ctrl) = rig.controls.get(&attachment.id) {
-                if !id.is_empty()
-                    || ctrl
+        let mut mesh_members = vec![None; mesh_indices.len()];
+        for (slot, owner) in rig.slots.iter().enumerate() {
+            for (local_index, member) in owner.members.iter().enumerate() {
+                let id = member.target_id();
+                if member_indices.insert(id, (slot, local_index)).is_some() {
+                    return Err(invalid("Duplicate slot member", id));
+                }
+                if let Some(ctrl) = member.control() {
+                    if ctrl
                         .vertices
                         .iter()
                         .any(|p| !p.x.is_finite() || !p.y.is_finite())
-                {
-                    return Err(invalid("Invalid control attachment", &attachment.id));
-                }
-                if let super::ControlKind::Path {
-                    closed,
-                    constant_speed,
-                    lengths,
-                } = &ctrl.kind
-                {
-                    let n = ctrl.vertices.len();
-                    let curves = n / 3 - usize::from(!closed && n >= 3);
-                    if n % 3 != 0
-                        || curves == 0
-                        || (!constant_speed && lengths.len() < curves)
-                        || lengths.iter().any(|v| !v.is_finite() || *v < 0.)
-                        || lengths.windows(2).any(|w| w[1] < w[0])
                     {
-                        return Err(invalid("Invalid path", &attachment.id));
+                        return Err(invalid("Invalid control attachment", id));
                     }
-                }
-                let skinning = ctrl
-                    .skinning
-                    .as_ref()
-                    .map(|v| {
-                        super::skinning::PreparedSkinning::new(
-                            &attachment.id,
-                            &ctrl.vertex_ids,
-                            v,
-                            &bone_indices,
-                        )
-                    })
-                    .transpose()?;
-                attachment_indices.insert(attachment.id.as_str(), i);
-                attachments.push(AttachmentPlan {
-                    id: attachment.id.clone(),
-                    timeline: attachment.id.clone(),
-                    sequence: vec![],
-                    setup_frame: 0,
-                    mesh: None,
-                    uses_slot_space: false,
-                    control: Some(ctrl.clone()),
-                    slot,
-                    skinning,
-                });
-                continue;
-            }
-            let mesh = doc
-                .get_mesh(id)
-                .ok_or_else(|| invalid("Missing attachment mesh", id))?;
-            let part = rig
-                .bone_part(&rig.slots[slot].bone_id)
-                .expect("slot bone owner");
-            if !meshes.insert(id) || mesh.part_id != part {
-                return Err(invalid(
-                    "Attachment needs its own mesh in the slot bone's Part",
-                    id,
-                ));
-            }
-            if grouped_meshes
-                .as_ref()
-                .is_some_and(|groups| groups.get(id) != Some(&part))
-            {
-                return Err(invalid(
-                    "Attachment must draw in the slot bone's Part group",
-                    id,
-                ));
-            }
-            let uses_slot_space = mesh.parent() == rig.slots[slot].bone_id;
-            let timeline = rig
-                .timeline_sources
-                .get(&attachment.id)
-                .unwrap_or(&attachment.id);
-            let mesh_slot = *mesh_indices
-                .get(id)
-                .ok_or_else(|| invalid("Missing mesh in document order", id))?;
-            mesh_attachments[mesh_slot] = Some(i);
-            if let Some(plan) = &mut mesh_skinning[mesh_slot] {
-                plan.attachment_source = Some(timeline.clone());
-            } else if (rig.attachment_has_static_positions(attachment)
-                || deformed_attachments.contains(timeline))
-                && !uses_slot_space
-            {
-                return Err(invalid(
-                    "Deform keys or sequence positions require the original attachment space",
-                    id,
-                ));
-            }
-            attachment_indices.insert(attachment.id.as_str(), i);
-            let mut sequence = Vec::new();
-            let mut setup_frame = 0;
-            if let Some(seq) = rig.sequences.get(&attachment.id) {
-                if seq.setup >= seq.frames.len() {
-                    return Err(invalid("Invalid sequence setup frame", id));
-                }
-                setup_frame = seq.setup;
-                for f in &seq.frames {
-                    let page = doc
-                        .asset_order()
-                        .iter()
-                        .position(|k| *k == f.asset)
-                        .ok_or_else(|| invalid("Missing sequence page", &f.asset))?;
-                    let valid = |v: &[Vec2]| {
-                        v.len() == mesh.vertex_ids.len()
-                            && v.iter().all(|p| p.x.is_finite() && p.y.is_finite())
-                    };
-                    if !valid(&f.uvs) || f.positions.as_deref().is_some_and(|p| !valid(p)) {
-                        return Err(invalid("Invalid sequence geometry", id));
+                    if let super::ControlKind::Path {
+                        closed,
+                        constant_speed,
+                        lengths,
+                    } = &ctrl.kind
+                    {
+                        let n = ctrl.vertices.len();
+                        let curves = n / 3 - usize::from(!closed && n >= 3);
+                        if n % 3 != 0
+                            || curves == 0
+                            || (!constant_speed && lengths.len() < curves)
+                            || lengths.iter().any(|v| !v.is_finite() || *v < 0.)
+                            || lengths.windows(2).any(|w| w[1] < w[0])
+                        {
+                            return Err(invalid("Invalid path", id));
+                        }
                     }
-                    sequence.push(PreparedSequenceFrame {
-                        page: page as i32,
-                        asset: f.asset.clone(),
-                        uvs: f.uvs.clone().into(),
-                        positions: f.positions.clone(),
+                    let skinning = ctrl
+                        .skinning
+                        .as_ref()
+                        .map(|v| {
+                            super::skinning::PreparedSkinning::new(
+                                id,
+                                &ctrl.vertex_ids,
+                                v,
+                                &bone_indices,
+                            )
+                        })
+                        .transpose()?;
+                    slots[slot].members.push(MemberPlan {
+                        id: id.to_owned(),
+                        timeline: id.to_owned(),
+                        sequence: vec![],
+                        setup_frame: 0,
+                        mesh: None,
+                        uses_slot_space: false,
+                        control: Some(ctrl.clone()),
+                        skinning,
                     });
+                    continue;
                 }
+                let mesh = doc
+                    .get_mesh(id)
+                    .ok_or_else(|| invalid("Missing attachment mesh", id))?;
+                let part = rig
+                    .bone_part(&rig.slots[slot].bone_id)
+                    .expect("slot bone owner");
+                if mesh.part_id != part {
+                    return Err(invalid(
+                        "Attachment needs its own mesh in the slot bone's Part",
+                        id,
+                    ));
+                }
+                if grouped_meshes
+                    .as_ref()
+                    .is_some_and(|groups| groups.get(id) != Some(&part))
+                {
+                    return Err(invalid(
+                        "Attachment must draw in the slot bone's Part group",
+                        id,
+                    ));
+                }
+                let uses_slot_space = mesh.parent() == rig.slots[slot].bone_id;
+                let timeline = member.deform_source();
+                let mesh_slot = *mesh_indices
+                    .get(id)
+                    .ok_or_else(|| invalid("Missing mesh in document order", id))?;
+                mesh_members[mesh_slot] = Some((slot, local_index));
+                if let Some(plan) = &mut mesh_skinning[mesh_slot] {
+                    plan.deform_source = Some(timeline.to_owned());
+                } else if (member.has_frame_positions() || source_deform_targets.contains(timeline))
+                    && !uses_slot_space
+                {
+                    return Err(invalid(
+                        "Deform keys or sequence positions require the original attachment space",
+                        id,
+                    ));
+                }
+                let mut sequence = Vec::new();
+                let mut setup_frame = 0;
+                if let Some(seq) = member.sequence() {
+                    if seq.setup >= seq.frames.len() {
+                        return Err(invalid("Invalid sequence setup frame", id));
+                    }
+                    setup_frame = seq.setup;
+                    for f in &seq.frames {
+                        let page = doc
+                            .asset_order()
+                            .iter()
+                            .position(|k| *k == f.asset)
+                            .ok_or_else(|| invalid("Missing sequence page", &f.asset))?;
+                        let valid = |v: &[Vec2]| {
+                            v.len() == mesh.vertex_ids.len()
+                                && v.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+                        };
+                        if !valid(&f.uvs) || f.positions.as_deref().is_some_and(|p| !valid(p)) {
+                            return Err(invalid("Invalid sequence geometry", id));
+                        }
+                        sequence.push(PreparedSequenceFrame {
+                            page: page as i32,
+                            asset: f.asset.clone(),
+                            uvs: f.uvs.clone().into(),
+                            positions: f.positions.clone(),
+                        });
+                    }
+                }
+                slots[slot].members.push(MemberPlan {
+                    timeline: timeline.to_owned(),
+                    sequence,
+                    setup_frame,
+                    id: id.to_owned(),
+                    uses_slot_space,
+                    mesh: Some(mesh_slot),
+                    control: None,
+                    skinning: None,
+                });
             }
-            attachments.push(AttachmentPlan {
-                timeline: timeline.clone(),
-                sequence,
-                setup_frame,
-                id: attachment.id.clone(),
-                uses_slot_space,
-                mesh: Some(mesh_slot),
-                control: None,
-                slot,
-                skinning: None,
-            });
         }
         let mut skin_indices = HashMap::new();
         let mut skins = Vec::with_capacity(rig.skins.len());
@@ -433,12 +425,12 @@ impl PreparedRig {
                 let &(owner, key) = placeholders
                     .get(&entry.placeholder_id)
                     .ok_or_else(|| invalid("Unknown skin placeholder", &entry.placeholder_id))?;
-                let &attachment = attachment_indices
-                    .get(entry.attachment_id.as_str())
-                    .ok_or_else(|| invalid("Unknown skin attachment", &entry.attachment_id))?;
+                let &(member_owner, member_index) = member_indices
+                    .get(entry.target_id.as_str())
+                    .ok_or_else(|| invalid("Unknown skin attachment", &entry.target_id))?;
                 if owner != slot
-                    || attachments[attachment].slot != slot
-                    || entries.insert(key, attachment).is_some()
+                    || member_owner != slot
+                    || entries.insert(key, member_index).is_some()
                 {
                     return Err(invalid("Conflicting skin entry", &entry.placeholder_id));
                 }
@@ -497,10 +489,8 @@ impl PreparedRig {
             skin_bones[s].sort_unstable();
             skin_bones[s].dedup();
         }
-        for (id, source) in &rig.timeline_sources {
-            if !attachment_indices.contains_key(id.as_str())
-                || !attachment_indices.contains_key(source.as_str())
-            {
+        for source in rig.members().filter_map(|m| m.timeline_source()) {
+            if !member_indices.contains_key(source) {
                 return Err(invalid("Unknown linked attachment", source));
             }
         }
@@ -517,11 +507,10 @@ impl PreparedRig {
             required,
             skin_bones,
             mesh_skinning,
-            mesh_attachments,
+            mesh_members,
             slot_indices,
             slots,
             placeholders,
-            attachments,
             skins,
             skin_indices,
             default_skin,
@@ -555,9 +544,8 @@ impl PreparedRig {
         Ok(prepared)
     }
 
-    /// Attachment indices in setup slot order, including None for empty slots.
-    /// Both tables use author order in the owning document snapshot.
-    pub fn slot_attachments(
+    /// Selected member index within each Slot, in document Slot order.
+    pub fn slot_members(
         &self,
         skin_id: Option<&str>,
         slots: &[SlotSelection<'_>],
@@ -567,7 +555,8 @@ impl PreparedRig {
         Ok(result)
     }
 
-    pub fn pose_attachments(&self, pose: RigPoseInput<'_>) -> Result<Vec<Option<usize>>, Status> {
+    /// Selected member within each Slot after applying the pose's Skin layers and switches.
+    pub fn pose_members(&self, pose: RigPoseInput<'_>) -> Result<Vec<Option<usize>>, Status> {
         let mut out = Vec::new();
         self.select(
             pose.skin_id,
@@ -698,7 +687,7 @@ impl PreparedRig {
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
         let mut effects = vec![BoneConstraintEffect::None; self.lengths.len()];
         if !self.layout.solvers.is_empty() {
-            let selected = self.pose_attachments(pose)?;
+            let selected = self.pose_members(pose)?;
             let active = self.active_bones(pose)?;
             for solver in &self.layout.solvers {
                 solver.mark_bone_constraint_effects(pose, self, &selected, &active, &mut effects);
@@ -707,9 +696,9 @@ impl PreparedRig {
         Ok(effects)
     }
 
-    pub(super) fn has_path(&self, attachment: Option<usize>) -> bool {
-        attachment
-            .and_then(|i| self.layout.attachments[i].control.as_ref())
+    pub(super) fn has_path(&self, slot: usize, member: Option<usize>) -> bool {
+        member
+            .and_then(|i| self.layout.slots[slot].members[i].control.as_ref())
             .is_some_and(|shape| matches!(shape.kind, super::ControlKind::Path { .. }))
     }
 
@@ -719,7 +708,7 @@ impl PreparedRig {
         self.mark_ancestors(bone, &mut needed);
         if !self.layout.solvers.is_empty() {
             let pose = RigPoseInput::default();
-            let selected = self.pose_attachments(pose)?;
+            let selected = self.pose_members(pose)?;
             let active = self.active_bones(pose)?;
             for solver in self.layout.solvers.iter().rev() {
                 solver.mark_setup_inputs(self, &selected, &active, &mut needed);
@@ -747,7 +736,7 @@ impl PreparedRig {
     ) {
         self.mark_ancestors(self.slot_bone(slot), needed);
         if let Some(skinning) =
-            selected[slot].and_then(|i| self.layout.attachments[i].skinning.as_ref())
+            selected[slot].and_then(|i| self.layout.slots[slot].members[i].skinning.as_ref())
         {
             for bone in skinning.bone_indices() {
                 self.mark_ancestors(bone, needed);
@@ -768,14 +757,14 @@ impl PreparedRig {
         let Some(i) = selected[target] else {
             return Ok(None);
         };
-        let a = &self.layout.attachments[i];
+        let a = &self.layout.slots[target].members[i];
         let Some(shape) = &a.control else {
             return Ok(None);
         };
         let slot = worlds[self.layout.slots[target].bone];
         let mut points = shape.vertices.clone();
         let offsets = channels
-            .and_then(|c| c.deforms.get(&a.timeline))
+            .and_then(|c| c.source_deforms.get(&a.timeline))
             .map(Vec::as_slice);
         let points = if let Some(skinning) = &a.skinning {
             skinning.apply(
@@ -845,7 +834,7 @@ impl PreparedRig {
                 locals,
                 worlds,
             };
-            let selected = self.pose_attachments(input)?;
+            let selected = self.pose_members(input)?;
             let active = self.active_bones(input)?;
             for solver in &self.layout.solvers {
                 solver.apply(
@@ -889,23 +878,23 @@ impl PreparedRig {
         Ok(worlds)
     }
     /// Resolve imported contributions before applying native Mesh keys and its space parent.
-    pub fn rigid_attachment_geometry<'a>(
+    pub fn rigid_mesh_geometry<'a>(
         &'a self,
         mesh: usize,
         vertex_count: usize,
         channels: Option<&'a RigPoseChannels>,
-    ) -> Result<Option<AttachmentGeometry<'a>>, Status> {
-        let Some(attachment) = self.layout.mesh_attachments.get(mesh).copied().flatten() else {
+    ) -> Result<Option<RigidMeshGeometry<'a>>, Status> {
+        let Some((slot, member)) = self.layout.mesh_members.get(mesh).copied().flatten() else {
             return Ok(None);
         };
         // Skinned meshes use bone-local bind points, including on sequence frames.
         if self.layout.mesh_skinning[mesh].is_some() {
             return Ok(None);
         }
-        let plan = &self.layout.attachments[attachment];
+        let plan = &self.layout.slots[slot].members[member];
         let positions = plan.frame(channels).and_then(|f| f.positions.as_deref());
         let offsets = channels
-            .and_then(|c| c.deforms.get(&plan.timeline))
+            .and_then(|c| c.source_deforms.get(&plan.timeline))
             .map(Vec::as_slice);
         if positions.is_none() && offsets.is_none() {
             return Ok(None);
@@ -918,7 +907,7 @@ impl PreparedRig {
         {
             return Err(Status::error("INVALID_DEFORM", &plan.id));
         }
-        Ok(Some(AttachmentGeometry { positions, offsets }))
+        Ok(Some(RigidMeshGeometry { positions, offsets }))
     }
 
     /// Apply skeletal geometry before the mesh's ordinary space parent and Glue.
@@ -931,7 +920,7 @@ impl PreparedRig {
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
         if let Some(geometry) =
-            self.rigid_attachment_geometry(slot, mesh.vertex_ids.len(), channels)?
+            self.rigid_mesh_geometry(slot, mesh.vertex_ids.len(), channels)?
         {
             for (index, point) in positions.iter_mut().enumerate() {
                 *point = geometry.position(index, mesh.base_positions[index], *point);
@@ -961,7 +950,10 @@ impl PreparedRig {
             .as_ref()
             .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?;
         let offsets = [
-            plan.attachment_source.as_deref().and_then(offsets),
+            plan.deform_source
+                .as_ref()
+                .and_then(|id| channels?.source_deforms.get(id))
+                .map(Vec::as_slice),
             offsets(&mesh.id),
         ];
         if plan.bind_source.as_ptr() == Arc::as_ptr(binding)
@@ -988,8 +980,7 @@ impl PreparedRig {
     }
 
     pub(crate) fn mesh_slot(&self, mesh: usize) -> Option<usize> {
-        let attachment = self.layout.mesh_attachments[mesh]?;
-        Some(self.layout.attachments[attachment].slot)
+        self.layout.mesh_members[mesh].map(|(slot, _)| slot)
     }
 
     pub(crate) fn sample_slot_orders(
@@ -1028,44 +1019,45 @@ impl PreparedRig {
         scratch.inactive_meshes.clear();
         scratch.inactive_meshes.resize(frame.drawables.len(), false);
         let channels = input.channels;
-        frame.slot_attachments.clone_from(&scratch.selected);
-        for (i, plan) in self.layout.attachments.iter().enumerate() {
-            let Some(mesh) = plan.mesh else { continue };
-            let slot = &self.layout.slots[plan.slot];
-            let d = &mut frame.drawables[mesh];
-            let active = scratch.selected[plan.slot] == Some(i);
-            d.enabled &= active;
-            if !active {
-                // Keep vertex slots and mask references stable across skin switches. No
-                // triangles contribute to a mask and Glue ignores the omitted attachment.
-                d.visible = false;
-                d.opacity = 0.;
-                scratch.inactive_meshes[mesh] = true;
-                d.indices = scratch.empty_indices.clone();
-                if !include_hidden {
-                    d.positions.fill(Vec2::default());
-                    continue;
+        frame.slot_members.clone_from(&scratch.selected);
+        for (slot_index, slot) in self.layout.slots.iter().enumerate() {
+            for (i, plan) in slot.members.iter().enumerate() {
+                let Some(mesh) = plan.mesh else { continue };
+                let d = &mut frame.drawables[mesh];
+                let active = scratch.selected[slot_index] == Some(i);
+                d.enabled &= active;
+                if !active {
+                    // Keep vertex slots and mask references stable across skin switches. No
+                    // triangles contribute to a mask and Glue ignores the omitted attachment.
+                    d.visible = false;
+                    d.opacity = 0.;
+                    scratch.inactive_meshes[mesh] = true;
+                    d.indices = scratch.empty_indices.clone();
+                    if !include_hidden {
+                        d.positions.fill(Vec2::default());
+                        continue;
+                    }
                 }
-            }
-            let color = channels
-                .and_then(|ch| ch.colors.get(&slot.id))
-                .unwrap_or(&slot.color);
-            d.opacity *= color[3];
-            d.visible &= d.opacity != 0.;
-            for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {
-                *out *= factor;
-            }
-            if d.enabled || include_hidden {
-                if let Some(f) = plan.frame(channels) {
-                    d.texture_asset_id.clone_from(&f.asset);
-                    d.texture_slot = f.page;
-                    d.uvs = f.uvs.clone();
+                let color = channels
+                    .and_then(|ch| ch.colors.get(&slot.id))
+                    .unwrap_or(&slot.color);
+                d.opacity *= color[3];
+                d.visible &= d.opacity != 0.;
+                for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {
+                    *out *= factor;
                 }
-                if d.positions
-                    .iter()
-                    .any(|p| !p.x.is_finite() || !p.y.is_finite())
-                {
-                    return Err(Status::error("INVALID_BONE_POSE", &d.id));
+                if d.enabled || include_hidden {
+                    if let Some(f) = plan.frame(channels) {
+                        d.texture_asset_id.clone_from(&f.asset);
+                        d.texture_slot = f.page;
+                        d.uvs = f.uvs.clone();
+                    }
+                    if d.positions
+                        .iter()
+                        .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                    {
+                        return Err(Status::error("INVALID_BONE_POSE", &d.id));
+                    }
                 }
             }
         }

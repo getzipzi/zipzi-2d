@@ -289,7 +289,7 @@ pub enum Command {
     PutMesh {
         value: Mesh,
     },
-    /// Replace or remove a Mesh's skinning independently of attachments and slots.
+    /// Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.
     SetMeshSkinning {
         mesh: String,
         binding: Option<crate::skeleton::MeshSkinning>,

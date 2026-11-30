@@ -58,13 +58,16 @@ pub(crate) fn inspect_with_animation(
                 ),
             );
         }
-        for attachment in rig.attachments.iter().filter(|a| !a.mesh_id.is_empty()) {
+        for (slot, mesh) in rig
+            .slot_members()
+            .filter_map(|(slot, m)| Some((slot, m.mesh_id()?)))
+        {
             loss(
-                &attachment.id,
+                mesh,
                 "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE",
                 &format!(
                     "Cubism cannot select mesh {} through slot {}",
-                    attachment.mesh_id, attachment.slot_id
+                    mesh, slot.id
                 ),
             );
         }

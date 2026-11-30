@@ -40,7 +40,7 @@ impl BoneDisplay {
     pub const DEFAULT_RGBA: u32 = 0x989898ff;
 }
 
-/// Spine import and v25–v34 decoding payload.
+/// Legacy decoding payload for v25–v34.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Rig {
     pub id: String,
@@ -84,10 +84,6 @@ impl Rig {
 pub struct Skeleton {
     #[serde(skip)]
     pub bone_parts: std::collections::BTreeMap<String, PartId>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub sequences: Arc<std::collections::BTreeMap<String, AttachmentSequence>>,
-    #[serde(default)]
-    pub timeline_sources: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub skin_required: Vec<String>,
     #[serde(default)]
@@ -105,11 +101,6 @@ pub struct Skeleton {
     pub default_skin_id: Option<String>,
     #[serde(default)]
     pub setup_skins: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub region_attachments: Vec<String>,
-    pub attachments: crate::SharedVec<Attachment>,
-    #[serde(default)]
-    pub controls: Arc<std::collections::BTreeMap<String, ControlShape>>,
 }
 
 impl Skeleton {
@@ -124,28 +115,39 @@ impl Skeleton {
             .and_then(|slot| self.bone_part(&slot.bone_id))
     }
 
-    /// Imported sequence positions use the original attachment space.
-    pub fn attachment_has_static_positions(&self, attachment: &Attachment) -> bool {
-        self.sequences
-            .get(&attachment.id)
-            .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
+    pub fn slot_members(&self) -> impl Iterator<Item = (&Slot, &SlotMember)> {
+        self.slots
+            .iter()
+            .flat_map(|slot| slot.members.iter().map(move |m| (slot, m)))
     }
 
-    /// An unused mesh attachment can change slots without rewriting skin or animation data.
-    pub fn can_transfer_attachment(&self, a: &Attachment, has_animated_positions: bool) -> bool {
-        !a.mesh_id.is_empty()
+    pub fn members(&self) -> impl Iterator<Item = &SlotMember> {
+        self.slots.iter().flat_map(|slot| &slot.members)
+    }
+
+    pub fn slot_member(&self, id: &str) -> Option<(&Slot, &SlotMember)> {
+        self.slots.iter().find_map(|slot| {
+            slot.members
+                .iter()
+                .find(|member| member.target_id() == id)
+                .map(|member| (slot, member))
+        })
+    }
+
+    pub fn can_transfer_member(&self, member: &SlotMember, animated: bool) -> bool {
+        let id = member.target_id();
+        member.mesh_id().is_some()
+            && !animated
+            && member.sequence().is_none()
+            && member.timeline_source().is_none()
             && !self
                 .skins
                 .iter()
-                .flat_map(|s| &s.entries)
-                .any(|e| e.attachment_id == a.id)
-            && !self.attachment_has_static_positions(a)
-            && !has_animated_positions
-            && !self.sequences.contains_key(&a.id)
+                .flat_map(|skin| &skin.entries)
+                .any(|entry| entry.target_id == id)
             && !self
-                .timeline_sources
-                .iter()
-                .any(|(target, source)| target == &a.id || source == &a.id)
+                .members()
+                .any(|other| other.timeline_source() == Some(id))
     }
 
     pub fn bone(&self, id: &str) -> Option<&Bone> {
@@ -164,7 +166,11 @@ impl Skeleton {
                     .flat_map(|s| s.placeholders.iter().map(|v| v.id.as_str())),
             )
             .chain(self.skins.iter().map(|v| v.id.as_str()))
-            .chain(self.attachments.iter().map(|v| v.id.as_str()))
+            .chain(
+                self.members()
+                    .filter(|m| m.control().is_some())
+                    .map(SlotMember::target_id),
+            )
     }
 }
 
@@ -178,6 +184,8 @@ impl Skeleton {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct Slot {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: crate::SharedVec<SlotMember>,
     pub id: String,
     /// Setup drawing priority within the owning Part's drawing group.
     #[serde(default)]
@@ -190,6 +198,85 @@ pub struct Slot {
     pub placeholders: Vec<Placeholder>,
     pub setup_placeholder_id: Option<String>,
     pub color: [f32; 4],
+}
+
+/// Slot-owned candidates. Mesh members reference an existing drawable directly.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub enum SlotMember {
+    Mesh {
+        mesh_id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        region: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sequence: Option<AttachmentSequence>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeline_source: Option<String>,
+    },
+    Control {
+        id: String,
+        name: String,
+        shape: ControlShape,
+    },
+}
+
+impl SlotMember {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Mesh { name, .. } | Self::Control { name, .. } => name,
+        }
+    }
+    pub fn mesh_id(&self) -> Option<&str> {
+        match self {
+            Self::Mesh { mesh_id, .. } => Some(mesh_id),
+            _ => None,
+        }
+    }
+    pub fn control(&self) -> Option<&ControlShape> {
+        match self {
+            Self::Control { shape, .. } => Some(shape),
+            _ => None,
+        }
+    }
+    pub fn sequence(&self) -> Option<&AttachmentSequence> {
+        match self {
+            Self::Mesh { sequence, .. } => sequence.as_ref(),
+            _ => None,
+        }
+    }
+    pub fn timeline_source(&self) -> Option<&str> {
+        match self {
+            Self::Mesh {
+                timeline_source, ..
+            } => timeline_source.as_deref(),
+            _ => None,
+        }
+    }
+    pub fn deform_source(&self) -> &str {
+        self.timeline_source().unwrap_or_else(|| self.target_id())
+    }
+    pub fn has_frame_positions(&self) -> bool {
+        self.sequence().is_some_and(|sequence| {
+            sequence
+                .frames
+                .iter()
+                .any(|frame| frame.positions.is_some())
+        })
+    }
+    pub fn target_id(&self) -> &str {
+        match self {
+            Self::Mesh { mesh_id, .. } => mesh_id,
+            Self::Control { id, .. } => id,
+        }
+    }
 }
 
 #[derive(
@@ -233,7 +320,8 @@ pub struct Skin {
 pub struct SkinEntry {
     pub slot_id: String,
     pub placeholder_id: String,
-    pub attachment_id: String,
+    #[serde(alias = "attachment_id")]
+    pub target_id: String,
 }
 
 /// A Skin and the optional members it activates.
@@ -250,44 +338,6 @@ pub struct SkinRecord {
     pub skin: Skin,
     pub bones: Option<Vec<String>>,
     pub constraints: Option<Vec<String>>,
-}
-
-/// Geometry and playback inputs associated with one skeletal attachment.
-#[derive(
-    Serialize,
-    Deserialize,
-    Clone,
-    Debug,
-    PartialEq,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-pub struct RigAttachmentRecord {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub region: bool,
-    pub attachment: Attachment,
-    pub control: Option<ControlShape>,
-    pub sequence: Option<AttachmentSequence>,
-    pub timeline_source: Option<String>,
-}
-
-/// Associates drawable geometry or a control shape with a slot.
-#[derive(
-    Serialize,
-    Deserialize,
-    Clone,
-    Debug,
-    PartialEq,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-pub struct Attachment {
-    pub id: String,
-    pub name: String,
-    pub slot_id: String,
-    pub mesh_id: String,
-    /// Legacy import payload, consumed when the geometry enters the document.
-    pub weights: Option<Vec<WeightedVertex>>,
 }
 
 #[derive(
@@ -451,8 +501,6 @@ pub struct SkeletalRecords {
     pub slots: Vec<Slot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skins: Vec<SkinRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub attachments: Vec<RigAttachmentRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skeletal_constraints: Vec<RigConstraint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

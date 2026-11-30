@@ -235,7 +235,7 @@ impl DocumentBuilder {
             self.replace_motion(motion)?;
         }
         if let Some((attachment, sequence)) = changes.sequence {
-            self.replace_attachment_sequence(&attachment, sequence)?;
+            self.replace_member_sequence(&attachment, sequence)?;
         }
         Ok(())
     }
@@ -246,12 +246,7 @@ impl DocumentBuilder {
     pub(super) fn validate_attachment_layouts(&self) -> Result<(), Status> {
         let model = self.content.model();
         if let Some(rig) = model.rig() {
-            for attachment in rig
-                .attachments
-                .iter()
-                .filter(|attachment| !attachment.mesh_id.is_empty())
-            {
-                let id = &attachment.mesh_id;
+            for (id, member) in rig.members().filter_map(|m| Some((m.mesh_id()?, m))) {
                 let Some((old, new)) = self
                     .remapped_mesh_layouts
                     .get(id)
@@ -264,8 +259,8 @@ impl DocumentBuilder {
                 if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
                     continue;
                 }
-                let packed = model.attachment_has_animated_positions(rig, attachment);
-                let sequence = rig.sequences.contains_key(&attachment.id);
+                let packed = model.member_has_animated_positions(member);
+                let sequence = member.sequence().is_some();
                 if (packed || sequence) && old.vertex_ids != new.vertex_ids {
                     return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
                 }

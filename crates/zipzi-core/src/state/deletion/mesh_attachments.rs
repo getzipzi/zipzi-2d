@@ -10,7 +10,9 @@ impl DocumentBuilder {
         let ids: Vec<_> = report
             .removed
             .iter()
-            .filter(|r| r.object.kind == DeletionKind::RigAttachment)
+            .filter(|r| {
+                r.object.kind == DeletionKind::Mesh && self.slot_member(&r.object.id).is_some()
+            })
             .map(|r| r.object.id.clone())
             .collect();
         if ids.is_empty() {
@@ -27,10 +29,10 @@ impl DocumentBuilder {
             control.checkpoint()?;
             let mut skin = self.skin(id).expect("reviewed mapping owner").clone();
             skin.entries
-                .retain(|entry| !attachments.contains(entry.attachment_id.as_str()));
+                .retain(|entry| !attachments.contains(entry.target_id.as_str()));
             self.replace_skin(skin)?;
         }
-        self.remove_rig_attachment_records(&ids);
+        self.remove_slot_members(&ids);
         Ok(())
     }
 }
@@ -42,20 +44,30 @@ impl Model<'_> {
         report: &mut DeletionReport,
         control: &ConversionControl,
     ) -> Result<(), Status> {
-        let attachments: HashSet<_> = removed
-            .keys()
-            .filter(|o| o.kind == DeletionKind::RigAttachment)
-            .map(|o| o.id.as_str())
+        let Some(rig) = self.content.rig else {
+            return Ok(());
+        };
+        let attachments: HashSet<_> = rig
+            .slots
+            .iter()
+            .flat_map(|slot| &slot.members)
+            .filter_map(|member| match member {
+                crate::skeleton::SlotMember::Mesh { mesh_id, .. }
+                    if removed.contains_key(&object(DeletionKind::Mesh, mesh_id)) =>
+                {
+                    Some(mesh_id.as_str())
+                }
+                _ => None,
+            })
             .collect();
         if attachments.is_empty() {
             return Ok(());
         }
-        let rig = self.content.rig.expect("reviewed mesh attachment");
         let mut placeholders = HashSet::new();
         for skin in &rig.skins {
             for entry in &skin.entries {
                 control.checkpoint()?;
-                if attachments.contains(entry.attachment_id.as_str()) {
+                if attachments.contains(entry.target_id.as_str()) {
                     placeholders.insert(entry.placeholder_id.as_str());
                 }
             }
@@ -67,18 +79,25 @@ impl Model<'_> {
                 reason,
             });
         };
-        for (target, source) in rig.timeline_sources.iter() {
+        for (target, source) in rig
+            .members()
+            .filter_map(|m| Some((m.target_id(), m.timeline_source()?)))
+        {
             control.checkpoint()?;
-            if attachments.contains(source.as_str()) && !attachments.contains(target.as_str()) {
+            if attachments.contains(source) && !attachments.contains(target) {
                 block(
                     target,
                     format!("Linked attachment {target} uses the deform timeline of {source}"),
                 );
             }
         }
-        for id in rig.sequences.keys() {
+        for id in rig
+            .members()
+            .filter(|m| m.sequence().is_some())
+            .map(|m| m.target_id())
+        {
             control.checkpoint()?;
-            if attachments.contains(id.as_str()) {
+            if attachments.contains(id) {
                 block(id, format!("Attachment {id} owns an image sequence"));
             }
         }
@@ -95,6 +114,7 @@ impl Model<'_> {
                 .deforms
                 .keys()
                 .chain(channels.sequences.keys())
+                .chain(channels.source_deforms.keys())
                 .find(|target| {
                     attachments.contains(target.as_str())
                         || removed.contains_key(&object(DeletionKind::Mesh, target))

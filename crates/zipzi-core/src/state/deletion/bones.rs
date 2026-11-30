@@ -111,7 +111,10 @@ impl Model<'_> {
                 block(id, format!("Skin {id} activates bone {bone}"));
             }
         }
-        for (id, shape) in rig.controls.iter() {
+        for (id, shape) in rig
+            .members()
+            .filter_map(|m| Some((m.target_id(), m.control()?)))
+        {
             control.checkpoint()?;
             if let Some(bone) = shape
                 .skinning

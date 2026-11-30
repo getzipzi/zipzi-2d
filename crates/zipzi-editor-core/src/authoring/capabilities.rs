@@ -57,7 +57,7 @@ impl ObjectKind {
             Self::Bone => K::Bone,
             Self::Slot => K::Slot,
             Self::Skin => K::Skin,
-            Self::RigAttachment => K::RigAttachment,
+            Self::ControlShape => K::ControlShape,
             Self::RigConstraint => K::SkeletalConstraint,
             Self::Placeholder | Self::Document | Self::Unresolved => return None,
             Self::Part => K::Part,
@@ -106,7 +106,7 @@ impl ObjectKind {
             K::Bone => Self::Bone,
             K::Slot => Self::Slot,
             K::Skin => Self::Skin,
-            K::RigAttachment => Self::RigAttachment,
+            K::ControlShape => Self::ControlShape,
             K::SkeletalConstraint => Self::RigConstraint,
             K::CdiParameterGroup => Self::ParameterGroup,
             K::Part => Self::Part,
@@ -228,7 +228,7 @@ impl Document {
                     result.states.push((A::Delete, edit));
                 }
             }
-            ObjectKind::Skin | ObjectKind::RigAttachment | ObjectKind::RigConstraint => {
+            ObjectKind::Skin | ObjectKind::ControlShape | ObjectKind::RigConstraint => {
                 result.states.push((A::Inspect, C::Available));
             }
             ObjectKind::Part | ObjectKind::Parameter | ObjectKind::ParameterGroup => {

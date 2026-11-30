@@ -1144,9 +1144,8 @@ fn canvas_weighted_mesh_moves_only_the_selected_influence_in_native_and_imported
             .as_ref()
             .unwrap()
             .channels
-            .deforms
+            .source_deforms
             .iter()
-            .filter(|(id, _)| **id != mesh_id)
             .map(|(id, track)| (id.clone(), track.clone()))
             .collect::<Vec<_>>();
         if source == "Spine" {
@@ -1299,7 +1298,7 @@ fn canvas_weighted_mesh_moves_only_the_selected_influence_in_native_and_imported
                     .as_ref()
                     .unwrap()
                     .channels
-                    .deforms[id],
+                    .source_deforms[id],
                 track
             );
         }

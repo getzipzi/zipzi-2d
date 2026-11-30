@@ -268,7 +268,7 @@ impl HierarchyTreePanel {
                 Skeletal(K::Slot),
                 Mesh,
                 Skeletal(K::Placeholder),
-                Skeletal(K::RigAttachment),
+                Skeletal(K::ControlShape),
             ],
         }
     }
@@ -829,7 +829,7 @@ impl Render for HierarchyTreePanel {
                                                 Icon::new(match kind {
                                                     K::Slot => IconName::CircleDot,
                                                     K::Placeholder => IconName::SquareDashed,
-                                                    K::RigAttachment => IconName::Image,
+                                                    K::ControlShape => IconName::Image,
                                                     _ => IconName::Layers,
                                                 })
                                             }

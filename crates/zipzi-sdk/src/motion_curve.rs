@@ -1074,7 +1074,12 @@ fn scale_skeletal_times(
         update(&mut key.time)?;
         update(&mut key.delay)?;
     }
-    for key in clip.deforms.values_mut().flat_map(|track| &mut track.keys) {
+    for key in clip
+        .deforms
+        .values_mut()
+        .chain(clip.source_deforms.values_mut())
+        .flat_map(|track| &mut track.keys)
+    {
         update(&mut key.time)?;
         if let Some(curve) = &mut key.interpolation {
             curve_times(curve)?;

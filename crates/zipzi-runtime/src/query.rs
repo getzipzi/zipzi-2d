@@ -3,7 +3,7 @@ use crate::types::error;
 use serde::Serialize;
 use serde_json::{json, Value};
 use zipzi_contract::kernel::AssetRecord;
-use zipzi_contract::skeleton::{RigAttachmentRecord, RigConstraint, SkinRecord, Slot};
+use zipzi_contract::skeleton::{RigConstraint, SkinRecord, Slot, SlotMember};
 use zipzi_contract::{
     authoring::ObjectKind, document::*, kernel_wire::Query, model::*, physics_document::*,
 };
@@ -115,9 +115,9 @@ impl Record for SkinRecord {
     }
 }
 
-impl Record for RigAttachmentRecord {
+impl Record for SlotMember {
     fn id(&self) -> &str {
-        &self.attachment.id
+        self.target_id()
     }
     fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
         bounded(self, remaining)
@@ -142,10 +142,12 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
             .iter()
             .filter_map(|id| s.skeletal_constraint(id))),
         ObjectKind::Skin => iter!(s.skin_order().iter().filter_map(|id| s.skin_record(id))),
-        ObjectKind::RigAttachment => iter!(s
-            .rig_attachment_order()
+        ObjectKind::ControlShape => iter!(s
+            .slot_order()
             .iter()
-            .filter_map(|id| s.rig_attachment_record(id))),
+            .filter_map(|id| s.slot(id))
+            .flat_map(|slot| &slot.members)
+            .filter(|m| matches!(m, SlotMember::Control { .. }))),
         ObjectKind::Mesh => iter!(s.mesh_order().iter().filter_map(|id| s.mesh(id))),
         ObjectKind::MeshBinding => iter!(s.binding_order().iter().filter_map(|id| s.binding(id))),
         ObjectKind::SceneBinding => iter!(s
@@ -352,7 +354,7 @@ pub(crate) fn read(
         }
         Query::MeshPlacement { mesh } => {
             let value = s.mesh(&mesh).ok_or_else(|| error("MISSING_MESH", &mesh))?;
-            let slot = s.attachment_for_mesh(&mesh).map(|a| &a.slot_id);
+            let slot = s.slot_for_mesh(&mesh).map(|s| &s.id);
             bounded(
                 &json!({
                     "part": (!value.part_id.is_empty()).then_some(&value.part_id),
@@ -394,8 +396,10 @@ pub(crate) fn read(
                         s.skeletal_constraint(&address.id).map(|r| r as &dyn Record)
                     }
                     ObjectKind::Skin => s.skin_record(&address.id).map(|r| r as &dyn Record),
-                    ObjectKind::RigAttachment => s
-                        .rig_attachment_record(&address.id)
+                    ObjectKind::ControlShape => s
+                        .slot_member(&address.id)
+                        .map(|(_, m)| m)
+                        .filter(|m| matches!(m, SlotMember::Control { .. }))
                         .map(|r| r as &dyn Record),
                     ObjectKind::DrawOrderGroup => {
                         s.drawing_group(&address.id).map(|r| r as &dyn Record)
