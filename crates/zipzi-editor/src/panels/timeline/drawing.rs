@@ -185,12 +185,14 @@ mod hit_tests {
                     key_id: "last-step".into(),
                     end: point(2., 7.),
                     stepped: true,
+                    spine_bezier: None,
                     interior: vec![],
                 },
                 ScalarSegment {
                     key_id: "end".into(),
                     end: point(3., 10.),
                     stepped: false,
+                    spine_bezier: None,
                     interior: vec![point(2.5, 8.)],
                 },
             ]
@@ -655,7 +657,7 @@ fn bone_curve_points(
             });
         } else {
             let mut previous = left.time;
-            let ordered = segment.interior.iter().all(|point| {
+            let ordered = segment.samples(left).all(|point| {
                 let ordered = point.time > previous && point.time < segment.end.time;
                 previous = point.time;
                 ordered
@@ -663,9 +665,7 @@ fn bone_curve_points(
             if ordered {
                 points.extend(
                     segment
-                        .interior
-                        .iter()
-                        .copied()
+                        .samples(left)
                         .filter(|point| (start..=end).contains(&point.time)),
                 );
             } else {

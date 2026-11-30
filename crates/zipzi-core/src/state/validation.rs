@@ -203,7 +203,7 @@ impl Content {
             }
         } else {
             for clip in self.motions.shared_map().values() {
-                for id in motion_child_ids(clip) {
+                for id in clip.child_ids() {
                     admit(id)?;
                 }
             }

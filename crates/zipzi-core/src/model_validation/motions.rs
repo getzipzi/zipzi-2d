@@ -25,17 +25,7 @@ impl Model<'_> {
                 .values()
                 .filter(|other| other.id != clip.id)
             {
-                for track in &other.tracks {
-                    nested_elsewhere.insert(track.id.as_str());
-                    nested_elsewhere.extend(track.keys().map(|key| key.id.as_str()));
-                }
-                nested_elsewhere.extend(other.events.iter().map(|event| event.id.as_str()));
-                nested_elsewhere.extend(
-                    other
-                        .skeletal
-                        .iter()
-                        .flat_map(|s| s.channels.timeline_ids()),
-                );
+                nested_elsewhere.extend(other.child_ids());
             }
             if nested_elsewhere.contains(clip.id.as_str()) {
                 return Status::error("DUPLICATE_ID", &clip.id);

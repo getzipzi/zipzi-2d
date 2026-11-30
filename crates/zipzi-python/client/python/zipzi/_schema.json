@@ -19839,6 +19839,24 @@
             "kind": "sequence"
           },
           "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Original Spine time/value controls. Interior samples are derived during playback.",
+          "name": "spine_bezier",
+          "rust_name": "spine_bezier",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "MotionPoint"
+              },
+              "kind": "array",
+              "length": 2
+            },
+            "kind": "optional"
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",

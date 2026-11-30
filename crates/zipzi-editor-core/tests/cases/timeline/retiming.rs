@@ -144,8 +144,8 @@ fn retiming_candidates_use_the_baseline_and_publish_one_mixed_edit() -> anyhow::
 }
 
 #[test]
-fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reopen(
-) -> anyhow::Result<()> {
+fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reopen()
+-> anyhow::Result<()> {
     use std::sync::Arc;
     use zipzi_core::document::{
         MotionCurve, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
@@ -224,7 +224,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let mut changed = clip.clone();
     let track = &mut Arc::make_mut(&mut changed.skeletal.as_mut().unwrap().channels).scalars[0];
     let segments = Arc::make_mut(&mut track.curve.segments);
-    assert!(!segments[0].interior.is_empty());
+    assert!(segments[0].has_samples());
     editor_state
         .objects
         .entry(segments[1].key_id.clone())
@@ -306,6 +306,16 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let channels = &clip.skeletal.as_ref().unwrap().channels;
     let projection = editor.timeline_projection().unwrap();
     let recorded = editor.document().unwrap().skeletal_document();
+    let recorded_clip = recorded.motion(&motion_id).unwrap();
+    assert_eq!(recorded_clip.all_tracks().count(), 4);
+    for track in recorded_clip.all_tracks() {
+        let row_keys = &projection.tracks[track.id()].keys;
+        assert!(
+            track.keys().map(|key| (key.id, key.time)).eq(row_keys
+                .iter()
+                .map(|key| (key.reference.key_id.as_str(), key.time as f32)))
+        );
+    }
     let deform_track = &recorded
         .motion(&motion_id)
         .unwrap()
@@ -387,6 +397,19 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     assert_eq!(projection.events[0].time, 0.375);
 
     let state = editor.document().unwrap().skeletal_document();
+    let curve = &state
+        .motion(&motion_id)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .scalars[0]
+        .curve;
+    let controls = curve.segments[0].spine_bezier.unwrap();
+    assert_eq!(controls.map(|p| p.value), [1.1, 14.]);
+    assert!((controls[0].time - 0.27).abs() < 1e-6);
+    assert!((controls[1].time - 0.465).abs() < 1e-6);
     let bound = zipzi_animation::skeletal::SkeletalClip::bind_motion(&state, &motion_id)?;
     assert!((bound.sample(0.6)?.locals[0].x - original_x).abs() < 1e-5);
     assert!(bound.sample(0.6)?.slots[0].placeholder_id.is_some());

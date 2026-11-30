@@ -242,7 +242,6 @@ fn compile_points(
         .first()
         .ok_or_else(|| invalid(path, "empty timeline"))?
         .0;
-    let mut start = initial;
     let mut segments = Vec::new();
     for pair in keys.windows(2) {
         let end = pair[1].0;
@@ -250,6 +249,7 @@ fn compile_points(
             key_id: String::new(),
             end,
             stepped: false,
+            spine_bezier: None,
             interior: vec![],
         };
         match pair[0].1 {
@@ -264,27 +264,19 @@ fn compile_points(
                     ));
                 }
                 let h = &h[axis * 4..];
-                // Spine samples nine interior points in parameter space and interpolates in time.
-                // Preserve that sampled curve using native linear segments, once at import.
-                for i in 1..10 {
-                    let t = f64::from(i) / 10.;
-                    let u = 1. - t;
-                    let cubic = |a, b, c, d| {
-                        (u * u * u * f64::from(a)
-                            + 3. * u * u * t * f64::from(b)
-                            + 3. * u * t * t * f64::from(c)
-                            + t * t * t * f64::from(d)) as f32
-                    };
-                    let knot = MotionPoint {
-                        time: cubic(start.time, h[0], h[2], end.time),
-                        value: cubic(start.value, h[1], h[3], end.value),
-                    };
-                    segment.interior.push(knot);
-                }
+                segment.spine_bezier = Some([
+                    MotionPoint {
+                        time: h[0],
+                        value: h[1],
+                    },
+                    MotionPoint {
+                        time: h[2],
+                        value: h[3],
+                    },
+                ]);
             }
         }
         segments.push(segment);
-        start = end;
     }
     Ok(ScalarCurve {
         initial,

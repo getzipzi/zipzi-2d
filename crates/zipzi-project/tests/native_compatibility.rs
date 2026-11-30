@@ -274,7 +274,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
             "INVALID_PROJECT"
         );
     }
-    for version in [21, zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1] {
+    for version in [21, 40, zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();
         assert_eq!(
@@ -480,6 +480,21 @@ fn actor_without_slot_members(fixture: &str) -> zipzi_project::LoadedProject {
         let channels = motion["skeletal"]["channels"].as_object_mut().unwrap();
         channels.remove("sequences");
         channels.remove("source_deforms");
+        // Build a genuine historical scalar payload with the old importer's nine knots.
+        for track in channels["scalars"].as_array_mut().unwrap() {
+            let mut curve: zipzi_core::skeleton::ScalarCurve =
+                serde_json::from_value(track["curve"].take()).unwrap();
+            let mut start = curve.initial;
+            for segment in std::sync::Arc::make_mut(&mut curve.segments) {
+                if segment.spine_bezier.is_some() {
+                    let samples = segment.samples(start).collect();
+                    segment.spine_bezier = None;
+                    segment.interior = samples;
+                }
+                start = segment.end;
+            }
+            track["curve"] = json!(curve);
+        }
     }
     load_native_with_resources(&replace_project_json(&archive, &wire)).unwrap()
 }
@@ -1520,4 +1535,106 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     let edited = edit.freeze().unwrap().state;
     let saved = native_bytes_with_resources(&edited, &reopened_project.resources);
     assert_eq!(load_native(&saved).unwrap().slot(&moved.id), Some(&moved));
+}
+
+#[test]
+fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
+    use zipzi_animation::skeletal::sample_scalar_curve;
+    use zipzi_core::document::MotionPoint;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("curve.json");
+    fs::write(
+        &path,
+        json!({
+            "skeleton":{"spine":"4.3.26","images":"."}, "bones":[{"name":"root"}],
+            "animations":{"move":{"bones":{"root":{"translatex":[
+                {"curve":[2,0,-1,10]}, {"time":1,"value":10}
+            ]}}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let actor = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let motion_id = actor.document.motion_order()[0].clone();
+    let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
+    let current = project_json(&bytes);
+    let pointer = "/document/motions/0/skeletal/channels/scalars/0/curve/segments/0";
+    let controls = json!([{"time":2.,"value":0.},{"time":-1.,"value":10.}]);
+    assert_eq!(current.pointer(pointer).unwrap()["spine_bezier"], controls);
+    assert!(current.pointer(pointer).unwrap().get("interior").is_none());
+    let points = [
+        (0.46, 0.28),
+        (0.68, 1.04),
+        (0.72, 2.16),
+        (0.64, 3.52),
+        (0.5, 5.),
+        (0.36, 6.48),
+        (0.28, 7.84),
+        (0.32, 8.96),
+        (0.54, 9.72),
+    ]
+    .map(|(time, value)| MotionPoint { time, value });
+    let mut conflicting = current.clone();
+    conflicting.pointer_mut(pointer).unwrap()["interior"] = json!(points);
+    assert_eq!(
+        load_native(&replace_project_json(&bytes, &conflicting))
+            .unwrap_err()
+            .code,
+        "INVALID_SKELETAL_CLIP"
+    );
+    let mut legacy = current.clone();
+    legacy["format_version"] = 39.into();
+    assert_eq!(
+        load_native(&replace_project_json(&bytes, &legacy))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT"
+    );
+    let segment = legacy
+        .pointer_mut(pointer)
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    segment.remove("spine_bezier");
+    segment.insert("interior".into(), json!(points));
+    let legacy = load_native(&replace_project_json(&bytes, &legacy)).unwrap();
+    for (state, has_handles) in [(actor.document, true), (legacy, false)] {
+        let saved = native_bytes(&state);
+        let reopened = load_native(&saved).unwrap();
+        let clip = reopened.motion(&motion_id).unwrap();
+        assert_eq!(Some(clip), state.motion(&motion_id));
+        let curve = &clip.skeletal.as_ref().unwrap().channels.scalars[0].curve;
+        let interval = &curve.segments[0];
+        assert_eq!(interval.spine_bezier.is_some(), has_handles);
+        assert_eq!(interval.samples(curve.initial).collect::<Vec<_>>(), points);
+        for tick in -1..=101 {
+            let time = tick as f32 / 100.;
+            let mut previous = curve.initial;
+            let expected = if time < 0. {
+                -1.
+            } else {
+                points
+                    .iter()
+                    .chain([&interval.end])
+                    .find_map(|right| {
+                        let left = previous;
+                        previous = *right;
+                        (right.time >= time && right.time > left.time).then(|| {
+                            left.value
+                                + (right.value - left.value)
+                                    * ((time - left.time) / (right.time - left.time))
+                        })
+                    })
+                    .unwrap_or(interval.end.value)
+            };
+            assert_eq!(
+                sample_scalar_curve(curve, time, -1.),
+                expected,
+                "time={time}"
+            );
+        }
+    }
 }

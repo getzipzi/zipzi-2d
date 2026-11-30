@@ -70,9 +70,10 @@ pub(super) fn set_bone_interpolation(
             MotionInterpolation::Stepped => true,
             _ => return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id)),
         };
-        if segment.stepped != stepped || !segment.interior.is_empty() {
+        if segment.stepped != stepped || segment.has_samples() {
             let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
             segment.stepped = stepped;
+            segment.spine_bezier = None;
             segment.interior.clear();
         }
     }
@@ -213,6 +214,7 @@ fn insert_bone_key(
                 key_id: std::mem::replace(&mut track.initial_key_id, id.into()),
                 end: std::mem::replace(&mut curve.initial, point),
                 stepped,
+                spine_bezier: None,
                 interior: vec![],
             },
         );
@@ -226,9 +228,16 @@ fn insert_bone_key(
         key_id: id.into(),
         end: point,
         stepped: false,
+        spine_bezier: None,
         interior: vec![],
     };
     if let Some(outgoing) = segments.get_mut(index) {
+        if outgoing.spine_bezier.is_some() {
+            // Splitting the playback polyline preserves the shape at every time.
+            let samples = outgoing.samples(start).collect();
+            outgoing.spine_bezier = None;
+            outgoing.interior = samples;
+        }
         let mut previous = start.time;
         for sample in &outgoing.interior {
             if sample.time <= previous || sample.time >= outgoing.end.time {
@@ -291,6 +300,7 @@ pub(super) fn delete_bone_keys(
                     key_id: (*id).into(),
                     end: *end,
                     stepped: track.curve.segments[previous].stepped,
+                    spine_bezier: None,
                     interior: vec![],
                 }
             };
@@ -303,64 +313,6 @@ pub(super) fn delete_bone_keys(
     track.curve.initial = initial;
     track.curve.segments = Arc::new(segments);
     Ok(())
-}
-
-pub(super) fn track_points<'a>(
-    clip: &'a MotionClip,
-    track_id: &str,
-) -> Result<HashMap<&'a str, MotionPoint>, Status> {
-    let missing_track = || error("MISSING_MOTION_TRACK", track_id);
-    let channels = &clip.skeletal.as_ref().ok_or_else(missing_track)?.channels;
-    if let Some(track) = channels.scalars.iter().find(|track| track.id == track_id) {
-        return Ok(track.keys().collect());
-    }
-    if let Some(track) = channels
-        .attachments
-        .iter()
-        .find(|track| track.id == track_id)
-    {
-        return Ok(timed_points(&track.keys));
-    }
-    if channels.draw_order.id == track_id && !track_id.is_empty() {
-        return Ok(timed_points(&channels.draw_order.keys));
-    }
-    if let Some(track) = channels
-        .sequences
-        .values()
-        .find(|track| track.id == track_id)
-    {
-        return Ok(timed_points(&track.keys));
-    }
-    if let Some(track) = channels
-        .deforms
-        .values()
-        .chain(channels.source_deforms.values())
-        .find(|track| track.id == track_id)
-    {
-        return Ok(timed_points(&track.keys));
-    }
-    if let Some(track) = channels
-        .physics_resets
-        .values()
-        .find(|track| track.id == track_id)
-    {
-        return Ok(timed_points(&track.keys));
-    }
-    Err(missing_track())
-}
-
-fn timed_points(keys: &[impl SkeletalTimedKey]) -> HashMap<&str, MotionPoint> {
-    keys.iter()
-        .map(|key| {
-            (
-                key.id(),
-                MotionPoint {
-                    time: key.time(),
-                    value: 0.,
-                },
-            )
-        })
-        .collect()
 }
 
 pub(super) fn move_track(
@@ -433,11 +385,19 @@ pub(super) fn move_track(
                     let width = f64::from(end.time) - f64::from(start.time);
                     let offset_start = f64::from(new_start.value) - f64::from(start.value);
                     let offset_end = f64::from(new_end.value) - f64::from(end.value);
-                    for point in &mut updated.interior {
+                    let has_controls = updated.spine_bezier.is_some();
+                    for point in updated.controls_or_samples_mut() {
                         let fraction = if width == 0. {
                             0.
                         } else {
-                            ((f64::from(point.time) - f64::from(start.time)) / width).clamp(0., 1.)
+                            let t = (f64::from(point.time) - f64::from(start.time)) / width;
+                            // The affine transform applies to the whole cubic, including
+                            // controls outside the key interval. Keep legacy sample edits clamped.
+                            if has_controls {
+                                t
+                            } else {
+                                t.clamp(0., 1.)
+                            }
                         };
                         point.value = (f64::from(point.value)
                             + offset_start
@@ -449,7 +409,7 @@ pub(super) fn move_track(
                     }
                 }
                 if interval.before != interval.after {
-                    interval.remap_samples(&mut updated.interior, end_id)?;
+                    interval.remap_samples(updated.controls_or_samples_mut(), end_id)?;
                 }
             }
             start_id = end_id;
@@ -609,7 +569,7 @@ fn retime_deform_intervals(
             let segments = Arc::make_mut(&mut curve.segments);
             for segment in segments.iter_mut() {
                 segment.end.time = interval.map(segment.end.time);
-                interval.remap_samples(&mut segment.interior, &end.id)?;
+                interval.remap_samples(segment.controls_or_samples_mut(), &end.id)?;
             }
             if let Some(last) = segments.last_mut() {
                 last.end.time = end.time;
@@ -641,7 +601,7 @@ mod tests {
 
     #[test]
     fn sampling_a_new_key_splits_an_imported_interval_without_changing_its_shape() {
-        let mut track = ScalarTrack {
+        let track = ScalarTrack {
             id: "track".into(),
             initial_key_id: "start".into(),
             target: "forearm".into(),
@@ -658,6 +618,7 @@ mod tests {
                         value: 10.,
                     },
                     stepped: false,
+                    spine_bezier: None,
                     interior: vec![
                         MotionPoint {
                             time: 0.25,
@@ -671,19 +632,30 @@ mod tests {
                 }]),
             },
         };
-        let original = track.curve.clone();
-        insert_bone_key(&mut track, "inside", 0.5, 0., true).unwrap();
-        assert_eq!(
-            track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
-            ["start", "inside", "end"]
-        );
-        for time in [0., 0.125, 0.25, 0.4, 0.5, 0.6, 0.875, 1.] {
-            assert!(
-                (sample_scalar_curve(&original, time, 0.)
-                    - sample_scalar_curve(&track.curve, time, 0.))
-                .abs()
-                    < 1e-6
+        let mut with_controls = track.clone();
+        let segment = &mut Arc::make_mut(&mut with_controls.curve.segments)[0];
+        segment.spine_bezier = Some([segment.interior[0], segment.interior[1]]);
+        segment.interior.clear();
+        for mut track in [track, with_controls] {
+            let original = track.curve.clone();
+            insert_bone_key(&mut track, "inside", 0.5, 0., true).unwrap();
+            assert_eq!(
+                track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
+                ["start", "inside", "end"]
             );
+            for time in [0., 0.125, 0.25, 0.4, 0.5, 0.6, 0.875, 1.] {
+                assert!(
+                    (sample_scalar_curve(&original, time, 0.)
+                        - sample_scalar_curve(&track.curve, time, 0.))
+                    .abs()
+                        < 1e-6
+                );
+            }
+            assert!(track
+                .curve
+                .segments
+                .iter()
+                .all(|segment| segment.spine_bezier.is_none()));
         }
     }
 }

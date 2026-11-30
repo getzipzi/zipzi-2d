@@ -969,12 +969,14 @@ class ScalarSegment(Value):
 
     Fields:
     key_id: Stable endpoint identity. Deform interpolation samples have no editable identity.
+    spine_bezier: Original Spine time/value controls. Interior samples are derived during playback.
     """
     _type = 'ScalarSegment'
     key_id: str = field(default_factory=lambda: _default(ScalarSegment, 'key_id'))
     end: MotionPoint
     stepped: bool
     interior: tuple[MotionPoint, ...] = field(default_factory=lambda: _default(ScalarSegment, 'interior'))
+    spine_bezier: tuple[MotionPoint, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarTrack(Value):

@@ -1,6 +1,6 @@
 //! Clip-local affine time transforms for explicit key and event selections.
 use super::*;
-use zipzi_core::document::{motion_interval_lock, validate_motion_interval_times};
+use zipzi_core::document::{motion_interval_lock, validate_motion_interval_times, MotionTrackView};
 
 struct Transform {
     fixed: f32,
@@ -39,12 +39,6 @@ impl CurveWorkspace {
                 last = last.max(time);
             };
 
-            let tracks: HashMap<_, _> = clip
-                .tracks
-                .iter()
-                .enumerate()
-                .map(|(index, track)| (track.id.as_str(), index))
-                .collect();
             let mut by_track = HashMap::<&str, HashSet<&str>>::new();
             for key in keys {
                 if !by_track
@@ -55,36 +49,40 @@ impl CurveWorkspace {
                     return Err(error("DUPLICATE_MOTION_KEY_EDIT", &key.key_id));
                 }
             }
-            let mut selected_keys = Vec::new();
+            let mut selected_keys = HashMap::new();
             let mut skeletal_keys = Vec::new();
-            for (track_id, selected) in by_track {
-                if let Some(&index) = tracks.get(track_id) {
-                    let track = &clip.tracks[index];
-                    editable(track)?;
-                    let by_id: HashMap<_, _> = track
-                        .keys()
-                        .map(|key| (key.id.as_str(), key.time))
-                        .collect();
-                    for &id in &selected {
-                        include(
-                            *by_id
-                                .get(id)
-                                .ok_or_else(|| error("MISSING_MOTION_KEY", id))?,
-                        );
-                    }
-                    selected_keys.push((index, selected));
+            for track in clip.all_tracks() {
+                let Some((track_id, selected)) = by_track.remove_entry(track.id()) else {
+                    continue;
+                };
+                if let MotionTrackView::Curve(curve) = track {
+                    editable(curve)?;
+                }
+                let points: HashMap<_, _> = track
+                    .keys()
+                    .filter_map(|key| {
+                        let id = *selected.get(key.id)?;
+                        include(key.time);
+                        Some((
+                            id,
+                            MotionPoint {
+                                time: key.time,
+                                value: key.value.unwrap_or(0.),
+                            },
+                        ))
+                    })
+                    .collect();
+                if let Some(id) = selected.iter().find(|id| !points.contains_key(**id)) {
+                    return Err(error("MISSING_MOTION_KEY", id));
+                }
+                if matches!(track, MotionTrackView::Curve(_)) {
+                    selected_keys.insert(track_id, selected);
                 } else {
-                    let by_id = skeletal::track_points(clip, track_id)?;
-                    let mut points = HashMap::with_capacity(selected.len());
-                    for id in selected {
-                        let point = *by_id
-                            .get(id)
-                            .ok_or_else(|| error("MISSING_MOTION_KEY", id))?;
-                        include(point.time);
-                        points.insert(id, point);
-                    }
                     skeletal_keys.push((track_id, points));
                 }
+            }
+            if let Some(id) = by_track.keys().next() {
+                return Err(error("MISSING_MOTION_TRACK", id));
             }
             let by_id: HashMap<_, _> = clip
                 .events
@@ -134,7 +132,10 @@ impl CurveWorkspace {
             let duration = clip.duration;
             let restricted = clip.restricted_beziers;
             let fps = clip.fps;
-            for (index, selected) in selected_keys {
+            for index in 0..clip.tracks.len() {
+                let Some(selected) = selected_keys.remove(clip.tracks[index].id.as_str()) else {
+                    continue;
+                };
                 retime_track(
                     document,
                     &clip.id,

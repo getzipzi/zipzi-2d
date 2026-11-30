@@ -23,7 +23,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match version {
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23..=38 => super::legacy_layout::decode::<MotionClip>(text),
-        39..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
+        39 | 41..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
             serde_json::from_str::<ProjectWire>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),
@@ -160,6 +160,12 @@ pub(super) fn decode_wire<
         .motions
         .iter()
         .filter_map(|clip| clip.skeletal.as_ref());
+    if version < 41 && contains_spine_bezier(&input) {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Spine Bezier controls require document v41",
+        ));
+    }
     if version < 38
         && motions
             .clone()
@@ -598,4 +604,46 @@ pub(super) fn decode_wire<
         model: input,
         images: doc.assets,
     })
+}
+
+fn contains_spine_bezier(input: &OwnedDocument) -> bool {
+    let legacy = input.rig.iter().flat_map(|rig| rig.clips.values());
+    let mut legacy_curves = legacy
+        .clone()
+        .flat_map(|clip| clip.scalars.iter().map(|t| &t.curve))
+        .chain(legacy.flat_map(|clip| {
+            clip.deforms
+                .values()
+                .flatten()
+                .filter_map(|key| key.interpolation.as_ref())
+        }));
+    let has_controls = |curve: &zipzi_core::skeleton::ScalarCurve| {
+        curve.segments.iter().any(|s| s.spine_bezier.is_some())
+    };
+    let has_motion_controls = |motion: &zipzi_core::skeleton::SkeletalMotion| {
+        let channels = &motion.channels;
+        channels
+            .scalars
+            .iter()
+            .map(|t| &t.curve)
+            .chain(
+                channels
+                    .deforms
+                    .values()
+                    .chain(channels.source_deforms.values())
+                    .flat_map(|t| t.keys.iter().filter_map(|k| k.interpolation.as_ref())),
+            )
+            .any(has_controls)
+    };
+    input
+        .motions
+        .iter()
+        .filter_map(|clip| clip.skeletal.as_ref())
+        .any(has_motion_controls)
+        || legacy_curves.any(has_controls)
+        || input
+            .expressions
+            .iter()
+            .filter_map(|expression| expression.source_scene())
+            .any(|scene| scene.skeletal.as_ref().is_some_and(has_motion_controls))
 }

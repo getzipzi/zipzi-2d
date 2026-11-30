@@ -251,7 +251,7 @@ pub struct SkeletalKeyTrack<K> {
 
 impl<K> SkeletalKeyTrack<K> {
     // An empty, unallocated draw-order track represents its absence.
-    fn absent(&self) -> bool {
+    pub(crate) fn absent(&self) -> bool {
         self.id.is_empty() && self.keys.is_empty()
     }
 }
@@ -446,6 +446,48 @@ pub struct ScalarSegment {
     pub stepped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interior: Vec<MotionPoint>,
+    /// Original Spine time/value controls. Interior samples are derived during playback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spine_bezier: Option<[MotionPoint; 2]>,
+}
+
+impl ScalarSegment {
+    pub fn has_samples(&self) -> bool {
+        self.spine_bezier.is_some() || !self.interior.is_empty()
+    }
+
+    /// Spine samples t = 0.1 through 0.9 in parameter order, even when time reverses.
+    /// Older projects store the actual samples and may have arbitrary sample counts.
+    pub fn samples(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
+        let end = self.end;
+        self.spine_bezier
+            .into_iter()
+            .flat_map(move |[a, b]| {
+                (1..10).map(move |i| {
+                    let t = f64::from(i) / 10.;
+                    let u = 1. - t;
+                    let cubic = |start: f32, a: f32, b: f32, end: f32| {
+                        (u * u * u * f64::from(start)
+                            + 3. * u * u * t * f64::from(a)
+                            + 3. * u * t * t * f64::from(b)
+                            + t * t * t * f64::from(end)) as f32
+                    };
+                    MotionPoint {
+                        time: cubic(start.time, a.time, b.time, end.time),
+                        value: cubic(start.value, a.value, b.value, end.value),
+                    }
+                })
+            })
+            .chain(self.interior.iter().copied())
+    }
+
+    /// Coordinates to transform when an authored interval is moved or stretched.
+    pub fn controls_or_samples_mut(&mut self) -> &mut [MotionPoint] {
+        match &mut self.spine_bezier {
+            Some(handles) => handles,
+            None => &mut self.interior,
+        }
+    }
 }
 #[derive(
     Serialize,
@@ -850,36 +892,9 @@ impl SkeletalChannels {
     }
 
     pub fn duration(&self) -> f32 {
-        self.scalars
-            .iter()
-            .map(|t| {
-                t.curve
-                    .segments
-                    .last()
-                    .map_or(t.curve.initial.time, |v| v.end.time)
-            })
-            .chain(
-                self.attachments
-                    .iter()
-                    .filter_map(|t| t.keys.last().map(|k| k.time)),
-            )
-            .chain(
-                self.physics_resets
-                    .values()
-                    .filter_map(|track| track.keys.last().map(|key| key.time)),
-            )
-            .chain(
-                self.sequences
-                    .values()
-                    .filter_map(|track| track.keys.last().map(|key| key.time)),
-            )
-            .chain(self.draw_order.keys.last().map(|k| k.time))
-            .chain(
-                self.deforms
-                    .values()
-                    .chain(self.source_deforms.values())
-                    .filter_map(|track| track.keys.last().map(|key| key.time)),
-            )
+        self.tracks()
+            .filter_map(|track| track.keys().next_back())
+            .map(|key| key.time)
             .fold(0., f32::max)
     }
 }

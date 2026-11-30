@@ -7,6 +7,8 @@
 - [Python 生成代码与文档拆分实施方案](archive/plans/python-generated-code-readability/README.md): 文档去重、类型归属、领域拆分、schema 引用和分阶段验收
 - [Python 生成代码审查与验收](archive/plans/python-generated-code-readability/python-generated-code-readability-review.md)及[后续精简验收](archive/plans/python-generated-code-readability/python-generated-code-slimming.md): 类型、编解码、安装分发、实际体积和性能对照
 - [Python generated reference 全领域推广计划](archive/plans/python-reference-rollout.md): 从 Session/Edit 与 meshes 样板推广到全部公开领域，明确说明来源、分批任务、类型引用与验收门禁
+- [Motion Track 重构方案](plans/unified-motion-tracks.md)涵盖类型化轨道、曲线求值、绘制顺序目标及原生项目迁移。
+- [Spine 单 Mesh Slot 合并方案](plans/spine-single-mesh-slot-merge.md)列出合并条件、动态排序迁移、加权 Mesh 的树归属与逐帧验收方法。
 - [Editor development](../crates/zipzi-editor/README.md) and [dependencies](../vendor/README.md#dependencies)
 - [Zipzi 原生骨骼动画与 Spine 数据导入方案](plans/native-skeletal-animation.md)记录实施前的求值设计、首版编辑范围与样本验收标准。
 - [Modeling 骨骼与 Warp 融合方案](plans/modeling-rig-warp.md)描述目标工作流、文档关系、求值顺序、兼容范围与分阶段验收。

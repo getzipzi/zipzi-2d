@@ -97,7 +97,7 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
         .curve
         .segments
         .iter()
-        .all(|segment| !segment.interior.is_empty()));
+        .all(|segment| segment.spine_bezier.is_some() && segment.interior.is_empty()));
     let key = MotionKeyRef {
         track_id: original.id.clone(),
         key_id: original.initial_key_id.clone(),
@@ -131,7 +131,7 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
         edited.keys().collect::<Vec<_>>(),
         original.keys().collect::<Vec<_>>()
     );
-    assert!(edited.curve.segments[0].stepped && edited.curve.segments[0].interior.is_empty());
+    assert!(edited.curve.segments[0].stepped && !edited.curve.segments[0].has_samples());
     assert_eq!(edited.curve.segments[1], original.curve.segments[1]);
     assert_eq!(
         zipzi_animation::skeletal::sample_scalar_curve(&edited.curve, 0.5, 0.),

@@ -616,8 +616,7 @@ impl CurveWorkspace {
             if removed_skeletal_key
                 && clip.skeletal.as_ref().is_some_and(|motion| {
                     // An explicit binding name remains addressable even without pose keys.
-                    motion.binding_name == clip.id
-                        && motion.channels.timeline_entries().next().is_none()
+                    motion.binding_name == clip.id && motion.channels.tracks().next().is_none()
                 })
                 && clip.events.iter().all(|event| event.skeletal.is_none())
             {
@@ -1040,7 +1039,7 @@ fn scale_skeletal_times(
         update(&mut curve.initial.time)?;
         for segment in Arc::make_mut(&mut curve.segments) {
             update(&mut segment.end.time)?;
-            for point in &mut segment.interior {
+            for point in segment.controls_or_samples_mut() {
                 update(&mut point.time)?;
             }
         }

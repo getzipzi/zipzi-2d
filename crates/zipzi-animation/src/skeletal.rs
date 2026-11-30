@@ -35,12 +35,12 @@ pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) ->
         return start.value;
     }
     let mut left = start;
-    for right in segment.interior.iter().chain(std::iter::once(&segment.end)) {
+    for right in segment.samples(start).chain(std::iter::once(segment.end)) {
         if right.time >= time && right.time > left.time {
             return left.value
                 + (right.value - left.value) * ((time - left.time) / (right.time - left.time));
         }
-        left = *right;
+        left = right;
     }
     segment.end.value
 }

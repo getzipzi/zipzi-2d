@@ -1601,6 +1601,7 @@ Interior time coordinates can reverse on exported cubic curves. Keep their sourc
 | `end` | `MotionPoint` | Required |  |
 | `stepped` | `bool` | Required |  |
 | `interior` | `tuple[MotionPoint, ...]` | `[]` |  |
+| `spine_bezier` | `tuple[MotionPoint, ...] \| None` | `null` (`None`) | Original Spine time/value controls. Interior samples are derived during playback. |
 
 Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 

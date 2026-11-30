@@ -452,6 +452,7 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
                 value: 1.,
             },
             stepped: false,
+            spine_bezier: None,
             interior: vec![],
         });
     }

@@ -171,7 +171,7 @@ impl Model<'_> {
                 self.content
                     .motions
                     .values()
-                    .flat_map(crate::state::motion_child_ids)
+                    .flat_map(|clip| clip.child_ids())
                     .map(str::to_owned)
                     .collect()
             })

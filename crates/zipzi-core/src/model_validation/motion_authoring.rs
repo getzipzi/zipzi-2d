@@ -1459,17 +1459,7 @@ impl<'a, 'b> MotionWorkspace<'a, 'b> {
     }
 }
 fn clip_ids(c: &MotionClip) -> Vec<String> {
-    c.tracks
-        .iter()
-        .flat_map(|t| std::iter::once(t.id.clone()).chain(t.keys().map(|k| k.id.clone())))
-        .chain(c.events.iter().map(|e| e.id.clone()))
-        .chain(
-            c.skeletal
-                .iter()
-                .flat_map(|s| s.channels.timeline_ids())
-                .map(str::to_owned),
-        )
-        .collect()
+    c.child_ids().map(str::to_owned).collect()
 }
 
 #[derive(Debug, Clone, Default)]

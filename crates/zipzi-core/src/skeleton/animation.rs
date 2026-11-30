@@ -27,6 +27,16 @@ pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
         if !end.time.is_finite() || end.time < last || !end.value.is_finite() {
             return Err(invalid("Invalid curve segment"));
         }
+        if let Some(controls) = &seg.spine_bezier {
+            if seg.stepped
+                || !seg.interior.is_empty()
+                || controls
+                    .iter()
+                    .any(|p| !p.time.is_finite() || !p.value.is_finite())
+            {
+                return Err(invalid("Invalid Spine Bezier controls"));
+            }
+        }
         if seg
             .interior
             .iter()
