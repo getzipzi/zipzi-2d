@@ -480,6 +480,13 @@ class QuerySummary(Query):
     _variant = 'summary'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMeshPlacement(Query):
+    """Read a Mesh's Part, typed space parent and optional Slot without its geometry.
+    """
+    _variant = 'mesh_placement'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryObservationTextures(Query):
     """Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.
     """
@@ -525,5 +532,6 @@ __all__ = [
     'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
     'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
+    'QueryMeshPlacement', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
+    'QueryCollection',
 ]

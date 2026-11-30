@@ -88,6 +88,19 @@ class CommandCreateMesh(Command):
     spec: meshes.MeshCreateSpec
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandCreateMeshUnder(Command):
+    """Create geometry directly in a Part, Bone or Slot. Positions use the target's
+    geometry space. A Slot adds a switchable candidate without replacing its setup.
+
+    Fields:
+    skin: Optional mapping Skin for a Slot; omission uses the document default.
+    """
+    _variant = 'create_mesh_under'
+    under: common.ObjectAddress
+    spec: meshes.MeshCreateSpec
+    skin: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPutMesh(Command):
     """PutMesh variant of Command.
     """
@@ -453,17 +466,17 @@ class CommandRig(Command):
 __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandPutBone',
-    'CommandCreateMesh', 'CommandPutMesh', 'CommandSetMeshSkinning', 'CommandCreateAsset',
-    'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage',
-    'CommandReorderAssets', 'CommandVertexPositions', 'CommandCreateBinding', 'CommandPutBinding',
-    'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding', 'CommandSceneKeyform',
-    'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding', 'CommandParameterRange',
-    'CommandManualMesh', 'CommandRemesh', 'CommandRemeshTextureUvs', 'CommandRectangleGrid',
-    'CommandOrganization', 'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer',
-    'CommandSceneContent', 'CommandPatchSceneContent', 'CommandDelete', 'CommandReference',
-    'CommandModelSettings', 'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion',
-    'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression',
-    'CommandPutPose', 'CommandPose', 'CommandPutPhysics', 'CommandPhysics',
-    'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState', 'CommandDocument',
-    'CommandProperty', 'CommandRig',
+    'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh', 'CommandSetMeshSkinning',
+    'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset',
+    'CommandClearImage', 'CommandReorderAssets', 'CommandVertexPositions', 'CommandCreateBinding',
+    'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding',
+    'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding',
+    'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh', 'CommandRemeshTextureUvs',
+    'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo', 'CommandScene',
+    'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent', 'CommandDelete',
+    'CommandReference', 'CommandModelSettings', 'CommandCreateMotion', 'CommandPutMotion',
+    'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
+    'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
+    'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
+    'CommandDocument', 'CommandProperty', 'CommandRig',
 ]

@@ -1626,6 +1626,7 @@ recent_projects = "Recent Projects"
 
 [skeletal]
 release_mesh = "Detach mesh from slot"
+add_to_slot = "Add to slot"
 inherit = "Transform inheritance"
 canvas_visible = "Visible on canvas"
 bone_color = "Bone color"

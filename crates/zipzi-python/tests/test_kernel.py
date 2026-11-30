@@ -509,6 +509,84 @@ class Lifecycle:
                 self.assertEqual(len(value['frames']), 2)
                 self.assertIsNotNone(value['frames'][1]['animation'])
 
+    def test_mesh_creation_targets_and_slot_membership(self):
+        import json
+        from zipzi.docs.recipes import create_mesh_under
+
+        part, bone, slot, placeholder, warp, existing = (str(uuid4()) for _ in range(6))
+        points = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
+        geo = v.MeshGeometry(vertex_ids=(0, 1, 2), positions=points, uvs=points, triangles=((0, 1, 2),))
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft("Weapon rig") as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name="Actor", parent_id="", enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name="Hand", length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=8, y=4, rotation=90, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=bone, name="Weapon", placeholder=placeholder)),
+                    v.CommandScene(edit=v.SceneEditCreate(id=warp, name="Warp", object=v.SceneCreateWarp(), part_id=part)),
+                    v.CommandScene(edit=v.SceneEditCreate(id=existing, name="Shield", object=v.SceneCreateMesh(), part_id=part, parent_id=warp)),
+                )
+            # Direct bone creation adds no slot membership. Non-empty geometry uses local positions.
+            cuff = create_mesh_under(session, v.ObjectAddress(kind=v.ObjectKind.BONE, id=bone), "Cuff", geo)
+            self.assertEqual(session.query(v.QueryMeshPlacement(mesh=cuff)).value,
+                             {"part": part, "parent": {"kind": "bone", "value": bone}, "slot": None})
+            record, = session.query(v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=cuff),))).records(v.Mesh)
+            self.assertEqual(record.base_positions, points)
+            with session.samples(v.SampleRequest(input=v.SampleInputParameters(values=({},)))) as job:
+                job.wait(timeout=10)
+                with job.blob() as blob:
+                    frame = json.loads(blob.read(0, blob.length))["frames"][0]["geometry"]
+            positioned = next(m for m in frame["drawables"] if m["id"] == cuff)
+            for point, (x, y) in zip(positioned["positions"], [(8, 4), (8, 5), (7, 4)], strict=True):
+                self.assertAlmostEqual(point["x"], x, places=5)
+                self.assertAlmostEqual(point["y"], y, places=5)
+            target = v.ObjectAddress(kind=v.ObjectKind.SLOT, id=slot)
+            sword = create_mesh_under(session, target, "Sword", geo)
+            with session.draft("Add axe and shield") as draft:
+                result, = draft.apply(v.CommandCreateMeshUnder(under=target, spec=v.MeshCreateSpec(name="Axe", geometry=geo)))
+                axe = result["created"]
+                self.assertEqual(draft.query(v.QueryMeshPlacement(mesh=axe)).value["slot"], slot)
+                draft.apply(v.CommandRig(edit=v.RigEditAddMeshToSlot(mesh=existing, slot=slot)))
+            self.assertEqual(session.query(v.QueryMeshPlacement(mesh=existing)).value,
+                             {"part": part, "parent": {"kind": "transform", "value": warp}, "slot": slot})
+            def read_slot():
+                obj, = session.query(v.QueryObjects(addresses=(target,))).records(v.Slot)
+                return obj
+            self.assertEqual(read_slot().setup_placeholder_id, placeholder)
+            self.assertEqual(len(read_slot().placeholders), 3)
+            session.undo()
+            self.assertEqual(len(read_slot().placeholders), 1)
+            self.assertIsNone(session.query(v.QueryMeshPlacement(mesh=existing)).value["slot"])
+            self.assertEqual(session.query(v.QueryMeshPlacement(mesh=sword)).value["slot"], slot)
+            session.redo()
+            with session.draft("Clear setup") as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditSetSlotPlaceholder(slot=slot, placeholder=None)))
+            create_mesh_under(session, target, "Spear", geo)
+            self.assertIsNone(read_slot().setup_placeholder_id)
+            skin, = session.query(v.QueryCollection(kind=v.ObjectKind.SKIN, offset=0, limit=8)).records(v.SkinRecord)
+            with session.draft("Remove fallback") as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditSetDefaultSkin(skin=None)))
+            before = session.query(v.QuerySummary()).content
+            with self.assertRaises(zipzi.SdkFailure) as rejected:
+                create_mesh_under(session, target, "Mace", geo)
+            self.assertEqual(rejected.exception.code, "SELECT_MAPPING_SKIN")
+            self.assertEqual(session.query(v.QuerySummary()).content, before)
+            with session.draft("Choose skin") as draft:
+                result, = draft.apply(v.CommandCreateMeshUnder(under=target, skin=skin.skin.id,
+                    spec=v.MeshCreateSpec(name="Mace", geometry=geo)))
+                self.assertEqual(draft.query(v.QueryMeshPlacement(mesh=result["created"])).value["slot"], slot)
+            delete_axe = v.DeletionRequest(roots=(v.DeletionTargetMesh(value=axe),))
+            with session.draft("Delete axe") as draft:
+                draft.apply(v.CommandDelete(request=delete_axe))
+            with self.assertRaises(zipzi.SdkFailure) as deleted:
+                session.query(v.QueryMeshPlacement(mesh=axe))
+            self.assertEqual(deleted.exception.code, "MISSING_MESH")
+            self.assertEqual(session.query(v.QueryMeshPlacement(mesh=sword)).value["slot"], slot)
+            session.undo()
+            self.assertEqual(session.query(v.QueryMeshPlacement(mesh=axe)).value["slot"], slot)
+
     def test_mesh_records_candidate_samples_and_history(self):
         import json
 

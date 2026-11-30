@@ -111,6 +111,9 @@ impl Commands<'_> {
             RigEdit::RemoveMeshAttachment { attachment } => {
                 this.builder.remove_mesh_attachment(&attachment)
             }
+            RigEdit::AddMeshToSlot { mesh, slot, skin } => {
+                this.add_mesh_to_slot(&mesh, &slot, skin.as_deref())
+            }
             RigEdit::PutConstraint { constraint } => {
                 this.builder.replace_skeletal_constraint(constraint)
             }
@@ -144,7 +147,7 @@ impl Commands<'_> {
                         Some(id)
                     }
                     Some(SkinMappingTarget::Mesh(mesh)) => {
-                        Some(this.attach_mesh(&slot, &bone, &mesh)?)
+                        Some(this.attach_mesh(&slot, &bone, &mesh, true)?)
                     }
                 };
                 match (
@@ -169,7 +172,77 @@ impl Commands<'_> {
         })
     }
 
-    fn attach_mesh(&mut self, slot: &str, bone: &str, mesh_id: &str) -> Result<String, Status> {
+    pub(super) fn add_mesh_to_slot(
+        &mut self,
+        mesh: &str,
+        slot: &str,
+        skin: Option<&str>,
+    ) -> Result<(), Status> {
+        let model = self.read_document()?;
+        let slot_record = model
+            .slot(slot)
+            .ok_or_else(|| error("MISSING_RIG_SLOT", slot))?;
+        let (skin, placeholder) = model.slot_candidate_mapping(slot_record, skin)?;
+        let geometry = model
+            .mesh(mesh)
+            .ok_or_else(|| error("MISSING_MESH", mesh))?;
+        self.unlocked(mesh)?;
+        if let Some(attachment) = model.attachment_for_mesh(mesh) {
+            self.unlocked(&attachment.id)?;
+            if attachment.slot_id != slot {
+                return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh));
+            }
+            if skin
+                .as_deref()
+                .and_then(|id| model.skin(id))
+                .is_some_and(|s| {
+                    s.entries
+                        .iter()
+                        .any(|entry| entry.attachment_id == attachment.id)
+                })
+            {
+                return Ok(());
+            }
+        }
+        let attachment = self.attach_mesh(slot, &slot_record.bone_id, mesh, false)?;
+        let skin = match skin {
+            Some(id) => id,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.edit_rig(RigEdit::CreateSkin {
+                    id: id.clone(),
+                    name: "Default".into(),
+                })?;
+                id
+            }
+        };
+        let placeholder = match placeholder {
+            Some(id) => id,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.edit_rig(RigEdit::CreatePlaceholder {
+                    id: id.clone(),
+                    slot: slot.into(),
+                    name: geometry.name.clone(),
+                })?;
+                id
+            }
+        };
+        self.edit_rig(RigEdit::SetSkinMapping {
+            skin,
+            slot: slot.into(),
+            placeholder,
+            target: Some(SkinMappingTarget::Attachment(attachment)),
+        })
+    }
+
+    fn attach_mesh(
+        &mut self,
+        slot: &str,
+        bone: &str,
+        mesh_id: &str,
+        bind_unparented: bool,
+    ) -> Result<String, Status> {
         if let Some(id) = self
             .builder
             .rig()
@@ -195,7 +268,7 @@ impl Commands<'_> {
                 "Choose a mesh in the slot bone's Part",
             ));
         }
-        if m.parent_id.is_none() && m.skinning.is_none() {
+        if bind_unparented && m.parent_id.is_none() && m.skinning.is_none() {
             let parameters: Vec<_> = model
                 .parameter_order()
                 .iter()

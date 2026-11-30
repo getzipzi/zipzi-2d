@@ -52,6 +52,14 @@ class Summary(TypedDict):
     assets: ReadOnly[int]
 
 
+class MeshPlacement(TypedDict):
+    """Mesh organization, tagged geometry parent and optional slot membership."""
+
+    part: ReadOnly[str | None]
+    parent: ReadOnly[Mapping[str, str] | None]
+    slot: ReadOnly[str | None]
+
+
 class Metadata(TypedDict):
     """Document roots; decode each mapping with its generated value's from_wire.
 

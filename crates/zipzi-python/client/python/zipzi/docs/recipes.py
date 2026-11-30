@@ -18,6 +18,22 @@ from zipzi import values as v
 CHUNK = 1 << 20
 
 
+def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
+                      geometry: v.MeshGeometry) -> str:
+    """Create a Mesh under a Part, Bone or Slot and return its published identity.
+
+    Read session.query(v.QueryMeshPlacement(mesh=mesh_id)).value to inspect the
+    resulting Part, space parent and Slot. Positions are local to the new parent.
+    """
+    with session.draft("Create mesh") as draft:
+        result, = draft.apply(v.CommandCreateMeshUnder(
+            under=under, spec=v.MeshCreateSpec(name=name, geometry=geometry),
+        ))
+        mesh = result["created"]
+        assert isinstance(mesh, str)
+    return mesh
+
+
 def read_all(blob: zipzi.Blob) -> bytes:
     """Read owned bulk data without exceeding the per-call transfer bound."""
     chunks: list[bytes] = []

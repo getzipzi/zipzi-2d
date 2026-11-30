@@ -3,6 +3,7 @@ mod authoring;
 mod capabilities;
 mod collections;
 mod inspection;
+mod mesh_placement;
 mod property;
 pub use property::PropertyPatch;
 mod document_edit;

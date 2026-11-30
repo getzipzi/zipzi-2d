@@ -1,5 +1,5 @@
 crate::api_record! {
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 #[derive(zipzi_api_derive::BinaryWire)]
 /// Vertex IDs, authoring-space positions, texture UVs and triangle connectivity for a mesh.

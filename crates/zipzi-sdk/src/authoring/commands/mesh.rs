@@ -155,6 +155,46 @@ impl Commands<'_> {
         })?;
         Ok(id)
     }
+    pub fn create_mesh_under(
+        &mut self,
+        under: &zipzi_contract::kernel_commands::ObjectAddress,
+        spec: MeshCreateSpec,
+        skin: Option<&str>,
+    ) -> Result<String, Status> {
+        use zipzi_core::document::{SceneCreate, SceneEdit};
+        self.run(|this| {
+            let model = this.read_document()?;
+            let (part, parent) = model.mesh_creation_parents(under, skin)?;
+            let id = spec.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            this.builder.edit_scene(
+                SceneEdit::Create {
+                    id: id.clone(),
+                    name: spec.name,
+                    object: SceneCreate::Mesh {
+                        texture: spec.texture_asset_id.into(),
+                    },
+                    part_id: Some(part.to_owned()),
+                    parent_id: parent.map(str::to_owned),
+                    before: None,
+                    deformation_before: None,
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            let mut mesh = this.builder.mesh(&id).unwrap().clone();
+            mesh.vertex_ids = spec.geometry.vertex_ids;
+            mesh.base_positions = spec.geometry.positions;
+            mesh.uvs = spec.geometry.uvs;
+            mesh.triangles = spec.geometry.triangles;
+            mesh.meshing = spec.geometry.meshing;
+            this.builder.replace_mesh(mesh)?;
+            if under.kind == zipzi_contract::authoring::ObjectKind::Slot {
+                this.add_mesh_to_slot(&id, &under.id, skin)?;
+            }
+            Ok(id)
+        })
+    }
+
     pub fn remesh_rectangle_grid(
         &mut self,
         id: &str,

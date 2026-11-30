@@ -148,10 +148,14 @@ impl PropertiesPanel {
                 zipzi_editor_core::ObjectKind::Slot
                     | zipzi_editor_core::ObjectKind::Skin
                     | zipzi_editor_core::ObjectKind::RigAttachment
+                    | zipzi_editor_core::ObjectKind::Mesh
             )
         {
-            if let Some(rig) = doc.skeletal_document().rig() {
-                rows.extend(super::slot_skin::RigRow::for_object(&inspected, rig));
+            let model = doc.skeletal_document();
+            if let Some(rig) = model.rig() {
+                rows.extend(super::slot_skin::RigRow::for_object(
+                    &inspected, rig, &model,
+                ));
             }
         }
         rows.extend(super::binding::rows(doc, target));

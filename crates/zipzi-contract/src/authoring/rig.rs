@@ -102,4 +102,11 @@ pub enum RigEdit {
     PutConstraint {
         constraint: crate::skeleton::RigConstraint,
     },
+    /// Add an existing Mesh as a switchable candidate, preserving its geometry space.
+    AddMeshToSlot {
+        mesh: String,
+        slot: String,
+        #[serde(default)]
+        skin: Option<String>,
+    },
 }

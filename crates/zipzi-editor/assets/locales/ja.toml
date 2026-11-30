@@ -1573,6 +1573,7 @@ recent_projects = "最近のプロジェクト"
 
 [skeletal]
 release_mesh = "メッシュをスロットから切り離す"
+add_to_slot = "スロットに追加"
 inherit = "変換の継承"
 canvas_visible = "キャンバスに表示"
 bone_color = "ボーンの色"

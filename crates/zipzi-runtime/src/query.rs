@@ -350,6 +350,17 @@ pub(crate) fn read(
                 .map_err(|e| error(&e.code, &e.message))?;
             bounded(&sources, &mut remaining)?
         }
+        Query::MeshPlacement { mesh } => {
+            let value = s.mesh(&mesh).ok_or_else(|| error("MISSING_MESH", &mesh))?;
+            let slot = s.attachment_for_mesh(&mesh).map(|a| &a.slot_id);
+            bounded(
+                &json!({
+                    "part": (!value.part_id.is_empty()).then_some(&value.part_id),
+                    "parent": &value.parent_id, "slot": slot
+                }),
+                &mut remaining,
+            )?
+        }
         Query::Metadata => {
             #[derive(Serialize)]
             struct Metadata<'a> {

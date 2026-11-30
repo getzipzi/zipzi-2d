@@ -557,6 +557,15 @@ class RigEditPutConstraint(RigEdit):
     constraint: RigConstraint
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditAddMeshToSlot(RigEdit):
+    """Add an existing Mesh as a switchable candidate, preserving its geometry space.
+    """
+    _variant = 'add_mesh_to_slot'
+    mesh: str
+    slot: str
+    skin: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
     """Rotation origin, angle, scale and reflections in its parent space.
 
@@ -921,13 +930,13 @@ __all__ = [
     'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
     'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
     'RigEditCreateControlAttachment', 'RigEditPutControlAttachment', 'RigEditRemoveControlAttachment', 'RigEditSetSkinMapping',
-    'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RotationPose', 'RotationTransform',
-    'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetAttachment',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SpaceParentId',
-    'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform', 'TransformData',
-    'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'TransformMapping',
-    'TransformProperty', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
-    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
-    'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'RigEditRemoveMeshAttachment', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RotationPose',
+    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
+    'SceneReferenceUnresolved', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetAttachment', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform',
+    'TransformData', 'TransformDataWarp', 'TransformDataRotation', 'TransformId',
+    'TransformMapping', 'TransformProperty', 'WarpAuthoringSettings', 'WarpBezier',
+    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
+    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
 ]

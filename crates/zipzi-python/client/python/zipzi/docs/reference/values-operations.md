@@ -72,6 +72,7 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.Query](values-operations.md#zipzi-values-query)
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
+- [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
 - [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures)
 - [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata)
 - [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects)
@@ -1048,7 +1049,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1075,6 +1076,22 @@ class QuerySummary(Query)
 ```
 
 Summary variant of Query.
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymeshplacement"></a>
+
+## zipzi.values.QueryMeshPlacement
+
+```python
+class QueryMeshPlacement(Query)
+```
+
+Read a Mesh's Part, typed space parent and optional Slot without its geometry.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 

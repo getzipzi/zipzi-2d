@@ -12,6 +12,7 @@ pub(super) enum RigRow {
     Order(String),
     Color(String),
     Activation(String),
+    MeshSlot(String),
     ReleaseMesh(String),
     Mapping {
         skin: String,
@@ -21,8 +22,28 @@ pub(super) enum RigRow {
 }
 
 impl RigRow {
-    pub(super) fn for_object(object: &ObjectRef, rig: &Skeleton) -> Vec<Row> {
+    pub(super) fn for_object(
+        object: &ObjectRef,
+        rig: &Skeleton,
+        model: &DocumentState,
+    ) -> Vec<Row> {
         match object.kind {
+            ObjectKind::Mesh => {
+                if let Some(a) = model.attachment_for_mesh(&object.id) {
+                    vec![
+                        Row::Rig(Self::MeshSlot(object.id.clone())),
+                        Row::Rig(Self::ReleaseMesh(a.id.clone())),
+                    ]
+                } else if model.mesh(&object.id).is_some_and(|mesh| {
+                    rig.slots
+                        .iter()
+                        .any(|s| rig.slot_part(&s.id) == Some(mesh.part_id.as_str()))
+                }) {
+                    vec![Row::Rig(Self::MeshSlot(object.id.clone()))]
+                } else {
+                    vec![]
+                }
+            }
             ObjectKind::Slot => vec![
                 Row::Rig(Self::Placeholder(object.id.clone())),
                 Row::Rig(Self::Color(object.id.clone())),
@@ -54,6 +75,7 @@ impl RigRow {
     }
     pub(super) fn id(&self) -> String {
         match self {
+            Self::MeshSlot(id) => format!("mesh-slot-{id}"),
             Self::ReleaseMesh(id) => format!("release-mesh-{id}"),
             Self::Placeholder(id) => format!("slot-placeholder-{id}"),
             Self::Color(id) => format!("slot-color-{id}"),
@@ -66,6 +88,15 @@ impl RigRow {
     }
     fn labels(&self, rig: &Skeleton) -> Option<(String, String)> {
         match self {
+            Self::MeshSlot(mesh) => Some((
+                t!("skeletal.slot").into_owned(),
+                rig.attachments
+                    .iter()
+                    .find(|a| a.mesh_id == *mesh)
+                    .and_then(|a| rig.slots.iter().find(|s| s.id == a.slot_id))
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| t!("skeletal.add_to_slot").into_owned()),
+            )),
             Self::Placeholder(id) => {
                 let slot = rig.slots.iter().find(|s| s.id == *id)?;
                 let value = slot
@@ -106,6 +137,38 @@ impl RigRow {
             return vec![];
         };
         match self {
+            Self::MeshSlot(mesh) => {
+                let Some(m) = model.mesh(mesh) else {
+                    return vec![];
+                };
+                let mut choices = Vec::new();
+                for slot in &rig.slots {
+                    if rig.slot_part(&slot.id) != Some(m.part_id.as_str()) {
+                        continue;
+                    }
+                    let mut add = |skin: Option<&str>, label: String| {
+                        if model.slot_candidate_mapping(slot, skin).is_ok() {
+                            choices.push((
+                                label,
+                                false,
+                                RigEdit::AddMeshToSlot {
+                                    mesh: mesh.clone(),
+                                    slot: slot.id.clone(),
+                                    skin: skin.map(str::to_owned),
+                                },
+                            ));
+                        }
+                    };
+                    if rig.default_skin_id.is_none() && !rig.skins.is_empty() {
+                        for skin in &rig.skins {
+                            add(Some(&skin.id), format!("{} / {}", slot.name, skin.name));
+                        }
+                    } else {
+                        add(None, slot.name.clone());
+                    }
+                }
+                choices
+            }
             Self::Placeholder(id) => {
                 let Some(s) = rig.slots.iter().find(|s| s.id == *id) else {
                     return vec![];
@@ -269,6 +332,9 @@ impl PropertiesPanel {
         let revision = doc.model_generation();
         let locked = |kind, id: &str| doc.object_state(&ObjectRef::new(kind, id)).locked();
         let row_locked = match row {
+            RigRow::MeshSlot(id) => {
+                locked(ObjectKind::Mesh, id) || snapshot.attachment_for_mesh(id).is_some()
+            }
             RigRow::Placeholder(id) | RigRow::Color(id) | RigRow::Order(id) => {
                 locked(ObjectKind::Slot, id)
             }

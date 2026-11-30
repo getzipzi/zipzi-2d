@@ -55,6 +55,10 @@ pub enum Query {
         target: CollectionTarget,
     },
     Summary,
+    /// Read a Mesh's Part, typed space parent and optional Slot without its geometry.
+    MeshPlacement {
+        mesh: String,
+    },
     /// Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.
     ObservationTextures {
         #[serde(default)]

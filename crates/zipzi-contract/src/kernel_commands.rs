@@ -277,6 +277,15 @@ pub enum Command {
     CreateMesh {
         spec: MeshCreateSpec,
     },
+    /// Create geometry directly in a Part, Bone or Slot. Positions use the target's
+    /// geometry space. A Slot adds a switchable candidate without replacing its setup.
+    CreateMeshUnder {
+        under: ObjectAddress,
+        spec: MeshCreateSpec,
+        /// Optional mapping Skin for a Slot; omission uses the document default.
+        #[serde(default)]
+        skin: Option<String>,
+    },
     PutMesh {
         value: Mesh,
     },

@@ -2684,6 +2684,47 @@
           "rust_name": "CreateMesh"
         },
         {
+          "doc": "Create geometry directly in a Part, Bone or Slot. Positions use the target's\ngeometry space. A Slot adds a switchable candidate without replacing its setup.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "under",
+              "rust_name": "under",
+              "shape": {
+                "kind": "ref",
+                "name": "ObjectAddress"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "spec",
+              "rust_name": "spec",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshCreateSpec"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Optional mapping Skin for a Slot; omission uses the document default.",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_mesh_under",
+          "rust_name": "CreateMeshUnder"
+        },
+        {
           "fields": [
             {
               "doc": "",
@@ -17806,6 +17847,23 @@
           "rust_name": "Summary"
         },
         {
+          "doc": "Read a Mesh's Part, typed space parent and optional Slot without its geometry.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_placement",
+          "rust_name": "MeshPlacement"
+        },
+        {
           "doc": "Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.",
           "fields": [
             {
@@ -19462,6 +19520,45 @@
           "form": "record",
           "name": "put_constraint",
           "rust_name": "PutConstraint"
+        },
+        {
+          "doc": "Add an existing Mesh as a switchable candidate, preserving its geometry space.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "skin",
+              "rust_name": "skin",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add_mesh_to_slot",
+          "rust_name": "AddMeshToSlot"
         }
       ]
     },

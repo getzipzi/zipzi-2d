@@ -40,6 +40,9 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateMesh { spec } => Some(this.create_mesh_spec(spec)?),
+                Command::CreateMeshUnder { under, spec, skin } => {
+                    Some(this.create_mesh_under(&under, spec, skin.as_deref())?)
+                }
                 Command::PutMesh { value } => {
                     this.replace_mesh(value)?;
                     None
@@ -251,7 +254,7 @@ impl Commands<'_> {
                             return Err(error(
                                 "INVALID_OBJECT_KIND",
                                 "Use the domain command for this label",
-                            ))
+                            ));
                         }
                     };
                     this.rename(target, name)?;
