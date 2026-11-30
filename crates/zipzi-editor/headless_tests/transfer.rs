@@ -242,9 +242,11 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             assert!(window.find("settings-import").visible());
             assert!(window.try_find("settings-project-tab").is_none());
             assert!(window.try_find("settings-export").is_none());
-            assert_eq!(window.find("settings-merge-spine").checked(), Some(!merge));
-            window.click("settings-merge-spine", cx);
-            window.render_frame(cx);
+            assert_eq!(window.find("settings-merge-spine").checked(), Some(false));
+            if merge {
+                window.click("settings-merge-spine", cx);
+                window.render_frame(cx);
+            }
             assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
             let restored = Settings::from_store(
                 cx.global::<Settings>().store.clone(),

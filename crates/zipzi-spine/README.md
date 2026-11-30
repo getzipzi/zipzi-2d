@@ -5,7 +5,7 @@ Imports Spine 3.5–3.8 and 4.0–4.3 JSON and binary skeletons into native Zipz
 `import_animation_with_options` can fold an always-selected single-mesh Slot into its Mesh. It
 moves the setup and animated draw priorities onto the Mesh, preserves its skinning influences,
 and retains Slots needed for attachment selection, color animation, sequences or linked deforms.
-The Editor enables this option by default under Preferences → Import Settings.
+The Editor preserves source slots by default. Enable merging under Preferences → Import Settings.
 
 The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert pages marked `pma: true` to straight alpha. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
 

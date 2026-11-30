@@ -1,6 +1,6 @@
 # Spine 单 Mesh Slot 合并方案
 
-目标是导入时将符合条件的 `Bone → Slot → Mesh` 折叠为 `Bone → Mesh`。保留 Mesh 本身、蒙皮权重、默认姿势和全部动作中的表现。导入偏好默认开启，仅用于之后的 Spine 导入；关闭时保留源层级。
+目标是导入时将符合条件的 `Bone → Slot → Mesh` 折叠为 `Bone → Mesh`。保留 Mesh 本身、蒙皮权重、默认姿势和全部动作中的表现。默认保留源层级，在「偏好设置 → 导入设置」开启合并后，对之后导入的 Spine 模型生效。
 
 **基线与依赖。** `codex/spine` 的 `a4d18113`（文档 v39）提供 Spine 导入、Bone 下的刚性 Mesh 和现有 Slot 求值。上一轮的偏好设置及保守合并原型已单独 stash。原型可供复用和对照。候选识别、保留原因和树归属可在此基线上独立开发。动态换序的 Slot 要等 [Motion Track 重构](unified-motion-tracks.md)提供支持独立 Mesh 的排序轨道、求值和持久化后再合并。[工程导入入口](../../crates/zipzi-project/src/spine.rs) · [Spine 动作导入](../../crates/zipzi-spine/src/clips.rs)
 

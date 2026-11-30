@@ -2,17 +2,10 @@
 use anyhow::{Result, ensure};
 use zipzi_core::{Canvas, ExportSettings};
 pub use zipzi_project::{TransferFormat, TransferPublishOptions, TransferSnapshot};
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ImportSettings {
     pub spine_merge_single_mesh_slots: bool,
-}
-impl Default for ImportSettings {
-    fn default() -> Self {
-        Self {
-            spine_merge_single_mesh_slots: true,
-        }
-    }
 }
 impl ImportSettings {
     pub(crate) fn spine_format(self) -> zipzi_contract::kernel_wire::ImportFormat {
