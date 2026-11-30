@@ -205,7 +205,19 @@ fn transport_finishes_once_replays_and_keeps_loop_clock_absolute() -> anyhow::Re
     let (mut editor, _assets) = setup()?;
     assert!(!editor.command_available(editor.command(CommandId::PlayPause)));
     select(&mut editor, 0)?;
-    editor.dispatch(editor.command(CommandId::PlayPause))?;
+    let document = editor.active_id().unwrap();
+    let mut evaluator = AnimationEvaluator::default();
+    assert!(editor.animation().unwrap().preview_loop);
+    editor.toggle_animation()?;
+    editor.advance_animation_clock(1.5);
+    let before = evaluate(&mut editor, &mut evaluator)?;
+    assert!(editor.present_animation(before.identity, before.snapshot));
+    editor.advance_animation_clock(4.25);
+    let wrapped = evaluate(&mut editor, &mut evaluator)?;
+    assert_eq!(wrapped.snapshot.time, 0.25);
+    assert!(editor.present_animation(wrapped.identity, wrapped.snapshot));
+    editor.set_animation_preview_loop(document, false)?;
+    assert!(editor.animation().unwrap().playing);
     editor.advance_animation_clock(3.);
     assert_eq!(editor.animation().unwrap().time, 2.);
     assert!(!editor.animation().unwrap().playing);
@@ -218,12 +230,26 @@ fn transport_finishes_once_replays_and_keeps_loop_clock_absolute() -> anyhow::Re
     editor.dispatch(editor.command(CommandId::RewindAnimation))?;
     assert_eq!(editor.animation().unwrap().time, 0.);
     select(&mut editor, 2)?;
+    editor.set_animation_preview_loop(document, true)?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(3.5);
-    let mut evaluator = AnimationEvaluator::default();
     let frame = evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
     assert_eq!(frame.snapshot.time, 3.5);
     assert!(editor.animation().unwrap().playing);
+    let position = frame.snapshot.motion_positions[0].clone();
+    assert!(editor.present_animation(frame.identity, frame.snapshot));
+    editor.set_animation_preview_loop(document, false)?;
+    editor.advance_animation_clock(20.);
+    assert!(!editor.animation().unwrap().playing);
+    let end = evaluate(&mut editor, &mut evaluator)?;
+    assert_eq!(
+        end.snapshot.motion_positions[0].loop_index,
+        position.loop_index
+    );
+    assert!((end.snapshot.motion_positions[0].local_time - 1.).abs() < 1e-5);
+    assert!(editor.present_animation(end.identity, end.snapshot));
+    editor.toggle_animation()?;
+    assert_eq!(editor.animation().unwrap().time, 0.);
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     assert!(!editor.document().unwrap().modified());
     Ok(())

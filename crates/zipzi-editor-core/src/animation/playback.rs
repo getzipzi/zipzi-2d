@@ -53,7 +53,6 @@ impl Editor {
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.preview_loop = looping;
-        animation.pause();
         Ok(())
     }
     pub fn set_animation_playback_speed(&mut self, document: DocumentId, speed: f32) -> Result<()> {
@@ -460,16 +459,13 @@ impl Editor {
             animation.time = time;
             animation.reset_range_playback();
             animation.range_playback = Some(run);
-        } else if let Some(motion) = motion {
-            let looping = if animation.preview_mode == AnimationPreviewMode::Editing {
-                animation.preview_loop
-            } else {
-                motion.looping
-            };
-            if !looping && animation.time >= motion.duration {
-                animation.locate(0.);
-                animation.edit_time = 0.;
-            }
+        } else if let Some(motion) = motion
+            && !animation.preview_loop
+            && animation.time >= animation.playback_end(motion)
+        {
+            animation.locate(0.);
+            animation.edit_time = 0.;
+            animation.result_position = None;
         }
         animation.error = None;
         animation.playing = true;
@@ -577,27 +573,22 @@ impl Editor {
                 return;
             }
             if let Some(motion) = motion {
-                if animation.preview_mode == AnimationPreviewMode::Editing {
-                    animation.time = if animation.preview_loop && target > motion.duration {
-                        target % motion.duration
-                    } else {
-                        target.min(motion.duration)
-                    };
-                    if !animation.preview_loop && target >= motion.duration {
+                if !animation.preview_loop {
+                    let end = animation.playback_end(motion);
+                    // A range can hand off a canonical sample just beyond the end.
+                    animation.time = target.max(animation.time).min(end.max(animation.time));
+                    if animation.time >= end {
                         animation.pause();
                     }
-                    return;
-                }
-                let target = target.max(animation.time);
-                animation.time = if motion.looping {
-                    target
+                } else if animation.preview_mode == AnimationPreviewMode::Result && motion.looping {
+                    // Let the SDK evaluate the authored seam, physics and expressions continuously.
+                    animation.time = target.max(animation.time);
                 } else {
-                    // A range can hand off a canonical result sample in the
-                    // final activation step after the nominal duration.
-                    target.min(motion.duration.max(animation.time))
-                };
-                if !motion.looping && animation.time >= motion.duration {
-                    animation.pause();
+                    animation.time = if target > motion.duration {
+                        target % motion.duration
+                    } else {
+                        target
+                    };
                 }
             } else {
                 animation.time = target.max(animation.time);
@@ -684,5 +675,24 @@ impl Editor {
             motion: animation.motion.clone(),
             expressions: animation.expression_schedule().to_vec(),
         })
+    }
+}
+
+impl AnimationSession {
+    fn playback_end(&self, motion: &MotionResource) -> f32 {
+        if self.preview_mode != AnimationPreviewMode::Result || !motion.looping {
+            return motion.duration;
+        }
+        // Full effects can already be several SDK cycles into an authored loop
+        // when repeat is switched off. Finish the current pass at its last key.
+        let period = f64::from(motion.duration + 1. / motion.fps);
+        let origin = self
+            .result_position
+            .as_ref()
+            .filter(|position| position.cycle_origin <= self.time)
+            .map_or(1. / 60., |position| f64::from(position.cycle_origin));
+        let elapsed = (f64::from(self.time) - origin).max(0.);
+        let cycle = ((elapsed / period).ceil() - 1.).max(0.);
+        (origin + cycle * period + f64::from(motion.duration)) as f32
     }
 }

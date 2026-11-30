@@ -54,7 +54,6 @@ impl Timeline {
         } else {
             time_label.clone()
         };
-        let asset_loop = resource.as_ref().is_some_and(|r| r.looping);
         let mut transport = Vec::new();
         for (id, command, icon, hint) in [
             (
@@ -143,42 +142,19 @@ impl Timeline {
                 })),
             );
         }
-        let weak = self.owner.clone();
         if !self.header_tiny {
             transport.push(
                 compact::header_button(compact::toggle(
                     Button::new("animation-preview-loop"),
-                    if mode == AnimationPreviewMode::Editing {
-                        looping
-                    } else {
-                        asset_loop
-                    },
+                    looping,
                 ))
                 .icon(IconName::Repeat)
-                .selected(if mode == AnimationPreviewMode::Editing {
-                    looping
-                } else {
-                    asset_loop
-                })
                 .accessibility_label(t!("timeline.loop_playback").into_owned())
-                .tooltip(t!(if mode == AnimationPreviewMode::Editing {
-                    "timeline.loop_hint"
-                } else {
-                    "timeline.asset_loop_hint"
-                }))
-                .disabled(!allowed || document.is_none() || mode != AnimationPreviewMode::Editing)
-                .on_click(move |_, window, cx| {
-                    if window.has_active_dialog(cx) {
-                        return;
-                    }
-                    let _ = weak.update(cx, |owner, cx| {
-                        let result = owner
-                            .editor
-                            .set_animation_preview_loop(document.unwrap(), !looping);
-                        owner.animation_anchor = None;
-                        owner.complete_edit(result, cx);
-                    });
-                }),
+                .tooltip(t!("timeline.loop_hint"))
+                .disabled(!allowed || document.is_none())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.activate_tool("loop", window, cx);
+                })),
             );
         }
         let weak = self.owner.clone();

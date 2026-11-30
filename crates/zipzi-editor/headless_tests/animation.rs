@@ -99,6 +99,20 @@ fn preview_modes_and_preview_loop_are_session_controls(cx: &mut TestAppContext) 
                 .try_find("animation-expression-preview-result")
                 .is_none()
         );
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("animation-preview-loop").checked(), Some(true));
+        window.click("animation-preview-loop", cx);
+        assert!(
+            !harness
+                .view
+                .read(cx)
+                .editor
+                .animation()
+                .unwrap()
+                .preview_loop
+        );
+        window.render_frame(cx);
         window.click("animation-preview-mode", cx);
         window.render_frame(cx);
         window.click("animation-result-preview", cx);
@@ -125,10 +139,12 @@ fn preview_modes_and_preview_loop_are_session_controls(cx: &mut TestAppContext) 
     .unwrap();
     cx.run_until_parked();
     cx.update_window(harness.window, |_, window, cx| {
+        assert_eq!(window.find("animation-preview-loop").checked(), Some(false));
         window.click("animation-preview-loop", cx);
         window.render_frame(cx);
         let view = harness.view.read(cx);
-        assert!(!view.editor.animation().unwrap().preview_loop);
+        assert!(view.editor.animation().unwrap().preview_loop);
+        assert!(!view.editor.document().unwrap().motion_resources()[0].looping);
         assert!(!view.editor.document().unwrap().modified());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     })
@@ -143,6 +159,8 @@ fn immediate_replay_after_natural_end_starts_with_a_fresh_clock(cx: &mut TestApp
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        window.click("animation-preview-loop", cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PlayPause, window, cx);
             // The transport can reach its end before the timer's next wake or

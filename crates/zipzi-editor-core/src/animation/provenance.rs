@@ -125,7 +125,7 @@ impl AnimationSession {
         self.accepts_content(id)
             && self.frames.accepts(id.request)
             && (id.range_progress.is_some()
-                || (self.preview_mode == AnimationPreviewMode::Editing && self.preview_loop)
+                || self.playing
                 || self.scrubbing
                 || self
                     .presented

@@ -270,9 +270,7 @@ impl Timeline {
                                                 .editor
                                                 .command_state(owner.read(cx).editor.command(id))
                                                 .enabled
-                                        })
-                                        || (command == "loop"
-                                            && preview_mode != AnimationPreviewMode::Editing),
+                                        }),
                                 )
                                 .on_click(move |_, window, cx| {
                                     _ = weak.update(cx, |this, cx| {
@@ -294,7 +292,7 @@ impl Timeline {
         self.activate_tool("timeline-pan", window, cx);
     }
 
-    fn activate_tool(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn activate_tool(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.allowed(window, cx) {
             return;
         }
@@ -314,9 +312,6 @@ impl Timeline {
                     let Some(animation) = owner.editor.animation() else {
                         return;
                     };
-                    if id == "loop" && animation.preview_mode != AnimationPreviewMode::Editing {
-                        return;
-                    }
                     let result = if id == "loop" {
                         owner
                             .editor

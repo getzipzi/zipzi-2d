@@ -309,6 +309,7 @@ fn model(
         if catalog.motions.len() > 1 && catalog.expressions.len() > 1 {
             mark(index, 4);
             update(&mut h, |view, _, cx| {
+                view.editor.set_animation_preview_loop(id, false).unwrap();
                 view.editor
                     .select_motion(id, catalog.motions[1].selection.clone())
                     .unwrap();
