@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zipzi_core::document::{
-    ExpressionAsset, MotionClip, MotionGroup, PackageAttachment, PhysicsAsset, PoseAsset,
+    ExpressionAsset, MotionGroup, PackageAttachment, PhysicsAsset, PoseAsset,
 };
 use zipzi_core::draw_order::DrawOrderGroup;
 use zipzi_core::types::{
@@ -507,7 +507,11 @@ fn read_rig<'de, D: serde::Deserializer<'de>>(
 #[serde(bound(
     deserialize = "M: Deserialize<'de>, Mesh: Deserialize<'de>, Blend: Deserialize<'de>"
 ))]
-pub(super) struct DocumentWire<M = MotionClip, Mesh = MeshWire, Blend = BlendShapeBindingWire> {
+pub(super) struct DocumentWire<
+    M = super::motion_tracks::MotionWire,
+    Mesh = MeshWire,
+    Blend = BlendShapeBindingWire,
+> {
     #[serde(
         default,
         deserialize_with = "read_rig",

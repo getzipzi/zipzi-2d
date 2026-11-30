@@ -611,8 +611,9 @@ impl CurveWorkspace {
                     empty.insert(id.to_owned());
                 }
             }
-            clip.tracks.retain(|t| !empty.contains(&t.id));
-            clip.track_order.retain(|id| !empty.contains(id));
+            if !empty.is_empty() {
+                clip.retain_curve_tracks(|id| !empty.contains(id));
+            }
             if removed_skeletal_key
                 && clip.skeletal.as_ref().is_some_and(|motion| {
                     // An explicit binding name remains addressable even without pose keys.
@@ -1002,7 +1003,7 @@ impl CurveWorkspace {
                 event.time = scale(event.time);
             }
             if let Some(skeletal) = &mut clip.skeletal {
-                scale_skeletal_times(Arc::make_mut(&mut skeletal.channels), scale)?;
+                skeletal::scale_times(Arc::make_mut(&mut skeletal.channels), scale)?;
             }
             clip.duration = duration;
             if let Some(range) = source_range {
@@ -1018,73 +1019,6 @@ impl CurveWorkspace {
             Ok(())
         })
     }
-}
-
-fn scale_skeletal_times(
-    clip: &mut zipzi_core::skeleton::SkeletalChannels,
-    scale: impl Fn(f32) -> f32,
-) -> Result<(), Status> {
-    let update = |time: &mut f32| {
-        let scaled = scale(*time);
-        if !scaled.is_finite() {
-            return Err(error(
-                "INVALID_MOTION_DURATION",
-                "Skeletal track time exceeds the supported range",
-            ));
-        }
-        *time = scaled;
-        Ok(())
-    };
-    let curve_times = |curve: &mut zipzi_core::skeleton::ScalarCurve| -> Result<(), Status> {
-        update(&mut curve.initial.time)?;
-        for segment in Arc::make_mut(&mut curve.segments) {
-            update(&mut segment.end.time)?;
-            for point in segment.controls_or_samples_mut() {
-                update(&mut point.time)?;
-            }
-        }
-        Ok(())
-    };
-    for track in &mut clip.scalars {
-        curve_times(&mut track.curve)?;
-    }
-    for key in clip
-        .attachments
-        .iter_mut()
-        .flat_map(|track| &mut track.keys)
-    {
-        update(&mut key.time)?;
-    }
-    for reset in clip
-        .physics_resets
-        .values_mut()
-        .flat_map(|track| &mut track.keys)
-    {
-        update(&mut reset.time)?;
-    }
-    for key in &mut clip.draw_order.keys {
-        update(&mut key.time)?;
-    }
-    for key in clip
-        .sequences
-        .values_mut()
-        .flat_map(|track| &mut track.keys)
-    {
-        update(&mut key.time)?;
-        update(&mut key.delay)?;
-    }
-    for key in clip
-        .deforms
-        .values_mut()
-        .chain(clip.source_deforms.values_mut())
-        .flat_map(|track| &mut track.keys)
-    {
-        update(&mut key.time)?;
-        if let Some(curve) = &mut key.interpolation {
-            curve_times(curve)?;
-        }
-    }
-    Ok(())
 }
 
 fn lerp(a: MotionPoint, b: MotionPoint, t: f32) -> MotionPoint {

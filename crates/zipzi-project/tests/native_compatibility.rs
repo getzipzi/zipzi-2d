@@ -12,6 +12,22 @@ const MOTION3: &str = include_str!("../../../fixtures/animation_curves/v22-motio
 const MOTION: &str = "00000000-0000-4000-8000-000000000c03";
 const LEGACY_TRACK: &str = "/document/animation_assets/motions/0/tracks/0";
 
+fn v42_project_json(bytes: &[u8]) -> Value {
+    let mut wire = project_json(bytes);
+    support::legacy_layout::split_motion_tracks(&mut wire);
+    wire["format_version"] = 42.into();
+    wire
+}
+
+fn stored_track<'a>(wire: &'a Value, kind: &str) -> &'a Value {
+    wire["document"]["motions"][0]["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|track| track["kind"] == kind)
+        .unwrap()
+}
+
 #[test]
 fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
     let original = project_json(V22);
@@ -468,7 +484,7 @@ fn actor_without_slot_members(fixture: &str) -> zipzi_project::LoadedProject {
         .import_spine(&path)
         .unwrap();
     let archive = native_bytes_with_resources(&actor.document, &actor.resources);
-    let mut wire = project_json(&archive);
+    let mut wire = v42_project_json(&archive);
     let doc = &mut wire["document"];
     for slot in doc["slots"].as_array_mut().unwrap() {
         slot.as_object_mut().unwrap().remove("members");
@@ -781,7 +797,7 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
 fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
     let imported = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut wire = project_json(&bytes);
+    let mut wire = v42_project_json(&bytes);
     let motions = wire["document"]["motions"].as_array_mut().unwrap();
     for motion in motions {
         remove_skeletal_timeline_ids(&mut motion["skeletal"]["channels"]);
@@ -835,7 +851,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
         zipzi_animation::skeletal::SkeletalClip::bind_motion(&imported.document, id).unwrap();
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let channels_path = "/document/motions/0/skeletal/channels";
-    let mut historical = project_json(&archive);
+    let mut historical = v42_project_json(&archive);
     let mut missing_reset_id = historical.clone();
     let resets = missing_reset_id.pointer_mut(channels_path).unwrap()["physics_resets"]
         .as_object_mut()
@@ -907,6 +923,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
         );
         assert_eq!(actual.channels.physics, expected.channels.physics);
     }
+    support::legacy_layout::split_motion_tracks(&mut wire);
     flatten_timed_tracks(wire.pointer_mut(channels_path).unwrap());
     move_records_to_legacy_rig(&mut wire);
     wire["format_version"] = 29.into();
@@ -1512,9 +1529,7 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
         current["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    let key = current
-        .pointer(&path.replace("/animation_assets", ""))
-        .unwrap();
+    let key = &stored_track(&current, "draw_order")["keys"][0];
     assert_eq!(key["values"], values);
     assert!(key.get("slots").is_none());
     let reopened_project = load_native_with_resources(&saved).unwrap();
@@ -1561,7 +1576,7 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
     let motion_id = actor.document.motion_order()[0].clone();
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
     let current = project_json(&bytes);
-    let pointer = "/document/motions/0/skeletal/channels/scalars/0/curve/segments/0";
+    let pointer = "/document/motions/0/tracks/0/curve/segments/0";
     let controls = json!([{"time":2.,"value":0.},{"time":-1.,"value":10.}]);
     assert_eq!(current.pointer(pointer).unwrap()["spine_bezier"], controls);
     assert!(current.pointer(pointer).unwrap().get("interior").is_none());
@@ -1585,7 +1600,7 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
             .code,
         "INVALID_SKELETAL_CLIP"
     );
-    let mut legacy = current.clone();
+    let mut legacy = v42_project_json(&bytes);
     legacy["format_version"] = 39.into();
     assert_eq!(
         load_native(&replace_project_json(&bytes, &legacy))
@@ -1594,7 +1609,7 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
         "INVALID_PROJECT"
     );
     let segment = legacy
-        .pointer_mut(pointer)
+        .pointer_mut("/document/motions/0/skeletal/channels/scalars/0/curve/segments/0")
         .unwrap()
         .as_object_mut()
         .unwrap();
@@ -1643,14 +1658,20 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
 fn v41_slot_keys_and_v42_mixed_keys_roundtrip_with_sparse_resets() {
     let original = actor_without_slot_members("timed-tracks.json");
     let bytes = native_bytes_with_resources(&original.document, &original.resources);
-    let mut wire = project_json(&bytes);
+    let mut wire = v42_project_json(&bytes);
     let path = "/document/motions/0/skeletal/channels/draw_order/keys";
     wire["format_version"] = 41.into();
     let old = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
     let saved = native_bytes_with_resources(&old.document, &old.resources);
     let current = project_json(&saved);
-    assert_eq!(current["format_version"], 42);
-    assert_eq!(wire.pointer(path), current.pointer(path));
+    assert_eq!(
+        current["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    assert_eq!(
+        wire.pointer(path).unwrap(),
+        &stored_track(&current, "draw_order")["keys"]
+    );
     assert!(load_native(&saved).is_ok());
 
     let mesh = &original.document.mesh_order()[0];
@@ -1686,6 +1707,137 @@ fn v41_slot_keys_and_v42_mixed_keys_roundtrip_with_sparse_resets() {
     }
     wire.pointer_mut(path).unwrap()[0]["mesh_values"] = json!({slot: 2});
     assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
+}
+
+#[test]
+fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = zipzi_project::ProjectImporter::default()
+        .import_spine(&path)
+        .unwrap();
+    let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
+    let mut legacy = project_json(&bytes);
+    legacy["format_version"] = 42.into();
+    let motion_id = &actor.document.motion_order()[0];
+    // The SDK's typed authoring record still serializes to the v42 layout.
+    let motion = &mut legacy["document"]["motions"][0];
+    *motion = serde_json::to_value(actor.document.motion(motion_id).unwrap()).unwrap();
+    let uuid = || uuid::Uuid::new_v4().to_string();
+    let curve = |value| {
+        json!({
+            "id": uuid(), "target": {"kind": "model", "runtime_id": "Opacity"},
+            "initial": {"id": uuid(), "time": 0., "value": value}, "segments": [], "extensions": {}
+        })
+    };
+    motion["tracks"] = json!([curve(0.25), curve(0.75)]);
+    motion["track_order"] = json!([motion["tracks"][1]["id"], motion["tracks"][0]["id"]]);
+    let channels = &mut motion["skeletal"]["channels"];
+    channels["attachments"] =
+        json!([{"id":uuid(), "slot": actor.document.slot_order()[0], "keys": []}]);
+    let mesh = actor
+        .document
+        .mesh(&actor.document.mesh_order()[0])
+        .unwrap();
+    let offsets = if mesh.skinning.is_some() {
+        "influence_offsets"
+    } else {
+        "vertex_offsets"
+    };
+    channels["deforms"][&mesh.id] = json!({
+        "id": uuid(), "keys":[{"id": uuid(), "time": 0., "offset": 0, "values": [], (offsets): []}]
+    });
+    let loaded = load_native_with_resources(&replace_project_json(&bytes, &legacy)).unwrap();
+    let before = loaded.document.motion(motion_id).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let current = project_json(&saved);
+    let motion = &current["document"]["motions"][0];
+    assert_eq!(current["format_version"], 43);
+    assert!(motion.get("skeletal").is_none());
+    assert_eq!(
+        motion["binding_name"],
+        before.skeletal.as_ref().unwrap().binding_name
+    );
+    let tracks = motion["tracks"].as_array().unwrap();
+    assert!(tracks
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .eq(before.all_tracks().map(|t| t.id())));
+    assert_eq!(
+        tracks
+            .iter()
+            .map(|t| t["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "curve",
+            "curve",
+            "scalar",
+            "attachment",
+            "draw_order",
+            "physics_reset",
+            "sequence",
+            "mesh_deform",
+            "source_deform"
+        ]
+    );
+    assert_eq!(
+        motion["track_order"],
+        legacy["document"]["motions"][0]["track_order"]
+    );
+    assert_eq!(stored_track(&current, "attachment")["keys"], json!([]));
+    let reopened = load_native_with_resources(&saved).unwrap();
+    assert_eq!(reopened.document.motion(motion_id), Some(before));
+    assert_eq!(
+        project_json(&native_bytes_with_resources(
+            &reopened.document,
+            &reopened.resources
+        )),
+        current
+    );
+
+    for kind in [
+        "draw_order",
+        "physics_reset",
+        "sequence",
+        "mesh_deform",
+        "source_deform",
+    ] {
+        let mut invalid = current.clone();
+        let mut extra = stored_track(&current, kind).clone();
+        extra["id"] = uuid().into();
+        extra["keys"] = json!([]);
+        invalid["document"]["motions"][0]["tracks"]
+            .as_array_mut()
+            .unwrap()
+            .push(extra);
+        assert_eq!(
+            load_native(&replace_project_json(&bytes, &invalid))
+                .unwrap_err()
+                .code,
+            "INVALID_PROJECT"
+        );
+    }
+    let mut invalid = current.clone();
+    invalid["document"]["motions"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("binding_name");
+    assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
+    let empty_order = json!({"kind":"draw_order", "id":uuid(), "keys":[]});
+    for tracks in [json!([]), json!([empty_order])] {
+        let mut empty = current.clone();
+        empty["document"]["motions"][0]["tracks"] = tracks;
+        empty["document"]["motions"][0]["track_order"] = json!([]);
+        let loaded = load_native_with_resources(&replace_project_json(&bytes, &empty)).unwrap();
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        assert_eq!(project_json(&saved), empty);
+    }
+    let mut invalid = legacy;
+    invalid["format_version"] = 43.into();
+    assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
+    let mut invalid = current;
+    invalid["format_version"] = 42.into();
+    assert!(load_native(&replace_project_json(&bytes, &invalid)).is_err());
 }
 
 #[test]

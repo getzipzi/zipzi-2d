@@ -4,6 +4,10 @@
 
 本方案负责定义和求值能同时寻址 Slot、独立 Mesh 的绘制顺序轨。Spine 导入时何时移除 Slot、如何处理蒙皮归属，见[单 Mesh Slot 合并方案](spine-single-mesh-slot-merge.md)。
 
+### v43 实施状态
+
+原生文件的每条 Motion 已使用一个带 `kind` 的 `tracks` 数组。表达式内嵌的源场景使用相同格式。`binding_name` 独立保存，因此删掉最后一条骨骼轨道后仍能按原名绑定动作。读入旧项目时保留普通曲线的执行顺序与显式展示顺序。求值器和 SDK 继续使用各类型的载荷，文档查询和资源面板通过 `all_tracks()` 读取完整集合。[v43 编解码](../../crates/zipzi-project/src/codec/motion_tracks.rs) · [兼容性测试](../../crates/zipzi-project/tests/native_compatibility.rs)
+
 ## 代码走读
 
 | 路径 | 当前行为 | 对设计的约束 |

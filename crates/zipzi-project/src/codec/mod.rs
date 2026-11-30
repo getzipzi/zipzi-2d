@@ -1,8 +1,9 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 42;
+pub const CURRENT_DOCUMENT_VERSION: u64 = 43;
 
 mod decode;
 mod encode;
 mod legacy_layout;
+mod motion_tracks;
 mod types;
 mod v22;
 mod validation;

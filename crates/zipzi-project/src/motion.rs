@@ -853,9 +853,6 @@ pub fn export_available_motion3(
         return export_motion3(document, id);
     }
     let mut clip = document.motion(id).unwrap().clone();
-    clip.tracks
-        .retain(|t| !projection.disabled.iter().any(|d| d.track_id == t.id));
-    clip.track_order
-        .retain(|id| clip.tracks.iter().any(|t| &t.id == id));
+    clip.retain_curve_tracks(|id| !projection.disabled.iter().any(|d| d.track_id == id));
     Ok(export_clip_motion3(document, &clip, &MotionExportLimits::default())?.json)
 }

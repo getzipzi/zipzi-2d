@@ -783,13 +783,8 @@ fn track_move_is_atomic_and_retains_identity_and_validation() {
             time: 1.5,
         },
     );
-    let original_key = s
-        .snapshot()
-        .document()
-        .motion_key(&id(31))
-        .unwrap()
-        .2
-        .clone();
+    let before_move = s.snapshot().clone();
+    let original_key = before_move.document().motion_key(&id(31)).unwrap().2;
     apply(
         &mut s,
         E::MoveTracks {
@@ -801,7 +796,7 @@ fn track_move_is_atomic_and_retains_identity_and_validation() {
     );
     assert_eq!(
         s.snapshot().document().motion_key(&id(31)).unwrap().2,
-        &original_key
+        original_key
     );
     assert!(s
         .snapshot()
@@ -1119,21 +1114,16 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
             })
     }
     .unwrap();
-    let original = s
-        .snapshot()
-        .document()
-        .motion_key(&id(32))
-        .unwrap()
-        .2
-        .clone();
-    let untouched = s
-        .snapshot()
-        .document()
-        .motion_track(&id(50))
-        .unwrap()
-        .1
-        .segments
-        .clone();
+    let before_transfer = s.snapshot().clone();
+    let original = before_transfer.document().motion_key(&id(32)).unwrap().2;
+    let segments = |snapshot: &zipzi_sdk::Snapshot| {
+        let (_, zipzi_core::document::MotionTrackView::Curve(track)) =
+            snapshot.document().motion_track(&id(50)).unwrap()
+        else {
+            panic!("expected the untouched parameter curve");
+        };
+        track.segments.clone()
+    };
     let history = {
         let history = s.history_state();
         (history.undo_steps, history.redo_steps)
@@ -1157,25 +1147,20 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
         history + 1
     );
     assert_eq!(
-        s.snapshot().document().motion_key(&id(32)).unwrap().1.id,
+        s.snapshot().document().motion_key(&id(32)).unwrap().1.id(),
         id(40)
     );
     assert_eq!(
         s.snapshot().document().motion_key(&id(32)).unwrap().2,
-        &original
+        original
     );
     assert!(std::sync::Arc::ptr_eq(
-        &untouched,
-        &s.snapshot()
-            .document()
-            .motion_track(&id(50))
-            .unwrap()
-            .1
-            .segments
+        &segments(&before_transfer),
+        &segments(s.snapshot())
     ));
     s.undo(s.version()).unwrap();
     assert_eq!(
-        s.snapshot().document().motion_key(&id(32)).unwrap().1.id,
+        s.snapshot().document().motion_key(&id(32)).unwrap().1.id(),
         id(30)
     );
     let event = |n, time| MotionEvent {

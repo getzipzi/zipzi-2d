@@ -508,6 +508,81 @@ fn move_timed_keys(
     Ok(())
 }
 
+pub(super) fn scale_times(
+    channels: &mut SkeletalChannels,
+    scale: impl Fn(f32) -> f32,
+) -> Result<(), Status> {
+    let scaled = |time| {
+        let result = scale(time);
+        if result.is_finite() {
+            Ok(result)
+        } else {
+            Err(error(
+                "INVALID_MOTION_DURATION",
+                "Skeletal track time exceeds the supported range",
+            ))
+        }
+    };
+    let scale_curve = |curve: &mut ScalarCurve, track_id: &str, initial_id: &str| {
+        let mut previous_id = initial_id;
+        let mut previous_time = curve.initial.time;
+        curve.initial.time = scaled(previous_time)?;
+        let mut previous_scaled = curve.initial.time;
+        for segment in Arc::make_mut(&mut curve.segments) {
+            let end = segment.end.time;
+            let new_end = scaled(end)?;
+            check_order(
+                track_id,
+                previous_id,
+                &segment.key_id,
+                previous_time,
+                end,
+                previous_scaled,
+                new_end,
+            )?;
+            segment.end.time = new_end;
+            for point in segment.controls_or_samples_mut() {
+                point.time = scaled(point.time)?;
+            }
+            previous_id = &segment.key_id;
+            previous_time = end;
+            previous_scaled = new_end;
+        }
+        Ok::<_, Status>(())
+    };
+    let mut scale_key = |_: &str, point: MotionPoint| scaled(point.time);
+    for track in &mut channels.scalars {
+        scale_curve(&mut track.curve, &track.id, &track.initial_key_id)?;
+    }
+    for track in &mut channels.attachments {
+        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
+    }
+    let order = &mut channels.draw_order;
+    move_timed_keys(&mut order.keys, &order.id, &mut scale_key)?;
+    for track in channels.physics_resets.values_mut() {
+        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
+    }
+    for track in channels.sequences.values_mut() {
+        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
+        for key in &mut track.keys {
+            key.delay = scaled(key.delay)?;
+        }
+    }
+    for track in channels
+        .deforms
+        .values_mut()
+        .chain(channels.source_deforms.values_mut())
+    {
+        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
+        for key in &mut track.keys {
+            if let Some(curve) = &mut key.interpolation {
+                scale_curve(curve, &track.id, &key.id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 struct IntervalEdit {
     before: [f32; 2],
     after: [f32; 2],

@@ -128,6 +128,20 @@ impl SkeletalChannels {
 }
 
 impl MotionClip {
+    /// Append a curve in execution order and include it in any explicit display order.
+    pub fn push_curve_track(&mut self, track: MotionTrack) {
+        if !self.track_order.is_empty() {
+            self.track_order.push(track.id.clone());
+        }
+        self.tracks.push(track);
+    }
+
+    /// Keep the same curve IDs in the execution and display orders.
+    pub fn retain_curve_tracks(&mut self, keep: impl Fn(&str) -> bool) {
+        self.tracks.retain(|track| keep(&track.id));
+        self.track_order.retain(|id| keep(id));
+    }
+
     /// All persisted tracks, including allocated empty tracks. Events belong to the clip.
     pub fn all_tracks(&self) -> impl Iterator<Item = MotionTrackView<'_>> {
         self.tracks

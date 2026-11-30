@@ -23,7 +23,11 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match version {
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23..=38 => super::legacy_layout::decode::<MotionClip>(text),
-        39 | 41..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
+        39 | 41..=42 => decode_wire(
+            serde_json::from_str::<ProjectWire<DocumentWire<MotionClip>>>(text)
+                .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
+        ),
+        43..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
             serde_json::from_str::<ProjectWire>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),
@@ -35,7 +39,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
 }
 
 pub(super) fn decode_wire<
-    M: Into<MotionClip>,
+    M: TryInto<MotionClip, Error: std::fmt::Display>,
     G: Into<MeshWire>,
     B: Into<BlendShapeBindingWire>,
 >(
@@ -78,7 +82,12 @@ pub(super) fn decode_wire<
             "Native skeletal records require document v35",
         ));
     }
-    let (doc, display_info) = super::decode::admit_wire(wire)?;
+    let (mut doc, display_info) = super::decode::admit_wire(wire)?;
+    if version >= 43 {
+        for expression in &mut doc.expressions {
+            super::motion_tracks::decode_expression(expression)?;
+        }
+    }
     let mut input = OwnedDocument {
         id: doc.id,
         rig: match doc.rig {
@@ -100,7 +109,15 @@ pub(super) fn decode_wire<
             Present::Absent => Default::default(),
         },
         expressions: doc.expressions,
-        motions: doc.motions.into_iter().map(Into::into).collect(),
+        motions: doc
+            .motions
+            .into_iter()
+            .map(|motion| {
+                motion
+                    .try_into()
+                    .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))
+            })
+            .collect::<Result<_, _>>()?,
         motion_groups: doc.motion_groups,
         motion_roots: doc.motion_roots,
         pose: doc.pose.map(Arc::new),

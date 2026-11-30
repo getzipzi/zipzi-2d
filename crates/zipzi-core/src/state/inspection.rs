@@ -9,23 +9,27 @@ impl DocumentState {
     pub fn motion_group(&self, id: &str) -> Option<&MotionGroup> {
         self.motion_groups().iter().find(|g| g.id == id)
     }
-    pub fn motion_track(&self, id: &str) -> Option<(&MotionClip, &MotionTrack)> {
+    /// Find an authored curve or skeletal track and its owning clip.
+    pub fn motion_track(&self, id: &str) -> Option<(&MotionClip, MotionTrackView<'_>)> {
         self.motion_order()
             .iter()
             .filter_map(|id| self.motion(id))
             .find_map(|clip| {
-                clip.tracks
-                    .iter()
-                    .find(|track| track.id == id)
+                clip.all_tracks()
+                    .find(|track| track.id() == id)
                     .map(|track| (clip, track))
             })
     }
-    pub fn motion_key(&self, id: &str) -> Option<(&MotionClip, &MotionTrack, &MotionKey)> {
+    /// Find an authored key together with its owning track and clip.
+    pub fn motion_key(
+        &self,
+        id: &str,
+    ) -> Option<(&MotionClip, MotionTrackView<'_>, MotionKeyView<'_>)> {
         self.motion_order()
             .iter()
             .filter_map(|id| self.motion(id))
             .find_map(|clip| {
-                clip.tracks.iter().find_map(|track| {
+                clip.all_tracks().find_map(|track| {
                     track
                         .keys()
                         .find(|key| key.id == id)

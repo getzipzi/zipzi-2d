@@ -561,6 +561,18 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let motion_id = selection.clip_id.clone();
     let original = document.motion_definition(&motion_id).unwrap();
     let original_state = document.skeletal_document();
+    assert_eq!(document.motion_resources()[0].tracks, 5);
+    for track in original.all_tracks() {
+        let (owner, found) = original_state.motion_track(track.id()).unwrap();
+        assert_eq!(owner.id, motion_id);
+        assert_eq!(found.id(), track.id());
+        for key in track.keys() {
+            let (owner, found_track, found_key) = original_state.motion_key(key.id).unwrap();
+            assert_eq!(owner.id, motion_id);
+            assert_eq!(found_track.id(), track.id());
+            assert_eq!(found_key, key);
+        }
+    }
     let recorded = &original.skeletal.as_ref().unwrap().channels;
     let (attachment, deform) = recorded.source_deforms.first_key_value().unwrap();
     let sequence = &recorded.sequences[attachment];

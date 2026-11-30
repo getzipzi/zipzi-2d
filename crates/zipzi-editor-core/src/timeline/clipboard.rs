@@ -261,7 +261,7 @@ impl TimelineClipboard {
             if let Some(index) = existing {
                 clip.tracks[index] = track;
             } else {
-                clip.tracks.push(track);
+                clip.push_curve_track(track);
             }
         }
         Ok((clip, selected))

@@ -691,10 +691,7 @@ impl Model<'_> {
                         .get_mut(&clip)
                         .ok_or_else(|| Status::error("MISSING_MOTION", &clip))?,
                 );
-                if !a.track_order.is_empty() {
-                    a.track_order.push(id.clone());
-                }
-                a.tracks.push(MotionTrack {
+                a.push_curve_track(MotionTrack {
                     id,
                     target: MotionTrackTarget::Unspecified,
                     initial: MotionKey {
@@ -771,8 +768,7 @@ impl Model<'_> {
                         a.id != destination && a.tracks.iter().any(|t| ids.contains(&t.id))
                     }) {
                         let a = Arc::make_mut(a);
-                        a.tracks.retain(|t| !ids.contains(&t.id));
-                        a.track_order.retain(|id| !ids.contains(id));
+                        a.retain_curve_tracks(|id| !ids.iter().any(|selected| selected == id));
                     }
                 }
                 let a = Arc::make_mut(
@@ -824,8 +820,7 @@ impl Model<'_> {
                     .filter(|a| a.tracks.iter().any(|t| ids.contains(&t.id)))
                 {
                     let a = Arc::make_mut(a);
-                    a.tracks.retain(|t| !ids.contains(&t.id));
-                    a.track_order.retain(|id| !ids.contains(id));
+                    a.retain_curve_tracks(|id| !ids.iter().any(|selected| selected == id));
                 }
             }
             MotionEdit::TransferKeys {
@@ -969,10 +964,7 @@ impl Model<'_> {
                                 empty.insert(t.id.clone());
                             }
                         }
-                        a.tracks
-                            .retain(|t| !empty.contains(&t.id) || t.id == destination_track);
-                        a.track_order
-                            .retain(|id| !empty.contains(id) || *id == destination_track);
+                        a.retain_curve_tracks(|id| !empty.contains(id) || id == destination_track);
                     }
                 }
                 let a = Arc::make_mut(c.content.motions.get_mut(&destination_clip.id).unwrap());

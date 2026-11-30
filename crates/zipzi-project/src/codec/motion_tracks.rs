@@ -1,0 +1,196 @@
+//! Native v43 stores every authored track in one tagged array. Playback and
+//! authoring keep their typed payloads, including allocated tracks without keys.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, sync::Arc};
+use zipzi_core::{
+    document::{ExpressionAsset, MotionClip, MotionEvent, MotionTrack, MotionTrackView},
+    skeleton::{
+        AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
+        SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+    },
+    SharedVec, Status,
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MotionWire {
+    id: String,
+    name: String,
+    duration: f32,
+    fps: f32,
+    looping: bool,
+    restricted_beziers: bool,
+    fade_in: Option<f32>,
+    fade_out: Option<f32>,
+    track_order: Vec<String>,
+    tracks: Vec<TrackWire>,
+    events: SharedVec<MotionEvent>,
+    extensions: BTreeMap<String, Value>,
+    meta_extensions: BTreeMap<String, Value>,
+    opaque_source_ids: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opaque_source_content_hash: Option<String>,
+    // A named binding may exist even when the clip has no skeletal keys or tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding_name: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum TrackWire {
+    Curve(MotionTrack),
+    Scalar(ScalarTrack),
+    Attachment(AttachmentTrack),
+    DrawOrder(SkeletalKeyTrack<DrawOrderKey>),
+    PhysicsReset(TargetTrack<PhysicsResetKey>),
+    Sequence(TargetTrack<SequenceKey>),
+    MeshDeform(TargetTrack<DeformKey>),
+    SourceDeform(TargetTrack<DeformKey>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetTrack<K> {
+    id: String,
+    target: String,
+    keys: SharedVec<K>,
+}
+
+impl<K> TargetTrack<K> {
+    fn new(target: &str, track: &SkeletalKeyTrack<K>) -> Self {
+        Self {
+            id: track.id.clone(),
+            target: target.to_owned(),
+            keys: track.keys.clone(),
+        }
+    }
+
+    fn insert(self, tracks: &mut BTreeMap<String, SkeletalKeyTrack<K>>) -> Result<(), String> {
+        if tracks.contains_key(&self.target) {
+            return Err(format!("Duplicate motion track for target {}", self.target));
+        }
+        tracks.insert(
+            self.target,
+            SkeletalKeyTrack {
+                id: self.id,
+                keys: self.keys,
+            },
+        );
+        Ok(())
+    }
+}
+
+impl From<&MotionClip> for MotionWire {
+    fn from(clip: &MotionClip) -> Self {
+        let tracks = clip
+            .all_tracks()
+            .map(|track| match track {
+                MotionTrackView::Curve(t) => TrackWire::Curve(t.clone()),
+                MotionTrackView::Scalar(t) => TrackWire::Scalar(t.clone()),
+                MotionTrackView::Attachment(t) => TrackWire::Attachment(t.clone()),
+                MotionTrackView::DrawOrder(t) => TrackWire::DrawOrder(t.clone()),
+                MotionTrackView::PhysicsReset(id, t) => {
+                    TrackWire::PhysicsReset(TargetTrack::new(id, t))
+                }
+                MotionTrackView::Sequence(id, t) => TrackWire::Sequence(TargetTrack::new(id, t)),
+                MotionTrackView::MeshDeform(id, t) => {
+                    TrackWire::MeshDeform(TargetTrack::new(id, t))
+                }
+                MotionTrackView::SourceDeform(id, t) => {
+                    TrackWire::SourceDeform(TargetTrack::new(id, t))
+                }
+            })
+            .collect();
+        Self {
+            id: clip.id.clone(),
+            name: clip.name.clone(),
+            duration: clip.duration,
+            fps: clip.fps,
+            looping: clip.looping,
+            restricted_beziers: clip.restricted_beziers,
+            fade_in: clip.fade_in,
+            fade_out: clip.fade_out,
+            track_order: clip.track_order.clone(),
+            tracks,
+            events: clip.events.clone(),
+            extensions: clip.extensions.clone(),
+            meta_extensions: clip.meta_extensions.clone(),
+            opaque_source_ids: clip.opaque_source_ids.clone(),
+            opaque_source_content_hash: clip.opaque_source_content_hash.clone(),
+            binding_name: clip.skeletal.as_ref().map(|s| s.binding_name.clone()),
+        }
+    }
+}
+
+impl TryFrom<MotionWire> for MotionClip {
+    type Error = String;
+
+    fn try_from(wire: MotionWire) -> Result<Self, Self::Error> {
+        let mut curves = Vec::new();
+        let mut channels = SkeletalChannels::default();
+        for track in wire.tracks {
+            if wire.binding_name.is_none() && !matches!(track, TrackWire::Curve(_)) {
+                return Err("Skeletal motion tracks require a binding_name".into());
+            }
+            match track {
+                TrackWire::Curve(t) => curves.push(t),
+                TrackWire::Scalar(t) => channels.scalars.push(t),
+                TrackWire::Attachment(t) => channels.attachments.push(t),
+                TrackWire::DrawOrder(t) => {
+                    if t.id.is_empty() || !channels.draw_order.id.is_empty() {
+                        return Err("Draw order requires a unique track with an ID".into());
+                    }
+                    channels.draw_order = t;
+                }
+                TrackWire::PhysicsReset(t) => t.insert(&mut channels.physics_resets)?,
+                TrackWire::Sequence(t) => t.insert(&mut channels.sequences)?,
+                TrackWire::MeshDeform(t) => t.insert(&mut channels.deforms)?,
+                TrackWire::SourceDeform(t) => t.insert(&mut channels.source_deforms)?,
+            }
+        }
+        Ok(MotionClip {
+            id: wire.id,
+            name: wire.name,
+            duration: wire.duration,
+            fps: wire.fps,
+            looping: wire.looping,
+            restricted_beziers: wire.restricted_beziers,
+            fade_in: wire.fade_in,
+            fade_out: wire.fade_out,
+            track_order: wire.track_order,
+            tracks: curves.into(),
+            events: wire.events,
+            extensions: wire.extensions,
+            meta_extensions: wire.meta_extensions,
+            opaque_source_ids: wire.opaque_source_ids,
+            opaque_source_content_hash: wire.opaque_source_content_hash,
+            skeletal: wire.binding_name.map(|binding_name| SkeletalMotion {
+                binding_name,
+                channels: Arc::new(channels),
+            }),
+        })
+    }
+}
+
+pub(super) fn encode_expression(expression: &ExpressionAsset) -> Result<ExpressionAsset, Status> {
+    let mut result = expression.clone();
+    if let Some(scene) = result.extensions.get_mut("ZipziSourceScene") {
+        let clip: MotionClip = serde_json::from_value(scene.take()).map_err(invalid)?;
+        *scene = serde_json::to_value(MotionWire::from(&clip)).map_err(invalid)?;
+    }
+    Ok(result)
+}
+
+pub(super) fn decode_expression(expression: &mut ExpressionAsset) -> Result<(), Status> {
+    if let Some(scene) = expression.extensions.get_mut("ZipziSourceScene") {
+        let wire: MotionWire = serde_json::from_value(scene.take()).map_err(invalid)?;
+        let clip = MotionClip::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))?;
+        expression.preserve_source_scene(&clip);
+    }
+    Ok(())
+}
+
+fn invalid(error: serde_json::Error) -> Status {
+    Status::error("INVALID_PROJECT", error.to_string())
+}

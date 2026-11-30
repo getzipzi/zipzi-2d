@@ -7,6 +7,74 @@ use zipzi_core::{DrawableFrame, FrameEvaluator};
 use zipzi_project::ResourceStore;
 
 #[test]
+fn scale_time_preserves_imported_ties_and_rejects_new_collisions() {
+    let start = 0.7000001_f32;
+    let adjacent = start.next_up();
+    let bone = |end| {
+        json!({"root": {"translatex": [
+            {"time": start, "value": 1},
+            {"time": end, "value": 2},
+            {"time": 1, "value": 3}
+        ]}})
+    };
+    let order = |end| json!([{"time":start},{"time":end},{"time":1}]);
+    let source = json!({
+        "skeleton": {"spine": "4.3.26"},
+        "bones": [{"name": "root"}],
+        "animations": {
+            "scalar_collision": {"bones": bone(adjacent)},
+            "order_collision": {"drawOrder": order(adjacent)},
+            "existing_ties": {"bones": bone(start), "drawOrder": order(start)}
+        }
+    });
+    let mut s = session();
+    let mut import = s.begin_draft();
+    import
+        .batch(import.source(), |edit| {
+            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            Ok(())
+        })
+        .unwrap();
+    s.publish(import.prepare("Import tracks").unwrap()).unwrap();
+    let baseline = s.snapshot().clone();
+    let scale = zipzi_sdk::MotionCurveEdit::ScaleTime { duration: 0.75 };
+    for name in ["scalar_collision", "order_collision"] {
+        let clip = baseline.document().skeletal_motion_by_name(name).unwrap();
+        let history = s.history_state();
+        let mut draft = s.begin_draft();
+        let error = draft
+            .batch(draft.source(), |edit| {
+                edit.edit_motion_curve(&clip.id, scale.clone())
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "MOTION_KEY_COLLISION");
+        assert!(draft.prepare("Collision").is_err());
+        assert_eq!(s.snapshot().content_id(), baseline.content_id());
+        assert_eq!(s.history_state(), history);
+    }
+    let clip = baseline
+        .document()
+        .skeletal_motion_by_name("existing_ties")
+        .unwrap();
+    let mut draft = s.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.edit_motion_curve(&clip.id, scale)
+        })
+        .unwrap();
+    s.publish(draft.prepare("Scale ties").unwrap()).unwrap();
+    let scaled = s.snapshot().document().motion(&clip.id).unwrap();
+    assert_eq!(scaled.all_tracks().count(), 2);
+    assert!(clip.child_ids().eq(scaled.child_ids()));
+    for track in scaled.all_tracks() {
+        assert_eq!(
+            track.keys().map(|key| key.time).collect::<Vec<_>>(),
+            [start * 0.75, start * 0.75, 0.75]
+        );
+    }
+}
+
+#[test]
 fn deleting_the_last_bone_key_preserves_named_bindings_and_other_track_ids() {
     use zipzi_sdk::{MotionCurveEdit, MotionKeyRef};
 
@@ -515,6 +583,15 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         .unwrap()
         .id
         .clone();
+    let mut motion = hidden.motion(&motion_id).unwrap().clone();
+    let channels = std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels);
+    channels.scalars[0].channel =
+        zipzi_core::skeleton::Channel::Bone(zipzi_core::skeleton::BoneChannel::X);
+    let mut draft = hidden.builder();
+    draft.replace_motion(motion).unwrap();
+    let changed_channel = draft.freeze().unwrap().state;
+    rejects(&changed_channel, "STALE_CLIP_BINDING");
+
     // Keep the key and track IDs but move the target from Bone to Part opacity.
     let mut motion = hidden.motion(&motion_id).unwrap().clone();
     let track = std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels)

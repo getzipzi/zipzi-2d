@@ -1,7 +1,7 @@
 //! Sample native skeletal animation tracks against an immutable document.
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
-    document::{MotionClip, MotionEvent, MotionTrackTarget},
+    document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
     skeleton::{
         BoneLocal, Channel, DeformKey, MeshInfluenceOffset, MeshVertexOffset, RigPoseChannels,
         RigPoseInput, ScalarCurve, SkeletalChannels, Skeleton, SlotSelection,
@@ -235,11 +235,12 @@ impl SkeletalSample<'_> {
 #[derive(PartialEq, Eq)]
 enum TrackTarget<'a> {
     Motion(&'a MotionTrackTarget),
-    Bone(&'a str),
-    Slot(&'a str),
-    Constraint(&'a str),
-    Mesh(&'a str),
-    Member(&'a str),
+    Scalar(&'a str, Channel),
+    Attachment(&'a str),
+    PhysicsReset(&'a str),
+    Sequence(&'a str),
+    MeshDeform(&'a str),
+    SourceDeform(&'a str),
     DrawOrder {
         slots: std::collections::BTreeSet<&'a str>,
         meshes: std::collections::BTreeSet<&'a str>,
@@ -256,11 +257,13 @@ impl TrackTarget<'_> {
                 document.part(part_id).is_some()
             }
             Self::Motion(_) => true,
-            Self::Bone(id) => document.bone(id).is_some(),
-            Self::Slot(id) => document.slot(id).is_some(),
-            Self::Constraint(id) => document.skeletal_constraint(id).is_some(),
-            Self::Mesh(id) => document.mesh(id).is_some(),
-            Self::Member(id) => document.slot_member(id).is_some(),
+            Self::Scalar(id, Channel::Bone(_)) => document.bone(id).is_some(),
+            Self::Scalar(id, Channel::Constraint(_)) | Self::PhysicsReset(id) => {
+                document.skeletal_constraint(id).is_some()
+            }
+            Self::Scalar(id, _) | Self::Attachment(id) => document.slot(id).is_some(),
+            Self::MeshDeform(id) => document.mesh(id).is_some(),
+            Self::Sequence(id) | Self::SourceDeform(id) => document.slot_member(id).is_some(),
             Self::DrawOrder { slots, meshes } => {
                 slots.iter().all(|id| document.slot(id).is_some())
                     && meshes.iter().all(|id| {
@@ -271,88 +274,31 @@ impl TrackTarget<'_> {
     }
 }
 
-fn track_targets<'a>(
-    document: &'a DocumentState,
-    motion: &'a MotionClip,
-) -> impl Iterator<Item = (&'a str, TrackTarget<'a>)> {
-    motion
-        .tracks
-        .iter()
-        .map(|track| (track.id.as_str(), TrackTarget::Motion(&track.target)))
-        .chain(
-            motion
-                .skeletal
-                .iter()
-                .flat_map(|s| skeletal_track_targets(document, &s.channels)),
-        )
-}
-
-fn skeletal_track_targets<'a>(
-    document: &'a DocumentState,
-    channels: &'a SkeletalChannels,
-) -> impl Iterator<Item = (&'a str, TrackTarget<'a>)> {
-    channels
-        .scalars
-        .iter()
-        .map(|track| {
-            let target = match track.channel {
-                Channel::Bone(_) => TrackTarget::Bone(&track.target),
-                Channel::Constraint(_) => TrackTarget::Constraint(&track.target),
-                _ => TrackTarget::Slot(&track.target),
-            };
-            (track.id.as_str(), target)
-        })
-        .chain(
-            channels
-                .attachments
-                .iter()
-                .map(|track| (track.id.as_str(), TrackTarget::Slot(&track.slot))),
-        )
-        .chain(
-            channels
-                .physics_resets
-                .iter()
-                .map(|(id, track)| (track.id.as_str(), TrackTarget::Constraint(id))),
-        )
-        .chain(
-            channels
-                .sequences
-                .iter()
-                .map(|(id, track)| (track.id.as_str(), TrackTarget::Member(id))),
-        )
-        .chain(
-            channels
-                .source_deforms
-                .iter()
-                .map(|(id, track)| (track.id.as_str(), TrackTarget::Member(id))),
-        )
-        .chain(channels.deforms.iter().map(|(id, track)| {
-            let target = if document.mesh(id).is_some() {
-                TrackTarget::Mesh(id)
-            } else {
-                TrackTarget::Member(id)
-            };
-            (track.id.as_str(), target)
-        }))
-        .chain((!channels.draw_order.id.is_empty()).then(|| {
-            (
-                channels.draw_order.id.as_str(),
-                TrackTarget::DrawOrder {
-                    slots: channels
-                        .draw_order
-                        .keys
-                        .iter()
-                        .flat_map(|key| key.values.keys().map(String::as_str))
-                        .collect(),
-                    meshes: channels
-                        .draw_order
-                        .keys
-                        .iter()
-                        .flat_map(|key| key.mesh_values.keys().map(String::as_str))
-                        .collect(),
-                },
-            )
-        }))
+fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget<'_>)> {
+    motion.all_tracks().map(|track| {
+        let target = match track {
+            MotionTrackView::Curve(t) => TrackTarget::Motion(&t.target),
+            MotionTrackView::Scalar(t) => TrackTarget::Scalar(&t.target, t.channel),
+            MotionTrackView::Attachment(t) => TrackTarget::Attachment(&t.slot),
+            MotionTrackView::PhysicsReset(id, _) => TrackTarget::PhysicsReset(id),
+            MotionTrackView::Sequence(id, _) => TrackTarget::Sequence(id),
+            MotionTrackView::MeshDeform(id, _) => TrackTarget::MeshDeform(id),
+            MotionTrackView::SourceDeform(id, _) => TrackTarget::SourceDeform(id),
+            MotionTrackView::DrawOrder(t) => TrackTarget::DrawOrder {
+                slots: t
+                    .keys
+                    .iter()
+                    .flat_map(|key| key.values.keys().map(String::as_str))
+                    .collect(),
+                meshes: t
+                    .keys
+                    .iter()
+                    .flat_map(|key| key.mesh_values.keys().map(String::as_str))
+                    .collect(),
+            },
+        };
+        (track.id(), target)
+    })
 }
 
 impl SkeletalClip {
@@ -742,13 +688,12 @@ impl SkeletalClip {
             let motion = document
                 .motion(&self.motion_id)
                 .ok_or_else(|| Status::error("MISSING_CLIP", &self.motion_id))?;
-            let new_targets: std::collections::HashMap<_, _> =
-                track_targets(document, motion).collect();
+            let new_targets: std::collections::HashMap<_, _> = track_targets(motion).collect();
             let bound = self
                 .document
                 .motion(&self.motion_id)
                 .expect("bound skeletal motion");
-            for (id, target) in track_targets(&self.document, bound) {
+            for (id, target) in track_targets(bound) {
                 if !target.exists(document) || new_targets.get(id).is_some_and(|new| *new != target)
                 {
                     return Err(Status::error("STALE_CLIP_BINDING", id));

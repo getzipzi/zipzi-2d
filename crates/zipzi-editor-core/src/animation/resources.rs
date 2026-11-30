@@ -136,7 +136,7 @@ impl Document {
                         fps: clip.fps,
                         fade_in: entry.fade_in.or(clip.fade_in).unwrap_or(1.),
                         fade_out: entry.fade_out.or(clip.fade_out).unwrap_or(1.),
-                        tracks: clip.tracks.len(),
+                        tracks: clip.all_tracks().count(),
                         events: clip.events.len(),
                     });
                 }

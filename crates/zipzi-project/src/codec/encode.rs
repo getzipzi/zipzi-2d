@@ -335,20 +335,20 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
                 .expression_order()
                 .iter()
                 .map(|id| {
-                    document
-                        .get_expression(id)
-                        .expect("ordered expression exists")
-                        .clone()
+                    super::motion_tracks::encode_expression(
+                        document
+                            .get_expression(id)
+                            .expect("ordered expression exists"),
+                    )
                 })
-                .collect(),
+                .collect::<Result<_, _>>()?,
             motions: document
                 .motion_order()
                 .iter()
                 .map(|id| {
-                    document
-                        .get_motion(id)
-                        .expect("ordered motion exists")
-                        .clone()
+                    super::motion_tracks::MotionWire::from(
+                        document.get_motion(id).expect("ordered motion exists"),
+                    )
                 })
                 .collect(),
             motion_groups: document.motion_groups().to_vec(),

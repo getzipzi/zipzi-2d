@@ -2,6 +2,60 @@ use super::common::*;
 use zipzi_editor_core::*;
 
 #[test]
+fn writing_or_pasting_the_first_key_after_reordering_appends_to_both_orders() -> anyhow::Result<()>
+{
+    use zipzi_core::document::MotionEdit;
+    let (mut editor, _temp) = fixture(false, false)?;
+    let doc = editor.active_id().unwrap();
+    let order = vec![id(50), id(8)];
+    let plan = editor.plan_motion_authoring(
+        doc,
+        MotionEdit::ReorderTracks {
+            clip: id(4),
+            ids: order.clone(),
+        },
+    )?;
+    editor.execute_motion_authoring(doc, &plan)?;
+    let definition = |editor: &Editor| {
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&id(4))
+            .unwrap()
+    };
+    let reordered = definition(&editor);
+    editor.execute_timeline(doc, write(3, None, 0.8))?;
+    let written = definition(&editor);
+    assert_eq!(
+        written.track_order,
+        [id(50), id(8), written.tracks[2].id.clone()]
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(definition(&editor), reordered);
+
+    editor.reveal_timeline_keys(doc, &[key(10)])?;
+    editor.copy_timeline_selection(doc)?;
+    editor.paste_timeline(
+        doc,
+        Some(TimelinePasteTarget {
+            channel: TimelineChannelId::Parameter(id(3)),
+            track_id: None,
+        }),
+    )?;
+    let pasted = definition(&editor);
+    assert_eq!(
+        pasted.track_order,
+        [id(50), id(8), pasted.tracks[2].id.clone()]
+    );
+    assert_eq!(pasted.tracks[..2], reordered.tracks[..]);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(definition(&editor), reordered);
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(definition(&editor), pasted);
+    Ok(())
+}
+
+#[test]
 fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Result<()> {
     let (mut e, _temp) = fixture(true, false)?;
     let d = e.active_id().unwrap();

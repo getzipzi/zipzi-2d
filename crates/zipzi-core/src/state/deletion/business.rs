@@ -499,12 +499,9 @@ impl Model<'_> {
                     .iter()
                     .any(|e| deleted(DeletionKind::MotionEvent, &e.id))
             {
-                clip.tracks
-                    .retain(|t| !deleted(DeletionKind::MotionTrack, &t.id));
+                clip.retain_curve_tracks(|id| !deleted(DeletionKind::MotionTrack, id));
                 clip.events
                     .retain(|e| !deleted(DeletionKind::MotionEvent, &e.id));
-                let retained: BTreeSet<_> = clip.tracks.iter().map(|t| &t.id).collect();
-                clip.track_order.retain(|id| retained.contains(id));
             }
         }
         candidate.retain_expressions(|id, _| !deleted(DeletionKind::Expression, id));
@@ -529,15 +526,13 @@ impl Model<'_> {
                 .retain(|e| !deleted(DeletionKind::ExpressionEntry, &e.id));
             if let Some(mut scene) = expression.source_scene() {
                 let before = (scene.tracks.len(), scene.events.len());
-                scene.tracks.retain(|t| {
-                    !scoped_deleted(DeletionKind::ExpressionTrack, &t.id, &expression.id)
+                scene.retain_curve_tracks(|id| {
+                    !scoped_deleted(DeletionKind::ExpressionTrack, id, &expression.id)
                 });
                 scene
                     .events
                     .retain(|e| !scoped_deleted(DeletionKind::MotionEvent, &e.id, &expression.id));
                 if before != (scene.tracks.len(), scene.events.len()) {
-                    let retained: BTreeSet<_> = scene.tracks.iter().map(|t| &t.id).collect();
-                    scene.track_order.retain(|id| retained.contains(id));
                     expression.preserve_source_scene(&scene);
                 }
             }

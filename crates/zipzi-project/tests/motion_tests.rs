@@ -88,6 +88,21 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     let state = roundtrip(&prepare(&state, |builder| {
         builder.replace_expression(expression)
     }));
+    let bytes = native_bytes(&state);
+    let wire = project_json(&bytes);
+    let scene_path = "/document/expressions/0/extensions/ZipziSourceScene";
+    assert_eq!(
+        wire.pointer(scene_path).unwrap()["tracks"][0]["kind"],
+        "curve"
+    );
+    let mut old = wire;
+    support::legacy_layout::split_motion_tracks(&mut old);
+    old["format_version"] = 42.into();
+    let upgraded = roundtrip(&load_native(&replace_project_json(&bytes, &old)).unwrap());
+    assert_eq!(
+        upgraded.expression(EXPRESSION).unwrap().source_scene(),
+        Some(scene.clone())
+    );
     let mut clip = state.motion(MOTION).unwrap().clone();
     clip.name = scene.name.clone();
     let mut builder = state.builder();

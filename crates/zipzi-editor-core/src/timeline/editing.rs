@@ -636,7 +636,7 @@ impl TimelineEdit {
                 });
             }
         } else {
-            clip.tracks.push(MotionTrack {
+            clip.push_curve_track(MotionTrack {
                 id: self.track_id.clone(),
                 target: channel_id
                     .target()
