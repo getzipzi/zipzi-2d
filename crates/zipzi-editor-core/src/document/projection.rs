@@ -562,13 +562,11 @@ impl Document {
             node.offscreen =
                 kind == TreeNodeKind::Part && self.model().offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
-            node.visible = (!x.reference.kind.is_skeletal()).then(|| {
-                !self
-                    .model()
-                    .editor_state()
-                    .get(&x.reference.id)
-                    .hidden_in_editor
-            });
+            node.visible = x
+                .reference
+                .kind
+                .supports_tree_state()
+                .then(|| !model.editor_state().get(&node.id).hidden_in_editor);
             if kind == TreeNodeKind::Mesh {
                 node.triangles = self.model().mesh(&node.id).map(|m| m.triangles.len());
             }

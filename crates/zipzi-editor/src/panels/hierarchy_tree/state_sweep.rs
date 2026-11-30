@@ -156,6 +156,7 @@ impl HierarchyTreePanel {
         if Rc::ptr_eq(&sweep.rows, &self.rows) && !self.rows_dirty {
             let objects = sweep.rows[sweep.first_row..=sweep.last_row]
                 .iter()
+                .filter(|row| row.node.visible.is_some())
                 .filter_map(|row| row.node.reference())
                 .collect();
             locking::execute(

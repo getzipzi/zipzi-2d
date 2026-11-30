@@ -212,6 +212,7 @@ model_enabled = "モデルを有効化（アニメーションとエクスポー
 locate_state_source = "場所を表示: %{name}"
 show_source = "原因を表示"
 visibility_controls = "デフォーマの操作部（変形は有効のまま）"
+visibility_bone = "エディタでのボーンとその子孫の表示"
 visibility_composite = "合成グループの出力"
 visibility_viewport = "エディタでの表示（モデル出力には影響しません）"
 visibility_inherited = "%{scope} · %{sources}により非表示。クリックしてオプションを表示。"

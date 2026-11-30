@@ -168,6 +168,7 @@ pub(super) fn button(
         .collect::<Vec<_>>()
         .join(", ");
     let scope = match object.kind {
+        ObjectKind::Bone => t!("editor.visibility_bone"),
         ObjectKind::Deformer => t!("editor.visibility_controls"),
         ObjectKind::Offscreen => t!("editor.visibility_composite"),
         _ => t!("editor.visibility_viewport"),

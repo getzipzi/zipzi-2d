@@ -165,7 +165,71 @@ impl ObjectStateIndex {
             );
             index.organization.insert(object.clone(), parts);
         }
+        index.inherit_bone_visibility(model);
         index
+    }
+
+    fn inherit_bone_visibility(&mut self, model: &zipzi_core::state::DocumentState) {
+        let mut hidden_bones = model
+            .editor_state()
+            .objects
+            .iter()
+            .filter(|(id, flags)| flags.hidden_in_editor && model.bone(id).is_some())
+            .map(|(id, _)| id.as_str())
+            .peekable();
+        if hidden_bones.peek().is_none() {
+            return;
+        }
+        let rig = model.rig().expect("hidden bone belongs to a rig");
+        let mut children: HashMap<&str, Vec<(K, &str)>> = HashMap::new();
+        let mut add = |parent, kind, id| {
+            children.entry(parent).or_default().push((kind, id));
+        };
+        for bone in &rig.bones {
+            if let Some(parent) = bone.parent_id.as_deref() {
+                add(parent, K::Bone, &bone.id);
+            }
+        }
+        for slot in &rig.slots {
+            add(&slot.bone_id, K::Slot, &slot.id);
+            for placeholder in &slot.placeholders {
+                add(&slot.id, K::Placeholder, &placeholder.id);
+            }
+        }
+        for attachment in &rig.attachments {
+            add(&attachment.slot_id, K::RigAttachment, &attachment.id);
+            if !attachment.mesh_id.is_empty() {
+                add(&attachment.id, K::Mesh, &attachment.mesh_id);
+            }
+        }
+        for id in model.transform_order() {
+            if let Some(parent) = &model.transform(id).unwrap().parent_id {
+                add(parent.as_str(), K::Deformer, id);
+            }
+        }
+        for id in model.mesh_order() {
+            if let Some(parent) = &model.mesh(id).unwrap().parent_id {
+                add(parent.as_str(), K::Mesh, id);
+            }
+        }
+        for bone in hidden_bones {
+            let source = ObjectRef::new(K::Bone, bone);
+            let mut pending = vec![bone];
+            let mut seen = HashSet::from([bone]);
+            while let Some(parent) = pending.pop() {
+                for &(kind, id) in children.get(parent).into_iter().flatten() {
+                    // A drawable can be below this bone through both its Slot and its space parent.
+                    if seen.insert(id) {
+                        self.states
+                            .get_mut(&ObjectRef::new(kind, id))
+                            .unwrap()
+                            .hidden_by
+                            .push(source.clone());
+                        pending.push(id);
+                    }
+                }
+            }
+        }
     }
 }
 

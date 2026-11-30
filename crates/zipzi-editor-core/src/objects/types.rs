@@ -72,6 +72,12 @@ impl ObjectKind {
             Self::Mesh | Self::Deformer | Self::Part | Self::Glue | Self::Offscreen
         )
     }
+    pub fn supports_tree_state(self) -> bool {
+        matches!(
+            self,
+            Self::Part | Self::Mesh | Self::Deformer | Self::Offscreen | Self::Glue | Self::Bone
+        )
+    }
     pub fn is_binding(self) -> bool {
         matches!(
             self,

@@ -802,6 +802,86 @@ fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef, PanelKind};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (document, _) = Document::import_spine(&path).unwrap();
+    let model = document.skeletal_document();
+    let rig = model.rig().unwrap();
+    let slot = &rig.slots[0];
+    let bone = ObjectRef::new(ObjectKind::Bone, &slot.bone_id);
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &rig.attachments[0].mesh_id);
+    let root = rig.bones.iter().find(|b| b.parent_id.is_none()).unwrap();
+    let selection = document.context().selections.clone();
+    let harness = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+
+    for (prefix, panel, restricted) in [
+        ("parts", PanelKind::PartsTree, true),
+        ("deformer", PanelKind::Deformers, false),
+        ("bone", PanelKind::BoneTree, true),
+    ] {
+        cx.update_window(harness.window, |_, window, cx| {
+            harness.view.update(cx, |view, cx| {
+                view.dock.as_ref().unwrap().show(panel, None, window, cx);
+            });
+            window.render_frame(cx);
+            if panel == PanelKind::BoneTree {
+                assert!(window.find(format!("{prefix}-label-{}", slot.id)).visible());
+                assert!(window.try_find(format!("{prefix}-vis-{}", slot.id)).is_none());
+                assert!(window.try_find(format!("{prefix}-lock-{}", slot.id)).is_none());
+            } else {
+                assert!(window.try_find(format!("{prefix}-label-{}", slot.id)).is_none());
+            }
+            window.hover(format!("{prefix}-label-{}", bone.id), cx);
+            window.click(format!("{prefix}-vis-{}", bone.id), cx);
+            window.click(format!("{prefix}-lock-{}", bone.id), cx);
+            harness.view.read_with(cx, |view, _| {
+                let doc = view.editor.document().unwrap();
+                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                let state = doc.object_state(&bone);
+                assert_eq!(state.explicit.hidden_in_editor, restricted);
+                assert_eq!(state.explicit.locked, restricted);
+                let child = doc.object_state(&mesh);
+                assert_eq!(child.visible(), !restricted);
+                assert!(!child.explicit.hidden_in_editor);
+                assert!(!child.locked());
+                assert_eq!(doc.context().selections, selection);
+            });
+
+            let from = window
+                .find(format!("{prefix}-label-{}", root.id))
+                .bounds()
+                .center();
+            let to = window
+                .find(format!("{prefix}-label-{}", bone.id))
+                .bounds()
+                .center();
+            begin_drag(window, cx, from, to);
+            assert!(!cx.has_active_drag(), "{prefix} started sorting a bone");
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        })
+        .unwrap();
+    }
+    harness.view.update(cx, |view, _| {
+        view.editor.execute(EditorCommand::Undo).unwrap();
+        let state = view.editor.document().unwrap().object_state(&bone);
+        assert!(!state.locked());
+        assert!(!state.visible());
+    });
+}
+
+#[gpui_kit::test]
 fn tree_visibility_controls_do_not_start_sorting(cx: &mut TestAppContext) {
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {

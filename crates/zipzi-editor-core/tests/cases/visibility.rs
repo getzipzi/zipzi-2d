@@ -258,6 +258,86 @@ fn hidden_mesh_remains_a_mask_source_for_picking_and_output() -> anyhow::Result<
 }
 
 #[test]
+fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyhow::Result<()> {
+    use PaletteProjection::{Deformation, Skeleton};
+    use SceneObjectType::{Bone, Mesh, Warp};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (mut doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    let rig = model.rig().unwrap();
+    let slot = &rig.slots[0];
+    let hand = ObjectRef::new(ObjectKind::Bone, &slot.bone_id);
+    let root = ObjectRef::new(
+        ObjectKind::Bone,
+        model.bone(&hand.id).unwrap().parent_id.as_ref().unwrap(),
+    );
+    let artwork = ObjectRef::new(ObjectKind::Mesh, &rig.attachments[0].mesh_id);
+    let mut create = |projection, kind, parent: &ObjectRef| -> anyhow::Result<ObjectRef> {
+        let plan = doc.plan_scene_object_creation_in(
+            projection,
+            kind,
+            format!("{kind:?}"),
+            std::slice::from_ref(parent),
+        )?;
+        Ok(doc
+            .execute_scene_object_creation(&plan)?
+            .suggested_selection[0]
+            .clone())
+    };
+    let other = create(Skeleton, Bone, &root)?;
+    let direct = create(Skeleton, Mesh, &hand)?;
+    let sibling = create(Skeleton, Mesh, &other)?;
+    let warp = create(Deformation, Warp, &other)?;
+    doc.set_object_property(&artwork, "deformer_id", serde_json::json!(warp.id))?;
+    let original = doc.snapshot()?;
+    let scene = CanvasScene::new(&doc, original.clone());
+    let [x0, y0, x1, y1] = scene.mesh(&artwork.id).unwrap().bounds.unwrap();
+    let center = ModelPoint {
+        x: (x0 + x1) * 0.5,
+        y: (y0 + y1) * 0.5,
+    };
+    assert!(scene.mesh_hits(center).contains(&artwork.id));
+
+    for branch in [&hand, &other, &root] {
+        doc.set_object_visible(branch, false)?;
+        let state = doc.object_state(&artwork);
+        assert_eq!(state.hidden_by, [branch.clone()]);
+        assert!(!state.explicit.hidden_in_editor);
+        assert_eq!(doc.object_state(&direct).visible(), branch == &other);
+        assert_eq!(doc.object_state(&sibling).visible(), branch == &hand);
+        assert_eq!(doc.object_state(&warp).visible(), branch == &hand);
+        let hidden = doc.snapshot()?;
+        assert!(std::sync::Arc::ptr_eq(
+            &original.runtime_frame,
+            &hidden.runtime_frame
+        ));
+        let scene = CanvasScene::new(&doc, hidden);
+        assert!(!scene.mesh_visible(&artwork.id));
+        assert!(!scene.mesh_hits(center).contains(&artwork.id));
+        doc.undo()?;
+        assert!(doc.object_state(&artwork).visible());
+    }
+    doc.set_object_visible(&hand, false)?;
+    doc.set_object_visible(&other, false)?;
+    let sources = doc.object_state(&artwork).hidden_by;
+    assert_eq!(sources.len(), 2);
+    assert!(sources.contains(&hand) && sources.contains(&other));
+    doc.set_object_visible(&hand, true)?;
+    assert_eq!(doc.object_state(&artwork).hidden_by, [other.clone()]);
+    doc.set_object_visible(&other, true)?;
+
+    doc.set_object_visible(&direct, false)?;
+    doc.set_object_visible(&root, false)?;
+    assert!(!doc.object_state(&hand).visible());
+    doc.set_object_visible(&root, true)?;
+    assert!(!doc.object_state(&direct).visible());
+    assert!(doc.object_state(&artwork).visible());
+    Ok(())
+}
+
+#[test]
 fn parent_visibility_preserves_child_flags_and_updates_canvas() -> anyhow::Result<()> {
     for parent in [
         object(ObjectKind::Part, 101),

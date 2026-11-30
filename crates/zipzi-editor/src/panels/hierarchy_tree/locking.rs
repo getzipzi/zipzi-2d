@@ -203,7 +203,7 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
         let deletion_selection = objects.clone();
         let objects: Vec<_> = objects
             .into_iter()
-            .filter(|r| states.contains(r))
+            .filter(|r| r.kind.supports_tree_state() && states.contains(r))
             .collect();
         let Some(panel_entity) = panel.upgrade() else {
             return menu;
@@ -324,7 +324,10 @@ fn collect_other_objects(
     for child in &node.children {
         contains_selected |= collect_other_objects(child, selected, others);
     }
-    if !contains_selected && let Some(object) = object {
+    if !contains_selected
+        && node.visible.is_some()
+        && let Some(object) = object
+    {
         others.push(object);
     }
     contains_selected
