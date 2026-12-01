@@ -40,44 +40,25 @@ pub(crate) fn pad_texture_edges(
     geometry: &mut MeshGeometry,
     [left, top, right, bottom]: [u32; 4],
 ) -> Result<Option<crate::SceneTexture>> {
-    if [left, top, right, bottom] == [0; 4] {
-        return Ok(None);
-    }
-    let width = texture
-        .width
-        .checked_add(left)
-        .and_then(|n| n.checked_add(right));
-    let height = texture
-        .height
-        .checked_add(top)
-        .and_then(|n| n.checked_add(bottom));
-    let (Some(width), Some(height)) = (width, height) else {
-        anyhow::bail!("Padded texture is too large");
+    let input = zipzi_project::TextureData {
+        width: texture.width,
+        height: texture.height,
+        rgba: texture.rgba.clone(),
+        cache_key: texture.cache_key.clone(),
     };
-    ensure!(
-        width <= 16384 && height <= 16384 && width as u64 * height as u64 <= 64 * 1024 * 1024,
-        "Padded texture is too large"
-    );
-    let mut rgba = vec![0; width as usize * height as usize * 4];
-    for y in 0..texture.height as usize {
-        let src = y * texture.width as usize * 4;
-        let dst = ((y + top as usize) * width as usize + left as usize) * 4;
-        rgba[dst..dst + texture.width as usize * 4]
-            .copy_from_slice(&texture.rgba[src..src + texture.width as usize * 4]);
-    }
-    for uv in &mut geometry.uvs {
-        uv.x = ((uv.x as f64 * texture.width as f64 + left as f64) / width as f64) as f32;
-        uv.y = ((uv.y as f64 * texture.height as f64 + bottom as f64) / height as f64) as f32;
-    }
-    Ok(Some(crate::SceneTexture {
+    Ok(zipzi_project::pad_texture_rgba(
+        &input,
+        &mut geometry.uvs,
+        [left, top, right, bottom],
+        usize::MAX,
+        &Default::default(),
+    )?
+    .map(|t| crate::SceneTexture {
         asset_id: texture.asset_id.clone(),
-        cache_key: format!(
-            "{}:padding:{left}:{top}:{right}:{bottom}",
-            texture.cache_key
-        ),
-        width,
-        height,
-        rgba: rgba.into(),
+        width: t.width,
+        height: t.height,
+        rgba: t.rgba,
+        cache_key: t.cache_key,
     }))
 }
 

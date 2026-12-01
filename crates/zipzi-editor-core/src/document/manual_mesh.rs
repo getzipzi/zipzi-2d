@@ -185,24 +185,11 @@ impl Document {
         self.validate_manual_target(target)?;
         ensure!(!self.has_pending_edit(), "Finish the current edit first");
         let captured = self.session.capture_authoring();
-        let source = zipzi_sdk::ManualMeshInspection::capture(
-            captured.captured.snapshot.document(),
-            &target.object.id,
-            Default::default(),
-        )?;
-        let mut geometry = source.geometry.clone();
-        let Some(texture) =
-            super::mesh_generation::pad_texture_edges(&target.texture, &mut geometry, [margin; 4])?
-        else {
+        if margin == 0 {
             return Ok(false);
-        };
-        let image = self.session.resource_store().prepare_rgba(
-            texture.width,
-            texture.height,
-            texture.rgba,
-        )?;
+        }
         let id = target.object.id.clone();
-        let texture_id = target.texture.asset_id.clone();
+        let store = self.session.resource_store();
         let limits = zipzi_core::state::ConversionLimits::default();
         let candidate = crate::EditPreview::convert(
             &captured,
@@ -210,15 +197,7 @@ impl Document {
             limits,
             &Default::default(),
             move |commands, control| {
-                let outcome = commands.remesh_with_texture_uvs(
-                    &id,
-                    source.geometry,
-                    geometry.uvs,
-                    limits,
-                    control,
-                )?;
-                commands.replace_image(&texture_id, image)?;
-                Ok(outcome)
+                commands.pad_mesh_texture(&id, [margin; 4], &store, limits, control)
             },
         )?;
         let receipt = candidate.publish(&mut self.session)?;

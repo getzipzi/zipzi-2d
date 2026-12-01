@@ -223,18 +223,13 @@ impl Document {
         }))
     }
     pub fn physics_append_node(&self, group: &str) -> Result<PhysicsEdit> {
-        let model_read_guard_51 = self.model();
-        let rig = model_read_guard_51
-            .physics_group(group)
-            .ok_or_else(|| anyhow::anyhow!("Physics group no longer exists"))?;
-        let mut node = rig.vertices.last().unwrap().clone();
-        node.id = Uuid::new_v4().to_string();
-        node.radius = node.radius.max(1.);
-        node.position.y += node.radius;
-        Ok(PhysicsEdit::InsertNode {
+        ensure!(
+            self.model().physics_group(group).is_some(),
+            "Physics group no longer exists"
+        );
+        Ok(PhysicsEdit::AppendNode {
             group_id: group.into(),
-            node,
-            before: None,
+            id: Uuid::new_v4().to_string(),
         })
     }
 }

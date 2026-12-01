@@ -39,23 +39,7 @@ pub enum OrdinaryBindingAction {
     },
 }
 
-/// Parameter-panel shortcut applied to every directly selected ordinary target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParameterKeyformAction {
-    AddCurrent,
-    DeleteCurrent,
-    AddEndpoints,
-    AddEndpointsAndMidpoint,
-    DeleteAll,
-}
-impl ParameterKeyformAction {
-    fn adds_samples(self) -> bool {
-        matches!(
-            self,
-            Self::AddCurrent | Self::AddEndpoints | Self::AddEndpointsAndMidpoint
-        )
-    }
-}
+pub use zipzi_contract::kernel_commands::ParameterKeyformAction;
 #[derive(Clone, Debug)]
 enum Native {
     Request {
@@ -157,7 +141,7 @@ impl Document {
                     ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone
                 )
             })
-            .cloned()
+            .map(|t| t.id.clone())
             .collect();
         ensure!(!targets.is_empty(), "Select an editable object first");
 
@@ -177,128 +161,15 @@ impl Document {
             .copied()
             .unwrap_or(parameter.default_value)
             .clamp(parameter.minimum, parameter.maximum);
-        let mut added_values = match action {
-            ParameterKeyformAction::AddCurrent => vec![value],
-            ParameterKeyformAction::AddEndpoints => {
-                vec![parameter.minimum, parameter.maximum]
-            }
-            ParameterKeyformAction::AddEndpointsAndMidpoint => vec![
-                parameter.minimum,
-                parameter.minimum + (parameter.maximum - parameter.minimum) / 2.,
-                parameter.maximum,
-            ],
-            ParameterKeyformAction::DeleteCurrent | ParameterKeyformAction::DeleteAll => Vec::new(),
-        };
-        added_values.sort_by(f32::total_cmp);
-        added_values.dedup();
         let changed = edit.apply(|candidate| {
-            let mut changed = 0usize;
-            for target in &targets {
-                // Each distinct selected target owns its grid. Earlier target edits in
-                // this batch cannot change the binding or axes looked up here.
-                let existing = match target.kind {
-                    ObjectKind::Mesh => document
-                        .binding_for_mesh(&target.id)
-                        .map(|binding| (binding.id.clone(), binding.axes.as_slice())),
-                    ObjectKind::Deformer | ObjectKind::Part | ObjectKind::Bone => document
-                        .binding_for_scene(&target.id)
-                        .map(|binding| (binding.id.clone(), binding.axes.as_slice())),
-                    _ => None,
-                };
-                let (binding_id, axes) = if let Some(existing) = existing {
-                    existing
-                } else if action.adds_samples() {
-                    let id = Uuid::new_v4().to_string();
-                    candidate.edit_binding_grid(
-                        BindingGridEdit::Create {
-                            id: id.clone(),
-                            target: if target.kind == ObjectKind::Mesh {
-                                BindingGridTarget::Mesh(target.id.clone())
-                            } else {
-                                BindingGridTarget::Scene(target.id.clone())
-                            },
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    (id, &[][..])
-                } else {
-                    continue;
-                };
-
-                let axis = axes.iter().find(|axis| axis.parameter_id == parameter_id);
-                let operations = match (action, axis) {
-                    (
-                        ParameterKeyformAction::AddCurrent
-                        | ParameterKeyformAction::AddEndpoints
-                        | ParameterKeyformAction::AddEndpointsAndMidpoint,
-                        None,
-                    ) => vec![GridOperation::AddAxis {
-                        axis: zipzi_core::BindingAxis::new(parameter_id, added_values.clone()),
-                    }],
-                    (
-                        ParameterKeyformAction::AddCurrent
-                        | ParameterKeyformAction::AddEndpoints
-                        | ParameterKeyformAction::AddEndpointsAndMidpoint,
-                        Some(axis),
-                    ) => added_values
-                        .iter()
-                        .filter(|value| !axis.keys.contains(value))
-                        .map(|&value| GridOperation::InsertSample {
-                            axis_id: axis.id.clone(),
-                            id: Uuid::new_v4().to_string(),
-                            value,
-                        })
-                        .collect(),
-                    (ParameterKeyformAction::DeleteCurrent, Some(axis)) => axis
-                        .samples
-                        .iter()
-                        .find(|sample| sample.value == value)
-                        .map(|sample| {
-                            if axis.samples.len() == 1 {
-                                GridOperation::RemoveAxis {
-                                    axis_id: axis.id.clone(),
-                                    reduction: Some(
-                                        zipzi_contract::document::AxisReduction::Slice(value),
-                                    ),
-                                    keep_pending: false,
-                                }
-                            } else {
-                                GridOperation::DeleteSample {
-                                    sample_id: sample.id.clone(),
-                                }
-                            }
-                        })
-                        .into_iter()
-                        .collect(),
-                    (ParameterKeyformAction::DeleteAll, Some(axis)) => {
-                        let reduction = value.clamp(axis.keys[0], *axis.keys.last().unwrap());
-                        vec![GridOperation::RemoveAxis {
-                            axis_id: axis.id.clone(),
-                            reduction: Some(zipzi_contract::document::AxisReduction::Resample(
-                                reduction,
-                            )),
-                            keep_pending: false,
-                        }]
-                    }
-                    (
-                        ParameterKeyformAction::DeleteCurrent | ParameterKeyformAction::DeleteAll,
-                        None,
-                    ) => Vec::new(),
-                };
-                for operation in operations {
-                    candidate.edit_binding_grid(
-                        BindingGridEdit::Edit {
-                            owner: binding_id.clone(),
-                            operation,
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    changed += 1;
-                }
-            }
-            Ok(changed)
+            Ok(candidate.edit_parameter_keyforms(
+                &targets,
+                parameter_id,
+                value,
+                action,
+                Default::default(),
+                &Default::default(),
+            )?)
         })?;
         ensure!(
             changed > 0,

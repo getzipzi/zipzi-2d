@@ -537,7 +537,7 @@ impl Document {
         name: String,
         selection: &[ObjectRef],
         empty_origin: Option<crate::ModelPoint>,
-        endpoints: Option<[[f64; 2]; 2]>,
+        endpoints: Option<([[f64; 2]; 2], Option<zipzi_core::skeleton::BoneWorld>)>,
         meshes: &[ObjectRef],
     ) -> anyhow::Result<SceneObjectCreationPlan> {
         let name = name.trim();
@@ -556,7 +556,7 @@ impl Document {
             }
         }
         let origin = empty_origin.unwrap_or_default();
-        let mut setup = match &parent {
+        let setup = match &parent {
             Some((_, length)) => zipzi_core::skeleton::BoneLocal {
                 x: *length,
                 ..Default::default()
@@ -567,55 +567,28 @@ impl Document {
                 ..Default::default()
             },
         };
-        let length = if let Some([start, end]) = endpoints {
-            let dx = end[0] - start[0];
-            let dy = end[1] - start[1];
-            setup.x = start[0] as f32;
-            setup.y = start[1] as f32;
-            setup.rotation = dy.atan2(dx).to_degrees() as f32;
-            let length = dx.hypot(dy) as f32;
-            anyhow::ensure!(
-                length.is_finite() && setup.is_finite(),
-                "Bone endpoints must define a finite segment"
-            );
-            length
-        } else {
-            crate::deformer::ROTATION_BONE_LENGTH
-        };
         let bone = zipzi_core::skeleton::Bone {
             id: Uuid::new_v4().to_string(),
             name: display_name,
             parent_id: parent.map(|(id, _)| id),
-            length,
+            length: crate::deformer::ROTATION_BONE_LENGTH,
             inherit: Default::default(),
             setup,
         };
         self.ensure_editable(meshes)?;
-        let attachment = if meshes.is_empty() {
-            None
-        } else {
-            use zipzi_contract::document::{DeletionTolerance, ReparentEdit, ReparentStrategy};
-            for object in meshes {
-                let mesh = model
-                    .mesh(&object.id)
-                    .ok_or_else(|| anyhow::anyhow!("Missing Mesh"))?;
-                anyhow::ensure!(
-                    mesh.skinning.is_none() && model.slot_member(&mesh.id).is_none(),
-                    "Weighted meshes and Slot members require explicit rig editing"
-                );
-            }
-            let tolerance = DeletionTolerance::default();
-            Some(ReparentEdit {
-                strategy: ReparentStrategy::PreserveParameterDomain,
-                context: Some(self.preservation_context()),
-                tolerance: tolerance.absolute,
-                relative_tolerance: tolerance.relative,
-                ..ReparentEdit::keep_local(
-                    meshes.iter().map(|m| m.id.clone()).collect(),
-                    bone.id.clone(),
-                )
-            })
-        };
+        let segment = endpoints.map(|(endpoints, world)| {
+            (
+                zipzi_contract::kernel_commands::BoneSegmentSpec {
+                    id: bone.id.clone(),
+                    name: bone.name.clone(),
+                    parent: bone.parent_id.clone(),
+                    endpoints,
+                    context: self.preservation_context(),
+                    meshes: meshes.iter().map(|m| m.id.clone()).collect(),
+                },
+                world,
+            )
+        });
         let preview =
             crate::EditPreview::prepare(&self.session, "Create bone", None, move |commands| {
                 let part_id = if let Some(id) = part {
@@ -633,13 +606,15 @@ impl Document {
                     id
                 };
                 let object = ObjectRef::new(ObjectKind::Bone, &bone.id);
-                commands.create_bone(part_id.into(), bone)?;
-                if let Some(edit) = attachment {
-                    commands.edit_scene(
-                        SceneEdit::Reparent { edit },
+                match segment {
+                    Some((spec, world)) => commands.create_bone_segment_in_pose(
+                        part_id.into(),
+                        spec,
+                        world,
                         Default::default(),
                         &Default::default(),
-                    )?;
+                    )?,
+                    None => commands.create_bone(part_id.into(), bone)?,
                 }
                 Ok(object)
             })?;
@@ -658,15 +633,6 @@ impl Document {
         parent_world: Option<zipzi_core::skeleton::BoneWorld>,
     ) -> anyhow::Result<SceneObjectCreationPlan> {
         self.ensure_authoring_idle()?;
-        let to_local = |point: crate::ModelPoint| -> anyhow::Result<[f64; 2]> {
-            let point = [f64::from(point.x), f64::from(point.y)];
-            match parent_world {
-                Some(parent) => parent
-                    .inverse_point(point)
-                    .ok_or_else(|| anyhow::anyhow!("Cannot draw in the parent bone's pose space")),
-                None => Ok(point),
-            }
-        };
         let model = self.model();
         let first_mesh = meshes.first().and_then(|object| model.mesh(&object.id));
         let part = meshes
@@ -684,7 +650,13 @@ impl Document {
                 .into(),
             selection.map(std::slice::from_ref).unwrap_or_default(),
             None,
-            Some([to_local(start)?, to_local(end)?]),
+            Some((
+                [
+                    [start.x.into(), start.y.into()],
+                    [end.x.into(), end.y.into()],
+                ],
+                parent_world,
+            )),
             meshes,
         )
     }
