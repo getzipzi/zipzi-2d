@@ -15,7 +15,7 @@ impl std::fmt::Display for PreviewConstraint {
 impl std::error::Error for PreviewConstraint {}
 
 pub(crate) type Vertex = (String, u32);
-const MIN_GAIN: f64 = 0.05;
+use zipzi_core::evaluation::pose_edit::MIN_EDIT_GAIN as MIN_GAIN;
 
 #[derive(Clone)]
 pub(crate) struct MeshEdit {
@@ -34,7 +34,6 @@ pub(crate) fn skin_bases(
     mesh: &zipzi_core::Mesh,
     scene: &crate::CanvasScene,
 ) -> Result<Option<Vec<Option<zipzi_core::skeleton::BoneWorld>>>> {
-    use zipzi_core::skeleton::BoneWorld;
     let Some(skinning) = &mesh.skinning else {
         return Ok(None);
     };
@@ -48,27 +47,9 @@ pub(crate) fn skin_bases(
         .collect();
     let vertices: HashMap<_, _> = skinning.vertices.iter().map(|v| (v.vertex_id, v)).collect();
     let per_vertex = |id: &u32| {
-        let mut basis = BoneWorld {
-            origin: [0.; 2],
-            x_axis: [0.; 2],
-            y_axis: [0.; 2],
-        };
-        for influence in &vertices[id].influences {
-            let bind = &influence.bind;
-            if bind.weight == 0. {
-                continue;
-            }
-            let reference = reference[bind.bone_id.as_str()];
-            let world = scene.skeleton.worlds.get(&bind.bone_id)?;
-            let x = world.vector(reference.inverse_vector([1., 0.])?);
-            let y = world.vector(reference.inverse_vector([0., 1.])?);
-            let weight = f64::from(bind.weight);
-            for i in 0..2 {
-                basis.x_axis[i] += x[i] * weight;
-                basis.y_axis[i] += y[i] * weight;
-            }
-        }
-        Some(basis)
+        zipzi_core::evaluation::pose_edit::skin_edit_basis(vertices[id], |bone| {
+            Some((**reference.get(bone)?, *scene.skeleton.worlds.get(bone)?))
+        })
     };
     Ok(Some(mesh.vertex_ids.iter().map(per_vertex).collect()))
 }

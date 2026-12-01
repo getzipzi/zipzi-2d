@@ -4,43 +4,26 @@ use super::*;
 use crate::ModelPoint;
 use anyhow::{anyhow, ensure};
 
-const OVERLAP_TOLERANCE: f32 = 0.001;
+use zipzi_sdk::GLUE_MATCH_TOLERANCE;
 
 fn coincident(a: ModelPoint, b: ModelPoint) -> bool {
-    (a.x - b.x).hypot(a.y - b.y) <= OVERLAP_TOLERANCE
+    (a.x - b.x).hypot(a.y - b.y) <= GLUE_MATCH_TOLERANCE
 }
 
 fn match_vertices(
-    mut a: Vec<(VertexId, ModelPoint)>,
-    mut b: Vec<(VertexId, ModelPoint)>,
+    a: Vec<(VertexId, ModelPoint)>,
+    b: Vec<(VertexId, ModelPoint)>,
 ) -> Result<Vec<(VertexId, VertexId)>> {
-    ensure!(
-        !a.is_empty() && a.len() == b.len(),
-        "Select matching vertices on both meshes"
-    );
-    if a.len() == 1 {
-        return Ok(vec![(a[0].0, b[0].0)]);
-    }
-    a.sort_unstable_by_key(|vertex| vertex.0);
-    b.sort_unstable_by(|a, b| a.1.x.total_cmp(&b.1.x));
-    let mut used = std::collections::HashSet::new();
-    a.into_iter()
-        .map(|(id, point)| {
-            let start = b.partition_point(|(_, p)| p.x < point.x - OVERLAP_TOLERANCE);
-            let mut matches = b[start..]
-                .iter()
-                .take_while(|(_, p)| p.x <= point.x + OVERLAP_TOLERANCE)
-                .filter(|(_, p)| coincident(point, *p));
-            let &(other, _) = matches
-                .next()
-                .ok_or_else(|| anyhow!("For separated vertices, select one vertex on each mesh and bind each pair separately"))?;
-            ensure!(
-                matches.next().is_none() && used.insert(other),
-                "Selected vertices overlap ambiguously"
-            );
-            Ok((id, other))
-        })
-        .collect()
+    let model_points = |points: Vec<(VertexId, ModelPoint)>| {
+        points
+            .into_iter()
+            .map(|(id, p)| (id, zipzi_core::Vec2::new(p.x, p.y)))
+            .collect::<Vec<_>>()
+    };
+    Ok(zipzi_sdk::match_glue_vertices(
+        model_points(a),
+        model_points(b),
+    )?)
 }
 
 pub struct ManualGlueControls {

@@ -15,16 +15,7 @@ pub(super) const HINTS: &[InteractionHint] = &[
     InteractionHint::Command(CommandId::SelectTool),
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum GlueBrushMode {
-    #[default]
-    Ratio,
-    FollowB,
-    A,
-    B,
-    Reattach,
-    Release,
-}
+pub use zipzi_contract::kernel_commands::GlueBrushMode;
 
 #[cfg(test)]
 mod tests {
@@ -59,17 +50,35 @@ mod tests {
             (GlueBrushMode::A, false, [0., 0.5], [0., 5.]),
             (GlueBrushMode::B, false, [0.5, 0.], [5., 10.]),
         ] {
-            assert_eq!(mode.paint(weights, 1., reverse), result);
+            assert_eq!(
+                zipzi_sdk::paint_glue_weight(mode, weights, 1., reverse),
+                result
+            );
             assert_eq!(evaluate(result, 1.), positions);
         }
-        assert_eq!(GlueBrushMode::A.paint([0., 0.5], 1., true), weights);
-        assert_eq!(GlueBrushMode::B.paint([0.5, 0.], 1., true), weights);
-        let mode = GlueBrushMode::Reattach;
-        assert_eq!(mode.paint([0.125, 0.375], 1., false), [0.25, 0.75]);
-        assert_eq!(mode.paint([0., 0.], 1., false), weights);
-        assert_eq!(mode.paint([0.25, 0.75], 0.5, true), [0.125, 0.375]);
         assert_eq!(
-            GlueBrushMode::Release.paint([0.125, 0.375], 1., true),
+            zipzi_sdk::paint_glue_weight(GlueBrushMode::A, [0., 0.5], 1., true),
+            weights
+        );
+        assert_eq!(
+            zipzi_sdk::paint_glue_weight(GlueBrushMode::B, [0.5, 0.], 1., true),
+            weights
+        );
+        let mode = GlueBrushMode::Reattach;
+        assert_eq!(
+            zipzi_sdk::paint_glue_weight(mode, [0.125, 0.375], 1., false),
+            [0.25, 0.75]
+        );
+        assert_eq!(
+            zipzi_sdk::paint_glue_weight(mode, [0., 0.], 1., false),
+            weights
+        );
+        assert_eq!(
+            zipzi_sdk::paint_glue_weight(mode, [0.25, 0.75], 0.5, true),
+            [0.125, 0.375]
+        );
+        assert_eq!(
+            zipzi_sdk::paint_glue_weight(GlueBrushMode::Release, [0.125, 0.375], 1., true),
             [0.25, 0.75]
         );
     }
@@ -86,7 +95,8 @@ mod tests {
                 let sample =
                     StrokeSamples::between(p(window[0]), p(window[1]), distance, spacing).unwrap();
                 let influence = sample.influence_at(settings, p(pair[0]), Some(p(pair[1])));
-                weights = GlueBrushMode::Ratio.paint(weights, influence, false);
+                weights =
+                    zipzi_sdk::paint_glue_weight(GlueBrushMode::Ratio, weights, influence, false);
                 distance = sample.next_distance();
             }
             weights
@@ -116,41 +126,14 @@ mod tests {
             ] {
                 for reverse in [false, true] {
                     for influence in [0.001, 0.2, 1.] {
-                        let [a, b] = mode.paint(weights, influence, reverse);
+                        let [a, b] =
+                            zipzi_sdk::paint_glue_weight(mode, weights, influence, reverse);
                         assert!(
                             a.is_finite() && b.is_finite() && a >= 0. && b >= 0. && a + b <= 1.,
                             "{mode:?} {weights:?} reverse={reverse} influence={influence}: {a}, {b}"
                         );
                     }
                 }
-            }
-        }
-    }
-}
-
-impl GlueBrushMode {
-    fn paint(self, weights: [f32; 2], influence: f32, reverse: bool) -> [f32; 2] {
-        // A tolerable imported rounding excess may also sit on an endpoint
-        // (1 + epsilon, 0). Single-side dabs must never emit a negative peer.
-        let [a, b] = weights.map(|weight| weight.clamp(0., 1.));
-        let mix = |from: f32, to: f32| (to - from).mul_add(influence, from);
-        match self {
-            Self::FollowB => Self::Ratio.paint(weights, influence, !reverse),
-            Self::Release => Self::Reattach.paint(weights, influence, !reverse),
-            Self::A => [mix(a, if reverse { 1. - b } else { 0. }).min(1. - b), b],
-            Self::B => [a, mix(b, if reverse { 1. - a } else { 0. }).min(1. - a)],
-            Self::Ratio | Self::Reattach => {
-                let sum = a + b;
-                let target = match self {
-                    Self::Ratio if reverse => [1., 0.],
-                    Self::Ratio => [0., 1.],
-                    Self::Reattach if reverse => [0., 0.],
-                    Self::Reattach if sum > 0. => [a / sum, b / sum],
-                    Self::Reattach => [0.5, 0.5],
-                    _ => unreachable!(),
-                };
-                let a = mix(a, target[0]).clamp(0., 1.);
-                [a, mix(b, target[1]).clamp(0., 1. - a)]
             }
         }
     }
@@ -341,7 +324,12 @@ impl GlueGesture {
                 })
             };
             if influence > 0. {
-                let weights = self.mode.paint(pair.weights, influence, self.press.shift);
+                let weights = zipzi_sdk::paint_glue_weight(
+                    self.mode,
+                    pair.weights,
+                    influence,
+                    self.press.shift,
+                );
                 if pair.weights != weights {
                     pair.weights = weights;
                     updates.push((pair.id.as_str(), weights));

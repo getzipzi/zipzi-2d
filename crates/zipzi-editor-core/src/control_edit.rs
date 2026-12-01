@@ -275,95 +275,21 @@ pub(crate) fn blend_edit_target<'a>(
 ) -> Result<Option<(&'a zipzi_core::BlendShapeBinding, usize, f32)>> {
     #[cfg(feature = "bench-instrumentation")]
     let _span = zipzi_core::benchmark::span("overlay.mesh_blend_target");
-    let active = document.context().active_binding.as_ref();
-    let focus = document.context().parameter_focus.as_ref();
-    let bindings: Vec<_> = doc
-        .blend_bindings_for_target(&object.id)
-        .filter(|b| doc.blend_binding_active(b))
-        .collect();
-    if bindings.is_empty() {
-        return Ok(None);
-    }
-    for &b in &bindings {
-        let table = doc.blend_key_table(&b.key_table_id).unwrap();
-        if active.is_some_and(|r| r.kind == ObjectKind::BlendBinding && r.id == b.id)
-            && focus.is_none_or(|r| r.id == table.parameter_id)
-            || focus.is_some_and(|r| r.id == table.parameter_id)
-        {
-            let p = doc.parameter(&table.parameter_id).unwrap();
-            let value = values[&p.id];
-            let hint = || {
-                format!(
-                    "Set \"{}\" ({value}) to a stored BlendShape keyform before editing this object",
-                    p.name
-                )
-            };
-            let slot = table
-                .keys
-                .iter()
-                .position(|k| (value - k).abs() < 1e-6)
-                .ok_or_else(|| anyhow::anyhow!("{}", hint()))?;
-            // Selecting the neutral sample explicitly chooses the underlying
-            // base/ordinary form, even while other BlendShapes contribute.
-            // Its stored zero delta is never a writable pose destination.
-            if slot == table.base_key_idx {
-                return Ok(None);
-            }
-            let weight = zipzi_core::evaluation::evaluate_blend_binding(doc, values, b)
-                .into_iter()
-                .find(|(i, _)| *i == slot)
-                .map_or(0., |(_, w)| w);
-            ensure!(
-                weight >= 0.05,
-                "BlendShape \"{}\" has insufficient effective influence ({weight}); adjust its constraints before editing",
-                p.name
-            );
-            return Ok(Some((b, slot, weight)));
-        }
-    }
-    let contributing: Vec<_> = bindings
-        .iter()
-        .copied()
-        .filter(|b| !zipzi_core::evaluation::evaluate_blend_binding(doc, values, b).is_empty())
-        .collect();
-    // A newly opened model has no parameter focus. One contributing delta at
-    // an exact stored key is already an unambiguous authoring destination.
-    // Keep explicit binding choices above and ambiguous/mixed poses below.
-    if active.is_none() && contributing.len() == 1 {
-        let b = contributing[0];
-        let table = doc.blend_key_table(&b.key_table_id).unwrap();
-        if let Some(slot) = table
-            .keys
-            .iter()
-            .position(|key| (values[&table.parameter_id] - key).abs() < 1e-6)
-        {
-            let weight = zipzi_core::evaluation::evaluate_blend_binding(doc, values, b)
-                .into_iter()
-                .find(|(i, _)| *i == slot)
-                .map_or(0., |(_, w)| w);
-            let p = doc.parameter(&table.parameter_id).unwrap();
-            ensure!(
-                weight >= 0.05,
-                "BlendShape \"{}\" has insufficient effective influence ({weight}); adjust its constraints before editing",
-                p.name
-            );
-            return Ok(Some((b, slot, weight)));
-        }
-    }
-    let contributing: Vec<_> = contributing
-        .iter()
-        .map(|b| {
-            let t = doc.blend_key_table(&b.key_table_id).unwrap();
-            let p = doc.parameter(&t.parameter_id).unwrap();
-            format!("\"{}\" ({})", p.name, values[&p.id])
-        })
-        .collect();
-    ensure!(
-        contributing.is_empty(),
-        "Select a BlendShape keyform for {} before editing this object",
-        contributing.join(", ")
-    );
-    Ok(None)
+    Ok(zipzi_core::evaluation::resolve_blend_edit_target(
+        doc,
+        &object.id,
+        values,
+        document
+            .context()
+            .active_binding
+            .as_ref()
+            .map(|b| b.id.as_str()),
+        document
+            .context()
+            .parameter_focus
+            .as_ref()
+            .map(|p| p.id.as_str()),
+    )?)
 }
 
 /// Base deformer poses remain editable when their BlendShapes are neutral.

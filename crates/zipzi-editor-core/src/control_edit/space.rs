@@ -1,5 +1,5 @@
 use crate::{CanvasScene, ControlGeometry, ControlKind, Document, ModelPoint};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use zipzi_core::Vec2;
 
 #[derive(Clone, Debug)]
@@ -168,31 +168,14 @@ impl ControlSpace {
             );
             return Ok(local);
         }
-        let mut p = initial;
-        for _ in 0..24 {
-            let a = self.to_model(p);
-            let (dx, dy) = (desired.x - a.x, desired.y - a.y);
-            if dx.hypot(dy) < tolerance {
-                return Ok(p);
-            }
-            let h = 0.001;
-            let x = self.to_model(Vec2::new(p.x + h, p.y));
-            let y = self.to_model(Vec2::new(p.x, p.y + h));
-            let (xx, xy, yx, yy) = (
-                (x.x - a.x) / h,
-                (x.y - a.y) / h,
-                (y.x - a.x) / h,
-                (y.y - a.y) / h,
-            );
-            let det = xx * yy - xy * yx;
-            ensure!(
-                det.is_finite() && det.abs() > 1e-8,
-                "The parent deformation is singular at this point"
-            );
-            p.x += (dx * yy - dy * yx) / det;
-            p.y += (dy * xx - dx * xy) / det;
-            ensure!(p.x.is_finite() && p.y.is_finite(), "Invalid local position");
-        }
-        bail!("Cannot map this drag through the parent deformation")
+        Ok(zipzi_core::evaluation::pose_edit::invert_warp_point(
+            Vec2::new(desired.x, desired.y),
+            initial,
+            tolerance,
+            |p| {
+                let mapped = self.to_model(p);
+                Vec2::new(mapped.x, mapped.y)
+            },
+        )?)
     }
 }
