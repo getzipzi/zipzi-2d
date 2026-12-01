@@ -74,7 +74,7 @@ the affected target. Omit a filter only when the entire selected gate is needed.
 | Runtime sessions, ownership, jobs, events or protocol | `./tools/test-sdk.sh runtime <filter>` |
 | SDK alpha mesh generation | `./tools/test-sdk.sh mesh` |
 | Editor core coordination | `./tools/test-editor.sh fast <filter>` |
-| Editor adaptive mesh generation | `./tools/test-editor.sh fast adaptive_mesh::`; `./tools/test-editor.sh fast mesh_generation::` |
+| Editor adaptive mesh generation | `cargo test --locked -p zipzi-sdk --lib adaptive_mesh::`; `./tools/test-editor.sh fast mesh_generation::` |
 | Editor UI logic | `./tools/test-editor.sh ui <filter>` |
 | wgpu backend / GPU parity | `cargo test --locked -p zipzi-render-wgpu --tests` (requires a usable GPU) |
 | Python SDK Local/Connected behavior, types and generation drift | `./tools/test-sdk.sh python` |

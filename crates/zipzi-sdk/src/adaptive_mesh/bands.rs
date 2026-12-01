@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Rust port of PSD2Live EdgeBandBuilder.kt.
 use super::{MeshEdgeMode, geometry::*};
 pub(super) fn normals(p: &[Point], passes: usize) -> Vec<Point> {

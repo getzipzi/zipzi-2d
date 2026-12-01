@@ -9,6 +9,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 [Shared value methods](value-codec.md) · [Skinning and vertex weights](../skinning.md)
 
 - [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)
+- [zipzi.values.GlueBrushMode](values-meshes.md#zipzi-values-gluebrushmode)
 - [zipzi.values.GlueVertexPair](values-meshes.md#zipzi-values-gluevertexpair)
 - [zipzi.values.ManualMeshOperation](values-meshes.md#zipzi-values-manualmeshoperation)
 - [zipzi.values.ManualMeshOperationInsertVertex](values-meshes.md#zipzi-values-manualmeshoperationinsertvertex)
@@ -22,8 +23,11 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ManualVertexTarget](values-meshes.md#zipzi-values-manualvertextarget)
 - [zipzi.values.Mesh](values-meshes.md#zipzi-values-mesh)
 - [zipzi.values.MeshCreateSpec](values-meshes.md#zipzi-values-meshcreatespec)
+- [zipzi.values.MeshDeformSample](values-meshes.md#zipzi-values-meshdeformsample)
+- [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace)
 - [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 - [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing)
+- [zipzi.values.MeshPoseDisplacement](values-meshes.md#zipzi-values-meshposedisplacement)
 - [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
 - [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
 - [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning)
@@ -51,6 +55,25 @@ One bone’s contribution to a skinned vertex.
 | `weight` | `float` | Required | Finite, nonnegative multiplier applied to the transformed bind point before summing contributions. |
 
 Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-gluebrushmode"></a>
+
+## zipzi.values.GlueBrushMode
+
+```python
+class GlueBrushMode(StrEnum)
+```
+
+GlueBrushMode choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `RATIO` | `'ratio'` |  |
+| `FOLLOW_B` | `'follow_b'` |  |
+| `A` | `'a'` |  |
+| `B` | `'b'` |  |
+| `REATTACH` | `'reattach'` |  |
+| `RELEASE` | `'release'` |  |
 
 <a id="zipzi-values-gluevertexpair"></a>
 
@@ -288,6 +311,39 @@ creation executes; an empty texture_asset_id leaves the texture unassigned.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 
+<a id="zipzi-values-meshdeformsample"></a>
+
+## zipzi.values.MeshDeformSample
+
+```python
+class MeshDeformSample(Value)
+```
+
+MeshDeformSample contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `space` | `MeshDeformSpace` | Required |  |
+| `base` | `common.Vec2` | Required | Rigid mesh position before its authored deform track. Weighted edits<br>address the displacement from an influence bind point and use zero. |
+| `offset` | `common.Vec2` | Required |  |
+
+Related: [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshdeformspace"></a>
+
+## zipzi.values.MeshDeformSpace
+
+```python
+class MeshDeformSpace(StrEnum)
+```
+
+MeshDeformSpace choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `MESH_LOCAL` | `'mesh_local'` |  |
+| `BONE_LOCAL` | `'bone_local'` |  |
+
 <a id="zipzi-values-meshgeometry"></a>
 
 ## zipzi.values.MeshGeometry
@@ -327,6 +383,24 @@ A canonical counterclockwise outer boundary and the internal edges retained by r
 | `constraints` | `tuple[bindings.MeshConstraint, ...]` | Required | Internal constraints sorted by their canonical endpoint pairs; excludes boundary edges. |
 
 Related: [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
+
+<a id="zipzi-values-meshposedisplacement"></a>
+
+## zipzi.values.MeshPoseDisplacement
+
+```python
+class MeshPoseDisplacement(Value)
+```
+
+Model-space displacements applied to a single writable shape. IDs address mesh vertices.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+| `target` | `bindings.ShapeTarget` | Required |  |
+| `updates` | `tuple[tuple[int, common.Vec2], ...]` | Required |  |
+
+Related: [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-meshskininfluence"></a>
 

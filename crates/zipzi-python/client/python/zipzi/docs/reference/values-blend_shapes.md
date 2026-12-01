@@ -15,6 +15,7 @@ Import from `zipzi.values.blend_shapes` or `zipzi.values`; both expose the same 
 - [zipzi.values.BlendAuthoringEditTable](values-blend_shapes.md#zipzi-values-blendauthoringedittable)
 - [zipzi.values.BlendAuthoringEditConstraint](values-blend_shapes.md#zipzi-values-blendauthoringeditconstraint)
 - [zipzi.values.BlendAuthoringEditSetBindingTable](values-blend_shapes.md#zipzi-values-blendauthoringeditsetbindingtable)
+- [zipzi.values.BlendEditTarget](values-blend_shapes.md#zipzi-values-blendedittarget)
 - [zipzi.values.BlendShapeBinding](values-blend_shapes.md#zipzi-values-blendshapebinding)
 - [zipzi.values.BlendShapeConstraint](values-blend_shapes.md#zipzi-values-blendshapeconstraint)
 - [zipzi.values.BlendShapeKeyTable](values-blend_shapes.md#zipzi-values-blendshapekeytable)
@@ -156,6 +157,22 @@ Switch a binding to another key table, optionally resetting its shape data.
 | `reset` | `bool` | Required | Whether to reset shape data when switching the binding to another key table. |
 
 Related: [zipzi.values.BlendAuthoringEdit](values-blend_shapes.md#zipzi-values-blendauthoringedit)
+
+<a id="zipzi-values-blendedittarget"></a>
+
+## zipzi.values.BlendEditTarget
+
+```python
+class BlendEditTarget(Value)
+```
+
+Result of selecting a writable non-neutral BlendShape sample.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding` | `str` | Required |  |
+| `sample` | `str` | Required |  |
+| `weight` | `float` | Required |  |
 
 <a id="zipzi-values-blendshapebinding"></a>
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Rust port of AdaptiveMeshGenerator.buildRibbon.
 use super::geometry::*;
 pub(super) fn build(

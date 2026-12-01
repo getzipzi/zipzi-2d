@@ -2,6 +2,7 @@
 
 """Generated operations values; available through zipzi.values too."""
 from __future__ import annotations
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
@@ -488,6 +489,103 @@ class QueryMeshPlacement(Query):
     mesh: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryParameterRuntimeId(Query):
+    """Validate the runtime_id field against other parameters and unresolved CDI entries.
+    """
+    _variant = 'parameter_runtime_id'
+    runtime_id: str
+    except_: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryBlendEditTarget(Query):
+    """Resolve the writable BlendShape sample in a parameter pose. Null
+    selects the base/ordinary shape. Ambiguous or weak poses carry a stable error.
+    """
+    _variant = 'blend_edit_target'
+    target: str
+    binding: str | None = None
+    parameter: str | None = None
+    parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(QueryBlendEditTarget, 'parameter_values'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMeshDeformSample(Query):
+    """Read the authored deform base and sampled offset at clip-local seconds.
+    Weighted vertices use a stable per-vertex influence ID and bone-local offsets.
+    """
+    _variant = 'mesh_deform_sample'
+    clip: str
+    mesh: str
+    vertex_id: int
+    influence_id: int | None = None
+    time: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionRangeEvents(Query):
+    """Enumerate crossed events with full loops represented once plus their repeat count.
+    """
+    _variant = 'motion_range_events'
+    clip: str
+    start: float
+    end: float
+    from_: motion.AnimationRangeProgress
+    to: motion.AnimationRangeProgress
+    include_start: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryParameterExportDiagnostics(Query):
+    """Compare parameter-sensitive export errors by resource ID and code against the Draft baseline.
+    """
+    _variant = 'parameter_export_diagnostics'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryWarpGridMetrics(Query):
+    """Compare Warp lattice shapes and optional Bezier controllers at fixed probes.
+    """
+    _variant = 'warp_grid_metrics'
+    warp: str
+    bezier: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionIntervals(Query):
+    """Explain interval and clip-wide admission for a batch of outgoing motion keys.
+    """
+    _variant = 'motion_intervals'
+    clip: str
+    keys: tuple[motion.MotionKeyRef, ...]
+    action: motion.MotionIntervalAction
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryParameterInfluences(Query):
+    """Page through parameter influence paths in stable traversal order.
+    """
+    _variant = 'parameter_influences'
+    parameter: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryBoneReparentDependencies(Query):
+    """Descendants, referenced geometry and motions affected by changing a bone parent.
+    """
+    _variant = 'bone_reparent_dependencies'
+    bone: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryAnimationDeletionImpact(Query):
+    """Compare library resources against the baseline of this exact candidate.
+    """
+    _variant = 'animation_deletion_impact'
+    source: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryAnimationDiagnostics(Query):
+    """Inspect static availability issues by stable object identity, in document order.
+    """
+    _variant = 'animation_diagnostics'
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryHierarchySiblings(Query):
     """Read the ordered sibling IDs for a row in the selected hierarchy.
     """
@@ -541,6 +639,9 @@ __all__ = [
     'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
     'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshPlacement', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
-    'QueryObjects', 'QueryCollection',
+    'QueryMeshPlacement', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
+    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
+    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
+    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
+    'QueryCollection',
 ]

@@ -2,9 +2,9 @@
 
 Native Rust adaptation of PSD2Live's automatic mesh generator, from
 `tsunehimatoi/psd2live` revision `692986728e2b7b9254a41a22bdce1656bc0c12f9`.
-Derived sources retain **GPL-3.0-only**; see the repository's
+The PSD2Live contributors granted MIT use of the adapted generator. See the repository's
 [third-party notices](../../../../THIRD_PARTY_NOTICES.md) and
-[license](../../../../LICENSE-GPL-3.0).
+[license](../../../../LICENSE-MIT).
 
 The upstream files are `core/AdaptiveMeshGenerator.kt`, `core/AlphaEdgePreprocessor.kt`,
 `core/MeshWrap.kt`, `core/MeshResolution.kt`, `core/mesh/EdgeBandBuilder.kt`,
@@ -89,15 +89,14 @@ implicitly commits through the ordinary gesture lifecycle.
   budget and can trigger narrower-layout recovery. Exceeding the input/output
   limits, or exhausting valid recovery layouts, is an explicit error.
 
-The original MIT SDK alpha-mesh API remains available to SDK clients. The Editor
-uses this GPL module and the new `MeshSettings`; it no longer calls that generator.
+The Editor and both Python backends call this SDK implementation. The original SDK alpha-mesh API remains available.
 
 ## Validation
 
 From the repository root:
 
 ```sh
-env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --lib adaptive_mesh::
+cargo test --locked -p zipzi-sdk --lib adaptive_mesh::
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration mesh_generation::
 env -u ZIPZI_DEV_SESSION_DIR cargo check --locked -p zipzi-editor --lib
 ```

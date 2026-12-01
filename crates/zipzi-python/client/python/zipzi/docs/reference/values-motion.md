@@ -8,6 +8,11 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.AnimationIssue](values-motion.md#zipzi-values-animationissue)
+- [zipzi.values.AnimationIssueCode](values-motion.md#zipzi-values-animationissuecode)
+- [zipzi.values.AnimationIssueScope](values-motion.md#zipzi-values-animationissuescope)
+- [zipzi.values.AnimationRangeEvents](values-motion.md#zipzi-values-animationrangeevents)
+- [zipzi.values.AnimationRangeProgress](values-motion.md#zipzi-values-animationrangeprogress)
 - [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey)
 - [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack)
 - [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
@@ -35,6 +40,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped)
 - [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 - [zipzi.values.MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys)
+- [zipzi.values.MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys)
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
@@ -78,9 +84,16 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionFrameStepOff](values-motion.md#zipzi-values-motionframestepoff)
 - [zipzi.values.MotionFrameStepEveryFrames](values-motion.md#zipzi-values-motionframestepeveryframes)
 - [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motioninterpolation)
+- [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
+- [zipzi.values.MotionIntervalActionInterpolation](values-motion.md#zipzi-values-motionintervalactioninterpolation)
+- [zipzi.values.MotionIntervalActionEasingPreset](values-motion.md#zipzi-values-motionintervalactioneasingpreset)
+- [zipzi.values.MotionIntervalActionFrameStep](values-motion.md#zipzi-values-motionintervalactionframestep)
+- [zipzi.values.MotionIntervalReport](values-motion.md#zipzi-values-motionintervalreport)
+- [zipzi.values.MotionIntervalRow](values-motion.md#zipzi-values-motionintervalrow)
 - [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey)
 - [zipzi.values.MotionKeyMove](values-motion.md#zipzi-values-motionkeymove)
 - [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
+- [zipzi.values.MotionPasteKey](values-motion.md#zipzi-values-motionpastekey)
 - [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 - [zipzi.values.MotionRegistration](values-motion.md#zipzi-values-motionregistration)
 - [zipzi.values.MotionRetimeFixedEnd](values-motion.md#zipzi-values-motionretimefixedend)
@@ -105,6 +118,104 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey)
 - [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
 - [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
+
+<a id="zipzi-values-animationissue"></a>
+
+## zipzi.values.AnimationIssue
+
+```python
+class AnimationIssue(Value)
+```
+
+A single authoring or playback issue, identified independently of display names.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `code` | `AnimationIssueCode` | Required |  |
+| `scope` | `AnimationIssueScope` | Required |  |
+| `owner_id` | `str` | Required |  |
+| `object_id` | `str` | Required |  |
+| `reference` | `str` | Required |  |
+| `category` | `str` | Required |  |
+| `legacy_coverage` | `str \| None` | `null` (`None`) | Legacy playback coverage, when this issue has a text representation. |
+
+Related: [zipzi.values.AnimationIssueCode](values-motion.md#zipzi-values-animationissuecode), [zipzi.values.AnimationIssueScope](values-motion.md#zipzi-values-animationissuescope)
+
+<a id="zipzi-values-animationissuecode"></a>
+
+## zipzi.values.AnimationIssueCode
+
+```python
+class AnimationIssueCode(StrEnum)
+```
+
+AnimationIssueCode choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `MISSING_ATTACHMENT` | `'missing_attachment'` |  |
+| `UNCONFIGURED_MOTION` | `'unconfigured_motion'` |  |
+| `UNRESOLVED_MOTION` | `'unresolved_motion'` |  |
+| `UNSUPPORTED_CHANNEL` | `'unsupported_channel'` |  |
+| `UNCONFIGURED_MOTION_EFFECT` | `'unconfigured_motion_effect'` |  |
+| `PART_OPACITY_WITHOUT_POSE` | `'part_opacity_without_pose'` |  |
+| `UNCONFIGURED_EXPRESSION` | `'unconfigured_expression'` |  |
+| `UNRESOLVED_EXPRESSION` | `'unresolved_expression'` |  |
+| `UNCONFIGURED_PHYSICS` | `'unconfigured_physics'` |  |
+| `UNRESOLVED_PHYSICS` | `'unresolved_physics'` |  |
+| `UNCONFIGURED_POSE` | `'unconfigured_pose'` |  |
+| `UNRESOLVED_POSE` | `'unresolved_pose'` |  |
+| `SOUND_UNSUPPORTED` | `'sound_unsupported'` |  |
+| `PHYSICS_STEP_LIMIT` | `'physics_step_limit'` |  |
+
+<a id="zipzi-values-animationissuescope"></a>
+
+## zipzi.values.AnimationIssueScope
+
+```python
+class AnimationIssueScope(StrEnum)
+```
+
+AnimationIssueScope choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `DOCUMENT` | `'document'` |  |
+| `PLAYBACK` | `'playback'` |  |
+
+<a id="zipzi-values-animationrangeevents"></a>
+
+## zipzi.values.AnimationRangeEvents
+
+```python
+class AnimationRangeEvents(Value)
+```
+
+AnimationRangeEvents contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `tail` | `tuple[MotionEvent, ...]` | Required |  |
+| `full_cycles` | `int` | Required |  |
+| `cycle_events` | `tuple[MotionEvent, ...]` | Required |  |
+| `head` | `tuple[MotionEvent, ...]` | Required |  |
+
+Related: [zipzi.values.MotionEvent](values-motion.md#zipzi-values-motionevent)
+
+<a id="zipzi-values-animationrangeprogress"></a>
+
+## zipzi.values.AnimationRangeProgress
+
+```python
+class AnimationRangeProgress(Value)
+```
+
+Position inside a half-open loop in clip-local seconds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `cycle` | `int` | Required |  |
+| `local` | `float` | Required |  |
 
 <a id="zipzi-values-attachmentkey"></a>
 
@@ -501,7 +612,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -518,6 +629,27 @@ MoveKeys variant of MotionCurveEdit.
 | `value` | `tuple[MotionKeyMove, ...]` | Required |  |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionKeyMove](values-motion.md#zipzi-values-motionkeymove)
+
+<a id="zipzi-values-motioncurveeditpastekeys"></a>
+
+## zipzi.values.MotionCurveEditPasteKeys
+
+```python
+class MotionCurveEditPasteKeys(MotionCurveEdit)
+```
+
+Paste captured scalar keys at an offset in seconds. Internal intervals
+follow the captured data. New boundaries are linear. A fresh track ID
+creates a parameter track, an existing track must match the target.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `str` | Required |  |
+| `target` | `MotionTrackTarget` | Required |  |
+| `time_offset` | `float` | Required |  |
+| `keys` | `tuple[MotionPasteKey, ...]` | Required |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionPasteKey](values-motion.md#zipzi-values-motionpastekey), [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 
 <a id="zipzi-values-motioncurveeditinsertkey"></a>
 
@@ -1292,6 +1424,101 @@ MotionInterpolation choices.
 | `STEPPED` | `'stepped'` | Hold the interval's starting value. |
 | `INVERSE_STEPPED` | `'inverse_stepped'` | Use the interval's endpoint value, including at the outgoing start key. |
 
+<a id="zipzi-values-motionintervalaction"></a>
+
+## zipzi.values.MotionIntervalAction
+
+```python
+class MotionIntervalAction(Value)
+```
+
+MotionIntervalAction variants; inspect subclasses for constructors.
+
+Variants: [MotionIntervalActionInterpolation](values-motion.md#zipzi-values-motionintervalactioninterpolation), [MotionIntervalActionEasingPreset](values-motion.md#zipzi-values-motionintervalactioneasingpreset), [MotionIntervalActionFrameStep](values-motion.md#zipzi-values-motionintervalactionframestep)
+
+<a id="zipzi-values-motionintervalactioninterpolation"></a>
+
+## zipzi.values.MotionIntervalActionInterpolation
+
+```python
+class MotionIntervalActionInterpolation(MotionIntervalAction)
+```
+
+Interpolation variant of MotionIntervalAction.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `kind` | `MotionInterpolation` | Required |  |
+
+Related: [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motioninterpolation), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
+
+<a id="zipzi-values-motionintervalactioneasingpreset"></a>
+
+## zipzi.values.MotionIntervalActionEasingPreset
+
+```python
+class MotionIntervalActionEasingPreset(MotionIntervalAction)
+```
+
+EasingPreset variant of MotionIntervalAction.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `preset` | `MotionEasingPreset` | Required |  |
+
+Related: [zipzi.values.MotionEasingPreset](values-motion.md#zipzi-values-motioneasingpreset), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
+
+<a id="zipzi-values-motionintervalactionframestep"></a>
+
+## zipzi.values.MotionIntervalActionFrameStep
+
+```python
+class MotionIntervalActionFrameStep(MotionIntervalAction)
+```
+
+FrameStep variant of MotionIntervalAction.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `frame_step` | `MotionFrameStep` | Required |  |
+
+Related: [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
+
+<a id="zipzi-values-motionintervalreport"></a>
+
+## zipzi.values.MotionIntervalReport
+
+```python
+class MotionIntervalReport(Value)
+```
+
+MotionIntervalReport contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `intervals` | `tuple[MotionIntervalRow, ...]` | Required |  |
+| `batch_error` | `common.Status \| None` | `null` (`None`) | Includes clip-wide constraints, such as incompatible locked restricted Beziers. |
+
+Related: [zipzi.values.MotionIntervalRow](values-motion.md#zipzi-values-motionintervalrow), [zipzi.values.Status](values-common.md#zipzi-values-status)
+
+<a id="zipzi-values-motionintervalrow"></a>
+
+## zipzi.values.MotionIntervalRow
+
+```python
+class MotionIntervalRow(Value)
+```
+
+MotionIntervalRow contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `key` | `MotionKeyRef` | Required |  |
+| `end` | `str \| None` | `null` (`None`) |  |
+| `error` | `common.Status \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.Status](values-common.md#zipzi-values-status)
+
 <a id="zipzi-values-motionkey"></a>
 
 ## zipzi.values.MotionKey
@@ -1339,6 +1566,25 @@ MotionKeyRef contract value.
 | --- | --- | --- | --- |
 | `track_id` | `str` | Required |  |
 | `key_id` | `str` | Required |  |
+
+<a id="zipzi-values-motionpastekey"></a>
+
+## zipzi.values.MotionPasteKey
+
+```python
+class MotionPasteKey(Value)
+```
+
+One captured key and its optional incoming interval from the preceding
+captured key. Supply a fresh destination ID for each paste.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `point` | `MotionPoint` | Required |  |
+| `incoming` | `MotionSegment \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
 
 <a id="zipzi-values-motionpoint"></a>
 

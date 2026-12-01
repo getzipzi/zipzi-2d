@@ -23,11 +23,11 @@ remain authoritative. Directory flattening does not relicense third-party code.
 
 ## PSD2Live adaptive mesh generator
 
-`crates/zipzi-editor-core/src/adaptive_mesh/` is a Rust adaptation of the automatic
+`crates/zipzi-sdk/src/adaptive_mesh/` is a Rust adaptation of the automatic
 mesh-generation code in [PSD2Live](https://github.com/tsunehimatoi/psd2live),
 revision `692986728e2b7b9254a41a22bdce1656bc0c12f9`, by the PSD2Live contributors.
-It retains **GPL-3.0-only**, including its derived synthetic reference outputs in
-`fixtures/mesh-generation/psd2live.json`. The original and adapted file mapping and
-numerical substitutions are documented in that module's README. These sources
-are part of the GPL Editor, not the MIT SDK. The full license is included in
-`LICENSE-GPL-3.0`.
+The SDK distributes the adapted algorithm under the project's MIT grant
+(see `LICENSE-MIT`). The module README maps the upstream files and documents
+the numerical substitutions. The Editor regression tests and the reference
+outputs in `fixtures/mesh-generation/psd2live.json` retain GPL-3.0-only
+(see `LICENSE-GPL-3.0`).

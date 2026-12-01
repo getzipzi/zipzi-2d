@@ -11,6 +11,7 @@ pub use constraints::BoneConstraintEffect;
 pub use constraints::SkeletalPhysics;
 mod rig;
 mod skinning;
+pub mod weights;
 pub use rig::{PreparedRig, RigPoseChannels, RigPoseInput, SlotSelection};
 pub use skinning::skin_vertex;
 

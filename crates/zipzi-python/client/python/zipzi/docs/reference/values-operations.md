@@ -73,6 +73,17 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
+- [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid)
+- [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget)
+- [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample)
+- [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents)
+- [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics)
+- [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics)
+- [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals)
+- [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences)
+- [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies)
+- [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact)
+- [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics)
 - [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings)
 - [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures)
 - [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata)
@@ -1051,7 +1062,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1094,6 +1105,199 @@ Read a Mesh's Part, typed space parent and optional Slot without its geometry.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryparameterruntimeid"></a>
+
+## zipzi.values.QueryParameterRuntimeId
+
+```python
+class QueryParameterRuntimeId(Query)
+```
+
+Validate the runtime_id field against other parameters and unresolved CDI entries.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `runtime_id` | `str` | Required |  |
+| `except_` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryblendedittarget"></a>
+
+## zipzi.values.QueryBlendEditTarget
+
+```python
+class QueryBlendEditTarget(Query)
+```
+
+Resolve the writable BlendShape sample in a parameter pose. Null
+selects the base/ordinary shape. Ambiguous or weak poses carry a stable error.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `target` | `str` | Required |  |
+| `binding` | `str \| None` | `null` (`None`) |  |
+| `parameter` | `str \| None` | `null` (`None`) |  |
+| `parameter_values` | `Mapping[str, float]` | `{}` |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymeshdeformsample"></a>
+
+## zipzi.values.QueryMeshDeformSample
+
+```python
+class QueryMeshDeformSample(Query)
+```
+
+Read the authored deform base and sampled offset at clip-local seconds.
+Weighted vertices use a stable per-vertex influence ID and bone-local offsets.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `mesh` | `str` | Required |  |
+| `vertex_id` | `int` | Required |  |
+| `influence_id` | `int \| None` | `null` (`None`) |  |
+| `time` | `float` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotionrangeevents"></a>
+
+## zipzi.values.QueryMotionRangeEvents
+
+```python
+class QueryMotionRangeEvents(Query)
+```
+
+Enumerate crossed events with full loops represented once plus their repeat count.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `start` | `float` | Required |  |
+| `end` | `float` | Required |  |
+| `from_` | `motion.AnimationRangeProgress` | Required |  |
+| `to` | `motion.AnimationRangeProgress` | Required |  |
+| `include_start` | `bool` | Required |  |
+
+Related: [zipzi.values.AnimationRangeProgress](values-motion.md#zipzi-values-animationrangeprogress), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryparameterexportdiagnostics"></a>
+
+## zipzi.values.QueryParameterExportDiagnostics
+
+```python
+class QueryParameterExportDiagnostics(Query)
+```
+
+Compare parameter-sensitive export errors by resource ID and code against the Draft baseline.
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querywarpgridmetrics"></a>
+
+## zipzi.values.QueryWarpGridMetrics
+
+```python
+class QueryWarpGridMetrics(Query)
+```
+
+Compare Warp lattice shapes and optional Bezier controllers at fixed probes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `warp` | `str` | Required |  |
+| `bezier` | `bool` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotionintervals"></a>
+
+## zipzi.values.QueryMotionIntervals
+
+```python
+class QueryMotionIntervals(Query)
+```
+
+Explain interval and clip-wide admission for a batch of outgoing motion keys.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `keys` | `tuple[motion.MotionKeyRef, ...]` | Required |  |
+| `action` | `motion.MotionIntervalAction` | Required |  |
+
+Related: [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryparameterinfluences"></a>
+
+## zipzi.values.QueryParameterInfluences
+
+```python
+class QueryParameterInfluences(Query)
+```
+
+Page through parameter influence paths in stable traversal order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querybonereparentdependencies"></a>
+
+## zipzi.values.QueryBoneReparentDependencies
+
+```python
+class QueryBoneReparentDependencies(Query)
+```
+
+Descendants, referenced geometry and motions affected by changing a bone parent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryanimationdeletionimpact"></a>
+
+## zipzi.values.QueryAnimationDeletionImpact
+
+```python
+class QueryAnimationDeletionImpact(Query)
+```
+
+Compare library resources against the baseline of this exact candidate.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryanimationdiagnostics"></a>
+
+## zipzi.values.QueryAnimationDiagnostics
+
+```python
+class QueryAnimationDiagnostics(Query)
+```
+
+Inspect static availability issues by stable object identity, in document order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 

@@ -1,4 +1,6 @@
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, zipzi_api_derive::ApiShape,
+)]
 pub struct Status {
     pub code: String,
     pub message: String,

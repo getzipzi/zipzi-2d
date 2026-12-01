@@ -3,10 +3,16 @@ mod bindings;
 mod dispatch;
 mod expressions;
 mod glue;
-pub use glue::{glue_binding_additions, validate_glue_weight_edit};
+pub use glue::{
+    glue_binding_additions, match_glue_vertices, paint_glue_weight, validate_glue_weight_edit,
+    GLUE_MATCH_TOLERANCE,
+};
 mod mesh;
+mod mesh_pose;
+mod mesh_weights;
 mod motions;
 mod organization;
+mod parameter_keyforms;
 mod parameters;
 mod physics;
 mod pose;

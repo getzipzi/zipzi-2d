@@ -24,7 +24,7 @@ Generate the Rust report and an offline, filterable comparison gallery:
 
 ```sh
 env -u ZIPZI_DEV_SESSION_DIR ZIPZI_MESH_REPORT=/tmp/zipzi-mesh-report.json \
-  cargo test --locked -p zipzi-editor-core --lib adaptive_mesh::tests::psd2live_reference
+  cargo test --locked -p zipzi-sdk --lib adaptive_mesh::tests::psd2live_reference
 python3 tools/mesh-reference/compare.py /tmp/zipzi-mesh-report.json
 ```
 

@@ -339,16 +339,28 @@ impl PhysicsRuntime {
         dt: f32,
         diagnostics: &mut Vec<String>,
     ) {
+        self.evaluate_with_diagnostics(document, parameters, dt, diagnostics, &mut Vec::new());
+    }
+    pub(crate) fn evaluate_with_diagnostics(
+        &mut self,
+        document: &DocumentState,
+        parameters: &mut BTreeMap<String, f32>,
+        dt: f32,
+        diagnostics: &mut Vec<String>,
+        issues: &mut Vec<crate::diagnostics::AnimationIssue>,
+    ) {
         let Some(projection) = &self.projection else {
             return;
         };
         let asset = &projection.executable;
-        diagnostics.extend(
-            projection
-                .disabled
-                .iter()
-                .map(|v| format!("Physics: {:?} channel {}", v.reason, v.id)),
-        );
+        let owner = &document.physics().as_ref().expect("prepared physics").id;
+        for disabled in &projection.disabled {
+            crate::diagnostics::emit(
+                crate::diagnostics::physics_issue(owner, &disabled.id, &disabled.reason),
+                diagnostics,
+                issues,
+            );
+        }
         if dt <= 0.0 {
             return;
         }
@@ -385,7 +397,7 @@ impl PhysicsRuntime {
             self.remaining -= step;
         }
         if count >= 100_000 {
-            diagnostics.push("Physics: step limit reached".into());
+            crate::diagnostics::emit(crate::diagnostics::step_limit(owner), diagnostics, issues);
         }
         self.apply_outputs(document, parameters, self.remaining / step, false);
     }

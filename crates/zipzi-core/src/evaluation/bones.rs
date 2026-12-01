@@ -6,7 +6,7 @@ use crate::{
 use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
 
 /// Constrained parent matrix for model authoring at the captured parameter values.
-pub(crate) fn bone_world_at(
+pub fn bone_world_at(
     doc: &impl EvaluationModel,
     id: &str,
     values: &super::PreviewValues,

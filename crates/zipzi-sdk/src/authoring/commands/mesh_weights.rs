@@ -1,0 +1,493 @@
+use super::*;
+use zipzi_contract::kernel_commands::MeshBindingEdit;
+use zipzi_core::{
+    document::{DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit},
+    evaluation::{authoring_mesh_positions, mesh_binding_pose, EvaluationModel},
+    skeleton::{weights::*, BoneWorld, MeshSkinVertex, MeshSkinning},
+    PreviewValues, VertexId,
+};
+
+struct Bone<'a> {
+    id: &'a str,
+    world: BoneWorld,
+    bind: BoneWorld,
+    tip: [f64; 2],
+}
+
+impl Commands<'_> {
+    /// Reweight one bone on explicitly named vertices. Inputs are absolute
+    /// fractions in [0,1]. A no-op stroke leaves a sparse layout untouched.
+    pub fn adjust_mesh_weights(
+        &mut self,
+        mesh: &str,
+        bone: &str,
+        updates: &[(VertexId, f32)],
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            this.unlocked(mesh)?;
+            let doc = this.read_document()?;
+            let record = doc
+                .mesh(mesh)
+                .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
+            if !doc
+                .bone_record(bone)
+                .is_some_and(|b| b.part_id.as_str() == record.part_id)
+            {
+                return Err(Status::error(
+                    "INVALID_BIND_BONE",
+                    "Choose a bone in the mesh's Part",
+                ));
+            }
+            let original = record
+                .skinning
+                .as_deref()
+                .ok_or_else(|| Status::error("MISSING_SKINNING", mesh))?;
+            if updates.is_empty() {
+                return Ok(());
+            }
+            let slots: HashMap<_, _> = original
+                .vertices
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (v.vertex_id, i))
+                .collect();
+            let mut seen = HashSet::new();
+            let mut edits = Vec::new();
+            for &(id, target) in updates {
+                if !target.is_finite() || !(0. ..=1.).contains(&target) {
+                    return Err(Status::error(
+                        "INVALID_BONE_WEIGHT",
+                        "Expected a finite fraction in [0,1]",
+                    ));
+                }
+                if !seen.insert(id) {
+                    return Err(Status::error("DUPLICATE_VERTEX", id.to_string()));
+                }
+                let &i = slots
+                    .get(&id)
+                    .ok_or_else(|| Status::error("MISSING_VERTEX", id.to_string()))?;
+                if bone_weight(&original.vertices[i], bone) != target {
+                    edits.push((i, target));
+                }
+            }
+            if edits.is_empty() {
+                return Ok(());
+            }
+            let mut skin = original.clone();
+            if !original.references_bone(bone) {
+                bind_unbound_bone(&mut skin, bone, this.builder.bone_bind_worlds()?)?;
+            }
+            let mut changed = false;
+            for (slot, target) in edits {
+                let before = bone_weight(&skin.vertices[slot], bone);
+                assign_weight(&mut skin.vertices[slot], bone, target)?;
+                changed |= bone_weight(&skin.vertices[slot], bone) != before;
+            }
+            if changed {
+                this.set_mesh_skinning(mesh, Some(skin))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Bind, rebind, or run Auto in the current candidate's parameter-defined
+    /// modeling pose. Rigid-parent preservation belongs to the same Draft.
+    pub fn edit_mesh_binding(
+        &mut self,
+        id: &str,
+        edit: MeshBindingEdit,
+        values: &PreviewValues,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            this.unlocked(id)?;
+            let source = this.read_document()?;
+            let mesh = source
+                .mesh(id)
+                .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+            let first = mesh.skinning.is_none();
+            let ids: Vec<&str> = match &edit {
+                MeshBindingEdit::Bind { bones } => bones.iter().map(String::as_str).collect(),
+                _ => {
+                    let skin = mesh
+                        .skinning
+                        .as_deref()
+                        .ok_or_else(|| Status::error("MISSING_SKINNING", id))?;
+                    let referenced = skin.referenced_bones();
+                    source
+                        .bone_order()
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|b| referenced.contains_key(b))
+                        .collect()
+                }
+            };
+            if ids.is_empty() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+                return Err(Status::error(
+                    "INVALID_BIND_BONE",
+                    "Expected distinct bones in the mesh's Part",
+                ));
+            }
+            let slots: HashMap<_, _> = mesh
+                .vertex_ids
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| (v, i))
+                .collect();
+            let selected = match &edit {
+                MeshBindingEdit::Auto {
+                    vertices: Some(vertices),
+                } => {
+                    for v in vertices {
+                        if !slots.contains_key(v) {
+                            return Err(Status::error("MISSING_VERTEX", v.to_string()));
+                        }
+                    }
+                    Some(vertices.iter().copied().collect::<HashSet<_>>())
+                }
+                _ => None,
+            };
+            control.check()?;
+            if first || matches!(edit, MeshBindingEdit::Auto { .. }) {
+                let per_vertex = ids.len().saturating_mul(12).saturating_add(72);
+                if mesh
+                    .vertex_ids
+                    .len()
+                    .saturating_mul(per_vertex)
+                    .saturating_add(mesh.triangles.len().saturating_mul(48))
+                    > limits.max_workspace_bytes
+                {
+                    return Err(Status::error(
+                        "AUTHORING_MEMORY_LIMIT",
+                        "Automatic weighting exceeds conversion workspace",
+                    ));
+                }
+            }
+            let (points, worlds) = mesh_binding_pose(&source, id, values)?;
+            let rig = source
+                .prepared_rig()
+                .map_err(Clone::clone)?
+                .ok_or_else(|| Status::error("MISSING_RIG", id))?;
+            let poses: HashMap<_, _> = source
+                .bone_order()
+                .iter()
+                .map(String::as_str)
+                .zip(worlds.into_iter().zip(rig.bind_worlds()))
+                .collect();
+            let mut bones = Vec::with_capacity(ids.len());
+            for bone_id in ids {
+                let record = source
+                    .bone_record(bone_id)
+                    .filter(|b| b.part_id.as_str() == mesh.part_id)
+                    .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone_id))?;
+                let (world, bind) = poses[bone_id];
+                bones.push(Bone {
+                    id: bone_id,
+                    world,
+                    bind: *bind,
+                    tip: world.point([f64::from(record.bone.length), 0.]),
+                });
+            }
+            let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
+            let weights = if auto {
+                let segments: Vec<_> = bones.iter().map(|b| (b.world.origin, b.tip)).collect();
+                Some(automatic_weights_with_control(
+                    &mesh.vertex_ids,
+                    &points,
+                    &mesh.triangles,
+                    &segments,
+                    || control.check(),
+                )?)
+            } else {
+                None
+            };
+            if first && mesh.parent_id.is_some() {
+                let tolerance = DeletionTolerance::default();
+                let reparent = ReparentEdit {
+                    sources: vec![id.to_owned()],
+                    parent_id: String::new(),
+                    strategy: ReparentStrategy::PreserveEditState,
+                    placement: None,
+                    tolerance: tolerance.absolute,
+                    relative_tolerance: tolerance.relative,
+                    context: Some(ReparentContext {
+                        parameter_values: values.clone(),
+                        ..Default::default()
+                    }),
+                };
+                this.edit_scene(SceneEdit::Reparent { edit: reparent }, limits, control)?;
+            }
+            let candidate = this.read_document()?;
+            let mesh = candidate
+                .mesh(id)
+                .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+            let authored = authoring_mesh_positions(&candidate, id, values)?;
+            let update = matches!(edit, MeshBindingEdit::Update);
+            let extend = !update
+                || !source
+                    .slot_member(id)
+                    .is_some_and(|(_, m)| source.member_has_animated_positions(m));
+            let mut skin = mesh
+                .skinning
+                .as_deref()
+                .cloned()
+                .unwrap_or_else(|| MeshSkinning {
+                    vertices: mesh
+                        .vertex_ids
+                        .iter()
+                        .map(|&vertex_id| MeshSkinVertex {
+                            vertex_id,
+                            influences: vec![],
+                        })
+                        .collect(),
+                });
+            let columns: HashMap<_, _> = bones.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+            for v in skin.vertices.iter_mut() {
+                control.check()?;
+                if selected
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(&v.vertex_id))
+                {
+                    continue;
+                }
+                let i = slots[&v.vertex_id];
+                let delta = [
+                    f64::from(authored[i].x) - f64::from(mesh.base_positions[i].x),
+                    f64::from(authored[i].y) - f64::from(mesh.base_positions[i].y),
+                ];
+                record_vertex(
+                    v,
+                    &bones,
+                    &columns,
+                    points[i],
+                    delta,
+                    update,
+                    extend,
+                    weights.as_ref().map(|w| w[i].as_slice()),
+                )?;
+            }
+            if mesh.skinning.as_deref() != Some(&skin) {
+                this.set_mesh_skinning(id, Some(skin))?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn record_vertex(
+    vertex: &mut MeshSkinVertex,
+    bones: &[Bone<'_>],
+    columns: &HashMap<&str, usize>,
+    point: Vec2,
+    delta: [f64; 2],
+    update: bool,
+    extend: bool,
+    weights: Option<&[f32]>,
+) -> Result<(), Status> {
+    let mut totals = vec![0.; bones.len()];
+    let mut first = vec![None; bones.len()];
+    for (i, influence) in vertex.influences.iter_mut().enumerate() {
+        if let Some(&b) = columns.get(influence.bind.bone_id.as_str()) {
+            first[b].get_or_insert(i);
+            totals[b] += influence.bind.weight;
+            if update {
+                influence.bind.local = bind_local(&bones[b].world, &bones[b].bind, point, delta)?;
+            }
+        }
+    }
+    if update {
+        let sum: f64 = vertex
+            .influences
+            .iter()
+            .map(|i| f64::from(i.bind.weight))
+            .sum();
+        if sum > 0. && (sum - 1.).abs() > 1e-6 {
+            for i in &mut vertex.influences {
+                i.bind.weight = (f64::from(i.bind.weight) / sum) as f32;
+            }
+        }
+    }
+    if extend {
+        let mut next = vertex.influences.len();
+        let missing = first.iter_mut().zip(bones).filter_map(|(slot, bone)| {
+            if slot.is_some() {
+                return None;
+            }
+            *slot = Some(next);
+            next += 1;
+            Some(bind_local(&bone.world, &bone.bind, point, delta).map(|local| (bone.id, local)))
+        });
+        append_bind_points(vertex, missing)?;
+    }
+    if let Some(weights) = weights {
+        for (i, influence) in vertex.influences.iter_mut().enumerate() {
+            let b = columns[influence.bind.bone_id.as_str()];
+            influence.bind.weight =
+                weights[b] * proportion(influence.bind.weight, totals[b], first[b] == Some(i));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AuthoringSession, ResourceStore, Snapshot};
+    use serde::Deserialize;
+    use zipzi_contract::kernel_commands::Command;
+    use zipzi_core::state::DocumentState;
+
+    #[derive(Deserialize)]
+    struct Case {
+        setup: Vec<Command>,
+        packed_setup: Vec<Command>,
+        paint: Command,
+        mesh: String,
+        bone: String,
+        positions: Vec<Vec2>,
+    }
+
+    #[test]
+    fn sparse_weights_are_distinct_before_and_after_update() {
+        let case: Case =
+            serde_json::from_str(include_str!("../../../../../fixtures/sparse-weights.json"))
+                .unwrap();
+        let state =
+            DocumentState::new("00000000-0000-4000-8000-000000000001", Default::default()).unwrap();
+        let mut session = AuthoringSession::new(Snapshot::new(state, Default::default()).unwrap());
+        let resources = ResourceStore::default();
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |commands| {
+                for command in case.setup {
+                    commands.execute(
+                        command,
+                        &resources,
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        session.publish(draft.prepare("fixture").unwrap()).unwrap();
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |c| {
+                c.execute(
+                    case.paint,
+                    &resources,
+                    Default::default(),
+                    &Default::default(),
+                )
+            })
+            .unwrap();
+        session.publish(draft.prepare("paint").unwrap()).unwrap();
+        let painted = session.snapshot().clone();
+        let skin = painted
+            .document()
+            .mesh(&case.mesh)
+            .unwrap()
+            .skinning
+            .as_ref()
+            .unwrap();
+        assert_eq!(skin.vertices[0].influences[1].id, 0);
+        assert_eq!(skin.vertices[0].influences[1].bind.local, Vec2::default());
+        assert_eq!(skin.vertices[1].influences[1].id, 13);
+        assert_eq!(skin.vertices[1].influences[1].bind.local, Vec2::new(2., 4.));
+        let check_pose = |doc: &DocumentState| {
+            let (actual, _) = mesh_binding_pose(doc, &case.mesh, &Default::default()).unwrap();
+            assert_eq!(actual.len(), case.positions.len());
+            for (p, q) in actual.iter().zip(&case.positions) {
+                assert!((p.x - q.x).hypot(p.y - q.y) < 1e-6);
+            }
+        };
+        check_pose(painted.document());
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |c| {
+                c.edit_mesh_binding(
+                    &case.mesh,
+                    MeshBindingEdit::Update,
+                    &Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )
+            })
+            .unwrap();
+        session.publish(draft.prepare("update").unwrap()).unwrap();
+        let rebound = session.snapshot();
+        check_pose(rebound.document());
+        assert_eq!(
+            rebound
+                .document()
+                .mesh(&case.mesh)
+                .unwrap()
+                .skinning
+                .as_ref()
+                .unwrap()
+                .vertices[0]
+                .influences[1]
+                .bind
+                .local,
+            Vec2::new(-3., 0.)
+        );
+        session.undo(session.version()).unwrap();
+        assert_eq!(session.snapshot().content_id(), painted.content_id());
+        let mut draft = session.begin_draft();
+        let err = draft
+            .batch(draft.source(), |c| {
+                c.adjust_mesh_weights(&case.mesh, &case.bone, &[(42, 0.6), (3, 0.9)])
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "MISSING_VERTEX");
+        assert_eq!(session.snapshot().content_id(), painted.content_id());
+        session.undo(session.version()).unwrap();
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |c| {
+                for cmd in case.packed_setup {
+                    c.execute(cmd, &resources, Default::default(), &Default::default())?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        session
+            .publish(draft.prepare("packed attachment").unwrap())
+            .unwrap();
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |c| {
+                c.edit_mesh_binding(
+                    &case.mesh,
+                    MeshBindingEdit::Update,
+                    &Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )
+            })
+            .unwrap();
+        session
+            .publish(draft.prepare("update sparse layout").unwrap())
+            .unwrap();
+        let before = session.snapshot().content_id();
+        let mut draft = session.begin_draft();
+        let failure = draft
+            .batch(draft.source(), |c| {
+                c.edit_mesh_binding(
+                    &case.mesh,
+                    MeshBindingEdit::Auto {
+                        vertices: Some(vec![42]),
+                    },
+                    &Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )
+            })
+            .and_then(|_| draft.prepare("auto").map(|_| ()))
+            .unwrap_err();
+        assert_eq!(failure.code, "ATTACHMENT_INFLUENCE_LAYOUT_IN_USE");
+        assert_eq!(before, session.snapshot().content_id());
+    }
+}

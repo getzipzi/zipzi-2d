@@ -72,7 +72,7 @@ Choose a focused test for the change:
 
 ```sh
 # Editor core logic
-./tools/test-editor.sh fast adaptive_mesh::
+cargo test --locked -p zipzi-sdk --lib adaptive_mesh::
 
 # Editor UI logic
 ./tools/test-editor.sh ui mesh_generation::
@@ -653,7 +653,7 @@ texture, edge spacing starts at 500 px, interior spacing at 130 px, outer margin
 at 6 px and edge width at 16 px. The single-row outer margin starts at 6 px for
 every texture size. The defaults and scaling rules are defined in
 [`mesh_generation_controls.rs`](src/ui/mesh_generation_controls.rs); see the
-[adaptive mesh reference](../zipzi-editor-core/src/adaptive_mesh/README.md) for
+[adaptive mesh reference](../zipzi-sdk/src/adaptive_mesh/README.md) for
 the generator and its limits.
 
 ## Deformer selection benchmark

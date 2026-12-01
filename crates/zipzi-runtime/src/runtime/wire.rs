@@ -149,8 +149,18 @@ impl Runtime {
             }
             QuerySource::Draft(expected) => self.read_draft(client, expected)?,
         };
+        let baseline = match source {
+            QuerySource::Published(_) => snapshot.snapshot.document(),
+            QuerySource::Draft(expected) => match &self.draft(client, expected.draft)?.state {
+                DraftState::Ready(draft) => draft.baseline().document(),
+                DraftState::Working(_) => {
+                    return Err(error("DRAFT_BUSY", "Worker owns this Draft"))
+                }
+            },
+        };
         crate::query::read(
             &snapshot,
+            baseline,
             query,
             self.limits.result_bytes.min(1 << 20),
             self.limits.observation_texture_rgba_bytes,

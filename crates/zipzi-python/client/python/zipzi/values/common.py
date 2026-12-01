@@ -7,6 +7,17 @@ from enum import StrEnum
 from .._value_codec import Value
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class AnimationDeletionImpact(Value):
+    """AnimationDeletionImpact contract value.
+    """
+    _type = 'AnimationDeletionImpact'
+    removed: tuple[DependencyNode, ...]
+    migrated_to_root: tuple[DependencyNode, ...]
+    preserved: tuple[DependencyNode, ...]
+    retained_resources: tuple[DependencyNode, ...]
+    blocked_by: tuple[DependencyNode, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class Appearance(Value):
     """Opacity and RGB color factors applied to an object or shape.
 
@@ -29,6 +40,70 @@ class BlendMode(StrEnum):
     MULTIPLICATIVE = 'multiplicative'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class DependencyEdge(Value):
+    """DependencyEdge contract value.
+    """
+    _type = 'DependencyEdge'
+    source: DependencyNode
+    relation: DependencyRelation
+    target: DependencyNode
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DependencyNode(Value):
+    """DependencyNode contract value.
+    """
+    _type = 'DependencyNode'
+    kind: DependencyRole
+    id: str
+
+class DependencyRelation(StrEnum):
+    """DependencyRelation choices.
+    """
+    DEFORM_PARENT = 'deform_parent'
+    RIG_PARENT = 'rig_parent'
+    SKINNING = 'skinning'
+    DRAW_MEMBER = 'draw_member'
+    MASK = 'mask'
+    HIT_AREA = 'hit_area'
+    REFERENCE = 'reference'
+    GLUE_A = 'glue_a'
+    GLUE_B = 'glue_b'
+    BINDING_TARGET = 'binding_target'
+    BLEND_TARGET = 'blend_target'
+    PARAMETER_AXIS = 'parameter_axis'
+    MOTION_WRITES = 'motion_writes'
+    CONTAINS = 'contains'
+    RESOURCE = 'resource'
+    EXPRESSION_WRITES = 'expression_writes'
+
+class DependencyRole(Value):
+    """DependencyRole variants; inspect subclasses for constructors.
+    """
+    _type = 'DependencyRole'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DependencyRoleObject(DependencyRole):
+    """Object variant of DependencyRole.
+    """
+    _variant = 'object'
+    value: ObjectKind
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DependencyRoleSpecial(DependencyRole):
+    """Special variant of DependencyRole.
+    """
+    _variant = 'special'
+    value: DependencySpecial
+
+class DependencySpecial(StrEnum):
+    """DependencySpecial choices.
+    """
+    DOCUMENT = 'document'
+    PLACEHOLDER = 'placeholder'
+    GLUE_BINDING = 'glue_binding'
+    UNRESOLVED = 'unresolved'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class DraftSource(Value):
     """Exact candidate source for queries and prepared worker results.
     """
@@ -36,6 +111,29 @@ class DraftSource(Value):
     draft: str
     base: Version
     sequence: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class InfluencePath(Value):
+    """InfluencePath contract value.
+    """
+    _type = 'InfluencePath'
+    nodes: tuple[DependencyNode, ...]
+    relations: tuple[DependencyRelation, ...]
+    blend: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class InfluenceReport(Value):
+    """InfluenceReport contract value.
+
+    Fields:
+    truncated: Counts cover the explored prefix when the depth or work limit is reached.
+    """
+    _type = 'InfluenceReport'
+    paths: tuple[InfluencePath, ...]
+    path_count: int
+    unique_targets: int
+    truncated: bool
+    next_offset: int | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ObjectAddress(Value):
@@ -155,6 +253,14 @@ class QuerySourceDraft(QuerySource):
     value: DraftSource
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class Status(Value):
+    """Status contract value.
+    """
+    _type = 'Status'
+    code: str
+    message: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class Vec2(Value):
     """Two coordinates whose units and space are defined by their containing value.
 
@@ -189,10 +295,13 @@ from .rig import (
 )
 
 __all__ = [
-    'Appearance', 'BlendMode', 'DraftSource', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation',
-    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'DependencyEdge',
+    'DependencyNode', 'DependencyRelation', 'DependencyRole', 'DependencyRoleObject',
+    'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource', 'InfluencePath',
+    'InfluenceReport', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'Status', 'Vec2',
+    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
+    'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

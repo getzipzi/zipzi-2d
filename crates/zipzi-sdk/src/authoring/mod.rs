@@ -11,8 +11,8 @@ pub use project::{
 };
 
 pub use commands::{
-    glue_binding_additions, validate_glue_weight_edit, Commands, NameTarget, RigEdit,
-    SkinMappingTarget,
+    glue_binding_additions, match_glue_vertices, paint_glue_weight, validate_glue_weight_edit,
+    Commands, NameTarget, RigEdit, SkinMappingTarget, GLUE_MATCH_TOLERANCE,
 };
 pub use draft::{Draft, PreparedChange, PreparedPreview};
 pub use history::{HistoryLimits, HistoryState};
@@ -29,6 +29,11 @@ pub use zipzi_contract::document::{PoseCollection, PoseEdit, PoseFields};
 pub use zipzi_contract::kernel::{
     ContentId, DraftId, DraftSource, QuerySource, SessionKey, Version,
 };
+pub use zipzi_contract::kernel_commands::{
+    BoneSegmentSpec, GlueBrushMode, MeshBindingEdit, MeshPoseDisplacement, MotionPasteKey,
+    ParameterKeyformAction,
+};
+pub use zipzi_contract::kernel_wire::MotionIntervalAction;
 pub use zipzi_contract::physics_document::{
     PhysicsAssetProperty, PhysicsEdit, PhysicsPatch, PhysicsProperty, PhysicsRigPatch,
 };

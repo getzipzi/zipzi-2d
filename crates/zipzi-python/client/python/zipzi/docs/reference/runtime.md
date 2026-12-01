@@ -149,7 +149,7 @@ def generate_editor_mesh(self, width: int, height: int, *, alpha: bytes=b'', sta
     ...
 ```
 
-Generate detached geometry with the connected Editor's bounded service.
+Generate detached adaptive mesh geometry on Local or a supporting Connected host.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 

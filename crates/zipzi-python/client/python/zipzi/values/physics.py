@@ -170,6 +170,15 @@ class PhysicsEditCreateOutput(PhysicsEdit):
     before: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class PhysicsEditAppendNode(PhysicsEdit):
+    """Clone the last node using a fresh ID. Its radius is at least one model
+    unit and its Y position advances by that radius.
+    """
+    _variant = 'append_node'
+    group_id: str
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class PhysicsEditInsertNode(PhysicsEdit):
     """Insert a stable node into a rig chain.
 
@@ -747,16 +756,17 @@ __all__ = [
     'PhysicsAsset', 'PhysicsAssetProperty', 'PhysicsAssetPropertyFps', 'PhysicsAxis',
     'PhysicsCollection', 'PhysicsCollectionGroups', 'PhysicsCollectionInputs', 'PhysicsCollectionOutputs',
     'PhysicsCollectionNodes', 'PhysicsDefinition', 'PhysicsDictionaryEntry', 'PhysicsEdit',
-    'PhysicsEditCreateGroup', 'PhysicsEditCreateInput', 'PhysicsEditCreateOutput', 'PhysicsEditInsertNode',
-    'PhysicsEditMoveNode', 'PhysicsEditDuplicateNode', 'PhysicsEditPatch', 'PhysicsEditMoveInputs',
-    'PhysicsEditMoveOutputs', 'PhysicsEditReorderGroups', 'PhysicsEditDuplicate', 'PhysicsEditDelete',
-    'PhysicsForces', 'PhysicsInput', 'PhysicsMeta', 'PhysicsNode',
-    'PhysicsNormalization', 'PhysicsOutput', 'PhysicsPatch', 'PhysicsProperty',
-    'PhysicsPropertyName', 'PhysicsPropertyInputWeight', 'PhysicsPropertyInputAxis', 'PhysicsPropertyInputReflect',
-    'PhysicsPropertyInputParameter', 'PhysicsPropertyOutputWeight', 'PhysicsPropertyOutputScale', 'PhysicsPropertyOutputAxis',
-    'PhysicsPropertyOutputReflect', 'PhysicsPropertyOutputParameter', 'PhysicsPropertyOutputNode', 'PhysicsPropertyVertexPosition',
-    'PhysicsPropertyVertexRadius', 'PhysicsPropertyVertexMobility', 'PhysicsPropertyVertexDelay', 'PhysicsPropertyVertexAcceleration',
-    'PhysicsPropertyPositionNormalization', 'PhysicsPropertyAngleNormalization', 'PhysicsPropertyEnabled', 'PhysicsRange',
-    'PhysicsRigPatch', 'PhysicsSetting', 'PhysicsTarget', 'PhysicsTargetUnspecified',
-    'PhysicsTargetResolved', 'PhysicsTargetUnresolved', 'PhysicsVector', 'PhysicsConfig',
+    'PhysicsEditCreateGroup', 'PhysicsEditCreateInput', 'PhysicsEditCreateOutput', 'PhysicsEditAppendNode',
+    'PhysicsEditInsertNode', 'PhysicsEditMoveNode', 'PhysicsEditDuplicateNode', 'PhysicsEditPatch',
+    'PhysicsEditMoveInputs', 'PhysicsEditMoveOutputs', 'PhysicsEditReorderGroups', 'PhysicsEditDuplicate',
+    'PhysicsEditDelete', 'PhysicsForces', 'PhysicsInput', 'PhysicsMeta',
+    'PhysicsNode', 'PhysicsNormalization', 'PhysicsOutput', 'PhysicsPatch',
+    'PhysicsProperty', 'PhysicsPropertyName', 'PhysicsPropertyInputWeight', 'PhysicsPropertyInputAxis',
+    'PhysicsPropertyInputReflect', 'PhysicsPropertyInputParameter', 'PhysicsPropertyOutputWeight', 'PhysicsPropertyOutputScale',
+    'PhysicsPropertyOutputAxis', 'PhysicsPropertyOutputReflect', 'PhysicsPropertyOutputParameter', 'PhysicsPropertyOutputNode',
+    'PhysicsPropertyVertexPosition', 'PhysicsPropertyVertexRadius', 'PhysicsPropertyVertexMobility', 'PhysicsPropertyVertexDelay',
+    'PhysicsPropertyVertexAcceleration', 'PhysicsPropertyPositionNormalization', 'PhysicsPropertyAngleNormalization', 'PhysicsPropertyEnabled',
+    'PhysicsRange', 'PhysicsRigPatch', 'PhysicsSetting', 'PhysicsTarget',
+    'PhysicsTargetUnspecified', 'PhysicsTargetResolved', 'PhysicsTargetUnresolved', 'PhysicsVector',
+    'PhysicsConfig',
 ]

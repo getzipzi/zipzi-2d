@@ -1,6 +1,10 @@
 //! CPU animation state. The authoring document is copied once; advancing a
 //! preview never edits it or the owning SDK session.
 
+mod range_events;
+pub use range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
+mod mesh_deform_sample;
+pub use mesh_deform_sample::{sample_mesh_deform, MeshDeformSample, MeshDeformSpace};
 mod eye_blink;
 mod motion;
 mod motion_authoring;
@@ -17,6 +21,7 @@ pub use motion::{
     sample_motion_curve_base, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
 pub use seek_cache::SeekCacheStats;
+pub mod diagnostics;
 mod motion_preview;
 mod motion_runtime;
 mod motion_tracks;

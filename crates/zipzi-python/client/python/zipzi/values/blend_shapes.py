@@ -94,6 +94,15 @@ class BlendAuthoringEditSetBindingTable(BlendAuthoringEdit):
     reset: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class BlendEditTarget(Value):
+    """Result of selecting a writable non-neutral BlendShape sample.
+    """
+    _type = 'BlendEditTarget'
+    binding: str
+    sample: str
+    weight: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class BlendShapeBinding(Value):
     """Binds a target to a BlendShape key table and optional constraints using typed delta shapes.
 
@@ -423,11 +432,12 @@ class DeltaWarpKeyform(Value):
 
 __all__ = [
     'BlendAuthoringEdit', 'BlendAuthoringEditCreateTable', 'BlendAuthoringEditCreateConstraint', 'BlendAuthoringEditCreateBinding',
-    'BlendAuthoringEditTable', 'BlendAuthoringEditConstraint', 'BlendAuthoringEditSetBindingTable', 'BlendShapeBinding',
-    'BlendShapeConstraint', 'BlendShapeKeyTable', 'BlendShapeTargetKind', 'BlendTableOperation',
-    'BlendTableOperationInsert', 'BlendTableOperationMove', 'BlendTableOperationDelete', 'BlendTableOperationSetBase',
-    'BlendTableOperationSetParameter', 'BlendTableOperationRemapParameter', 'ConstraintSample', 'DeltaGlueKeyform',
-    'DeltaKeyforms', 'DeltaKeyformsMesh', 'DeltaKeyformsWarp', 'DeltaKeyformsRotation',
-    'DeltaKeyformsPart', 'DeltaKeyformsGlue', 'DeltaKeyformsOffscreen', 'DeltaMeshKeyform',
-    'DeltaOffscreenKeyform', 'DeltaPartKeyform', 'DeltaRotationKeyform', 'DeltaWarpKeyform',
+    'BlendAuthoringEditTable', 'BlendAuthoringEditConstraint', 'BlendAuthoringEditSetBindingTable', 'BlendEditTarget',
+    'BlendShapeBinding', 'BlendShapeConstraint', 'BlendShapeKeyTable', 'BlendShapeTargetKind',
+    'BlendTableOperation', 'BlendTableOperationInsert', 'BlendTableOperationMove', 'BlendTableOperationDelete',
+    'BlendTableOperationSetBase', 'BlendTableOperationSetParameter', 'BlendTableOperationRemapParameter', 'ConstraintSample',
+    'DeltaGlueKeyform', 'DeltaKeyforms', 'DeltaKeyformsMesh', 'DeltaKeyformsWarp',
+    'DeltaKeyformsRotation', 'DeltaKeyformsPart', 'DeltaKeyformsGlue', 'DeltaKeyformsOffscreen',
+    'DeltaMeshKeyform', 'DeltaOffscreenKeyform', 'DeltaPartKeyform', 'DeltaRotationKeyform',
+    'DeltaWarpKeyform',
 ]

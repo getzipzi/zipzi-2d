@@ -8,11 +8,17 @@ pub use zipzi_project::{ProjectIo, ResourceStore, ResourceView};
 
 mod manual_mesh;
 pub use manual_mesh::*;
+pub mod adaptive_mesh;
 mod alpha_mesh;
 pub use alpha_mesh::*;
 mod mesh_quality;
 pub use mesh_quality::*;
 
+mod export_diagnostics;
+pub use export_diagnostics::*;
+mod warp_metrics;
+pub use warp_metrics::*;
+pub mod dependencies;
 mod geometry;
 pub use geometry::*;
 mod manual_mesh_transfer;
@@ -21,10 +27,12 @@ pub use manual_mesh_transfer::{
     VertexProvenance,
 };
 
+pub use zipzi_animation::{sample_mesh_deform, MeshDeformSample, MeshDeformSpace};
 mod motion_curve;
 pub use motion_curve::{
-    MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, MotionKeyRef,
-    MotionRetimeFixedEnd,
+    bone_interpolation_supported, motion_interval_locked, motion_intervals, MotionBezierHandle,
+    MotionCurveEdit, MotionInterpolation, MotionIntervalReport, MotionIntervalRow, MotionKeyMove,
+    MotionKeyRef, MotionRetimeFixedEnd,
 };
 
 mod spatial;

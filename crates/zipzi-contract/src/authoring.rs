@@ -8,6 +8,8 @@ use crate::document::{
 use crate::model::{MeshMeshing, ParameterKind, Vec2, VertexId};
 use serde::{Deserialize, Serialize};
 
+pub mod reports;
+
 // Include the domain files in this module to retain type paths and wire signatures.
 include!("authoring/meshes.rs");
 include!("authoring/parameter_binding.rs");

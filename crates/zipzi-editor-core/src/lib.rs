@@ -1,5 +1,5 @@
 //! UI-independent editor coordination, SDK-backed document editing and CPU-only previews.
-pub mod adaptive_mesh;
+pub use zipzi_sdk::adaptive_mesh;
 mod animation;
 pub mod canvas_style;
 mod physics;

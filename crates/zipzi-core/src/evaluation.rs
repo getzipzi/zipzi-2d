@@ -1,12 +1,17 @@
 use zipzi_core::SceneTrackEvaluation;
 pub(crate) mod bones;
+pub use bones::bone_world_at;
+mod blend_edit;
 mod drawing;
+pub mod pose_edit;
+pub use crate::model_validation::original_authoring::OriginalParentSpace as MeshParentSpace;
+pub use blend_edit::resolve_blend_edit_target;
 mod evaluator;
 pub use bones::sample_bone_base;
 mod model;
 mod projection;
-pub use model::EvaluationModel;
 pub use drawing::DrawingMember;
+pub use model::EvaluationModel;
 pub(crate) use projection::build_scene_projection;
 mod glue;
 mod glue_controls;
@@ -21,8 +26,8 @@ mod types;
 pub use types::DrawableFrameBounds;
 
 pub use evaluator::{
-    evaluate_frame, evaluate_frame_including_hidden, EvaluatedRigPose, EvaluationTimings,
-    FrameEvaluator,
+    evaluate_frame, evaluate_frame_including_hidden, mesh_binding_pose, EvaluatedRigPose,
+    EvaluationTimings, FrameEvaluator,
 };
 pub use glue_controls::{
     evaluated_glue_intensity, evaluated_glue_operations, ordinary_glue_intensity, GlueOperation,
@@ -126,6 +131,28 @@ pub(crate) fn authoring_warp_positions(
 /// Shared scalar normalization for authoring converters; the caller validates finiteness.
 pub(crate) fn normalize_authoring_parameter(parameter: &crate::Parameter, value: f32) -> f32 {
     parameters::normalize(parameter, value).0
+}
+/// Complete a parameter pose with document defaults, using frame evaluation's
+/// clamping and repeat semantics. Unknown parameters fail before evaluation.
+pub fn authoring_parameter_values(
+    doc: &impl EvaluationModel,
+    requested: &PreviewValues,
+) -> Result<PreviewValues, crate::Status> {
+    let status = parameters::validate_preview(doc, requested);
+    if !status.is_ok() {
+        return Err(status);
+    }
+    Ok(doc
+        .parameter_order()
+        .iter()
+        .map(|id| {
+            let p = doc.get_parameter(id).unwrap();
+            (
+                id.clone(),
+                parameters::normalize(p, requested.get(id).copied().unwrap_or(p.default_value)).0,
+            )
+        })
+        .collect())
 }
 fn normalized_authoring_values(
     doc: &impl EvaluationModel,

@@ -35,6 +35,10 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.MeshBinding](values-bindings.md#zipzi-values-meshbinding)
 - [zipzi.values.MeshBindingAxisSpec](values-bindings.md#zipzi-values-meshbindingaxisspec)
 - [zipzi.values.MeshBindingCreateSpec](values-bindings.md#zipzi-values-meshbindingcreatespec)
+- [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+- [zipzi.values.MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind)
+- [zipzi.values.MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto)
+- [zipzi.values.MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
 - [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
 - [zipzi.values.MeshConstraintKind](values-bindings.md#zipzi-values-meshconstraintkind)
 - [zipzi.values.MeshKeyform](values-bindings.md#zipzi-values-meshkeyform)
@@ -495,6 +499,63 @@ Input for an ordinary mesh binding, including its target, axes and shape samples
 | `id` | `str \| None` | `null` (`None`) | Optional new binding UUID; None allocates a fresh UUID when the create operation executes. |
 
 Related: [zipzi.values.MeshBindingAxisSpec](values-bindings.md#zipzi-values-meshbindingaxisspec), [zipzi.values.MeshKeyformSpec](values-bindings.md#zipzi-values-meshkeyformspec)
+
+<a id="zipzi-values-meshbindingedit"></a>
+
+## zipzi.values.MeshBindingEdit
+
+```python
+class MeshBindingEdit(Value)
+```
+
+Mesh-wide Bind and Update use the supplied modeling pose, before Glue.
+Auto solves over the entire mesh and writes only the requested stable IDs.
+
+Variants: [MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind), [MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto), [MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
+
+<a id="zipzi-values-meshbindingeditbind"></a>
+
+## zipzi.values.MeshBindingEditBind
+
+```python
+class MeshBindingEditBind(MeshBindingEdit)
+```
+
+Bind variant of MeshBindingEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bones` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingeditauto"></a>
+
+## zipzi.values.MeshBindingEditAuto
+
+```python
+class MeshBindingEditAuto(MeshBindingEdit)
+```
+
+Auto variant of MeshBindingEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertices` | `tuple[int, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingeditupdate"></a>
+
+## zipzi.values.MeshBindingEditUpdate
+
+```python
+class MeshBindingEditUpdate(MeshBindingEdit)
+```
+
+Update variant of MeshBindingEdit.
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
 
 <a id="zipzi-values-meshconstraint"></a>
 

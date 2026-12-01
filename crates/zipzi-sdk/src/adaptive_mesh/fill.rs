@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Rust port of PSD2Live graded Poisson and StructuredMeshFill sizing policies.
 use super::{FillParameters, MeshFillAlgorithm, geometry::*, structured, triangulate};
 use std::collections::HashMap;

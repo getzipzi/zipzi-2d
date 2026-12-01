@@ -50,6 +50,27 @@ pub enum CollectionTarget {
     Attachments,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MotionIntervalAction {
+    Interpolation {
+        kind: MotionInterpolation,
+    },
+    EasingPreset {
+        preset: crate::motion_curve::MotionEasingPreset,
+    },
+    FrameStep {
+        frame_step: crate::motion_curve::MotionFrameStep,
+    },
+}
+
+/// Position inside a half-open loop in clip-local seconds.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize, ApiShape)]
+pub struct AnimationRangeProgress {
+    pub cycle: u64,
+    pub local: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
@@ -60,6 +81,70 @@ pub enum Query {
     /// Read a Mesh's Part, typed space parent and optional Slot without its geometry.
     MeshPlacement {
         mesh: String,
+    },
+    /// Validate the runtime_id field against other parameters and unresolved CDI entries.
+    ParameterRuntimeId {
+        runtime_id: String,
+        except: Option<String>,
+    },
+    /// Resolve the writable BlendShape sample in a parameter pose. Null
+    /// selects the base/ordinary shape. Ambiguous or weak poses carry a stable error.
+    BlendEditTarget {
+        target: String,
+        binding: Option<String>,
+        parameter: Option<String>,
+        #[serde(default)]
+        parameter_values: crate::evaluation::PreviewValues,
+    },
+    /// Read the authored deform base and sampled offset at clip-local seconds.
+    /// Weighted vertices use a stable per-vertex influence ID and bone-local offsets.
+    MeshDeformSample {
+        clip: String,
+        mesh: String,
+        vertex_id: u32,
+        influence_id: Option<u32>,
+        time: f32,
+    },
+    /// Enumerate crossed events with full loops represented once plus their repeat count.
+    MotionRangeEvents {
+        clip: String,
+        start: f32,
+        end: f32,
+        from: AnimationRangeProgress,
+        to: AnimationRangeProgress,
+        include_start: bool,
+    },
+    /// Compare parameter-sensitive export errors by resource ID and code against the Draft baseline.
+    ParameterExportDiagnostics,
+    /// Compare Warp lattice shapes and optional Bezier controllers at fixed probes.
+    WarpGridMetrics {
+        warp: String,
+        bezier: bool,
+    },
+    /// Explain interval and clip-wide admission for a batch of outgoing motion keys.
+    MotionIntervals {
+        clip: String,
+        keys: Vec<MotionKeyRef>,
+        action: MotionIntervalAction,
+    },
+    /// Page through parameter influence paths in stable traversal order.
+    ParameterInfluences {
+        parameter: String,
+        offset: usize,
+        limit: usize,
+    },
+    /// Descendants, referenced geometry and motions affected by changing a bone parent.
+    BoneReparentDependencies {
+        bone: String,
+    },
+    /// Compare library resources against the baseline of this exact candidate.
+    AnimationDeletionImpact {
+        source: String,
+    },
+    /// Inspect static availability issues by stable object identity, in document order.
+    AnimationDiagnostics {
+        offset: usize,
+        limit: usize,
     },
     /// Read the ordered sibling IDs for a row in the selected hierarchy.
     HierarchySiblings {

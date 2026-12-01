@@ -78,6 +78,12 @@ impl Commands<'_> {
             let mut workspace = CurveWorkspace::new(document, original)?;
             match intent {
                 E::MoveKeys(moves) => workspace.move_keys(document, &moves)?,
+                E::PasteKeys {
+                    track,
+                    target,
+                    time_offset,
+                    keys,
+                } => workspace.paste_keys(document, track, target, time_offset, keys)?,
                 E::InsertKey {
                     track,
                     id,

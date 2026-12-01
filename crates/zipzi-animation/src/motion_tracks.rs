@@ -29,23 +29,16 @@ pub(crate) fn apply_motion_tracks(
                     .is_some()
                 {
                     effects[index] = Some(sample(track));
-                } else {
-                    snapshot.coverage.push(format!(
-                        "{}: Model {runtime_id} mapping requires model3 Groups",
-                        clip.id
-                    ));
                 }
-            } else {
-                snapshot.coverage.push(format!(
-                    "{}: Model {runtime_id} mapping requires model3 Groups",
-                    clip.id
-                ));
             }
         }
     }
     let [blink, lip_sync] = effects;
     let has_effects = blink.is_some() || lip_sync.is_some();
     for track in &clip.tracks {
+        if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
+            crate::diagnostics::emit(issue, &mut snapshot.coverage, &mut snapshot.diagnostics);
+        }
         match &track.target {
             MotionTrackTarget::Parameter { parameter_id } => {
                 let parameter = document
@@ -75,20 +68,10 @@ pub(crate) fn apply_motion_tracks(
                 apply_value(snapshot, parameter, value, track_weight(track), driven);
             }
             MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
-                apply_part_opacity(document, clip, part_id, sample(track), snapshot);
+                apply_part_opacity(document, part_id, sample(track), snapshot);
             }
             MotionTrackTarget::Model { .. } | MotionTrackTarget::PartOpacity { .. } => {}
-            MotionTrackTarget::Unspecified => snapshot.coverage.push(format!(
-                "motion {} track {} needs configuration",
-                clip.id, track.id
-            )),
-            MotionTrackTarget::Unresolved {
-                category,
-                runtime_id,
-            } => snapshot.coverage.push(format!(
-                "{}: virtual {category} {runtime_id} has no drawable target",
-                clip.id
-            )),
+            MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
         }
     }
     if has_effects {
@@ -108,7 +91,7 @@ pub(crate) fn apply_motion_tracks(
         }
         for track in &clip.tracks {
             if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
-                apply_part_opacity(document, clip, part_id, sample(track), snapshot);
+                apply_part_opacity(document, part_id, sample(track), snapshot);
             }
         }
     }
@@ -139,7 +122,6 @@ fn apply_value(
 
 fn apply_part_opacity(
     document: &DocumentState,
-    clip: &MotionClip,
     part_id: &str,
     value: f32,
     snapshot: &mut MotionSnapshot,
@@ -152,11 +134,5 @@ fn apply_part_opacity(
         );
     } else {
         set_value(&mut snapshot.part_opacity_channels, part_id, value);
-    }
-    if document.pose().is_none() {
-        snapshot.coverage.push(format!(
-            "{}: PartOpacity {part_id} has no Pose asset",
-            clip.id
-        ));
     }
 }

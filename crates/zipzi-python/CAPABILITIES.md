@@ -2,7 +2,7 @@
 
 Local and Connected use the same generated v4 operations. Check host support
 with `runtime.capabilities()` and admission limits with `runtime.limits()`.
-The installed package includes the typed `zipzi.values` module, a guide and an
+The installed package includes the typed `zipzi.values` module, a guide and
 executable recipes. `zipzi.describe(path)` provides paginated offline help;
 `Snapshot.records(Type)` decodes object payloads into domain values. Query and
 save response shapes are available in `zipzi.results`. [Setup and usage](README.md)
@@ -11,7 +11,7 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | --- | --- | --- |
 | Local and Connected hosts | `zipzi.local()`, `zipzi.connect()` | Local loads the optional native adapter. Connected attaches to a private endpoint and can start an Editor host. |
 | Session lifecycle | `runtime.sessions.create/list/attach`, `session.info/detach/close` | Attached clients share a resident document and history. Detach retains the Session. Closing checks unsaved work and active owners. |
-| Desktop services | `session.editor_context()`, `session.show_window()`, `runtime.generate_editor_mesh()` | Editor context is versioned. The bounded mesh service returns detached geometry for a subsequent Draft. |
+| Desktop and generation services | `session.editor_context()`, `session.show_window()`, `runtime.generate_editor_mesh()` | Editor context is versioned. Both Local and Connected support detached mesh generation for a subsequent Draft (`editor_mesh_generate`). |
 | Authoring | `session.draft()`, `draft.apply/apply_async/preview/publish/cancel` | Generated commands cover meshes, bindings, scene and organization, resources, references, deletion, and animation. A rejected gesture preview retains its last valid candidate. An accepted failing batch ends the Draft. |
 | Queries and history | `session.query()`, `draft.query()`, `session.undo/redo` | Object reads use stable IDs. Collection offsets belong to an exact source. Each changed publication contributes one history step. |
 | Events | `session.subscribe()`, `session.events(cursor)` | Each reader keeps its own Version cursor and resubscribes after an event gap. |
@@ -20,6 +20,15 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | Sampling and spatial queries | `session.samples()`, `SampleInputParameters`, `SampleInputAnimation` | Modeling and playback recipes can request spatial queries and mesh quality on frozen sources. Results include source identity. |
 | GPU observation | `session.observe()`, `ObservationView` | A GPU-capable host returns PNG packets and a texture report. Views support texture policy, topology overlays and quality metrics. |
 | Recovery | `zipzi.recover_call(error)`, `Job.wait()` | Recover a lost response with its original request ID. A wait timeout leaves the Job owned. |
+
+## Shared Editor authoring
+
+Hosts advertising `mesh_binding_edits` support explicit binding, automatic weighting,
+rebinding in the current pose and per-vertex bone weight edits. A selection uses
+stable vertex IDs. Local and Connected also advertise `editor_sdk_authoring` for
+posed displacement, Glue matching and painting, texture padding, parameter
+keyforms, bone creation, captured key paste and the related analysis queries.
+Query the current Draft to compare its candidate with its own publication baseline.
 
 ## Manual UV mesh editing
 

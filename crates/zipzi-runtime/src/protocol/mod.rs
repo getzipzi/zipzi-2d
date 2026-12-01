@@ -2,6 +2,7 @@
 mod project_queue;
 pub use project_queue::ProjectOpenQueue;
 mod binary;
+mod mesh_generation;
 mod values;
 use crate::*;
 pub use binary::{BinaryReply, BinarySlice};
@@ -82,7 +83,6 @@ pub struct Protocol {
     limits: ProtocolLimits,
     clients: HashMap<ClientId, RemoteClient>,
     next_connection: u64,
-    mesh_generator: Option<fn(Value) -> Value>,
     windows: bool,
     show_window: Option<Option<SessionKey>>,
     project_queue: Option<Arc<Mutex<ProjectOpenQueue>>>,
@@ -100,17 +100,12 @@ impl Protocol {
             limits,
             clients: HashMap::new(),
             next_connection: 0,
-            mesh_generator: None,
             windows: false,
             show_window: None,
             project_queue: None,
             binary_input: None,
             binary_output: None,
         }
-    }
-    pub fn with_mesh_generator(mut self, generate: fn(Value) -> Value) -> Self {
-        self.mesh_generator = Some(generate);
-        self
     }
     pub fn with_window_support(mut self) -> Self {
         self.windows = true;
@@ -189,6 +184,9 @@ impl Protocol {
         let mut out = vec![
             "immutable_authoring",
             "typed_commands",
+            "mesh_binding_edits",
+            "editor_sdk_authoring",
+            "editor_mesh_generate",
             "sourced_queries",
             "isolated_drafts",
             "sessions",
@@ -205,9 +203,6 @@ impl Protocol {
         ];
         if cfg!(feature = "gpu-observation") {
             out.push("gpu_observation");
-        }
-        if self.mesh_generator.is_some() {
-            out.push("editor_mesh_generate");
         }
         if self.windows {
             out.push("show_window");
@@ -584,27 +579,7 @@ impl Protocol {
                 }
                 Value::Null
             }
-            EditorMeshGenerate { input } => {
-                let f = self.mesh_generator.ok_or_else(|| {
-                    error(
-                        "UNSUPPORTED_OPERATION",
-                        "Host has no mesh generation service",
-                    )
-                })?;
-                let reply = f(input);
-                if let Some(value) = reply.get("ok") {
-                    value.clone()
-                } else {
-                    return Err(error(
-                        reply["error"]["code"]
-                            .as_str()
-                            .unwrap_or("GENERATION_FAILED"),
-                        reply["error"]["message"]
-                            .as_str()
-                            .unwrap_or("Mesh generation failed"),
-                    ));
-                }
-            }
+            EditorMeshGenerate { input } => json!(mesh_generation::generate(input)?),
             OpenProjects { paths } => {
                 self.project_queue
                     .as_ref()

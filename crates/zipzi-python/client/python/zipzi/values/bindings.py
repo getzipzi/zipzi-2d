@@ -319,6 +319,32 @@ class MeshBindingCreateSpec(Value):
     keyforms: tuple[MeshKeyformSpec, ...]
     id: str | None = None
 
+class MeshBindingEdit(Value):
+    """Mesh-wide Bind and Update use the supplied modeling pose, before Glue.
+    Auto solves over the entire mesh and writes only the requested stable IDs.
+    """
+    _type = 'MeshBindingEdit'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditBind(MeshBindingEdit):
+    """Bind variant of MeshBindingEdit.
+    """
+    _variant = 'bind'
+    bones: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditAuto(MeshBindingEdit):
+    """Auto variant of MeshBindingEdit.
+    """
+    _variant = 'auto'
+    vertices: tuple[int, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditUpdate(MeshBindingEdit):
+    """Update variant of MeshBindingEdit.
+    """
+    _variant = 'update'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshConstraint(Value):
     """An internal mesh edge identified by two stable vertex IDs and its origin.
@@ -613,7 +639,8 @@ __all__ = [
     'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridOperation',
     'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes',
     'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
-    'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshConstraint',
+    'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
+    'MeshBindingEditBind', 'MeshBindingEditAuto', 'MeshBindingEditUpdate', 'MeshConstraint',
     'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
     'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
     'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',

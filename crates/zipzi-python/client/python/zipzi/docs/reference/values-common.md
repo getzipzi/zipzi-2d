@@ -8,9 +8,19 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.AnimationDeletionImpact](values-common.md#zipzi-values-animationdeletionimpact)
 - [zipzi.values.Appearance](values-common.md#zipzi-values-appearance)
 - [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
+- [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencyedge)
+- [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
+- [zipzi.values.DependencyRelation](values-common.md#zipzi-values-dependencyrelation)
+- [zipzi.values.DependencyRole](values-common.md#zipzi-values-dependencyrole)
+- [zipzi.values.DependencyRoleObject](values-common.md#zipzi-values-dependencyroleobject)
+- [zipzi.values.DependencyRoleSpecial](values-common.md#zipzi-values-dependencyrolespecial)
+- [zipzi.values.DependencySpecial](values-common.md#zipzi-values-dependencyspecial)
 - [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource)
+- [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
+- [zipzi.values.InfluenceReport](values-common.md#zipzi-values-influencereport)
 - [zipzi.values.ObjectAddress](values-common.md#zipzi-values-objectaddress)
 - [zipzi.values.ObjectKind](values-common.md#zipzi-values-objectkind)
 - [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget)
@@ -20,8 +30,29 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
+- [zipzi.values.Status](values-common.md#zipzi-values-status)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
+
+<a id="zipzi-values-animationdeletionimpact"></a>
+
+## zipzi.values.AnimationDeletionImpact
+
+```python
+class AnimationDeletionImpact(Value)
+```
+
+AnimationDeletionImpact contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `removed` | `tuple[DependencyNode, ...]` | Required |  |
+| `migrated_to_root` | `tuple[DependencyNode, ...]` | Required |  |
+| `preserved` | `tuple[DependencyNode, ...]` | Required |  |
+| `retained_resources` | `tuple[DependencyNode, ...]` | Required |  |
+| `blocked_by` | `tuple[DependencyNode, ...]` | Required |  |
+
+Related: [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
 
 <a id="zipzi-values-appearance"></a>
 
@@ -55,6 +86,131 @@ Compositing mode used when drawing a drawable.
 | `ADDITIVE` | `'additive'` | Use additive compositing. |
 | `MULTIPLICATIVE` | `'multiplicative'` | Use multiplicative compositing. |
 
+<a id="zipzi-values-dependencyedge"></a>
+
+## zipzi.values.DependencyEdge
+
+```python
+class DependencyEdge(Value)
+```
+
+DependencyEdge contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `DependencyNode` | Required |  |
+| `relation` | `DependencyRelation` | Required |  |
+| `target` | `DependencyNode` | Required |  |
+
+Related: [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode), [zipzi.values.DependencyRelation](values-common.md#zipzi-values-dependencyrelation)
+
+<a id="zipzi-values-dependencynode"></a>
+
+## zipzi.values.DependencyNode
+
+```python
+class DependencyNode(Value)
+```
+
+DependencyNode contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `kind` | `DependencyRole` | Required |  |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.DependencyRole](values-common.md#zipzi-values-dependencyrole)
+
+<a id="zipzi-values-dependencyrelation"></a>
+
+## zipzi.values.DependencyRelation
+
+```python
+class DependencyRelation(StrEnum)
+```
+
+DependencyRelation choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `DEFORM_PARENT` | `'deform_parent'` |  |
+| `RIG_PARENT` | `'rig_parent'` |  |
+| `SKINNING` | `'skinning'` |  |
+| `DRAW_MEMBER` | `'draw_member'` |  |
+| `MASK` | `'mask'` |  |
+| `HIT_AREA` | `'hit_area'` |  |
+| `REFERENCE` | `'reference'` |  |
+| `GLUE_A` | `'glue_a'` |  |
+| `GLUE_B` | `'glue_b'` |  |
+| `BINDING_TARGET` | `'binding_target'` |  |
+| `BLEND_TARGET` | `'blend_target'` |  |
+| `PARAMETER_AXIS` | `'parameter_axis'` |  |
+| `MOTION_WRITES` | `'motion_writes'` |  |
+| `CONTAINS` | `'contains'` |  |
+| `RESOURCE` | `'resource'` |  |
+| `EXPRESSION_WRITES` | `'expression_writes'` |  |
+
+<a id="zipzi-values-dependencyrole"></a>
+
+## zipzi.values.DependencyRole
+
+```python
+class DependencyRole(Value)
+```
+
+DependencyRole variants; inspect subclasses for constructors.
+
+Variants: [DependencyRoleObject](values-common.md#zipzi-values-dependencyroleobject), [DependencyRoleSpecial](values-common.md#zipzi-values-dependencyrolespecial)
+
+<a id="zipzi-values-dependencyroleobject"></a>
+
+## zipzi.values.DependencyRoleObject
+
+```python
+class DependencyRoleObject(DependencyRole)
+```
+
+Object variant of DependencyRole.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ObjectKind` | Required |  |
+
+Related: [zipzi.values.DependencyRole](values-common.md#zipzi-values-dependencyrole), [zipzi.values.ObjectKind](values-common.md#zipzi-values-objectkind)
+
+<a id="zipzi-values-dependencyrolespecial"></a>
+
+## zipzi.values.DependencyRoleSpecial
+
+```python
+class DependencyRoleSpecial(DependencyRole)
+```
+
+Special variant of DependencyRole.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `DependencySpecial` | Required |  |
+
+Related: [zipzi.values.DependencyRole](values-common.md#zipzi-values-dependencyrole), [zipzi.values.DependencySpecial](values-common.md#zipzi-values-dependencyspecial)
+
+<a id="zipzi-values-dependencyspecial"></a>
+
+## zipzi.values.DependencySpecial
+
+```python
+class DependencySpecial(StrEnum)
+```
+
+DependencySpecial choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `DOCUMENT` | `'document'` |  |
+| `PLACEHOLDER` | `'placeholder'` |  |
+| `GLUE_BINDING` | `'glue_binding'` |  |
+| `UNRESOLVED` | `'unresolved'` |  |
+
 <a id="zipzi-values-draftsource"></a>
 
 ## zipzi.values.DraftSource
@@ -72,6 +228,44 @@ Exact candidate source for queries and prepared worker results.
 | `sequence` | `int` | Required |  |
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
+
+<a id="zipzi-values-influencepath"></a>
+
+## zipzi.values.InfluencePath
+
+```python
+class InfluencePath(Value)
+```
+
+InfluencePath contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `nodes` | `tuple[DependencyNode, ...]` | Required |  |
+| `relations` | `tuple[DependencyRelation, ...]` | Required |  |
+| `blend` | `bool` | Required |  |
+
+Related: [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode), [zipzi.values.DependencyRelation](values-common.md#zipzi-values-dependencyrelation)
+
+<a id="zipzi-values-influencereport"></a>
+
+## zipzi.values.InfluenceReport
+
+```python
+class InfluenceReport(Value)
+```
+
+InfluenceReport contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `paths` | `tuple[InfluencePath, ...]` | Required |  |
+| `path_count` | `int` | Required |  |
+| `unique_targets` | `int` | Required |  |
+| `truncated` | `bool` | Required | Counts cover the explored prefix when the depth or work limit is reached. |
+| `next_offset` | `int \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
 
 <a id="zipzi-values-objectaddress"></a>
 
@@ -253,6 +447,21 @@ Draft variant of QuerySource.
 | `value` | `DraftSource` | Required |  |
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
+
+<a id="zipzi-values-status"></a>
+
+## zipzi.values.Status
+
+```python
+class Status(Value)
+```
+
+Status contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `code` | `str` | Required |  |
+| `message` | `str` | Required |  |
 
 <a id="zipzi-values-vec2"></a>
 

@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 //! Fill authored domains without tracing alpha or moving their existing vertices.
 use super::*;
-use zipzi_sdk::AffineUvMap;
+use crate::AffineUvMap;
 
 pub fn fill_existing_geometry(
     source: &MeshGeometry,
@@ -61,7 +61,7 @@ pub fn fill_existing_geometry(
         .collect();
     let mut result = source.clone();
     result.triangles.clear();
-    let mut allocator = zipzi_sdk::ManualVertexIdAllocator::new(source);
+    let mut allocator = crate::ManualVertexIdAllocator::new(source);
     let spacing = settings.interior_spacing;
     let mut assigned = BTreeSet::new();
     for (outer, row) in loops.iter().enumerate().filter(|(_, r)| area(r) > 0.) {

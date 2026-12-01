@@ -61,6 +61,26 @@ class ParameterCreateSpec(Value):
     decimal_places: int | None = None
     repeat: bool | None = None
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ParameterExportDiagnostic(Value):
+    """ParameterExportDiagnostic contract value.
+    """
+    _type = 'ParameterExportDiagnostic'
+    format: str
+    resource_id: str | None = None
+    code: str
+    message: str
+    introduced: bool
+
+class ParameterKeyformAction(StrEnum):
+    """Ordinary parameter samples to add or remove on each explicit target.
+    """
+    ADD_CURRENT = 'add_current'
+    DELETE_CURRENT = 'delete_current'
+    ADD_ENDPOINTS = 'add_endpoints'
+    ADD_ENDPOINTS_AND_MIDPOINT = 'add_endpoints_and_midpoint'
+    DELETE_ALL = 'delete_all'
+
 class ParameterKind(StrEnum):
     """Selects whether a parameter drives ordinary binding grids or BlendShape data.
     """
@@ -126,6 +146,6 @@ class ParameterRangePolicy(StrEnum):
     MAP_KEY_VALUES = 'MapKeyValues'
 
 __all__ = [
-    'Parameter', 'ParameterCreateSpec', 'ParameterKind', 'ParameterPatch',
-    'ParameterRangeEdit', 'ParameterRangePolicy',
+    'Parameter', 'ParameterCreateSpec', 'ParameterExportDiagnostic', 'ParameterKeyformAction',
+    'ParameterKind', 'ParameterPatch', 'ParameterRangeEdit', 'ParameterRangePolicy',
 ]

@@ -2,8 +2,9 @@
 
 """Generated commands values; available through zipzi.values too."""
 from __future__ import annotations
-from dataclasses import dataclass
-from .._value_codec import Value
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from .._value_codec import Value, default as _default
 from . import bindings as bindings
 from . import blend_shapes as blend_shapes
 from . import common as common
@@ -78,6 +79,14 @@ class CommandCreateBone(Command):
     bone: rig.Bone
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandCreateBoneSegment(Command):
+    """Create the segment and preserve the parameter domain of each attached rigid mesh in one Draft.
+    """
+    _variant = 'create_bone_segment'
+    part_id: scene.PartId
+    spec: rig.BoneSegmentSpec
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPutBone(Command):
     """Replace a bone's setup and optionally its viewport appearance.
 
@@ -131,6 +140,59 @@ class CommandSetMeshSkinning(Command):
     binding: meshes.MeshSkinning | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandEditParameterKeyforms(Command):
+    """Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,
+    Part, or Bone targets. Removing an entire axis resamples at the given value.
+    """
+    _variant = 'edit_parameter_keyforms'
+    targets: tuple[str, ...]
+    parameter: str
+    value: float
+    action: parameters.ParameterKeyformAction
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandBindMatchedGlueVertices(Command):
+    """Match selected stable vertex IDs in the displayed modeling pose.
+    A single explicit pair can span a gap. Multiple pairs must coincide uniquely.
+    """
+    _variant = 'bind_matched_glue_vertices'
+    target: str | None = None
+    mesh_a: str
+    mesh_b: str
+    vertices_a: tuple[int, ...]
+    vertices_b: tuple[int, ...]
+    parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(CommandBindMatchedGlueVertices, 'parameter_values'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandPaintGlueWeights(Command):
+    """Apply one dab to each named Glue pair. Each influence is in [0,1].
+    """
+    _variant = 'paint_glue_weights'
+    glue: str
+    mode: meshes.GlueBrushMode
+    reverse: bool
+    influences: tuple[tuple[str, float], ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandEditMeshBinding(Command):
+    """Bind, automatically weight or update bind points at a parameter-defined pose.
+    """
+    _variant = 'edit_mesh_binding'
+    mesh: str
+    edit: bindings.MeshBindingEdit
+    parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(CommandEditMeshBinding, 'parameter_values'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandAdjustMeshWeights(Command):
+    """Absolute per-vertex weights for one bone. First use of a bone prepares
+    zero-weight bind points in the setup pose on the rest of the mesh.
+    """
+    _variant = 'adjust_mesh_weights'
+    mesh: str
+    bone: str
+    updates: tuple[tuple[int, float], ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateAsset(Command):
     """CreateAsset variant of Command.
     """
@@ -176,6 +238,14 @@ class CommandReorderAssets(Command):
     """
     _variant = 'reorder_assets'
     order: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandDisplaceMeshPose(Command):
+    """Invert the displayed parameter pose, solving selected Glue endpoints jointly across meshes.
+    """
+    _variant = 'displace_mesh_pose'
+    targets: tuple[meshes.MeshPoseDisplacement, ...]
+    parameter_values: Mapping[str, float]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandVertexPositions(Command):
@@ -272,6 +342,15 @@ class CommandRemesh(Command):
     _variant = 'remesh'
     mesh: str
     geometry: meshes.MeshGeometry
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandPadMeshTexture(Command):
+    """Extend the mesh's dedicated source texture with transparent pixels and remap its UVs.
+    Margins are in pixels, ordered left, top, right, bottom.
+    """
+    _variant = 'pad_mesh_texture'
+    mesh: str
+    margins: tuple[int, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandRemeshTextureUvs(Command):
@@ -539,13 +618,15 @@ class CommandDissolveBone(Command):
 
 __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
-    'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandPutBone',
-    'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh', 'CommandSetMeshSkinning',
-    'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset',
-    'CommandClearImage', 'CommandReorderAssets', 'CommandVertexPositions', 'CommandCreateBinding',
-    'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding',
-    'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding',
-    'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh', 'CommandRemeshTextureUvs',
+    'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandCreateBoneSegment',
+    'CommandPutBone', 'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh',
+    'CommandSetMeshSkinning', 'CommandEditParameterKeyforms', 'CommandBindMatchedGlueVertices', 'CommandPaintGlueWeights',
+    'CommandEditMeshBinding', 'CommandAdjustMeshWeights', 'CommandCreateAsset', 'CommandReplaceImage',
+    'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage', 'CommandReorderAssets',
+    'CommandDisplaceMeshPose', 'CommandVertexPositions', 'CommandCreateBinding', 'CommandPutBinding',
+    'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding', 'CommandSceneKeyform',
+    'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding', 'CommandParameterRange',
+    'CommandManualMesh', 'CommandRemesh', 'CommandPadMeshTexture', 'CommandRemeshTextureUvs',
     'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo', 'CommandScene',
     'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent', 'CommandDelete',
     'CommandReference', 'CommandModelSettings', 'CommandCreateMotion', 'CommandPutMotion',

@@ -160,7 +160,12 @@ class Runtime:
         settings: Mapping[str, object] | None = None,
         geometry: v.MeshGeometry | None = None,
     ) -> v.MeshGeometry:
-        """Generate detached geometry with the connected Editor's bounded service."""
+        """Generate detached adaptive mesh geometry on Local or a supporting Connected host."""
+        info = self._backend.connection_info
+        if info is not None and "editor_mesh_generate" not in info.get("capabilities", ()):
+            raise SdkFailure(
+                "UNSUPPORTED_OPERATION", "This host does not advertise editor_mesh_generate"
+            )
         if (
             not 0 < width <= 16384
             or not 0 < height <= 16384

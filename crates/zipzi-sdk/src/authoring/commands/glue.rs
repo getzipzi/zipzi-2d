@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_core::{Glue, GlueVertexPair, VertexId, state::DocumentState};
+use zipzi_core::{state::DocumentState, Glue, GlueVertexPair, VertexId};
 
 impl Commands<'_> {
     /// Add explicitly paired stable endpoints. New pairs use equal weights;
@@ -267,4 +267,165 @@ fn normalize_weight_roundoff([a, b]: [f32; 2]) -> [f32; 2] {
     let a = (f64::from(a) / sum) as f32;
     let b = (f64::from(b) / sum) as f32;
     [a, b.min(1. - a)]
+}
+
+use zipzi_contract::kernel_commands::GlueBrushMode;
+pub const GLUE_MATCH_TOLERANCE: f32 = 0.001;
+
+/// Pair stable vertices in the presented model space. Multi-selection is
+/// sorted by the first mesh's vertex IDs and requires a bijection.
+pub fn match_glue_vertices(
+    mut a: Vec<(VertexId, Vec2)>,
+    mut b: Vec<(VertexId, Vec2)>,
+) -> Result<Vec<(VertexId, VertexId)>, Status> {
+    if a.is_empty() || a.len() != b.len() {
+        return Err(error(
+            "INVALID_SELECTION",
+            "Select matching vertices on both meshes",
+        ));
+    }
+    for side in [&a, &b] {
+        let mut ids = HashSet::new();
+        if side
+            .iter()
+            .any(|(id, p)| !ids.insert(*id) || !p.x.is_finite() || !p.y.is_finite())
+        {
+            return Err(error(
+                "INVALID_SELECTION",
+                "Expected distinct vertex IDs with finite model positions",
+            ));
+        }
+    }
+    if a.len() == 1 {
+        return Ok(vec![(a[0].0, b[0].0)]);
+    }
+    a.sort_unstable_by_key(|(id, _)| *id);
+    b.sort_unstable_by(|left, right| left.1.x.total_cmp(&right.1.x));
+    let mut pairs = Vec::with_capacity(a.len());
+    let mut used = HashSet::new();
+    for (id, p) in a {
+        let lo = b.partition_point(|(_, q)| q.x < p.x - GLUE_MATCH_TOLERANCE);
+        let hi = b.partition_point(|(_, q)| q.x <= p.x + GLUE_MATCH_TOLERANCE);
+        let mut near = b[lo..hi]
+            .iter()
+            .filter(|(_, q)| (q.x - p.x).hypot(q.y - p.y) <= GLUE_MATCH_TOLERANCE);
+        let &(other, _) = near.next().ok_or_else(|| {
+            error("GLUE_NO_MATCH", "For separated vertices, select one vertex on each mesh and bind each pair separately")
+        })?;
+        if near.next().is_some() || !used.insert(other) {
+            return Err(error(
+                "GLUE_AMBIGUOUS",
+                "Selected vertices overlap ambiguously",
+            ));
+        }
+        pairs.push((id, other));
+    }
+    Ok(pairs)
+}
+
+/// One dab on preflighted Glue weights, with an influence fraction in [0,1].
+pub fn paint_glue_weight(
+    mode: GlueBrushMode,
+    weights: [f32; 2],
+    influence: f32,
+    reverse: bool,
+) -> [f32; 2] {
+    use GlueBrushMode::*;
+    let [a, b] = weights.map(|v| v.clamp(0., 1.));
+    let mix = |from: f32, to: f32| (to - from).mul_add(influence, from);
+    let total = a + b;
+    let target = match mode {
+        A => return [mix(a, if reverse { 1. - b } else { 0. }).min(1. - b), b],
+        B => return [a, mix(b, if reverse { 1. - a } else { 0. }).min(1. - a)],
+        Ratio | FollowB => {
+            if reverse == (mode == Ratio) {
+                [1., 0.]
+            } else {
+                [0., 1.]
+            }
+        }
+        Reattach | Release if reverse == (mode == Reattach) => [0., 0.],
+        Reattach | Release if total == 0. => [0.5, 0.5],
+        _ => [a / total, b / total],
+    };
+    let left = mix(a, target[0]).clamp(0., 1.);
+    [left, mix(b, target[1]).clamp(0., 1. - left)]
+}
+
+impl Commands<'_> {
+    pub fn bind_matched_glue_vertices(
+        &mut self,
+        target: Option<&str>,
+        mesh_a: &str,
+        mesh_b: &str,
+        a: &[VertexId],
+        b: &[VertexId],
+        values: &zipzi_core::PreviewValues,
+    ) -> Result<String, Status> {
+        self.run(|this| {
+            let doc = this.read_document()?;
+            let mut frame = zipzi_core::DrawableFrame::default();
+            let status =
+                zipzi_core::evaluation::evaluate_frame_including_hidden(&doc, values, &mut frame);
+            if !status.is_ok() {
+                return Err(status);
+            }
+            let points = |id: &str, ids: &[VertexId]| {
+                let mesh = doc.mesh(id).ok_or_else(|| error("MISSING_MESH", id))?;
+                let positions = &frame
+                    .drawables
+                    .iter()
+                    .find(|drawable| drawable.id == id)
+                    .ok_or_else(|| error("MISSING_GEOMETRY", id))?
+                    .positions;
+                let by_id: HashMap<_, _> = mesh
+                    .vertex_ids
+                    .iter()
+                    .copied()
+                    .zip(positions.iter().copied())
+                    .collect();
+                ids.iter()
+                    .map(|v| {
+                        by_id
+                            .get(v)
+                            .map(|p| (*v, *p))
+                            .ok_or_else(|| Status::error("MISSING_VERTEX", v.to_string()))
+                    })
+                    .collect::<Result<Vec<_>, Status>>()
+            };
+            let pairs = match_glue_vertices(points(mesh_a, a)?, points(mesh_b, b)?)?;
+            this.bind_glue_vertices(target, mesh_a, mesh_b, &pairs)
+        })
+    }
+
+    pub fn paint_glue_weights(
+        &mut self,
+        id: &str,
+        mode: GlueBrushMode,
+        reverse: bool,
+        influences: &[(String, f32)],
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            let glue = this
+                .builder
+                .glue(id)
+                .ok_or_else(|| error("MISSING_GLUE", id))?;
+            let pairs: HashMap<_, _> = glue
+                .pairs
+                .iter()
+                .map(|p| (p.id.as_str(), [p.weight_a, p.weight_b]))
+                .collect();
+            let mut weights = Vec::with_capacity(influences.len());
+            for (id, w) in influences {
+                if !(0. ..=1.).contains(w) {
+                    return Err(error("INVALID_GLUE_WEIGHTS", "Expected influence in [0,1]"));
+                }
+                let pair = pairs
+                    .get(id.as_str())
+                    .ok_or_else(|| error("MISSING_GLUE_PAIR", id))?;
+                weights.push((id.as_str(), paint_glue_weight(mode, *pair, *w, reverse)));
+            }
+            this.set_glue_weights(id, &weights)
+        })
+    }
 }

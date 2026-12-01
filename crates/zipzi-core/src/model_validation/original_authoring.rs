@@ -10,7 +10,7 @@ use crate::{
     PreciseVec2, SceneTrack, TransformData, Vec2, WarpTransform,
 };
 
-pub(crate) struct OriginalParentSpace {
+pub struct OriginalParentSpace {
     origin: Vec2,
     basis: [Vec2; 2],
     warp: Option<WarpTransform>,
@@ -20,7 +20,7 @@ pub(crate) struct OriginalParentSpace {
     affine: bool,
 }
 impl OriginalParentSpace {
-    pub(crate) fn new(
+    pub fn new(
         doc: &impl EvaluationModel,
         parent: &str,
         context: &PreviewValues,
@@ -109,7 +109,7 @@ impl OriginalParentSpace {
         space.affine = space.test_affine();
         Ok(space)
     }
-    pub(crate) fn point(&self, p: Vec2) -> Vec2 {
+    pub fn point(&self, p: Vec2) -> Vec2 {
         if let Some(w) = &self.warp {
             let mut output = [0.; 2];
             warp_points(
@@ -127,6 +127,19 @@ impl OriginalParentSpace {
                 self.basis[0].x * p.x + self.basis[1].x * p.y + self.origin.x,
                 self.basis[0].y * p.x + self.basis[1].y * p.y + self.origin.y,
             )
+        }
+    }
+    pub fn displaced_point(&self, initial: Vec2, delta: Vec2) -> Result<Vec2, Status> {
+        if self.identity {
+            return Ok(Vec2::new(initial.x + delta.x, initial.y + delta.y));
+        }
+        let start = self.point(initial);
+        let goal = Vec2::new(start.x + delta.x, start.y + delta.y);
+        if self.affine() {
+            let p = self.inverse(PreciseVec2::new(goal.x.into(), goal.y.into()))?;
+            Ok(Vec2::new(p.x as f32, p.y as f32))
+        } else {
+            crate::evaluation::pose_edit::invert_warp_point(goal, initial, 0.001, |p| self.point(p))
         }
     }
     fn affine(&self) -> bool {

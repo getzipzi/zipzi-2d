@@ -5,6 +5,64 @@ use crate::{authoring::*, document::*, model::*};
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
 
+/// Model-space displacements applied to a single writable shape. IDs address mesh vertices.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct MeshPoseDisplacement {
+    pub mesh: String,
+    pub target: ShapeTarget,
+    pub updates: Vec<(VertexId, Vec2)>,
+}
+
+/// Create one bone from two model-space endpoints in the supplied parameter pose.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct BoneSegmentSpec {
+    /// Stable document ID to assign to the new bone.
+    pub id: String,
+    /// Display name of the new bone.
+    pub name: String,
+    /// Parent bone ID, or None to create a root bone in the selected Part.
+    pub parent: Option<String>,
+    /// Start and tip of the segment, in model-space (x, y) coordinates.
+    pub endpoints: [[f64; 2]; 2],
+    /// Reference pose for the endpoints and parameter domain to preserve when attaching meshes.
+    pub context: ReparentContext,
+    /// IDs of rigid meshes to attach to the new bone. An empty list creates only the bone.
+    pub meshes: Vec<String>,
+}
+
+/// Ordinary parameter samples to add or remove on each explicit target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum ParameterKeyformAction {
+    AddCurrent,
+    DeleteCurrent,
+    AddEndpoints,
+    AddEndpointsAndMidpoint,
+    DeleteAll,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum GlueBrushMode {
+    #[default]
+    Ratio,
+    FollowB,
+    A,
+    B,
+    Reattach,
+    Release,
+}
+
+/// Mesh-wide Bind and Update use the supplied modeling pose, before Glue.
+/// Auto solves over the entire mesh and writes only the requested stable IDs.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MeshBindingEdit {
+    Bind { bones: Vec<String> },
+    Auto { vertices: Option<Vec<VertexId>> },
+    Update,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyPatch {
@@ -127,6 +185,15 @@ pub enum MotionRetimeFixedEnd {
     Latest,
 }
 
+/// One captured key and its optional incoming interval from the preceding
+/// captured key. Supply a fresh destination ID for each paste.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct MotionPasteKey {
+    pub id: String,
+    pub point: MotionPoint,
+    pub incoming: Option<MotionSegment>,
+}
 /// Key time order and Bezier roles use dedicated curve operations, never row sorting.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(
@@ -137,6 +204,15 @@ pub enum MotionRetimeFixedEnd {
 )]
 pub enum MotionCurveEdit {
     MoveKeys(Vec<MotionKeyMove>),
+    /// Paste captured scalar keys at an offset in seconds. Internal intervals
+    /// follow the captured data. New boundaries are linear. A fresh track ID
+    /// creates a parameter track, an existing track must match the target.
+    PasteKeys {
+        track: String,
+        target: MotionTrackTarget,
+        time_offset: f64,
+        keys: Vec<MotionPasteKey>,
+    },
     /// Insert a stable key, splitting the base curve and inheriting its mode and
     /// frame count. Each new interval restarts stepping, so its rhythm can change.
     InsertKey {
@@ -271,6 +347,11 @@ pub enum Command {
         /// New bone ID, hierarchy and setup pose.
         bone: crate::skeleton::Bone,
     },
+    /// Create the segment and preserve the parameter domain of each attached rigid mesh in one Draft.
+    CreateBoneSegment {
+        part_id: PartId,
+        spec: BoneSegmentSpec,
+    },
     /// Replace a bone's setup and optionally its viewport appearance.
     PutBone {
         /// Existing bone with its updated setup properties. Use a reparent command to change its parent.
@@ -302,6 +383,46 @@ pub enum Command {
         /// Complete per-vertex binding. Omit to remove the mesh’s skinning.
         binding: Option<crate::skeleton::MeshSkinning>,
     },
+    /// Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,
+    /// Part, or Bone targets. Removing an entire axis resamples at the given value.
+    EditParameterKeyforms {
+        targets: Vec<String>,
+        parameter: String,
+        value: f32,
+        action: ParameterKeyformAction,
+    },
+    /// Match selected stable vertex IDs in the displayed modeling pose.
+    /// A single explicit pair can span a gap. Multiple pairs must coincide uniquely.
+    BindMatchedGlueVertices {
+        target: Option<String>,
+        mesh_a: String,
+        mesh_b: String,
+        vertices_a: Vec<VertexId>,
+        vertices_b: Vec<VertexId>,
+        #[serde(default)]
+        parameter_values: crate::evaluation::PreviewValues,
+    },
+    /// Apply one dab to each named Glue pair. Each influence is in [0,1].
+    PaintGlueWeights {
+        glue: String,
+        mode: GlueBrushMode,
+        reverse: bool,
+        influences: Vec<(String, f32)>,
+    },
+    /// Bind, automatically weight or update bind points at a parameter-defined pose.
+    EditMeshBinding {
+        mesh: String,
+        edit: MeshBindingEdit,
+        #[serde(default)]
+        parameter_values: crate::evaluation::PreviewValues,
+    },
+    /// Absolute per-vertex weights for one bone. First use of a bone prepares
+    /// zero-weight bind points in the setup pose on the rest of the mesh.
+    AdjustMeshWeights {
+        mesh: String,
+        bone: String,
+        updates: Vec<(VertexId, f32)>,
+    },
     CreateAsset {
         id: String,
         name: String,
@@ -324,6 +445,11 @@ pub enum Command {
     },
     ReorderAssets {
         order: Vec<String>,
+    },
+    /// Invert the displayed parameter pose, solving selected Glue endpoints jointly across meshes.
+    DisplaceMeshPose {
+        targets: Vec<MeshPoseDisplacement>,
+        parameter_values: crate::evaluation::PreviewValues,
     },
     VertexPositions {
         mesh: String,
@@ -368,6 +494,12 @@ pub enum Command {
     Remesh {
         mesh: String,
         geometry: MeshGeometry,
+    },
+    /// Extend the mesh's dedicated source texture with transparent pixels and remap its UVs.
+    /// Margins are in pixels, ordered left, top, right, bottom.
+    PadMeshTexture {
+        mesh: String,
+        margins: [u32; 4],
     },
     RemeshTextureUvs {
         mesh: String,

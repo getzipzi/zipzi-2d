@@ -331,6 +331,7 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
 }
 pub(crate) fn read(
     snapshot: &SourcedSnapshot,
+    baseline: &DocumentState,
     query: Query,
     max_bytes: usize,
     texture_budget: u64,
@@ -358,6 +359,122 @@ pub(crate) fn read(
                 .siblings(&id)
                 .ok_or_else(|| error("MISSING_HIERARCHY_ROW", &id))?;
             bounded(&siblings, &mut remaining)?
+        }
+        Query::ParameterRuntimeId { runtime_id, except } => {
+            s.check_parameter_runtime_id(except.as_deref(), &runtime_id)?;
+            Value::Null
+        }
+        Query::BlendEditTarget {
+            target,
+            binding,
+            parameter,
+            parameter_values,
+        } => {
+            let values = zipzi_core::evaluation::authoring_parameter_values(s, &parameter_values)?;
+            let resolved = zipzi_core::evaluation::resolve_blend_edit_target(
+                s,
+                &target,
+                &values,
+                binding.as_deref(),
+                parameter.as_deref(),
+            )?;
+            bounded(
+                &resolved.map(|(b, slot, weight)| {
+                    zipzi_contract::authoring::reports::BlendEditTarget {
+                        binding: b.id.clone(),
+                        sample: s.blend_key_table(&b.key_table_id).unwrap().samples[slot]
+                            .id
+                            .clone(),
+                        weight,
+                    }
+                }),
+                &mut remaining,
+            )?
+        }
+        Query::MotionRangeEvents {
+            clip,
+            start,
+            end,
+            from,
+            to,
+            include_start,
+        } => {
+            let clip = s
+                .motion(&clip)
+                .ok_or_else(|| error("MISSING_MOTION", &clip))?;
+            let events = zipzi_animation::RangeEventIndex::new(&clip.events, start, end)?;
+            bounded(&events.between(from, to, include_start)?, &mut remaining)?
+        }
+        Query::WarpGridMetrics { warp, bezier } => bounded(
+            &zipzi_sdk::warp_grid_metrics(baseline, s, &warp, bezier)?,
+            &mut remaining,
+        )?,
+        Query::MotionIntervals { clip, keys, action } => bounded(
+            &zipzi_sdk::motion_intervals(s, &clip, &keys, action)?,
+            &mut remaining,
+        )?,
+        Query::ParameterInfluences {
+            parameter,
+            offset,
+            limit,
+        } => {
+            if !(1..=256).contains(&limit) {
+                return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+            }
+            if s.parameter(&parameter).is_none() {
+                return Err(error("MISSING_PARAMETER", &parameter));
+            }
+            bounded(
+                &zipzi_sdk::dependencies::ParameterInfluenceIndex::new(s)
+                    .paths(&parameter, offset, limit),
+                &mut remaining,
+            )?
+        }
+        Query::BoneReparentDependencies { bone } => bounded(
+            &zipzi_sdk::dependencies::bone_reparent_dependencies(s, &bone)?,
+            &mut remaining,
+        )?,
+        Query::AnimationDeletionImpact { source } => bounded(
+            &zipzi_sdk::dependencies::animation_deletion_impact(baseline, s, &source)?,
+            &mut remaining,
+        )?,
+        Query::AnimationDiagnostics { offset, limit } => {
+            if !(1..=256).contains(&limit) {
+                return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+            }
+            let rows = zipzi_animation::diagnostics::animation_issues(s)?;
+            let start = offset.min(rows.len());
+            let end = start.saturating_add(limit).min(rows.len());
+            bounded(
+                &json!({"issues":&rows[start..end],"next_offset":(end<rows.len()).then_some(end)}),
+                &mut remaining,
+            )?
+        }
+        Query::ParameterExportDiagnostics => bounded(
+            &zipzi_sdk::parameter_export_diagnostics(baseline, s),
+            &mut remaining,
+        )?,
+        Query::MeshDeformSample {
+            clip,
+            mesh,
+            vertex_id,
+            influence_id,
+            time,
+        } => {
+            let clip = s
+                .motion(&clip)
+                .ok_or_else(|| error("MISSING_MOTION", &clip))?;
+            bounded(
+                &zipzi_animation::sample_mesh_deform(
+                    s,
+                    clip,
+                    &mesh,
+                    vertex_id,
+                    influence_id,
+                    time,
+                )?,
+                &mut remaining,
+            )?
         }
         Query::MeshPlacement { mesh } => {
             let value = s.mesh(&mesh).ok_or_else(|| error("MISSING_MESH", &mesh))?;

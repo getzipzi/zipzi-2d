@@ -1,0 +1,284 @@
+{
+  "setup": [
+    {
+      "command": "create_part",
+      "value": {
+        "id": "12345678-0000-4000-8000-000000000001",
+        "runtime_id": "part",
+        "name": "Actor",
+        "parent_id": "",
+        "enabled": true,
+        "draw_order": 0
+      }
+    },
+    {
+      "command": "create_bone",
+      "part_id": "12345678-0000-4000-8000-000000000001",
+      "bone": {
+        "id": "12345678-0000-4000-8000-000000000002",
+        "name": "Bone0",
+        "length": 2,
+        "inherit": "Normal",
+        "setup": {
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "shear_x": 0,
+          "shear_y": 0
+        }
+      }
+    },
+    {
+      "command": "create_bone",
+      "part_id": "12345678-0000-4000-8000-000000000001",
+      "bone": {
+        "id": "12345678-0000-4000-8000-000000000003",
+        "name": "Bone1",
+        "length": 2,
+        "inherit": "Normal",
+        "setup": {
+          "x": 8,
+          "y": 0,
+          "rotation": 0,
+          "scale_x": 1,
+          "scale_y": 1,
+          "shear_x": 0,
+          "shear_y": 0
+        }
+      }
+    },
+    {
+      "command": "create_asset",
+      "id": "12345678-0000-4000-8000-000000000005",
+      "name": "Pixel"
+    },
+    {
+      "command": "replace_image",
+      "id": "12345678-0000-4000-8000-000000000005",
+      "input": {
+        "kind": "rgba",
+        "width": 1,
+        "height": 1,
+        "bytes": [
+          255,
+          255,
+          255,
+          255
+        ]
+      }
+    },
+    {
+      "command": "create_mesh_under",
+      "under": {
+        "kind": "part",
+        "id": "12345678-0000-4000-8000-000000000001"
+      },
+      "spec": {
+        "id": "12345678-0000-4000-8000-000000000004",
+        "name": "Triangle",
+        "geometry": {
+          "vertex_ids": [
+            42,
+            7,
+            99
+          ],
+          "positions": [
+            {
+              "x": 4,
+              "y": 0
+            },
+            {
+              "x": 4,
+              "y": 2
+            },
+            {
+              "x": 0,
+              "y": 2
+            }
+          ],
+          "uvs": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 1,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 1
+            }
+          ],
+          "triangles": [
+            [
+              42,
+              7,
+              99
+            ]
+          ]
+        },
+        "texture_asset_id": "12345678-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "command": "set_mesh_skinning",
+      "mesh": "12345678-0000-4000-8000-000000000004",
+      "binding": {
+        "vertices": [
+          {
+            "vertex_id": 42,
+            "influences": [
+              {
+                "id": 4294967295,
+                "bind": {
+                  "bone_id": "12345678-0000-4000-8000-000000000002",
+                  "local": {
+                    "x": 4,
+                    "y": 0
+                  },
+                  "weight": 1
+                }
+              }
+            ]
+          },
+          {
+            "vertex_id": 7,
+            "influences": [
+              {
+                "id": 4294967295,
+                "bind": {
+                  "bone_id": "12345678-0000-4000-8000-000000000002",
+                  "local": {
+                    "x": 4,
+                    "y": 2
+                  },
+                  "weight": 1
+                }
+              },
+              {
+                "id": 13,
+                "bind": {
+                  "bone_id": "12345678-0000-4000-8000-000000000003",
+                  "local": {
+                    "x": 2,
+                    "y": 4
+                  },
+                  "weight": 0
+                }
+              }
+            ]
+          },
+          {
+            "vertex_id": 99,
+            "influences": [
+              {
+                "id": 4294967295,
+                "bind": {
+                  "bone_id": "12345678-0000-4000-8000-000000000002",
+                  "local": {
+                    "x": 0,
+                    "y": 2
+                  },
+                  "weight": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "paint": {
+    "command": "adjust_mesh_weights",
+    "mesh": "12345678-0000-4000-8000-000000000004",
+    "bone": "12345678-0000-4000-8000-000000000003",
+    "updates": [
+      [
+        42,
+        0.25
+      ],
+      [
+        7,
+        0.25
+      ]
+    ]
+  },
+  "mesh": "12345678-0000-4000-8000-000000000004",
+  "bone": "12345678-0000-4000-8000-000000000003",
+  "positions": [
+    {
+      "x": 5,
+      "y": 0
+    },
+    {
+      "x": 5.5,
+      "y": 2.5
+    },
+    {
+      "x": 0,
+      "y": 2
+    }
+  ],
+  "packed_setup": [
+    {
+      "command": "rig",
+      "edit": {
+        "kind": "create_slot",
+        "id": "12345678-0000-4000-8000-000000000006",
+        "bone": "12345678-0000-4000-8000-000000000002",
+        "name": "Slot",
+        "placeholder": "12345678-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "command": "rig",
+      "edit": {
+        "kind": "add_mesh_to_slot",
+        "mesh": "12345678-0000-4000-8000-000000000004",
+        "slot": "12345678-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "command": "create_motion",
+      "value": {
+        "id": "12345678-0000-4000-8000-000000000008",
+        "name": "Packed deform",
+        "duration": 1,
+        "fps": 30,
+        "looping": false,
+        "restricted_beziers": false,
+        "track_order": [],
+        "tracks": [],
+        "events": [],
+        "extensions": {},
+        "meta_extensions": {},
+        "skeletal": {
+          "binding_name": "packed",
+          "channels": {
+            "scalars": [],
+            "attachments": [],
+            "source_deforms": {
+              "12345678-0000-4000-8000-000000000004": {
+                "id": "12345678-0000-4000-8000-000000000009",
+                "keys": [
+                  {
+                    "id": "12345678-0000-4000-8000-00000000000a",
+                    "time": 0,
+                    "offset": 0,
+                    "values": [
+                      1,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -73,6 +73,78 @@ pub struct MotionEventFired {
     pub value: String,
 }
 
+/// A single authoring or playback issue, identified independently of display names.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct AnimationIssue {
+    pub code: AnimationIssueCode,
+    pub scope: AnimationIssueScope,
+    pub owner_id: String,
+    pub object_id: String,
+    pub reference: String,
+    pub category: String,
+    /// Legacy playback coverage, when this issue has a text representation.
+    pub legacy_coverage: Option<String>,
+}
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AnimationIssueScope {
+    Document,
+    Playback,
+}
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AnimationIssueCode {
+    MissingAttachment,
+    UnconfiguredMotion,
+    UnresolvedMotion,
+    UnsupportedChannel,
+    UnconfiguredMotionEffect,
+    PartOpacityWithoutPose,
+    UnconfiguredExpression,
+    UnresolvedExpression,
+    UnconfiguredPhysics,
+    UnresolvedPhysics,
+    UnconfiguredPose,
+    UnresolvedPose,
+    SoundUnsupported,
+    PhysicsStepLimit,
+}
+
 /// Combined values after Motion, Expression, Physics and Pose evaluation.
 #[derive(
     Debug,
@@ -108,6 +180,9 @@ pub struct MotionSnapshot {
     pub fired_events: Vec<MotionEventFired>,
     /// Model EyeBlink/LipSync mappings and unsupported Model IDs are reported.
     pub coverage: Vec<String>,
+    /// Structured coverage with stable object identities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<AnimationIssue>,
     /// SDK sampling coordinates, including the duration + 1 / FPS loop tail.
     pub motion_positions: Vec<MotionPlaybackPosition>,
 }

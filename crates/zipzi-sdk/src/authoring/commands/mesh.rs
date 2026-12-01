@@ -126,6 +126,65 @@ impl Commands<'_> {
             source.plan_geometry(geometry, limits, control)
         })
     }
+    pub fn pad_mesh_texture(
+        &mut self,
+        id: &str,
+        margins: [u32; 4],
+        store: &zipzi_project::ResourceStore,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            let doc = this.read_document()?;
+            this.unlocked(id)?;
+            let mesh = doc
+                .mesh(id)
+                .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+            let asset = mesh
+                .texture_asset_id
+                .resolved_id()
+                .ok_or_else(|| Status::error("MISSING_ASSET", id))?;
+            if margins == [0; 4] {
+                return Ok(());
+            }
+            this.unlocked(asset)?;
+            if doc.mesh_order().iter().any(|other| {
+                other != id
+                    && doc
+                        .mesh(other)
+                        .is_some_and(|m| m.texture_asset_id == mesh.texture_asset_id)
+            }) {
+                return Err(Status::error(
+                    "SHARED_TEXTURE",
+                    "Mesh Edit requires an independent source image",
+                ));
+            }
+            let Some(AssetContent::Image { resource, .. }) = doc.asset(asset).map(|a| &a.content)
+            else {
+                return Err(Status::error("MISSING_RESOURCE", asset));
+            };
+            let image = this
+                .resources
+                .image(*resource)
+                .ok_or_else(|| Status::error("MISSING_RESOURCE", asset))?;
+            let geometry = crate::ManualMeshInspection::capture(&doc, id, limits)?.geometry;
+            let mut uvs = geometry.uvs.clone();
+            let Some(texture) = zipzi_project::pad_texture_rgba(
+                &image.texture(),
+                &mut uvs,
+                margins,
+                limits.max_workspace_bytes,
+                control,
+            )?
+            else {
+                return Ok(());
+            };
+            let image = store.prepare_rgba(texture.width, texture.height, texture.rgba)?;
+            this.remesh_with_texture_uvs(id, geometry, uvs, limits, control)?;
+            control.check()?;
+            this.replace_image(asset, image)
+        })
+    }
     pub fn remesh_with_texture_uvs(
         &mut self,
         id: &str,

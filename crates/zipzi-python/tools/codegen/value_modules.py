@@ -28,6 +28,12 @@ RELOCATIONS = {
 # Exceptions precede family prefixes: a MeshBinding belongs with bindings,
 # while a BlendMode is shared by scene and animation values.
 SPECIAL = {
+    "GlueBrushMode": "meshes",
+    "AnimationIssue": "motion",
+    "AnimationIssueCode": "motion",
+    "AnimationIssueScope": "motion",
+    "AnimationRangeEvents": "motion",
+    "AnimationRangeProgress": "motion",
     "Appearance": "common",
     "BlendMode": "common",
     "QuerySource": "common",

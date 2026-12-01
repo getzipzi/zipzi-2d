@@ -465,6 +465,18 @@ class WarpBezierNode(Value):
     handles: tuple[common.Vec2, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class WarpGridPreviewMetrics(Value):
+    """WarpGridPreviewMetrics contract value.
+    """
+    _type = 'WarpGridPreviewMetrics'
+    shapes: int
+    samples_per_shape: int
+    maximum_sample_error: float
+    controller_shapes: int
+    controller_samples_per_shape: int
+    maximum_controller_error: float | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class WarpPointPatch(Value):
     """Replacement lattice point at a row and column in a selected Warp shape.
 
@@ -565,18 +577,18 @@ __all__ = [
     'SceneReferenceUnresolved', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
     'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
     'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
-    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
-    'WarpShapeAction', 'WarpTransform', 'WeightedVertex', 'AttachmentSequence',
-    'Bone', 'BoneDisplay', 'BoneLocal', 'BoneRecord',
-    'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath',
-    'ControlShape', 'Inherit', 'Placeholder', 'RigConstraint',
-    'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin',
-    'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
-    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
-    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
-    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
-    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
-    'TransformMapping', 'TransformProperty',
+    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpGridPreviewMetrics',
+    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
+    'BoneRecord', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
+    'ControlKindPath', 'ControlShape', 'Inherit', 'Placeholder',
+    'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
+    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'Skin',
+    'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh',
+    'SkinRecord', 'Slot', 'SlotMember', 'SlotMemberMesh',
+    'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

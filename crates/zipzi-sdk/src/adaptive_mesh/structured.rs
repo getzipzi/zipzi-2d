@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Rust adaptation of PSD2Live StructuredMeshFill.kt. Fixed core triangles are
 // constrained directly in spade; free gaps are triangulated without changing them.
 use super::{FillParameters, MeshFillAlgorithm, bands, fill, geometry::*, triangulate};

@@ -1,6 +1,7 @@
-use crate::document::{EditorState, MotionCurve};
+use crate::document::{EditorState, MotionCurve, MotionKey, MotionSegment};
 use crate::types::Status;
 use serde::Serialize;
+use std::{collections::BTreeMap, sync::Arc};
 pub use zipzi_contract::document::MotionTrack;
 
 /// Cubism rounds the declared duration separately from its curve timestamps.
@@ -144,4 +145,47 @@ pub struct MotionProjection {
     pub runtime_to_authored: Vec<usize>,
     pub authored_to_runtime: Vec<Option<usize>>,
     pub disabled: Vec<DisabledMotionTrack>,
+}
+
+/// Keep untouched neighbouring segments and copied internal segments. New paste
+/// boundaries are linear; a paste does not claim to preserve the destination curve.
+pub fn rebuild_key_connections(
+    track: &mut MotionTrack,
+    keys: Vec<MotionKey>,
+    internal: &BTreeMap<(String, String), MotionSegment>,
+) -> Result<(), Status> {
+    if keys.is_empty() {
+        return Err(Status::error(
+            "INVALID_SELECTION",
+            "Expected at least one key",
+        ));
+    }
+    for pair in keys.windows(2) {
+        validate_motion_interval_times(pair[0].time, pair[1].time)?;
+    }
+    let old: Vec<_> = track.keys().collect();
+    let connections: BTreeMap<_, _> = track
+        .segments
+        .iter()
+        .enumerate()
+        .map(|(i, s)| ((old[i].id.clone(), old[i + 1].id.clone()), (old[i], s)))
+        .collect();
+    let segments = keys
+        .windows(2)
+        .map(|p| {
+            let pair = (p[0].id.clone(), p[1].id.clone());
+            internal
+                .get(&pair)
+                .or_else(|| {
+                    connections.get(&pair).and_then(|(start, segment)| {
+                        (*start == &p[0] && segment.end() == &p[1]).then_some(*segment)
+                    })
+                })
+                .cloned()
+                .unwrap_or_else(|| MotionSegment::new(p[1].clone(), MotionCurve::Linear {}))
+        })
+        .collect();
+    track.initial = keys[0].clone();
+    track.segments = Arc::new(segments);
+    Ok(())
 }

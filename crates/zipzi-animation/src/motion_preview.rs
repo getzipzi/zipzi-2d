@@ -211,6 +211,7 @@ impl MotionPreview {
                 active_expressions: Vec::new(),
                 fired_events: Vec::new(),
                 coverage: Vec::new(),
+                diagnostics: Vec::new(),
                 motion_positions: Vec::new(),
             },
             pose,
@@ -289,6 +290,7 @@ impl MotionPreview {
                     .fired_events
                     .expansion_bytes()
                     .saturating_add(self.snapshot.coverage.expansion_bytes())
+                    .saturating_add(self.snapshot.diagnostics.expansion_bytes())
                     .saturating_add(self.snapshot.motion_positions.expansion_bytes()),
             )
     }
@@ -436,6 +438,19 @@ impl MotionPreview {
                 .sum::<usize>()
             + strings_bytes(&self.snapshot.active_expressions)
             + strings_bytes(&self.snapshot.coverage)
+            + vec_bytes(&self.snapshot.diagnostics)
+            + self
+                .snapshot
+                .diagnostics
+                .iter()
+                .map(|issue| {
+                    issue.owner_id.capacity()
+                        + issue.object_id.capacity()
+                        + issue.reference.capacity()
+                        + issue.category.capacity()
+                        + issue.legacy_coverage.as_ref().map_or(0, String::capacity)
+                })
+                .sum::<usize>()
             + vec_bytes(&self.snapshot.fired_events)
             + self
                 .snapshot
@@ -636,6 +651,7 @@ impl MotionPreview {
             active_expressions: Vec::new(),
             fired_events: Vec::new(),
             coverage: Vec::new(),
+            diagnostics: Vec::new(),
             motion_positions: Vec::new(),
         };
     }
@@ -719,11 +735,12 @@ impl MotionPreview {
             }
         }
         if self.physics_enabled {
-            self.physics.evaluate(
+            self.physics.evaluate_with_diagnostics(
                 &self.document,
                 &mut self.snapshot.parameters,
                 dt,
                 &mut self.snapshot.coverage,
+                &mut self.snapshot.diagnostics,
             );
             if reapply_physics || (dt == 0. && self.physics_stabilized_start) {
                 self.physics
@@ -769,6 +786,7 @@ impl MotionPreview {
             &self.snapshot.part_opacity_channels,
             dt,
             &mut self.snapshot.coverage,
+            &mut self.snapshot.diagnostics,
         );
         crate::parameter_values::copy_values(
             &mut self.snapshot.part_opacities,
@@ -778,6 +796,8 @@ impl MotionPreview {
         self.snapshot.time = time;
         self.snapshot.coverage.sort();
         self.snapshot.coverage.dedup();
+        self.snapshot.diagnostics.sort();
+        self.snapshot.diagnostics.dedup();
         Ok(())
     }
 

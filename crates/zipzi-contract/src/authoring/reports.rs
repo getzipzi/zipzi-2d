@@ -1,0 +1,207 @@
+//! Sourced authoring query results. All object references use stable document IDs.
+use crate::{
+    authoring::ObjectKind,
+    document::MotionEvent,
+    kernel_commands::MotionKeyRef,
+    model::{Status, Vec2},
+    skeleton::SkeletalNode,
+};
+use serde::{Deserialize, Serialize};
+use zipzi_api_derive::ApiShape;
+#[derive(Debug, Default, Serialize, Deserialize, ApiShape)]
+pub struct AnimationRangeEvents {
+    pub tail: Vec<MotionEvent>,
+    pub full_cycles: u64,
+    pub cycle_events: Vec<MotionEvent>,
+    pub head: Vec<MotionEvent>,
+}
+impl AnimationRangeEvents {
+    pub fn count(&self) -> u128 {
+        self.tail.len() as u128
+            + u128::from(self.full_cycles) * self.cycle_events.len() as u128
+            + self.head.len() as u128
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshDeformSpace {
+    MeshLocal,
+    BoneLocal,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize, ApiShape)]
+pub struct MeshDeformSample {
+    pub space: MeshDeformSpace,
+    /// Rigid mesh position before its authored deform track. Weighted edits
+    /// address the displacement from an influence bind point and use zero.
+    pub base: Vec2,
+    pub offset: Vec2,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, ApiShape)]
+pub struct WarpGridPreviewMetrics {
+    pub shapes: usize,
+    pub samples_per_shape: usize,
+    pub maximum_sample_error: f64,
+    pub controller_shapes: usize,
+    pub controller_samples_per_shape: usize,
+    pub maximum_controller_error: Option<f64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct MotionIntervalReport {
+    pub intervals: Vec<MotionIntervalRow>,
+    /// Includes clip-wide constraints, such as incompatible locked restricted Beziers.
+    pub batch_error: Option<Status>,
+}
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct MotionIntervalRow {
+    pub key: MotionKeyRef,
+    pub end: Option<String>,
+    pub error: Option<Status>,
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, ApiShape,
+)]
+#[serde(tag = "domain", content = "value", rename_all = "snake_case")]
+pub enum DependencyRole {
+    Object(ObjectKind),
+    Special(DependencySpecial),
+}
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, ApiShape,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencySpecial {
+    Document,
+    Placeholder,
+    GlueBinding,
+    Unresolved,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, ApiShape)]
+pub struct DependencyNode {
+    pub kind: DependencyRole,
+    pub id: String,
+}
+impl DependencyNode {
+    pub fn object(kind: ObjectKind, id: &str) -> Self {
+        Self {
+            kind: DependencyRole::Object(kind),
+            id: id.into(),
+        }
+    }
+    pub fn special(kind: DependencySpecial, id: &str) -> Self {
+        Self {
+            kind: DependencyRole::Special(kind),
+            id: id.into(),
+        }
+    }
+    pub fn unresolved(category: &str, value: &str) -> Self {
+        Self::special(
+            DependencySpecial::Unresolved,
+            &format!("{category}:{value}"),
+        )
+    }
+}
+fn node(k: ObjectKind, id: &str) -> DependencyNode {
+    DependencyNode::object(k, id)
+}
+impl From<SkeletalNode<'_>> for DependencyNode {
+    fn from(value: SkeletalNode<'_>) -> Self {
+        let k = match value {
+            SkeletalNode::Bone(_) => ObjectKind::Bone,
+            SkeletalNode::Slot(_) => ObjectKind::Slot,
+            SkeletalNode::Mesh(_) => ObjectKind::Mesh,
+            SkeletalNode::Texture(_) => ObjectKind::Asset,
+            SkeletalNode::Control(_) => ObjectKind::ControlShape,
+            SkeletalNode::Skin(_) => ObjectKind::Skin,
+            SkeletalNode::Constraint(_) => ObjectKind::SkeletalConstraint,
+            SkeletalNode::Placeholder(id) => {
+                return Self::special(DependencySpecial::Placeholder, id)
+            }
+        };
+        node(k, value.id())
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, ApiShape,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencyRelation {
+    DeformParent,
+    RigParent,
+    Skinning,
+    DrawMember,
+    Mask,
+    HitArea,
+    Reference,
+    GlueA,
+    GlueB,
+    BindingTarget,
+    BlendTarget,
+    ParameterAxis,
+    MotionWrites,
+    Contains,
+    Resource,
+    ExpressionWrites,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, ApiShape)]
+pub struct DependencyEdge {
+    pub source: DependencyNode,
+    pub relation: DependencyRelation,
+    pub target: DependencyNode,
+}
+
+/// Document dependencies to inspect before changing a bone's parent.
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct BoneDependencyReport {
+    /// Other objects that depend on the bone or its descendants, including relevant motion clips.
+    pub affected: Vec<DependencyNode>,
+    /// Directed relationships explaining why each dependent appears in the report.
+    pub evidence: Vec<DependencyEdge>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct InfluencePath {
+    pub nodes: Vec<DependencyNode>,
+    pub relations: Vec<DependencyRelation>,
+    pub blend: bool,
+}
+#[derive(Debug, Default, Serialize, Deserialize, ApiShape)]
+pub struct InfluenceReport {
+    pub paths: Vec<InfluencePath>,
+    pub path_count: usize,
+    pub unique_targets: usize,
+    /// Counts cover the explored prefix when the depth or work limit is reached.
+    pub truncated: bool,
+    pub next_offset: Option<usize>,
+}
+
+#[derive(Default, Debug, Serialize, Deserialize, ApiShape)]
+pub struct AnimationDeletionImpact {
+    pub removed: Vec<DependencyNode>,
+    pub migrated_to_root: Vec<DependencyNode>,
+    pub preserved: Vec<DependencyNode>,
+    pub retained_resources: Vec<DependencyNode>,
+    pub blocked_by: Vec<DependencyNode>,
+}
+
+/// Result of selecting a writable non-neutral BlendShape sample.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct BlendEditTarget {
+    pub binding: String,
+    pub sample: String,
+    pub weight: f32,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct ParameterExportDiagnostic {
+    pub format: String,
+    pub resource_id: Option<String>,
+    pub code: String,
+    pub message: String,
+    pub introduced: bool,
+}

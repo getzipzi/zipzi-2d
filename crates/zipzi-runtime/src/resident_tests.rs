@@ -182,7 +182,14 @@ fn metadata_query_bounds_all_roots_and_preserves_source() {
         )
         .unwrap();
     let snapshot = r.read_snapshot(c, s).unwrap();
-    let response = crate::query::read(&snapshot, Query::Metadata, length, 64 << 20).unwrap();
+    let response = crate::query::read(
+        &snapshot,
+        snapshot.snapshot.document(),
+        Query::Metadata,
+        length,
+        64 << 20,
+    )
+    .unwrap();
     assert_eq!(response["value"], expected);
     assert_eq!(
         response["source"],
@@ -195,6 +202,7 @@ fn metadata_query_bounds_all_roots_and_preserves_source() {
     assert_eq!(
         code(crate::query::read(
             &snapshot,
+            snapshot.snapshot.document(),
             Query::Metadata,
             length - 1,
             64 << 20

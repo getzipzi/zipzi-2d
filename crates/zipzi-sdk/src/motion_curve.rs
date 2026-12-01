@@ -1,6 +1,9 @@
 //! Value-only curve algorithms. Commands install the resulting clip through Builder.
 //! No source registry, Session, history or publication state is retained here.
+mod intervals;
 mod mesh_deform;
+mod paste;
+pub use intervals::*;
 mod retiming;
 mod skeletal;
 use std::collections::{HashMap, HashSet};
@@ -185,14 +188,14 @@ fn outgoing_targets(
             .ok_or_else(|| error("MISSING_MOTION_KEY", &key.key_id))?;
         if index < track.segments.len() && seen.insert((track_index, index)) {
             editable(track)?;
-            if let Some(id) = zipzi_core::document::motion_interval_lock(
+            if let Some(reason) = motion_interval_locked(
                 document.editor_state(),
                 &clip.id,
                 &track.id,
                 &key.key_id,
                 &track.segments[index].end.id,
             ) {
-                return Err(error("OBJECT_LOCKED", id));
+                return Err(reason);
             }
             targets.push((track_index, index));
         }

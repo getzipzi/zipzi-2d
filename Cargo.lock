@@ -9486,10 +9486,8 @@ version = "0.7.0-alpha.1"
 dependencies = [
  "anyhow",
  "async-channel",
- "geo",
  "serde",
  "serde_json",
- "spade",
  "tempfile",
  "thiserror 2.0.20",
  "uuid",
@@ -9729,6 +9727,7 @@ dependencies = [
  "sha2 0.11.0",
  "spade",
  "tempfile",
+ "thiserror 2.0.20",
  "uuid",
  "zip 9.0.3",
  "zipzi-animation",

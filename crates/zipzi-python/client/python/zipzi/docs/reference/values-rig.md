@@ -10,9 +10,11 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 
 - [zipzi.values.AttachmentSequence](values-rig.md#zipzi-values-attachmentsequence)
 - [zipzi.values.Bone](values-rig.md#zipzi-values-bone)
+- [zipzi.values.BoneDependencyReport](values-rig.md#zipzi-values-bonedependencyreport)
 - [zipzi.values.BoneDisplay](values-rig.md#zipzi-values-bonedisplay)
 - [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal)
 - [zipzi.values.BoneRecord](values-rig.md#zipzi-values-bonerecord)
+- [zipzi.values.BoneSegmentSpec](values-rig.md#zipzi-values-bonesegmentspec)
 - [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel)
 - [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind)
 - [zipzi.values.ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics)
@@ -105,6 +107,23 @@ Setup transform and hierarchy of one bone in a Part.
 
 Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit)
 
+<a id="zipzi-values-bonedependencyreport"></a>
+
+## zipzi.values.BoneDependencyReport
+
+```python
+class BoneDependencyReport(Value)
+```
+
+Document dependencies to inspect before changing a bone's parent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `affected` | `tuple[common.DependencyNode, ...]` | Required | Other objects that depend on the bone or its descendants, including relevant motion clips. |
+| `evidence` | `tuple[common.DependencyEdge, ...]` | Required | Directed relationships explaining why each dependent appears in the report. |
+
+Related: [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencyedge), [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
+
 <a id="zipzi-values-bonedisplay"></a>
 
 ## zipzi.values.BoneDisplay
@@ -161,6 +180,27 @@ A bone and its optional authored viewport appearance.
 | `display` | `BoneDisplay \| None` | `null` (`None`) | Optional viewport styling for this bone. |
 
 Related: [zipzi.values.Bone](values-rig.md#zipzi-values-bone), [zipzi.values.BoneDisplay](values-rig.md#zipzi-values-bonedisplay), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+
+<a id="zipzi-values-bonesegmentspec"></a>
+
+## zipzi.values.BoneSegmentSpec
+
+```python
+class BoneSegmentSpec(Value)
+```
+
+Create one bone from two model-space endpoints in the supplied parameter pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required | Stable document ID to assign to the new bone. |
+| `name` | `str` | Required | Display name of the new bone. |
+| `parent` | `str \| None` | `null` (`None`) | Parent bone ID, or None to create a root bone in the selected Part. |
+| `endpoints` | `tuple[tuple[float, ...], ...]` | Required | Start and tip of the segment, in model-space (x, y) coordinates. |
+| `context` | `organization.ReparentContext` | Required | Reference pose for the endpoints and parameter domain to preserve when attaching meshes. |
+| `meshes` | `tuple[str, ...]` | Required | IDs of rigid meshes to attach to the new bone. An empty list creates only the bone. |
+
+Related: [zipzi.values.ReparentContext](values-organization.md#zipzi-values-reparentcontext)
 
 <a id="zipzi-values-constraintchannel"></a>
 

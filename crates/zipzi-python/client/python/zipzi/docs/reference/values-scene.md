@@ -47,6 +47,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpBezierEditMode](values-scene.md#zipzi-values-warpbeziereditmode)
 - [zipzi.values.WarpBezierGrid](values-scene.md#zipzi-values-warpbeziergrid)
 - [zipzi.values.WarpBezierNode](values-scene.md#zipzi-values-warpbeziernode)
+- [zipzi.values.WarpGridPreviewMetrics](values-scene.md#zipzi-values-warpgridpreviewmetrics)
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
@@ -688,6 +689,25 @@ One controller anchor with its four handles.
 | `handles` | `tuple[common.Vec2, ...]` | Required | Absolute positions: left, right, up, down in lattice coordinates. |
 
 Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-warpgridpreviewmetrics"></a>
+
+## zipzi.values.WarpGridPreviewMetrics
+
+```python
+class WarpGridPreviewMetrics(Value)
+```
+
+WarpGridPreviewMetrics contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `shapes` | `int` | Required |  |
+| `samples_per_shape` | `int` | Required |  |
+| `maximum_sample_error` | `float` | Required |  |
+| `controller_shapes` | `int` | Required |  |
+| `controller_samples_per_shape` | `int` | Required |  |
+| `maximum_controller_error` | `float \| None` | `null` (`None`) |  |
 
 <a id="zipzi-values-warppointpatch"></a>
 

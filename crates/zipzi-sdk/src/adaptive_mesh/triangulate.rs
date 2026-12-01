@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // PSD2Live's domain triangulation/refinement policy, using spade's robust CDT.
 use super::geometry::*;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};

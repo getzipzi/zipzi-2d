@@ -60,6 +60,7 @@ impl MotionEditingPreview {
                 active_expressions: vec![],
                 fired_events: vec![],
                 coverage: vec![],
+                diagnostics: vec![],
                 motion_positions: vec![],
             },
             geometry: Mutex::new((PreviewValues::new(), FrameEvaluator::default())),
@@ -179,6 +180,7 @@ impl MotionEditingPreview {
         snapshot.active_expressions.clear();
         snapshot.fired_events.clear();
         snapshot.coverage.clear();
+        snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         if let Some(clip) = clip {
             let id = clip.id.as_str();
@@ -208,6 +210,7 @@ impl MotionEditingPreview {
             &snapshot.part_opacity_channels,
             f32::MAX,
             &mut snapshot.coverage,
+            &mut snapshot.diagnostics,
         );
         crate::parameter_values::copy_values(&mut snapshot.part_opacities, &self.pose.opacities);
         Ok(&self.snapshot)
@@ -369,7 +372,8 @@ mod tests {
         }
         let mut added_deform = clip.clone();
         Arc::make_mut(&mut added_deform.skeletal.as_mut().unwrap().channels)
-            .deforms.insert(id(30), Default::default());
+            .deforms
+            .insert(id(30), Default::default());
         assert!(!bound.update_clip(&document, &added_deform));
         let mut preview = MotionEditingPreview::new(&document);
         preview.sample_clip(Some(&clip), 1.).unwrap();

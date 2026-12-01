@@ -298,6 +298,9 @@ pub enum PhysicsEdit {
         /// Optional stable sibling ID before which to insert; None appends.
         before: Option<String>,
     },
+    /// Clone the last node using a fresh ID. Its radius is at least one model
+    /// unit and its Y position advances by that radius.
+    AppendNode { group_id: String, id: String },
     /// Insert a stable node into a rig chain.
     InsertNode {
         /// Stable ID of the group owning the affected rows or node chain.

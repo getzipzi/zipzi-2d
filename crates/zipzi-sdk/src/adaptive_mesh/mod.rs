@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 //! PSD2Live-derived automatic meshing. Independent contour/band and fill policies.
 //! See README.md for provenance, numerical substitutions and focused validation.
 mod bands;
@@ -14,7 +14,7 @@ use geometry::*;
 use std::collections::{BTreeMap, BTreeSet};
 use zipzi_contract::authoring::MeshGeometry;
 use zipzi_core::Vec2;
-use zipzi_sdk::extract_manual_meshing;
+use crate::extract_manual_meshing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -757,5 +757,3 @@ fn clip(mesh: Mesh, w: f64, h: f64) -> Mesh {
 }
 #[cfg(test)]
 mod tests;
-
-pub mod remote;

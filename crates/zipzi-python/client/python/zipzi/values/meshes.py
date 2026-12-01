@@ -3,6 +3,7 @@
 """Generated meshes values; available through zipzi.values too."""
 from __future__ import annotations
 from dataclasses import dataclass, field
+from enum import StrEnum
 from .._value_codec import Value, default as _default
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -18,6 +19,16 @@ class BoneInfluence(Value):
     bone_id: str
     local: common.Vec2
     weight: float
+
+class GlueBrushMode(StrEnum):
+    """GlueBrushMode choices.
+    """
+    RATIO = 'ratio'
+    FOLLOW_B = 'follow_b'
+    A = 'a'
+    B = 'b'
+    REATTACH = 'reattach'
+    RELEASE = 'release'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class GlueVertexPair(Value):
@@ -222,6 +233,25 @@ class MeshCreateSpec(Value):
     id: str | None = field(default_factory=lambda: _default(MeshCreateSpec, 'id'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshDeformSample(Value):
+    """MeshDeformSample contract value.
+
+    Fields:
+    base: Rigid mesh position before its authored deform track. Weighted edits
+    address the displacement from an influence bind point and use zero.
+    """
+    _type = 'MeshDeformSample'
+    space: MeshDeformSpace
+    base: common.Vec2
+    offset: common.Vec2
+
+class MeshDeformSpace(StrEnum):
+    """MeshDeformSpace choices.
+    """
+    MESH_LOCAL = 'mesh_local'
+    BONE_LOCAL = 'bone_local'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshGeometry(Value):
     """Vertex IDs, authoring-space positions, texture UVs and triangle connectivity for a mesh.
     Positions and UVs follow vertex_ids order; triangles contain vertex IDs.
@@ -254,6 +284,15 @@ class MeshMeshing(Value):
     _type = 'MeshMeshing'
     boundary: tuple[int, ...]
     constraints: tuple[bindings.MeshConstraint, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshPoseDisplacement(Value):
+    """Model-space displacements applied to a single writable shape. IDs address mesh vertices.
+    """
+    _type = 'MeshPoseDisplacement'
+    mesh: str
+    target: bindings.ShapeTarget
+    updates: tuple[tuple[int, common.Vec2], ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinInfluence(Value):
@@ -356,10 +395,11 @@ from . import common as common
 from . import scene as scene
 
 __all__ = [
-    'BoneInfluence', 'GlueVertexPair', 'ManualMeshOperation', 'ManualMeshOperationInsertVertex',
-    'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices', 'ManualMeshOperationDeleteVertices',
-    'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect', 'ManualVertexTarget',
-    'Mesh', 'MeshCreateSpec', 'MeshGeometry', 'MeshMeshing',
+    'BoneInfluence', 'GlueBrushMode', 'GlueVertexPair', 'ManualMeshOperation',
+    'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices',
+    'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect',
+    'ManualVertexTarget', 'Mesh', 'MeshCreateSpec', 'MeshDeformSample',
+    'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
     'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
     'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
     'WeightedVertex',

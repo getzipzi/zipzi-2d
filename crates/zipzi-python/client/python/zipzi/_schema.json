@@ -1,6 +1,352 @@
 {
   "_generated_by": "zipzi-python/tools/generate.py",
   "definitions": {
+    "AnimationDeletionImpact": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "removed",
+          "rust_name": "removed",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "migrated_to_root",
+          "rust_name": "migrated_to_root",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "preserved",
+          "rust_name": "preserved",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "retained_resources",
+          "rust_name": "retained_resources",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "blocked_by",
+          "rust_name": "blocked_by",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::AnimationDeletionImpact",
+      "transparent": false,
+      "tuple": false
+    },
+    "AnimationIssue": {
+      "doc": "A single authoring or playback issue, identified independently of display names.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "code",
+          "rust_name": "code",
+          "shape": {
+            "kind": "ref",
+            "name": "AnimationIssueCode"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scope",
+          "rust_name": "scope",
+          "shape": {
+            "kind": "ref",
+            "name": "AnimationIssueScope"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "owner_id",
+          "rust_name": "owner_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "object_id",
+          "rust_name": "object_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "reference",
+          "rust_name": "reference",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "category",
+          "rust_name": "category",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Legacy playback coverage, when this issue has a text representation.",
+          "name": "legacy_coverage",
+          "rust_name": "legacy_coverage",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::animation::AnimationIssue",
+      "transparent": false,
+      "tuple": false
+    },
+    "AnimationIssueCode": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::animation::AnimationIssueCode",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "missing_attachment",
+          "rust_name": "MissingAttachment"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unconfigured_motion",
+          "rust_name": "UnconfiguredMotion"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unresolved_motion",
+          "rust_name": "UnresolvedMotion"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unsupported_channel",
+          "rust_name": "UnsupportedChannel"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unconfigured_motion_effect",
+          "rust_name": "UnconfiguredMotionEffect"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "part_opacity_without_pose",
+          "rust_name": "PartOpacityWithoutPose"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unconfigured_expression",
+          "rust_name": "UnconfiguredExpression"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unresolved_expression",
+          "rust_name": "UnresolvedExpression"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unconfigured_physics",
+          "rust_name": "UnconfiguredPhysics"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unresolved_physics",
+          "rust_name": "UnresolvedPhysics"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unconfigured_pose",
+          "rust_name": "UnconfiguredPose"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unresolved_pose",
+          "rust_name": "UnresolvedPose"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "sound_unsupported",
+          "rust_name": "SoundUnsupported"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "physics_step_limit",
+          "rust_name": "PhysicsStepLimit"
+        }
+      ]
+    },
+    "AnimationIssueScope": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::animation::AnimationIssueScope",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "document",
+          "rust_name": "Document"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "playback",
+          "rust_name": "Playback"
+        }
+      ]
+    },
+    "AnimationRangeEvents": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "tail",
+          "rust_name": "tail",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionEvent"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "full_cycles",
+          "rust_name": "full_cycles",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "cycle_events",
+          "rust_name": "cycle_events",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionEvent"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "head",
+          "rust_name": "head",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionEvent"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::AnimationRangeEvents",
+      "transparent": false,
+      "tuple": false
+    },
+    "AnimationRangeProgress": {
+      "doc": "Position inside a half-open loop in clip-local seconds.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "cycle",
+          "rust_name": "cycle",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "local",
+          "rust_name": "local",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_wire::AnimationRangeProgress",
+      "transparent": false,
+      "tuple": false
+    },
     "Appearance": {
       "doc": "Opacity and RGB color factors applied to an object or shape.",
       "fields": [
@@ -984,6 +1330,42 @@
         }
       ]
     },
+    "BlendEditTarget": {
+      "doc": "Result of selecting a writable non-neutral BlendShape sample.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "binding",
+          "rust_name": "binding",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "sample",
+          "rust_name": "sample",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "weight",
+          "rust_name": "weight",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::BlendEditTarget",
+      "transparent": false,
+      "tuple": false
+    },
     "BlendMode": {
       "content": null,
       "doc": "Compositing mode used when drawing a drawable.",
@@ -1528,6 +1910,41 @@
         }
       ]
     },
+    "BoneDependencyReport": {
+      "doc": "Document dependencies to inspect before changing a bone's parent.",
+      "fields": [
+        {
+          "doc": "Other objects that depend on the bone or its descendants, including relevant motion clips.",
+          "name": "affected",
+          "rust_name": "affected",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Directed relationships explaining why each dependent appears in the report.",
+          "name": "evidence",
+          "rust_name": "evidence",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyEdge"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::BoneDependencyReport",
+      "transparent": false,
+      "tuple": false
+    },
     "BoneDisplay": {
       "doc": "Editor-only display attributes from the authored skeleton.",
       "fields": [
@@ -1790,6 +2207,85 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::BoneRecord",
+      "transparent": false,
+      "tuple": false
+    },
+    "BoneSegmentSpec": {
+      "doc": "Create one bone from two model-space endpoints in the supplied parameter pose.",
+      "fields": [
+        {
+          "doc": "Stable document ID to assign to the new bone.",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Display name of the new bone.",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Parent bone ID, or None to create a root bone in the selected Part.",
+          "name": "parent",
+          "rust_name": "parent",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Start and tip of the segment, in model-space (x, y) coordinates.",
+          "name": "endpoints",
+          "rust_name": "endpoints",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "f64"
+              },
+              "kind": "array",
+              "length": 2
+            },
+            "kind": "array",
+            "length": 2
+          },
+          "skip": false
+        },
+        {
+          "doc": "Reference pose for the endpoints and parameter domain to preserve when attaching meshes.",
+          "name": "context",
+          "rust_name": "context",
+          "shape": {
+            "kind": "ref",
+            "name": "ReparentContext"
+          },
+          "skip": false
+        },
+        {
+          "doc": "IDs of rigid meshes to attach to the new bone. An empty list creates only the bone.",
+          "name": "meshes",
+          "rust_name": "meshes",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_commands::BoneSegmentSpec",
       "transparent": false,
       "tuple": false
     },
@@ -2576,6 +3072,34 @@
           "rust_name": "CreateBone"
         },
         {
+          "doc": "Create the segment and preserve the parameter domain of each attached rigid mesh in one Draft.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "part_id",
+              "rust_name": "part_id",
+              "shape": {
+                "kind": "ref",
+                "name": "PartId"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "spec",
+              "rust_name": "spec",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneSegmentSpec"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_bone_segment",
+          "rust_name": "CreateBoneSegment"
+        },
+        {
           "doc": "Replace a bone's setup and optionally its viewport appearance.",
           "fields": [
             {
@@ -2712,6 +3236,272 @@
           "form": "record",
           "name": "set_mesh_skinning",
           "rust_name": "SetMeshSkinning"
+        },
+        {
+          "doc": "Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,\nPart, or Bone targets. Removing an entire axis resamples at the given value.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "targets",
+              "rust_name": "targets",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "action",
+              "rust_name": "action",
+              "shape": {
+                "kind": "ref",
+                "name": "ParameterKeyformAction"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_parameter_keyforms",
+          "rust_name": "EditParameterKeyforms"
+        },
+        {
+          "doc": "Match selected stable vertex IDs in the displayed modeling pose.\nA single explicit pair can span a gap. Multiple pairs must coincide uniquely.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "target",
+              "rust_name": "target",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mesh_a",
+              "rust_name": "mesh_a",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mesh_b",
+              "rust_name": "mesh_b",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "vertices_a",
+              "rust_name": "vertices_a",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "vertices_b",
+              "rust_name": "vertices_b",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": {},
+              "doc": "",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bind_matched_glue_vertices",
+          "rust_name": "BindMatchedGlueVertices"
+        },
+        {
+          "doc": "Apply one dab to each named Glue pair. Each influence is in [0,1].",
+          "fields": [
+            {
+              "doc": "",
+              "name": "glue",
+              "rust_name": "glue",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mode",
+              "rust_name": "mode",
+              "shape": {
+                "kind": "ref",
+                "name": "GlueBrushMode"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "reverse",
+              "rust_name": "reverse",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "influences",
+              "rust_name": "influences",
+              "shape": {
+                "item": {
+                  "items": [
+                    {
+                      "kind": "string"
+                    },
+                    {
+                      "kind": "f32"
+                    }
+                  ],
+                  "kind": "tuple"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "paint_glue_weights",
+          "rust_name": "PaintGlueWeights"
+        },
+        {
+          "doc": "Bind, automatically weight or update bind points at a parameter-defined pose.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "edit",
+              "rust_name": "edit",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshBindingEdit"
+              },
+              "skip": false
+            },
+            {
+              "default": {},
+              "doc": "",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_mesh_binding",
+          "rust_name": "EditMeshBinding"
+        },
+        {
+          "doc": "Absolute per-vertex weights for one bone. First use of a bone prepares\nzero-weight bind points in the setup pose on the rest of the mesh.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "updates",
+              "rust_name": "updates",
+              "shape": {
+                "item": {
+                  "items": [
+                    {
+                      "kind": "u32"
+                    },
+                    {
+                      "kind": "f32"
+                    }
+                  ],
+                  "kind": "tuple"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "adjust_mesh_weights",
+          "rust_name": "AdjustMeshWeights"
         },
         {
           "fields": [
@@ -2862,6 +3652,39 @@
           "form": "record",
           "name": "reorder_assets",
           "rust_name": "ReorderAssets"
+        },
+        {
+          "doc": "Invert the displayed parameter pose, solving selected Glue endpoints jointly across meshes.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "targets",
+              "rust_name": "targets",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MeshPoseDisplacement"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "displace_mesh_pose",
+          "rust_name": "DisplaceMeshPose"
         },
         {
           "fields": [
@@ -3139,6 +3962,36 @@
           "form": "record",
           "name": "remesh",
           "rust_name": "Remesh"
+        },
+        {
+          "doc": "Extend the mesh's dedicated source texture with transparent pixels and remap its UVs.\nMargins are in pixels, ordered left, top, right, bottom.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "margins",
+              "rust_name": "margins",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "array",
+                "length": 4
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "pad_mesh_texture",
+          "rust_name": "PadMeshTexture"
         },
         {
           "fields": [
@@ -6113,6 +6966,249 @@
       "transparent": false,
       "tuple": false
     },
+    "DependencyEdge": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "source",
+          "rust_name": "source",
+          "shape": {
+            "kind": "ref",
+            "name": "DependencyNode"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "relation",
+          "rust_name": "relation",
+          "shape": {
+            "kind": "ref",
+            "name": "DependencyRelation"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "target",
+          "rust_name": "target",
+          "shape": {
+            "kind": "ref",
+            "name": "DependencyNode"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::DependencyEdge",
+      "transparent": false,
+      "tuple": false
+    },
+    "DependencyNode": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "kind",
+          "rust_name": "kind",
+          "shape": {
+            "kind": "ref",
+            "name": "DependencyRole"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::DependencyNode",
+      "transparent": false,
+      "tuple": false
+    },
+    "DependencyRelation": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::reports::DependencyRelation",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "deform_parent",
+          "rust_name": "DeformParent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "rig_parent",
+          "rust_name": "RigParent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "skinning",
+          "rust_name": "Skinning"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "draw_member",
+          "rust_name": "DrawMember"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "mask",
+          "rust_name": "Mask"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "hit_area",
+          "rust_name": "HitArea"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "reference",
+          "rust_name": "Reference"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "glue_a",
+          "rust_name": "GlueA"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "glue_b",
+          "rust_name": "GlueB"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "binding_target",
+          "rust_name": "BindingTarget"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "blend_target",
+          "rust_name": "BlendTarget"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "parameter_axis",
+          "rust_name": "ParameterAxis"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "motion_writes",
+          "rust_name": "MotionWrites"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "contains",
+          "rust_name": "Contains"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "resource",
+          "rust_name": "Resource"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "expression_writes",
+          "rust_name": "ExpressionWrites"
+        }
+      ]
+    },
+    "DependencyRole": {
+      "content": "value",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::reports::DependencyRole",
+      "tag": "domain",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "ObjectKind"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "object",
+          "rust_name": "Object"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "DependencySpecial"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "special",
+          "rust_name": "Special"
+        }
+      ]
+    },
+    "DependencySpecial": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::reports::DependencySpecial",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "document",
+          "rust_name": "Document"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "placeholder",
+          "rust_name": "Placeholder"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "glue_binding",
+          "rust_name": "GlueBinding"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unresolved",
+          "rust_name": "Unresolved"
+        }
+      ]
+    },
     "DisplayInfo": {
       "doc": "CDI display metadata with explicit omission and preserved opaque extensions.",
       "fields": [
@@ -7331,6 +8427,50 @@
         }
       ]
     },
+    "GlueBrushMode": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::GlueBrushMode",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ratio",
+          "rust_name": "Ratio"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "follow_b",
+          "rust_name": "FollowB"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "a",
+          "rust_name": "A"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "b",
+          "rust_name": "B"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "reattach",
+          "rust_name": "Reattach"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "release",
+          "rust_name": "Release"
+        }
+      ]
+    },
     "GlueVertexPair": {
       "doc": "Stable pair of optional endpoint vertices and their Glue weights.",
       "fields": [
@@ -7768,6 +8908,110 @@
           "rust_name": "SpineMergeSingleMeshSlots"
         }
       ]
+    },
+    "InfluencePath": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "nodes",
+          "rust_name": "nodes",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyNode"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "relations",
+          "rust_name": "relations",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DependencyRelation"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "blend",
+          "rust_name": "blend",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::InfluencePath",
+      "transparent": false,
+      "tuple": false
+    },
+    "InfluenceReport": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "paths",
+          "rust_name": "paths",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "InfluencePath"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "path_count",
+          "rust_name": "path_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "unique_targets",
+          "rust_name": "unique_targets",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Counts cover the explored prefix when the depth or work limit is reached.",
+          "name": "truncated",
+          "rust_name": "truncated",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "next_offset",
+          "rust_name": "next_offset",
+          "shape": {
+            "item": {
+              "kind": "usize"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::InfluenceReport",
+      "transparent": false,
+      "tuple": false
     },
     "Inherit": {
       "content": null,
@@ -8448,6 +9692,63 @@
       "transparent": false,
       "tuple": false
     },
+    "MeshBindingEdit": {
+      "content": null,
+      "doc": "Mesh-wide Bind and Update use the supplied modeling pose, before Glue.\nAuto solves over the entire mesh and writes only the requested stable IDs.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::MeshBindingEdit",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bind",
+          "rust_name": "Bind"
+        },
+        {
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "vertices",
+              "rust_name": "vertices",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "auto",
+          "rust_name": "Auto"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "update",
+          "rust_name": "Update"
+        }
+      ]
+    },
     "MeshConstraint": {
       "doc": "An internal mesh edge identified by two stable vertex IDs and its origin.\nThe edge must exist in the triangulation; boundary edges belong to MeshMeshing.boundary.",
       "fields": [
@@ -8549,6 +9850,64 @@
       ],
       "kind": "record",
       "name": "zipzi_contract::authoring::MeshCreateSpec"
+    },
+    "MeshDeformSample": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "space",
+          "rust_name": "space",
+          "shape": {
+            "kind": "ref",
+            "name": "MeshDeformSpace"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Rigid mesh position before its authored deform track. Weighted edits\naddress the displacement from an influence bind point and use zero.",
+          "name": "base",
+          "rust_name": "base",
+          "shape": {
+            "kind": "ref",
+            "name": "Vec2"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "rust_name": "offset",
+          "shape": {
+            "kind": "ref",
+            "name": "Vec2"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::MeshDeformSample",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshDeformSpace": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::reports::MeshDeformSpace",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "mesh_local",
+          "rust_name": "MeshLocal"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "bone_local",
+          "rust_name": "BoneLocal"
+        }
+      ]
     },
     "MeshGeometry": {
       "doc": "Vertex IDs, authoring-space positions, texture UVs and triangle connectivity for a mesh.\nPositions and UVs follow vertex_ids order; triangles contain vertex IDs.\nPositions use model space without a deformation parent, otherwise the parent's\nlocal/parameter space.",
@@ -8850,6 +10209,55 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::MeshMeshing",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshPoseDisplacement": {
+      "doc": "Model-space displacements applied to a single writable shape. IDs address mesh vertices.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "mesh",
+          "rust_name": "mesh",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "target",
+          "rust_name": "target",
+          "shape": {
+            "kind": "ref",
+            "name": "ShapeTarget"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "updates",
+          "rust_name": "updates",
+          "shape": {
+            "item": {
+              "items": [
+                {
+                  "kind": "u32"
+                },
+                {
+                  "kind": "ref",
+                  "name": "Vec2"
+                }
+              ],
+              "kind": "tuple"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_commands::MeshPoseDisplacement",
       "transparent": false,
       "tuple": false
     },
@@ -9613,6 +11021,55 @@
           "form": "newtype",
           "name": "move_keys",
           "rust_name": "MoveKeys"
+        },
+        {
+          "doc": "Paste captured scalar keys at an offset in seconds. Internal intervals\nfollow the captured data. New boundaries are linear. A fresh track ID\ncreates a parameter track, an existing track must match the target.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "target",
+              "rust_name": "target",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionTrackTarget"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time_offset",
+              "rust_name": "time_offset",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionPasteKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "paste_keys",
+          "rust_name": "PasteKeys"
         },
         {
           "doc": "Insert a stable key, splitting the base curve and inheriting its mode and\nframe count. Each new interval restarts stepping, so its rhythm can change.",
@@ -11226,6 +12683,145 @@
         }
       ]
     },
+    "MotionIntervalAction": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_wire::MotionIntervalAction",
+      "tag": "action",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "kind",
+              "rust_name": "kind",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionInterpolation"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "interpolation",
+          "rust_name": "Interpolation"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "preset",
+              "rust_name": "preset",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionEasingPreset"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "easing_preset",
+          "rust_name": "EasingPreset"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "frame_step",
+              "rust_name": "frame_step",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionFrameStep"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "frame_step",
+          "rust_name": "FrameStep"
+        }
+      ]
+    },
+    "MotionIntervalReport": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "intervals",
+          "rust_name": "intervals",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionIntervalRow"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Includes clip-wide constraints, such as incompatible locked restricted Beziers.",
+          "name": "batch_error",
+          "rust_name": "batch_error",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Status"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::MotionIntervalReport",
+      "transparent": false,
+      "tuple": false
+    },
+    "MotionIntervalRow": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "key",
+          "rust_name": "key",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionKeyRef"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "end",
+          "rust_name": "end",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "error",
+          "rust_name": "error",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Status"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::MotionIntervalRow",
+      "transparent": false,
+      "tuple": false
+    },
     "MotionKey": {
       "doc": "Persistent identity belongs to keys, never to Bezier control points.",
       "fields": [
@@ -11313,6 +12909,48 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::kernel_commands::MotionKeyRef",
+      "transparent": false,
+      "tuple": false
+    },
+    "MotionPasteKey": {
+      "doc": "One captured key and its optional incoming interval from the preceding\ncaptured key. Supply a fresh destination ID for each paste.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "point",
+          "rust_name": "point",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionPoint"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "incoming",
+          "rust_name": "incoming",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionSegment"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_commands::MotionPasteKey",
       "transparent": false,
       "tuple": false
     },
@@ -14390,6 +16028,102 @@
       "transparent": false,
       "tuple": false
     },
+    "ParameterExportDiagnostic": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "format",
+          "rust_name": "format",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "resource_id",
+          "rust_name": "resource_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "code",
+          "rust_name": "code",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "message",
+          "rust_name": "message",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "introduced",
+          "rust_name": "introduced",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::ParameterExportDiagnostic",
+      "transparent": false,
+      "tuple": false
+    },
+    "ParameterKeyformAction": {
+      "content": null,
+      "doc": "Ordinary parameter samples to add or remove on each explicit target.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::ParameterKeyformAction",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "add_current",
+          "rust_name": "AddCurrent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "delete_current",
+          "rust_name": "DeleteCurrent"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "add_endpoints",
+          "rust_name": "AddEndpoints"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "add_endpoints_and_midpoint",
+          "rust_name": "AddEndpointsAndMidpoint"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "delete_all",
+          "rust_name": "DeleteAll"
+        }
+      ]
+    },
     "ParameterKind": {
       "content": null,
       "doc": "Selects whether a parameter drives ordinary binding grids or BlendShape data.",
@@ -15336,6 +17070,32 @@
           "form": "record",
           "name": "create_output",
           "rust_name": "CreateOutput"
+        },
+        {
+          "doc": "Clone the last node using a fresh ID. Its radius is at least one model\nunit and its Y position advances by that radius.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "group_id",
+              "rust_name": "group_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "append_node",
+          "rust_name": "AppendNode"
         },
         {
           "doc": "Insert a stable node into a rig chain.",
@@ -18050,6 +19810,381 @@
           "form": "record",
           "name": "mesh_placement",
           "rust_name": "MeshPlacement"
+        },
+        {
+          "doc": "Validate the runtime_id field against other parameters and unresolved CDI entries.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "runtime_id",
+              "rust_name": "runtime_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "except",
+              "rust_name": "except",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter_runtime_id",
+          "rust_name": "ParameterRuntimeId"
+        },
+        {
+          "doc": "Resolve the writable BlendShape sample in a parameter pose. Null\nselects the base/ordinary shape. Ambiguous or weak poses carry a stable error.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "target",
+              "rust_name": "target",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": {},
+              "doc": "",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "blend_edit_target",
+          "rust_name": "BlendEditTarget"
+        },
+        {
+          "doc": "Read the authored deform base and sampled offset at clip-local seconds.\nWeighted vertices use a stable per-vertex influence ID and bone-local offsets.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "vertex_id",
+              "rust_name": "vertex_id",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "influence_id",
+              "rust_name": "influence_id",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_deform_sample",
+          "rust_name": "MeshDeformSample"
+        },
+        {
+          "doc": "Enumerate crossed events with full loops represented once plus their repeat count.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "start",
+              "rust_name": "start",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "end",
+              "rust_name": "end",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "from",
+              "rust_name": "from",
+              "shape": {
+                "kind": "ref",
+                "name": "AnimationRangeProgress"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "to",
+              "rust_name": "to",
+              "shape": {
+                "kind": "ref",
+                "name": "AnimationRangeProgress"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "include_start",
+              "rust_name": "include_start",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_range_events",
+          "rust_name": "MotionRangeEvents"
+        },
+        {
+          "doc": "Compare parameter-sensitive export errors by resource ID and code against the Draft baseline.",
+          "fields": [],
+          "form": "unit",
+          "name": "parameter_export_diagnostics",
+          "rust_name": "ParameterExportDiagnostics"
+        },
+        {
+          "doc": "Compare Warp lattice shapes and optional Bezier controllers at fixed probes.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "warp",
+              "rust_name": "warp",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bezier",
+              "rust_name": "bezier",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "warp_grid_metrics",
+          "rust_name": "WarpGridMetrics"
+        },
+        {
+          "doc": "Explain interval and clip-wide admission for a batch of outgoing motion keys.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionKeyRef"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "action",
+              "rust_name": "action",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionIntervalAction"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_intervals",
+          "rust_name": "MotionIntervals"
+        },
+        {
+          "doc": "Page through parameter influence paths in stable traversal order.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter_influences",
+          "rust_name": "ParameterInfluences"
+        },
+        {
+          "doc": "Descendants, referenced geometry and motions affected by changing a bone parent.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone_reparent_dependencies",
+          "rust_name": "BoneReparentDependencies"
+        },
+        {
+          "doc": "Compare library resources against the baseline of this exact candidate.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "animation_deletion_impact",
+          "rust_name": "AnimationDeletionImpact"
+        },
+        {
+          "doc": "Inspect static availability issues by stable object identity, in document order.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "animation_diagnostics",
+          "rust_name": "AnimationDiagnostics"
         },
         {
           "doc": "Read the ordered sibling IDs for a row in the selected hierarchy.",
@@ -24084,6 +26219,32 @@
         }
       ]
     },
+    "Status": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "code",
+          "rust_name": "code",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "message",
+          "rust_name": "message",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::model::Status",
+      "transparent": false,
+      "tuple": false
+    },
     "TopologyOverlay": {
       "doc": "Explicit diagnostic drawing options; overlays ignore masks and occlusion.",
       "fields": [
@@ -25004,6 +27165,72 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::warp_bezier::WarpBezierNode",
+      "transparent": false,
+      "tuple": false
+    },
+    "WarpGridPreviewMetrics": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "shapes",
+          "rust_name": "shapes",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "samples_per_shape",
+          "rust_name": "samples_per_shape",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "maximum_sample_error",
+          "rust_name": "maximum_sample_error",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "controller_shapes",
+          "rust_name": "controller_shapes",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "controller_samples_per_shape",
+          "rust_name": "controller_samples_per_shape",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "maximum_controller_error",
+          "rust_name": "maximum_controller_error",
+          "shape": {
+            "item": {
+              "kind": "f64"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::WarpGridPreviewMetrics",
       "transparent": false,
       "tuple": false
     },

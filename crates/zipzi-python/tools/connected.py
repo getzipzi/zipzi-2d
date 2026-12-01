@@ -62,8 +62,7 @@ def main() -> None:
             environment['ZIPZI_KERNEL_EDITOR_HOST'] = str(args.editor_host)
             subprocess.run([*command, 'ConnectedLifecycle'],
                            cwd=tempfile.gettempdir(), env=environment, check=True)
-            subprocess.run([str(python), '-I', str(PACKAGE / 'tests/editor_mesh_generation.py'), '-v'],
-                           cwd=tempfile.gettempdir(), env=environment, check=True)
+
 
 
 if __name__ == "__main__":

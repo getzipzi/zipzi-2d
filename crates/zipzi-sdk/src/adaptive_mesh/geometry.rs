@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Rust adaptation of PSD2Live core/mesh/MeshGeometry.kt; see README.md.
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) type Point = [f64; 2];

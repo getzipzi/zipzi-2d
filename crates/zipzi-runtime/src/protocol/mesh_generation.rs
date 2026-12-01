@@ -1,0 +1,114 @@
+//! Bounded detached mesh generation for the v4 protocol.
+use serde::Deserialize;
+use serde_json::Value;
+use zipzi_contract::authoring::MeshGeometry;
+use zipzi_sdk::{
+    adaptive_mesh::{
+        fill_existing_geometry, generate_mesh, MeshError, MeshGenerationStage, MeshSettings,
+    },
+    Status,
+};
+
+const MAX_PIXELS: usize = 4_194_304;
+const MAX_VERTICES: usize = 65_534;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Stage {
+    Edges,
+    Interior,
+    Full,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    width: u32,
+    height: u32,
+    stage: Stage,
+    #[serde(default)]
+    alpha_hex: String,
+    geometry: Option<MeshGeometry>,
+    #[serde(default)]
+    settings: MeshSettings,
+}
+
+fn invalid(message: impl Into<String>) -> Status {
+    Status::error("INVALID_ARGUMENT", message)
+}
+fn mesh_failure(err: MeshError) -> Status {
+    Status::error(
+        match err {
+            MeshError::Input | MeshError::Options => "INVALID_ARGUMENT",
+            MeshError::Empty => "MESH_EMPTY_FOREGROUND",
+            MeshError::Limit => "MESH_GENERATION_LIMIT",
+            MeshError::Geometry(_) => "MESH_GENERATION_FAILED",
+        },
+        err.to_string(),
+    )
+}
+
+pub(super) fn generate(input: Value) -> Result<MeshGeometry, Status> {
+    let Input {
+        width,
+        height,
+        stage,
+        settings,
+        alpha_hex,
+        geometry,
+    } = serde_json::from_value(input).map_err(|e| invalid(e.to_string()))?;
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0
+        || pixels > MAX_PIXELS as u64
+        || width.max(height) > 16384
+        || settings.max_vertices > MAX_VERTICES
+    {
+        return Err(invalid("Mesh request exceeds dimension or vertex limits"));
+    }
+    if matches!(stage, Stage::Interior) {
+        let g = geometry.ok_or_else(|| invalid("Interior requires geometry"))?;
+        let n = g.vertex_ids.len();
+        if !alpha_hex.is_empty()
+            || n > MAX_VERTICES
+            || g.triangles.len() > MAX_VERTICES * 2
+            || g.positions.len() != n
+            || g.uvs.len() != n
+            || g.positions
+                .iter()
+                .chain(&g.uvs)
+                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+        {
+            return Err(invalid(
+                "Invalid interior geometry or unexpected alpha bytes",
+            ));
+        }
+        return fill_existing_geometry(&g, width, height, &settings).map_err(mesh_failure);
+    }
+    if geometry.is_some() || alpha_hex.len() != pixels as usize * 2 {
+        return Err(invalid(
+            "Edges and full require exactly one alpha byte per pixel",
+        ));
+    }
+    let nibble = |c: u8| {
+        (c as char)
+            .to_digit(16)
+            .ok_or_else(|| invalid("Invalid alpha hex"))
+    };
+    let alpha = alpha_hex
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|b| Ok(((nibble(b[0])? << 4) | nibble(b[1])?) as u8))
+        .collect::<Result<Vec<_>, Status>>()?;
+    let stage = if matches!(stage, Stage::Full) {
+        MeshGenerationStage::Full
+    } else {
+        MeshGenerationStage::Edges
+    };
+    generate_mesh(width, height, &alpha, &settings, stage)
+        .map(|output| output.geometry)
+        .map_err(mesh_failure)
+}
+
+#[cfg(test)]
+#[path = "mesh_generation_tests.rs"]
+mod tests;

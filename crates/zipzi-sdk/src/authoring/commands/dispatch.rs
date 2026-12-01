@@ -26,6 +26,11 @@ impl Commands<'_> {
                     this.create_part(value)?;
                     None
                 }
+                Command::CreateBoneSegment { part_id, spec } => {
+                    let id = spec.id.clone();
+                    this.create_bone_segment(part_id, spec, limits, control)?;
+                    Some(id)
+                }
                 Command::CreateBone { part_id, bone } => {
                     let id = bone.id.clone();
                     this.create_bone(part_id, bone)?;
@@ -77,6 +82,57 @@ impl Commands<'_> {
                     this.set_mesh_skinning(&mesh, binding)?;
                     None
                 }
+                Command::EditParameterKeyforms {
+                    targets,
+                    parameter,
+                    value,
+                    action,
+                } => {
+                    this.edit_parameter_keyforms(
+                        &targets, &parameter, value, action, limits, control,
+                    )?;
+                    None
+                }
+                Command::BindMatchedGlueVertices {
+                    target,
+                    mesh_a,
+                    mesh_b,
+                    vertices_a,
+                    vertices_b,
+                    parameter_values,
+                } => Some(this.bind_matched_glue_vertices(
+                    target.as_deref(),
+                    &mesh_a,
+                    &mesh_b,
+                    &vertices_a,
+                    &vertices_b,
+                    &parameter_values,
+                )?),
+                Command::PaintGlueWeights {
+                    glue,
+                    mode,
+                    reverse,
+                    influences,
+                } => {
+                    this.paint_glue_weights(&glue, mode, reverse, &influences)?;
+                    None
+                }
+                Command::EditMeshBinding {
+                    mesh,
+                    edit,
+                    parameter_values,
+                } => {
+                    this.edit_mesh_binding(&mesh, edit, &parameter_values, limits, control)?;
+                    None
+                }
+                Command::AdjustMeshWeights {
+                    mesh,
+                    bone,
+                    updates,
+                } => {
+                    this.adjust_mesh_weights(&mesh, &bone, &updates)?;
+                    None
+                }
                 Command::CreateAsset { id, name } => {
                     this.create_empty_asset(id, name)?;
                     None
@@ -95,6 +151,13 @@ impl Commands<'_> {
                 }
                 Command::ReorderAssets { order } => {
                     this.reorder_assets(order)?;
+                    None
+                }
+                Command::DisplaceMeshPose {
+                    targets,
+                    parameter_values,
+                } => {
+                    this.displace_mesh_pose(&targets, &parameter_values, limits, control)?;
                     None
                 }
                 Command::VertexPositions { mesh, updates } => {
@@ -132,6 +195,10 @@ impl Commands<'_> {
                 }
                 Command::Remesh { mesh, geometry } => {
                     this.remesh(&mesh, geometry, limits, control)?;
+                    None
+                }
+                Command::PadMeshTexture { mesh, margins } => {
+                    this.pad_mesh_texture(&mesh, margins, resources, limits, control)?;
                     None
                 }
                 Command::RemeshTextureUvs {

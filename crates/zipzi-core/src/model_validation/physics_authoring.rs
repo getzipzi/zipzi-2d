@@ -236,6 +236,22 @@ impl Model<'_> {
                     |v| &v.id,
                 )?;
             }
+            PhysicsEdit::AppendNode { group_id, id } => {
+                let mut node = asset
+                    .rig_mut(&group_id)?
+                    .vertices
+                    .last()
+                    .cloned()
+                    .ok_or_else(|| Status::error("PHYSICS_ROOT_NODE", "Expected a chain root"))?;
+                node.id = id;
+                node.radius = node.radius.max(1.);
+                node.position.y += node.radius;
+                return self.physics_changes(PhysicsEdit::InsertNode {
+                    group_id,
+                    node,
+                    before: None,
+                });
+            }
             PhysicsEdit::InsertNode {
                 group_id,
                 node,

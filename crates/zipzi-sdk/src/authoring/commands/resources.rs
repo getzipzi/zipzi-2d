@@ -173,6 +173,108 @@ impl Commands<'_> {
         self.run(|this| this.builder.replace_bone(value, display))
     }
     /// Append a bone to the part's rig, creating the rig with its first root.
+    pub fn create_bone_segment(
+        &mut self,
+        part: zipzi_core::PartId,
+        spec: zipzi_contract::kernel_commands::BoneSegmentSpec,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            let doc = this.read_document()?;
+            let parent = spec
+                .parent
+                .as_ref()
+                .map(|id| {
+                    zipzi_core::evaluation::bone_world_at(&doc, id, &spec.context.parameter_values)?
+                        .ok_or_else(|| Status::error("MISSING_BONE", id))
+                })
+                .transpose()?;
+            this.create_bone_segment_in_pose(part, spec, parent, limits, control)
+        })
+    }
+    /// Use the parent basis captured with the displayed endpoints of an interactive gesture.
+    pub fn create_bone_segment_in_pose(
+        &mut self,
+        part: zipzi_core::PartId,
+        spec: zipzi_contract::kernel_commands::BoneSegmentSpec,
+        parent: Option<zipzi_core::skeleton::BoneWorld>,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        use zipzi_core::{
+            document::{ReparentEdit, ReparentStrategy, SceneEdit},
+            skeleton::{Bone, BoneLocal},
+        };
+        self.run(|this| {
+            control.check()?;
+            if spec.parent.is_some() != parent.is_some() {
+                return Err(Status::error(
+                    "MISSING_PARENT_POSE",
+                    "Supply the basis of the selected parent",
+                ));
+            }
+            let doc = this.read_document()?;
+            for id in &spec.meshes {
+                let mesh = doc
+                    .mesh(id)
+                    .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+                if mesh.skinning.is_some() || doc.slot_member(id).is_some() {
+                    return Err(Status::error(
+                        "BOUND_MESH",
+                        "Weighted meshes and Slot members require explicit rig editing",
+                    ));
+                }
+            }
+            let local = |p| match parent {
+                None => Ok(p),
+                Some(world) => world.inverse_point(p).ok_or_else(|| {
+                    Status::error(
+                        "SINGULAR_BONE",
+                        "Cannot draw in the parent bone's pose space",
+                    )
+                }),
+            };
+            let [x, y] = local(spec.endpoints[0])?;
+            let [tx, ty] = local(spec.endpoints[1])?;
+            let length = (tx - x).hypot(ty - y) as f32;
+            let setup = BoneLocal {
+                x: x as f32,
+                y: y as f32,
+                rotation: (ty - y).atan2(tx - x).to_degrees() as f32,
+                ..Default::default()
+            };
+            if !(setup.is_finite() && length.is_finite()) {
+                return Err(Status::error(
+                    "NON_FINITE",
+                    "Bone endpoints must define a finite segment",
+                ));
+            }
+            this.create_bone(
+                part,
+                Bone {
+                    id: spec.id.clone(),
+                    name: spec.name,
+                    parent_id: spec.parent,
+                    length,
+                    setup,
+                    inherit: Default::default(),
+                },
+            )?;
+            if !spec.meshes.is_empty() {
+                let tolerance = zipzi_core::document::DeletionTolerance::default();
+                let edit = ReparentEdit {
+                    strategy: ReparentStrategy::PreserveParameterDomain,
+                    context: Some(spec.context),
+                    tolerance: tolerance.absolute,
+                    relative_tolerance: tolerance.relative,
+                    ..ReparentEdit::keep_local(spec.meshes, spec.id)
+                };
+                this.edit_scene(SceneEdit::Reparent { edit }, limits, control)?;
+            }
+            Ok(())
+        })
+    }
     pub fn create_bone(
         &mut self,
         part: zipzi_core::PartId,

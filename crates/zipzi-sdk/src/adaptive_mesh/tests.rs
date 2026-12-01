@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Editor regression corpus for the adaptive mesh algorithm.
 use super::*;
 fn mask(w: usize, h: usize, p: impl Fn(f64, f64) -> bool) -> Vec<u8> {
     (0..w * h)
@@ -170,12 +172,11 @@ fn cropped_mesh_has_valid_editable_topology() {
     )
     .unwrap();
     validate(&out);
-    assert!(
-        out.geometry
-            .uvs
-            .iter()
-            .all(|p| (0. ..=1.).contains(&p.x) && (0. ..=1.).contains(&p.y))
-    );
+    assert!(out
+        .geometry
+        .uvs
+        .iter()
+        .all(|p| (0. ..=1.).contains(&p.x) && (0. ..=1.).contains(&p.y)));
     assert!(out.geometry.meshing.is_some());
 }
 #[test]
@@ -188,14 +189,12 @@ fn invalid_inputs_and_limits_are_explicit() {
         generate_mesh(2, 2, &[0; 4], &settings(), MeshGenerationStage::Full),
         Err(MeshError::Empty)
     ));
-    assert!(
-        MeshSettings {
-            edge_spacing: f64::NAN,
-            ..settings()
-        }
-        .validate()
-        .is_err()
-    );
+    assert!(MeshSettings {
+        edge_spacing: f64::NAN,
+        ..settings()
+    }
+    .validate()
+    .is_err());
     assert!(matches!(
         generate_mesh(
             64,
@@ -363,7 +362,7 @@ fn psd2live_reference_coverage_and_topology() {
             points.len() <= reference.len() * 2 + 10,
             "{name}/{edge}/{fill} unexpected density explosion"
         );
-        reports.push(serde_json::json!({"name":name,"edge":edge,"fill":fill,"reference_vertices":reference.len(),"vertices":points.len(),"reference_covered":expected,"covered":actual,"painted":painted,"elapsed_ns":elapsed,"recovered_components":out.recovered_components,"points":points,"triangles":triangles}));
+        reports.push(serde_json::json!({"name":name,"edge":edge,"fill":fill,"reference_vertices":reference.len(),"vertices":points.len(),"reference_covered":expected,"covered":actual,"painted":painted,"elapsed_ns":elapsed,"recovered_components":out.recovered_components,"points":points,"triangles":triangles,"uvs":out.geometry.uvs,"vertex_ids":out.geometry.vertex_ids,"boundary_loops":out.boundary_loops,"middle_loops":out.middle_loops,"inner_loops":out.inner_loops}));
     }
     if let Ok(path) = std::env::var("ZIPZI_MESH_REPORT") {
         std::fs::write(path, serde_json::to_vec_pretty(&reports).unwrap()).unwrap();
@@ -372,20 +371,18 @@ fn psd2live_reference_coverage_and_topology() {
 
 #[test]
 fn graded_structured_fills_keep_pattern_edges_and_handle_rotation() {
-    let loops = vec![
-        (0..32)
-            .map(|i| {
-                let side = i / 8;
-                let k = (i % 8) as f64 * 32.;
-                match side {
-                    0 => [32. + k, 32.],
-                    1 => [288., 32. + k],
-                    2 => [288. - k, 288.],
-                    _ => [32., 288. - k],
-                }
-            })
-            .collect::<Vec<_>>(),
-    ];
+    let loops = vec![(0..32)
+        .map(|i| {
+            let side = i / 8;
+            let k = (i % 8) as f64 * 32.;
+            match side {
+                0 => [32. + k, 32.],
+                1 => [288., 32. + k],
+                2 => [288. - k, 288.],
+                _ => [32., 288. - k],
+            }
+        })
+        .collect::<Vec<_>>()];
     for kind in [
         MeshFillAlgorithm::AdaptiveQuadtree,
         MeshFillAlgorithm::TriangleFractal,
@@ -449,12 +446,11 @@ fn scaling_preserves_ribbons_and_source_coordinate_extent() {
     };
     let out = generate_mesh(768, 640, &alpha, &s, MeshGenerationStage::Full).unwrap();
     assert_eq!(out.geometry.positions.len(), 60);
-    assert!(
-        out.geometry
-            .positions
-            .iter()
-            .all(|p| p.x >= 40. && p.x <= 720.)
-    );
+    assert!(out
+        .geometry
+        .positions
+        .iter()
+        .all(|p| p.x >= 40. && p.x <= 720.));
     validate(&out);
 }
 #[test]
@@ -497,23 +493,21 @@ fn coarse_poisson_spacing_uses_occupied_samples_instead_of_empty_buckets() {
     let loops = vec![vec![[0., 0.], [100., 0.], [100., 100.], [0., 100.]]];
     let sites = fill::poisson(&loops, FillParameters::default(), 1e6);
     assert!(sites.len() <= 1);
-    assert!(
-        fill::generate(
-            &vec![vec![[0., 0.], [1e6, 0.], [1e6, 1e6], [0., 1e6]]],
-            MeshFillAlgorithm::GradedPoisson,
-            FillParameters::default(),
-            40.,
-            false,
-            false
-        )
-        .is_none()
-    );
+    assert!(fill::generate(
+        &vec![vec![[0., 0.], [1e6, 0.], [1e6, 1e6], [0., 1e6]]],
+        MeshFillAlgorithm::GradedPoisson,
+        FillParameters::default(),
+        40.,
+        false,
+        false
+    )
+    .is_none());
 }
 
 #[test]
 fn generated_band_edges_are_free_until_the_user_constrains_them() {
+    use crate::{add_manual_interior_sites, edit_manual_mesh, ManualVertexIdAllocator};
     use zipzi_contract::authoring::ManualMeshOperation;
-    use zipzi_sdk::{ManualVertexIdAllocator, add_manual_interior_sites, edit_manual_mesh};
     let alpha = mask(192, 160, |x, y| {
         (x - 96.).powi(2) / 78_f64.powi(2) + (y - 80.).powi(2) / 62_f64.powi(2) < 1.
     });
@@ -585,8 +579,8 @@ fn generated_band_edges_are_free_until_the_user_constrains_them() {
 
 #[test]
 fn interior_generation_uses_authored_contours_and_keeps_vertex_identities() {
+    use crate::edit_manual_mesh;
     use zipzi_contract::authoring::ManualMeshOperation;
-    use zipzi_sdk::edit_manual_mesh;
     let alpha = mask(192, 160, |x, y| {
         (x - 96.).powi(2) / 78_f64.powi(2) + (y - 80.).powi(2) / 62_f64.powi(2) < 1.
     });
@@ -708,17 +702,15 @@ fn filling_a_coarse_authored_rectangle_does_not_crowd_its_fixed_sides() {
         assert_eq!(&filled.vertex_ids[..4], &source.vertex_ids);
         assert_eq!(&filled.positions[..4], &source.positions);
         assert_eq!(&filled.uvs[..4], &source.uvs);
-        assert!(zipzi_sdk::extract_manual_meshing(&filled).is_ok());
+        assert!(crate::extract_manual_meshing(&filled).is_ok());
         // Sites may fill the interior, but must not form collapsing layers
         // along the four original sides, which stay fixed during generation.
         assert!(filled.positions.len() < 100);
-        assert!(
-            filled
-                .positions
-                .iter()
-                .skip(4)
-                .all(|p| { p.x.min(96. - p.x).min(p.y).min(64. - p.y) > 0.1 })
-        );
+        assert!(filled
+            .positions
+            .iter()
+            .skip(4)
+            .all(|p| { p.x.min(96. - p.x).min(p.y).min(64. - p.y) > 0.1 }));
     }
 }
 

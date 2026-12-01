@@ -2,9 +2,9 @@
 use std::collections::BTreeMap;
 
 use crate::parameter_values::set_value;
-use zipzi_core::Parameter;
 use zipzi_core::document::PosePartRef;
 use zipzi_core::state::DocumentState;
+use zipzi_core::Parameter;
 
 #[derive(Clone)]
 pub(crate) struct PoseRuntime {
@@ -82,6 +82,7 @@ impl PoseRuntime {
         virtual_controls: &BTreeMap<String, f32>,
         dt: f32,
         coverage: &mut Vec<String>,
+        diagnostics: &mut Vec<crate::diagnostics::AnimationIssue>,
     ) {
         let Some(pose) = document.pose().as_deref() else {
             return;
@@ -91,7 +92,11 @@ impl PoseRuntime {
             return;
         };
         for disabled in &projection.disabled {
-            coverage.push(format!("pose item {} is unavailable", disabled.id));
+            crate::diagnostics::emit(
+                crate::diagnostics::pose_issue(&pose.id, &disabled.id, &disabled.reason),
+                coverage,
+                diagnostics,
+            );
         }
         for (group_index, group) in projection.groups.iter().enumerate() {
             if group.entries.is_empty() {

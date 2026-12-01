@@ -168,6 +168,15 @@ impl DocumentState {
             crate::CoordinateSpace::BoneLocal => GeometrySpace::BoneLocal(id.to_owned()),
         })
     }
+    pub fn check_parameter_runtime_id(
+        &self,
+        except: Option<&str>,
+        runtime_id: &str,
+    ) -> Result<(), Status> {
+        self.content
+            .model()
+            .check_parameter_runtime_id(except, runtime_id)
+    }
     pub fn validate_offscreen(&self, offscreen: &Offscreen) -> Status {
         self.content.model().validate_offscreen(offscreen)
     }

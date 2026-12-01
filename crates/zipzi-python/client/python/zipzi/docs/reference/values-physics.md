@@ -23,6 +23,7 @@ Import from `zipzi.values.physics` or `zipzi.values`; both expose the same class
 - [zipzi.values.PhysicsEditCreateGroup](values-physics.md#zipzi-values-physicseditcreategroup)
 - [zipzi.values.PhysicsEditCreateInput](values-physics.md#zipzi-values-physicseditcreateinput)
 - [zipzi.values.PhysicsEditCreateOutput](values-physics.md#zipzi-values-physicseditcreateoutput)
+- [zipzi.values.PhysicsEditAppendNode](values-physics.md#zipzi-values-physicseditappendnode)
 - [zipzi.values.PhysicsEditInsertNode](values-physics.md#zipzi-values-physicseditinsertnode)
 - [zipzi.values.PhysicsEditMoveNode](values-physics.md#zipzi-values-physicseditmovenode)
 - [zipzi.values.PhysicsEditDuplicateNode](values-physics.md#zipzi-values-physicseditduplicatenode)
@@ -248,7 +249,7 @@ class PhysicsEdit(Value)
 
 Create, move, patch or delete Physics rigs and their owned rows.
 
-Variants: [PhysicsEditCreateGroup](values-physics.md#zipzi-values-physicseditcreategroup), [PhysicsEditCreateInput](values-physics.md#zipzi-values-physicseditcreateinput), [PhysicsEditCreateOutput](values-physics.md#zipzi-values-physicseditcreateoutput), [PhysicsEditInsertNode](values-physics.md#zipzi-values-physicseditinsertnode), [PhysicsEditMoveNode](values-physics.md#zipzi-values-physicseditmovenode), [PhysicsEditDuplicateNode](values-physics.md#zipzi-values-physicseditduplicatenode), [PhysicsEditPatch](values-physics.md#zipzi-values-physicseditpatch), [PhysicsEditMoveInputs](values-physics.md#zipzi-values-physicseditmoveinputs), [PhysicsEditMoveOutputs](values-physics.md#zipzi-values-physicseditmoveoutputs), [PhysicsEditReorderGroups](values-physics.md#zipzi-values-physicseditreordergroups), [PhysicsEditDuplicate](values-physics.md#zipzi-values-physicseditduplicate), [PhysicsEditDelete](values-physics.md#zipzi-values-physicseditdelete)
+Variants: [PhysicsEditCreateGroup](values-physics.md#zipzi-values-physicseditcreategroup), [PhysicsEditCreateInput](values-physics.md#zipzi-values-physicseditcreateinput), [PhysicsEditCreateOutput](values-physics.md#zipzi-values-physicseditcreateoutput), [PhysicsEditAppendNode](values-physics.md#zipzi-values-physicseditappendnode), [PhysicsEditInsertNode](values-physics.md#zipzi-values-physicseditinsertnode), [PhysicsEditMoveNode](values-physics.md#zipzi-values-physicseditmovenode), [PhysicsEditDuplicateNode](values-physics.md#zipzi-values-physicseditduplicatenode), [PhysicsEditPatch](values-physics.md#zipzi-values-physicseditpatch), [PhysicsEditMoveInputs](values-physics.md#zipzi-values-physicseditmoveinputs), [PhysicsEditMoveOutputs](values-physics.md#zipzi-values-physicseditmoveoutputs), [PhysicsEditReorderGroups](values-physics.md#zipzi-values-physicseditreordergroups), [PhysicsEditDuplicate](values-physics.md#zipzi-values-physicseditduplicate), [PhysicsEditDelete](values-physics.md#zipzi-values-physicseditdelete)
 
 <a id="zipzi-values-physicseditcreategroup"></a>
 
@@ -303,6 +304,24 @@ Create an output bound to a rig node.
 | `id` | `str` | Required | Stable identity in the owning authoring domain; exported metadata IDs retain their source text. |
 | `node_id` | `str` | Required | Stable node identity, independent of the node index used by exported Physics JSON. |
 | `before` | `str \| None` | `null` (`None`) | Optional stable sibling ID before which to insert; None appends. |
+
+Related: [zipzi.values.PhysicsEdit](values-physics.md#zipzi-values-physicsedit)
+
+<a id="zipzi-values-physicseditappendnode"></a>
+
+## zipzi.values.PhysicsEditAppendNode
+
+```python
+class PhysicsEditAppendNode(PhysicsEdit)
+```
+
+Clone the last node using a fresh ID. Its radius is at least one model
+unit and its Y position advances by that radius.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `group_id` | `str` | Required |  |
+| `id` | `str` | Required |  |
 
 Related: [zipzi.values.PhysicsEdit](values-physics.md#zipzi-values-physicsedit)
 

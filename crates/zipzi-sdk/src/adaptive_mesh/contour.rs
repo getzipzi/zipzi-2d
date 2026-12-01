@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // PSD2Live AlphaEdgePreprocessor, MeshWrap and AdaptiveMeshGenerator contour port.
 use super::geometry::*;
 use super::{MeshError, MeshSettings};

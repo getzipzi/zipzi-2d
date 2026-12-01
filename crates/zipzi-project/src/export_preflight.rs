@@ -83,3 +83,49 @@ pub fn preflight_opaque_exports(
     control.check()?;
     Ok(issues)
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ParameterExportIssue {
+    pub format: &'static str,
+    pub resource_id: Option<String>,
+    pub code: String,
+    pub message: String,
+}
+/// Run the actual encoders against an immutable document in document order.
+pub fn parameter_export_issues(document: &DocumentState) -> Vec<ParameterExportIssue> {
+    let mut issues = Vec::new();
+    macro_rules! inspect {
+        ($format:literal,$id:expr,$export:expr) => {
+            if let Err(error) = $export {
+                issues.push(ParameterExportIssue {
+                    format: $format,
+                    resource_id: $id,
+                    code: error.code,
+                    message: error.message,
+                });
+            }
+        };
+    }
+    inspect!("CDI", None, crate::export_cdi3(document));
+    inspect!(
+        "Physics",
+        document.physics().as_ref().map(|p| p.id.clone()),
+        crate::export_physics3(document)
+    );
+    inspect!("Model3", None, crate::model3::export_settings(document));
+    for id in document.expression_order() {
+        inspect!(
+            "Expression",
+            Some(id.clone()),
+            crate::export_expression3(document, id)
+        );
+    }
+    for id in document.motion_order() {
+        inspect!(
+            "Motion",
+            Some(id.clone()),
+            crate::export_motion3(document, id)
+        );
+    }
+    issues
+}

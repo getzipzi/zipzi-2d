@@ -65,9 +65,14 @@ impl DesktopHost {
                 usize::try_from(headroom).unwrap_or(usize::MAX)
             }));
         if let Some(value) = std::env::var_os("ZIPZI_OBSERVATION_TEXTURE_BYTES") {
-            match value.to_str().and_then(|n| n.parse::<std::num::NonZeroU64>().ok()) {
+            match value
+                .to_str()
+                .and_then(|n| n.parse::<std::num::NonZeroU64>().ok())
+            {
                 Some(bytes) => runtime.write().set_observation_texture_budget(bytes),
-                None => eprintln!("ZIPZI_OBSERVATION_TEXTURE_BYTES must be a positive byte count; using the default"),
+                None => eprintln!(
+                    "ZIPZI_OBSERVATION_TEXTURE_BYTES must be a positive byte count; using the default"
+                ),
             }
         }
         match zipzi_editor_core::platform_paths::cache_directory()
@@ -82,8 +87,7 @@ impl DesktopHost {
             protocol: Rc::new(RefCell::new(
                 zipzi_runtime::protocol::Protocol::default()
                     .with_window_support()
-                    .with_project_open_support(project_queue.clone())
-                    .with_mesh_generator(zipzi_editor_core::adaptive_mesh::remote::generate),
+                    .with_project_open_support(project_queue.clone()),
             )),
             project_queue,
             resident,

@@ -1,5 +1,31 @@
 use super::*;
 impl Model<'_> {
+    pub(crate) fn check_parameter_runtime_id(
+        &self,
+        except: Option<&str>,
+        runtime_id: &str,
+    ) -> Result<(), Status> {
+        if runtime_id.is_empty() {
+            return Err(Status::error("INVALID_ID", "runtime_id is empty"));
+        }
+        if let Some((id, _)) = self
+            .content
+            .parameters
+            .iter()
+            .find(|(id, p)| Some(id.as_str()) != except && p.runtime_id == runtime_id)
+        {
+            return Err(Status::error(
+                "DUPLICATE_RUNTIME_ID",
+                format!("runtime_id duplicates {id}"),
+            ));
+        }
+        if self.content.display_info.parameters.iter().flatten().any(|row| {
+            matches!(row, CdiParameterEntry::Unresolved { runtime_id: id, .. } if id == runtime_id)
+        }) {
+            return Err(Status::error("DUPLICATE_RUNTIME_ID", "runtime_id collides with unresolved CDI parameter"));
+        }
+        Ok(())
+    }
     pub(crate) fn validate_parameter(&self, p: &Parameter) -> Status {
         if !valid_uuid(&p.id) {
             return Status::error(
@@ -7,21 +33,8 @@ impl Model<'_> {
                 format!("{}: parameter requires a canonical UUID", p.id),
             );
         }
-        if p.runtime_id.is_empty() {
-            return Status::error("INVALID_ID", format!("{}.runtime_id is empty", p.id));
-        }
-        for (id, other) in &self.content.parameters {
-            if id != &p.id && other.runtime_id == p.runtime_id {
-                return Status::error(
-                    "DUPLICATE_RUNTIME_ID",
-                    format!("{}.runtime_id duplicates {}", p.id, id),
-                );
-            }
-        }
-        if self.content.display_info.parameters.as_ref().is_some_and(|entries| entries.iter().any(|entry| {
-            matches!(entry, CdiParameterEntry::Unresolved { runtime_id, .. } if runtime_id == &p.runtime_id)
-        })) {
-            return Status::error("DUPLICATE_RUNTIME_ID", format!("{}.runtime_id collides with unresolved CDI parameter", p.id));
+        if let Err(reason) = self.check_parameter_runtime_id(Some(&p.id), &p.runtime_id) {
+            return reason;
         }
         if validate_parameter_range(p.minimum, p.maximum, p.default_value).is_err() {
             return Status::error(

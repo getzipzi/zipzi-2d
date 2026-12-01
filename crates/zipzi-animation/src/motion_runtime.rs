@@ -91,7 +91,7 @@ impl MotionRuntime {
             total.saturating_add(
                 events
                     .saturating_mul(crossings)
-                    .saturating_add(coverage)
+                    .saturating_add(coverage.saturating_mul(3))
                     .saturating_add(1024)
                     .saturating_mul(count),
             )
@@ -271,6 +271,7 @@ impl MotionRuntime {
         copy_values(&mut snapshot.parameters, &self.motion_parameters);
         snapshot.fired_events.clear();
         snapshot.coverage.clear();
+        snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();
         let previously_playing = self.playing.len();

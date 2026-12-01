@@ -40,6 +40,18 @@ class Bone(Value):
     setup: BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class BoneDependencyReport(Value):
+    """Document dependencies to inspect before changing a bone's parent.
+
+    Fields:
+    affected: Other objects that depend on the bone or its descendants, including relevant motion clips.
+    evidence: Directed relationships explaining why each dependent appears in the report.
+    """
+    _type = 'BoneDependencyReport'
+    affected: tuple[common.DependencyNode, ...]
+    evidence: tuple[common.DependencyEdge, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class BoneDisplay(Value):
     """Editor-only display attributes from the authored skeleton.
 
@@ -94,6 +106,26 @@ class BoneRecord(Value):
     skin_required: bool = field(default_factory=lambda: _default(BoneRecord, 'skin_required'))
     bone: Bone
     display: BoneDisplay | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneSegmentSpec(Value):
+    """Create one bone from two model-space endpoints in the supplied parameter pose.
+
+    Fields:
+    id: Stable document ID to assign to the new bone.
+    name: Display name of the new bone.
+    parent: Parent bone ID, or None to create a root bone in the selected Part.
+    endpoints: Start and tip of the segment, in model-space (x, y) coordinates.
+    context: Reference pose for the endpoints and parameter domain to preserve when attaching meshes.
+    meshes: IDs of rigid meshes to attach to the new bone. An empty list creates only the bone.
+    """
+    _type = 'BoneSegmentSpec'
+    id: str
+    name: str
+    parent: str | None = None
+    endpoints: tuple[tuple[float, ...], ...]
+    context: organization.ReparentContext
+    meshes: tuple[str, ...]
 
 class ConstraintChannel(StrEnum):
     """Scalar property addressed by a constraint setup value or motion channel.
@@ -760,22 +792,23 @@ class TransformProperty(StrEnum):
 
 from . import common as common
 from . import meshes as meshes
+from . import organization as organization
 from . import scene as scene
 
 __all__ = [
-    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
-    'BoneRecord', 'ConstraintChannel', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ControlKind',
-    'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath', 'ControlShape',
-    'Inherit', 'PathRotation', 'PathSpacing', 'PhysicsConfig',
-    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
-    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
-    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
-    'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape',
-    'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
-    'ScaleYMode', 'SequenceFrame', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
-    'TransformMapping', 'TransformProperty',
+    'AttachmentSequence', 'Bone', 'BoneDependencyReport', 'BoneDisplay',
+    'BoneLocal', 'BoneRecord', 'BoneSegmentSpec', 'ConstraintChannel',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
+    'ControlKindPath', 'ControlShape', 'Inherit', 'PathRotation',
+    'PathSpacing', 'PhysicsConfig', 'Placeholder', 'RigConstraint',
+    'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin',
+    'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
+    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
+    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
+    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'ScaleYMode', 'SequenceFrame',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

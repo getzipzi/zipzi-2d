@@ -93,7 +93,15 @@ impl FrameEvaluator {
         out: &mut DrawableFrame,
         capture: &mut EvaluatedRigPose,
     ) -> Status {
-        let status = evaluate_into(doc, preview, self, false, pose, None, Some(capture));
+        let status = evaluate_into(
+            doc,
+            preview,
+            self,
+            false,
+            pose,
+            None,
+            Some(Capture::Rig(capture)),
+        );
         if status.is_ok() {
             std::mem::swap(out, &mut self.scratch);
         }
@@ -192,6 +200,45 @@ pub fn evaluate_frame_including_hidden(
     Status::ok()
 }
 
+enum Capture<'a> {
+    Rig(&'a mut EvaluatedRigPose),
+    Binding {
+        mesh: &'a str,
+        positions: &'a mut Vec<crate::Vec2>,
+        worlds: &'a mut Vec<crate::skeleton::BoneWorld>,
+    },
+}
+
+/// Capture the selected mesh in model space before Glue and the constrained
+/// bone worlds used to produce those positions, from one modeling pose.
+pub fn mesh_binding_pose(
+    doc: &impl EvaluationModel,
+    mesh: &str,
+    values: &PreviewValues,
+) -> Result<(Vec<crate::Vec2>, Vec<crate::skeleton::BoneWorld>), Status> {
+    let mut positions = Vec::new();
+    let mut worlds = Vec::new();
+    let capture = Capture::Binding {
+        mesh,
+        positions: &mut positions,
+        worlds: &mut worlds,
+    };
+    let status = evaluate_into(
+        doc,
+        values,
+        &mut FrameEvaluator::default(),
+        true,
+        RigPoseInput::default(),
+        None,
+        Some(capture),
+    );
+    if status.is_ok() {
+        Ok((positions, worlds))
+    } else {
+        Err(status)
+    }
+}
+
 fn evaluate_into(
     doc: &impl EvaluationModel,
     preview: &PreviewValues,
@@ -199,7 +246,7 @@ fn evaluate_into(
     include_hidden_geometry: bool,
     pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
-    capture: Option<&mut EvaluatedRigPose>,
+    capture: Option<Capture<'_>>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
     let _benchmark_span = crate::benchmark::span("core.evaluate");
@@ -344,6 +391,19 @@ fn evaluate_into(
     if !status.is_ok() {
         return status;
     }
+    if let Some(Capture::Binding {
+        mesh,
+        positions,
+        worlds: captured,
+    }) = capture
+    {
+        let Some(&slot) = layout.meshes.get(mesh) else {
+            return Status::error("MISSING_MESH", mesh);
+        };
+        std::mem::swap(positions, &mut state.frame.drawables[slot].positions);
+        captured.extend_from_slice(worlds);
+        return Status::ok();
+    }
     if let Some(rig) = &prepared.rig {
         if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
             return error;
@@ -368,7 +428,7 @@ fn evaluate_into(
     record_stage!(glue);
     let status = super::render::evaluate(doc, prepared, &mut state);
     record_stage!(render);
-    if let (true, Some(capture)) = (status.is_ok(), capture) {
+    if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {
             let constrained = match rig.constrained_bones(pose) {
                 Ok(constrained) => constrained,

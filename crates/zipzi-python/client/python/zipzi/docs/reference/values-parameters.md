@@ -10,6 +10,8 @@ Import from `zipzi.values.parameters` or `zipzi.values`; both expose the same cl
 
 - [zipzi.values.Parameter](values-parameters.md#zipzi-values-parameter)
 - [zipzi.values.ParameterCreateSpec](values-parameters.md#zipzi-values-parametercreatespec)
+- [zipzi.values.ParameterExportDiagnostic](values-parameters.md#zipzi-values-parameterexportdiagnostic)
+- [zipzi.values.ParameterKeyformAction](values-parameters.md#zipzi-values-parameterkeyformaction)
 - [zipzi.values.ParameterKind](values-parameters.md#zipzi-values-parameterkind)
 - [zipzi.values.ParameterPatch](values-parameters.md#zipzi-values-parameterpatch)
 - [zipzi.values.ParameterRangeEdit](values-parameters.md#zipzi-values-parameterrangeedit)
@@ -62,6 +64,42 @@ Input for creating a document parameter; the host validates its range and suppli
 | `repeat` | `bool \| None` | `null` (`None`) | Optional range-repeat flag; None uses the native default false. |
 
 Related: [zipzi.values.ParameterKind](values-parameters.md#zipzi-values-parameterkind)
+
+<a id="zipzi-values-parameterexportdiagnostic"></a>
+
+## zipzi.values.ParameterExportDiagnostic
+
+```python
+class ParameterExportDiagnostic(Value)
+```
+
+ParameterExportDiagnostic contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `format` | `str` | Required |  |
+| `resource_id` | `str \| None` | `null` (`None`) |  |
+| `code` | `str` | Required |  |
+| `message` | `str` | Required |  |
+| `introduced` | `bool` | Required |  |
+
+<a id="zipzi-values-parameterkeyformaction"></a>
+
+## zipzi.values.ParameterKeyformAction
+
+```python
+class ParameterKeyformAction(StrEnum)
+```
+
+Ordinary parameter samples to add or remove on each explicit target.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ADD_CURRENT` | `'add_current'` |  |
+| `DELETE_CURRENT` | `'delete_current'` |  |
+| `ADD_ENDPOINTS` | `'add_endpoints'` |  |
+| `ADD_ENDPOINTS_AND_MIDPOINT` | `'add_endpoints_and_midpoint'` |  |
+| `DELETE_ALL` | `'delete_all'` |  |
 
 <a id="zipzi-values-parameterkind"></a>
 
