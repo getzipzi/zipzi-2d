@@ -1090,6 +1090,24 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
     };
     compare(&dir.path().join("actor"), &out.join("skeleton"), dir.path());
     if let Some(editor) = std::env::var_os("ZIPZI_SPINE_EDITOR") {
+        // Trial opens its interactive welcome screen for batch import arguments.
+        let help = std::process::Command::new(&editor)
+            .arg("--help")
+            .output()
+            .unwrap();
+        let banner = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&help.stdout),
+            String::from_utf8_lossy(&help.stderr)
+        );
+        assert!(
+            help.status.success()
+                && !banner
+                    .lines()
+                    .any(|s| s.starts_with("Spine Launcher") && s.contains("Trial")),
+            "ZIPZI_SPINE_EDITOR must name an activated editor with project saving enabled"
+        );
+
         let work = dir.path().join("editor");
         let reopened = work.join("reopened");
         fs::create_dir_all(&reopened).unwrap();
