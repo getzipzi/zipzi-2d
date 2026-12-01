@@ -84,6 +84,152 @@ fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn part_offscreen_opacity_scrub_updates_the_presented_frame_without_owner_notifications(
+    cx: &mut TestAppContext,
+) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{EditorCommand, ObjectKind};
+
+    let (mut doc, assets) = super::document_fixture::sample_document_with_parts().unwrap();
+    let part = super::document_fixture::object(ObjectKind::Part, 101);
+    doc.set_object_property(&part, schema::part::OFFSCREEN.path, serde_json::json!(true))
+        .unwrap();
+    doc.navigate(part.clone()).unwrap();
+    let history = doc.history_lengths();
+    let h = setup_with_document(cx, doc, assets);
+    let panel = h.view.update(cx, |v, cx| {
+        v._frames = None;
+        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.sync_viewport_notice(cx);
+        v.dock.as_ref().unwrap().properties.clone()
+    });
+    let field = "property-input-offscreen_opacity";
+    super::properties::show(&h, field, cx);
+    let origin = cx
+        .update_window(h.window, |_, window, cx| {
+            window.activate_window();
+            let point = window
+                .within(field)
+                .find("slide-number-input")
+                .bounds()
+                .center();
+            press(window, point, cx);
+            point
+        })
+        .unwrap();
+    let pos = |step: i32| origin - point(px((step * 12) as f32), px(0.));
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _subscription = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
+    let mut last = 1.;
+    for step in 1..=4 {
+        cx.update_window(h.window, |_, w, cx| slide(w, pos(step), false, cx))
+            .unwrap();
+        cx.run_until_parked();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), history);
+            let model = doc.skeletal_document();
+            let offscreen = model.offscreen_for_part(&part.id).unwrap();
+            let opacity = offscreen.keyforms[0].opacity;
+            assert!(opacity < last && opacity > 0.);
+            let shown = panel
+                .read(cx)
+                .field_input(schema::part::OPACITY.key)
+                .read(cx)
+                .value()
+                .parse::<f32>()
+                .unwrap();
+            assert!((shown / 100. - opacity).abs() < 1e-5);
+            let request = v
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .expect("offscreen frame");
+            v.receive_viewport_frame(
+                crate::preview::Frame {
+                    binding: Some(request.binding),
+                    trace_id: request.trace_id,
+                    revision: request.revision,
+                    canvas: request.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                cx,
+            );
+            let frame = &v
+                .modeling_frame()
+                .unwrap()
+                .canvas
+                .geometry
+                .source
+                .viewport_frame;
+            assert_eq!(
+                frame
+                    .offscreens
+                    .iter()
+                    .find(|os| os.id == offscreen.id)
+                    .unwrap()
+                    .opacity,
+                opacity
+            );
+            last = opacity;
+        });
+    }
+    assert_eq!(notifications.get(), 0);
+    cx.update_window(h.window, |_, w, cx| release(w, pos(4), cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, origin, cx);
+        slide(w, pos(2), false, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert!(doc.has_pending_edit());
+        assert_ne!(
+            doc.skeletal_document()
+                .offscreen_for_part(&part.id)
+                .unwrap()
+                .keyforms[0]
+                .opacity,
+            last
+        );
+        assert_eq!(doc.history_lengths().0, history.0 + 1);
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        w.press("escape", cx);
+        release(w, pos(2), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert!(!doc.has_pending_edit());
+        assert_eq!(
+            doc.skeletal_document()
+                .offscreen_for_part(&part.id)
+                .unwrap()
+                .keyforms[0]
+                .opacity,
+            last
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(
+            v.editor.document().unwrap().property_values(&part).unwrap()
+                [&schema::part::OPACITY.key],
+            zipzi_editor_core::PropertyValue::Float(1.)
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
@@ -968,7 +1114,6 @@ fn physics_resource_commits_reuse_controls_but_keep_revision_and_structure_guard
                     .data
                     .settings[0],
             )
-            .unwrap()
             .key
     });
     let (name, weight, initial) = panel.read_with(cx, |p, _| {

@@ -17,23 +17,21 @@ fn fixture() -> (Editor, tempfile::TempDir) {
 fn physics_zero_fps_commits_through_the_form_and_supports_undo_redo() {
     let (mut editor, _assets) = fixture();
     let target = target(&editor).unwrap();
-    let spec = physics::NumberField::Fps
-        .spec(
-            &editor
-                .document()
-                .unwrap()
-                .physics_definition()
-                .unwrap()
-                .data
-                .settings[0],
-        )
-        .unwrap();
+    let spec = physics::NumberField::Fps.spec(
+        &editor
+            .document()
+            .unwrap()
+            .physics_definition()
+            .unwrap()
+            .data
+            .settings[0],
+    );
     let original = target.values(&editor).unwrap()[&spec.key].clone();
     let mut form = PropertyForm::default();
     form.sync_definition(target.definition(&editor), target.values(&editor).unwrap());
     form.edit(&spec, "0".into());
     let patch = form.patch(ObjectKind::PhysicsGroup, spec.key).unwrap();
-    let token = begin_edit(&mut editor, &target, &patch).unwrap();
+    let token = begin_edit(&mut editor, &target, spec, &patch).unwrap();
     update_edit(&mut editor, &token, &patch).unwrap();
     assert_eq!(
         editor
@@ -64,23 +62,21 @@ fn physics_zero_fps_commits_through_the_form_and_supports_undo_redo() {
 fn physics_uses_shared_form_baselines_and_one_owned_history_step() {
     let (mut editor, _assets) = fixture();
     let target = target(&editor).unwrap();
-    let spec = physics::NumberField::InputWeight(0)
-        .spec(
-            &editor
-                .document()
-                .unwrap()
-                .physics_definition()
-                .unwrap()
-                .data
-                .settings[0],
-        )
-        .unwrap();
+    let spec = physics::NumberField::InputWeight(0).spec(
+        &editor
+            .document()
+            .unwrap()
+            .physics_definition()
+            .unwrap()
+            .data
+            .settings[0],
+    );
     let original = target.values(&editor).unwrap()[&spec.key].clone();
     let mut form = PropertyForm::default();
     form.sync_definition(target.definition(&editor), target.values(&editor).unwrap());
     form.edit(&spec, "40".into());
     let patch = form.patch(ObjectKind::PhysicsGroup, spec.key).unwrap();
-    let token = begin_edit(&mut editor, &target, &patch).unwrap();
+    let token = begin_edit(&mut editor, &target, spec, &patch).unwrap();
     for value in ["40", "60", "25"] {
         form.edit(&spec, value.into());
         let patch = form.patch(ObjectKind::PhysicsGroup, spec.key).unwrap();
@@ -106,9 +102,9 @@ fn physics_uses_shared_form_baselines_and_one_owned_history_step() {
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     editor.execute(EditorCommand::Undo).unwrap();
     assert_eq!(target.values(&editor).unwrap()[&spec.key], original);
-    assert!(begin_edit(&mut editor, &target, &patch).is_err());
+    assert!(begin_edit(&mut editor, &target, spec, &patch).is_err());
     let target = super::target(&editor).unwrap();
-    let replacement = begin_edit(&mut editor, &target, &patch).unwrap();
+    let replacement = begin_edit(&mut editor, &target, spec, &patch).unwrap();
     token.cancel(&mut editor);
     assert!(replacement.owned(&editor));
     replacement.cancel(&mut editor);

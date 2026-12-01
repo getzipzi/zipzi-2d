@@ -14,7 +14,7 @@ pub(super) struct StateReadCache {
         OnceLock<Arc<crate::model_validation::organization::OrganizationIndex>>,
 }
 impl StateReadCache {
-    pub(super) fn with_bone_pose(&self, pose: crate::evaluation::PreparedEvaluation) -> Self {
+    pub(super) fn with_rig_setup(&self, pose: crate::evaluation::PreparedEvaluation) -> Self {
         Self {
             prepared: OnceLock::from(Ok(pose)),
             projection: self.projection.clone(),

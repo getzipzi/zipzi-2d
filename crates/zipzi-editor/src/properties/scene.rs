@@ -15,7 +15,7 @@ fn scene_choices(doc: &Document, object: &ObjectRef, key: PropertyKey) -> Option
         let slot = model.slot(&object.id)?;
         return Some(
             std::iter::once(Choice {
-                label: t!("skeletal.empty_slot").into(),
+                label: t!("workspace.none").into(),
                 value: String::new(),
             })
             .chain(slot.placeholders.iter().map(|p| Choice {

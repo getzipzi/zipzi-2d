@@ -366,7 +366,7 @@ fn evaluate_into(
         return status;
     }
     record_stage!(glue);
-    let status = super::render::evaluate(doc, layout, &mut state);
+    let status = super::render::evaluate(doc, prepared, &mut state);
     record_stage!(render);
     if let (true, Some(capture)) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {

@@ -36,22 +36,27 @@ const fn field(name: &'static str, kind: PropertyType) -> PropertySpec {
 }
 pub(crate) const TIME: PropertySpec = field("selection_time", PropertyType::Float)
     .range(0., 1e6, 0.01)
-    .preview();
-pub(crate) const VALUE: PropertySpec = field("selection_value", PropertyType::Float).preview();
+    .timeline_preview();
+pub(crate) const VALUE: PropertySpec =
+    field("selection_value", PropertyType::Float).timeline_preview();
 pub(crate) const MESH_VERTEX: PropertySpec = field("mesh_vertex", PropertyType::Text);
 pub(crate) const MESH_INFLUENCE: PropertySpec = field("mesh_influence", PropertyType::Text);
-pub(crate) const MESH_X: PropertySpec = field("mesh_local_x", PropertyType::Float).preview();
-pub(crate) const MESH_Y: PropertySpec = field("mesh_local_y", PropertyType::Float).preview();
+pub(crate) const MESH_X: PropertySpec =
+    field("mesh_local_x", PropertyType::Float).timeline_preview();
+pub(crate) const MESH_Y: PropertySpec =
+    field("mesh_local_y", PropertyType::Float).timeline_preview();
 pub(crate) const INTERPOLATION: PropertySpec = field("interpolation", PropertyType::Text);
 pub(crate) const PRESET: PropertySpec = field("easing_preset", PropertyType::Text);
 pub(crate) const FRAME_STEP: PropertySpec = field("frame_step", PropertyType::Double)
     .range(1., u32::MAX as f64, 1.)
-    .preview();
-const C1_TIME: PropertySpec = field("control1_time", PropertyType::Double).preview();
-const C1_VALUE: PropertySpec = field("control1_value", PropertyType::Float).preview();
-const C2_TIME: PropertySpec = field("control2_time", PropertyType::Double).preview();
-const C2_VALUE: PropertySpec = field("control2_value", PropertyType::Float).preview();
-pub(crate) const EVENT: PropertySpec = field("event_value", PropertyType::Text).allow_empty();
+    .timeline_preview();
+const C1_TIME: PropertySpec = field("control1_time", PropertyType::Double).timeline_preview();
+const C1_VALUE: PropertySpec = field("control1_value", PropertyType::Float).timeline_preview();
+const C2_TIME: PropertySpec = field("control2_time", PropertyType::Double).timeline_preview();
+const C2_VALUE: PropertySpec = field("control2_value", PropertyType::Float).timeline_preview();
+pub(crate) const EVENT: PropertySpec = field("event_value", PropertyType::Text)
+    .allow_empty()
+    .timeline_preview();
 
 pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<TimelineTarget> {
     let InspectionSource::Animation {
@@ -369,7 +374,9 @@ impl TimelineTarget {
             _ => {}
         }
         for field in &mut fields {
-            field.live_text = true;
+            if matches!(field.editor, FieldEditor::Number | FieldEditor::Text) {
+                *field = field.with_live_text();
+            }
             if field.binding.key == VALUE.key && field.binding.max - field.binding.min < 1e6 {
                 field.drag_distance = Some(400.);
             }

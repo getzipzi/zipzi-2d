@@ -6,26 +6,32 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 
 #[derive(Clone, Copy)]
-enum BoneKeyformInput {
+enum BoneInput {
     Canvas,
     Properties,
+    SetupProperties,
 }
 
 #[gpui_kit::test]
 fn modeling_bone_keyform_moves_keep_owner_and_properties_retained_and_update_inputs_in_place(
     cx: &mut TestAppContext,
 ) {
-    check_bone_keyform_drag(BoneKeyformInput::Canvas, cx);
+    check_bone_drag(BoneInput::Canvas, cx);
 }
 
 #[gpui_kit::test]
 fn modeling_bone_keyform_properties_x_scrub_keeps_unrelated_views_retained(
     cx: &mut TestAppContext,
 ) {
-    check_bone_keyform_drag(BoneKeyformInput::Properties, cx);
+    check_bone_drag(BoneInput::Properties, cx);
 }
 
-fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
+#[gpui_kit::test]
+fn modeling_bone_setup_properties_x_scrub_keeps_unrelated_views_retained(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::SetupProperties, cx);
+}
+
+fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
     use zipzi_editor_core::{
         EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope,
@@ -61,6 +67,10 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
         view.editor
             .execute(EditorCommand::SelectObjects(vec![bone_obj.clone()]))
             .unwrap();
+        if matches!(input, BoneInput::SetupProperties) {
+            view.redraw(cx);
+            return None;
+        }
         view.editor
             .execute(EditorCommand::EditSelectedParameterKeyforms {
                 parameter_id: parameter_id.clone(),
@@ -78,7 +88,7 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
             other => panic!("expected BoneKeyform scope, got {other:?}"),
         };
         view.redraw(cx);
-        binding_id
+        Some(binding_id)
     });
 
     let deliver_modeling =
@@ -106,7 +116,14 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
             );
         };
 
-    if matches!(input, BoneKeyformInput::Properties) {
+    if matches!(input, BoneInput::SetupProperties) {
+        super::super::scene_creation_commands::expand_bone_section(
+            &h,
+            crate::properties::bone::TRANSFORM_SECTION,
+            cx,
+        );
+    }
+    if !matches!(input, BoneInput::Canvas) {
         super::super::properties::show(&h, "property-input-x", cx);
     }
     let origin = cx
@@ -119,12 +136,12 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
             });
             window.render_frame(cx);
             match input {
-                BoneKeyformInput::Canvas => {
+                BoneInput::Canvas => {
                     let bone = h.view.read(cx).editor.overlay().bones[0].clone();
                     window.find("canvas-body").bounds().origin
                         + point(px(bone.origin.x), px(bone.origin.y))
                 }
-                BoneKeyformInput::Properties => window
+                BoneInput::Properties | BoneInput::SetupProperties => window
                     .within("property-input-x")
                     .find("slide-number-input")
                     .bounds()
@@ -135,8 +152,11 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
     let position = |step: usize| origin + point(px(8. * step as f32), px(0.));
     let candidate_x = |view: &crate::EditorView| {
         let model = view.editor.document().unwrap().skeletal_document();
+        let Some(binding_id) = &binding_id else {
+            return model.bone(&model.bone_order()[0]).unwrap().setup.x;
+        };
         let zipzi_core::SceneTrack::Bone { keyforms, .. } =
-            &model.scene_binding(&binding_id).unwrap().track
+            &model.scene_binding(binding_id).unwrap().track
         else {
             panic!("expected bone keyforms");
         };
@@ -221,15 +241,19 @@ fn check_bone_keyform_drag(input: BoneKeyformInput, cx: &mut TestAppContext) {
                 visible_x, last_origin,
                 "presented bone did not move at step {step}"
             );
-            assert_eq!(layout_ids(view), baseline_layout);
+            if binding_id.is_some() {
+                assert_eq!(layout_ids(view), baseline_layout);
+            } else {
+                assert_eq!(layout_ids(view).1, baseline_layout.1);
+            }
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
             let target = crate::properties::target(&view.editor).unwrap();
             let field = &view.property_forms.entries[&target].fields
                 [&zipzi_editor_core::property::bone::X.key];
             assert!((field.parsed.as_ref().unwrap().number().unwrap() - f64::from(x)).abs() < 1e-3);
             let expected_baseline = match input {
-                BoneKeyformInput::Canvas => x,
-                BoneKeyformInput::Properties => original_x,
+                BoneInput::Canvas => x,
+                BoneInput::Properties | BoneInput::SetupProperties => original_x,
             };
             assert!((field.baseline.number().unwrap() - f64::from(expected_baseline)).abs() < 1e-3);
             let displayed = properties

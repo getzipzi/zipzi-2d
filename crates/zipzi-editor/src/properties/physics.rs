@@ -16,10 +16,9 @@ pub(crate) enum NumberField {
     OutputScale(usize),
     Vertex(usize, usize),
     Normalization(bool, usize),
-    Manual(String),
 }
 impl NumberField {
-    pub(crate) fn spec(&self, rig: &zipzi_core::document::PhysicsSetting) -> Option<PropertySpec> {
+    pub(crate) fn spec(&self, rig: &zipzi_core::document::PhysicsSetting) -> PropertySpec {
         use zipzi_editor_core::property::physics as schema;
         let (base, index) = match *self {
             Self::Fps => (schema::FPS, None),
@@ -51,13 +50,12 @@ impl NumberField {
                 },
                 None,
             ),
-            Self::Manual(_) => return None,
         };
         let mut spec = base;
         if let Some(i) = index {
             spec.key = field_key(base.key.name(), i, rig);
         }
-        Some(spec)
+        spec
     }
     fn label(&self) -> &'static str {
         match self {
@@ -71,7 +69,6 @@ impl NumberField {
             Self::Normalization(_, 0) => "physics.minimum",
             Self::Normalization(_, 1) => "physics.center",
             Self::Normalization(_, _) => "physics.maximum",
-            Self::Manual(_) => "physics.test_input",
         }
     }
 }
@@ -192,15 +189,13 @@ pub(super) fn definition(editor: &Editor, object: &ObjectRef) -> FormDefinition 
             .unwrap_or_default()
             .into_iter()
             .map(|field| {
-                let mut spec = FieldSpec::new(
+                FieldSpec::new(
                     field
-                        .spec(zipzi_editor_core::property::physics::group(&asset, object).unwrap())
-                        .unwrap(),
+                        .spec(zipzi_editor_core::property::physics::group(&asset, object).unwrap()),
                     field.label(),
                     FieldEditor::Number,
-                );
-                spec.live_text = true;
-                spec
+                )
+                .with_live_text()
             }),
     );
     definition.fields.extend(mapping_specs(&asset, object));

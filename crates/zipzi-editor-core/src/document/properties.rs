@@ -95,7 +95,7 @@ impl Document {
         blend_id: &str,
     ) -> PropertyScope {
         use zipzi_core::SceneTrackEvaluation;
-        let values = self.property_parameter_values(model);
+        let values = std::cell::LazyCell::new(|| self.property_parameter_values(model));
         if model
             .blend_bindings_for_target(blend_id)
             .any(|b| !zipzi_core::evaluation::evaluate_blend_binding(model, &values, b).is_empty())
@@ -994,6 +994,7 @@ impl Document {
         if matches!(
             object.kind,
             ObjectKind::Bone
+                | ObjectKind::Slot
                 | ObjectKind::RigConstraint
                 | ObjectKind::Expression
                 | ObjectKind::ExpressionEntry
@@ -1140,11 +1141,11 @@ impl Document {
             "Preview edits one property or the Warp grid group"
         );
         ensure!(
-            patch
-                .changes
-                .keys()
-                .all(|id| crate::property_spec(*id)
-                    .is_some_and(|s| s.key.object_kind() == object.kind && s.preview)),
+            patch.preview_write().is_some()
+                && patch
+                    .changes
+                    .keys()
+                    .all(|key| key.object_kind() == object.kind),
             "This property does not support preview"
         );
         self.validate_object_properties(object, patch)
@@ -1190,137 +1191,114 @@ impl Document {
             self.property_edit_matches(serial, object),
             "Property edit ended"
         );
+        use crate::property::PropertyWrite;
+        let write = self
+            .pending
+            .as_ref()
+            .and_then(|p| p.property_write)
+            .ok_or_else(|| anyhow!("Missing property preview strategy"))?;
         ensure!(
-            patch
-                .changes
-                .keys()
-                .all(|id| crate::property_spec(*id)
-                    .is_some_and(|s| s.key.object_kind() == object.kind && s.preview)),
-            "This property does not support preview"
+            patch.changes.is_empty() || patch.preview_write() == Some(write),
+            "Property preview strategy changed"
         );
-        let payload = self.checked_payload(object, patch)?;
-        if let PropertyPayload::Expression(zipzi_core::document::ExpressionEdit::PatchEntry {
-            id,
-            fields,
-            ..
-        }) = payload
-        {
+        let payload = if patch.changes.is_empty() {
+            self.validate_property_baseline(object, patch)?;
+            PropertyPayload::Unchanged
+        } else {
+            self.checked_payload(object, patch)?
+        };
+        let previous_revision = self.projection_revision;
+        let pending = self.pending.as_mut().unwrap();
+        match (write, payload) {
+            // Returning to the baseline restores the captured snapshot, including
+            // absent keyforms and neutral sentinels. No field write is needed.
+            (_, PropertyPayload::Unchanged) => {
+                pending.edit.preview_properties_from_baseline(
+                    |_| Ok(()),
+                    &mut pending.preview,
+                    self.session.preview_values().clone(),
+                )?;
+            }
+            (
+                PropertyWrite::ExpressionEntry,
+                PropertyPayload::Expression(zipzi_core::document::ExpressionEdit::PatchEntry {
+                    id,
+                    fields,
+                    ..
+                }),
+            ) => {
+                let expected = zipzi_contract::document::ExpressionEntryFields::from(
+                    pending
+                        .edit
+                        .candidate_document()
+                        .expression_entry(&id)
+                        .unwrap()
+                        .1,
+                );
+                pending.edit.preview(|commands| {
+                    commands.edit_expression(zipzi_contract::document::ExpressionEdit::PatchEntry {
+                        id,
+                        expected,
+                        fields,
+                    })
+                })?;
+            }
+            (PropertyWrite::Physics, PropertyPayload::Physics(patch)) => {
+                // Validate before modifying the candidate so a rejected input keeps the gesture.
+                let status = pending
+                    .edit
+                    .candidate_document()
+                    .validate_physics_patch(&patch);
+                ensure!(status.is_ok(), "{}: {}", status.code, status.message);
+                pending.edit.patch_physics(&patch)?;
+            }
+            (PropertyWrite::MotionRegistration, PropertyPayload::Motion(intent)) => {
+                pending
+                    .edit
+                    .preview_from_baseline(|commands| commands.edit_motion(intent))?;
+                // Older libraries may gain missing root registrations on their first edit.
+                pending.topology_changed |= pending.edit.candidate_document().motion_roots().len()
+                    != self.session.document().motion_roots().len();
+            }
+            (PropertyWrite::ScalarPatch, PropertyPayload::Object(payload)) => {
+                let scalar = Self::scalar_patch(&self.session.document(), object, patch, &payload)?;
+                pending.edit.preview_property(
+                    &scalar,
+                    &mut pending.preview,
+                    self.session.preview_values().clone(),
+                )?;
+            }
+            (
+                PropertyWrite::FromBaseline | PropertyWrite::BoneKeyformPose,
+                payload @ PropertyPayload::Object(_),
+            ) => {
+                pending.edit.preview_properties_from_baseline(
+                    |commands| Self::apply_properties(commands, object, patch, payload, None),
+                    &mut pending.preview,
+                    self.session.preview_values().clone(),
+                )?;
+            }
+            _ => bail!("Property payload does not match its declared preview strategy"),
+        }
+        pending.changed.take();
+        pending.draw_groups_changed |= patch.affects_draw_groups();
+        pending.topology_changed |= !patch.preserves_structure();
+        let structure_changed = pending.topology_changed;
+        let keyform_order_changed = pending.draw_groups_changed;
+        let bone_keyform = pending.edits_bone_keyform_values();
+        if write == PropertyWrite::ExpressionEntry {
             let owner = self
                 .session
                 .document()
-                .expression_entry(&id)
+                .expression_entry(&object.id)
                 .unwrap()
                 .0
                 .id
                 .clone();
-            let pending = self.pending.as_mut().unwrap();
-            let expected = zipzi_contract::document::ExpressionEntryFields::from(
-                pending
-                    .edit
-                    .candidate_document()
-                    .expression_entry(&id)
-                    .unwrap()
-                    .1,
-            );
-            pending.edit.preview(|commands| {
-                commands.edit_expression(zipzi_contract::document::ExpressionEdit::PatchEntry {
-                    id,
-                    expected,
-                    fields,
-                })
-            })?;
-            pending.changed.take();
-            let previous = self.projection_revision;
             self.invalidate_expression_projection();
-            self.refresh_expression_index(previous, &[owner]);
+            self.refresh_expression_index(previous_revision, &[owner]);
             return Ok(());
         }
-
-        if let PropertyPayload::Physics(patch) = payload {
-            // Local SDK patches are atomic. Validate before touching the owned edit
-            // so invalid text preserves the last good candidate and its token.
-            let pending = self.pending.as_mut().unwrap();
-            let status = pending
-                .edit
-                .candidate_document()
-                .validate_physics_patch(&patch);
-            ensure!(status.is_ok(), "{}: {}", status.code, status.message);
-            pending.edit.patch_physics(&patch)?;
-            pending.changed.take();
-            let previous = self.projection_revision;
-            self.projection_revision += 1;
-            if let Some((revision, index)) = self.object_index.get_mut().unwrap() {
-                if *revision == previous && {
-                    #[cfg(feature = "bench-instrumentation")]
-                    let _benchmark_cow =
-                        zipzi_core::benchmark::span(if Arc::strong_count(index) > 1 {
-                            "editor.object_index_cow_clone"
-                        } else {
-                            "editor.object_index_unique"
-                        });
-                    Arc::make_mut(index)
-                }
-                .refresh_property_preview(
-                    &pending.edit.candidate_document(),
-                    object,
-                    false,
-                ) {
-                    *revision = self.projection_revision;
-                }
-            }
-            return Ok(());
-        }
-        let keyform_order_changed =
-            self.pending.as_ref().unwrap().draw_groups_changed || patch.affects_draw_groups();
-        let previous_revision = self.projection_revision;
-        if let PropertyPayload::Motion(intent) = payload {
-            let pending = self.pending.as_mut().unwrap();
-            pending
-                .edit
-                .preview_from_baseline(|commands| commands.edit_motion(intent))?;
-            // Older libraries may gain missing root registrations on their first edit.
-            pending.topology_changed |= pending.edit.candidate_document().motion_roots().len()
-                != self.session.document().motion_roots().len();
-        } else if self.pending.as_ref().unwrap().property_write
-            == Some(crate::property::PropertyWrite::ScalarPatch)
-        {
-            let scalar =
-                Self::scalar_patch(&self.session.document(), object, patch, payload.json_ref()?)?;
-            let pending = self.pending.as_mut().unwrap();
-            pending.edit.preview_property(
-                &scalar,
-                &mut pending.preview,
-                self.session.preview_values().clone(),
-            )?;
-        } else {
-            // Preview capability does not require a scalar backend. Full object
-            // writes retain isolated replacement and atomic preview validation.
-            let mut edit = self.session.begin_draft("Edit object property", None)?;
-            let organization = self.prepare_property_organization(object, patch)?;
-            edit.apply(|sdk| Self::apply_properties(sdk, object, patch, payload, organization))?;
-            let pending = self.pending.as_mut().unwrap();
-            // Evaluate against the last good preview so a drag can reuse its buffers.
-            // replace() installs the frame only after successful evaluation.
-            pending
-                .preview
-                .replace(
-                    &edit.candidate_document(),
-                    0,
-                    self.session.preview_values().clone(),
-                )
-                .map_err(|s| anyhow!("{}: {}", s.code, s.message))?;
-            pending.edit = edit;
-            pending.edit.claim_interaction()?;
-        }
-        let pending = self.pending.as_mut().unwrap();
-        pending.changed.take();
-        pending.draw_groups_changed |= keyform_order_changed;
-        pending.topology_changed |= !patch.preserves_structure();
-        if pending.edits_bone_keyform_values() && patch.preview_write() != pending.property_write {
-            pending.property_write = Some(crate::property::PropertyWrite::ReplaceObject);
-        }
-        let structure_changed = pending.topology_changed;
-        let bone_keyform = pending.edits_bone_keyform_values();
         self.invalidate_projection(structure_changed);
         if bone_keyform {
             self.advance_object_index_revision(previous_revision);
@@ -1986,6 +1964,85 @@ mod tests {
             expected.properties
         );
         assert_eq!(doc.canvas_topology().index.name(&object), "Mixed update");
+        Ok(())
+    }
+
+    #[test]
+    fn offscreen_opacity_moves_reuse_the_gesture_draft_and_reject_invalid_values() -> Result<()> {
+        use crate::property::part::{OFFSCREEN, OPACITY};
+        let mut doc = Document::new_blank()?;
+        let part = ObjectRef::new(ObjectKind::Part, uuid::Uuid::new_v4().to_string());
+        doc.session.edit("Part fixture", None, |edit| {
+            crate::test_sdk::insert_fixture_part(
+                edit,
+                zipzi_core::Part {
+                    id: part.id.clone(),
+                    ..Default::default()
+                },
+            )
+        })?;
+        doc.invalidate_projection(true);
+        doc.set_object_property(&part, OFFSCREEN.path, serde_json::json!(true))?;
+        let history = doc.history_lengths();
+        let mut patch = doc.object_property_patch(&part, OPACITY.path, &serde_json::json!(0.8))?;
+        let serial = doc.begin_property_edit(&part, &patch)?;
+        let source = |doc: &Document| {
+            let zipzi_sdk::QuerySource::Draft(source) = doc.animation_source().snapshot.source
+            else {
+                panic!("expected the inspector draft")
+            };
+            source
+        };
+        let mut previous = source(&doc);
+        let _ = doc.object_index();
+        let builds = doc.object_index_builds.load(Ordering::Relaxed);
+        let topology = doc.canvas_topology();
+        for value in [0.8, 0.4, 1.0, 0.6] {
+            patch
+                .changes
+                .insert(OPACITY.key, crate::PropertyValue::Float(value));
+            doc.update_property_edit(&part, serial, &patch)?;
+            assert_eq!(
+                doc.model().offscreen_for_part(&part.id).unwrap().keyforms[0].opacity,
+                value
+            );
+            let offscreen = ObjectRef::new(
+                ObjectKind::Offscreen,
+                &doc.model().offscreen_for_part(&part.id).unwrap().id,
+            );
+            let index = doc.object_index();
+            let rebuilt = crate::ObjectIndex::build(&doc.model());
+            assert_eq!(
+                index.get(&offscreen).unwrap().properties,
+                rebuilt.get(&offscreen).unwrap().properties
+            );
+            assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+            assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
+            assert_eq!(source(&doc), previous.next_sequence().unwrap());
+            previous = source(&doc);
+        }
+        patch
+            .changes
+            .insert(OPACITY.key, crate::PropertyValue::Float(-1.));
+        assert!(doc.update_property_edit(&part, serial, &patch).is_err());
+        assert_eq!(source(&doc), previous);
+        assert_eq!(
+            doc.model().offscreen_for_part(&part.id).unwrap().keyforms[0].opacity,
+            0.6
+        );
+        patch.changes.clear();
+        doc.update_property_edit(&part, serial, &patch)?;
+        assert_eq!(
+            doc.model().offscreen_for_part(&part.id),
+            doc.session.document().offscreen_for_part(&part.id)
+        );
+        assert_eq!(source(&doc), previous.next_sequence().unwrap());
+        doc.cancel_edit();
+        assert_eq!(doc.history_lengths(), history);
+        assert_eq!(
+            doc.property_values(&part)?[&OPACITY.key],
+            crate::PropertyValue::Float(1.)
+        );
         Ok(())
     }
 

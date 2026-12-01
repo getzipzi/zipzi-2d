@@ -237,9 +237,15 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find(format!("slot-active-{}", mesh.id)).visible());
+        assert!(window.find("object-properties").visible());
+        assert!(window.try_find(format!("mesh-slot-{}", mesh.id)).is_none());
+        assert!(
+            window
+                .try_find(format!("release-mesh-{}", mesh.id))
+                .is_none()
+        );
     })
     .unwrap();
-    super::properties::show(&h, &format!("mesh-slot-{}", mesh.id), cx);
 }
 
 #[gpui_kit::test]

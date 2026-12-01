@@ -53,6 +53,7 @@ impl SpaceParent {
 pub struct PreparedEvaluation {
     pub(crate) rig: Option<Arc<crate::skeleton::PreparedRig>>,
     pub(super) layout: Arc<EvaluationLayout>,
+    pub(super) group_bounds: Arc<[(i32, i32)]>,
 }
 
 /// Mesh topology, selection grids and draw ordering are independent of bone setup values.
@@ -83,8 +84,15 @@ impl PreparedEvaluation {
     pub(crate) fn with_rig(&self, rig: crate::skeleton::PreparedRig) -> Self {
         Self {
             rig: Some(Arc::new(rig)),
-            layout: self.layout.clone(),
+            ..self.clone()
         }
+    }
+
+    pub(crate) fn refresh_draw_group_bounds(&mut self, doc: &impl EvaluationModel) {
+        self.group_bounds = crate::draw_order::resolved_groups(doc)
+            .iter()
+            .map(|group| (group.min_order, group.max_order))
+            .collect();
     }
 
     pub(crate) fn new(doc: &impl EvaluationModel) -> Result<Self, Status> {
@@ -182,8 +190,14 @@ impl PreparedEvaluation {
             .enumerate()
             .map(|(i, id)| (id.clone(), i))
             .collect();
+        let resolved_groups = crate::draw_order::resolved_groups(doc);
+        let group_bounds = resolved_groups
+            .iter()
+            .map(|group| (group.min_order, group.max_order))
+            .collect();
         let groups = super::drawing::prepare_groups(
             doc,
+            &resolved_groups,
             &meshes,
             &part_slots,
             &order_slots,
@@ -344,6 +358,7 @@ impl PreparedEvaluation {
         Ok(Self {
             rig,
             layout: Arc::new(layout),
+            group_bounds,
         })
     }
 }

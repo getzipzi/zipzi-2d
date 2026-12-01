@@ -12,7 +12,8 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState},
 };
-use zipzi_editor_core::{PropertyKey, PropertyValue};
+use zipzi_editor_core::property::{PreviewRefresh, PropertyPreview};
+use zipzi_editor_core::{PanelKind, PropertyKey, PropertyValue};
 
 #[derive(Clone, Copy)]
 enum FieldLayout {
@@ -427,9 +428,7 @@ impl PropertiesPanel {
             }
         }
         self.definition = definition;
-        self.form = forms
-            .sync(target, self.definition.clone(), values)
-            .clone();
+        self.form = forms.sync(target, self.definition.clone(), values).clone();
         self.snapshot = snapshot;
         if any_changed {
             self.sync_control_values(window, cx);
@@ -475,11 +474,10 @@ impl PropertiesPanel {
         };
         let spec = self.field_spec(id).binding;
         if let Some(owner) = self.owner.upgrade() {
-            owner.update(cx, |state, cx| {
+            owner.update(cx, |state, _| {
                 if let Some(form) = state.property_forms.entries.get_mut(&target) {
                     form.edit(&spec, raw.clone());
                 }
-                cx.notify();
             });
         }
         if self.field_spec(id).live_text {
@@ -610,7 +608,7 @@ impl PropertiesPanel {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let keyframed = self.field_spec(id).binding.keyframed;
+        let spec = self.field_spec(id).binding;
         let result = owner.update(cx, |state, cx| -> anyhow::Result<_> {
             let form = state
                 .property_forms
@@ -618,7 +616,7 @@ impl PropertiesPanel {
                 .get(&target)
                 .ok_or_else(|| anyhow::anyhow!("Form ended"))?;
             let mut patch = form.patch(target.object.kind, id)?;
-            if keyframed
+            if spec.keyframed
                 || matches!(
                     target.scope,
                     zipzi_editor_core::PropertyScope::Resource { .. }
@@ -627,13 +625,12 @@ impl PropertiesPanel {
                 patch.scope = target.scope.clone();
             }
             patch.changes.insert(id, form.fields[&id].baseline.clone());
-            let token = properties::begin_edit(&mut state.editor, &target, &patch)?;
-            if state
-                .editor
-                .document()
-                .is_some_and(|doc| doc.previews_bone_keyform_values())
-            {
-                // Entering a draft changes command availability. Later moves only change its pose.
+            let token = properties::begin_edit(&mut state.editor, &target, spec, &patch)?;
+            if matches!(
+                spec.preview,
+                Some(PropertyPreview::Object(_, PreviewRefresh::Bone))
+            ) {
+                // Entering a draft changes command availability. Later moves update the preview.
                 state.redraw(cx);
             }
             Ok(token)
@@ -724,64 +721,72 @@ impl PropertiesPanel {
                         .insert(id, form.fields[&id].parsed.clone().unwrap());
                     properties::update_edit(&mut state.editor, &token, &patch)
                 });
-                let updated = result.is_ok();
-                let slot_order = PropertyKey::new(id.object_kind(), id.name())
-                    == zipzi_editor_core::property::SLOT_DRAW_ORDER.key;
-                if updated
-                    && (slot_order
-                        || state
-                            .editor
-                            .document()
-                            .is_some_and(|doc| doc.previews_bone_keyform_values()))
-                {
-                    if let Some(window) = window.as_deref_mut()
-                        && let Some(control) = self.controls.get_mut(&id)
-                    {
-                        let field = &form.fields[&id];
-                        notify_panel =
-                            previous.dirty() != field.dirty() || previous.conflict != field.conflict;
-                        self.form.fields.insert(id, field.clone());
-                        control.sync_draft(field, window, cx);
-                    }
-                    if slot_order {
-                        state.refresh_modeling_preview(Ok(()), cx);
-                        if let Some(dock) = &state.dock {
-                            let kind = zipzi_editor_core::PanelKind::DrawOrder;
-                            if dock.displayed(kind, cx) {
-                                App::notify(cx, dock.document_panels[&kind].entity_id());
-                            }
-                        }
-                    } else {
-                        state.refresh_modeling_pose_preview(
-                            gpui_kit::frame_trace::current_input(),
-                            window,
-                            cx,
-                        );
-                    }
-                    return true;
-                }
                 if let Err(error) = result {
                     form.fields.insert(id, previous);
                     state.set_edit_error(error.to_string(), cx);
+                    return false;
                 }
-                // Appearance candidates leave document identity, hierarchy and
-                // workspace chrome unchanged. The inspector notifies itself;
-                // refresh the canvas when its replacement preview arrives.
-                if updated
-                    && matches!(token, properties::PreviewToken::Object(_))
-                    && target.object.kind == zipzi_editor_core::ObjectKind::Mesh
-                    && state.editor.editing_context()
-                        == Some(zipzi_editor_core::EditingContext::Modeling)
+                let field = &form.fields[&id];
+                if let Some(window) = window.as_deref_mut()
+                    && let Some(control) = self.controls.get_mut(&id)
                 {
-                    if id.is_mesh_appearance() {
-                        state.refresh_modeling_preview(Ok(()), cx);
-                    } else {
-                        state.complete_preview_edit(Ok(()), cx);
-                    }
-                } else {
-                    state.redraw(cx);
+                    notify_panel =
+                        previous.dirty() != field.dirty() || previous.conflict != field.conflict;
+                    self.form.fields.insert(id, field.clone());
+                    control.sync_draft(field, window, cx);
                 }
-                updated
+                let panels = match spec.preview.expect("active gesture has a preview strategy") {
+                    PropertyPreview::Timeline => {
+                        // A retime or curve change can affect neighboring inspector fields.
+                        notify_panel = true;
+                        &[PanelKind::AnimationTimeline][..]
+                    }
+                    PropertyPreview::Object(_, PreviewRefresh::Panels(panels)) => {
+                        notify_panel |= !self.collapsed.contains("$details")
+                            || self.definition.fields().any(|other| {
+                                other.binding.key != id && spec.same_group(&other.binding)
+                            });
+                        panels
+                    }
+                    PropertyPreview::Object(_, PreviewRefresh::Bone) => {
+                        if state
+                            .editor
+                            .document()
+                            .is_some_and(|doc| doc.previews_bone_keyform_values())
+                        {
+                            state.refresh_modeling_pose_preview(
+                                gpui_kit::frame_trace::current_input(),
+                                window,
+                                cx,
+                            );
+                            return true;
+                        }
+                        notify_panel |= !self.collapsed.contains("$details");
+                        use zipzi_editor_core::property::bone;
+                        let zero_length = |draft: &property_form::FieldDraft| {
+                            draft.parsed.as_ref().ok().and_then(PropertyValue::number) == Some(0.)
+                        };
+                        if (id == bone::LENGTH.key && zero_length(&previous) != zero_length(field))
+                            || [bone::COLOR.key, bone::OPACITY.key].contains(&id)
+                        {
+                            &[
+                                PanelKind::BoneTree,
+                                PanelKind::Deformers,
+                                PanelKind::PartsTree,
+                            ][..]
+                        } else {
+                            &[]
+                        }
+                    }
+                };
+                state.refresh_modeling_preview(Ok(()), cx);
+                if target.context == zipzi_editor_core::EditingContext::Animation {
+                    state.sync_animation_clock(cx);
+                }
+                if let Some(dock) = &state.dock {
+                    dock.notify_displayed(panels, cx);
+                }
+                true
             });
             if notify_panel {
                 cx.notify();
@@ -1079,7 +1084,7 @@ impl PropertiesPanel {
                     window,
                     cx,
                 );
-                if !spec.binding.preview {
+                if spec.binding.preview.is_none() {
                     control = control.bind_text(window, cx);
                 }
                 if spec.scale == 100. {
@@ -1104,7 +1109,7 @@ impl PropertiesPanel {
                         this.cancel_preview(cx);
                         return;
                     }
-                    if !spec.binding.preview {
+                    if spec.binding.preview.is_none() {
                         if matches!(event, SlideNumberGesture::End) {
                             let raw = this.controls[&id].input.read(cx).value().to_string();
                             if this.form.fields[&id].raw != raw {
@@ -1125,7 +1130,7 @@ impl PropertiesPanel {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
-                    if spec.binding.preview && this.allowed(epoch, window, cx) {
+                    if spec.binding.preview.is_some() && this.allowed(epoch, window, cx) {
                         this.update_preview(id, event.0, window, cx);
                     }
                 },

@@ -135,11 +135,7 @@ pub(super) async fn run(
             } else if case == "physics_input_reflect" {
                 field_key("input_reflect", 0, rig)
             } else {
-                field(case)
-                    .context("unknown Physics field")?
-                    .spec(rig)
-                    .unwrap()
-                    .key
+                field(case).context("unknown Physics field")?.spec(rig).key
             };
             let (low, high) = if case == "physics_normalization_text" {
                 let range = rig.normalization.position;

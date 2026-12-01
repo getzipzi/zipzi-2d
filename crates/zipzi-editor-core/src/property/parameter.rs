@@ -1,6 +1,8 @@
 //! Parameter authoring properties. Identity, storage and editing policy live together.
+use super::PreviewRefresh::Panels;
 use super::{PropertyEffect, PropertySpec, PropertyType};
 use crate::ObjectKind;
+use crate::PanelKind::{Keyforms, Parameters};
 
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Parameter, "name", "name", PropertyType::Text);
@@ -18,9 +20,7 @@ pub const MINIMUM: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .grouped("range")
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[Parameters, Keyforms]));
 pub const MAXIMUM: PropertySpec = PropertySpec::new(
     ObjectKind::Parameter,
     "maximum",
@@ -28,9 +28,7 @@ pub const MAXIMUM: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .grouped("range")
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[Parameters, Keyforms]));
 pub const DEFAULT_VALUE: PropertySpec = PropertySpec::new(
     ObjectKind::Parameter,
     "default_value",
@@ -38,9 +36,7 @@ pub const DEFAULT_VALUE: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .grouped("range")
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[Parameters, Keyforms]));
 pub const DECIMAL_PLACES: PropertySpec = PropertySpec::new(
     ObjectKind::Parameter,
     "decimal_places",
@@ -48,9 +44,7 @@ pub const DECIMAL_PLACES: PropertySpec = PropertySpec::new(
     PropertyType::Integer,
 )
 .range(0., 9., 1.)
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[Parameters, Keyforms]));
 pub const REPEAT: PropertySpec = PropertySpec::new(
     ObjectKind::Parameter,
     "repeat",

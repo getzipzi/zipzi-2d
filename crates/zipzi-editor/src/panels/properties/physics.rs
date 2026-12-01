@@ -35,7 +35,7 @@ pub(super) struct PhysicsState {
     input_id: Option<String>,
     output_id: Option<String>,
     node_id: Option<String>,
-    numbers: HashMap<NumberField, NumberControl>,
+    numbers: HashMap<String, NumberControl>,
     selects: HashMap<SelectField, SelectControl>,
     epoch: u64,
     error: Option<String>,
@@ -498,21 +498,11 @@ impl PropertiesPanel {
                     (2, "physics.maximum"),
                 ] {
                     let mut row = div().flex().items_center().gap(compact::rem(4.)).min_w_0();
-                    for (angle, range) in [
-                        (false, rig.normalization.position),
-                        (true, rig.normalization.angle),
-                    ] {
-                        let value = match n {
-                            0 => range.minimum,
-                            1 => range.default,
-                            _ => range.maximum,
-                        };
+                    for angle in [false, true] {
                         row = row.child(div().flex_1().min_w_0().child(self.physics_number(
                             NumberField::Normalization(angle, n),
                             t!(label).into_owned(),
-                            value,
-                            (-10000., 10000., 0.1),
-                            disabled,
+                            rig,
                             window,
                             cx,
                         )));
@@ -535,28 +525,20 @@ impl PropertiesPanel {
                 .flex_1()
                 .min_w_0()
                 .child(self.physics_particle_actions(rig, disabled, cx));
-            if let Some(vertex) = rig
-                .vertices
-                .get(self.physics.node)
-                .filter(|_| self.physics.node > 0)
-            {
-                for (field, label, value, range) in [
-                    (0, "physics.length", vertex.radius, (0.001, 10000., 0.1)),
-                    (1, "physics.mobility", vertex.mobility, (0., 1., 0.01)),
-                    (2, "physics.delay", vertex.delay, (0., 10., 0.01)),
-                    (
-                        3,
-                        "physics.acceleration",
-                        vertex.acceleration,
-                        (0., 100., 0.01),
-                    ),
-                ] {
+            if (1..rig.vertices.len()).contains(&self.physics.node) {
+                for (field, label) in [
+                    "physics.length",
+                    "physics.mobility",
+                    "physics.delay",
+                    "physics.acceleration",
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     settings = settings.child(self.physics_number(
                         NumberField::Vertex(self.physics.node, field),
                         t!(label).into_owned(),
-                        value,
-                        range,
-                        disabled,
+                        rig,
                         window,
                         cx,
                     ));
@@ -663,9 +645,7 @@ impl PropertiesPanel {
                 .child(self.physics_number(
                     NumberField::Fps,
                     t!("workspace.frame_rate").into_owned(),
-                    asset.data.meta.fps.unwrap_or(0.),
-                    (0., 240., 1.),
-                    disabled,
+                    rig,
                     window,
                     cx,
                 ))

@@ -1,4 +1,5 @@
 //! Document authoring properties. Identity, storage and editing policy live together.
+use super::PreviewRefresh::Panels;
 use super::{
     PropertyEffect, PropertyKey, PropertyPatch, PropertySpec, PropertyType, PropertyValue,
 };
@@ -33,9 +34,7 @@ pub const PADDING_PIXELS: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(0., f32::MAX as f64, 1.)
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[]));
 pub const MINIMUM_EXTENT: PropertySpec = PropertySpec::new(
     ObjectKind::Document,
     "minimum_extent",
@@ -43,9 +42,7 @@ pub const MINIMUM_EXTENT: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(0., f32::MAX as f64, 1.)
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[]));
 
 pub const EYE_BLINK_PARAMETERS: PropertySpec = PropertySpec::new(
     ObjectKind::Document,

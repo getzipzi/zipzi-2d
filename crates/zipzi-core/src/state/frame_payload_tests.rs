@@ -637,7 +637,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         ));
         assert!(Arc::ptr_eq(
             document
-                .prepared_bone_pose
+                .prepared_rig_setup
                 .as_ref()
                 .unwrap()
                 .rig
@@ -693,7 +693,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
     mixed.parent_id = None;
     document.replace_mesh(mixed).unwrap();
     document.validate_candidate().unwrap();
-    assert!(document.prepared_bone_pose.is_none());
+    assert!(document.prepared_rig_setup.is_none());
     assert_ne!(
         document.preview().unwrap().canvas_topology_id(),
         base.canvas_topology_id()

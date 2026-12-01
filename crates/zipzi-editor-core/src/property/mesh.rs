@@ -1,6 +1,8 @@
 //! Mesh authoring properties. Identity, storage and editing policy live together.
+use super::PreviewRefresh::Panels;
 use super::{PropertyEffect, PropertyScope, PropertySpec, PropertyType};
 use crate::ObjectKind;
+use crate::PanelKind::{DrawOrder, Keyforms};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use zipzi_core::{BlendMode, Mesh};
@@ -26,9 +28,7 @@ pub const DRAW_ORDER: PropertySpec = PropertySpec::new(
 )
 .range(-32768., 32767., 1.)
 .keyframed()
-.scalar()
-.affects(PropertyEffect::DrawOrder)
-.preview();
+.scalar_preview(PropertyEffect::DrawOrder, Panels(&[DrawOrder, Keyforms]));
 pub const OPACITY: PropertySpec = PropertySpec::new(
     ObjectKind::Mesh,
     "opacity",
@@ -37,9 +37,7 @@ pub const OPACITY: PropertySpec = PropertySpec::new(
 )
 .range(0., 1., 0.01)
 .keyframed()
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[]));
 
 pub const PART: PropertySpec =
     PropertySpec::new(ObjectKind::Mesh, "part_id", "part_id", PropertyType::Text).allow_empty();
@@ -72,9 +70,7 @@ pub const MULTIPLY: PropertySpec = PropertySpec::new(
     PropertyType::Color,
 )
 .keyframed()
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[]));
 pub const SCREEN: PropertySpec = PropertySpec::new(
     ObjectKind::Mesh,
     "screen",
@@ -82,9 +78,7 @@ pub const SCREEN: PropertySpec = PropertySpec::new(
     PropertyType::Color,
 )
 .keyframed()
-.scalar()
-.affects(PropertyEffect::Properties)
-.preview();
+.scalar_preview(PropertyEffect::Properties, Panels(&[]));
 pub const COLOR_BLEND: PropertySpec = PropertySpec::new(
     ObjectKind::Mesh,
     "color_blend",

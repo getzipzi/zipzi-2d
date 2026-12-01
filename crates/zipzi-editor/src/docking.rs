@@ -106,6 +106,13 @@ impl DockWorkspace {
         let id = self.panels[&kind].panel_id(cx);
         self.panel_displayed(id, cx)
     }
+    pub(crate) fn notify_displayed(&self, kinds: &[PanelKind], cx: &mut App) {
+        for &kind in kinds {
+            if self.displayed(kind, cx) {
+                App::notify(cx, self.panels[&kind].view().entity_id());
+            }
+        }
+    }
     fn panel_displayed(&self, id: PanelId, cx: &App) -> bool {
         let area = self.area.read(cx);
         let Some(region) = panel_region(area, id) else {

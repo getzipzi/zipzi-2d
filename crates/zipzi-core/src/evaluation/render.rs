@@ -5,23 +5,23 @@ use zipzi_core::OffscreenLookup;
 
 use super::drawing::DrawItemSource;
 use super::evaluator::EvalContext;
-use super::prepared::EvaluationLayout;
+use super::prepared::PreparedEvaluation;
 use super::types::OffscreenFrame;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
-    prepared: &EvaluationLayout,
+    evaluation: &PreparedEvaluation,
     state: &mut EvalContext<'_>,
 ) -> Status {
-    let groups = &prepared.groups;
+    let prepared = &evaluation.layout;
     state.orders.clear();
     state.orders.resize(prepared.order_count, 0);
     state.offscreen_orders.clear();
     state
         .offscreen_orders
         .resize(prepared.offscreen_slots.len(), 0);
-    for group in groups {
-        let (min, max) = group.order_bounds(state.frame);
+    for (group, &bounds) in prepared.groups.iter().zip(evaluation.group_bounds.iter()) {
+        let (min, max) = group.order_bounds(bounds, state.frame);
         state.items.clear();
         state
             .items

@@ -162,6 +162,44 @@ impl DocumentBuilder {
         })
     }
 
+    pub(super) fn prepare_slot_setup_payload(
+        &self,
+        ids: &std::collections::BTreeSet<String>,
+    ) -> Result<Option<crate::evaluation::PreparedEvaluation>, Status> {
+        if !self.content.slots.shares_order(&self.base.content.slots) {
+            return Ok(None);
+        }
+        let mut order_changed = false;
+        let mut edits = Vec::with_capacity(ids.len());
+        for id in ids {
+            let Some((old, new)) = self.base.slot(id).zip(self.slot(id)) else {
+                return Ok(None);
+            };
+            if old.id != new.id
+                || old.name != new.name
+                || old.bone_id != new.bone_id
+                || old.placeholders != new.placeholders
+                || old.members != new.members
+                || old.legacy_attachment_ties != new.legacy_attachment_ties
+            {
+                return Ok(None);
+            }
+            order_changed |= old.draw_order != new.draw_order;
+            edits.push(new);
+        }
+        let Ok(base) = self.base.prepared_evaluation() else {
+            return Ok(None);
+        };
+        let Some(rig) = &base.rig else {
+            return Ok(None);
+        };
+        let mut prepared = base.with_rig(rig.with_slot_setup(edits)?);
+        if order_changed {
+            prepared.refresh_draw_group_bounds(&self.content.model());
+        }
+        Ok(Some(prepared))
+    }
+
     pub fn replace_slot(&mut self, slot: Slot) -> Result<(), Status> {
         self.write(|this| {
             let old = this

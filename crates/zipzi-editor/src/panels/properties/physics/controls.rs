@@ -30,62 +30,55 @@ impl PropertiesPanel {
         &mut self,
         field: NumberField,
         label: String,
-        value: f32,
-        range: (f32, f32, f32),
-        disabled: bool,
+        rig: &PhysicsSetting,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let control =
-            self.physics_number_control(field, label.clone(), value, range, disabled, window, cx);
+        let control = self.physics_number_control(field, rig, window, cx);
         compact::inline_property_row(label, control, cx).into_any_element()
     }
 
     pub(super) fn physics_number_control(
         &mut self,
         field: NumberField,
-        label: String,
+        rig: &PhysicsSetting,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(SharedString::from(format!("physics-number-{field:?}")))
+            .test_support()
+            .min_w_0()
+            .w_full()
+            .child(self.render_field_control(field.spec(rig).key, window, cx))
+            .into_any_element()
+    }
+
+    pub(super) fn physics_manual_input(
+        &mut self,
+        parameter: &zipzi_editor_core::ParameterValue,
         value: f32,
-        range: (f32, f32, f32),
         disabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let spec = self.owner.upgrade().and_then(|owner| {
-            let view = owner.read(cx);
-            let asset = view.editor.document()?.physics_definition()?;
-            asset
-                .data
-                .settings
-                .iter()
-                .find(|g| g.id == self.physics.group)
-                .and_then(|g| field.spec(g))
-        });
-        if let Some(spec) = spec {
-            let id = spec.key;
-            return div()
-                .id(SharedString::from(format!("physics-number-{field:?}")))
-                .test_support()
-                .min_w_0()
-                .w_full()
-                .child(self.render_field_control(id, window, cx))
-                .into_any_element();
-        }
+        let label = t!("physics.test_input").into_owned();
+        let id = &parameter.id;
         let decimal = |value: f32| value.to_string().parse::<f64>().unwrap_or(value as f64);
         let options = SlideNumberOptions {
             value: decimal(value),
-            min: decimal(range.0.min(value)),
-            max: decimal(range.1.max(value)),
+            min: decimal(parameter.minimum.min(value)),
+            max: decimal(parameter.maximum.max(value)),
             step: 0.1,
             drag_distance: Some(400.),
             disabled,
         };
-        if !self.physics.numbers.contains_key(&field) {
+        if !self.physics.numbers.contains_key(id) {
             let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
             let number = cx
                 .new(|cx| SlideNumberInput::new(input.clone(), label.clone(), options, window, cx));
             let epoch = self.physics.epoch;
-            let key = field.clone();
+            let key = id.clone();
             let text = cx.subscribe_in(
                 &input,
                 window,
@@ -108,9 +101,7 @@ impl PropertiesPanel {
                     let raw = source.read(cx).value().to_string();
                     match raw.trim().parse::<f32>() {
                         Ok(value) if value.is_finite() => {
-                            if matches!(key, NumberField::Manual(_)) {
-                                this.physics_numeric_change(key.clone(), value, false, cx);
-                            }
+                            this.set_manual_physics_input(&key, value, cx);
                         }
                         _ => {
                             this.physics_cancel(cx);
@@ -138,18 +129,18 @@ impl PropertiesPanel {
                     }
                 },
             );
-            let key = field.clone();
+            let key = id.clone();
             let change = cx.subscribe_in(
                 &number,
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
                     if this.physics_allowed(epoch, window, cx) {
-                        this.physics_numeric_change(key.clone(), event.0 as f32, true, cx);
+                        this.set_manual_physics_input(&key, event.0 as f32, cx);
                     }
                 },
             );
             self.physics.numbers.insert(
-                field.clone(),
+                id.clone(),
                 NumberControl {
                     input,
                     number,
@@ -157,7 +148,7 @@ impl PropertiesPanel {
                 },
             );
         }
-        let control = &self.physics.numbers[&field];
+        let control = &self.physics.numbers[id];
         control.number.update(cx, |number, cx| {
             number.configure(label.clone(), options, cx)
         });
@@ -171,7 +162,7 @@ impl PropertiesPanel {
                     .update(cx, |input, cx| input.set_value(text, window, cx));
             }
         }
-        let id = format!("physics-number-{field:?}");
+        let id = format!("physics-number-Manual({id:?})");
         div()
             .id(SharedString::from(id))
             .test_support()
@@ -180,27 +171,20 @@ impl PropertiesPanel {
             .child(control.number.clone())
             .into_any_element()
     }
-    fn physics_numeric_change(
-        &mut self,
-        field: NumberField,
-        value: f32,
-        _sliding: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_manual_physics_input(&mut self, id: &str, value: f32, cx: &mut Context<Self>) {
         let Some(context) = self.physics.context else {
             return;
         };
-        if let NumberField::Manual(id) = &field {
-            let id = id.clone();
-            let result = self.owner.update(cx, |owner, cx| {
-                let result = owner.editor.set_physics_input(context.document, &id, value);
-                owner.redraw(cx);
-                result
-            });
-            self.physics.error = result.ok().and_then(Result::err).map(|e| e.to_string());
-            cx.notify();
-            return;
-        }
+        let result = self.owner.update(cx, |owner, cx| {
+            owner
+                .editor
+                .set_physics_input(context.document, id, value)?;
+            owner.request_preview();
+            owner.sync_animation_clock(cx);
+            anyhow::Ok(())
+        });
+        self.physics.error = result.ok().and_then(Result::err).map(|e| e.to_string());
+        cx.notify();
     }
     pub(super) fn physics_select(
         &mut self,

@@ -145,27 +145,18 @@ impl PropertiesPanel {
             rows.push(Row::GlueActions(target.object.clone()));
             rows.push(Row::GlueFollow(target.object.clone()));
         }
-        if target.context == zipzi_editor_core::EditingContext::Modeling
-            && matches!(
-                inspected.kind,
-                zipzi_editor_core::ObjectKind::Slot
-                    | zipzi_editor_core::ObjectKind::Skin
-                    | zipzi_editor_core::ObjectKind::ControlShape
-                    | zipzi_editor_core::ObjectKind::Mesh
-            )
-        {
-            let model = doc.skeletal_document();
-            if inspected.kind == zipzi_editor_core::ObjectKind::Skin {
-                rows.extend(super::slot_skin::RigRow::skin_rows(
-                    &model,
+        if target.context == zipzi_editor_core::EditingContext::Modeling {
+            use super::slot_skin::RigRow;
+            use zipzi_editor_core::ObjectKind;
+            match inspected.kind {
+                ObjectKind::Slot => rows.push(Row::Rig(RigRow::Color(inspected.id.clone()))),
+                ObjectKind::Skin => rows.extend(RigRow::skin_rows(
+                    &doc.skeletal_document(),
                     &inspected.id,
                     self.collapsed
                         .contains(super::slot_skin::OTHER_PLACEHOLDERS),
-                ));
-            } else if let Some(rig) = model.rig() {
-                rows.extend(super::slot_skin::RigRow::for_object(
-                    &inspected, rig, &model,
-                ));
+                )),
+                _ => {}
             }
         }
         rows.extend(super::binding::rows(doc, target));

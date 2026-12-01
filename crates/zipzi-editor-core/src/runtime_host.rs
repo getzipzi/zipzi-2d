@@ -662,6 +662,26 @@ impl HostedDraft {
             })
         })?)
     }
+    pub(crate) fn preview_properties_from_baseline(
+        &mut self,
+        run: impl FnOnce(&mut Commands<'_>) -> anyhow::Result<()>,
+        preview: &mut zipzi_core::preview::PreviewState,
+        values: zipzi_core::PreviewValues,
+    ) -> anyhow::Result<()> {
+        let (source, ()) = self.host.write().preview_from_baseline_checked(
+            self.client,
+            self.source,
+            |commands| {
+                run(commands).map_err(|e| {
+                    e.downcast::<Status>()
+                        .unwrap_or_else(|e| Status::error("EDITOR_COMMAND", e.to_string()))
+                })
+            },
+            |snapshot| preview.replace(snapshot.document(), 0, values).map(|_| ()),
+        )?;
+        self.source = source;
+        Ok(())
+    }
     pub(crate) fn preview_from_baseline<T>(
         &mut self,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T, Status>,

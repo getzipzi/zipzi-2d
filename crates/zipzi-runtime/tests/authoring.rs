@@ -740,6 +740,23 @@ fn baseline_preview_retains_the_last_valid_candidate_and_transfers_all_shapes() 
             }
         }
     }
+    let rejected = rt.preview_from_baseline_checked(
+        client,
+        draft,
+        |c| preview(c, Vec2::new(0.3, 0.4)),
+        |candidate| {
+            assert_ne!(candidate.content_id(), last.snapshot.content_id());
+            Err(zipzi_core::Status::error(
+                "INVALID_PREVIEW_FRAME",
+                "frame rejected",
+            ))
+        },
+    );
+    assert_eq!(rejected.unwrap_err().code, "INVALID_PREVIEW_FRAME");
+    assert_eq!(
+        rt.read_draft(client, draft).unwrap().snapshot.content_id(),
+        last.snapshot.content_id()
+    );
     let direct = rt.begin_draft(client, version).unwrap();
     let (direct, _) = rt
         .preview_from_baseline(client, direct, |c| preview(c, Vec2::new(0.7, 0.6)))

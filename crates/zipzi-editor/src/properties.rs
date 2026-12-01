@@ -114,6 +114,12 @@ impl FieldSpec {
                 | (FieldEditor::Color, PropertyType::Color)
                 | (FieldEditor::References, PropertyType::References)
         ));
+        if editor == FieldEditor::Color {
+            assert!(
+                binding.preview.is_some(),
+                "Color controls require a preview strategy"
+            );
+        }
         Self {
             binding,
             label,
@@ -127,6 +133,15 @@ impl FieldSpec {
             reset_color: None,
             scale: 1.,
         }
+    }
+
+    fn with_live_text(mut self) -> Self {
+        assert!(
+            self.binding.preview.is_some(),
+            "Live text requires a preview strategy"
+        );
+        self.live_text = true;
+        self
     }
 
     fn choices(mut self, searchable: bool, choices: fn(&Document) -> Vec<Choice>) -> Self {

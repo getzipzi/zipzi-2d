@@ -41,10 +41,14 @@ pub struct SlotSelection<'a> {
 struct SlotPlan {
     members: Vec<MemberPlan>,
     id: String,
-    draw_order: i32,
     bone: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SlotSetup {
+    draw_order: i32,
     color: [f32; 4],
-    setup_placeholder: Option<usize>,
+    placeholder: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +76,39 @@ struct PreparedSequenceFrame {
     page: i32,
     uvs: std::sync::Arc<[Vec2]>,
     positions: Option<Vec<Vec2>>,
+}
+
+impl SlotSetup {
+    fn new(
+        slot: &super::Slot,
+        index: usize,
+        placeholders: &HashMap<String, (usize, usize)>,
+    ) -> Result<Self, Status> {
+        if !slot.color.iter().all(|v| (0.0..=1.0).contains(v)) {
+            return Err(Status::error(
+                "INVALID_RIG",
+                format!("Invalid slot color: {}", slot.id),
+            ));
+        }
+        let placeholder = slot
+            .setup_placeholder_id
+            .as_ref()
+            .map(|id| {
+                placeholders
+                    .get(id)
+                    .filter(|(owner, _)| *owner == index)
+                    .map(|(_, key)| *key)
+                    .ok_or_else(|| {
+                        Status::error("INVALID_RIG", format!("Invalid setup placeholder: {id}"))
+                    })
+            })
+            .transpose()?;
+        Ok(Self {
+            draw_order: slot.draw_order,
+            color: slot.color,
+            placeholder,
+        })
+    }
 }
 
 impl MemberPlan {
@@ -114,6 +151,7 @@ impl RigidMeshGeometry<'_> {
 #[derive(Debug, Clone)]
 pub struct PreparedRig {
     layout: Arc<RigLayout>,
+    slot_setup: Arc<[SlotSetup]>,
     lengths: Vec<f32>,
     bones: BoneTree,
     setup_worlds: Vec<BoneWorld>,
@@ -171,7 +209,33 @@ impl PreparedRig {
             lengths[slot] = bone.length;
         }
         let bind_worlds = bones.evaluate(bones.setup())?;
-        Self::from_setup(self.layout.clone(), bones, lengths, bind_worlds)
+        Self::from_setup(
+            self.layout.clone(),
+            self.slot_setup.clone(),
+            bones,
+            lengths,
+            bind_worlds,
+        )
+    }
+
+    pub(crate) fn with_slot_setup<'a>(
+        &self,
+        edits: impl IntoIterator<Item = &'a super::Slot>,
+    ) -> Result<Self, Status> {
+        let mut next = self.clone();
+        let setup = Arc::make_mut(&mut next.slot_setup);
+        let mut selection_changed = false;
+        for slot in edits {
+            let i = self.layout.slot_indices[&slot.id];
+            let value = SlotSetup::new(slot, i, &self.layout.placeholders)?;
+            selection_changed |= value.placeholder != setup[i].placeholder;
+            setup[i] = value;
+        }
+        // A path constraint can follow a different member at setup.
+        if selection_changed && !self.layout.solvers.is_empty() {
+            next.setup_worlds = next.pose_worlds(RigPoseInput::default())?;
+        }
+        Ok(next)
     }
 
     pub(crate) fn new(
@@ -233,36 +297,21 @@ impl PreparedRig {
         let mut slot_indices = HashMap::new();
         let mut placeholders = HashMap::new();
         let mut slots = Vec::with_capacity(rig.slots.len());
+        let mut slot_setup = Vec::with_capacity(rig.slots.len());
         for (i, slot) in rig.slots.iter().enumerate() {
             slot_indices.insert(slot.id.clone(), i);
             let &bone = bone_indices
                 .get(slot.bone_id.as_str())
                 .ok_or_else(|| invalid("Unknown slot bone", &slot.bone_id))?;
-            if !slot.color.iter().all(|v| (0.0..=1.0).contains(v)) {
-                return Err(invalid("Invalid slot color", &slot.id));
-            }
             for placeholder in &slot.placeholders {
                 let index = placeholders.len();
                 placeholders.insert(placeholder.id.clone(), (i, index));
             }
-            let setup_placeholder = slot
-                .setup_placeholder_id
-                .as_ref()
-                .map(|id| {
-                    placeholders
-                        .get(id)
-                        .filter(|(owner, _)| *owner == i)
-                        .map(|(_, key)| *key)
-                        .ok_or_else(|| invalid("Invalid setup placeholder", id))
-                })
-                .transpose()?;
+            slot_setup.push(SlotSetup::new(slot, i, &placeholders)?);
             slots.push(SlotPlan {
                 members: Vec::with_capacity(slot.members.len()),
-                draw_order: slot.draw_order,
                 id: slot.id.clone(),
                 bone,
-                color: slot.color,
-                setup_placeholder,
             });
         }
         let grouped_meshes = doc.draw_order_groups().map(|groups| {
@@ -518,11 +567,12 @@ impl PreparedRig {
             setup_skins: rig.setup_skins.clone(),
         });
         let lengths = rig.bones.iter().map(|b| b.length).collect();
-        Self::from_setup(layout, bones, lengths, bind_worlds)
+        Self::from_setup(layout, slot_setup.into(), bones, lengths, bind_worlds)
     }
 
     fn from_setup(
         layout: Arc<RigLayout>,
+        slot_setup: Arc<[SlotSetup]>,
         bones: BoneTree,
         lengths: Vec<f32>,
         bind_worlds: Vec<BoneWorld>,
@@ -534,6 +584,7 @@ impl PreparedRig {
         };
         let mut prepared = Self {
             layout,
+            slot_setup,
             lengths,
             bones,
             bind_worlds,
@@ -596,7 +647,7 @@ impl PreparedRig {
             );
         }
         selected.clear();
-        selected.extend(self.layout.slots.iter().map(|s| s.setup_placeholder));
+        selected.extend(self.slot_setup.iter().map(|s| s.placeholder));
         for selection in slots {
             let &slot = self
                 .layout
@@ -990,7 +1041,7 @@ impl PreparedRig {
         out: &mut Vec<i32>,
     ) -> Result<(), Status> {
         out.clear();
-        out.extend(self.layout.slots.iter().map(|slot| slot.draw_order));
+        out.extend(self.slot_setup.iter().map(|slot| slot.draw_order));
         if let Some(channels) = channels {
             for (id, value) in &channels.draw_order {
                 let slot = self
@@ -1041,7 +1092,7 @@ impl PreparedRig {
                 }
                 let color = channels
                     .and_then(|ch| ch.colors.get(&slot.id))
-                    .unwrap_or(&slot.color);
+                    .unwrap_or(&self.slot_setup[slot_index].color);
                 d.opacity *= color[3];
                 d.visible &= d.opacity != 0.;
                 for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {

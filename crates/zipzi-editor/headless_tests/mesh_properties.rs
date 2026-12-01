@@ -447,7 +447,7 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
         assert!(!window.has_active_dialog(cx));
         assert_eq!(
             window.find("property-select-deformer_id").value(),
-            Some("Warp")
+            Some("Rotation / Warp")
         );
         let view = h.view.read(cx);
         let doc = view.editor.document().unwrap();
@@ -472,7 +472,12 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
         );
     });
     command(&h, EditorCommand::Redo, cx);
-    choose(&h, "property-select-deformer_id", "No deformer", cx);
+    choose(
+        &h,
+        "property-select-deformer_id",
+        crate::t!("properties.model_space").as_ref(),
+        cx,
+    );
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -510,8 +515,14 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
             PropertyValue::Text(String::new())
         );
         assert_eq!(doc.history_lengths(), history);
-        assert!(view.edit_error.is_some());
+        assert!(view.edit_error.is_none());
         let panel = view.dock.as_ref().unwrap().properties.read(cx);
+        assert!(
+            panel
+                .choice_labels(mesh::DEFORMER.key)
+                .iter()
+                .all(|label| label != "Rotation / Warp")
+        );
         assert_eq!(
             panel
                 .field_select(mesh::DEFORMER.key)

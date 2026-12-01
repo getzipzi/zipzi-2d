@@ -75,7 +75,7 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
     let patch = form
         .patch(selected.object.kind, timeline::MESH_X.key)
         .unwrap();
-    let token = begin_edit(&mut editor, &selected, &patch).unwrap();
+    let token = begin_edit(&mut editor, &selected, timeline::MESH_X, &patch).unwrap();
     update_edit(&mut editor, &token, &patch).unwrap();
     assert!(
         editor
@@ -218,7 +218,7 @@ fn interval_form_preserves_mixed_fields_and_previews_integer_n_and_explicit_hand
     let patch = form
         .patch(ObjectKind::Motion, timeline::FRAME_STEP.key)
         .unwrap();
-    let token = begin_edit(&mut editor, &target, &patch).unwrap();
+    let token = begin_edit(&mut editor, &target, timeline::FRAME_STEP, &patch).unwrap();
     update_edit(&mut editor, &token, &patch).unwrap();
     assert_eq!(
         editor
@@ -277,7 +277,11 @@ fn shared_form_previews_selection_values_and_rejects_stale_targets_and_releases(
     form.sync_definition(target.definition(&editor), target.values(&editor).unwrap());
     form.set_value(&timeline::VALUE, PropertyValue::Float(0.25));
     let patch = form.patch(ObjectKind::Motion, timeline::VALUE.key).unwrap();
-    let token = begin_edit(&mut editor, &target, &patch).unwrap();
+    let token = begin_edit(&mut editor, &target, timeline::VALUE, &patch).unwrap();
+    form.set_value(&timeline::TIME, PropertyValue::Float(0.5));
+    let other = form.patch(ObjectKind::Motion, timeline::TIME.key).unwrap();
+    assert!(update_edit(&mut editor, &token, &other).is_err());
+    assert!(token.owned(&editor));
     update_edit(&mut editor, &token, &patch).unwrap();
     assert_eq!(
         editor
@@ -296,7 +300,7 @@ fn shared_form_previews_selection_values_and_rejects_stale_targets_and_releases(
     token.finish(&mut editor).unwrap();
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     editor.execute(EditorCommand::Undo).unwrap();
-    let replacement = begin_edit(&mut editor, &target, &patch).unwrap();
+    let replacement = begin_edit(&mut editor, &target, timeline::VALUE, &patch).unwrap();
     token.cancel(&mut editor);
     assert!(replacement.owned(&editor));
     replacement.cancel(&mut editor);

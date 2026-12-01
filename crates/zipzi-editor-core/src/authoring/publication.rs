@@ -57,12 +57,11 @@ impl Document {
             return;
         }
         let after = self.session.document();
-        let scene = writes.records().iter().any(|r| {
-            scene_record(r.domain)
-                || (r.domain == RecordDomain::Bone
-                    && (writes.animation_inputs_changed()
-                        || before.and_then(|doc| doc.bone(&r.id)).map(|b| &b.name)
-                            != after.bone(&r.id).map(|b| &b.name)))
+        let rig_topology_changed =
+            before.is_none_or(|old| old.canvas_topology_id() != after.canvas_topology_id());
+        let scene = writes.records().iter().any(|r| match r.domain {
+            RecordDomain::Slot | RecordDomain::Bone => rig_topology_changed,
+            domain => scene_record(domain),
         }) || writes.order_changed(RecordDomain::Bone)
             || ALL_RECORD_DOMAINS
                 .iter()
@@ -156,6 +155,30 @@ fn refresh_index(
         }
         let id = &record.id;
         match record.domain {
+            RecordDomain::Bone => {
+                before
+                    .bone_record(id)
+                    .zip(after.bone_record(id))
+                    .is_some_and(|(a, b)| {
+                        a.part_id == b.part_id
+                            && a.bone.parent_id == b.bone.parent_id
+                            && a.bone.name == b.bone.name
+                            && a.skin_required == b.skin_required
+                    })
+                    && index.refresh_property_preview(
+                        after,
+                        &ObjectRef::new(ObjectKind::Bone, id),
+                        false,
+                    )
+            }
+            RecordDomain::Slot => before.slot(id).zip(after.slot(id)).is_some_and(|(a, b)| {
+                // A new setup placeholder changes a reference edge and may affect a path constraint.
+                let mut comparable = a.clone();
+                comparable.color = b.color;
+                comparable.draw_order = b.draw_order;
+                comparable == *b
+                    && index.refresh_slot_properties(after, id, a.draw_order != b.draw_order)
+            }),
             RecordDomain::Asset => {
                 before
                     .asset(id)

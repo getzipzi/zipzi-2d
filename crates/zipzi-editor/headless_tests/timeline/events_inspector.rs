@@ -183,9 +183,24 @@ fn event_text_enter_commits_once_and_same_time_events_remain_distinct(cx: &mut T
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
         window.click("property-input-event_value", cx);
-        window.input("hello", cx);
+        window.input("he", cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = notifications.clone();
+    let _observe =
+        cx.update(|cx| cx.observe(&harness.view, move |_, _| count.set(count.get() + 1)));
+    for next in ["l", "lo"] {
+        cx.update_window(harness.window, |_, window, cx| window.input(next, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        notifications.get(),
+        0,
+        "typing the event invalidated the editor owner"
+    );
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.timeline_projection().unwrap().events[0].value,

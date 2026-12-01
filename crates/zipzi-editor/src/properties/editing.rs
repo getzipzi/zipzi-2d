@@ -1,6 +1,7 @@
 //! The inspector lifecycle is shared by object and transient selection editors.
 //! The adapter preserves each domain's existing preview/undo implementation.
 use super::*;
+use zipzi_editor_core::property::PropertyPreview;
 use zipzi_editor_core::{PropertyEditToken, PropertyPatch, TimelineCandidateIdentity};
 
 #[derive(Clone, Debug)]
@@ -10,6 +11,7 @@ pub(crate) enum PreviewToken {
         target: PropertyTarget,
         context: zipzi_editor_core::EditingContextToken,
         token: TimelineCandidateIdentity,
+        field: PropertyKey,
     },
 }
 impl PreviewToken {
@@ -23,6 +25,7 @@ impl PreviewToken {
                 target,
                 context,
                 token,
+                ..
             } => {
                 editor.editing_context_token_valid(*context)
                     && editor.active_id() == Some(target.document)
@@ -248,27 +251,37 @@ impl PropertyTarget {
 pub(crate) fn begin_edit(
     editor: &mut Editor,
     target: &PropertyTarget,
+    spec: PropertySpec,
     patch: &PropertyPatch,
 ) -> anyhow::Result<PreviewToken> {
     let context = editor
         .editing_context_token()
         .ok_or_else(|| anyhow::anyhow!("Editing context changed"))?;
-    if target.timeline.is_some() {
-        anyhow::ensure!(
-            super::target(editor).as_ref() == Some(target),
-            "Selection changed"
-        );
-        let token = editor.begin_timeline_edit(target.document, "Edit motion property")?;
-        Ok(PreviewToken::Timeline {
-            target: target.clone(),
-            context,
-            token,
-        })
-    } else {
-        let (object, patch) = field_target(&target.object, &target.scope, patch);
-        editor
-            .begin_property_edit(context, object, &patch)
-            .map(PreviewToken::Object)
+    anyhow::ensure!(
+        patch.changes.contains_key(&spec.key),
+        "Property edit target changed"
+    );
+    match (spec.preview, target.timeline.is_some()) {
+        (Some(PropertyPreview::Timeline), true) => {
+            anyhow::ensure!(
+                super::target(editor).as_ref() == Some(target),
+                "Selection changed"
+            );
+            let token = editor.begin_timeline_edit(target.document, "Edit motion property")?;
+            Ok(PreviewToken::Timeline {
+                target: target.clone(),
+                context,
+                token,
+                field: spec.key,
+            })
+        }
+        (Some(PropertyPreview::Object(_, _)), false) => {
+            let (object, patch) = field_target(&target.object, &target.scope, patch);
+            editor
+                .begin_property_edit(context, object, &patch)
+                .map(PreviewToken::Object)
+        }
+        _ => anyhow::bail!("This field does not support preview on this target"),
     }
 }
 pub(crate) fn update_edit(
@@ -283,7 +296,16 @@ pub(crate) fn update_edit(
             anyhow::ensure!(owner == token.object, "Property edit target changed");
             editor.update_property_edit(token, &patch)
         }
-        PreviewToken::Timeline { target, token, .. } => {
+        PreviewToken::Timeline {
+            target,
+            token,
+            field,
+            ..
+        } => {
+            anyhow::ensure!(
+                patch.changes.len() == 1 && patch.changes.contains_key(field),
+                "Timeline property edit target changed"
+            );
             let command = target
                 .timeline
                 .as_ref()

@@ -127,6 +127,46 @@ fn draw(frame: &DrawableFrame, n: u32) -> &zipzi_core::Drawable {
     frame.drawables.iter().find(|d| d.id == id(n)).unwrap()
 }
 #[test]
+fn slot_setup_edits_share_geometry_and_match_full_evaluation() {
+    use std::sync::Arc;
+    let base = DocumentState::from_owned(setup()).unwrap();
+    let evaluate = |doc: &DocumentState| {
+        let mut out = DrawableFrame::default();
+        assert!(FrameEvaluator::default()
+            .evaluate(doc, &Default::default(), &mut out)
+            .is_ok());
+        out
+    };
+    let original = evaluate(&base);
+    let mut builder = base.builder();
+    for (priority, key, color) in [(17, Some(id(11)), [0.5; 4]), (-3, None, [1.; 4])] {
+        let mut owned = setup();
+        let slot = &mut owned.rig.as_mut().unwrap().slots[0];
+        slot.draw_order = priority;
+        slot.setup_placeholder_id = key;
+        slot.color = color;
+        builder.replace_slot(slot.clone()).unwrap();
+        let next = builder.preview().unwrap();
+        assert_eq!(next.canvas_topology_id(), base.canvas_topology_id());
+        let actual = evaluate(&next);
+        assert_eq!(actual, evaluate(&DocumentState::from_owned(owned).unwrap()));
+        assert!(Arc::ptr_eq(
+            &draw(&original, 22).indices,
+            &draw(&actual, 22).indices
+        ));
+        assert_eq!(actual.slot_draw_orders[0], priority);
+    }
+    for (key, color) in [(Some(id(14)), [1.; 4]), (None, [f32::NAN; 4])] {
+        let mut builder = base.builder();
+        let mut slot = base.slot(&id(10)).unwrap().clone();
+        slot.setup_placeholder_id = key;
+        slot.color = color;
+        builder.replace_slot(slot).unwrap();
+        assert!(builder.freeze().is_err());
+    }
+}
+
+#[test]
 fn frames_follow_slot_order_pose_skin_and_visibility_without_changing_the_snapshot() {
     let doc = DocumentState::from_owned(setup()).unwrap();
     let mut evaluator = FrameEvaluator::default();

@@ -271,7 +271,7 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     validation: CandidateValidation,
-    prepared_bone_pose: Option<crate::evaluation::PreparedEvaluation>,
+    prepared_rig_setup: Option<crate::evaluation::PreparedEvaluation>,
     failure: Option<Status>,
 }
 
@@ -295,7 +295,7 @@ impl DocumentBuilder {
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
-            prepared_bone_pose: None,
+            prepared_rig_setup: None,
             failure: None,
         }
     }
@@ -333,7 +333,7 @@ impl DocumentBuilder {
             return Err(failure.clone());
         }
         self.validation = CandidateValidation::NeedsValidation;
-        self.prepared_bone_pose = None;
+        self.prepared_rig_setup = None;
         let result = command(self);
         if let Err(failure) = &result {
             self.failure = Some(failure.clone());
@@ -518,7 +518,7 @@ impl DocumentBuilder {
             let content_id = ContentId::new();
             let share_layout = self.validation == CandidateValidation::ValidatedWithSharedLayout;
             DocumentState {
-                canvas_topology_id: if self.prepared_bone_pose.is_some()
+                canvas_topology_id: if self.prepared_rig_setup.is_some()
                     || (share_layout && !self.canvas_labels_changed(&writes))
                 {
                     self.base.canvas_topology_id
@@ -527,8 +527,8 @@ impl DocumentBuilder {
                 },
                 read_cache: if share_layout {
                     self.base.read_cache.clone()
-                } else if let Some(pose) = self.prepared_bone_pose {
-                    Arc::new(self.base.read_cache.with_bone_pose(pose))
+                } else if let Some(pose) = self.prepared_rig_setup {
+                    Arc::new(self.base.read_cache.with_rig_setup(pose))
                 } else {
                     Arc::default()
                 },
@@ -667,8 +667,8 @@ impl DocumentBuilder {
                 || this.validate_motion_payload()?
                 || this.validate_frame_payload()?;
             if !share_layout {
-                if let Some(pose) = this.prepare_bone_pose_payload()? {
-                    this.prepared_bone_pose = Some(pose);
+                if let Some(pose) = this.prepare_rig_setup_payload()? {
+                    this.prepared_rig_setup = Some(pose);
                 } else {
                     this.normalize_touched()?;
                     this.validate_attachment_layouts()?;

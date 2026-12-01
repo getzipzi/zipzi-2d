@@ -1,3 +1,5 @@
+use super::PreviewRefresh;
+use super::PropertyWrite::{BoneKeyformPose, FromBaseline};
 use super::{
     PropertyEffect, PropertyPatch, PropertyScope, PropertySpec, PropertyType, PropertyValues,
 };
@@ -17,64 +19,87 @@ pub const PARENT: PropertySpec = PropertySpec::new(
 )
 .allow_empty();
 pub const LENGTH: PropertySpec =
-    PropertySpec::new(ObjectKind::Bone, "length", "length", PropertyType::Float)
-        .affects(PropertyEffect::Properties)
-        .preview();
+    PropertySpec::new(ObjectKind::Bone, "length", "length", PropertyType::Float).preview(
+        FromBaseline,
+        PropertyEffect::Properties,
+        PreviewRefresh::Bone,
+    );
 pub const X: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Float)
-        .affects(PropertyEffect::Properties)
         .keyframed()
-        .preview();
+        .preview(
+            BoneKeyformPose,
+            PropertyEffect::Properties,
+            PreviewRefresh::Bone,
+        );
 pub const Y: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Float)
-        .affects(PropertyEffect::Properties)
         .keyframed()
-        .preview();
+        .preview(
+            BoneKeyformPose,
+            PropertyEffect::Properties,
+            PreviewRefresh::Bone,
+        );
 pub const ROTATION: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "rotation",
     "setup.rotation",
     PropertyType::Float,
 )
-.affects(PropertyEffect::Properties)
 .keyframed()
-.preview();
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const SCALE_X: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "scale_x",
     "setup.scale_x",
     PropertyType::Float,
 )
-.affects(PropertyEffect::Properties)
 .keyframed()
-.preview();
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const SCALE_Y: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "scale_y",
     "setup.scale_y",
     PropertyType::Float,
 )
-.affects(PropertyEffect::Properties)
 .keyframed()
-.preview();
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const SHEAR_X: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "shear_x",
     "setup.shear_x",
     PropertyType::Float,
 )
-.affects(PropertyEffect::Properties)
 .keyframed()
-.preview();
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const SHEAR_Y: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "shear_y",
     "setup.shear_y",
     PropertyType::Float,
 )
-.affects(PropertyEffect::Properties)
 .keyframed()
-.preview();
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const FIELDS: &[PropertySpec] = &[
     NAME,
     PARENT,
@@ -102,14 +127,19 @@ pub const VISIBLE: PropertySpec = PropertySpec::new(
     "visible",
     "display.visible",
     PropertyType::Bool,
-);
+)
+.affects(PropertyEffect::Properties);
 pub const COLOR: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "color",
     "display.rgb",
     PropertyType::Color,
 )
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const OPACITY: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "opacity",
@@ -117,9 +147,15 @@ pub const OPACITY: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(0., 1., 0.01)
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const ICON: PropertySpec =
-    PropertySpec::new(ObjectKind::Bone, "icon", "display.icon", PropertyType::Text).allow_empty();
+    PropertySpec::new(ObjectKind::Bone, "icon", "display.icon", PropertyType::Text)
+        .allow_empty()
+        .affects(PropertyEffect::Properties);
 pub const ICON_SIZE: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "icon_size",
@@ -127,14 +163,22 @@ pub const ICON_SIZE: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(0., f32::MAX as f64, 0.1)
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 pub const ICON_ROTATION: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "icon_rotation",
     "display.icon_rotation",
     PropertyType::Float,
 )
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
 
 pub(super) fn payload(record: Option<&BoneRecord>) -> Result<Value> {
     let record = record.ok_or_else(|| anyhow!("Bone no longer exists"))?;

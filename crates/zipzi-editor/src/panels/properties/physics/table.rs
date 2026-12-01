@@ -156,10 +156,7 @@ impl PropertiesPanel {
             if output {
                 cells.push(self.physics_number_control(
                     NumberField::OutputScale(i),
-                    t!("physics.scale").into_owned(),
-                    rig.outputs[i].scale,
-                    (-10000., 10000., 0.1),
-                    disabled,
+                    rig,
                     window,
                     cx,
                 ));
@@ -169,20 +166,7 @@ impl PropertiesPanel {
             } else {
                 NumberField::InputWeight(i)
             };
-            let current_weight = if output {
-                rig.outputs[i].weight
-            } else {
-                rig.inputs[i].weight
-            };
-            cells.push(self.physics_number_control(
-                weight,
-                t!("physics.weight").into_owned(),
-                current_weight,
-                (0., 100., 0.1),
-                disabled,
-                window,
-                cx,
-            ));
+            cells.push(self.physics_number_control(weight, rig, window, cx));
             cells.push(self.render_field_control(reflect, window, cx));
             let observed = if output {
                 source.parameter_id().and_then(|id| values.get(id)).copied()
@@ -227,19 +211,8 @@ impl PropertiesPanel {
                         },
                         |input| input.value.unwrap_or(parameter.default_value),
                     );
-                value = value.child(self.physics_number_control(
-                    NumberField::Manual(parameter.id.clone()),
-                    t!("physics.test_input").into_owned(),
-                    temporary,
-                    (
-                        parameter.minimum,
-                        parameter.maximum,
-                        (parameter.maximum - parameter.minimum) / 200.,
-                    ),
-                    disabled,
-                    window,
-                    cx,
-                ));
+                value = value
+                    .child(self.physics_manual_input(parameter, temporary, disabled, window, cx));
             } else {
                 value = value
                     .child(observed.map_or_else(|| "—".into(), |v| format_one_decimal(v as f64)));

@@ -121,20 +121,67 @@ fn object_schemas_have_unique_keys_and_paths_in_their_own_namespace() {
 }
 
 #[test]
-fn preview_capability_write_backend_and_effects_are_independent() {
-    let structural = PropertySpec::new(ObjectKind::Mesh, "custom", "custom", PropertyType::Float);
-    let preview = structural.preview();
-    assert!(preview.preview);
-    assert_eq!(preview.write, PropertyWrite::ReplaceObject);
-    assert_eq!(preview.effect, PropertyEffect::Structure);
-
-    let scalar = structural.scalar().affects(PropertyEffect::DrawOrder);
-    assert!(!scalar.preview);
-    assert_eq!(scalar.preview().write, PropertyWrite::ScalarPatch);
-    assert_eq!(scalar.preview().effect, PropertyEffect::DrawOrder);
-    assert_eq!(mesh::NAME.write, PropertyWrite::ReplaceObject);
-    assert_eq!(mesh::NAME.effect, PropertyEffect::Properties);
-    assert!(!mesh::NAME.preview);
+fn continuous_fields_keep_their_declared_writes_and_consumers() {
+    use crate::PanelKind::*;
+    use PreviewRefresh::Panels;
+    use PropertyWrite::*;
+    for (field, write, refresh) in [
+        (deformer::COLUMNS, FromBaseline, Panels(&[Keyforms])),
+        (deformer::BEZIER_ROWS, FromBaseline, Panels(&[Keyforms])),
+        (part::OPACITY, FromBaseline, Panels(&[Keyforms])),
+        (
+            glue::INTENSITY,
+            FromBaseline,
+            Panels(&[Glue, Keyforms, BlendShapes]),
+        ),
+        (mesh::OPACITY, ScalarPatch, Panels(&[])),
+        (
+            mesh::DRAW_ORDER,
+            ScalarPatch,
+            Panels(&[DrawOrder, Keyforms]),
+        ),
+        (
+            parameter::MINIMUM,
+            ScalarPatch,
+            Panels(&[Parameters, Keyforms]),
+        ),
+        (document::PADDING_PIXELS, ScalarPatch, Panels(&[])),
+        (
+            motion::FPS,
+            ScalarPatch,
+            Panels(&[AnimationMotions, AnimationTimeline]),
+        ),
+        (
+            expression::FADE_IN,
+            ScalarPatch,
+            Panels(&[AnimationExpressions]),
+        ),
+        (
+            animation_entry::VALUE,
+            ExpressionEntry,
+            Panels(&[AnimationExpressions]),
+        ),
+        (
+            animation_entry::REG_FADE_OUT,
+            MotionRegistration,
+            Panels(&[AnimationMotions]),
+        ),
+        (physics::RADIUS, Physics, Panels(&[AnimationPhysics])),
+        (SLOT_DRAW_ORDER, FromBaseline, Panels(&[DrawOrder])),
+        (bone::ROTATION, BoneKeyformPose, PreviewRefresh::Bone),
+    ] {
+        let mut key = field.key;
+        if field.indexed {
+            key = key.at(3);
+        }
+        assert_eq!(
+            property_spec(key).unwrap().preview,
+            Some(PropertyPreview::Object(write, refresh)),
+            "{key:?}"
+        );
+    }
+    assert_eq!(mesh::NAME.preview, None);
+    assert_eq!(SLOT_PLACEHOLDER.preview, None);
 }
 
 #[test]
@@ -144,12 +191,12 @@ fn only_pose_fields_written_to_a_bone_keyform_use_the_keyform_preview() {
         expected: PropertyValues::new(),
         changes: [(bone::X.key, PropertyValue::Float(2.))].into(),
     };
-    assert_eq!(patch.preview_write(), Some(PropertyWrite::ReplaceObject));
+    assert_eq!(patch.preview_write(), Some(PropertyWrite::FromBaseline));
     patch.scope = PropertyScope::BoneKeyform {
         binding: "binding".into(),
         samples: vec!["sample".into()],
     };
     assert_eq!(patch.preview_write(), Some(PropertyWrite::BoneKeyformPose));
     patch.changes = [(bone::LENGTH.key, PropertyValue::Float(2.))].into();
-    assert_eq!(patch.preview_write(), Some(PropertyWrite::ReplaceObject));
+    assert_eq!(patch.preview_write(), Some(PropertyWrite::FromBaseline));
 }

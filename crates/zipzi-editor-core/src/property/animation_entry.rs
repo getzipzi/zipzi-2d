@@ -1,5 +1,8 @@
 //! Stable child resource descriptors; domain edits remain typed.
+use super::PreviewRefresh::Panels;
+use super::PropertyWrite::{ExpressionEntry, MotionRegistration};
 use super::*;
+use crate::PanelKind::{AnimationExpressions, AnimationMotions};
 use zipzi_core::document::{
     ExpressionBlend, ExpressionEdit, ExpressionEntryFields, ExpressionTarget, MotionEdit,
 };
@@ -12,8 +15,11 @@ pub const REG_FADE_IN: PropertySpec = PropertySpec::new(
     PropertyType::OptionalFloat,
 )
 .range(0., f32::MAX as f64, 0.1)
-.affects(PropertyEffect::Properties)
-.preview()
+.preview(
+    MotionRegistration,
+    PropertyEffect::Properties,
+    Panels(&[AnimationMotions]),
+)
 .indexed();
 pub const REG_FADE_OUT: PropertySpec = PropertySpec::new(
     ObjectKind::MotionRegistration,
@@ -22,8 +28,11 @@ pub const REG_FADE_OUT: PropertySpec = PropertySpec::new(
     PropertyType::OptionalFloat,
 )
 .range(0., f32::MAX as f64, 0.1)
-.affects(PropertyEffect::Properties)
-.preview()
+.preview(
+    MotionRegistration,
+    PropertyEffect::Properties,
+    Panels(&[AnimationMotions]),
+)
 .indexed();
 pub const SOUND: PropertySpec = PropertySpec::new(
     ObjectKind::MotionRegistration,
@@ -50,8 +59,11 @@ pub const VALUE: PropertySpec = PropertySpec::new(
 )
 .grouped("entry")
 .indexed()
-.affects(PropertyEffect::Properties)
-.preview();
+.preview(
+    ExpressionEntry,
+    PropertyEffect::Properties,
+    Panels(&[AnimationExpressions]),
+);
 pub const BLEND: PropertySpec = PropertySpec::new(
     ObjectKind::ExpressionEntry,
     "blend",

@@ -410,7 +410,7 @@ impl DocumentBuilder {
 
     /// A setup edit keeps the admitted identities and all inputs to skinning,
     /// constraint compilation and clip validation. The pose itself is solved anew.
-    pub(super) fn prepare_bone_pose_payload(
+    pub(super) fn prepare_rig_setup_payload(
         &self,
     ) -> Result<Option<crate::evaluation::PreparedEvaluation>, Status> {
         if self.setup_touched
@@ -419,8 +419,13 @@ impl DocumentBuilder {
             || !self.roots_touched.is_empty()
             || !self.scene_initializations.is_empty()
             || self.touched.len() != 1
-            || !self.content.bones.shares_order(&self.base.content.bones)
         {
+            return Ok(None);
+        }
+        if let Some(ids) = self.touched.get(&RecordDomain::Slot) {
+            return self.prepare_slot_setup_payload(ids);
+        }
+        if !self.content.bones.shares_order(&self.base.content.bones) {
             return Ok(None);
         }
         let Some(ids) = self.touched.get(&RecordDomain::Bone) else {

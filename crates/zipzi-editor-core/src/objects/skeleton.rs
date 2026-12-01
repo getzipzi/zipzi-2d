@@ -28,6 +28,31 @@ fn same_world(value: &Value, world: &BoneWorld) -> bool {
 }
 
 impl ObjectIndex {
+    pub(crate) fn refresh_slot_properties(
+        &mut self,
+        model: &DocumentState,
+        id: &str,
+        draw_order_changed: bool,
+    ) -> bool {
+        let Some(&row) = self.structure.slots.get(&ObjectRef::new(K::Slot, id)) else {
+            return false;
+        };
+        let Some(slot) = model.slot(id) else {
+            return false;
+        };
+        let properties = &mut self.objects[row].properties;
+        if properties["setup_placeholder"].as_str() != slot.setup_placeholder_id.as_deref() {
+            return false;
+        }
+        let draw_order_changed = draw_order_changed || properties["draw_order"] != slot.draw_order;
+        properties["draw_order"] = json!(slot.draw_order);
+        properties["color"] = json!(slot.color);
+        if draw_order_changed {
+            self.draw_groups = zipzi_core::draw_order::resolved_groups(model).into();
+        }
+        true
+    }
+
     pub(in crate::objects) fn refresh_bone_properties(
         &mut self,
         model: &DocumentState,

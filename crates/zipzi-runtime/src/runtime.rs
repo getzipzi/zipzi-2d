@@ -306,7 +306,7 @@ impl Runtime {
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
     ) -> Result<(DraftSource, T)> {
-        self.preview_with(client, expected, false, run)
+        self.preview_with(client, expected, false, run, |_| Ok(()))
     }
     pub fn preview_from_baseline<T>(
         &mut self,
@@ -314,7 +314,19 @@ impl Runtime {
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
     ) -> Result<(DraftSource, T)> {
-        self.preview_with(client, expected, true, run)
+        self.preview_with(client, expected, true, run, |_| Ok(()))
+    }
+    /// Validate the frozen candidate before replacing the last accepted preview.
+    pub fn preview_from_baseline_checked<T>(
+        &mut self,
+        client: ClientId,
+        expected: DraftSource,
+        run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
+        check: impl FnOnce(&Snapshot) -> Result<()>,
+    ) -> Result<(DraftSource, T)> {
+        self.preview_with(client, expected, true, run, |candidate| {
+            check(&candidate.read_snapshot()?)
+        })
     }
     fn preview_with<T>(
         &mut self,
@@ -322,6 +334,7 @@ impl Runtime {
         expected: DraftSource,
         use_baseline: bool,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
+        check: impl FnOnce(&zipzi_sdk::PreparedPreview) -> Result<()>,
     ) -> Result<(DraftSource, T)> {
         self.admit_draft(client, expected.draft)?;
         self.source(client, expected.base)?;
@@ -337,6 +350,7 @@ impl Runtime {
             }
         }))
         .unwrap_or_else(|_| Err(error("PREVIEW_PANIC", "Preview preparation panicked")))?;
+        check(&prepared)?;
         entry.source = draft.install_preview(prepared)?;
         Ok((entry.source, value))
     }

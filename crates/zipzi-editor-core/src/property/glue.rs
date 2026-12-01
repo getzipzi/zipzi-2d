@@ -1,8 +1,11 @@
 //! Glue authoring properties. Identity, storage and editing policy live together.
+use super::PreviewRefresh::Panels;
+use super::PropertyWrite::FromBaseline;
 use super::{
     PropertyEffect, PropertyPatch, PropertyScope, PropertySpec, PropertyType, PropertyValue,
     PropertyValues,
 };
+use crate::PanelKind::{BlendShapes, Glue, Keyforms};
 use crate::{Document, ObjectKind, ObjectRef};
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::{DeltaKeyforms, PreviewValues, state::DocumentState};
@@ -24,8 +27,11 @@ pub const INTENSITY: PropertySpec = PropertySpec::new(
 )
 .range(0., 1., 0.01)
 .keyframed()
-.affects(PropertyEffect::Properties)
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    Panels(&[Glue, Keyforms, BlendShapes]),
+);
 
 pub const FIELDS: &[PropertySpec] = &[NAME, RUNTIME_ID, INTENSITY];
 

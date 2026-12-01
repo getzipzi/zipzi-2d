@@ -24,8 +24,6 @@ pub(super) struct DrawGroup {
     member_positions: Vec<usize>,
     legacy_attachment_positions: HashMap<(usize, usize), usize>,
     pub owner: usize,
-    min_order: i32,
-    max_order: i32,
     slots: Vec<usize>,
     pub items: Vec<DrawItem>,
 }
@@ -40,12 +38,16 @@ pub enum DrawingMember {
 
 impl DrawGroup {
     // An explicit pose may supply priorities outside the authored animation range.
-    pub(super) fn order_bounds(&self, frame: &crate::DrawableFrame) -> (i32, i32) {
+    pub(super) fn order_bounds(
+        &self,
+        authored: (i32, i32),
+        frame: &crate::DrawableFrame,
+    ) -> (i32, i32) {
         let bounds = self
             .slots
             .iter()
             .filter_map(|&i| frame.slot_draw_orders.get(i))
-            .fold((self.min_order, self.max_order), |(min, max), &order| {
+            .fold(authored, |(min, max), &order| {
                 (min.min(order), max.max(order))
             });
         if frame.mesh_draw_orders.is_empty() {
@@ -86,10 +88,10 @@ impl PreparedEvaluation {
 
     fn ranked_members(
         &self,
-        group: usize,
+        index: usize,
         frame: &crate::DrawableFrame,
     ) -> Vec<(DrawingMember, i32, usize)> {
-        let Some(group) = self.layout.groups.get(group) else {
+        let Some(group) = self.layout.groups.get(index) else {
             return vec![];
         };
         let mut rows: Vec<_> = group
@@ -114,7 +116,7 @@ impl PreparedEvaluation {
                 Some((member, order, tie))
             })
             .collect();
-        let (min, max) = group.order_bounds(frame);
+        let (min, max) = group.order_bounds(self.group_bounds[index], frame);
         rows.sort_unstable_by_key(|&(_, order, tie)| {
             std::cmp::Reverse((order.clamp(min, max), tie))
         });
@@ -138,7 +140,8 @@ impl PreparedEvaluation {
         }
         let target_priority = rows[to].1;
         let (_, _, tie) = rows.remove(from);
-        let (group_min, group_max) = self.layout.groups[group].order_bounds(frame);
+        let (group_min, group_max) =
+            self.layout.groups[group].order_bounds(self.group_bounds[group], frame);
         let limit = |&(_, order, _): &(DrawingMember, i32, usize)| {
             i64::from(order.clamp(group_min, group_max))
         };
@@ -164,13 +167,13 @@ impl PreparedEvaluation {
 
 pub(super) fn prepare_groups(
     doc: &impl EvaluationModel,
+    groups: &[crate::draw_order::DrawOrderGroup],
     meshes: &HashMap<String, usize>,
     part_slots: &HashMap<String, usize>,
     order_slots: &HashMap<String, usize>,
     offscreen_slots: &HashMap<String, usize>,
 ) -> Vec<DrawGroup> {
-    let groups = crate::draw_order::resolved_groups(doc);
-    let totals = crate::draw_order::descendant_counts_with_offscreens(doc, &groups);
+    let totals = crate::draw_order::descendant_counts_with_offscreens(doc, groups);
     let group_indices: HashMap<_, _> = groups
         .iter()
         .enumerate()
@@ -256,8 +259,6 @@ pub(super) fn prepare_groups(
                 member_positions,
                 legacy_attachment_positions,
                 owner: order_slots[&group.owner],
-                min_order: group.min_order,
-                max_order: group.max_order,
                 members,
                 items,
             }

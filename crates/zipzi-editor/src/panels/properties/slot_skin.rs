@@ -12,8 +12,6 @@ pub(super) const OTHER_PLACEHOLDERS: &str = "skin-other-placeholders";
 pub(super) enum RigRow {
     Color(String),
     Activation(String),
-    MeshSlot(String),
-    ReleaseMesh(String),
     Mapping {
         skin: String,
         slot: String,
@@ -22,32 +20,6 @@ pub(super) enum RigRow {
 }
 
 impl RigRow {
-    pub(super) fn for_object(
-        object: &ObjectRef,
-        rig: &Skeleton,
-        model: &DocumentState,
-    ) -> Vec<Row> {
-        match object.kind {
-            ObjectKind::Mesh => {
-                if model.slot_for_mesh(&object.id).is_some() {
-                    vec![
-                        Row::Rig(Self::MeshSlot(object.id.clone())),
-                        Row::Rig(Self::ReleaseMesh(object.id.clone())),
-                    ]
-                } else if model.mesh(&object.id).is_some_and(|mesh| {
-                    rig.slots
-                        .iter()
-                        .any(|s| rig.slot_part(&s.id) == Some(mesh.part_id.as_str()))
-                }) {
-                    vec![Row::Rig(Self::MeshSlot(object.id.clone()))]
-                } else {
-                    vec![]
-                }
-            }
-            ObjectKind::Slot => vec![Row::Rig(Self::Color(object.id.clone()))],
-            _ => vec![],
-        }
-    }
     pub(super) fn skin_rows(model: &DocumentState, id: &str, other_collapsed: bool) -> Vec<Row> {
         let Some(skin) = model.skin(id) else {
             return Vec::new();
@@ -91,8 +63,6 @@ impl RigRow {
     }
     pub(super) fn id(&self) -> String {
         match self {
-            Self::MeshSlot(id) => format!("mesh-slot-{id}"),
-            Self::ReleaseMesh(id) => format!("release-mesh-{id}"),
             Self::Color(id) => format!("slot-color-{id}"),
             Self::Activation(id) => format!("skin-activate-{id}"),
             Self::Mapping {
@@ -102,12 +72,6 @@ impl RigRow {
     }
     fn labels(&self, rig: &Skeleton) -> Option<(String, String)> {
         match self {
-            Self::MeshSlot(mesh) => Some((
-                t!("skeletal.slot").into_owned(),
-                rig.slot_member(mesh)
-                    .map(|(slot, _)| slot.name.clone())
-                    .unwrap_or_else(|| t!("skeletal.add_to_slot").into_owned()),
-            )),
             Self::Mapping {
                 skin,
                 slot,
@@ -125,7 +89,7 @@ impl RigRow {
                     .unwrap_or_else(|| mapping_default(rig, &skin.id));
                 Some((format!("{} / {}", slot.name, p.name), name))
             }
-            Self::ReleaseMesh(_) | Self::Activation(_) | Self::Color(_) => None,
+            Self::Activation(_) | Self::Color(_) => None,
         }
     }
 
@@ -134,38 +98,6 @@ impl RigRow {
             return vec![];
         };
         match self {
-            Self::MeshSlot(mesh) => {
-                let Some(m) = model.mesh(mesh) else {
-                    return vec![];
-                };
-                let mut choices = Vec::new();
-                for slot in &rig.slots {
-                    if rig.slot_part(&slot.id) != Some(m.part_id.as_str()) {
-                        continue;
-                    }
-                    let mut add = |skin: Option<&str>, label: String| {
-                        if model.slot_candidate_mapping(slot, skin).is_ok() {
-                            choices.push((
-                                label,
-                                false,
-                                RigEdit::AddMeshToSlot {
-                                    mesh: mesh.clone(),
-                                    slot: slot.id.clone(),
-                                    skin: skin.map(str::to_owned),
-                                },
-                            ));
-                        }
-                    };
-                    if rig.default_skin_id.is_none() && !rig.skins.is_empty() {
-                        for skin in &rig.skins {
-                            add(Some(&skin.id), format!("{} / {}", slot.name, skin.name));
-                        }
-                    } else {
-                        add(None, slot.name.clone());
-                    }
-                }
-                choices
-            }
             Self::Mapping {
                 skin,
                 slot,
@@ -224,7 +156,7 @@ impl RigRow {
                 }
                 choices
             }
-            Self::ReleaseMesh(_) | Self::Activation(_) | Self::Color(_) => vec![],
+            Self::Activation(_) | Self::Color(_) => vec![],
         }
     }
 }
@@ -290,23 +222,10 @@ impl PropertiesPanel {
             return div().into_any_element();
         };
         let snapshot = doc.skeletal_document();
-        let Some(rig) = snapshot.rig() else {
-            return div().into_any_element();
-        };
         let revision = doc.model_generation();
         let locked = |kind, id: &str| doc.object_state(&ObjectRef::new(kind, id)).locked();
         let row_locked = match row {
-            RigRow::MeshSlot(id) => {
-                locked(ObjectKind::Mesh, id) || snapshot.slot_for_mesh(id).is_some()
-            }
             RigRow::Color(id) => locked(ObjectKind::Slot, id),
-            RigRow::ReleaseMesh(id) => {
-                use zipzi_core::evaluation::EvaluationModel;
-                snapshot.slot_member_is_referenced(rig, id)
-                    || snapshot.slot_for_mesh(id).is_none_or(|slot| {
-                        locked(ObjectKind::Slot, &slot.id) || locked(ObjectKind::Mesh, id)
-                    })
-            }
             RigRow::Activation(id) => locked(ObjectKind::Skin, id),
             RigRow::Mapping {
                 skin,
@@ -321,7 +240,7 @@ impl PropertiesPanel {
         let disabled = row_locked || view.modal || view.editor.is_busy() || dialog;
         let owner = self.owner.clone();
         if let RigRow::Color(slot) = row {
-            let Some(slot) = rig.slots.iter().find(|s| s.id == *slot) else {
+            let Some(slot) = snapshot.slot(slot) else {
                 return div().into_any_element();
             };
             let [r, g, b, a] = slot.color;
@@ -374,29 +293,12 @@ impl PropertiesPanel {
             return compact::inline_property_row(label, ColorField::new(row.id(), &picker), cx)
                 .into_any_element();
         }
+        let Some(rig) = snapshot.rig() else {
+            return div().into_any_element();
+        };
         let button = Button::new(SharedString::from(row.id()))
             .small()
             .disabled(disabled);
-        if let RigRow::ReleaseMesh(attachment) = row {
-            let edit = RigEdit::RemoveMeshFromSlot {
-                mesh: attachment.clone(),
-            };
-            return button
-                .label(t!("skeletal.release_mesh").into_owned())
-                .on_click(move |_, window, cx| {
-                    apply(
-                        &owner,
-                        id,
-                        EditorCommand::EditRig {
-                            edit: edit.clone(),
-                            expected_revision: revision,
-                        },
-                        window,
-                        cx,
-                    );
-                })
-                .into_any_element();
-        }
         if let RigRow::Activation(skin) = row {
             let active = rig.setup_skins.contains(skin);
             let mut skins = rig.setup_skins.clone();
@@ -453,21 +355,16 @@ impl PropertiesPanel {
         let Some((label, value)) = row.labels(rig) else {
             return div().into_any_element();
         };
-        let mapping = matches!(row, RigRow::Mapping { .. });
-        let button = if mapping {
-            compact::button(button)
-                .w_full()
-                .min_w_0()
-                .justify_start()
-                .dropdown_caret(true)
-                .tooltip(value.clone())
-                .label(value)
-        } else {
-            button.label(value)
-        };
+        let button = compact::button(button)
+            .w_full()
+            .min_w_0()
+            .justify_start()
+            .dropdown_caret(true)
+            .tooltip(value.clone())
+            .label(value);
         let row = row.clone();
         let menu = button.dropdown_menu(move |menu, _, _| {
-            let mut menu = if mapping { compact::menu(menu) } else { menu };
+            let mut menu = compact::menu(menu);
             for (name, checked, edit) in row.choices(&snapshot) {
                 let owner = owner.clone();
                 menu = menu.item(PopupMenuItem::new(name).checked(checked).on_click(
@@ -487,16 +384,6 @@ impl PropertiesPanel {
             }
             menu
         });
-        if mapping {
-            compact::inline_property_row(label, menu, cx).into_any_element()
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().truncate().child(label))
-                .child(menu)
-                .into_any_element()
-        }
+        compact::inline_property_row(label, menu, cx).into_any_element()
     }
 }

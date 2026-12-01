@@ -1,10 +1,13 @@
 //! Part authoring properties, including its optional Offscreen component.
 //! Inspector paths below project the component; persisted ownership stays in Offscreen.
+use super::PreviewRefresh::Panels;
+use super::PropertyWrite::FromBaseline;
 use super::{
     PropertyEffect, PropertyKey, PropertyPatch, PropertyScope, PropertySpec, PropertyType,
     PropertyValues,
 };
 use crate::ObjectKind;
+use crate::PanelKind::{DrawOrder, Keyforms};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use zipzi_core::OffscreenLookup;
@@ -27,9 +30,7 @@ pub const DRAW_ORDER: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(-(f32::MAX as f64), f32::MAX as f64, 1.)
-.scalar()
-.affects(PropertyEffect::DrawOrder)
-.preview();
+.scalar_preview(PropertyEffect::DrawOrder, Panels(&[DrawOrder]));
 
 const fn offscreen_field(name: &'static str, path: &'static str, ty: PropertyType) -> PropertySpec {
     PropertySpec::new(ObjectKind::Part, name, path, ty).grouped("offscreen")
@@ -52,18 +53,30 @@ pub const OPACITY: PropertySpec = offscreen_field(
 )
 .range(0., f32::MAX as f64, 0.01)
 .keyframed()
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    Panels(&[Keyforms]),
+);
 pub const MULTIPLY: PropertySpec = offscreen_field(
     "offscreen_multiply",
     "offscreen.multiply",
     PropertyType::Color,
 )
 .keyframed()
-.preview();
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    Panels(&[Keyforms]),
+);
 pub const SCREEN: PropertySpec =
     offscreen_field("offscreen_screen", "offscreen.screen", PropertyType::Color)
         .keyframed()
-        .preview();
+        .preview(
+            FromBaseline,
+            PropertyEffect::Properties,
+            Panels(&[Keyforms]),
+        );
 pub const COLOR_BLEND: PropertySpec = offscreen_field(
     "offscreen_color_blend",
     "offscreen.color_blend",

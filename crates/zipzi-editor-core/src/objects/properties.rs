@@ -262,6 +262,47 @@ impl super::ObjectIndex {
     ) -> bool {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.object_index_refresh");
+        if object.kind == ObjectKind::Part {
+            let Some(&row) = self.structure.slots.get(object) else {
+                return false;
+            };
+            let Some(part) = model.part(&object.id) else {
+                return false;
+            };
+            let order = json!(part.draw_order);
+            if self.objects[row].properties["draw_order"] != order || keyform_order_changed {
+                self.objects[row].properties["draw_order"] = order;
+                self.draw_groups = zipzi_core::draw_order::resolved_groups(model).into();
+            }
+            // The inspector shows Offscreen appearance on its owning Part.
+            // A keyform write may also split a previously shared form.
+            if let Some(os) = model.offscreen_for_part(&part.id) {
+                let target = super::ObjectRef::new(ObjectKind::Offscreen, &os.id);
+                let Some(&row) = self.structure.slots.get(&target) else {
+                    return false;
+                };
+                let properties = &mut self.objects[row].properties;
+                properties["keyforms"] = json!(os.keyforms);
+                properties["part_keyform_indices"] = json!(os.part_keyform_indices);
+            }
+            return true;
+        }
+        if object.kind == ObjectKind::Deformer {
+            let Some(&row) = self.structure.slots.get(object) else {
+                return false;
+            };
+            let Some(deformer) = model.transform(&object.id) else {
+                return false;
+            };
+            // A pose/appearance edit retains the warp grid and all relation edges.
+            let properties = &mut self.objects[row].properties;
+            properties["appearance"] = json!(deformer.appearance);
+            properties["rotation"] = json!(deformer.rotation());
+            return true;
+        }
+        if object.kind == ObjectKind::Slot {
+            return self.refresh_slot_properties(model, &object.id, keyform_order_changed);
+        }
         if object.kind == ObjectKind::Bone {
             return self.refresh_bone_properties(model, object);
         }

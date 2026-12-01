@@ -122,12 +122,29 @@ impl PropertyValue {
     }
 }
 
-/// The write implementation is independent of whether a control previews it.
+/// Each continuous inspector edit has an owned candidate and explicit consumers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PropertyWrite {
-    ReplaceObject,
-    ScalarPatch,
+pub enum PropertyPreview {
+    Object(PropertyWrite, PreviewRefresh),
+    Timeline,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyWrite {
+    FromBaseline,
     BoneKeyformPose,
+    ScalarPatch,
+    MotionRegistration,
+    ExpressionEntry,
+    Physics,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewRefresh {
+    /// Refresh the viewport and these additional panels when visible.
+    Panels(&'static [crate::PanelKind]),
+    /// The selected keyform and bone tree icons have distinct consumers.
+    Bone,
 }
 
 /// Effects on editor structural projections. Core edits independently own
@@ -147,12 +164,12 @@ pub struct PropertySpec {
     group: Option<&'static str>,
     trim_text: bool,
     allow_empty: bool,
-    pub(crate) write: PropertyWrite,
     pub(crate) effect: PropertyEffect,
     pub min: f64,
     pub max: f64,
     pub step: f64,
-    pub preview: bool,
+    pub preview: Option<PropertyPreview>,
+    scalar_write: bool,
     pub readonly: bool,
     pub keyframed: bool,
     indexed: bool,
@@ -171,12 +188,12 @@ impl PropertySpec {
             group: None,
             trim_text: false,
             allow_empty: false,
-            write: PropertyWrite::ReplaceObject,
             effect: PropertyEffect::Structure,
             min: -(f32::MAX as f64),
             max: f32::MAX as f64,
             step: 0.1,
-            preview: false,
+            preview: None,
+            scalar_write: false,
             readonly: false,
             keyframed: false,
             indexed: false,
@@ -204,9 +221,30 @@ impl PropertySpec {
         self.group = Some(group);
         self
     }
-    pub const fn preview(mut self) -> Self {
-        self.preview = true;
+    pub(crate) const fn preview(
+        mut self,
+        write: PropertyWrite,
+        effect: PropertyEffect,
+        refresh: PreviewRefresh,
+    ) -> Self {
+        self.effect = effect;
+        self.scalar_write = matches!(write, PropertyWrite::ScalarPatch);
+        self.preview = Some(PropertyPreview::Object(write, refresh));
         self
+    }
+    const fn scalar_preview(self, effect: PropertyEffect, refresh: PreviewRefresh) -> Self {
+        self.preview(PropertyWrite::ScalarPatch, effect, refresh)
+    }
+    pub const fn timeline_preview(mut self) -> Self {
+        self.preview = Some(PropertyPreview::Timeline);
+        self
+    }
+
+    fn preview_write(self) -> Option<PropertyWrite> {
+        match self.preview? {
+            PropertyPreview::Object(write, _) => Some(write),
+            PropertyPreview::Timeline => None,
+        }
     }
     pub const fn readonly(mut self) -> Self {
         self.readonly = true;
@@ -222,10 +260,6 @@ impl PropertySpec {
     }
     pub const fn allow_empty(mut self) -> Self {
         self.allow_empty = true;
-        self
-    }
-    pub(crate) const fn scalar(mut self) -> Self {
-        self.write = PropertyWrite::ScalarPatch;
         self
     }
     pub(crate) const fn affects(mut self, effect: PropertyEffect) -> Self {
@@ -412,8 +446,11 @@ pub const SLOT_DRAW_ORDER: PropertySpec = PropertySpec::new(
     PropertyType::Integer,
 )
 .range(i32::MIN as f64, i32::MAX as f64, 1.)
-.affects(PropertyEffect::DrawOrder)
-.preview();
+.preview(
+    PropertyWrite::FromBaseline,
+    PropertyEffect::DrawOrder,
+    PreviewRefresh::Panels(&[crate::PanelKind::DrawOrder]),
+);
 
 pub const SLOT_PLACEHOLDER: PropertySpec = PropertySpec::new(
     ObjectKind::Slot,
@@ -580,31 +617,29 @@ impl PropertyPatch {
         }
     }
     pub(crate) fn preview_write(&self) -> Option<PropertyWrite> {
-        if matches!(self.scope, PropertyScope::BoneKeyform { .. })
-            && !self.changes.is_empty()
-            && self.changes.keys().all(|key| {
-                key.object_kind() == ObjectKind::Bone
-                    && property_spec(*key).is_some_and(|spec| spec.keyframed)
-            })
+        let mut fields = self.changes.keys();
+        let write = property_spec(*fields.next()?)?.preview_write()?;
+        if !fields
+            .all(|key| property_spec(*key).and_then(PropertySpec::preview_write) == Some(write))
         {
-            return Some(PropertyWrite::BoneKeyformPose);
+            return None;
         }
-        property_spec(*self.changes.keys().next()?).map(|spec| spec.write)
+        Some(
+            if write == PropertyWrite::BoneKeyformPose
+                && !matches!(self.scope, PropertyScope::BoneKeyform { .. })
+            {
+                PropertyWrite::FromBaseline
+            } else {
+                write
+            },
+        )
     }
 
     pub(crate) fn uses_scalar_patch(&self, kind: ObjectKind) -> bool {
-        // An empty drag update restores the committed descriptor. Keep that
-        // reset on the scalar path without serializing motion curves/geometry.
-        if self.changes.is_empty() {
-            return property_specs(kind)
-                .iter()
-                .any(|s| s.write == PropertyWrite::ScalarPatch);
-        }
-        self.changes.keys().all(|id| {
-            property_spec(*id).is_some_and(|s| {
-                s.key.object_kind() == kind && s.write == PropertyWrite::ScalarPatch
+        !self.changes.is_empty()
+            && self.changes.keys().all(|id| {
+                property_spec(*id).is_some_and(|s| s.key.object_kind() == kind && s.scalar_write)
             })
-        })
     }
 
     pub(crate) fn preserves_structure(&self) -> bool {
