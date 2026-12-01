@@ -62,10 +62,19 @@ impl ProjectImporter {
         let mut draft = DocumentState::from_owned(input)?.builder();
         let (regions, atlas_assets) = if let Some((path, atlas)) = source.atlas {
             paths.push(path);
-            (
-                resolve_atlas_regions(&draft, &atlas, &pages)?,
-                pages.values().cloned().collect(),
-            )
+            let regions = resolve_atlas_regions(&draft, &atlas, &pages)?;
+            // Whole-page regions already use the captured image coordinates. Cropping
+            // them adds a border and changes both UVs and repeat addressing.
+            let mut packed: std::collections::HashSet<_> = pages.values().cloned().collect();
+            for region in regions.values() {
+                let whole = ResolvedRegion::whole_image(region.asset_id.clone());
+                if region.repeat
+                    || (region.uvs == whole.uvs && region.trim_bounds == whole.trim_bounds)
+                {
+                    packed.remove(&region.asset_id);
+                }
+            }
+            (regions, packed)
         } else {
             (
                 pages

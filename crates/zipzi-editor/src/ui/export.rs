@@ -19,6 +19,8 @@ pub(crate) struct ExportForm {
     dialog: FormDialogState,
     invalid: Option<usize>,
     allow_loss: bool,
+    compatibility: Vec<String>,
+    blocked: bool,
     _subscriptions: Vec<Subscription>,
 }
 impl ExportForm {
@@ -40,6 +42,21 @@ impl ExportForm {
         );
         let canvas = view.editor.export_canvas(document)?;
         let revision = view.editor.document().unwrap().model_generation();
+        let snapshot = view.editor.document().unwrap().transfer_snapshot()?;
+        let (compatibility, blocked) = if format == TransferFormat::Cubism {
+            let report = snapshot.inspect_cubism()?;
+            let blocked = report.has_blocker();
+            let messages = report
+                .conversion_issues()
+                .map(|d| format!("{} · {} ({})", d.code, d.message, d.object_id))
+                .collect();
+            (messages, blocked)
+        } else {
+            match snapshot.check_export(format, false) {
+                Ok(_) => (Vec::new(), false),
+                Err(e) => (vec![format!("{} · {}", e.code, e.message)], true),
+            }
+        };
         let values = [
             canvas.settings.pixels_per_unit,
             canvas.width,
@@ -84,6 +101,8 @@ impl ExportForm {
                 dialog: FormDialogState::new(cx),
                 invalid: None,
                 allow_loss: false,
+                compatibility,
+                blocked,
                 _subscriptions: subscriptions,
             };
             state.validate(cx);
@@ -157,7 +176,12 @@ impl ExportForm {
                         }
                 })
         });
-        self.dialog.set_validation(self.draft(cx).is_ok(), true);
+        self.dialog.set_validation(
+            self.draft(cx).is_ok()
+                && !self.blocked
+                && (self.compatibility.is_empty() || self.allow_loss),
+            true,
+        );
     }
 }
 impl FormDialogView for ExportForm {
@@ -188,7 +212,6 @@ impl FormDialogView for ExportForm {
             view.redraw(cx);
             Ok::<_, anyhow::Error>(snapshot)
         })?;
-        snapshot.check_export(self.format, self.allow_loss).map_err(|s| anyhow::anyhow!("{}", s.message))?;
         let document = self.document;
         let format = self.format;
         let publish_options = TransferPublishOptions {
@@ -237,6 +260,9 @@ impl Render for ExportForm {
         if self.format == TransferFormat::Psd {
             content = content.child(div().child(t!("transfer.psd_hint").into_owned()));
         }
+        for message in &self.compatibility {
+            content = content.child(div().text_color(cx.theme().danger).child(message.clone()));
+        }
         if self.format == TransferFormat::Cubism {
             content = content.child(
                 Checkbox::new("export-allow-loss")
@@ -244,6 +270,7 @@ impl Render for ExportForm {
                     .checked(self.allow_loss)
                     .on_click(cx.listener(|this, value: &bool, _, cx| {
                         this.allow_loss = *value;
+                        this.validate(cx);
                         this.dialog.edited();
                         cx.notify();
                     })),

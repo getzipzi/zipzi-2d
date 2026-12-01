@@ -520,6 +520,7 @@ impl Runtime {
         let motion_workspace = snapshot.check_export(
             match format {
                 ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
+                ExportFormat::Spine => zipzi_project::TransferFormat::Spine,
                 ExportFormat::Cubism => zipzi_project::TransferFormat::Cubism,
             },
             allow_loss,

@@ -23,6 +23,29 @@ impl EditorView {
             return;
         }
         self.animation_anchor = None;
+        if command.id == CommandId::ExportSpine {
+            let result = self
+                .editor
+                .document()
+                .unwrap()
+                .transfer_snapshot()
+                .and_then(|snapshot| {
+                    snapshot.check_export(TransferFormat::Spine, false)?;
+                    Ok(snapshot)
+                });
+            match result {
+                Ok(snapshot) => self.pick_export(
+                    id,
+                    TransferFormat::Spine,
+                    snapshot,
+                    Default::default(),
+                    window,
+                    cx,
+                ),
+                Err(e) => self.set_edit_error(e.to_string(), cx),
+            }
+            return;
+        }
         let format = match command.id {
             CommandId::ExportRuntime => TransferFormat::Runtime,
             CommandId::ExportPsd => TransferFormat::Psd,

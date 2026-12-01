@@ -105,7 +105,11 @@ pub fn build(doc: &DocumentState) -> Result<SpineExport, Status> {
         let mesh = doc.mesh(id).unwrap();
         doc.slot_member(id).is_none() && mesh.parent_id.is_none() && mesh.skinning.is_none()
     });
-    let synthetic = roots.len() != 1 || model_space;
+    let synthetic = roots.len() != 1
+        || model_space
+        || roots
+            .first()
+            .is_some_and(|b| rig.skin_required.contains(&b.id));
     let root = if synthetic {
         format!("root-{}", doc.id())
     } else {
@@ -194,16 +198,14 @@ pub fn build(doc: &DocumentState) -> Result<SpineExport, Status> {
             } else {
                 m.name.clone()
             };
+            let owner = doc
+                .hierarchy_order()
+                .mesh_bone_owners
+                .get(id)
+                .filter(|owner| !rig.skin_required.contains(owner));
             let bone = doc
                 .bone(m.parent())
-                .or_else(|| {
-                    m.skinning.as_ref().and_then(|s| {
-                        s.vertices
-                            .iter()
-                            .flat_map(|v| &v.influences)
-                            .find_map(|i| doc.bone(&i.bind.bone_id))
-                    })
-                })
+                .or_else(|| owner.and_then(|id| doc.bone(id)))
                 .map_or(root.as_str(), |b| b.name.as_str());
             slot_defs.insert(
                 id.clone(),

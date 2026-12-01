@@ -7854,6 +7854,12 @@
           "form": "unit",
           "name": "cubism",
           "rust_name": "Cubism"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "spine",
+          "rust_name": "Spine"
         }
       ]
     },

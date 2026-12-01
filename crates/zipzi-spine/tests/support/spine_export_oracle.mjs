@@ -1,0 +1,58 @@
+// Compare the same animation in the official runtime before and after Zipzi export.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { loadRuntime } from "./spine_runtime.mjs";
+
+const [source, exported, scratch] = process.argv.slice(2);
+const api = await loadRuntime(scratch);
+function load(stem) {
+    const atlas = new api.TextureAtlas(fs.readFileSync(stem + ".atlas", "utf8"));
+    const data = new api.SkeletonJson(new api.AtlasAttachmentLoader(atlas))
+        .readSkeletonData(JSON.parse(fs.readFileSync(stem + ".json", "utf8")));
+    return { data, skeleton: new api.Skeleton(data), state: new api.AnimationState(new api.AnimationStateData(data)) };
+}
+function sample(actor) {
+    const {skeleton} = actor;
+    const bones = Object.fromEntries(skeleton.bones.map(b => {
+        const {worldX, worldY, a, b: yx, c, d} = b.appliedPose;
+        return [b.data.name, [worldX,worldY,a,yx,c,d]];
+    }));
+    const slots = skeleton.drawOrder.appliedPose.map(slot => {
+        const {attachment, color} = slot.appliedPose;
+        const xy = [];
+        if (attachment instanceof api.MeshAttachment) {
+            attachment.computeWorldVertices(skeleton, slot, 0, attachment.worldVerticesLength, xy, 0, 2);
+        } else if (attachment instanceof api.RegionAttachment) {
+            attachment.computeWorldVertices(slot, attachment.getOffsets(slot.appliedPose), xy, 0, 2);
+        }
+        const vertices = [];
+        const uv = xy.length ? attachment.sequence.getUVs(0) : [];
+        for (let i = 0; i < xy.length; i += 2) vertices.push([uv[i], uv[i+1], xy[i], xy[i+1]]);
+        vertices.sort((a,b) => a[0]-b[0] || a[1]-b[1]);
+        return {name:slot.data.name, attachment:attachment?.name, tint:[color.r,color.g,color.b,color.a], vertices};
+    });
+    return {bones, slots};
+}
+function compare(a,b,label) {
+    if (typeof a === "number") {
+        assert.ok(Math.abs(a-b) <= 2e-4, `${label}: ${a} != ${b}`);
+    } else if (a && typeof a === "object") {
+        assert.deepEqual(Object.keys(a).sort(),Object.keys(b).sort(),label);
+        for (const k of Object.keys(a)) compare(a[k],b[k],label + "/" + k);
+    } else assert.equal(b,a,label);
+}
+const actors = [load(source),load(exported)];
+for (const actor of actors) actor.skeleton.updateWorldTransform(api.Physics.pose);
+compare(sample(actors[0]),sample(actors[1]),"setup");
+assert.equal(actors[0].data.animations[0].duration,actors[1].data.animations[0].duration);
+for (const actor of actors) actor.state.setAnimation(0, "move", false);
+for (let frame = 0; frame <= 60; frame++) {
+    for (const {skeleton,state} of actors) {
+        const dt = frame ? 1/60 : 0;
+        skeleton.update(dt);
+        state.update(dt);
+        state.apply(skeleton);
+        skeleton.updateWorldTransform(api.Physics.update);
+    }
+    compare(sample(actors[0]),sample(actors[1]),"frame " + frame);
+}

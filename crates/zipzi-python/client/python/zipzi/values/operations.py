@@ -106,6 +106,7 @@ class ExportFormat(StrEnum):
     """
     RUNTIME = 'runtime'
     CUBISM = 'cubism'
+    SPINE = 'spine'
 
 class ImportFormat(StrEnum):
     """ImportFormat choices.

@@ -49,6 +49,7 @@ pub enum CommandId {
     ExportRuntime,
     #[serde(rename = "file.export-cubism")]
     ExportCubism,
+    ExportSpine,
     #[serde(rename = "file.export-psd")]
     ExportPsd,
     #[serde(rename = "file.save")]
@@ -388,6 +389,7 @@ specs![
     (ImportPsd, "menu.import_psd", Window, false, []),
     (ImportCubism, "menu.import_cubism", Window, false, []),
     (ExportRuntime, "menu.export_runtime", Document, false, []),
+    (ExportSpine, "menu.export_spine", Document, false, []),
     (ExportCubism, "menu.export_cubism", Document, false, []),
     (ExportPsd, "menu.export_psd", Document, false, []),
     (Save, "menu.save", Window, false, ["secondary-s"]),

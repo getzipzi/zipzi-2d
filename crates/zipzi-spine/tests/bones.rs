@@ -151,6 +151,7 @@ fn region_import_resolves_trim_uv_skin_keys_and_preserves_draft_on_failure() {
     }]))
     .unwrap();
     let region = ResolvedRegion {
+        repeat: false,
         asset_id: asset.into(),
         trim_bounds: [0.25, 0.5, 1., 1.],
         uvs: [

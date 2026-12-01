@@ -167,6 +167,52 @@ pub struct ExportPlan {
     source: zipzi_core::state::ContentId,
 }
 impl ExportPlan {
+    pub(crate) fn from_spine(
+        doc: &DocumentState,
+        resources: &crate::ResourceView,
+        protected_paths: &[PathBuf],
+        export: &zipzi_spine::export::SpineExport,
+    ) -> Result<Self, Status> {
+        let mut files = BTreeMap::new();
+        let mut add = |name: &str, kind, bytes: Vec<u8>| {
+            let sha256 = crate::content_sha256(&bytes);
+            files.insert(
+                name.to_owned(),
+                ExportFile {
+                    kind,
+                    bytes,
+                    sha256,
+                },
+            );
+        };
+        add(
+            "skeleton.json",
+            ExportFileKind::Model,
+            export.skeleton.as_bytes().to_vec(),
+        );
+        add(
+            "skeleton.atlas",
+            ExportFileKind::Attachment,
+            export.atlas.as_bytes().to_vec(),
+        );
+        let mut references = Vec::new();
+        for (filename, id) in &export.images {
+            let image =
+                resources.read_asset(doc.asset(id).expect("export planned a frozen image"))?;
+            add(filename, ExportFileKind::Texture, image.bytes);
+            references.push(PackageReference {
+                from: "skeleton.atlas".into(),
+                to: filename.clone(),
+            });
+        }
+        Ok(Self {
+            files,
+            report: serde_json::json!({"format":"spine-4.3","playback":export.playback}),
+            source_paths: protected_paths.to_vec(),
+            references,
+            source: doc.content_id(),
+        })
+    }
     pub fn report(&self) -> &Value {
         &self.report
     }

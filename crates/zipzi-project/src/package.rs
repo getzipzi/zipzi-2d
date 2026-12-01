@@ -147,15 +147,21 @@ fn publish_plan_with_filesystem(
         .map(|(path, file)| (path, file.sha256()))
         .collect::<std::collections::BTreeMap<_, _>>());
     report["runtime_validation"] = validation.runtime.report_value().into();
-    report["framework_model3_loader_validation"] = validation.model3_loader.report_value().into();
-    report["framework_animation_validation"] = validation.animation.report_value().into();
-    report["framework_render_validation"] = validation.render.report_value().into();
-    let directories = validate_package_paths(
+    if report["format"] != "spine-4.3" {
+        report["framework_model3_loader_validation"] =
+            validation.model3_loader.report_value().into();
+        report["framework_animation_validation"] = validation.animation.report_value().into();
+        report["framework_render_validation"] = validation.render.report_value().into();
+    }
+    let mut directories = validate_package_paths(
         plan.files
             .keys()
             .map(String::as_str)
             .chain(["export-report.json"]),
     )?;
+    if report["format"] == "spine-4.3" {
+        directories.remove("textures");
+    }
     fs::create_dir_all(parent).map_err(io::io_error)?;
     let _lock = io::lock(parent)?;
     io::reject_symlink(&destination)?;
@@ -250,7 +256,7 @@ fn validate_package_paths<'a>(
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeSet<String>, Status> {
     let mut files = BTreeSet::new();
-    let mut directories = BTreeSet::from(["textures".to_string()]);
+    let mut directories = BTreeSet::from(["textures".to_owned()]);
     for path in paths {
         if !zipzi_core::document::valid_attachment_path(path) || !files.insert(path.to_lowercase())
         {

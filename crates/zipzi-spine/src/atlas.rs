@@ -52,6 +52,7 @@ fn region(
     fields: &Fields<'_>,
     asset: &str,
     page: [u32; 2],
+    repeat: bool,
 ) -> Result<ResolvedRegion, Status> {
     let get = |key| {
         fields
@@ -110,6 +111,7 @@ fn region(
     ];
     uvs.rotate_left(turn);
     Ok(ResolvedRegion {
+        repeat,
         asset_id: asset.to_owned(),
         uvs,
         trim_bounds: [
@@ -144,8 +146,8 @@ pub fn resolve_atlas_regions(
             }
             lines.next();
         }
-        if let Some((asset, size)) = page {
-            let r = region(name, &fields, asset, size)?;
+        if let Some((asset, size, repeat)) = page {
+            let r = region(name, &fields, asset, size, repeat)?;
             if result.insert(name.to_owned(), r).is_some() {
                 return Err(invalid(name, "ambiguous atlas region name"));
             }
@@ -168,7 +170,7 @@ pub fn resolve_atlas_regions(
             if size.contains(&0) {
                 return Err(invalid(name, "zero atlas dimension"));
             }
-            page = Some((id.as_str(), size));
+            page = Some((id.as_str(), size, fields.get("repeat") == Some(&"xy")));
         }
     }
     Ok(result)

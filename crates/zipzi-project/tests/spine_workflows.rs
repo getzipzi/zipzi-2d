@@ -774,3 +774,125 @@ fn char000202_merged_draw_order_matches_original() {
     assert!(remapped > 0);
     eprintln!("{remapped} mesh key entries");
 }
+
+#[test]
+fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = import_actor(dir.path());
+    let mut child = source.document.rig().unwrap().bones[1].clone();
+    child.name = "Edited elbow".into();
+    let mut edit = source.document.builder();
+    edit.replace_bone(child, None).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let path = dir.path().join("saved.zipzi");
+    io.save(&doc, &source.resources, &path, None, || true)
+        .unwrap();
+    let saved = io.load(&path, || true).unwrap();
+    let snapshot = || {
+        TransferSnapshot::new(
+            saved.document.clone(),
+            saved.resources.clone(),
+            vec![path.clone()],
+        )
+        .unwrap()
+    };
+    let output = dir.path().join("export");
+    let export = || snapshot().publish(TransferFormat::Spine, &output);
+    snapshot()
+        .check_export(TransferFormat::Spine, false)
+        .unwrap();
+    export().unwrap();
+    let read = |file: &str| fs::read(output.join(file)).unwrap();
+    let original = read("skeleton.json");
+    let report = read("export-report.json");
+    export().unwrap();
+    assert_eq!(original, read("skeleton.json"));
+    assert_eq!(report, read("export-report.json"));
+    let imported = ProjectImporter::default()
+        .import_spine(&output.join("skeleton.json"))
+        .unwrap();
+    assert_eq!(
+        imported.document.rig().unwrap().bones[1].name,
+        "Edited elbow"
+    );
+    let find_motion = |doc: &DocumentState| doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let (before, after) = (
+        find_motion(&saved.document),
+        find_motion(&imported.document),
+    );
+    assert_eq!(before.name, after.name);
+    assert_eq!(before.duration, after.duration);
+    assert_eq!(before.events[0].skeletal, after.events[0].skeletal);
+    fs::write(output.join("notes.txt"), "keep").unwrap();
+    assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+    assert_eq!(original, read("skeleton.json"));
+    assert_eq!(report, read("export-report.json"));
+    assert_eq!(read("notes.txt"), b"keep");
+}
+
+#[test]
+#[ignore = "requires the local official Spine 4.3 TypeScript runtime and Node 24+"]
+fn published_spine_constraints_deform_appearance_and_order_match_official_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(
+            2,
+            2,
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ]
+            .into(),
+        )
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(dir.path().join("tile.png"), png).unwrap();
+    fs::write(
+        dir.path().join("actor.atlas"),
+        "tile.png\nsize: 2,2\nrepeat: xy\ntile\nbounds: 0,0,2,2\n",
+    )
+    .unwrap();
+    let mut actor: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/spine_compat/export/ordered-constraints.json"
+    ))
+    .unwrap();
+    let sprite = &mut actor["skins"][0]["attachments"]["sprite"]["tile"];
+    *sprite = json!({"type":"mesh","path":"tile","uvs":[0,0,1.5,0,0,1],"triangles":[0,1,2],"hull":3,
+        "vertices":[2,0,14,4,0.25,4,2,4,0.75,1,4,3,4,1,1,4,2,5,1]});
+    let motion = &mut actor["animations"]["move"];
+    motion["attachments"] =
+        json!({"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[0,2,1,3]}]}}}});
+    motion["slots"] = json!({"sprite":{"rgba":[{"color":"ff0000ff"},{"time":1,"color":"00ff00ff"}],"attachment":[{"name":"tile"},{"time":0.25},{"time":0.5,"name":"tile"}]}});
+    motion["drawOrder"] =
+        json!([{"time":0.25,"offsets":[{"slot":"guide","offset":1}]},{"time":0.5}]);
+    let file = dir.path().join("actor.json");
+    fs::write(&file, actor.to_string()).unwrap();
+    let imported = importer.import_spine(&file).unwrap();
+    let out = dir.path().join("export");
+    TransferSnapshot::new(
+        imported.document,
+        imported.resources,
+        imported.protected_paths,
+    )
+    .unwrap()
+    .publish(TransferFormat::Spine, &out)
+    .unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let result = std::process::Command::new("node")
+        .current_dir(&root)
+        .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+        .arg(dir.path().join("actor"))
+        .arg(out.join("skeleton"))
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}

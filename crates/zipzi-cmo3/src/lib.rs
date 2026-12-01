@@ -73,6 +73,11 @@ pub struct Cmo3Report {
     pub diagnostics: Vec<Cmo3Diagnostic>,
 }
 impl Cmo3Report {
+    pub fn conversion_issues(&self) -> impl Iterator<Item = &Cmo3Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.severity != DiagnosticSeverity::Info)
+    }
     pub fn has_blocker(&self) -> bool {
         self.diagnostics
             .iter()

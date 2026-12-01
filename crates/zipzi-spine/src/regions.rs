@@ -15,12 +15,15 @@ pub struct ResolvedRegion {
     /// Visible [left, bottom, right, top] fractions of the untrimmed source image.
     pub trim_bounds: [f32; 4],
     pub uvs: [Vec2; 4],
+    /// Both texture axes repeat across this page.
+    pub repeat: bool,
 }
 
 impl ResolvedRegion {
     pub fn whole_image(asset_id: String) -> Self {
         Self {
             asset_id,
+            repeat: false,
             trim_bounds: [0., 0., 1., 1.],
             uvs: [
                 Vec2::new(0., 0.),
@@ -611,7 +614,7 @@ pub(super) fn build_normalized_setup(
                         .map(|weights| std::sync::Arc::new(weights.into())),
                     triangles: geometry.triangles,
                     blend_mode: blend_modes[i],
-                    texture_repeat: Some(false),
+                    texture_repeat: Some(region.repeat),
                     appearance: Appearance {
                         opacity,
                         multiply: [red, green, blue],

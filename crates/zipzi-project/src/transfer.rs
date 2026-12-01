@@ -12,6 +12,7 @@ pub enum TransferFormat {
     Runtime,
     Cubism,
     Psd,
+    Spine,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,15 +26,14 @@ pub struct TransferSnapshot {
     document: DocumentState,
     resources: crate::ResourceView,
     protected_paths: Vec<PathBuf>,
+    spine: std::sync::OnceLock<Result<zipzi_spine::export::SpineExport, Status>>,
 }
 fn codec(e: zipzi_cmo3::Cmo3Error) -> Status {
     Status::error(
         "CUBISM_TRANSFER",
         match e {
             zipzi_cmo3::Cmo3Error::Unsupported(report) => report
-                .diagnostics
-                .iter()
-                .filter(|d| d.severity != zipzi_cmo3::DiagnosticSeverity::Info)
+                .conversion_issues()
                 .map(|d| format!("{}: {} ({})", d.code, d.message, d.object_id))
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -116,11 +116,27 @@ impl TransferSnapshot {
             document,
             resources,
             protected_paths,
+            spine: Default::default(),
         })
     }
 
     pub fn document(&self) -> &DocumentState {
         &self.document
+    }
+    fn spine(&self) -> Result<&zipzi_spine::export::SpineExport, Status> {
+        self.spine
+            .get_or_init(|| zipzi_spine::export::build(&self.document))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+    pub fn inspect_cubism(&self) -> Result<zipzi_cmo3::Cmo3Report, Status> {
+        let doc = &self.document;
+        if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
+            zipzi_cmo3::inspect_export(doc)
+        } else {
+            zipzi_cmo3::inspect_cubism(doc)
+        }
+        .map_err(codec)
     }
     /// Inspect conversion losses before reserving a job or choosing a destination.
     pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
@@ -133,18 +149,13 @@ impl TransferSnapshot {
                 Ok(estimate.estimated_workspace_bytes)
             }
             TransferFormat::Cubism => {
-                let report =
-                    if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
-                        zipzi_cmo3::inspect_export(doc)
-                    } else {
-                        zipzi_cmo3::inspect_cubism(doc)
-                    }
-                    .map_err(codec)?;
+                let report = self.inspect_cubism()?;
                 if report.has_blocker() || (!allow_loss && report.has_loss()) {
                     return Err(codec(zipzi_cmo3::Cmo3Error::Unsupported(report)));
                 }
                 Ok(0)
             }
+            TransferFormat::Spine => self.spine().map(|_| 0),
             TransferFormat::Psd => Ok(0),
         }
     }
@@ -190,6 +201,15 @@ impl TransferSnapshot {
             }
         }
         match format {
+            TransferFormat::Spine => {
+                let plan = crate::package::ExportPlan::from_spine(
+                    &self.document,
+                    &self.resources,
+                    &self.protected_paths,
+                    self.spine()?,
+                )?;
+                crate::package::publish_managed_export_plan(&plan, destination)
+            }
             TransferFormat::Psd => {
                 let psd_error =
                     |e: zipzi_moc3_psd::Error| Status::error("PSD_EXPORT", e.to_string());

@@ -222,9 +222,10 @@ impl EditorView {
                 CommandId::ImportSpine => self.import(ImportKind::Spine, window, cx),
                 CommandId::ImportPsd => self.import(ImportKind::Psd, window, cx),
                 CommandId::ImportCubism => self.import(ImportKind::Cubism, window, cx),
-                CommandId::ExportRuntime | CommandId::ExportCubism | CommandId::ExportPsd => {
-                    self.open_export(command, window, cx)
-                }
+                CommandId::ExportRuntime
+                | CommandId::ExportCubism
+                | CommandId::ExportSpine
+                | CommandId::ExportPsd => self.open_export(command, window, cx),
                 CommandId::Save => self.save(false, window, cx),
                 CommandId::SaveAs => self.save(true, window, cx),
                 CommandId::Close => self.close_active(window, cx),
