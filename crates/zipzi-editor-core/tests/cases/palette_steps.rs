@@ -351,6 +351,24 @@ fn bone_tree_edges_reorder_actual_siblings_and_inside_changes_parent() -> anyhow
     assert!(first_node.children.iter().any(|n| n.id == last.id));
     assert!(movement(&mut doc, first, last, P::Inside).is_err());
     doc.undo()?;
+    let history = doc.history_lengths();
+    let same_part = doc.plan_palette_move(PaletteMove {
+        projection: V::Organization,
+        sources: vec![last.clone()],
+        target: Some(part.clone()),
+        position: P::Inside,
+    })?;
+    assert!(same_part.is_noop());
+    doc.execute_palette_move(&same_part)?;
+    assert_eq!(doc.history_lengths(), history);
+    assert_eq!(
+        doc.skeletal_document()
+            .bone(&last.id)
+            .unwrap()
+            .parent_id
+            .as_ref(),
+        Some(&root.id)
+    );
     assert_eq!(
         children(&doc),
         [slot.id.clone(), last.id.clone(), first.id.clone()]

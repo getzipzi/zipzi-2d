@@ -1436,6 +1436,34 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
 }
 
 #[test]
+fn slot_editor_state_opens_from_v43_and_survives_current_save() {
+    let actor = actor_without_slot_members("timed-tracks.json");
+    let slot = &actor.document.slot_order()[0];
+    let archive = native_bytes_with_resources(&actor.document, &actor.resources);
+    let flags = json!({"objects": {(slot): {"locked": true, "hidden_in_editor": true}}});
+    let mut v42 = v42_project_json(&archive);
+    v42["document"]["editor_state"] = flags.clone();
+    assert_eq!(
+        load_native(&replace_project_json(&archive, &v42))
+            .unwrap_err()
+            .code,
+        "INVALID_EDITOR_STATE"
+    );
+    let mut v43 = project_json(&archive);
+    v43["format_version"] = 43.into();
+    v43["document"]["editor_state"] = flags;
+    let loaded = load_native_with_resources(&replace_project_json(&archive, &v43)).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    assert_eq!(
+        project_json(&saved)["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    let reopened = load_native(&saved).unwrap();
+    let state = reopened.editor_state().get(slot);
+    assert!(state.locked && state.hidden_in_editor);
+}
+
+#[test]
 fn legacy_skeletal_attachment_tables_are_rejected_while_empty_tables_roundtrip() {
     let actor = actor_without_slot_members("neutral-tint.json");
     let archive = native_bytes_with_resources(&actor.document, &actor.resources);

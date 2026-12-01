@@ -500,6 +500,9 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         )?;
     }
     builder.replace_mesh(weighted)?;
+    let mut order = builder.hierarchy_order().clone();
+    order.mesh_bone_owners.insert(mesh.clone(), root.clone());
+    builder.set_hierarchy_order(order)?;
     session = AuthoringSession::new(zipzi_sdk::Snapshot::new(
         builder.freeze()?.state,
         session.snapshot().resources().clone(),
@@ -517,9 +520,22 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         c.move_bone_subtree(&root, target.clone().into(), None)
     })?;
     session.publish(complete.prepare("Move all influencing bones")?)?;
+    let moved = session.snapshot().document();
+    let reopened = archive::load_native(&archive::native_bytes(moved))?;
+    for doc in [moved, &reopened] {
+        assert_eq!(doc.mesh(&mesh).unwrap().part_id, target);
+        assert_eq!(
+            doc.hierarchy_layout(zipzi_core::document::HierarchyProjection::Bone)
+                .parent(&mesh),
+            Some(root.as_str())
+        );
+    }
+    session.undo(session.version())?;
+    let restored = session.snapshot().document();
+    assert_eq!(restored.mesh(&mesh).unwrap().part_id, source);
     assert_eq!(
-        session.snapshot().document().mesh(&mesh).unwrap().part_id,
-        target
+        restored.hierarchy_order().mesh_bone_owners.get(&mesh),
+        Some(&root)
     );
     Ok(())
 }

@@ -352,7 +352,13 @@ impl Document {
                 .ok_or_else(|| anyhow!("Missing bone"))?;
             let (part, target) = match (&request.target, request.projection) {
                 (Some(part), PaletteProjection::Organization) if part.kind == ObjectKind::Part => {
-                    (part.id.as_str(), None)
+                    let parent = current
+                        .bone
+                        .parent_id
+                        .as_ref()
+                        .filter(|_| part.id == current.part_id.as_str())
+                        .map(|id| ObjectRef::new(ObjectKind::Bone, id));
+                    (part.id.as_str(), parent)
                 }
                 (Some(bone), _) if bone.kind == ObjectKind::Bone => {
                     let target = model

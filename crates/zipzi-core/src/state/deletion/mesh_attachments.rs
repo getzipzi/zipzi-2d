@@ -79,19 +79,21 @@ impl Model<'_> {
         let Some(rig) = self.content.rig else {
             return Ok(());
         };
-        let attachments: HashSet<_> = rig
-            .slots
-            .iter()
-            .flat_map(|slot| &slot.members)
-            .filter_map(|member| match member {
-                crate::skeleton::SlotMember::Mesh { mesh_id, .. }
-                    if removed.contains_key(&object(DeletionKind::Mesh, mesh_id)) =>
-                {
-                    Some(mesh_id.as_str())
+        let mut attachments = HashSet::new();
+        for slot in &rig.slots {
+            let locked = self.editor_state().get(&slot.id).locked;
+            for mesh in slot.members.iter().filter_map(|member| member.mesh_id()) {
+                if removed_meshes.contains(mesh) {
+                    attachments.insert(mesh);
+                    if locked {
+                        report.blockers.push(DeletionLock {
+                            object: object(DeletionKind::Mesh, mesh),
+                            source_id: slot.id.clone(),
+                        });
+                    }
                 }
-                _ => None,
-            })
-            .collect();
+            }
+        }
         if attachments.is_empty() {
             return Ok(());
         }

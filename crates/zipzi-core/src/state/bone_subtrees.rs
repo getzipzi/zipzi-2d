@@ -37,6 +37,9 @@ impl DocumentBuilder {
         self.write(|this| {
             let records = this.bone_subtree(id)?;
             this.authoring_unlocked(records[0].part_id.as_str())?;
+            if let Some(parent) = &records[0].bone.parent_id {
+                this.authoring_unlocked(parent)?;
+            }
             let mut copies = HashMap::new();
             for mut record in records {
                 let original = record.bone.id.clone();

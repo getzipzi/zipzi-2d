@@ -417,7 +417,7 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
         [id(21)]
     );
     assert!(deleted.mesh(&id(21)).is_some());
-    for locked in [2, 20] {
+    for locked in [2, 10, 20] {
         let mut edit = doc.builder();
         let mut flags = doc.editor_state().clone();
         flags.objects.entry(id(locked)).or_default().locked = true;
@@ -433,7 +433,49 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
             .iter()
             .any(|b| b.source_id == id(locked)));
         assert!(edit.freeze().unwrap().writes.is_empty());
+        let error = locked_doc
+            .builder()
+            .edit_deletion(&request, Default::default(), &Default::default())
+            .unwrap_err();
+        assert_eq!(
+            (error.code.as_str(), error.message),
+            ("OBJECT_LOCKED", id(locked))
+        );
     }
+}
+
+#[test]
+fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication() {
+    use zipzi_core::document::HierarchyProjection;
+    let mut input = setup();
+    input.rig.as_mut().unwrap().bones.push(bone(7, Some(6), 1.));
+    let doc = DocumentState::from_owned(input).unwrap();
+    let mut flags = doc.editor_state().clone();
+    flags.objects.entry(id(6)).or_default().locked = true;
+    let mut builder = doc.builder();
+    builder.set_editor_state(flags).unwrap();
+    let locked = builder.freeze().unwrap().state;
+    let reorder = |doc: &DocumentState| {
+        let mut builder = doc.builder();
+        builder.reorder_siblings(HierarchyProjection::Deformer, &[id(20)], &id(22), false)?;
+        builder.freeze()
+    };
+    let error = reorder(&locked).unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message),
+        ("OBJECT_LOCKED", id(6))
+    );
+    assert!(!reorder(&doc).unwrap().writes.is_empty());
+
+    let error = locked.builder().duplicate_bone_subtree(&id(7)).unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message),
+        ("OBJECT_LOCKED", id(6))
+    );
+    let mut builder = doc.builder();
+    let copy = builder.duplicate_bone_subtree(&id(7)).unwrap();
+    let duplicated = builder.freeze().unwrap().state;
+    assert_eq!(duplicated.bone(&copy).unwrap().parent_id, Some(id(6)));
 }
 
 #[test]

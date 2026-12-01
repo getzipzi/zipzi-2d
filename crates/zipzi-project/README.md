@@ -73,7 +73,8 @@ Document v44 persists independent sibling order for the Part, Deformer and Bone 
 Part and Deformer order can include Bones interleaved with scene objects.
 Bone Tree order is stored in `hierarchy_order.skeleton` and leaves Slot draw priorities intact.
 
-Document v43 stores all motion tracks in one `tracks` array. Each record has a
+Document v43 supports Slot visibility and locks in `editor_state.objects`.
+It stores all motion tracks in one `tracks` array. Each record has a
 `kind` and a stable `id`. Target-keyed records carry the target ID directly.
 Curves retain their relative execution order. `track_order` retains the explicit
 display order of ordinary curves. The optional clip-level `binding_name`

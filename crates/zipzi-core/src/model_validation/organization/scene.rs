@@ -96,8 +96,14 @@ impl Model<'_> {
         };
         if members(&original) != members(&order) || !plan.delta.parents.is_empty() {
             let mut hierarchy = self.hierarchy_order().clone();
-            for (id, _) in &plan.delta.parents {
-                hierarchy.mesh_bone_owners.remove(id);
+            for (id, new_part) in &plan.delta.parents {
+                if hierarchy
+                    .mesh_bone_owners
+                    .get(id)
+                    .is_some_and(|bone| self.bone_part(bone) != Some(new_part.as_str()))
+                {
+                    hierarchy.mesh_bone_owners.remove(id);
+                }
             }
             hierarchy.organization = order;
             plan.delta.hierarchy = Some(hierarchy);

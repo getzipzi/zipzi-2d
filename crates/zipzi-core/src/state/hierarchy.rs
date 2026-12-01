@@ -382,6 +382,11 @@ impl DocumentBuilder {
                 }
             }
             let layout = HierarchyLayout::new(&this.content, projection);
+            if projection == HierarchyProjection::Deformer {
+                if let Some(parent) = layout.parent(anchor) {
+                    this.authoring_unlocked(parent)?;
+                }
+            }
             let Some(next) = layout.reordered(ids, anchor, after)? else {
                 return Ok(());
             };

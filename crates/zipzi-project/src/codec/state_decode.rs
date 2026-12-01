@@ -128,6 +128,21 @@ pub(super) fn decode_wire<
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 43 {
+        let slots = input
+            .rig
+            .as_ref()
+            .map_or(&input.skeletal.slots, |rig| &rig.slots);
+        if slots
+            .iter()
+            .any(|slot| input.editor_state.objects.contains_key(&slot.id))
+        {
+            return Err(Status::error(
+                "INVALID_EDITOR_STATE",
+                "Slot editor state requires document v43",
+            ));
+        }
+    }
     if version < 44 {
         let bone_ids: std::collections::HashSet<_> = input
             .skeletal
