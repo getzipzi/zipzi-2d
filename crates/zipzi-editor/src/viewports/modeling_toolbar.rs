@@ -28,32 +28,6 @@ pub(super) fn render_secondary(
     if state.editor.manual_for_viewport(canvas.viewport) {
         return render_mesh_edit_bar(canvas, &owner, modal, cx);
     }
-    if canvas
-        .binding(&state.editor)
-        .is_some_and(|binding| state.editor.bone_chain_active_for(binding))
-    {
-        let title = t!(CommandId::DrawBoneChain.spec().label);
-        return div()
-            .absolute()
-            .top_0()
-            .w_full()
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .id("create-bones-title")
-                    .test_support()
-                    .aria_label(title.clone())
-                    .relative()
-                    .px(compact::rem(SECONDARY.end_padding() + 4.))
-                    .py(compact::rem(4.))
-                    .text_size(compact::rem(compact::BODY))
-                    .text_color(cx.theme().foreground)
-                    .child(SECONDARY.background(cx))
-                    .child(title),
-            )
-            .into_any_element();
-    }
     // Glue tool first exposes the canvas labels. Brush controls belong to the
     // selected Glue and must not cover the labels before a target is chosen.
     if state.editor.active_tool() == ToolId::Glue && !state.editor.glue_editing_weights() {

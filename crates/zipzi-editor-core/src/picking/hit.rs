@@ -468,18 +468,26 @@ impl CanvasScene {
             }
             hit => hit.map(|(_, _, _, target)| target),
         };
-        // The first Mesh in each selection tier keeps its compositing order.
-        let mesh_hit = self
-            .mesh_hits(t.to_model(point))
-            .into_iter()
-            .map(|id| ObjectRef::new(K::Mesh, id))
-            .filter(|object| !locks.is_locked(object))
-            .min_by_key(|object| !selection.contains(object));
+        let mesh_hit = self.selectable_mesh_at(t.to_model(point), selection, locks);
         match mesh_hit {
             Some(object) if selection.contains(&object) => Some(HitTarget::Object(object)),
             mesh_hit => control_hit.or_else(|| mesh_hit.map(HitTarget::Object)),
         }
     }
+    /// Prefer an already selected Mesh at the pointer, preserving draw order within each tier.
+    pub(crate) fn selectable_mesh_at(
+        &self,
+        point: crate::ModelPoint,
+        selection: &[ObjectRef],
+        locks: &crate::ObjectStateIndex,
+    ) -> Option<ObjectRef> {
+        self.mesh_hits(point)
+            .into_iter()
+            .map(|id| ObjectRef::new(K::Mesh, id))
+            .filter(|object| !locks.is_locked(object))
+            .min_by_key(|object| !selection.contains(object))
+    }
+
     pub fn candidates(
         &self,
         point: ViewportPoint,

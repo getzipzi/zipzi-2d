@@ -325,12 +325,27 @@ impl ViewportSurface {
                     .document()
                     .and_then(|doc| doc.context().selection.clone())
             });
+            // Mouse-up carries the current key state even if Cmd/Ctrl changed during capture.
+            if matches!(input, CanvasInput::Up { .. })
+                && self.interaction.is_some_and(|t| {
+                    t.kind == zipzi_editor_core::ViewportInteractionKind::CreateBone
+                })
+            {
+                owner
+                    .editor
+                    .sync_bone_pick_modifier(crate::settings::primary_modifier(modifiers));
+            }
             let result = match input {
                 CanvasInput::BrushResizeDown { point } => {
                     let modifiers = window.modifiers();
                     owner
                         .editor
-                        .update_canvas_modifiers(binding, modifiers.shift, modifiers.alt)
+                        .update_canvas_modifiers(
+                            binding,
+                            modifiers.shift,
+                            modifiers.alt,
+                            crate::settings::primary_modifier(modifiers),
+                        )
                         .and_then(|_| owner.editor.begin_brush_size_gesture(binding, point))
                 }
                 CanvasInput::Down {
@@ -360,7 +375,12 @@ impl ViewportSurface {
                     let modifiers = window.modifiers();
                     owner
                         .editor
-                        .update_canvas_modifiers(binding, modifiers.shift, modifiers.alt)
+                        .update_canvas_modifiers(
+                            binding,
+                            modifiers.shift,
+                            modifiers.alt,
+                            crate::settings::primary_modifier(modifiers),
+                        )
                         .and_then(|_| owner.editor.hover_canvas(binding, Some(point)))
                         .map(|_| Default::default())
                 }
@@ -370,7 +390,12 @@ impl ViewportSurface {
                     .map(|_| Default::default()),
                 CanvasInput::ModifiersChanged { shift, alt } => owner
                     .editor
-                    .update_canvas_modifiers(binding, shift, alt)
+                    .update_canvas_modifiers(
+                        binding,
+                        shift,
+                        alt,
+                        crate::settings::primary_modifier(modifiers),
+                    )
                     .map(|_| Default::default()),
                 _ => return,
             };
@@ -412,7 +437,14 @@ impl ViewportSurface {
                                     && Some(selected) != previous.as_ref()
                             })
                     });
-                    if pose_move
+                    if !update.model_changed
+                        && ((moving && owner.editor.bone_chain_active_for(binding))
+                            || previous.into_iter().chain(self.interaction).any(|token| {
+                                token.kind == zipzi_editor_core::ViewportInteractionKind::CreateBone
+                            }))
+                    {
+                        App::notify(cx, surface_id);
+                    } else if pose_move
                         && self.interaction == pose
                         && pending_pose_edit
                             == owner

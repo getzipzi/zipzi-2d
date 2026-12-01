@@ -102,15 +102,19 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     )?;
     mesh.part_id = part.id;
     editor.set_bone_chain_tool(modeling, true)?;
-    for target in [
+    for segment in [
         ModelPoint { x: -50., y: -10. },
         ModelPoint { x: -10., y: -10. },
         ModelPoint { x: 40., y: -10. },
-    ] {
+    ]
+    .windows(2)
+    {
         let frame = editor.preview_for(modeling)?.canvas.unwrap();
-        let point = frame.transform.to_viewport(target);
+        let start = frame.transform.to_viewport(segment[0]);
+        let end = frame.transform.to_viewport(segment[1]);
         assert!(editor.present_frame(frame));
-        press(&mut editor, modeling, point)?;
+        let token = press(&mut editor, modeling, start)?.capture.unwrap();
+        release(&mut editor, token, end)?;
     }
     editor.set_bone_chain_tool(modeling, false)?;
     let forearm = editor

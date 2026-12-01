@@ -168,6 +168,8 @@ pub struct OverlaySnapshot {
     /// Selected bone outlines use a stronger stroke.
     pub rotation_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub bones: Vec<OverlayBone>,
+    /// From each visible child root to its visible parent tip in Create Bones.
+    pub bone_parent_links: Vec<(ViewportPoint, ViewportPoint)>,
     pub rotation_bones: Vec<OverlayRotationBone>,
     pub rotation_length_adjusting: bool,
     pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
@@ -349,6 +351,15 @@ impl ToolController {
     }
 
     pub fn overlay(&self, document: &Document, frame: &CanvasFrame) -> OverlaySnapshot {
+        self.overlay_for_mode(document, frame, None)
+    }
+
+    pub(crate) fn overlay_for_mode(
+        &self,
+        document: &Document,
+        frame: &CanvasFrame,
+        create_bones: Option<&crate::viewport::BoneChain>,
+    ) -> OverlaySnapshot {
         if let Some(manual) = &self.manual {
             return manual.overlay(document, frame, self.shift, self.alt);
         }
@@ -396,6 +407,7 @@ impl ToolController {
                     }
                 }
             }
+            let mut endpoints = std::collections::HashMap::new();
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
                 let selected = selected_bones.contains(object);
@@ -403,12 +415,19 @@ impl ToolController {
                     && scene.in_isolation_scope(object)
                     && states.state(object).visible()
                 {
-                    out.bones.push(bone.overlay(
+                    let shape = bone.overlay(
                         t,
                         selected,
                         hovered_target.as_ref().map(HitTarget::object) == Some(object),
-                    ));
+                    );
+                    if create_bones.is_some() {
+                        endpoints.insert(bone.object.id.as_str(), (shape.origin, shape.tip));
+                    }
+                    out.bones.push(shape);
                 }
+            }
+            if let Some(chain) = create_bones {
+                chain.add_parent_links(frame, &endpoints, &mut out);
             }
         }
         out.glue_labels = self.glue_labels(document, frame);

@@ -17,6 +17,7 @@ pub(crate) struct CanvasSkeleton {
 }
 #[derive(Debug)]
 pub(crate) struct CanvasBone {
+    pub parent_id: Option<String>,
     pub object: ObjectRef,
     pub local: zipzi_core::skeleton::BoneLocal,
     pub length: f32,
@@ -155,6 +156,7 @@ impl CanvasSkeleton {
                     };
                 let effect = constraint_effect(body_order);
                 Some(CanvasBone {
+                    parent_id: bone.parent_id.clone(),
                     object: ObjectRef::new(K::Bone, &bone.id),
                     local,
                     length: bone.length,

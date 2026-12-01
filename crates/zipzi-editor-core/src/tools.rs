@@ -12,7 +12,7 @@ mod input;
 mod lasso;
 mod manual_mesh;
 mod overlay;
-mod region;
+pub(crate) mod region;
 mod select;
 mod transform_constraints;
 pub use brush_select::{BrushSelectionSettings, BrushShape};
@@ -37,6 +37,8 @@ pub use overlay::{
     OverlayMeshStyle, OverlayRotationBone, OverlaySelectionBrush, OverlaySelectionWeights,
     OverlaySnapshot, OverlayVertex, OverlayVertexKind,
 };
+
+pub(crate) const SELECTION_DRAG_DISTANCE: f32 = 3.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToolId {
@@ -116,6 +118,16 @@ impl ToolController {
         self.hovered = None;
         self.hovered_binding = None;
         self.pointer = None;
+    }
+    pub(crate) fn set_object_hover(
+        &mut self,
+        binding: crate::ViewportBinding,
+        point: Option<ViewportPoint>,
+        object: Option<ObjectRef>,
+    ) {
+        self.pointer = point.map(|p| (binding, p));
+        self.hovered_binding = point.map(|_| binding);
+        self.hovered = object.map(HitTarget::Object);
     }
     pub(crate) fn mesh_vertex_drag(&self) -> bool {
         self.manual.is_none()

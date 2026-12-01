@@ -379,15 +379,25 @@ impl Render for ViewportSurface {
             panning: self.navigation.pan.is_some(),
             hand_tool,
         });
-        if self.kind == zipzi_editor_core::ViewportKind::Animation
-            && state.editor.cursor_physics_active()
+        let creation_cursor = !hand_tool
+            && !crate::settings::primary_modifier(window.modifiers())
+            && generation_panel.is_none()
+            && self
+                .binding(&state.editor)
+                .is_some_and(|binding| state.editor.bone_chain_active_for(binding));
+        if (creation_cursor
+            || (self.kind == zipzi_editor_core::ViewportKind::Animation
+                && state.editor.cursor_physics_active()))
             && !modal
             && !state.editor.is_busy()
             && self.navigation.pan.is_none()
         {
-            cursor_feedback.cursor = Some(crate::tool_cursors::ToolCursor::Standard(
-                CursorStyle::Crosshair,
-            ));
+            let style = if creation_cursor && overlay.bones.iter().any(|bone| bone.hovered) {
+                CursorStyle::Arrow
+            } else {
+                CursorStyle::Crosshair
+            };
+            cursor_feedback.cursor = Some(crate::tool_cursors::ToolCursor::Standard(style));
         }
         if cursor_feedback.hide_selection_brush {
             overlay.selection_brush = None;

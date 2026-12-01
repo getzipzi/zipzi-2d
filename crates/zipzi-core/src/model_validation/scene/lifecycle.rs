@@ -25,7 +25,9 @@ impl Model<'_> {
         }
         if let Some(parent) = &parent_id {
             if self.get_transform(parent).is_none() {
-                check(self.validate_bone_owner(parent, part_id.as_deref().unwrap_or(""), &id))?;
+                let required_part = (!matches!(object, SceneCreate::Mesh { .. }))
+                    .then(|| part_id.as_deref().unwrap_or(""));
+                check(self.validate_bone_owner(parent, required_part, &id))?;
                 if !matches!(object, SceneCreate::Warp { .. } | SceneCreate::Mesh { .. }) {
                     return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", &id));
                 }

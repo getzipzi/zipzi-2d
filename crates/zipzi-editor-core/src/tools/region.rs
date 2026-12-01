@@ -8,7 +8,7 @@ use anyhow::Result;
 use std::{collections::HashSet, hash::Hash};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SelectionOperation {
+pub(crate) enum SelectionOperation {
     Replace,
     Add,
     Remove,
@@ -23,7 +23,7 @@ impl SelectionOperation {
             Self::Replace
         }
     }
-    pub(super) fn apply<T: Eq + Hash + Clone>(self, selected: &mut Vec<T>, hits: Vec<T>) {
+    pub(crate) fn apply<T: Eq + Hash + Clone>(self, selected: &mut Vec<T>, hits: Vec<T>) {
         match self {
             Self::Replace => *selected = hits,
             Self::Add => {
@@ -71,7 +71,7 @@ pub(super) fn select_click(
     Ok(())
 }
 
-pub(super) struct SelectionRegion<'a> {
+pub(crate) struct SelectionRegion<'a> {
     bounds: [f32; 4],
     polygon: Option<&'a [ViewportPoint]>,
 }
@@ -133,6 +133,30 @@ impl<'a> SelectionRegion<'a> {
             a = b;
         }
         inside
+    }
+}
+
+impl CanvasScene {
+    pub(crate) fn meshes_in_region(
+        &self,
+        transform: ViewportTransform,
+        locks: &ObjectStateIndex,
+        region: Option<&SelectionRegion<'_>>,
+    ) -> Vec<ObjectRef> {
+        self.meshes
+            .iter()
+            .filter(|mesh| {
+                self.mesh_visible(&mesh.id)
+                    && !locks.is_locked(&ObjectRef::new(ObjectKind::Mesh, &mesh.id))
+                    && !mesh.vertices.is_empty()
+                    && region.is_none_or(|r| {
+                        mesh.vertices
+                            .iter()
+                            .all(|(_, p)| r.contains(transform.to_viewport(*p)))
+                    })
+            })
+            .map(|mesh| ObjectRef::new(ObjectKind::Mesh, &mesh.id))
+            .collect()
     }
 }
 
@@ -306,21 +330,7 @@ impl RegionSelection<'_> {
                 .collect();
             operation.apply(components, hits);
         } else {
-            let hits = self
-                .scene
-                .meshes
-                .iter()
-                .filter(|mesh| {
-                    !locks.is_locked(&ObjectRef::new(ObjectKind::Mesh, &mesh.id))
-                        && self.scene.mesh_visible(&mesh.id)
-                        && !mesh.vertices.is_empty()
-                        && mesh
-                            .vertices
-                            .iter()
-                            .all(|(_, p)| contains(self.transform.to_viewport(*p)))
-                })
-                .map(|mesh| ObjectRef::new(ObjectKind::Mesh, &mesh.id))
-                .collect();
+            let hits = self.scene.meshes_in_region(self.transform, &locks, region);
             let mut selection = document.context().selections.clone();
             operation.apply(&mut selection, hits);
             document.select_objects(selection)?;

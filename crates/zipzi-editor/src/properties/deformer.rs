@@ -118,6 +118,11 @@ pub(super) fn parent_choices(
             .map(|edge| edge.target.id.as_str())
     };
     let source_part = part_owner(object);
+    let requires_same_part = object.kind == ObjectKind::Deformer
+        || index.outgoing(object).any(|edge| {
+            edge.kind == zipzi_editor_core::RelationKind::RigParent
+                && edge.target.kind == ObjectKind::Slot
+        });
     let choices: Vec<_> = document
         .palette_move_destinations(PaletteProjection::Deformation)
         .unwrap_or_default()
@@ -127,7 +132,7 @@ pub(super) fn parent_choices(
                 .object
                 .as_ref()
                 .filter(|o| o.kind == ObjectKind::Bone)
-                && (!allow_bones || part_owner(bone) != source_part)
+                && (!allow_bones || (requires_same_part && part_owner(bone) != source_part))
             {
                 return None;
             }
@@ -349,17 +354,19 @@ mod tests {
                 .unwrap(),
         );
         let warp = create(&mut doc, SceneObjectType::Warp, std::slice::from_ref(&part))?;
+        let other_warp = create(&mut doc, SceneObjectType::Warp, &[])?;
         let rotation = create(&mut doc, SceneObjectType::Rotation, &[])?;
         let mesh = create(&mut doc, SceneObjectType::Mesh, std::slice::from_ref(&part))?;
         let other = create(&mut doc, SceneObjectType::Mesh, &[])?;
         for (object, field, visible) in [
             (&warp, PARENT.key, true),
+            (&other_warp, PARENT.key, false),
             (&rotation, PARENT.key, false),
             (&mesh, zipzi_editor_core::property::mesh::DEFORMER.key, true),
             (
                 &other,
                 zipzi_editor_core::property::mesh::DEFORMER.key,
-                false,
+                true,
             ),
         ] {
             assert_eq!(

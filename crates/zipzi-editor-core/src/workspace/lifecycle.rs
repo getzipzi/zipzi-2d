@@ -117,10 +117,11 @@ impl Editor {
         self.editing_context_token() == Some(token)
     }
     pub fn end_editing(&mut self, document: DocumentId, reason: EditingLifecycle) -> Result<()> {
-        if self
-            .bone_chain
-            .as_ref()
-            .is_some_and(|chain| chain.binding.document == document)
+        if reason != EditingLifecycle::WindowDeactivated
+            && self
+                .bone_chain
+                .as_ref()
+                .is_some_and(|chain| chain.document == document)
         {
             self.bone_chain = None;
         }
@@ -129,6 +130,7 @@ impl Editor {
                 && matches!(
                     token.kind,
                     crate::ViewportInteractionKind::CursorPreview
+                        | crate::ViewportInteractionKind::CreateBone
                         | crate::ViewportInteractionKind::Pose
                 )
         }) {
@@ -177,6 +179,9 @@ impl Editor {
             // Losing OS focus releases gestures, but keeps dialog drafts in the
             // same document context. Their version guards still apply on return.
             if reason == EditingLifecycle::WindowDeactivated {
+                if let Some(session) = self.active_session_mut() {
+                    session.modeling.tools.clear_hover();
+                }
                 self.context_generation += 1;
             } else {
                 self.advance_editing_context();

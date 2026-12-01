@@ -1398,6 +1398,15 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     }
     let doc = draft.freeze().unwrap().state;
 
+    let mut rigid = doc.mesh(&id(30)).unwrap().clone();
+    rigid.parent_id = Some(zipzi_core::SpaceParentId::Bone(id(5)));
+    let mut draft = doc.builder();
+    draft.replace_mesh(rigid).unwrap();
+    let cross_part = draft.freeze().unwrap().state;
+    let mut draft = cross_part.builder();
+    draft.add_mesh_member(&id(42), &id(30)).unwrap();
+    assert_eq!(draft.freeze().unwrap_err().code, "BONE_PARENT_PART_MISMATCH");
+
     let mut weighted = doc.mesh(&id(30)).unwrap().clone();
     weighted.skinning = Some(std::sync::Arc::new(MeshSkinning::from(
         weighted

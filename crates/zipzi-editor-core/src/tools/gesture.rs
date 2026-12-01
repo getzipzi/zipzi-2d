@@ -139,7 +139,8 @@ impl Gesture {
         );
         let press = self.press_mut();
         press.current = point;
-        press.dragged |= crate::picking::distance2(press.point, point) >= 9.;
+        press.dragged |=
+            crate::picking::distance2(press.point, point) >= super::SELECTION_DRAG_DISTANCE.powi(2);
         match self {
             Self::Select(_) => Ok(false),
             Self::Inflate(_) => Ok(false),

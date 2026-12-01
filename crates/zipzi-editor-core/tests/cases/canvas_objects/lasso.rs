@@ -132,7 +132,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
     crate::support::pointer_input(&mut editor, CanvasInput::Up { point })?;
     shown(&mut editor)?;
     editor.hover_canvas(frame.version.binding, Some(point))?;
-    editor.update_canvas_modifiers(frame.version.binding, true, false)?;
+    editor.update_canvas_modifiers(frame.version.binding, true, false, false)?;
     assert_eq!(
         editor.overlay().selection_operation,
         Some(CanvasSelectionOperation::Toggle)
@@ -176,7 +176,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
     crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;
     let frame = shown(&mut editor)?;
     editor.hover_canvas(frame.version.binding, Some(point))?;
-    editor.update_canvas_modifiers(frame.version.binding, false, true)?;
+    editor.update_canvas_modifiers(frame.version.binding, false, true, false)?;
     assert_eq!(
         editor.overlay().selection_operation,
         Some(CanvasSelectionOperation::Remove)

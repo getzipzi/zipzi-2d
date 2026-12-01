@@ -13,6 +13,7 @@ pub const GLUE_WEIGHT_A: u32 = 0xf54e59;
 pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
 const BONE_SHAFT_OPACITY: f32 = 0.9;
 const BONE_CONTROL_OPACITY: f32 = 0.8;
+const BONE_PARENT_LINK_COLOR: Color = [0.92, 0.25, 0.25, 0.9];
 const BONE_HANDLE: u32 = 0xff0000;
 const PIVOT_RIM_FRACTION: f32 = 0.30;
 const ICON_FACE_OPACITY: f32 = 0.45;
@@ -395,6 +396,7 @@ impl CanvasDrawList {
                 1.,
                 false,
             );
+            b.dashes(&overlay.bone_parent_links, 1., BONE_PARENT_LINK_COLOR);
             b.bones(&bones, BoneLayer::Normal);
             for d in &overlay.deformers {
                 let opacity = if d.outline_only {
@@ -689,6 +691,12 @@ impl CanvasDrawList {
                 [0.; 4],
             );
         }
+        if options.lines {
+            // Keep the arrow visible even when the parent tip coincides with a joint.
+            for &(child_root, parent_tip) in &overlay.bone_parent_links {
+                b.bone_parent_arrowhead(child_root, parent_tip);
+            }
+        }
         let handle = rgb_color(BONE_HANDLE, 1.);
         if let Some(ring) = overlay.bone_ring {
             if options.lines {
@@ -980,6 +988,25 @@ impl Builder {
                 self.line(a, b, width, color);
             }
         }
+    }
+    fn bone_parent_arrowhead(&mut self, child: ViewportPoint, tip: ViewportPoint) {
+        let dx = tip.x - child.x;
+        let dy = tip.y - child.y;
+        let distance = dx.hypot(dy);
+        if !distance.is_finite() || distance == 0. {
+            return;
+        }
+        // Cap the head in screen pixels and leave at least half of a short link for the shaft.
+        let scale = (distance * 0.5).min(6.) / distance;
+        let (back_x, back_y) = (dx * scale, dy * scale);
+        let base = [tip.x - back_x, tip.y - back_y];
+        let (side_x, side_y) = (-back_y * 0.5, back_x * 0.5);
+        self.triangle(
+            pt(tip),
+            [base[0] + side_x, base[1] + side_y],
+            [base[0] - side_x, base[1] - side_y],
+            BONE_PARENT_LINK_COLOR,
+        );
     }
     fn bones(&mut self, bones: &[BoneGeometry<'_>], layer: BoneLayer) {
         let mut controls = Vec::new();

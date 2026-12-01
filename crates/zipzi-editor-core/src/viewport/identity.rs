@@ -152,6 +152,13 @@ impl Editor {
         {
             self.cancel_viewport_interaction(token);
         }
+        if self
+            .bone_chain
+            .as_ref()
+            .is_some_and(|chain| chain.viewport == viewport)
+        {
+            self.bone_chain = None;
+        }
         if let Some(entry) = self.viewports.registrations.remove(&viewport) {
             if self.viewports.primary.get(&entry.kind) == Some(&viewport) {
                 self.viewports.primary.remove(&entry.kind);
@@ -236,15 +243,18 @@ impl Editor {
             .active_id()
             .filter(|_| !self.is_busy() && !self.exiting());
         self.viewports.refresh(document);
-        if self
-            .bone_chain
-            .as_ref()
-            .is_some_and(|chain| !self.bone_chain_active_for(chain.binding))
-        {
+        if self.bone_chain.as_ref().is_some_and(|chain| {
+            Some(chain.document) != document
+                || self
+                    .viewport_binding(chain.viewport)
+                    .is_some_and(|binding| !self.bone_chain_active_for(binding))
+        }) {
             self.bone_chain = None;
         }
         if let Some(token) = self.viewport_interaction.filter(|token| {
             !self.viewport_binding_valid(token.binding)
+                || (token.kind == ViewportInteractionKind::CreateBone
+                    && !self.bone_chain_active_for(token.binding))
                 || (token.kind == ViewportInteractionKind::Pose
                     && !self.pose_interaction_valid(*token))
         }) {

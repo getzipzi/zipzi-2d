@@ -107,13 +107,19 @@ impl Editor {
         self.displayed_modeling_frame(binding)
             .zip(self.active_session())
             .map_or_else(Default::default, |(frame, session)| {
-                let mut overlay = session.overlay(frame);
                 if self.bone_chain_active_for(binding) {
+                    let mut overlay = session.modeling.tools.overlay_for_mode(
+                        &session.document,
+                        frame,
+                        self.bone_chain.as_ref(),
+                    );
                     self.add_bone_chain_overlay(frame, &mut overlay);
+                    overlay
                 } else {
+                    let mut overlay = session.overlay(frame);
                     self.add_modeling_pose_overlay(frame, &mut overlay);
+                    overlay
                 }
-                overlay
             })
     }
     pub fn canvas_hover_hint(&self) -> Option<String> {
@@ -302,9 +308,23 @@ impl Editor {
         {
             return false;
         }
+        // The pointer can stay on the new bone's tip after release, or on a bone
+        // removed by Undo. Pick against the image that is about to be displayed.
+        let hover = session.modeling.tools.pointer.filter(|(owner, _)| {
+            *owner == binding
+                && self.bone_chain_active_for(binding)
+                && !self.viewport_interaction_active()
+                && presentation.modeling.as_ref().is_none_or(|shown| {
+                    shown.version.scene != frame.version.scene
+                        || shown.version.viewport != frame.version.viewport
+                })
+        });
         self.viewport_presentation_mut(binding.viewport)
             .unwrap()
             .modeling = Some(frame);
+        if let Some((_, point)) = hover {
+            self.hover_bone_chain(binding, Some(point));
+        }
         true
     }
 }

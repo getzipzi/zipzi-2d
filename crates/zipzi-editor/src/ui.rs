@@ -38,7 +38,12 @@ impl EditorView {
         };
         if self
             .editor
-            .update_canvas_modifiers(binding, event.modifiers.shift, event.modifiers.alt)
+            .update_canvas_modifiers(
+                binding,
+                event.modifiers.shift,
+                event.modifiers.alt,
+                crate::settings::primary_modifier(event.modifiers),
+            )
             .is_ok()
         {
             self.sync_viewport_notice(cx);

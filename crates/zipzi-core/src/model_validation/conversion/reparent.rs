@@ -502,11 +502,14 @@ impl Model<'_> {
         }
         if let Some(rig) = self.content.rig {
             for a in rig.members() {
-                if changing.iter().any(|id| a.mesh_id() == Some(id.as_str()))
-                    && (a.has_frame_positions()
-                        || crate::evaluation::EvaluationModel::member_has_animated_positions(
-                            self, a,
-                        ))
+                let Some(mesh_id) = a
+                    .mesh_id()
+                    .filter(|mesh| changing.iter().any(|id| id == mesh))
+                else {
+                    continue;
+                };
+                if a.has_frame_positions()
+                    || crate::evaluation::EvaluationModel::member_has_animated_positions(self, a)
                 {
                     return Err(Status::error(
                         "ATTACHMENT_OWNS_GEOMETRY",
@@ -516,20 +519,28 @@ impl Model<'_> {
                         ),
                     ));
                 }
+                if let Some(owner) = self.bone_part(&edit.parent_id) {
+                    if self
+                        .get_mesh(mesh_id)
+                        .is_some_and(|mesh| mesh.part_id != owner)
+                    {
+                        return Err(Status::error("BONE_PARENT_PART_MISMATCH", mesh_id));
+                    }
+                }
             }
         }
         if self.bone_part(&edit.parent_id).is_some() {
             for id in &changing {
-                let part = if let Some(mesh) = self.get_mesh(id) {
-                    mesh.part_id.as_str()
-                } else {
-                    let transform = self.get_transform(id).unwrap();
+                if let Some(transform) = self.get_transform(id) {
                     if transform.warp().is_none() {
                         return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", id));
                     }
-                    transform.part()
-                };
-                require_ok(self.validate_bone_owner(&edit.parent_id, part, id))?;
+                    require_ok(self.validate_bone_owner(
+                        &edit.parent_id,
+                        Some(transform.part()),
+                        id,
+                    ))?;
+                }
             }
         }
         let context = self.validate_reparent_context(edit, &changing)?;

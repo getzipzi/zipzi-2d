@@ -347,7 +347,7 @@ impl Editor {
             && self
                 .bone_chain
                 .as_ref()
-                .is_some_and(|chain| chain.binding.document == id)
+                .is_some_and(|chain| chain.document == id)
         {
             self.bone_chain = None;
         }
@@ -393,11 +393,21 @@ impl Editor {
                 "Document has changed"
             );
         }
-        let result = self
-            .entry_mut(id)?
-            .session_mut()
-            .ok_or_else(|| anyhow!("Document is saving"))?
-            .execute(command);
+        let result = if matches!(command, EditorCommand::Undo | EditorCommand::Redo)
+            && self.bone_chain.as_ref().is_some_and(|chain| {
+                chain.document == id
+                    && self
+                        .viewport_binding(chain.viewport)
+                        .is_some_and(|binding| self.bone_chain_active_for(binding))
+            })
+        {
+            self.execute_bone_chain_history(command)
+        } else {
+            self.entry_mut(id)?
+                .session_mut()
+                .ok_or_else(|| anyhow!("Document is saving"))?
+                .execute(command)
+        };
         // The session may cancel its gesture even when the command later fails.
         // Reconcile after execution so validation failures retain a live gesture.
         if let Some(token) = self.viewport_interaction.filter(|token| {

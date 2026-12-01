@@ -37,8 +37,12 @@ impl Model<'_> {
         }
         let mut seen = HashSet::new();
         seen.insert(t.id.clone());
-        let status =
-            self.validate_space_parent(t.parent_id.as_ref(), t.part(), &t.id, t.warp().is_some());
+        let status = self.validate_space_parent(
+            t.parent_id.as_ref(),
+            Some(t.part()),
+            &t.id,
+            t.warp().is_some(),
+        );
         if !status.is_ok() {
             return status;
         }

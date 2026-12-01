@@ -647,14 +647,21 @@ fn bone_parent_keeps_mesh_and_warp_in_place_through_properties_tree_and_native_s
             .bone_part(&root.id)
             .unwrap(),
     );
-    let old = doc.history_lengths();
+    let mesh_part = doc
+        .skeletal_document()
+        .mesh(&mesh.id)
+        .unwrap()
+        .part_id
+        .clone();
+    assert_ne!(mesh_part, part.id);
+    let source_part = ObjectRef::new(ObjectKind::Part, &mesh_part);
+    doc.set_objects_locked(std::slice::from_ref(&source_part), true)?;
     assert!(
         doc.set_object_property(&mesh, "deformer_id", json!(bone.id))
             .is_err()
     );
-    assert_eq!(doc.history_lengths(), old);
+    doc.set_objects_locked(std::slice::from_ref(&source_part), false)?;
     let warp = create(&mut doc, T::Warp, std::slice::from_ref(&part))?;
-    doc.set_object_property(&mesh, "part_id", json!(part.id))?;
     let parameter = doc.parameters()[0].id.clone();
     doc.set_preview_parameter(&parameter, 0.5)?;
     let positions = |d: &mut Document| -> anyhow::Result<Vec<zipzi_core::Vec2>> {
@@ -735,6 +742,29 @@ fn bone_parent_keeps_mesh_and_warp_in_place_through_properties_tree_and_native_s
     close(&points(&mut doc)?, &lattice);
     let saved = doc.save(&assets.path().join("bound.zipzi"))?;
     let mut reopened = Document::open(&saved.path)?;
+    assert_eq!(
+        reopened.skeletal_document().mesh(&mesh.id).unwrap().part_id,
+        mesh_part
+    );
+    assert!(child_ids(&reopened.bone_tree(), &bone.id).contains(&mesh.id));
+    assert!(child_ids(&reopened.part_tree(), &mesh_part).contains(&mesh.id));
+    let model = reopened.skeletal_document();
+    let report = model.analyze_deletion(
+        &zipzi_core::document::DeletionRequest {
+            roots: vec![
+                model.deletion_target(zipzi_contract::authoring::ObjectKind::Bone, &bone.id)?,
+            ],
+            ..Default::default()
+        },
+        Default::default(),
+        &Default::default(),
+    )?;
+    assert!(
+        report
+            .structural_blockers
+            .iter()
+            .any(|blocker| blocker.object_id == mesh.id)
+    );
     reopened.set_preview_parameter(&parameter, 0.5)?;
     close(&positions(&mut reopened)?, &original);
     close(&points(&mut reopened)?, &lattice);
@@ -1448,15 +1478,27 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     editor.set_viewport_zoom(binding, 2., None)?;
     editor.execute(EditorCommand::SelectObject(part.clone()))?;
     editor.set_bone_chain_tool(binding, true)?;
-    let draw = |editor: &mut Editor, point: ModelPoint| -> anyhow::Result<_> {
+    let draw = |editor: &mut Editor, start: ModelPoint, end: ModelPoint| -> anyhow::Result<()> {
         let frame = editor.preview_for(binding)?.canvas.unwrap();
-        let point = frame.transform.to_viewport(point);
+        let start = frame.transform.to_viewport(start);
+        let point = frame.transform.to_viewport(end);
         assert!(editor.present_frame(frame));
-        Ok(editor.begin_canvas_gesture(binding, point, false, false, false)?)
+        let token = editor
+            .begin_canvas_gesture(binding, start, false, false, false)?
+            .capture
+            .unwrap();
+        assert!(
+            editor
+                .update_canvas_gesture(token, CanvasInput::Up { point })?
+                .model_changed
+        );
+        Ok(())
     };
     let history = editor.document().unwrap().history_lengths().0;
-    assert!(!draw(&mut editor, ModelPoint { x: -20., y: -5. })?.model_changed);
-    assert!(draw(&mut editor, ModelPoint { x: 0., y: -5. })?.model_changed);
+    let shoulder = ModelPoint { x: -20., y: -5. };
+    let elbow = ModelPoint { x: 0., y: -5. };
+    let wrist_point = ModelPoint { x: 0., y: 15. };
+    draw(&mut editor, shoulder, elbow)?;
     let arm = editor
         .document()
         .unwrap()
@@ -1464,7 +1506,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
         .selection
         .clone()
         .unwrap();
-    assert!(draw(&mut editor, ModelPoint { x: 0., y: 15. })?.model_changed);
+    draw(&mut editor, elbow, wrist_point)?;
     let forearm = editor
         .document()
         .unwrap()
@@ -1472,7 +1514,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
         .selection
         .clone()
         .unwrap();
-    assert!(draw(&mut editor, ModelPoint { x: 10., y: 20. })?.model_changed);
+    draw(&mut editor, wrist_point, ModelPoint { x: 10., y: 20. })?;
     let wrist = editor
         .document()
         .unwrap()
@@ -1706,9 +1748,13 @@ fn canvas_chain_continues_at_the_displayed_tip_of_a_parameter_driven_parent() ->
         y: tip.y,
     };
     assert!(editor.present_frame(frame));
+    let token = editor
+        .begin_canvas_gesture(binding, tip, false, false, false)?
+        .capture
+        .unwrap();
     assert!(
         editor
-            .begin_canvas_gesture(binding, target, false, false, false)?
+            .update_canvas_gesture(token, CanvasInput::Up { point: target })?
             .model_changed
     );
     let frame = editor.preview_for(binding)?.canvas.unwrap();
@@ -1718,5 +1764,162 @@ fn canvas_chain_continues_at_the_displayed_tip_of_a_parameter_driven_parent() ->
     let near = |a: ViewportPoint, b: ViewportPoint| (a.x - b.x).hypot(a.y - b.y) < 0.001;
     assert!(near(next.origin, tip));
     assert!(near(next.tip, target));
+    Ok(())
+}
+
+#[test]
+fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_undo()
+-> anyhow::Result<()> {
+    use zipzi_editor_core::*;
+    let (mut doc, _assets) = support::sample_document_with_parts()?;
+    let mesh = doc.layers()[0].id.clone();
+    let grouped_mesh = doc.layers()[1].id.clone();
+    let original_part = doc
+        .skeletal_document()
+        .mesh(&grouped_mesh)
+        .unwrap()
+        .part_id
+        .clone();
+    assert!(!original_part.is_empty());
+    doc.set_object_property(
+        &ObjectRef::new(ObjectKind::Mesh, &mesh),
+        "part_id",
+        serde_json::json!(""),
+    )?;
+    doc.select_objects(Vec::new())?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(binding, 1., None)?;
+    editor.set_bone_chain_tool(binding, true)?;
+    let stroke =
+        |editor: &mut Editor, from: [f32; 2], to: [f32; 2], siblings, pick| -> anyhow::Result<()> {
+            let binding = editor.primary_viewport_binding().unwrap();
+            let frame = editor.preview_for(binding)?.canvas.unwrap();
+            let at = |[x, y]: [f32; 2]| frame.transform.to_viewport(ModelPoint { x, y });
+            let start = at(from);
+            let point = at(to);
+            assert!(editor.present_frame(frame));
+            let token = editor
+                .begin_canvas_gesture(binding, start, siblings, false, pick)?
+                .capture
+                .unwrap();
+            editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+            Ok(())
+        };
+    let selection = |editor: &Editor| {
+        editor
+            .document()
+            .unwrap()
+            .context()
+            .selection
+            .clone()
+            .unwrap()
+    };
+    let history = editor.document().unwrap().history_lengths().0;
+    // Toggle the frontmost mesh twice, then box-select both meshes across their Part boundaries.
+    stroke(&mut editor, [128., 128.], [128., 128.], false, true)?;
+    assert!(!editor.overlay().accent_lines.is_empty());
+    stroke(&mut editor, [128., 128.], [128., 128.], false, true)?;
+    assert!(editor.overlay().accent_lines.is_empty());
+    stroke(&mut editor, [0., 0.], [250., 250.], false, true)?;
+    let first_mesh = editor
+        .displayed_modeling_frame(binding)
+        .unwrap()
+        .geometry
+        .meshes[0]
+        .id
+        .clone();
+    editor.end_editing(binding.document, EditingLifecycle::WindowDeactivated)?;
+    let rebound = editor.primary_viewport_binding().unwrap();
+    assert!(!editor.bone_chain_active_for(binding));
+    assert!(editor.bone_chain_active_for(rebound));
+    let binding = rebound;
+    stroke(&mut editor, [30., 20.], [30., 70.], false, false)?;
+    let root = selection(&editor);
+    let model = editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        model.bone(&root.id).unwrap().name,
+        model.mesh(&first_mesh).unwrap().name
+    );
+    assert_eq!(model.scene_deformer_parent(&mesh), Some(root.id.as_str()));
+    assert_eq!(
+        model.scene_deformer_parent(&grouped_mesh),
+        Some(root.id.as_str())
+    );
+    assert!(model.mesh(&mesh).unwrap().part_id.is_empty());
+    assert_eq!(model.mesh(&grouped_mesh).unwrap().part_id, original_part);
+    assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
+    // A short offset is hidden at this zoom. Preview an offset child, then cancel it.
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    let at = |x, y| frame.transform.to_viewport(ModelPoint { x, y });
+    let parent_tip = at(30., 70.);
+    let near_tip = at(32., 70.);
+    let child_origin = at(50., 60.);
+    assert!(editor.present_frame(frame));
+    for (start, expected) in [
+        (parent_tip, vec![]),
+        (near_tip, vec![]),
+        (child_origin, vec![(child_origin, parent_tip)]),
+    ] {
+        let token = editor
+            .begin_canvas_gesture(binding, start, false, false, false)?
+            .capture
+            .unwrap();
+        assert_eq!(editor.overlay().bone_parent_links, expected);
+        editor.cancel_viewport_interaction(token);
+    }
+    // Offset child, then another child of the same parent via Shift.
+    stroke(&mut editor, [50., 60.], [57., 81.], true, false)?;
+    assert_eq!(selection(&editor), root);
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    assert_eq!(
+        editor.overlay().bone_parent_links,
+        vec![(child_origin, parent_tip)]
+    );
+    stroke(&mut editor, [10., 60.], [10., 60.], false, false)?;
+    let model = editor.document().unwrap().skeletal_document();
+    let bones = &model.rig().unwrap().bones;
+    assert_eq!(bones.len(), 3);
+    assert_eq!(bones[1].parent_id.as_ref(), Some(&root.id));
+    assert_eq!(bones[2].parent_id.as_ref(), Some(&root.id));
+    assert_eq!(bones[2].length, 0.);
+    let worlds = model.prepared_rig().unwrap().unwrap().setup_worlds();
+    assert!((worlds[1].origin[0] - 50.).abs() < 1e-4 && (worlds[1].origin[1] - 60.).abs() < 1e-4);
+    let frame = editor.preview_for(binding)?.canvas.unwrap();
+    let point = frame.transform.to_viewport(ModelPoint { x: 100., y: 20. });
+    assert!(editor.present_frame(frame));
+    let interrupted = editor
+        .begin_canvas_gesture(binding, point, false, false, false)?
+        .capture
+        .unwrap();
+    editor.execute(EditorCommand::Undo)?;
+    assert!(!editor.viewport_interaction_valid(interrupted));
+    assert!(editor.bone_chain_active_for(binding));
+    assert_eq!(selection(&editor), root);
+    stroke(&mut editor, [10., 60.], [10., 60.], false, false)?;
+    let replacement = selection(&editor);
+    assert_eq!(
+        editor.document().unwrap().skeletal_document()
+            .bone(&replacement.id).unwrap().parent_id.as_deref(),
+        Some(root.id.as_str())
+    );
+    stroke(&mut editor, [30., 45.], [30., 45.], false, false)?;
+    assert_eq!(selection(&editor), root);
+    assert_eq!(editor.document().unwrap().history_lengths().0, history + 3);
+    editor.set_bone_chain_tool(binding, false)?;
+    assert!(editor.overlay().bone_parent_links.is_empty());
+    for _ in 0..3 {
+        editor.execute(EditorCommand::Undo)?;
+    }
+    let model = editor.document().unwrap().skeletal_document();
+    assert!(model.bone_order().is_empty());
+    assert_eq!(model.scene_deformer_parent(&mesh), Some(""));
+    assert_eq!(model.scene_deformer_parent(&grouped_mesh), Some(""));
     Ok(())
 }

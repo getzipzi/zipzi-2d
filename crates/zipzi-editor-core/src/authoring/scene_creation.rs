@@ -263,7 +263,7 @@ impl Document {
             });
         }
         if kind == SceneObjectType::Bone {
-            return self.plan_bone_creation(projection, name, selection, empty_origin, None);
+            return self.plan_bone_creation(projection, name, selection, empty_origin, None, &[]);
         }
         if kind == SceneObjectType::Mesh
             && let Some(under) = self.mesh_creation_target(projection, selection)
@@ -538,6 +538,7 @@ impl Document {
         selection: &[ObjectRef],
         empty_origin: Option<crate::ModelPoint>,
         endpoints: Option<[[f64; 2]; 2]>,
+        meshes: &[ObjectRef],
     ) -> anyhow::Result<SceneObjectCreationPlan> {
         let name = name.trim();
         anyhow::ensure!(!name.is_empty(), "Object name is required");
@@ -574,7 +575,7 @@ impl Document {
             setup.rotation = dy.atan2(dx).to_degrees() as f32;
             let length = dx.hypot(dy) as f32;
             anyhow::ensure!(
-                length.is_finite() && length > 0. && setup.is_finite(),
+                length.is_finite() && setup.is_finite(),
                 "Bone endpoints must define a finite segment"
             );
             length
@@ -588,6 +589,32 @@ impl Document {
             length,
             inherit: Default::default(),
             setup,
+        };
+        self.ensure_editable(meshes)?;
+        let attachment = if meshes.is_empty() {
+            None
+        } else {
+            use zipzi_contract::document::{DeletionTolerance, ReparentEdit, ReparentStrategy};
+            for object in meshes {
+                let mesh = model
+                    .mesh(&object.id)
+                    .ok_or_else(|| anyhow::anyhow!("Missing Mesh"))?;
+                anyhow::ensure!(
+                    mesh.skinning.is_none() && model.slot_member(&mesh.id).is_none(),
+                    "Weighted meshes and Slot members require explicit rig editing"
+                );
+            }
+            let tolerance = DeletionTolerance::default();
+            Some(ReparentEdit {
+                strategy: ReparentStrategy::PreserveParameterDomain,
+                context: Some(self.preservation_context()),
+                tolerance: tolerance.absolute,
+                relative_tolerance: tolerance.relative,
+                ..ReparentEdit::keep_local(
+                    meshes.iter().map(|m| m.id.clone()).collect(),
+                    bone.id.clone(),
+                )
+            })
         };
         let preview =
             crate::EditPreview::prepare(&self.session, "Create bone", None, move |commands| {
@@ -607,6 +634,13 @@ impl Document {
                 };
                 let object = ObjectRef::new(ObjectKind::Bone, &bone.id);
                 commands.create_bone(part_id.into(), bone)?;
+                if let Some(edit) = attachment {
+                    commands.edit_scene(
+                        SceneEdit::Reparent { edit },
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                }
                 Ok(object)
             })?;
         Ok(SceneObjectCreationPlan {
@@ -617,7 +651,8 @@ impl Document {
 
     pub(crate) fn plan_drawn_bone(
         &self,
-        selection: &ObjectRef,
+        selection: Option<&ObjectRef>,
+        meshes: &[ObjectRef],
         start: crate::ModelPoint,
         end: crate::ModelPoint,
         parent_world: Option<zipzi_core::skeleton::BoneWorld>,
@@ -632,12 +667,25 @@ impl Document {
                 None => Ok(point),
             }
         };
+        let model = self.model();
+        let first_mesh = meshes.first().and_then(|object| model.mesh(&object.id));
+        let part = meshes
+            .iter()
+            .filter_map(|o| model.mesh(&o.id))
+            .find(|mesh| !mesh.part_id.is_empty())
+            .map(|mesh| ObjectRef::new(ObjectKind::Part, &mesh.part_id));
+        let selection = selection.or(part.as_ref());
         self.plan_bone_creation(
             PaletteProjection::Skeleton,
-            "Bone".into(),
-            std::slice::from_ref(selection),
+            first_mesh
+                .map(|mesh| mesh.name.trim())
+                .filter(|name| !name.is_empty())
+                .unwrap_or("Bone")
+                .into(),
+            selection.map(std::slice::from_ref).unwrap_or_default(),
             None,
             Some([to_local(start)?, to_local(end)?]),
+            meshes,
         )
     }
 

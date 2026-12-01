@@ -145,11 +145,6 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             directory,
             &format!("toolbar-bone-chain-active-{appearance}.png"),
         )?;
-        save(
-            &harness.element_image(&frame, "create-bones-title")?,
-            directory,
-            &format!("toolbar-create-bones-title-{appearance}.png"),
-        )?;
         drop(assets);
     }
     Ok(())

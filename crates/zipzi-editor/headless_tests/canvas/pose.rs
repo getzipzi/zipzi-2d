@@ -471,7 +471,14 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 #[gpui_kit::test]
 fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut TestAppContext) {
     use zipzi_editor_core::{CommandId, CommandSource, Editor, EditorCommand, ViewportPoint};
-    let (document, assets) = document_fixture::rectangle_document(false).unwrap();
+    let (document, assets) = document_fixture::cropped_alpha_document().unwrap();
+    let mesh = document.layers()[0].id.clone();
+    let mesh_part = document
+        .skeletal_document()
+        .mesh(&mesh)
+        .unwrap()
+        .part_id
+        .clone();
     let h = setup_with_document(cx, document, assets);
     let tool_state = |editor: &Editor, id| {
         editor.command_state(editor.command_for_viewport(
@@ -486,7 +493,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         assert!(tool.visible());
         assert_eq!(tool.label(), Some("Create Bones"));
         assert!(window.try_find("create-bones-title").is_none());
-        assert!(!tool_state(&h.view.read(cx).editor, CommandId::DrawBoneChain).enabled);
+        assert!(tool_state(&h.view.read(cx).editor, CommandId::DrawBoneChain).enabled);
     })
     .unwrap();
     h.view.update(cx, |view, cx| {
@@ -518,9 +525,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             window.render_frame(cx);
             window.within("canvas-toolbar").click("draw-bone-chain", cx);
             window.render_frame(cx);
-            let title = window.find("create-bones-title");
-            assert!(title.visible());
-            assert_eq!(title.label(), Some("Create Bones"));
+            assert!(window.try_find("create-bones-title").is_none());
             let editor = &h.view.read(cx).editor;
             assert!(tool_state(editor, CommandId::DrawBoneChain).checked);
             assert!(!tool_state(editor, CommandId::SelectTool).checked);
@@ -537,61 +542,69 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             let model = &h.view.read(cx).editor;
             assert!(model.bone_chain_active_for(model.primary_viewport_binding().unwrap()));
             let history = model.document().unwrap().history_lengths().0;
+            let frame = model
+                .displayed_modeling_frame(model.primary_viewport_binding().unwrap())
+                .unwrap();
+            let hit = frame
+                .transform
+                .to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 128. });
+            let canvas = window.find("canvas-body").bounds();
+            let hit = canvas.origin + point(px(hit.x), px(hit.y));
+            let modifiers = gpui_kit::Modifiers {
+                platform: cfg!(target_os = "macos"),
+                control: !cfg!(target_os = "macos"),
+                ..Default::default()
+            };
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: hit,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            for keys in [modifiers, Default::default(), modifiers] {
+                window.dispatch_event(
+                    gpui_kit::ModifiersChangedEvent {
+                        modifiers: keys,
+                        capslock: Default::default(),
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                let overlay = h.view.read(cx).editor.overlay();
+                if keys == modifiers {
+                    assert_eq!(overlay.hovered_object_label.as_deref(), Some("Rectangle"));
+                    assert!(!overlay.hover_lines.is_empty());
+                } else {
+                    assert!(overlay.hovered_object_label.is_none());
+                    assert!(overlay.hover_lines.is_empty());
+                }
+            }
+            use crate::headless_tests::slide_number_input::{press_with_modifiers, release, slide};
+            press_with_modifiers(window, hit, modifiers, cx);
+            let corner = hit + point(px(12.), px(5.));
+            slide(window, corner, false, cx);
+            let overlay = h.view.read(cx).editor.overlay();
+            assert!(overlay.marquee.is_some());
+            assert!(overlay.hover_lines.is_empty());
+            release(window, corner, cx);
+            assert!(h.view.read(cx).editor.overlay().accent_lines.is_empty());
+            press_with_modifiers(window, hit, modifiers, cx);
+            release(window, hit, cx);
+            assert!(!h.view.read(cx).editor.overlay().accent_lines.is_empty());
             let center = window.find("canvas-body").bounds().center();
             let elbow = center + point(px(36.), px(-19.));
             let wrist = elbow + point(px(31.), px(11.));
-            for input in [
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position: center,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                MouseUpEvent {
-                    button: MouseButton::Left,
-                    position: center,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                }
-                .to_platform_input(),
-                MouseMoveEvent {
-                    position: elbow,
-                    pressed_button: None,
-                    modifiers: Default::default(),
-                }
-                .to_platform_input(),
-            ] {
-                window.dispatch_event(input, cx);
-            }
-            assert!(!h.view.read(cx).editor.overlay().gizmo_lines.is_empty());
             (center, elbow, wrist, history)
         })
         .unwrap();
-    for position in [elbow, wrist] {
+    for (start, end) in [(center, elbow), (elbow, wrist)] {
         cx.update_window(h.window, |_, window, cx| {
-            window.dispatch_event(
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.dispatch_event(
-                MouseUpEvent {
-                    button: MouseButton::Left,
-                    position,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                }
-                .to_platform_input(),
-                cx,
-            );
+            use crate::headless_tests::slide_number_input::{press, release, slide};
+            press(window, start, cx);
+            slide(window, end, false, cx);
+            release(window, end, cx);
         })
         .unwrap();
         super::common::present_canvas(&h, cx);
@@ -600,6 +613,11 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         let editor = &h.view.read(cx).editor;
         let overlay = editor.overlay();
         assert_eq!(overlay.bones.len(), 2);
+        let model = editor.document().unwrap().skeletal_document();
+        let bone = &model.bone_order()[0];
+        assert_eq!(model.scene_deformer_parent(&mesh), Some(bone.as_str()));
+        assert_eq!(model.mesh(&mesh).unwrap().part_id, mesh_part);
+        assert_ne!(model.bone_record(bone).unwrap().part_id.as_str(), mesh_part);
         let canvas = window.find("canvas-body").bounds().origin;
         let project = |p: gpui_kit::Point<gpui_kit::Pixels>| ViewportPoint {
             x: (p.x - canvas.x).as_f32(),

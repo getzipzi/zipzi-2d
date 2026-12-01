@@ -398,6 +398,11 @@ impl PreparedRig {
                         id,
                     ));
                 }
+                if let Some(crate::SpaceParentId::Bone(parent)) = &mesh.parent_id {
+                    if rig.bone_part(parent) != Some(part) {
+                        return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
+                    }
+                }
                 if grouped_meshes
                     .as_ref()
                     .is_some_and(|groups| groups.get(id) != Some(&part))

@@ -284,6 +284,60 @@ fn dashes_retain_six_pixel_phase_and_bound_offscreen_captures() {
 }
 
 #[test]
+fn bone_parent_links_draw_red_dashes_from_the_child_and_an_arrow_at_the_parent_tip() {
+    let overlay = OverlaySnapshot {
+        bone_parent_links: vec![(p(24., 20.), p(11., 20.))],
+        ..Default::default()
+    };
+    let list = CanvasDrawList::new(
+        &overlay,
+        [80.; 2],
+        CanvasPalette::new(true),
+        CanvasOptions::default(),
+    )
+    .unwrap();
+    let (head, dashes) = list.primitives.split_last().unwrap();
+    assert_eq!(dashes.len(), 3);
+    assert_eq!(dashes[0].geometry, [24., 20., 21., 20.]);
+    assert_eq!(dashes[2].geometry, [12., 20., 11., 20.]);
+    assert_eq!(head.kind(), PrimitiveKind::Triangle);
+    assert_eq!(head.geometry, [11., 20., 17., 17.]);
+    assert_eq!(&head.parameters[1..3], &[17., 23.]);
+    assert_eq!(head.color, dashes[0].color);
+    assert!(
+        dashes
+            .iter()
+            .all(|dash| dash.kind() == PrimitiveKind::Line
+                && dash.color[0] > dash.color[1] * 2.
+                && dash.color[0] > dash.color[2] * 2.)
+    );
+}
+
+#[test]
+fn bone_parent_arrowheads_follow_short_and_diagonal_links() {
+    for (child, tip, wing_a, wing_b) in [
+        (p(10., 10.), p(10., 16.), [8.5, 13.], [11.5, 13.]),
+        (p(10., 10.), p(16., 18.), [11., 15.5], [15., 12.5]),
+    ] {
+        let overlay = OverlaySnapshot {
+            bone_parent_links: vec![(child, tip)],
+            ..Default::default()
+        };
+        let list = CanvasDrawList::new(
+            &overlay,
+            [80.; 2],
+            CanvasPalette::new(true),
+            CanvasOptions::default(),
+        )
+        .unwrap();
+        let head = list.primitives.last().unwrap();
+        assert_eq!(head.kind(), PrimitiveKind::Triangle);
+        assert_eq!(head.geometry, [tip.x, tip.y, wing_a[0], wing_a[1]]);
+        assert_eq!(&head.parameters[1..3], &wing_b);
+    }
+}
+
+#[test]
 fn long_offscreen_segments_are_clipped_before_gpu_float_arithmetic() {
     let snapshot = OverlaySnapshot {
         lines: vec![(p(-1e8, 20.), p(1e8, 20.)), (p(f32::NAN, 0.), p(1., 1.))],

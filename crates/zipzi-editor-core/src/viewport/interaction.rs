@@ -5,6 +5,7 @@ use anyhow::{Result, ensure};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewportInteractionKind {
     Navigation,
+    CreateBone,
     Modeling,
     Pose,
     CursorPreview,
@@ -104,6 +105,7 @@ impl Editor {
             && self.viewport_binding_valid(token.binding)
             && match token.kind {
                 ViewportInteractionKind::Navigation => true,
+                ViewportInteractionKind::CreateBone => self.bone_chain_active_for(token.binding),
                 ViewportInteractionKind::Modeling => self.gesture_active_for(token.binding),
                 ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
@@ -114,6 +116,9 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
+        if token.kind == ViewportInteractionKind::CreateBone {
+            self.cancel_bone_stroke();
+        }
         if token.kind == ViewportInteractionKind::Pose {
             self.cancel_pose_drag(token);
         }
@@ -141,7 +146,9 @@ impl Editor {
         }
         match token.kind {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
-            ViewportInteractionKind::CursorPreview | ViewportInteractionKind::Pose => &[],
+            ViewportInteractionKind::CreateBone
+            | ViewportInteractionKind::CursorPreview
+            | ViewportInteractionKind::Pose => &[],
             ViewportInteractionKind::Modeling => self
                 .active_session()
                 .map_or(&[], |s| s.modeling.tools.interaction_hints()),
@@ -211,13 +218,15 @@ impl Editor {
         }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
-        if let CanvasInput::Down { point, .. } = input
+        if let CanvasInput::Down {
+            point,
+            shift,
+            primary,
+            alt,
+        } = input
             && self.bone_chain_active_for(binding)
         {
-            return Ok(ViewportInputUpdate {
-                model_changed: self.draw_bone_chain_at(binding, point)?,
-                capture: None,
-            });
+            return self.begin_bone_stroke(binding, point, shift, primary, alt);
         }
         if let CanvasInput::Down {
             point,
@@ -240,6 +249,9 @@ impl Editor {
         token: ViewportInteractionToken,
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
+        if token.kind == ViewportInteractionKind::CreateBone {
+            return self.update_bone_stroke(token, input, None);
+        }
         if token.kind == ViewportInteractionKind::Pose {
             self.sync_runtime()?;
             return self.update_pose_gesture(token, input);
@@ -257,6 +269,9 @@ impl Editor {
         shift: bool,
         alt: bool,
     ) -> Result<ViewportInputUpdate> {
+        if token.kind == ViewportInteractionKind::CreateBone {
+            return self.update_bone_stroke(token, input, Some((shift, alt)));
+        }
         if token.kind == ViewportInteractionKind::Pose {
             return self.update_canvas_gesture(token, input);
         }
@@ -300,11 +315,11 @@ impl Editor {
         point: Option<crate::ViewportPoint>,
     ) -> Result<()> {
         self.validate_modeling_binding(binding)?;
-        if self.bone_chain_active_for(binding) {
-            self.hover_bone_chain(point);
+        if self.viewport_interaction_active() {
             return Ok(());
         }
-        if self.viewport_interaction_active() {
+        if self.bone_chain_active_for(binding) {
+            self.hover_bone_chain(binding, point);
             return Ok(());
         }
         let input = point.map_or(CanvasInput::Leave, |point| CanvasInput::Move {
@@ -320,9 +335,14 @@ impl Editor {
         binding: ViewportBinding,
         shift: bool,
         alt: bool,
+        primary: bool,
     ) -> Result<()> {
         self.validate_modeling_binding(binding)?;
+        self.sync_bone_pick_modifier(primary);
         if self.viewport_interaction_active() {
+            return Ok(());
+        }
+        if self.bone_chain_active_for(binding) {
             return Ok(());
         }
         self.modeling_input(binding, CanvasInput::ModifiersChanged { shift, alt })

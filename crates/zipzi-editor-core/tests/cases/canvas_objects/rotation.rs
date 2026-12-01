@@ -1045,7 +1045,7 @@ fn alt_rotation_tip_length_is_pose_independent_captured_and_one_undo_step() -> a
     let children = meshes(&original);
     let history = editor.document().unwrap().history_lengths();
     editor.hover_canvas(original.version.binding, Some(start))?;
-    editor.update_canvas_modifiers(original.version.binding, false, true)?;
+    editor.update_canvas_modifiers(original.version.binding, false, true, false)?;
     assert!(editor.overlay().rotation_length_adjusting);
     assert!(!editor.overlay().handles[0].selected);
     for finish in 0..3 {

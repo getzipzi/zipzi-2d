@@ -116,19 +116,23 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.cx.update_window(h.window, |_, window, cx| {
         window.click("draw-bone-chain", cx)
     })?;
-    for p in [
+    for segment in [
         ModelPoint { x: 60., y: 100. },
         ModelPoint { x: 110., y: 100. },
         ModelPoint { x: 165., y: 100. },
-    ] {
-        let position = h.view.read_with(&h.cx, |view, _| {
-            view.modeling_frame()
-                .unwrap()
-                .canvas
-                .transform
-                .to_viewport(p)
+    ]
+    .windows(2)
+    {
+        let (start, end) = h.view.read_with(&h.cx, |view, _| {
+            let transform = view.modeling_frame().unwrap().canvas.transform;
+            (
+                transform.to_viewport(segment[0]),
+                transform.to_viewport(segment[1]),
+            )
         });
-        click(&mut h, position)?;
+        pointer(&mut h, Pointer::Down, start)?;
+        pointer(&mut h, Pointer::Drag, end)?;
+        pointer(&mut h, Pointer::Up, end)?;
         h.wait_for_frame()?;
     }
     h.cx.update_window(h.window, |_, window, cx| window.press("escape", cx))?;
