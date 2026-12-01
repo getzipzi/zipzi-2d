@@ -1,8 +1,27 @@
 # Editor 创作能力向 SDK 共享层迁移方案
 
-状态为设计提案。基线为 2026-12-01 的仓库工作树。下文的接口形态、交付顺序和测试要求均为拟议设计。
+已在 `codex/editor-sdk-authoring` 实施。设计基线为 `d7bbe513`。下文保留迁移前的行为与验收依据，本节列出当前可调用的接口。
 
-## 目标与首批交付
+## 已实现的入口
+
+| 能力 | Rust / Python v4 入口 |
+| --- | --- |
+| M1 配权 | `EditMeshBinding` 接受 Bind、Auto 或 Update，`AdjustMeshWeights` 按稳定顶点 ID 设置目标骨权重。两种 Python 后端均公布 `mesh_binding_edits`。 |
+| M2、M3、M9、M10 姿态与 Glue | `DisplaceMeshPose` 接受模型空间位移和明确的形状目标。`BlendEditTarget` 查询可写采样及其权重。`BindMatchedGlueVertices` 和 `PaintGlueWeights` 写入同一 Draft。Editor 的拖动复用捕获的反解数据。 |
+| M4–M8 便利操作 | `PadMeshTexture`、`EditParameterKeyforms`、`CreateBoneSegment`、`PhysicsEdit::AppendNode` 写入候选。对候选调用 `WarpGridMetrics` 可读到与基线相比的采样误差。 |
+| M11 自适应网格 | SDK 的 `adaptive_mesh` 模块承载 CPU 生成器，Runtime 直接调用。Python 的 `generate_editor_mesh` 返回可在 Draft 使用的 MeshGeometry，保留既有三种 stage。 |
+| A1–A5 动画 | `MotionCurveEdit::PasteKeys` 消费捕获的关键帧及区间。`MeshDeformSample`、`AnimationDiagnostics`、`MotionRangeEvents`、`MotionIntervals` 分别读取变形、诊断、跨圈事件和出段编辑限制。 |
+| Q1–Q5 影响分析 | `ParameterInfluences`、`BoneReparentDependencies`、`AnimationDeletionImpact`、`ParameterRuntimeId`、`ParameterExportDiagnostics` 可从带来源的查询读取。双快照报告将当前候选与该 Draft 的基线比较。 |
+
+共享契约沿用 v4，原生文档版本沿用仓库基线。新宿主通过 `editor_sdk_authoring` 和 `editor_mesh_generate` 公布相应能力。命令参数、报告类型及生成的 Python 文档见[契约](../../crates/zipzi-contract/src/kernel_commands.rs)、[查询](../../crates/zipzi-contract/src/kernel_wire.rs)和[客户端参考](../../crates/zipzi-python/client/python/zipzi/docs/reference/index.md)。
+
+**跨端复现。** Rust、Editor 画布与 Python 共用[稀疏配权样例](../../fixtures/sparse-weights.json)，分别检查 influence ID、绑定点、求值位置和 packed deform 的拒绝码。Python 的 `Lifecycle` 用例在 Local 和 Connected 上执行同一组命令，其中包含纹理扩边后回滚、保存重开、多目标关键形失败、建骨和物理节点、捕获后修改源键、跨圈播放、同名通道诊断、父 Warp 加 Glue 位移的可运行示例。参考生成器的 60 组输入在迁移前后逐项比较了顶点、位置、UV、三角形和边带环。[跨端用例](../../crates/zipzi-python/tests/test_kernel.py) · [生成器参考](../../crates/zipzi-sdk/src/adaptive_mesh/README.md)
+
+**Auto 测量。** macOS arm64，未优化的开发构建，Python Local，32 × 32 网格、1,922 个三角形、8 根骨。先绑定并修改一个顶点，然后在独立进程中计时从新建 Auto Draft 到发布的单次操作。全网格用时 33.7 ms，进程峰值 RSS 56.1 MiB。单顶点用时 23.9 ms，进程峰值 RSS 60.6 MiB。两者在准备工程结束时的峰值分别为 55.2 和 59.5 MiB。小选区仍复用全网格的平均边长、距离和平滑结果，只缩小写入范围。
+
+**验证记录。** 六个共享 crate 的单元、集成及文档测试合计通过 1,315 项。Editor 快速门禁通过 874 项，真实 UI 性能门禁通过 31 项，其中包含用分发样例在画布上拖动稀疏顶点并更新绑定。Python 套件通过 Local、Connected 和原生扩展发布检查，安装包分别通过 Runtime 测试宿主和真实 Editor 宿主检查，独立生成校验通过 14 项。额外运行完整 Editor UI 套件时，“关于”窗口更新用例在单独重跑时通过。紧凑菜单找不到 `parameters-create`、状态栏提示数量期望 2 而实际为 3，两项在迁移基线 `d7bbe513` 上均复现。
+
+## 设计基线与首批交付
 
 同一个工程、姿态、对象集合和操作参数，应让 Editor、Rust 调用方和 Python 脚本得到一致的模型结果或失败原因。当前 SDK 已经拥有正式 Session、Draft、历史和发布权，缺口主要在发布之前。Editor 已实现绑定、自动配权、更新绑定和调权。Rust 的 `set_mesh_skinning` 与 Python 的 `CommandSetMeshSkinning` 接收调用方构造好的整份蒙皮。脚本要复现 Editor 的形变，还需要共享「何时创建影响项、局部绑定点取在哪里、用哪个姿态计算」的规则。[仓库职责说明](../../MONOREPO.md) · [Editor 的配权实现](../../crates/zipzi-editor-core/src/document/weight_binding.rs)
 
@@ -26,7 +45,7 @@
 | M8 | 按物理链末节点追加节点。Editor 复制末节点、重新分配 ID、将半径至少设为 1，再沿 Y 推进该半径。[追加节点](../../crates/zipzi-editor-core/src/authoring/physics.rs) | 作为低优先级的 SDK 便利方法组合已有 InsertNode，并将默认策略写入接口说明。保留显式传入节点的底层入口。 |
 | M9 | 解析当前姿态可写入的 BlendShape 关键形。Editor 结合指定绑定或参数、存储采样位置、有效贡献数和权重选出目标。显式选中中性点会落回基础或普通形状。[目标解析](../../crates/zipzi-editor-core/src/control_edit.rs) | 为 M2 提供独立查询，接收可选的显式目标，返回目标与权重、需要指定目标的原因或不可编辑原因。覆盖多贡献、恰在采样点、插值中间值、中性点和低权重。焦点由 Editor 翻译成输入。 |
 | M10 | Glue 权重涂改。现有写入命令接收最终两侧权重；Editor 实现按比例、单侧、重新连接和释放等模式的数值规则。[模式与算法](../../crates/zipzi-editor-core/src/tools/glue.rs) | 提取「旧权重、模式、强度、方向 → 新权重」计算，复用 SDK 的 Glue 校验。验收零总量重新连接、单侧边界、导入舍入误差以及反向操作；笔触采样频率和落点仍由工具决定。 |
-| M11 | Mesh Edit 的 Alpha 轮廓、边带、内部填充及已有网格再填充由 Editor Core 实现。Python 目前通过 Editor 注册的回调间接调用。[生成器](../../crates/zipzi-editor-core/src/adaptive_mesh/mod.rs) · [已有网格填充](../../crates/zipzi-editor-core/src/adaptive_mesh/existing.rs) | 将已获 MIT 使用授权的自适应生成算法迁入 zipzi-sdk。Editor 与两种 Python 后端共用一份实现。验收三种阶段、确定性、手工约束和既有顶点身份。 |
+| M11 | Mesh Edit 的 Alpha 轮廓、边带、内部填充及已有网格再填充由 Editor Core 实现。Python 目前通过 Editor 注册的回调间接调用。[生成器](../../crates/zipzi-sdk/src/adaptive_mesh/mod.rs) · [已有网格填充](../../crates/zipzi-sdk/src/adaptive_mesh/existing.rs) | 将已获 MIT 使用授权的自适应生成算法迁入 zipzi-sdk。Editor 与两种 Python 后端共用一份实现。验收三种阶段、确定性、手工约束和既有顶点身份。 |
 
 ### M1 骨骼配权的现行行为与迁移问题
 
@@ -54,27 +73,27 @@
 
 #### Auto 的权重算法、局限与 SDK 验收
 
-当前数值算法位于 Editor Core 的私有函数 `automatic_weights`。首次绑定用用户指定的同 Part 骨骼；在已有蒙皮上点 Auto，则按文档骨顺序取该 Mesh 引用过的全部骨骼，包括目前只有零权重记录的骨骼。两条路径使用同一套计算。顶点位置取当前姿态下 Glue 作用前的模型空间位置，骨段取该姿态下的骨原点和骨尖。因此在不同姿态点击 Auto，输入几何和输出权重都可能不同。[算法与调用点](../../crates/zipzi-editor-core/src/document/weight_binding.rs#L58) · [骨引用集合](../../crates/zipzi-contract/src/skeleton/relations.rs#L153)
+迁移前的数值算法位于 Editor Core 的私有函数 `automatic_weights`，现在由 Core 提供。首次绑定用用户指定的同 Part 骨骼；在已有蒙皮上点 Auto，则按文档骨顺序取该 Mesh 引用过的全部骨骼，包括目前只有零权重记录的骨骼。两条路径使用同一套计算。顶点位置取当前姿态下 Glue 作用前的模型空间位置，骨段取该姿态下的骨原点和骨尖。因此在不同姿态点击 Auto，输入几何和输出权重都可能不同。[算法与调用点](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights.rs) · [骨引用集合](../../crates/zipzi-contract/src/skeleton/relations.rs#L153)
 
 1. **建立邻接与距离尺度。** 从三角形建立去重的双向边，取当前姿态下全网格的平均边长 `L`。距离正则项为 `r² = max((0.05 × L)², 10⁻²⁰)`。没有边时使用下限。
 2. **计算每个顶点的初始权重。** 求顶点到每根有限骨段的最短欧氏距离 `d`；垂足超出骨段就取最近端点，零长度骨取骨原点。每骨得分为 `1 / (d² + r²)`，再除以该顶点对所有候选骨的得分之和。
-3. **做一轮平滑。** 对每个顶点、每根骨，最终权重为 `0.85 × 本点初始权重 + 0.15 × 一环邻点初始权重的算术平均`。这一轮同时读取初始值；孤立顶点保留初始权重。中间运算使用 f64，权重表输出为 f32。[距离、归一化与平滑](../../crates/zipzi-editor-core/src/document/weight_binding.rs#L42)
+3. **做一轮平滑。** 对每个顶点、每根骨，最终权重为 `0.85 × 本点初始权重 + 0.15 × 一环邻点初始权重的算术平均`。这一轮同时读取初始值；孤立顶点保留初始权重。中间运算使用 f64，权重表输出为 f32。[距离、归一化与平滑](../../crates/zipzi-core/src/skeleton/weights.rs)
 
 可手算的数值基线：三角形顶点依次为 `(0,0)、(2,0)、(0,2)`，骨 A 从 `(0,0)` 到 `(0,2)`，骨 B 从 `(2,0)` 到 `(2,2)`。代入公式，A 的初始权重约为 `[0.996783, 0.003217, 0.996783]`，平滑后为 `[0.922265, 0.152252, 0.922265]`；B 取对应补数。只选择第二个顶点执行 Auto 时，A 的结果仍应为 `0.152252`，其余两个顶点沿用原绑定记录。
 
 | 现有算法的边界 | 迁移决策与检验 |
 | --- | --- |
 | 相邻但断开的衣片可能互相串权。初始得分让所有候选骨参与，每个顶点到骨的距离只看空间位置。一环平滑沿拓扑边进行；各岛还共用全网格平均边长。 | 建立两个空间相邻、拓扑断开的岛，检查远侧骨的非零贡献和独立的一环平滑。若产品需要按岛指定候选骨或裁剪微小权重，作为显式的新策略另行评估。 |
-| Auto 会为写入顶点补齐缺少的候选骨。新影响项用当前姿态和形状位移反算局部绑定点；已有局部点保持原值。同骨多个影响项按旧比例分摊，原总量为零时由首项承接。 | 分别验收普通稀疏网格与布局受 packed deform 占用的网格。前者核对权重、局部点和新增 ID；后者遇到布局变化须得到已有拒绝原因，正式绑定保持原值。[写入](../../crates/zipzi-editor-core/src/document/weight_binding.rs#L121) · [布局校验](../../crates/zipzi-core/src/state/topology.rs#L246) |
+| Auto 会为写入顶点补齐缺少的候选骨。新影响项用当前姿态和形状位移反算局部绑定点；已有局部点保持原值。同骨多个影响项按旧比例分摊，原总量为零时由首项承接。 | 分别验收普通稀疏网格与布局受 packed deform 占用的网格。前者核对权重、局部点和新增 ID；后者遇到布局变化须得到已有拒绝原因，正式绑定保持原值。[写入](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights.rs) · [布局校验](../../crates/zipzi-core/src/state/topology.rs#L246) |
 | 一次选中一个顶点也会计算整网格。设顶点数为 V、去重边数为 E、候选骨数为 B，建邻接后的求权与平滑耗时为 O((V+E)×B)，并持有 V×B 的初始值表与结果表。 | 先记录整网格和小选区的时间与峰值内存。小选区可只计算目标和一环所需的初始值，但须复用同一姿态的全网格平均边长；同一输入下逐项与全算结果比对。 |
 
-**共享接口。** 拟在 Core 提供纯求解函数，输入稳定顶点顺序、坐标、三角形和有序骨段，输出按顶点及骨 ID 对应的权重。SDK 的首次绑定与 Auto 命令复用该函数，负责捕获同源姿态、选择候选骨、分配影响项和 Draft 发布。Python 经 Runtime 调用同一实现。保留现有算法作为兼容基线，调参或替换算法单独评审。
+**共享接口。** Core 提供纯求解函数，输入稳定顶点顺序、坐标、三角形和有序骨段，输出按顶点及骨 ID 对应的权重。SDK 的首次绑定与 Auto 命令复用该函数，负责捕获同源姿态、选择候选骨、分配影响项和 Draft 发布。Python 经 Runtime 调用同一实现。保留现有算法作为兼容基线，调参或替换算法单独评审。
 
-**测试缺口。** 现有 UI 用例已检查追加的零权重骨能获得正权重、选区外记录不变，以及保存重开。迁移时在纯求解层加入上述三角形的数值对照，并单测零长度骨、孤点、重复共享边和对称等距骨；再用同一份数据核对 Rust、Editor、Python Local／Connected 的结果。[现有 Auto 回归](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs#L938)
+**数值回归。** Core 用例检查手算三角形、零长度骨、孤点、重复共享边、对称等距骨，以及空间接近却拓扑断开的两个岛。Editor 的真实输入用例检查追加骨后获得正权重、选区外记录与保存重开。[纯求解用例](../../crates/zipzi-core/src/skeleton/weights.rs) · [画布 Auto 回归](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)
 
 ### M11 将 Mesh Edit 自适应网格生成器迁入 SDK
 
-**已确定的归属。** 项目方已确认取得相关算法的 MIT 使用授权。拟在 `zipzi-sdk` 中提供现有自适应生成器，覆盖轮廓追踪、单／双／三层边带、细长区域处理、五种内部填充策略、约束三角化与已有几何再填充。SDK 现有 alpha mesh API 继续履行原有调用契约。实施时在移入模块标注 MIT，保留 PSD2Live 作者、来源版本、文件映射并更新发布包 notices。现有参考输出按其单列的许可作为对照数据使用。授权范围对应本次迁移的算法，其他 Editor 文件按各自原有来源处理。[来源与实现差异](../../crates/zipzi-editor-core/src/adaptive_mesh/README.md) · [第三方声明](../../THIRD_PARTY_NOTICES.md#psd2live-adaptive-mesh-generator)
+**实现与来源。** 项目方已确认取得相关算法的 MIT 使用授权。`zipzi-sdk` 提供自适应生成器，覆盖轮廓追踪、单／双／三层边带、细长区域处理、五种内部填充策略、约束三角化与已有几何再填充。SDK 现有 alpha mesh API 继续履行原有调用契约。模块与发布包 notices 保留 PSD2Live 作者、来源版本、文件映射和授权说明。现有参考输出按其单列的许可作为对照数据使用。授权范围对应本次迁移的算法，其他 Editor 文件按各自原有来源处理。[来源与实现差异](../../crates/zipzi-sdk/src/adaptive_mesh/README.md) · [第三方声明](../../THIRD_PARTY_NOTICES.md#psd2live-adaptive-mesh-generator)
 
 | 操作 | 共享 SDK 的输入与结果 |
 | --- | --- |
@@ -82,13 +101,13 @@
 | 填充已有几何 `interior` | 输入已有 MeshGeometry、源图尺寸和设置，沿其已编辑的边界和用户约束填充。保留已有顶点的 ID、位置与 UV。既可接上一步的轮廓，也可直接接手工调整后的网格。 |
 | 完整生成 `full` | 从 alpha 在一次调用中完成轮廓和内部填充。共享全部模式、默认值、裁切选项、拓扑验证和恢复策略。相同输入在同一构建中得到确定的结果。 |
 
-**调用链。** Rust 公开类型化的 `generate_mesh`、`fill_existing_geometry` 等入口。Rust Editor 调用同一实现，保留纹理选择、工具栏、接受的轮廓、可取消预览及 Apply 操作。生成产出独立几何；把结果装入文档时继续使用现有 SDK 的重网格、依赖转移及 Draft 发布路径，扩边与 UV 处理衔接 M4。Runtime 负责解码、限制和错误映射并直接调用 SDK。Python 保留现有 `generate_editor_mesh()`、`editor_mesh_generate` 能力名和三种 stage，新版 Local 在无 Editor 时可用，Connected 沿用现有协议；连接旧宿主时继续按其能力表处理。[Editor 预览与写入](../../crates/zipzi-editor-core/src/mesh_generation.rs) · [当前宿主注册](../../crates/zipzi-editor/src/host.rs) · [现有协议适配](../../crates/zipzi-editor-core/src/adaptive_mesh/remote.rs)
+**调用链。** Rust 公开类型化的 `generate_mesh`、`fill_existing_geometry` 等入口。Rust Editor 调用同一实现，保留纹理选择、工具栏、接受的轮廓、可取消预览及 Apply 操作。生成产出独立几何；把结果装入文档时继续使用现有 SDK 的重网格、依赖转移及 Draft 发布路径，扩边与 UV 处理衔接 M4。Runtime 负责解码、限制和错误映射并直接调用 SDK。Python 保留现有 `generate_editor_mesh()`、`editor_mesh_generate` 能力名和三种 stage，新版 Local 在无 Editor 时可用，Connected 沿用现有协议；连接旧宿主时继续按其能力表处理。[Editor 预览与写入](../../crates/zipzi-editor-core/src/mesh_generation.rs) · [现有协议适配](../../crates/zipzi-runtime/src/protocol/mesh_generation.rs)
 
 **迁移顺序与验收**
 
-1. 先以当前 Rust 生成器记录回归基线，再将纯 CPU 算法、设置与错误类型切到 SDK。用已有椭圆、孔洞、细带和凹形四类参考图覆盖三种边带和五种填充组合，核对连通分量、孔洞、像素覆盖与顶点预算。迁移前后的同构建 Rust 输出逐项比较顶点、UV、三角形和环；与上游参考比较沿用现有拓扑及覆盖指标。[参考用例](../../crates/zipzi-editor-core/src/adaptive_mesh/tests.rs)
+1. 先以当前 Rust 生成器记录回归基线，再将纯 CPU 算法、设置与错误类型切到 SDK。用已有椭圆、孔洞、细带和凹形四类参考图覆盖三种边带和五种填充组合，核对连通分量、孔洞、像素覆盖与顶点预算。迁移前后的同构建 Rust 输出逐项比较顶点、UV、三角形和环；与上游参考比较沿用现有拓扑及覆盖指标。[参考用例](../../crates/zipzi-sdk/src/adaptive_mesh/tests.rs)
 2. 将 Editor 的三种生成入口全部接到 SDK，覆盖已有手工边界和显式约束。验证连续预览可以替换或取消，Apply 仅增加一次历史，完整重建遇到受保护的 Glue 端点仍走原有检查。[Editor 集成测试](../../crates/zipzi-editor-core/tests/cases/mesh_generation.rs)
-3. 将 Runtime 分派切到共享实现，在 Rust、Python Local 和 Connected 输入相同的 alpha 或几何，核对三阶段的几何结果。沿用协议的 4,194,304 源像素上限及原错误码，分别验证空前景、非法设置、超预算和输入几何无效。新版 Local 与 Connected 的测试须断言能力存在，生成前后 Session 与历史相同；显式 Draft 发布后再验收保存重开。旧宿主缺失能力的分支另测。[协议限制与错误](../../crates/zipzi-editor-core/src/adaptive_mesh/remote.rs) · [现有 Python 测试](../../crates/zipzi-python/tests/editor_mesh_generation.py)
+3. 将 Runtime 分派切到共享实现，在 Rust、Python Local 和 Connected 输入相同的 alpha 或几何，核对三阶段的几何结果。沿用协议的 4,194,304 源像素上限及原错误码，分别验证空前景、非法设置、超预算和输入几何无效。新版 Local 与 Connected 的测试须断言能力存在，生成前后 Session 与历史相同；显式 Draft 发布后再验收保存重开。旧宿主缺失能力的分支另测。[协议限制与错误](../../crates/zipzi-runtime/src/protocol/mesh_generation.rs) · [现有 Python 测试](../../crates/zipzi-python/tests/test_kernel.py)
 
 ### 动画与诊断
 
@@ -138,7 +157,8 @@
 # 现有 Glue 数值边界、骨权重工具和 Editor 反解基线
 cargo test --locked -p zipzi-sdk --lib glue_weight
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --lib bone_weights::
-env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --lib weight_binding::
+cargo test --locked -p zipzi-core --lib skeleton::weights::
+cargo test --locked -p zipzi-sdk --lib sparse_weights_are_distinct
 ./tools/test-editor.sh ui headless_tests::ui_performance::bone_weights::
 ./tools/test-editor.sh fast mesh_edit::
 

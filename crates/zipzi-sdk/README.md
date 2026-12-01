@@ -20,6 +20,19 @@ resources, attachments, document fields and EditorState. Motion curve commands
 retain the existing interpolation, Bezier split/handle and time-scaling rules;
 command failures abort the entire Draft.
 
+Editor modeling and scripts use the same Draft operations for sparse bone
+weights, posed vertex displacements, Glue, texture padding and ordinary
+parameter keyforms. `MeshBindingEdit::Auto` takes stable vertex IDs.
+`MeshPoseDisplacement` names the mesh, writable shape and model-space deltas.
+The detached `adaptive_mesh` generator accepts an alpha image or existing
+geometry. Publish its result through a Draft to put the mesh in history.
+[Generator settings, stages and provenance](src/adaptive_mesh/README.md)
+
+`MotionCurveEdit::PasteKeys` accepts captured key values, new destination IDs
+and optional incoming segments. Draft queries compare Warp grids, animation
+deletions and export diagnostics against the candidate's publication baseline.
+[Cross-client operations and examples](../../docs/plans/editor-sdk-authoring.md)
+
 Motion intervals persist Linear/Auto Smooth/Bezier/Step/Inverse Step, optional
 Bezier preset sources and independent Frame Step. Curve commands apply presets,
 frame counts, independent or aligned handles, and tidy controls in one Draft.
