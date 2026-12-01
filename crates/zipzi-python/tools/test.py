@@ -104,6 +104,7 @@ def main() -> None:
                                       'test_framing_tracks_a_masked_part_through_missing_frames',
                                       'test_trace_and_scan_a_midpoint_flip',
                                       'test_cages_glue_and_nested_offscreen_isolation',
+                                      'test_registered_rectangles_montage_order_and_replaced_vertex',
                                       'test_path_members_and_physics_follow_replay',
                                       'test_skin_weight_packets_and_vertex_details_share_the_frozen_mesh')]
             elif args.discovery:

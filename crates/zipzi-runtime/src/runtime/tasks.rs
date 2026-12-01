@@ -450,7 +450,14 @@ impl Runtime {
                             "id": b.id, "visible": b.visible, "bounds": b.bounds,
                         })).collect::<Vec<_>>(),
                     });
-                    if let Some(diagnostics) = frame.diagnostics {
+                    if let Some(preview) = &animation {
+                        metadata["time"] = serde_json::json!(preview.snapshot().time);
+                    }
+                    if let Some(topology) = &request.topology {
+                        metadata["topology"] = serde_json::json!(topology);
+                    }
+                    if let Some(mut diagnostics) = frame.diagnostics {
+                        diagnostics["options"] = serde_json::json!(request.diagnostics);
                         metadata["diagnostics"] = diagnostics;
                     }
                     if let Some(count) = frame.selected_bone_count {
@@ -458,6 +465,7 @@ impl Runtime {
                     }
                     if let Some(weights) = &frame.skin_weights {
                         metadata["skin_weights"] = serde_json::json!(weights);
+                        metadata["skin_weights"]["options"] = serde_json::json!(request.skin_weights);
                     }
                     header.json(&metadata)?;
                     out.raw(&(header.data.len() as u32).to_be_bytes())?;

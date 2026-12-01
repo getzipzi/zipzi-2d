@@ -848,7 +848,7 @@ class ObservationCases:
 
         with self.factory() as runtime:
             session = runtime.sessions.create()
-            _, mesh, _ = create_scene(session)
+            parameter, mesh, _ = create_scene(session)
             _, peer, _ = create_scene(session)
             root, child, outer, inner, warp, rotation, glue, pair = (
                 str(uuid4()) for _ in range(8)
@@ -942,7 +942,52 @@ class ObservationCases:
                         )
                     ),
                 )
-            pose = v.SampleInputParameters(values=({},))
+            (transform,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.TRANSFORM, id=warp),)
+                )
+            ).records(v.Transform)
+            lattice = transform.data.value
+            stride = lattice.columns + 1
+            binding = str(uuid4())
+            with session.draft("Shape and translate the cage") as draft:
+                draft.apply(
+                    v.CommandCreateBinding(
+                        spec=v.MeshBindingCreateSpec(
+                            id=binding,
+                            mesh_id=mesh,
+                            axes=(
+                                v.MeshBindingAxisSpec(
+                                    parameter_id=parameter, keys=(0, 1)
+                                ),
+                            ),
+                            keyforms=tuple(
+                                v.MeshKeyformSpec(
+                                    keys=(key,),
+                                    positions=tuple(
+                                        replace(p, x=p.x + 0.5 * key)
+                                        for p in authored.base_positions
+                                    ),
+                                )
+                                for key in (0, 1)
+                            ),
+                        )
+                    ),
+                    v.CommandSceneContent(
+                        edit=v.SceneContentEditWarpPoints(
+                            transform_id=warp,
+                            updates=tuple(
+                                v.WarpPointPatch(
+                                    row=n // stride,
+                                    column=n % stride,
+                                    point=replace(p, x=p.x + 0.25),
+                                )
+                                for n, p in enumerate(lattice.points)
+                            ),
+                        )
+                    ),
+                )
+            pose = v.SampleInputParameters(values=({parameter: 0.5},))
             with session.samples(
                 v.SampleRequest(
                     input=pose,
@@ -958,7 +1003,17 @@ class ObservationCases:
             (step,) = trace["glue"]
             self.assertEqual(step["glue_id"], glue)
             self.assertEqual(step["pair_id"], pair)
-            self.assertAlmostEqual(step["position"]["x"], 0.5)
+            self.assertEqual(trace["parameters"], {parameter: 0.5})
+            self.assertEqual(
+                [(k["binding_id"], k["weight"]) for k in trace["keyforms"]],
+                [(binding, 0.5), (binding, 0.5)],
+            )
+            stages = {
+                stage["stage"]: stage["positions"][0] for stage in trace["stages"]
+            }
+            self.assertAlmostEqual(stages["ordinary_keyforms"]["x"], 0.25)
+            self.assertAlmostEqual(stages["after_space_parent"]["x"], 0.5)
+            self.assertAlmostEqual(step["position"]["x"], 0.75)
             self.assertEqual(
                 frame["skin_weights"]["vertices"][0]["position"], step["position"]
             )
@@ -993,6 +1048,20 @@ class ObservationCases:
                 overlay["diagnostics"]["pixels"], header["diagnostics"]["pixels"]
             )
             self.assertEqual(overlay["diagnostics"]["deformers"], [warp, rotation])
+            from io import BytesIO
+            from PIL import Image
+
+            deform = next(d for d in frame["geometry"]["deformers"] if d["id"] == warp)
+            warp_header, warp_png = render(replace(options, deformers=(warp,)))
+            mapping = warp_header["view"]
+            ox, oy = mapping["offset"]
+            with Image.open(BytesIO(warp_png)) as pixels:
+                for p in deform["points"]:
+                    xy = (
+                        round(ox + p["x"] * mapping["scale"]),
+                        round(oy - p["y"] * mapping["scale"]),
+                    )
+                    self.assertEqual(pixels.getpixel(xy), (0, 220, 255, 255))
 
     def test_trace_and_scan_a_midpoint_flip(self):
         import json
@@ -1038,16 +1107,15 @@ class ObservationCases:
             self.assertIn("flipped", report["worst"]["triggers"])
             reference, current = geometry_samples(
                 session,
-                v.SampleInputParameters(values=({parameter: 0.5}, {parameter: 1})),
+                v.SampleInputParameters(values=({parameter: 0.25}, {parameter: 1})),
             )
             metrics = compare_geometry(reference, current)["meshes"][mesh]
-            self.assertEqual(metrics["displacement"][2], (0, -1))
-            self.assertIsNone(metrics["triangles"][0]["relative_area"])
-            current["meshes"][mesh]["triangles"] = []
-            self.assertEqual(
-                compare_geometry(reference, current)["meshes"][mesh]["status"],
-                "topology_changed",
-            )
+            self.assertEqual(reference["parameters"][parameter], 0.25)
+            self.assertEqual(metrics["displacement"][2], (0, -1.5))
+            (triangle,) = metrics["triangles"]
+            self.assertEqual(triangle["relative_area"], -2)
+            self.assertTrue(triangle["flipped"])
+            self.assertEqual(triangle["edge_ratios"][2], 2)
             self.assertEqual(report["worst"]["metrics"]["midpoint_deviation"], 2)
             self.assertEqual(report["unresolved"], [(0, 1), (1, 2)])
             request = v.SampleRequest(
@@ -1228,3 +1296,95 @@ class ObservationCases:
                         for s, packet in frames
                     )
                 )
+
+    def test_registered_rectangles_montage_order_and_replaced_vertex(self):
+        from io import BytesIO
+        from PIL import Image, ImageDraw
+        from zipzi.docs.recipes import create_scene
+        from zipzi.inspection import (
+            compare_packets,
+            montage,
+            geometry_samples,
+            compare_geometry,
+        )
+
+        size = (12, 8)
+
+        def packet(time, value):
+            picture = Image.new("RGBA", size)
+            ImageDraw.Draw(picture).rectangle((3, 2, 8, 4), fill=(value, 0, 0, 255))
+            stream = BytesIO()
+            picture.save(stream, format="PNG")
+            return dict(
+                time=time,
+                width=12,
+                height=8,
+                alpha_mode="straight",
+                view=dict(roi=[0, 0, 12, 8], scale=1, offset=[0, 8]),
+            ), stream.getvalue()
+
+        reference, current = packet(1, 40), packet(2, 140)
+        report = compare_packets(
+            reference, current, visible_runs=[(y, 3, 5) for y in range(2, 5)]
+        )
+        self.assertEqual(report["changed"], {"count": 18, "bounds": (3, 2, 9, 5)})
+        self.assertEqual(report["inside"]["count"], 6)
+        self.assertEqual(report["outside"]["count"], 12)
+        self.assertEqual(report["alpha"]["count"], 0)
+        self.assertEqual(report["color"]["count"], 18)
+        with Image.open(BytesIO(report["heatmap"])) as heat:
+            self.assertEqual(heat.getpixel((3, 2)), (100, 0, 0))
+            self.assertEqual(heat.getpixel((3, 5)), (0, 0, 0))
+        self.assertEqual(
+            compare_packets(current, current)["changed"], {"count": 0, "bounds": None}
+        )
+        shifted = dict(current[0], view=dict(current[0]["view"], offset=[1, 8]))
+        self.assertEqual(
+            compare_packets(reference, (shifted, current[1]))["reasons"],
+            ["view_mismatch"],
+        )
+        shuffled = [
+            ("time=2", current),
+            ("time=0", packet(0, 0)),
+            ("time=1", reference),
+        ]
+        first, second = montage(shuffled, columns=2, rows=1, cell=(100, 16))
+        for i, item in enumerate(shuffled):
+            (one,) = montage([item], columns=1, rows=1, cell=(100, 16))
+            with (
+                Image.open(BytesIO(one)) as expected,
+                Image.open(BytesIO((first, second)[i // 2])) as page,
+            ):
+                self.assertEqual(
+                    expected.tobytes(),
+                    page.crop((i % 2 * 100, 0, (i % 2 + 1) * 100, 52)).tobytes(),
+                )
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            _, mesh, _ = create_scene(session)
+            pose = v.SampleInputParameters(values=({},))
+            (ref,) = geometry_samples(session, pose)
+            (authored,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),)
+                )
+            ).records(v.Mesh)
+            with session.draft("Replace a stable vertex") as draft:
+                draft.apply(
+                    v.CommandPutMesh(
+                        value=replace(
+                            authored, vertex_ids=(0, 1, 9), triangles=((0, 1, 9),)
+                        )
+                    )
+                )
+            (after,) = geometry_samples(session, pose)
+            delta = compare_geometry(ref, after)["meshes"][mesh]
+            self.assertEqual(delta["status"], "topology_changed")
+            self.assertEqual(
+                (delta["removed_vertices"], delta["added_vertices"]), ([2], [9])
+            )
+            self.assertEqual(
+                (delta["removed_triangles"], delta["added_triangles"]),
+                ([(0, 1, 2)], [(0, 1, 9)]),
+            )

@@ -209,16 +209,26 @@ def compare_packets(
         background=background,
         side_by_side=_png(strip),
     )
-    mapping = reference[0].get("view")
-    if (
-        not mapping
-        or any(mapping.get(k) is None for k in ("roi", "offset", "scale"))
-        or mapping != current[0].get("view")
-        or a.size != b.size
-        or am is None
-        or bm is None
-    ):
-        return dict(result, status="registration_required")
+    reasons = []
+    fields = ("roi", "offset", "scale")
+    views = [header.get("view") for header in (reference[0], current[0])]
+    registered = [
+        isinstance(view, Mapping) and all(view.get(k) is not None for k in fields)
+        for view in views
+    ]
+    for side, valid in zip(("reference", "current"), registered, strict=True):
+        if not valid:
+            reasons.append(f"{side}_view_missing")
+    if all(registered) and any(views[0][k] != views[1][k] for k in fields):
+        reasons.append("view_mismatch")
+    if a.size != b.size:
+        reasons.append("extent_mismatch")
+    if am is None:
+        reasons.append("reference_alpha_mode_missing")
+    if bm is None:
+        reasons.append("current_alpha_mode_missing")
+    if reasons:
+        return dict(result, status="registration_required", reasons=reasons)
     diff = ImageChops.difference(a, b)
     rgb_delta = ImageChops.lighter(
         ImageChops.lighter(diff.getchannel("R"), diff.getchannel("G")),
@@ -494,6 +504,10 @@ def geometry_samples(
                 source=payload["source"],
                 content=payload["content"],
                 index=i,
+                parameters={
+                    p["id"]: p["value"] for p in frame["geometry"]["parameters"]
+                },
+                time=frame["animation"]["time"] if frame["animation"] else None,
                 meshes=meshes,
             )
         )
@@ -561,7 +575,7 @@ def compare_geometry(
             triangles=metrics,
         )
     return dict(
-        reference={k: reference[k] for k in ("source", "content", "index")},
-        current={k: current[k] for k in ("source", "content", "index")},
+        reference={k: v for k, v in reference.items() if k != "meshes"},
+        current={k: v for k, v in current.items() if k != "meshes"},
         meshes=result,
     )
