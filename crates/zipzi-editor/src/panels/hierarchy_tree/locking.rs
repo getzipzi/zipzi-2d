@@ -283,7 +283,9 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
                 cx,
             );
         }
-        let menu = if hierarchy == zipzi_editor_core::HierarchyKind::Bone {
+        let menu = if hierarchy == zipzi_editor_core::HierarchyKind::Bone
+            && object.kind != zipzi_editor_core::ObjectKind::Bone
+        {
             menu
         } else {
             super::sorting::move_menu(

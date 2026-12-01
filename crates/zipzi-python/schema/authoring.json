@@ -3710,6 +3710,158 @@
           "form": "record",
           "name": "rig",
           "rust_name": "Rig"
+        },
+        {
+          "doc": "Move siblings before or after an anchor in one palette. Same-kind moves keep other kinds in their slots.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "projection",
+              "rust_name": "projection",
+              "shape": {
+                "kind": "ref",
+                "name": "HierarchyProjection"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "ids",
+              "rust_name": "ids",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "anchor",
+              "rust_name": "anchor",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "after",
+              "rust_name": "after",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "reorder_siblings",
+          "rust_name": "ReorderSiblings"
+        },
+        {
+          "doc": "Change a bone's parent in the same Part, preserving its bind and setup world transforms.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "parent",
+              "rust_name": "parent",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "reparent_bone",
+          "rust_name": "ReparentBone"
+        },
+        {
+          "doc": "Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "duplicate_bone_subtree",
+          "rust_name": "DuplicateBoneSubtree"
+        },
+        {
+          "doc": "Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "part_id",
+              "rust_name": "part_id",
+              "shape": {
+                "kind": "ref",
+                "name": "PartId"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "parent",
+              "rust_name": "parent",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_bone_subtree",
+          "rust_name": "MoveBoneSubtree"
+        },
+        {
+          "doc": "Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "dissolve_bone",
+          "rust_name": "DissolveBone"
         }
       ]
     },
@@ -7447,6 +7599,33 @@
           "form": "record",
           "name": "RemoveAxis",
           "rust_name": "RemoveAxis"
+        }
+      ]
+    },
+    "HierarchyProjection": {
+      "content": null,
+      "doc": "Hierarchy whose sibling display order is edited independently of drawing and evaluation.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::document::HierarchyProjection",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "part",
+          "rust_name": "Part"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "deformer",
+          "rust_name": "Deformer"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "bone",
+          "rust_name": "Bone"
         }
       ]
     },
@@ -17820,6 +17999,33 @@
           "form": "record",
           "name": "mesh_placement",
           "rust_name": "MeshPlacement"
+        },
+        {
+          "doc": "Read the ordered sibling IDs for a row in the selected hierarchy.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "projection",
+              "rust_name": "projection",
+              "shape": {
+                "kind": "ref",
+                "name": "HierarchyProjection"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "hierarchy_siblings",
+          "rust_name": "HierarchySiblings"
         },
         {
           "doc": "Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.",

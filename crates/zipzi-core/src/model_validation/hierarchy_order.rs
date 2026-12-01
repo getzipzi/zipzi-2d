@@ -39,7 +39,8 @@ impl Model<'_> {
         for (ids, organization) in [(&order.organization, true), (&order.deformation, false)] {
             let mut seen = HashSet::new();
             for id in ids {
-                let valid = self.content.meshes.contains_key(id)
+                let valid = self.bone_part(id).is_some()
+                    || self.content.meshes.contains_key(id)
                     || self.content.transforms.contains_key(id)
                     || (organization
                         && (self.content.parts.contains_key(id)
@@ -50,6 +51,32 @@ impl Model<'_> {
                         status: Status::error(
                             "INVALID_HIERARCHY_ORDER",
                             "Hierarchy order contains a missing, incompatible or repeated object",
+                        ),
+                    });
+                }
+            }
+        }
+        if !order.skeleton.is_empty() {
+            let mut nodes = HashSet::new();
+            if let Some(rig) = self.content.rig {
+                nodes.extend(rig.bones.iter().map(|bone| bone.id.as_str()));
+                for slot in &rig.slots {
+                    nodes.insert(&slot.id);
+                    nodes.extend(slot.placeholders.iter().map(|p| p.id.as_str()));
+                    nodes.extend(slot.members.iter().map(|member| member.target_id()));
+                }
+            }
+            let mut seen = HashSet::new();
+            for id in &order.skeleton {
+                // A Mesh may leave the Bone Tree and reappear after another geometry edit.
+                if !(nodes.contains(id.as_str()) || self.content.meshes.contains_key(id))
+                    || !seen.insert(id)
+                {
+                    issues.push(StructureIssue {
+                        object_id: id.clone(),
+                        status: Status::error(
+                            "INVALID_HIERARCHY_ORDER",
+                            "Invalid or repeated Bone Tree row",
                         ),
                     });
                 }

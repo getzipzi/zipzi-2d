@@ -802,7 +802,168 @@ fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut TestAppContext) {
+fn part_tree_mesh_drag_keeps_the_bone_between_mesh_rows(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{Document, ObjectRef, SceneObjectType as T};
+    let mut document = Document::new_blank().unwrap();
+    let mut create = |kind, name: &str, owner: &[ObjectRef]| {
+        let plan = document
+            .plan_scene_object_creation(kind, name.into(), owner)
+            .unwrap();
+        document
+            .execute_scene_object_creation(&plan)
+            .unwrap()
+            .suggested_selection[0]
+            .clone()
+    };
+    let part = create(T::Part, "Actor", &[]);
+    let a = create(T::Mesh, "A", std::slice::from_ref(&part));
+    let b = create(T::Mesh, "B", std::slice::from_ref(&part));
+    let bone = create(T::Bone, "Hand", std::slice::from_ref(&part));
+    let harness = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    let drag_before = |source: &ObjectRef, target: &ObjectRef, cx: &mut TestAppContext| {
+        cx.update_window(harness.window, |_, window, cx| {
+            window.render_frame(cx);
+            let from = window
+                .find(format!("parts-icon-{}", source.id))
+                .bounds()
+                .center();
+            let to = window
+                .find(format!("parts-item-Mesh:{}", target.id))
+                .bounds();
+            let to = point(from.x, to.top() + px(3.));
+            begin_drag(window, cx, from, to);
+            assert!(cx.has_active_drag(), "Could not drag {:?}", source);
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let children = |cx: &mut TestAppContext| {
+        harness.view.read_with(cx, |view, _| {
+            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            view.editor.part_tree()[0]
+                .children
+                .iter()
+                .map(|node| node.id.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    drag_before(&bone, &b, cx);
+    assert_eq!(children(cx), [a.id.clone(), bone.id.clone(), b.id.clone()]);
+    drag_before(&b, &a, cx);
+    assert_eq!(children(cx), [b.id.clone(), bone.id.clone(), a.id.clone()]);
+    harness.view.update(cx, |view, cx| {
+        let result = view.editor.execute(zipzi_editor_core::EditorCommand::Undo);
+        view.complete_edit(result, cx);
+    });
+    assert_eq!(children(cx), [a.id, bone.id, b.id]);
+}
+
+#[gpui_kit::test]
+fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{Document, ObjectRef, PanelKind, SceneObjectType as T};
+    let mut doc = Document::new_blank().unwrap();
+    let mut create = |kind, name: &str, owner: &[ObjectRef]| {
+        let plan = doc
+            .plan_scene_object_creation(kind, name.into(), owner)
+            .unwrap();
+        doc.execute_scene_object_creation(&plan)
+            .unwrap()
+            .suggested_selection[0]
+            .clone()
+    };
+    let part = create(T::Part, "Actor", &[]);
+    let root = create(T::Bone, "Root", &[part]);
+    let a = create(T::Bone, "A", std::slice::from_ref(&root));
+    let b = create(T::Bone, "B", std::slice::from_ref(&root));
+    let tip = create(T::Bone, "Tip", std::slice::from_ref(&b));
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, window, cx)
+        });
+        window.render_frame(cx);
+        let from = window
+            .find(format!("bone-label-{}", b.id))
+            .bounds()
+            .center();
+        let bounds = window
+            .find(format!("bone-item-Skeletal(Bone):{}", a.id))
+            .bounds();
+        window.drag(from, point(from.x, bounds.top() + px(3.)), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |v, _| {
+        assert_eq!(
+            v.editor.document().unwrap().bone_tree()[0].children[0].id,
+            b.id
+        )
+    });
+    let menu = |id: &str, label: &str, cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(format!("bone-item-Skeletal(Bone):{id}"), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            let i = (0..64usize)
+                .find(|i| {
+                    window
+                        .within("popup-menu")
+                        .try_find(*i)
+                        .is_some_and(|e| e.label() == Some(label))
+                })
+                .expect(label);
+            window.within("popup-menu").click(i, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    menu(&b.id, "Duplicate bone chain", cx);
+    let copied = h.view.read_with(cx, |v, _| {
+        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(model.bone_order().len(), 6);
+        model
+            .rig()
+            .unwrap()
+            .bones
+            .iter()
+            .find(|r| r.name == "B copy")
+            .unwrap()
+            .id
+            .clone()
+    });
+    menu(&b.id, "Delete bone and promote children", cx);
+    h.view.read_with(cx, |v, _| {
+        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert!(model.bone(&b.id).is_none());
+        assert_eq!(
+            model.bone(&tip.id).unwrap().parent_id.as_ref(),
+            Some(&root.id)
+        );
+        assert!(model.bone(&copied).is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAppContext) {
     use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef, PanelKind};
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -832,10 +993,22 @@ fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut Test
             window.render_frame(cx);
             if panel == PanelKind::BoneTree {
                 assert!(window.find(format!("{prefix}-label-{}", slot.id)).visible());
-                assert!(window.try_find(format!("{prefix}-vis-{}", slot.id)).is_none());
-                assert!(window.try_find(format!("{prefix}-lock-{}", slot.id)).is_none());
+                assert!(
+                    window
+                        .try_find(format!("{prefix}-vis-{}", slot.id))
+                        .is_none()
+                );
+                assert!(
+                    window
+                        .try_find(format!("{prefix}-lock-{}", slot.id))
+                        .is_none()
+                );
             } else {
-                assert!(window.try_find(format!("{prefix}-label-{}", slot.id)).is_none());
+                assert!(
+                    window
+                        .try_find(format!("{prefix}-label-{}", slot.id))
+                        .is_none()
+                );
             }
             window.hover(format!("{prefix}-label-{}", bone.id), cx);
             window.click(format!("{prefix}-vis-{}", bone.id), cx);
@@ -862,7 +1035,11 @@ fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut Test
                 .bounds()
                 .center();
             begin_drag(window, cx, from, to);
-            assert!(!cx.has_active_drag(), "{prefix} started sorting a bone");
+            assert!(
+                cx.has_active_drag(),
+                "{prefix} bone label could not start dragging"
+            );
+            window.press("escape", cx);
             window.dispatch_event(
                 MouseUpEvent {
                     button: MouseButton::Left,

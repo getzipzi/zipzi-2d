@@ -191,7 +191,10 @@ impl DocumentBuilder {
         if let Some(v) = delta.groups {
             self.set_display_info(v)?;
         }
-        if let Some(v) = delta.hierarchy {
+        if let Some(mut v) = delta.hierarchy {
+            self.reconcile_scene_sibling_order(&mut v);
+            // Scene deltas only author scene ranks. Record removals may also have cleared skeletal rows.
+            v.skeleton.clone_from(&self.hierarchy_order().skeleton);
             self.set_hierarchy_order(v)?;
         }
         if let Some(v) = delta.drawing {

@@ -280,3 +280,104 @@ fn parameter_folders_and_parameter_collections_step_together_without_changing_me
     );
     Ok(())
 }
+
+#[test]
+fn bone_tree_edges_reorder_actual_siblings_and_inside_changes_parent() -> anyhow::Result<()> {
+    use zipzi_editor_core::{PaletteMove, PalettePosition as P};
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let root = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let a = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let b = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&root))?;
+    let children = |doc: &Document| {
+        doc.bone_tree()
+            .into_iter()
+            .find(|n| n.id == root.id)
+            .unwrap()
+            .children
+            .into_iter()
+            .map(|n| n.id)
+            .collect::<Vec<_>>()
+    };
+    let original = children(&doc);
+    let first = if original[1] == a.id { &a } else { &b };
+    let last = if first == &a { &b } else { &a };
+    let movement = |doc: &mut Document,
+                    source: &ObjectRef,
+                    target: &ObjectRef,
+                    position|
+     -> anyhow::Result<()> {
+        let plan = doc.plan_palette_move(PaletteMove {
+            projection: V::Skeleton,
+            sources: vec![source.clone()],
+            target: Some(target.clone()),
+            position,
+        })?;
+        doc.execute_palette_move(&plan)?;
+        Ok(())
+    };
+    movement(&mut doc, last, first, P::Before)?;
+    assert_eq!(
+        children(&doc),
+        [slot.id.clone(), last.id.clone(), first.id.clone()]
+    );
+    movement(&mut doc, last, &slot, P::Before)?;
+    assert_eq!(
+        children(&doc),
+        [last.id.clone(), slot.id.clone(), first.id.clone()]
+    );
+    step(&mut doc, V::Skeleton, std::slice::from_ref(&slot), false)?;
+    assert_eq!(
+        children(&doc),
+        [slot.id.clone(), last.id.clone(), first.id.clone()]
+    );
+    let save_dir = tempfile::tempdir()?;
+    let saved = doc.save(&save_dir.path().join("bone-order.zipzi"))?;
+    let reopened = Document::open(&saved.path)?;
+    assert_eq!(children(&reopened), children(&doc));
+    assert_eq!(
+        reopened.skeletal_document().slot_order(),
+        doc.skeletal_document().slot_order()
+    );
+    movement(&mut doc, last, first, P::Inside)?;
+    let roots = doc.bone_tree();
+    let root_node = roots.iter().find(|n| n.id == root.id).unwrap();
+    let first_node = root_node
+        .children
+        .iter()
+        .find(|n| n.id == first.id)
+        .unwrap();
+    assert!(first_node.children.iter().any(|n| n.id == last.id));
+    assert!(movement(&mut doc, first, last, P::Inside).is_err());
+    doc.undo()?;
+    assert_eq!(
+        children(&doc),
+        [slot.id.clone(), last.id.clone(), first.id.clone()]
+    );
+    let other_part = create(&mut doc, T::Part, &[])?;
+    let plan = doc.plan_palette_move(PaletteMove {
+        projection: V::Organization,
+        sources: vec![root.clone()],
+        target: Some(other_part.clone()),
+        position: P::Inside,
+    })?;
+    doc.execute_palette_move(&plan)?;
+    let model = doc.skeletal_document();
+    for bone in [&root, first, last] {
+        assert_eq!(
+            model.bone_record(&bone.id).unwrap().part_id.as_str(),
+            other_part.id
+        );
+    }
+    doc.undo()?;
+    assert_eq!(
+        doc.skeletal_document()
+            .bone_record(&root.id)
+            .unwrap()
+            .part_id
+            .as_str(),
+        part.id
+    );
+    Ok(())
+}

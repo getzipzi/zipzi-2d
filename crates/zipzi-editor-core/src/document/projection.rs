@@ -436,10 +436,9 @@ impl Document {
     ) -> Vec<TreeNode> {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.build_structure_tree");
-        use crate::{ObjectKind as K, RelationKind as R};
+        use crate::ObjectKind as K;
         let mut nodes = Vec::new();
         let mut references = Vec::new();
-        let mut parent_refs = Vec::new();
         let model = self.model();
         let rig = model.rig();
         let mesh_slots: std::collections::HashMap<_, _> = rig
@@ -461,30 +460,9 @@ impl Document {
                     .filter_map(|(slot, index)| Some(slot.members.get(index?)?.target_id())),
             );
         }
-        // The default skin's direct attachments already have a row under the slot.
-        let mut direct_keys = std::collections::HashSet::new();
-        if hierarchy == HierarchyKind::Bone
-            && let Some(rig) = rig
-        {
-            if let Some(default) = rig
-                .skins
-                .iter()
-                .find(|s| Some(&s.id) == rig.default_skin_id.as_ref())
-            {
-                direct_keys.extend(default.entries.iter().map(|e| e.placeholder_id.as_str()));
-            }
-            for skin in rig
-                .skins
-                .iter()
-                .filter(|s| Some(&s.id) != rig.default_skin_id.as_ref())
-            {
-                for entry in &skin.entries {
-                    direct_keys.remove(entry.placeholder_id.as_str());
-                }
-            }
-        }
+        let layout = model.hierarchy_layout(hierarchy.projection().hierarchy().unwrap());
         for x in &index.objects {
-            if x.reference.kind == K::Placeholder && direct_keys.contains(x.reference.id.as_str()) {
+            if layout.rank(&x.reference.id).is_none() {
                 continue;
             }
             let kind = match x.reference.kind {
@@ -505,35 +483,6 @@ impl Document {
                 _ => continue,
             };
             let mesh_member = mesh_slots.get(x.reference.id.as_str()).copied();
-            let relation = match hierarchy {
-                HierarchyKind::Part => R::PartOwner,
-                HierarchyKind::Deformer => R::DeformParent,
-                HierarchyKind::Bone if kind == TreeNodeKind::Mesh => R::DeformParent,
-                HierarchyKind::Bone => R::RigParent,
-            };
-            let parent = if let Some((slot, _)) = mesh_member {
-                Some(crate::ObjectRef::new(K::Slot, &slot.id))
-            } else if hierarchy == HierarchyKind::Bone
-                && let Some(edge) = index
-                    .outgoing(&x.reference)
-                    .find(|edge| edge.kind == R::RigParent)
-            {
-                Some(edge.target.clone())
-            } else {
-                index
-                    .outgoing(&x.reference)
-                    .find(|edge| edge.kind == relation)
-                    .map(|edge| edge.target.clone())
-            };
-            if hierarchy == HierarchyKind::Bone
-                && kind == TreeNodeKind::Mesh
-                && !parent
-                    .as_ref()
-                    .is_some_and(|p| matches!(p.kind, K::Slot | K::Bone))
-            {
-                continue;
-            }
-            parent_refs.push(parent);
             let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
             node.slot_setup_active = mesh_member
                 .is_some_and(|(_, member)| active.contains(member.target_id()))
@@ -574,15 +523,19 @@ impl Document {
             references.push(x.reference.clone());
             nodes.push(node);
         }
-        let slots: HashMap<_, _> = references.iter().enumerate().map(|(i, r)| (r, i)).collect();
+        let slots: HashMap<_, _> = references
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.id.as_str(), i))
+            .collect();
         let mut parents = Vec::new();
         let mut unowned = Vec::new();
         let mut broken = Vec::new();
         for (i, r) in references.iter().enumerate() {
-            let target = parent_refs[i].as_ref();
+            let target = layout.parent(&r.id);
             let parent = target.and_then(|r| slots.get(r)).copied();
             if let Some(target) = target.filter(|_| parent.is_none()) {
-                nodes[i].diagnostic = Some(format!("Missing parent: {}", target.id));
+                nodes[i].diagnostic = Some(format!("Missing parent: {target}"));
                 broken.push(i);
             } else if parent.is_none()
                 && (r.kind == K::Mesh
@@ -632,43 +585,13 @@ impl Document {
             &mut nodes,
         );
         let mut tree = nest_nodes(nodes, parents);
-        let order = model.hierarchy_order();
-        let ids: &[String] = match hierarchy {
-            HierarchyKind::Part => &order.organization,
-            HierarchyKind::Deformer => &order.deformation,
-            HierarchyKind::Bone => &[],
-        };
-        let ranks: HashMap<_, _> = ids
-            .iter()
-            .enumerate()
-            .map(|(i, id)| (id.as_str(), i))
-            .collect();
-        fn sort(nodes: &mut [TreeNode], ranks: &HashMap<&str, usize>, hierarchy: HierarchyKind) {
-            nodes.sort_by_key(|node| ranks.get(node.id.as_str()).copied().unwrap_or(usize::MAX));
+        fn sort(nodes: &mut [TreeNode], layout: &zipzi_core::state::HierarchyLayout<'_>) {
+            nodes.sort_by_key(|node| layout.rank(&node.id).unwrap_or(usize::MAX));
             for node in nodes {
-                sort(&mut node.children, ranks, hierarchy);
-                if hierarchy == HierarchyKind::Bone && node.kind == TreeNodeKind::Skeletal(K::Bone)
-                {
-                    // Compare digit runs numerically (Pelvis2 precedes Pelvis10).
-                    let name_key = |name: &str| {
-                        name.to_lowercase()
-                            .as_bytes()
-                            .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
-                            .map(|run| {
-                                let digits = run[0].is_ascii_digit();
-                                (digits, if digits { run.len() } else { 0 }, run.to_vec())
-                            })
-                            .collect::<Vec<_>>()
-                    };
-                    node.children.sort_by_cached_key(|n| match n.kind {
-                        TreeNodeKind::Skeletal(K::Slot) => (0, name_key(&n.name)),
-                        TreeNodeKind::Skeletal(K::Bone) => (1, name_key(&n.name)),
-                        _ => (2, Vec::new()),
-                    });
-                }
+                sort(&mut node.children, layout);
             }
         }
-        sort(&mut tree, &ranks, hierarchy);
+        sort(&mut tree, &layout);
         tree
     }
 }

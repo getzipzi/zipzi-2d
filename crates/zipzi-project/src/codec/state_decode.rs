@@ -128,6 +128,33 @@ pub(super) fn decode_wire<
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 44 {
+        let bone_ids: std::collections::HashSet<_> = input
+            .skeletal
+            .bones
+            .iter()
+            .map(|r| r.bone.id.as_str())
+            .chain(
+                input
+                    .rig
+                    .iter()
+                    .flat_map(|r| r.bones.iter().map(|b| b.id.as_str())),
+            )
+            .collect();
+        if !input.hierarchy_order.skeleton.is_empty()
+            || input
+                .hierarchy_order
+                .organization
+                .iter()
+                .chain(&input.hierarchy_order.deformation)
+                .any(|id| bone_ids.contains(id.as_str()))
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Skeletal sibling ranks require document v44",
+            ));
+        }
+    }
     if version < 37 {
         let slots = match &mut input.rig {
             Some(rig) => &mut rig.slots,

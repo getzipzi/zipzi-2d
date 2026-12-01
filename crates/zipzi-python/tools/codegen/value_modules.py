@@ -60,6 +60,7 @@ SPECIAL = {
     "SceneContentValue": "scene_content",
     "SceneCopyScope": "scene_content",
     "OffscreenMappingPatch": "scene_content",
+    "HierarchyProjection": "organization",
     "Inherit": "scene",
     "Channel": "motion",
     "AttachmentKey": "motion",

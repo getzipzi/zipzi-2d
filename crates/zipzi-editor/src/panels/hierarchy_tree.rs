@@ -706,7 +706,7 @@ impl Render for HierarchyTreePanel {
         let theme = cx.theme().clone();
 
         div().id(SharedString::from(format!("{prefix}-tree-panel")))
-        .when(hierarchy != HierarchyKind::Bone, |element| {
+        .map(|element| {
             sorting::panel_actions(element, &self.sorting).key_context("ZipziPalette")
         })
         .test_support()
@@ -779,14 +779,9 @@ impl Render for HierarchyTreePanel {
                                                 d.object_state_index().is_locked(r)
                                             })
                                         });
-                                    let sort_item = reference.as_ref()
-                                        .filter(|_| hierarchy != HierarchyKind::Bone)
-                                        .filter(|object| !object.kind.is_skeletal())
-                                        .map(|object| SortItem::Tree {
-                                            deformer: hierarchy == HierarchyKind::Deformer,
-                                            object: object.clone(),
-                                        });
-                                    let drop_item = sort_item.clone().or_else(|| reference.as_ref().filter(|o| hierarchy == HierarchyKind::Deformer && o.kind == zipzi_editor_core::ObjectKind::Bone).map(|bone| SortItem::Tree { deformer: true, object: bone.clone() }));
+                                    let sort_item = reference.as_ref().map(|object| SortItem::Tree {
+                                        projection:hierarchy.projection(), object:object.clone()
+                                    });
                                     let panel = cx.weak_entity();
                                     let expand_key = node_key(&node);
                                     let expand: sorting::ExpandTarget = Rc::new(move |_, _, cx| {
@@ -887,7 +882,7 @@ impl Render for HierarchyTreePanel {
                                         })
                                         .cursor_pointer()
                                         .test_support()
-                                        .when_some(drop_item, |element, target_item| {
+                                        .when_some(sort_item.clone(), |element, target_item| {
                                             sorting::drop_target(
                                                 element,
                                                 &this.sorting,
@@ -963,9 +958,7 @@ impl Render for HierarchyTreePanel {
                                                         target.unwrap(),
                                                         source,
                                                         label.clone(),
-                                                        !disabled
-                                                            && !locked
-                                                            && node.diagnostic.is_none(),
+                                                        !disabled && !locked,
                                                     )
                                                 })
                                                 .flex_1()
@@ -1117,7 +1110,7 @@ impl Render for HierarchyTreePanel {
             })
             .into_any_element()
         })
-        .when(target.is_some() && hierarchy != HierarchyKind::Bone, |element| {
+        .when(target.is_some(), |element| {
             element.child(management::root_menu(
                 sorting::drop_target(
                     div()
@@ -1136,7 +1129,7 @@ impl Render for HierarchyTreePanel {
                             t!("editor.tree_drop_root")
                         }),
                     &self.sorting,
-                    SortItem::TreeRoot { deformer: hierarchy == HierarchyKind::Deformer },
+                    SortItem::TreeRoot { projection: hierarchy.projection() },
                     None,
                     cx,
                 ),

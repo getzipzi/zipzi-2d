@@ -181,7 +181,42 @@ impl Commands<'_> {
         self.run(|this| this.builder.create_bone(part, bone))
     }
 
+    pub fn reorder_siblings(
+        &mut self,
+        projection: zipzi_contract::document::HierarchyProjection,
+        ids: &[String],
+        anchor: &str,
+        after: bool,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            this.builder
+                .reorder_siblings(projection, ids, anchor, after)
+        })
+    }
+
     /// Change a native bone's parent and preserve its setup-space geometry.
+    pub fn duplicate_bone_subtree(&mut self, id: &str) -> Result<String, Status> {
+        self.run(|this| this.builder.duplicate_bone_subtree(id))
+    }
+
+    pub fn move_bone_subtree(
+        &mut self,
+        id: &str,
+        part: zipzi_core::PartId,
+        parent: Option<String>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.move_bone_subtree(id, part, parent))
+    }
+
+    pub fn dissolve_bone(
+        &mut self,
+        id: &str,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.dissolve_bone(id, limits, control))
+    }
+
     pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
         self.run(|this| this.builder.reparent_bone(id, parent))
     }

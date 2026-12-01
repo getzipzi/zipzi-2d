@@ -13,12 +13,19 @@ use zipzi_editor_core::{
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SortItem {
-    Tree { deformer: bool, object: ObjectRef },
-    TreeRoot { deformer: bool },
+    Tree {
+        projection: PaletteProjection,
+        object: ObjectRef,
+    },
+    TreeRoot {
+        projection: PaletteProjection,
+    },
     Parameter(String),
     Resource(ObjectRef),
     PhysicsGroup(ObjectRef),
-    ResourceRoot { motion: bool },
+    ResourceRoot {
+        motion: bool,
+    },
     Group(Option<String>),
 }
 impl SortItem {
@@ -47,10 +54,7 @@ impl SortItem {
     }
     fn projection(&self) -> PaletteProjection {
         match self {
-            Self::Tree { deformer: true, .. } | Self::TreeRoot { deformer: true } => {
-                PaletteProjection::Deformation
-            }
-            Self::Tree { .. } | Self::TreeRoot { .. } => PaletteProjection::Organization,
+            Self::Tree { projection, .. } | Self::TreeRoot { projection } => *projection,
             _ => PaletteProjection::Parameters,
         }
     }
@@ -96,9 +100,12 @@ fn drop_position(
     }
     let container = matches!(target, SortItem::Resource(o) if o.kind == ObjectKind::MotionGroup && matches!(source, SortItem::Resource(s) if s.kind == ObjectKind::MotionRegistration))
         || matches!(target, SortItem::Group(Some(_)))
-        || matches!(target, SortItem::Tree { deformer: false, object } if object.kind == ObjectKind::Part)
-        || matches!(target, SortItem::Tree { deformer: true, object } if matches!(object.kind, ObjectKind::Deformer | ObjectKind::Bone));
-    if container
+        || matches!(target, SortItem::Tree { projection:PaletteProjection::Organization, object } if object.kind == ObjectKind::Part)
+        || matches!(target, SortItem::Tree { projection:PaletteProjection::Deformation, object } if matches!(object.kind, ObjectKind::Deformer | ObjectKind::Bone));
+    let bone_parent = matches!((source,target),
+        (SortItem::Tree { object:source,.. }, SortItem::Tree { object:target,.. })
+        if source.kind == ObjectKind::Bone && target.kind == ObjectKind::Bone);
+    if (container || bone_parent)
         && pointer.y >= bounds.top() + bounds.size.height * 0.25
         && pointer.y <= bounds.bottom() - bounds.size.height * 0.25
     {
@@ -941,6 +948,13 @@ impl EditorView {
                 PaletteProjection::Deformation,
                 dock.deformer_tree.read(cx).movement_object(),
             )
+        } else if dock.displayed(zipzi_editor_core::PanelKind::BoneTree, cx)
+            && dock.bone_tree.read(cx).focus_handle(cx).is_focused(window)
+        {
+            (
+                PaletteProjection::Skeleton,
+                dock.bone_tree.read(cx).movement_object(),
+            )
         } else if dock.displayed(zipzi_editor_core::PanelKind::Parameters, cx)
             && dock.parameters.read(cx).focus_handle(cx).is_focused(window)
         {
@@ -1030,6 +1044,46 @@ pub(super) fn move_menu(
     }
     let context = AuthoringContext::capture(&state.editor);
     if object.kind == ObjectKind::Bone {
+        let mut menu = menu;
+        for (label, duplicate) in [
+            (crate::t!("authoring.duplicate_bone_chain"), true),
+            (crate::t!("authoring.dissolve_bone"), false),
+        ] {
+            let owner = owner.clone();
+            let bone = object.id.clone();
+            let enabled = context.is_some()
+                && state
+                    .editor
+                    .document()
+                    .is_some_and(|doc| !doc.object_state(&object).locked());
+            menu = menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(
+                move |_, window, cx| {
+                    if let (Some(owner), Some(context)) = (owner.upgrade(), context) {
+                        owner.update(cx, |view, cx| {
+                            let result = view
+                                .execute_authoring(context, window, cx, |editor, document| {
+                                    if duplicate {
+                                        editor.duplicate_bone_subtree(document, &bone)
+                                    } else {
+                                        editor.dissolve_bone(document, &bone)
+                                    }
+                                })
+                                .and_then(|result| {
+                                    if let Some(copy) = result.suggested_selection.first() {
+                                        view.editor.execute(
+                                            zipzi_editor_core::EditorCommand::SelectObject(
+                                                copy.clone(),
+                                            ),
+                                        )?;
+                                    }
+                                    Ok(())
+                                });
+                            view.complete_edit(result, cx);
+                        });
+                    }
+                },
+            ));
+        }
         return menu.item(
             PopupMenuItem::new(crate::t!("authoring.bone_parent"))
                 .disabled(context.is_none())

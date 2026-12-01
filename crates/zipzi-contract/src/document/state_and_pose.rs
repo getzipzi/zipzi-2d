@@ -265,9 +265,29 @@ impl PoseAsset {
     }
 }
 
+/// Hierarchy whose sibling display order is edited independently of drawing and evaluation.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HierarchyProjection {
+    Part,
+    Deformer,
+    Bone,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Independent palette ranks for the organization and deformation projections.
+/// Independent display ranks for hierarchy palettes and Glue management.
 /// Partial lists are allowed: consumers retain source order for unlisted objects.
 /// Entries use globally unique scene object IDs, never visible row indices.
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
@@ -285,13 +305,33 @@ pub struct HierarchyOrder {
     /// Management order only. Glue evaluation retains its native execution order.
     #[serde(default)]
     pub glues: Vec<String>,
+    /// Partial Bone Tree display order. Unlisted siblings retain their default order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skeleton: Vec<String>,
 }
 
 impl HierarchyOrder {
+    pub fn ranks(&self, projection: HierarchyProjection) -> &[String] {
+        match projection {
+            HierarchyProjection::Part => &self.organization,
+            HierarchyProjection::Deformer => &self.deformation,
+            HierarchyProjection::Bone => &self.skeleton,
+        }
+    }
+
+    pub fn ranks_mut(&mut self, projection: HierarchyProjection) -> &mut Vec<String> {
+        match projection {
+            HierarchyProjection::Part => &mut self.organization,
+            HierarchyProjection::Deformer => &mut self.deformation,
+            HierarchyProjection::Bone => &mut self.skeleton,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.mesh_bone_owners.is_empty()
             && self.organization.is_empty()
             && self.deformation.is_empty()
+            && self.skeleton.is_empty()
             && self.glues.is_empty()
     }
 }

@@ -90,7 +90,7 @@ impl DocumentBuilder {
         self.content.bones.get(id).map(|record| &record.bone)
     }
 
-    fn put_bone_record(&mut self, record: BoneRecord) {
+    pub(super) fn put_bone_record(&mut self, record: BoneRecord) {
         let id = record.bone.id.clone();
         if self.content.bones.get(&id) != Some(&record) {
             self.touched
@@ -323,7 +323,7 @@ impl DocumentBuilder {
     /// Preserve the bind and setup geometry when changing a native bone parent.
     pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
         self.write(|this| {
-            let mut record = this
+            let record = this
                 .content
                 .bones
                 .get(id)
@@ -345,67 +345,94 @@ impl DocumentBuilder {
                 this.authoring_unlocked(parent)?;
             }
             let baseline = this.preview()?;
-            let rig = baseline.rig().expect("ordered bone");
-            let prepared = baseline
-                .prepared_rig()
-                .map_err(Clone::clone)?
-                .expect("bone rig");
-            let tree = prepared.bone_tree();
-            let bind = tree.evaluate(tree.setup())?;
-            let index = rig
+            this.reparent_from_bind(&baseline, record, parent)
+        })
+    }
+
+    /// The source pose stays frozen while a Part migration transfers related records.
+    pub(super) fn reparent_from_bind(
+        &mut self,
+        baseline: &DocumentState,
+        mut record: BoneRecord,
+        parent: Option<String>,
+    ) -> Result<(), Status> {
+        let original_id = record.bone.id.clone();
+        let id = original_id.as_str();
+        let rig = baseline.rig().expect("ordered bone");
+        let prepared = baseline
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .expect("bone rig");
+        let tree = prepared.bone_tree();
+        let bind = tree.evaluate(tree.setup())?;
+        let index = rig
+            .bones
+            .iter()
+            .position(|bone| bone.id == id)
+            .expect("ordered bone");
+        let mut subtree = BTreeSet::from([id]);
+        for &slot in tree.preorder() {
+            let bone = &rig.bones[slot];
+            if bone
+                .parent_id
+                .as_deref()
+                .is_some_and(|p| subtree.contains(p))
+            {
+                self.authoring_unlocked(&bone.id)?;
+                subtree.insert(&bone.id);
+            }
+        }
+        if parent.as_deref().is_some_and(|p| subtree.contains(p)) {
+            return Err(Status::error("BONE_CYCLE", id));
+        }
+        let new_parent = parent.as_ref().map(|id| {
+            bind[rig
                 .bones
                 .iter()
-                .position(|bone| bone.id == id)
-                .expect("ordered bone");
-            let mut subtree = BTreeSet::from([id]);
-            for &slot in tree.preorder() {
-                let bone = &rig.bones[slot];
-                if bone
-                    .parent_id
-                    .as_deref()
-                    .is_some_and(|p| subtree.contains(p))
-                {
-                    this.authoring_unlocked(&bone.id)?;
-                    subtree.insert(&bone.id);
-                }
-            }
-            if parent.as_deref().is_some_and(|p| subtree.contains(p)) {
-                return Err(Status::error("BONE_CYCLE", id));
-            }
-            let new_parent = parent.as_ref().map(|id| {
-                bind[rig
-                    .bones
-                    .iter()
-                    .position(|bone| bone.id == *id)
-                    .expect("validated parent")]
-            });
-            let cannot_preserve = || Status::error("BONE_SETUP_NOT_PRESERVED", id);
-            record.bone.setup = bind[index]
-                .setup_under(new_parent, record.bone.inherit, record.bone.setup)
-                .ok_or_else(cannot_preserve)?;
-            record.bone.parent_id = parent;
-            this.put_bone_record(record);
-            let candidate = this.preview()?;
-            let candidate = candidate
-                .prepared_rig()
-                .map_err(Clone::clone)?
-                .expect("bone rig");
-            let candidate_bind = candidate
-                .bone_tree()
-                .evaluate(candidate.bone_tree().setup())?;
-            let matches = |old: &[crate::skeleton::BoneWorld],
-                           new: &[crate::skeleton::BoneWorld]| {
-                old.iter()
-                    .zip(new)
-                    .all(|(&old, &new)| new.matches_authoring_pose(old))
-            };
-            if !matches(&bind, &candidate_bind)
-                || !matches(prepared.setup_worlds(), candidate.setup_worlds())
+                .position(|bone| bone.id == *id)
+                .expect("validated parent")]
+        });
+        let cannot_preserve = || Status::error("BONE_SETUP_NOT_PRESERVED", id);
+        record.bone.setup = bind[index]
+            .setup_under(new_parent, record.bone.inherit, record.bone.setup)
+            .ok_or_else(cannot_preserve)?;
+        // The old sibling rank only applies under the previous parent.
+        for projection in [
+            crate::document::HierarchyProjection::Bone,
+            crate::document::HierarchyProjection::Deformer,
+        ] {
+            if self
+                .hierarchy_order()
+                .ranks(projection)
+                .iter()
+                .any(|row| row == id)
             {
-                return Err(cannot_preserve());
+                self.hierarchy_order_mut()
+                    .ranks_mut(projection)
+                    .retain(|row| row != id);
             }
-            Ok(())
-        })
+        }
+        record.bone.parent_id = parent;
+        self.put_bone_record(record);
+        let candidate = self.preview()?;
+        let candidate = candidate
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .expect("bone rig");
+        let candidate_bind = candidate
+            .bone_tree()
+            .evaluate(candidate.bone_tree().setup())?;
+        let matches = |old: &[crate::skeleton::BoneWorld], new: &[crate::skeleton::BoneWorld]| {
+            old.iter()
+                .zip(new)
+                .all(|(&old, &new)| new.matches_authoring_pose(old))
+        };
+        if !matches(&bind, &candidate_bind)
+            || !matches(prepared.setup_worlds(), candidate.setup_worlds())
+        {
+            return Err(cannot_preserve());
+        }
+        Ok(())
     }
 
     /// A setup edit keeps the admitted identities and all inputs to skinning,

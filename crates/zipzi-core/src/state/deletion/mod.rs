@@ -1,8 +1,8 @@
 //! Dependency analysis and atomic Builder deletion with natural tracked writes.
 use super::*;
 use crate::draw_order::DrawOrderGroup;
-use crate::model_validation::Model;
 use crate::model_validation::organization;
+use crate::model_validation::Model;
 mod bones;
 mod business;
 mod dependents;
@@ -404,10 +404,11 @@ impl DocumentBuilder {
                 }
             }
             model.install_deletion_drawing(candidate, &drawing_ids, &mut report, control)?;
-            if !scene_ids.is_empty() {
+            if !scene_ids.is_empty() || !bone_ids.is_empty() {
                 let order = candidate.hierarchy_order_mut();
-                order.organization.retain(|id| !scene_ids.contains(id));
-                order.deformation.retain(|id| !scene_ids.contains(id));
+                order.organization.retain(|id| !ids.contains(id.as_str()));
+                order.deformation.retain(|id| !ids.contains(id.as_str()));
+                order.skeleton.retain(|id| !ids.contains(id.as_str()));
                 order.glues.retain(|id| !scene_ids.contains(id));
             }
             model.validate_deletion_business_locks(

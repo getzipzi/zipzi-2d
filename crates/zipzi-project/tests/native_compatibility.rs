@@ -1752,7 +1752,10 @@ fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
     let current = project_json(&saved);
     let motion = &current["document"]["motions"][0];
-    assert_eq!(current["format_version"], 43);
+    assert_eq!(
+        current["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     assert!(motion.get("skeletal").is_none());
     assert_eq!(
         motion["binding_name"],

@@ -62,6 +62,21 @@ Each Draft sequence caches its immutable snapshot, including the snapshot shown
 by a PreparedPreview; publication uses that same content identity. Cloned
 snapshots and their image versions remain valid after Session closure.
 
+`reorder_siblings` places selected sibling IDs before or after an anchor in the Part,
+Deformer or Bone Tree. Moving rows of the anchor's kind preserves the positions of
+other kinds. Target a different kind to change the mixed order. The runtime query
+`HierarchySiblings` returns the displayed order, including the queried row.
+
+`duplicate_bone_subtree` returns the copied root ID and copies the chain's setup,
+appearance and skin activation. Existing geometry, animation and constraint targets
+keep their IDs. `move_bone_subtree` accepts a destination Part and optional parent
+bone. Slot meshes, weighted meshes, Bone Tree mesh owners and bone-parented geometry
+follow the chain. A mesh shared with bones remaining in the old Part blocks the move.
+`dissolve_bone` promotes direct children to the former parent and preserves their
+setup pose. Other references to the removed bone use native deletion checks and
+report the blocking object. Reparenting preserves bind and setup poses. Animation
+at other times can change under the new parent.
+
 ## History and project I/O
 
 Undo/Redo restore snapshots and always advance the publication revision. A stale

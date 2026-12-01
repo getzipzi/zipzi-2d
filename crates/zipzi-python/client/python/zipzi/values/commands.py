@@ -463,6 +463,47 @@ class CommandRig(Command):
     _variant = 'rig'
     edit: scene.RigEdit
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandReorderSiblings(Command):
+    """Move siblings before or after an anchor in one palette. Same-kind moves keep other kinds in their slots.
+    """
+    _variant = 'reorder_siblings'
+    projection: organization.HierarchyProjection
+    ids: tuple[str, ...]
+    anchor: str
+    after: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandReparentBone(Command):
+    """Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    """
+    _variant = 'reparent_bone'
+    id: str
+    parent: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandDuplicateBoneSubtree(Command):
+    """Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+    """
+    _variant = 'duplicate_bone_subtree'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandMoveBoneSubtree(Command):
+    """Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    """
+    _variant = 'move_bone_subtree'
+    id: str
+    part_id: scene.PartId
+    parent: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandDissolveBone(Command):
+    """Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.
+    """
+    _variant = 'dissolve_bone'
+    id: str
+
 __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandPutBone',
@@ -478,5 +519,6 @@ __all__ = [
     'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
     'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
     'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
-    'CommandDocument', 'CommandProperty', 'CommandRig',
+    'CommandDocument', 'CommandProperty', 'CommandRig', 'CommandReorderSiblings',
+    'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
 ]

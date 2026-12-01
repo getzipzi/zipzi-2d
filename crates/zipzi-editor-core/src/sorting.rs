@@ -87,54 +87,30 @@ impl Document {
         target: &ObjectRef,
         position: ReorderPosition,
     ) -> Result<()> {
-        if !deformer {
-            return self.move_organization(
-                source,
-                OrganizationDestination::Sibling {
-                    target: target.clone(),
-                    position,
-                },
+        let projection = if deformer {
+            crate::PaletteProjection::Deformation
+        } else {
+            crate::PaletteProjection::Organization
+        };
+        if deformer {
+            ensure!(
+                self.model()
+                    .hierarchy_layout(projection.hierarchy().unwrap())
+                    .are_siblings(&source.id, &target.id),
+                "Choose deformation siblings"
             );
         }
-        self.ensure_tree_editable(source, true)?;
-        self.ensure_tree_editable(target, true)?;
-        if source == target {
-            return Ok(());
-        }
-        let model_read_guard_37 = self.model();
-        let parent = model_read_guard_37
-            .scene_deformer_parent(&target.id)
-            .ok_or_else(|| anyhow!("Target has no deformation collection"))?;
-        let collection = zipzi_contract::document::SceneCollection::Deformation {
-            parent_id: (!parent.is_empty()).then(|| parent.to_owned()),
-        };
-        let mut members = self
-            .model()
-            .scene_collection(&collection)
-            .map_err(|s| anyhow!("{}: {}", s.code, s.message))?;
-        if parent.is_empty() {
-            members.retain(|id| {
-                self.model().transform(id).is_some() == self.model().transform(&target.id).is_some()
-            });
-        }
-        let before = if position == ReorderPosition::Before {
-            Some(target.id.clone())
-        } else {
-            members.retain(|id| id != &source.id);
-            let at = members
-                .iter()
-                .position(|id| id == &target.id)
-                .ok_or_else(|| anyhow!("Target no longer exists"))?;
-            members.get(at + 1).cloned()
-        };
-        drop(model_read_guard_37);
         self.finish_edit()?;
-        let plan = self.plan_scene_authoring(zipzi_contract::document::SceneEdit::Move {
-            ids: vec![source.id.clone()],
-            destination: collection,
-            before,
+        let plan = self.plan_palette_move(crate::PaletteMove {
+            projection,
+            sources: vec![source.clone()],
+            target: Some(target.clone()),
+            position: match position {
+                ReorderPosition::Before => crate::PalettePosition::Before,
+                ReorderPosition::After => crate::PalettePosition::After,
+            },
         })?;
-        self.execute_scene_authoring(&plan)?;
+        self.execute_palette_move(&plan)?;
         Ok(())
     }
     pub fn move_parameter(

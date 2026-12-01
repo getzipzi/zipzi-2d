@@ -488,6 +488,14 @@ class QueryMeshPlacement(Query):
     mesh: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryHierarchySiblings(Query):
+    """Read the ordered sibling IDs for a row in the selected hierarchy.
+    """
+    _variant = 'hierarchy_siblings'
+    projection: organization.HierarchyProjection
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryObservationTextures(Query):
     """Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.
     """
@@ -533,6 +541,6 @@ __all__ = [
     'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
     'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshPlacement', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryMeshPlacement', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
+    'QueryObjects', 'QueryCollection',
 ]

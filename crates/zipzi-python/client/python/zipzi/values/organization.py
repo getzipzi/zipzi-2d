@@ -12,6 +12,13 @@ from . import parameters as parameters
 from . import references as references
 from . import scene as scene
 
+class HierarchyProjection(StrEnum):
+    """Hierarchy whose sibling display order is edited independently of drawing and evaluation.
+    """
+    PART = 'part'
+    DEFORMER = 'deformer'
+    BONE = 'bone'
+
 class OrganizationCollection(Value):
     """Select an organization collection independently of deformation and drawing order.
     """
@@ -229,9 +236,9 @@ class ReparentStrategy(StrEnum):
     PRESERVE_PARAMETER_DOMAIN = 'PreserveParameterDomain'
 
 __all__ = [
-    'OrganizationCollection', 'OrganizationCollectionParameters', 'OrganizationCollectionParameterGroups', 'OrganizationCollectionPartMembers',
-    'OrganizationEdit', 'OrganizationEditCreateParameter', 'OrganizationEditCreateGroup', 'OrganizationEditCreatePart',
-    'OrganizationEditSetParameterGroup', 'OrganizationEditPatchGroup', 'OrganizationEditMove', 'OrganizationEditDuplicate',
-    'OrganizationEditDelete', 'ReparentContext', 'ReparentEdit', 'ReparentPlacement',
-    'ReparentStrategy',
+    'HierarchyProjection', 'OrganizationCollection', 'OrganizationCollectionParameters', 'OrganizationCollectionParameterGroups',
+    'OrganizationCollectionPartMembers', 'OrganizationEdit', 'OrganizationEditCreateParameter', 'OrganizationEditCreateGroup',
+    'OrganizationEditCreatePart', 'OrganizationEditSetParameterGroup', 'OrganizationEditPatchGroup', 'OrganizationEditMove',
+    'OrganizationEditDuplicate', 'OrganizationEditDelete', 'ReparentContext', 'ReparentEdit',
+    'ReparentPlacement', 'ReparentStrategy',
 ]

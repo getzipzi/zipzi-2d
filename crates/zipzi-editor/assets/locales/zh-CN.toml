@@ -1225,6 +1225,8 @@ stabilize = "稳定摆链"
 rename_group = "重命名物理组"
 
 [authoring]
+duplicate_bone_chain = "复制骨链"
+dissolve_bone = "删除骨骼并提升子骨"
 bone_parent = "更改骨骼父级"
 bone_parent_preview = "%{old} → %{new}"
 bone_parent_pose_notice = "保持基础姿势。参数和动作姿势可能变化。"
