@@ -107,6 +107,7 @@ impl Document {
         let label = match kind {
             Gesture::Rename => "Rename layer",
             Gesture::Opacity => "Change opacity",
+            Gesture::BoneWeights => "Edit bone weights",
             Gesture::Controls => "Edit canvas controls",
             Gesture::Properties(_) | Gesture::ExpressionEntry(_) | Gesture::GlueWeights => {
                 unreachable!()
@@ -122,6 +123,36 @@ impl Document {
             draw_groups_changed: false,
             property_write: None,
         });
+        Ok(())
+    }
+
+    pub(crate) fn has_bone_weight_edit(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|p| p.kind == Gesture::BoneWeights)
+    }
+    pub(crate) fn preview_bone_weights(
+        &mut self,
+        mesh: &str,
+        binding: zipzi_core::skeleton::MeshSkinning,
+    ) -> Result<()> {
+        let same_relations = self
+            .model()
+            .mesh(mesh)
+            .and_then(|m| m.skinning.as_deref())
+            .is_some_and(|old| old.referenced_bones() == binding.referenced_bones());
+        self.begin_gesture(Gesture::BoneWeights)?;
+        let pending = self.pending.as_mut().unwrap();
+        ensure!(pending.original.id() == mesh, "Weight target changed");
+        pending
+            .edit
+            .apply(|c| Ok(c.set_mesh_skinning(mesh, Some(binding))?))?;
+        pending.changed.take();
+        let previous = self.projection_revision;
+        self.invalidate_projection(false);
+        if same_relations {
+            self.advance_object_index_revision(previous);
+        }
         Ok(())
     }
 

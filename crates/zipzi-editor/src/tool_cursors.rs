@@ -49,11 +49,12 @@ pub(crate) struct CursorFeedback {
 pub(crate) fn resolve(input: CursorInput<'_>) -> CursorFeedback {
     let cursor = resolve_cursor(&input);
     CursorFeedback {
-        hide_selection_brush: input.tool == ToolId::BrushSelect
+        hide_selection_brush: input.tool.uses_brush()
             && matches!(
                 cursor,
                 Some(
                     ToolCursor::Move
+                        | ToolCursor::BoxSelect(_)
                         | ToolCursor::Standard(CursorStyle::OpenHand | CursorStyle::ClosedHand)
                 )
             ),
@@ -80,9 +81,9 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     if input.panning {
         return standard(C::ClosedHand);
     }
-    if let Some(gesture) = overlay
-        .active_gesture
-        .or(overlay.bone_handle_hint.filter(|_| !input.hand_tool))
+    if let Some(gesture) = overlay.active_gesture.or(overlay
+        .bone_handle_hint
+        .filter(|_| !input.hand_tool && input.tool != ToolId::BoneWeights))
     {
         let selecting = matches!(
             gesture,
@@ -115,21 +116,15 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
             G::Move => Some(T::Move),
             G::Unavailable => standard(C::OperationNotAllowed),
             G::Cancelled => standard(C::Arrow),
+            G::BoxSelect if input.tool == ToolId::BoneWeights => Some(T::BoxSelect(operation)),
             G::BoxSelect if input.manual_tool.is_none() => standard(C::Arrow),
             G::BoxSelect => Some(T::BoxSelect(operation)),
             G::LassoSelect => Some(T::Lasso(operation)),
             G::BrushSelect => Some(T::Brush(operation)),
-            G::BrushGlue => Some(T::Brush(if input.modifiers.shift {
-                CanvasSelectionOperation::Remove
-            } else {
-                CanvasSelectionOperation::Replace
-            })),
-            G::BrushInflate => Some(T::Brush(
-                if overlay.selection_brush.as_ref().is_some_and(|b| b.subtract) {
-                    CanvasSelectionOperation::Remove
-                } else {
-                    CanvasSelectionOperation::Replace
-                },
+            G::BrushWeights | G::BrushGlue | G::BrushInflate => Some(T::Brush(
+                overlay
+                    .selection_brush
+                    .map_or(CanvasSelectionOperation::Replace, |brush| brush.operation),
             )),
             _ => standard(C::Crosshair),
         };
@@ -137,11 +132,16 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     if input.hand_tool {
         return standard(C::OpenHand);
     }
-    if input.tool == ToolId::Glue && input.manual_tool.is_none() {
+    if matches!(input.tool, ToolId::BoneWeights | ToolId::Glue) && input.manual_tool.is_none() {
         return if overlay.point_unavailable.is_some() {
             standard(C::OperationNotAllowed)
-        } else if overlay.selection_brush.is_some() {
-            Some(T::Brush(CanvasSelectionOperation::Replace))
+        } else if input.tool == ToolId::BoneWeights
+            && input.window_active
+            && crate::settings::primary_modifier(input.modifiers)
+        {
+            Some(T::BoxSelect(CanvasSelectionOperation::Add))
+        } else if let Some(brush) = overlay.selection_brush {
+            Some(T::Brush(brush.operation))
         } else {
             standard(C::Arrow)
         };

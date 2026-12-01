@@ -97,6 +97,7 @@ enum Gesture {
     Opacity,
     Controls,
     GlueWeights,
+    BoneWeights,
     Properties(u64),
     ExpressionEntry(Uuid),
 }

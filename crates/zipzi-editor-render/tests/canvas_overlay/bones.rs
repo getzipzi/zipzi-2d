@@ -73,6 +73,52 @@ fn parent_link_arrow_paints_over_the_control_at_the_parent_end() -> anyhow::Resu
 }
 
 #[test]
+fn active_weight_bone_matches_normal_bone_hover() -> anyhow::Result<()> {
+    let pivot = p(18.5, 24.5);
+    let draw = |icon: &str, editing_bone_weights, selected, hovered| {
+        CanvasDrawList::new(
+            &OverlaySnapshot {
+                editing_bone_weights,
+                bones: vec![zipzi_editor_core::OverlayBone {
+                    origin: pivot,
+                    tip: p(76.5, 24.5),
+                    icon: icon.into(),
+                    icon_angle: 0.,
+                    icon_size: 1.,
+                    scale_y: 1.,
+                    icon_order: 0,
+                    constrained: false,
+                    zoom: 1.,
+                    foreground: !icon.is_empty(),
+                    color: Some(0xff8324cc),
+                    selected,
+                    hovered,
+                }],
+                weight_triangles: vec![[
+                    (p(0., 0.), 0x536bffe0),
+                    (p(88., 0.), 0xff8324e0),
+                    (p(0., 64.), 0x00d4abe0),
+                ]],
+                ..Default::default()
+            },
+            [88., 48.],
+            CanvasPalette::new(false),
+            CanvasOptions::default(),
+        )
+    };
+    for icon in ["", "star", "circle"] {
+        let idle = draw(icon, false, false, false)?;
+        let hover = draw(icon, false, false, true)?;
+        assert_ne!(idle, hover);
+        assert_eq!(draw(icon, true, false, false)?, idle);
+        for (selected, hovered) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(draw(icon, true, selected, hovered)?, hover);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn selected_pivot_and_rotation_grip_keep_their_colors_at_fractional_dpi() -> anyhow::Result<()> {
     use zipzi_editor_core::{BoneTransformRing, OverlayBone};
 

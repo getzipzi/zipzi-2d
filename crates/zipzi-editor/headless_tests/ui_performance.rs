@@ -1,6 +1,7 @@
 //! Fast work-count regressions, using synthetic data and no wall-clock budgets.
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
 mod bone_keyform;
+mod bone_weights;
 mod create_bones;
 mod skinned_mesh;
 

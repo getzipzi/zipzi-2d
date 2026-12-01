@@ -1,4 +1,5 @@
 //! Brush controls with full-width numeric fields and a bounded settings popover.
+mod weights;
 use crate::{
     EditorView, t,
     ui::{
@@ -270,7 +271,9 @@ impl BrushSelectionBar {
     fn settings(&self, cx: &App) -> Option<Settings> {
         let owner = self.owner.upgrade()?;
         let editor = &owner.read(cx).editor;
-        Some(if editor.active_tool() == ToolId::Glue {
+        Some(if editor.active_tool() == ToolId::BoneWeights {
+            editor.bone_brush_settings()
+        } else if editor.active_tool() == ToolId::Glue {
             editor.glue_brush_settings()
         } else {
             editor.brush_selection_settings()
@@ -303,7 +306,7 @@ impl BrushSelectionBar {
             || state.editor.gesture_active()
             || !matches!(
                 state.editor.active_tool(),
-                ToolId::BrushSelect | ToolId::Glue
+                ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
             )
             || state.editor.active_tool() != self.tool
             || self.binding.is_none()
@@ -313,7 +316,9 @@ impl BrushSelectionBar {
             return;
         }
         owner.update(cx, |owner, cx| {
-            let command = if self.tool == ToolId::Glue {
+            let command = if self.tool == ToolId::BoneWeights {
+                EditorCommand::SetBoneBrushSettings(s)
+            } else if self.tool == ToolId::Glue {
                 EditorCommand::SetGlueBrushSettings(s)
             } else {
                 EditorCommand::SetBrushSelectionSettings(s)
@@ -394,7 +399,10 @@ impl BrushSelectionBar {
         let disabled = state.modal
             || state.editor.is_busy()
             || state.editor.gesture_active()
-            || !matches!(tool, ToolId::BrushSelect | ToolId::Glue);
+            || !matches!(
+                tool,
+                ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
+            );
         let changed = self.binding != binding || self.tool != tool;
         self.binding = binding;
         self.tool = tool;
@@ -445,6 +453,39 @@ impl BrushSelectionBar {
             )
         });
     }
+    fn compact_field(
+        &self,
+        index: usize,
+        id: &'static str,
+        key: &str,
+        width: f32,
+    ) -> impl IntoElement + use<> {
+        let label = t!(key).into_owned();
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(label.clone())
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(compact::rem(super::toolbar::SECONDARY.button_size))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+            })
+            .child(self.field(index, width))
+    }
+
+    fn labelled_field(&self, index: usize, id: &'static str, key: &str, width: f32) -> Div {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(compact::rem(4.))
+            .h(compact::rem(24.))
+            .child(div().id(id).test_support().child(t!(key).into_owned()))
+            .child(self.field(index, width))
+    }
+
     fn field(&self, index: usize, width: f32) -> AnyElement {
         div()
             .id(IDS[index])
@@ -636,7 +677,7 @@ impl Render for BrushSelectionBar {
                         cx,
                     ))
             })
-            .when(!glue, |details| {
+            .when(self.tool == ToolId::BrushSelect, |details| {
                 details.child(row(
                     "editor.brush_selection_color",
                     ColorField::new("brush-selection-color", &self.color).into_any_element(),
@@ -701,17 +742,9 @@ impl Render for BrushSelectionBar {
                     .tooltip(settings_hint),
             )
             .child(details);
-        let labelled_field = |index, id: &'static str, key: &str, width| {
-            div()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap(compact::rem(4.))
-                .h(compact::rem(24.))
-                .child(div().id(id).test_support().child(t!(key).into_owned()))
-                .child(self.field(index, width))
-        };
-        let content = if glue {
+        let content = if self.tool == ToolId::BoneWeights {
+            self.weight_toolbar(disabled, popover.into_any_element(), cx)
+        } else if glue {
             let mut toolbar = Toolbar::new("glue-weight-toolbar")
                 .xsmall()
                 .disabled(disabled)
@@ -729,21 +762,6 @@ impl Render for BrushSelectionBar {
                         )),
                 );
             }
-            let compact_field = |index, id: &'static str, key: &str, width| {
-                let label = t!(key).into_owned();
-                div()
-                    .id(id)
-                    .test_support()
-                    .aria_label(label.clone())
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .h(compact::rem(super::toolbar::SECONDARY.button_size))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-                    })
-                    .child(self.field(index, width))
-            };
             toolbar = toolbar
                 .content(Separator::vertical().h(compact::rem(16.)))
                 .content(
@@ -762,13 +780,13 @@ impl Render for BrushSelectionBar {
                     ToolbarGroup::new("glue-weight-parameters")
                         .label(t!("editor.glue_brush_settings"))
                         .gap(compact::rem(4.))
-                        .content(compact_field(
+                        .content(self.compact_field(
                             1,
                             "brush-selection-weight-label",
                             "editor.glue_brush_strength",
                             60.,
                         ))
-                        .content(compact_field(
+                        .content(self.compact_field(
                             0,
                             "brush-selection-size-label",
                             "editor.brush_selection_size",
@@ -805,13 +823,13 @@ impl Render for BrushSelectionBar {
                     self.mode_button(BrushMode::Inflate, disabled, cx)
                         .flex_shrink_0(),
                 )
-                .child(labelled_field(
+                .child(self.labelled_field(
                     1,
                     "brush-selection-weight-label",
                     "editor.brush_weight_short",
                     80.,
                 ))
-                .child(labelled_field(
+                .child(self.labelled_field(
                     0,
                     "brush-selection-size-label",
                     "editor.brush_size_short",

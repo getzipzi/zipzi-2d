@@ -2,6 +2,17 @@ use super::*;
 
 impl Builder {
     pub(super) fn weight_fills(&mut self, overlay: &OverlaySnapshot) {
+        for triangle in &overlay.weight_triangles {
+            let [(a, _), (b, _), (c, _)] = *triangle;
+            let [ra, rb, rc] = triangle.map(|(_, rgba)| (rgba >> 8) as f32);
+            let [aa, ab, ac] = triangle.map(|(_, rgba)| (rgba as u8) as f32 / 255.);
+            self.push(CanvasPrimitive {
+                geometry: [a.x, a.y, b.x, b.y],
+                parameters: [10., c.x, c.y, 0.],
+                color: [aa, ab, ac, 0.],
+                border: [ra, rb, rc, 0.],
+            });
+        }
         if overlay.glue_weight_opacity > 0. {
             for mesh in &overlay.glue_weight_meshes {
                 for (points, influences) in &mesh.triangles {
@@ -283,6 +294,37 @@ impl Builder {
                 );
             }
         }
+        for pie in &overlay.weight_pies {
+            let center = pt(pie.position);
+            let r = if pie.selected { 6. } else { 4.5 };
+            let total: f32 = pie.slices.iter().map(|(_, w)| w).sum();
+            if total <= 0. {
+                continue;
+            }
+            self.marker(
+                center,
+                [r + 1.; 2],
+                r + 1.,
+                0.,
+                if pie.selected { p.deformer } else { p.hollow },
+                p.mesh,
+            );
+            let mut from = -std::f32::consts::FRAC_PI_2;
+            for &(rgb, weight) in &pie.slices {
+                let arc = std::f32::consts::TAU * weight / total;
+                let steps = (arc * r / 2.).ceil().max(1.) as usize;
+                let point = |angle: f32| [center[0] + r * angle.cos(), center[1] + r * angle.sin()];
+                for i in 0..steps {
+                    self.triangle(
+                        center,
+                        point(from + arc * i as f32 / steps as f32),
+                        point(from + arc * (i + 1) as f32 / steps as f32),
+                        rgb_color(rgb, 1.),
+                    );
+                }
+                from += arc;
+            }
+        }
         for h in &overlay.handles {
             if h.movement {
                 // The application paints Kit's standard Move SVG above this surface.
@@ -372,6 +414,9 @@ impl Builder {
         bones: &[BoneGeometry<'_>],
         options: CanvasOptions,
     ) {
+        if self.editing_bone_weights {
+            return;
+        }
         let restrictions = &overlay.bone_handle_restrictions;
         let handle_color = |reason: &Option<String>| {
             if reason.is_some() {
@@ -537,7 +582,7 @@ impl Builder {
                 }
             }
             // An erase stroke has a minus sign distinct from ordinary painting.
-            if brush.subtract {
+            if brush.operation == zipzi_editor_core::CanvasSelectionOperation::Remove {
                 self.line(
                     [center[0] - 4., center[1]],
                     [center[0] + 4., center[1]],

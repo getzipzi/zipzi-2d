@@ -414,7 +414,8 @@ impl super::ToolController {
             .into_iter()
             .filter_map(|(component, position)| {
                 let weight = self
-                    .brush_selection
+                    .brushes
+                    .selection
                     .influence(position, press.point, press.point);
                 (weight > 0.).then_some((component, position, weight))
             })

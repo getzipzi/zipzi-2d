@@ -99,8 +99,8 @@ fn selection_cursor_operations_stay_latched_for_lasso_and_brush() -> anyhow::Res
             assert_eq!(overlay.selection_operation, Some(operation));
             if tool == CommandId::BrushSelectTool {
                 assert_eq!(
-                    overlay.selection_brush.unwrap().subtract,
-                    operation == CanvasSelectionOperation::Remove
+                    overlay.selection_brush.unwrap().operation,
+                    operation
                 );
             }
             crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;

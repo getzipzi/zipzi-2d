@@ -660,8 +660,8 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
                     .overlay()
                     .selection_brush
                     .unwrap()
-                    .subtract,
-                operation == O::Remove
+                    .operation,
+                operation
             );
         });
         visual.update(|window, cx| up(window, cx, start, Modifiers::default()));

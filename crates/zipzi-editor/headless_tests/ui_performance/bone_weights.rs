@@ -1,0 +1,770 @@
+use super::super::{
+    canvas::common::present_canvas,
+    document_fixture, setup_with_document,
+    slide_number_input::{press, press_with_modifiers, release, slide},
+};
+use gpui_kit::{
+    App, AppContext as _, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton,
+    MouseMoveEvent, TestAppContext, Window, point, px, test::TestWindowExt,
+};
+use zipzi_core::skeleton::{
+    Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+};
+use zipzi_editor_core::{
+    CanvasSelectionOperation as Operation, EditorCommand, ObjectKind, ObjectRef,
+};
+
+fn option(window: &mut Window, held: bool, cx: &mut App) {
+    window.dispatch_event(
+        ModifiersChangedEvent {
+            modifiers: Modifiers {
+                alt: held,
+                ..Default::default()
+            },
+            capslock: Default::default(),
+        }
+        .to_platform_input(),
+        cx,
+    );
+}
+
+fn enter(
+    cx: &mut TestAppContext,
+) -> (
+    super::super::Harness,
+    zipzi_core::Mesh,
+    std::path::PathBuf,
+    [String; 5],
+) {
+    let (mut doc, assets) = document_fixture::sample_document_with_parts().unwrap();
+    let path = doc.save(&assets.path().join("weights.zipzi")).unwrap().path;
+    let state = doc.skeletal_document();
+    let mesh = state.mesh(&state.mesh_order()[0]).unwrap().clone();
+    let other_mesh = state.mesh(&state.mesh_order()[1]).unwrap();
+    let mut session = document_fixture::open_fixture(&path).unwrap();
+    let bones = std::array::from_fn(|_| uuid::Uuid::new_v4().to_string());
+    document_fixture::publish_fixture(&mut session, "Bind sleeve", |c| {
+        for (i, id) in bones.iter().enumerate() {
+            let part = if i == 4 {
+                &other_mesh.part_id
+            } else {
+                &mesh.part_id
+            };
+            c.create_bone(
+                part.clone().into(),
+                Bone {
+                    id: id.clone(),
+                    name: id.clone(),
+                    parent_id: None,
+                    length: 10.,
+                    inherit: Default::default(),
+                    setup: if i == 2 {
+                        BoneLocal {
+                            x: 128.,
+                            y: 128.,
+                            ..Default::default()
+                        }
+                    } else {
+                        BoneLocal::default()
+                    },
+                },
+            )?;
+        }
+        document_fixture::organize_mesh(c, &other_mesh.id, &mesh.part_id)?;
+        c.set_mesh_skinning(
+            &other_mesh.id,
+            Some(MeshSkinning {
+                vertices: other_mesh
+                    .vertex_ids
+                    .iter()
+                    .zip(&other_mesh.base_positions)
+                    .map(|(&vertex_id, &local)| MeshSkinVertex {
+                        vertex_id,
+                        influences: [1, 3]
+                            .map(|i| MeshSkinInfluence {
+                                id: i as u32,
+                                bind: BoneInfluence {
+                                    bone_id: bones[i].clone(),
+                                    weight: 0.5,
+                                    local,
+                                },
+                            })
+                            .into(),
+                    })
+                    .collect(),
+            }),
+        )?;
+        c.set_mesh_skinning(
+            &mesh.id,
+            Some(MeshSkinning {
+                vertices: mesh
+                    .vertex_ids
+                    .iter()
+                    .zip(&mesh.base_positions)
+                    .map(|(&vertex_id, p)| MeshSkinVertex {
+                        vertex_id,
+                        influences: bones
+                            .iter()
+                            .take(3)
+                            .enumerate()
+                            .map(|(i, b)| MeshSkinInfluence {
+                                id: i as u32,
+                                bind: BoneInfluence {
+                                    bone_id: b.clone(),
+                                    weight: if i == 2 { 0. } else { 0.5 },
+                                    local: if i == 2 {
+                                        zipzi_core::Vec2::new(p.x - 128., p.y - 128.)
+                                    } else {
+                                        zipzi_core::Vec2::new(p.x + 10. * i as f32, p.y)
+                                    },
+                                },
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }),
+        )
+    })
+    .unwrap();
+    document_fixture::save_fixture(&mut session, &path).unwrap();
+    let mut doc = zipzi_editor_core::Document::open(&path).unwrap();
+    doc.navigate(ObjectRef::new(ObjectKind::Mesh, &mesh.id))
+        .unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        assert!(!h.view.read(cx).editor.overlay().warp_frame_lines.is_empty());
+        w.click("tool_bone_weights", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    present_canvas(&h, cx);
+    (h, mesh, path, bones)
+}
+
+#[gpui_kit::test]
+fn weight_bone_menu_and_canvas_follow_the_mesh_binding(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter(cx);
+    let other = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .mesh_order()[1]
+            .clone()
+    });
+    let check_and_pick = |expected: &[usize], index: usize, cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, w, cx| {
+            let editor = &h.view.read(cx).editor;
+            let controls = editor.bone_weight_controls().unwrap();
+            let overlay = editor.overlay();
+            assert!(overlay.editing_bone_weights);
+            let mut visible: Vec<_> = overlay
+                .bones
+                .iter()
+                .map(|b| b.color.unwrap() >> 8)
+                .collect();
+            let mut expected_colors: Vec<_> = expected
+                .iter()
+                .map(|&i| controls.colors[&bones[i]])
+                .collect();
+            visible.sort_unstable();
+            expected_colors.sort_unstable();
+            assert_eq!(visible, expected_colors);
+            w.click("weight-bone", cx);
+            w.render_frame(cx);
+            let mut menu = w.within("popup-menu");
+            for (row, &i) in expected.iter().enumerate() {
+                assert_eq!(menu.find(row).label(), Some(bones[i].as_str()));
+            }
+            assert!(menu.try_find(expected.len()).is_none());
+            menu.click(index, cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .bone_weight_controls()
+                    .unwrap()
+                    .active,
+                bones[expected[index]]
+            );
+        })
+        .unwrap();
+    };
+    check_and_pick(&[0, 1, 2], 2, cx);
+    let shared_color = h.view.read_with(cx, |v, _| {
+        v.editor.bone_weight_controls().unwrap().colors[&bones[1]]
+    });
+    h.view.update(cx, |v, _| {
+        let editor = &mut v.editor;
+        assert!(
+            editor
+                .execute(EditorCommand::SetWeightBone(bones[3].clone()))
+                .is_err()
+        );
+        editor
+            .execute(EditorCommand::SelectCanvasObjects(vec![ObjectRef::new(
+                ObjectKind::Mesh,
+                &other,
+            )]))
+            .unwrap();
+        let controls = editor.bone_weight_controls().unwrap();
+        assert_eq!(controls.active, bones[1]);
+        assert_eq!(controls.colors[&bones[1]], shared_color);
+    });
+    present_canvas(&h, cx);
+    check_and_pick(&[1, 3], 1, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.bone_weight_controls().unwrap().active, bones[0]);
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+    check_and_pick(&[0, 1, 3], 1, cx);
+    check_and_pick(&[1, 3], 1, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        w.click("weight-add", cx);
+        let p = h.view.read(cx).editor.overlay().weight_pies[0].position;
+        let at = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+        press(w, at, cx);
+        release(w, at, cx);
+        let editor = &h.view.read(cx).editor;
+        let model = editor.document().unwrap().skeletal_document();
+        assert!(
+            model
+                .mesh(&other)
+                .unwrap()
+                .skinning
+                .as_ref()
+                .unwrap()
+                .references_bone(&bones[0])
+        );
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    check_and_pick(&[0, 1, 3], 0, cx);
+    h.view
+        .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+    present_canvas(&h, cx);
+    check_and_pick(&[1, 3], 1, cx);
+    h.view.update(cx, |v, _| {
+        v.editor
+            .execute(EditorCommand::SelectObjects(vec![ObjectRef::new(
+                ObjectKind::Mesh,
+                &mesh.id,
+            )]))
+            .unwrap();
+    });
+    present_canvas(&h, cx);
+    check_and_pick(&[0, 1, 2], 0, cx);
+}
+
+#[gpui_kit::test]
+fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
+    cx: &mut TestAppContext,
+) {
+    let (h, mesh, _, bones) = enter(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    let (bone_point, vertex_point) = cx
+        .update_window(h.window, |_, w, cx| {
+            let editor = &h.view.read(cx).editor;
+            let controls = editor.bone_weight_controls().unwrap();
+            assert_eq!(controls.bones.len(), 3);
+            assert!(!controls.colors.contains_key(&bones[3]));
+            let overlay = editor.overlay();
+            let bone = overlay
+                .bones
+                .iter()
+                .find(|b| b.color.unwrap() >> 8 == controls.colors[&bones[2]])
+                .unwrap();
+            let origin = w.find("canvas-body").bounds().origin;
+            let vertex = overlay.weight_pies[0].position;
+            (
+                origin + point(px(bone.origin.x), px(bone.origin.y)),
+                origin + point(px(vertex.x), px(vertex.y)),
+            )
+        })
+        .unwrap();
+    let before = h
+        .view
+        .read_with(cx, |v, _| v.editor.overlay().weight_triangles);
+    for mode in [
+        "weight-direct",
+        "weight-remove",
+        "weight-replace",
+        "weight-add",
+    ] {
+        cx.update_window(h.window, |_, w, cx| {
+            w.click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .bone_weight_controls()
+                    .unwrap()
+                    .active,
+                bones[0]
+            );
+            w.click(mode, cx);
+            press(w, bone_point, cx);
+            release(w, bone_point, cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.bone_weight_controls().unwrap().active, bones[2]);
+            assert_eq!(
+                editor
+                    .document()
+                    .unwrap()
+                    .context()
+                    .selection
+                    .as_ref()
+                    .unwrap()
+                    .id,
+                mesh.id
+            );
+            assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+            assert_eq!(editor.overlay().weight_triangles, before);
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, vertex_point, cx);
+        release(w, vertex_point, cx);
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    h.view.read_with(cx, |v, _| {
+        let editor = &v.editor;
+        let overlay = editor.overlay();
+        let pie = &overlay.weight_pies[0];
+        assert_eq!(pie.slices.len(), 3);
+        let colors = editor.bone_weight_controls().unwrap().colors;
+        for (i, weight) in [0.4, 0.4, 0.2].into_iter().enumerate() {
+            assert_eq!(pie.slices[i].0, colors[&bones[i]]);
+            assert!((pie.slices[i].1 - weight).abs() < 1e-5);
+        }
+        assert_ne!(overlay.weight_triangles, before);
+        let [r, g, b] = [16, 8, 0].map(|shift| {
+            pie.slices
+                .iter()
+                .map(|&(rgb, w)| ((rgb >> shift) & 255u32) as f32 * w)
+                .sum::<f32>()
+                .round() as u8
+        });
+        assert!(
+            overlay
+                .weight_triangles
+                .iter()
+                .flatten()
+                .any(|&(p, rgba)| p == pie.position && rgba == u32::from_be_bytes([r, g, b, 224]))
+        );
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    });
+    // A drag starting on another bone continues painting the originally active bone.
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        v.editor
+            .execute(EditorCommand::SetWeightBone(bones[0].clone()))
+            .unwrap();
+    });
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, bone_point, cx);
+        slide(w, vertex_point, false, cx);
+        release(w, vertex_point, cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.bone_weight_controls().unwrap().active, bones[0]);
+        let skin = editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .mesh(&mesh.id)
+            .unwrap()
+            .skinning
+            .clone()
+            .unwrap();
+        assert!((skin.vertices[0].influences[0].bind.weight - 0.7).abs() < 1e-5);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) {
+    let (h, mesh, path, _) = enter(cx);
+    for cancel in [true, false] {
+        let (at, slot, history) = cx
+            .update_window(h.window, |_, w, cx| {
+                w.render_frame(cx);
+                let view = h.view.read(cx);
+                let overlay = view.editor.overlay();
+                assert!(overlay.warp_frame_lines.is_empty());
+                assert!(overlay.handles.is_empty());
+                assert!(!overlay.lines.is_empty());
+                assert!(!overlay.weight_pies.is_empty());
+                assert!(overlay.bones.iter().any(|b| b.selected));
+                let (slot, pie) = overlay
+                    .weight_pies
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.position.y.total_cmp(&b.position.y))
+                    .unwrap();
+                let at = w.find("canvas-body").bounds().origin
+                    + point(px(pie.position.x), px(pie.position.y));
+                let history = view.editor.document().unwrap().history_lengths();
+                press(w, at, cx);
+                (at, slot, history)
+            })
+            .unwrap();
+        for dy in [8., 16.] {
+            let work = cx
+                .update_window(h.window, |_, w, cx| {
+                    let trace = zipzi_core::benchmark::Capture::start();
+                    slide(w, at - point(px(0.), px(dy)), false, cx);
+                    trace.finish()
+                })
+                .unwrap();
+            assert!(work.get("editor.object_index_build").is_none(), "{work:?}");
+            assert_eq!(
+                work.get("core.freeze_candidate").map(|x| x.calls),
+                Some(1),
+                "{work:?}"
+            );
+            present_canvas(&h, cx);
+            h.view.read_with(cx, |view, _| {
+                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                let d = view.editor.document().unwrap();
+                assert_eq!(d.history_lengths(), history);
+                let controls = view.editor.bone_weight_controls().unwrap();
+                assert_eq!(controls.selected, 1);
+                assert!((controls.uniform.unwrap() - (0.5 + dy / 100.)).abs() < 0.0001);
+                let model = d.skeletal_document();
+                let updated = &model
+                    .mesh(&mesh.id)
+                    .unwrap()
+                    .skinning
+                    .as_ref()
+                    .unwrap()
+                    .vertices[slot];
+                let weight = updated.influences[1].bind.weight;
+                let shown = &view
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .mesh(&mesh.id)
+                    .unwrap()
+                    .vertices[slot];
+                assert!((shown.1.x - mesh.base_positions[slot].x - 10. * weight).abs() < 0.002);
+            });
+        }
+        cx.update_window(h.window, |_, w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, at - point(px(0.), px(16.)), cx);
+        })
+        .unwrap();
+        h.view.update(cx, |v, _| {
+            if !cancel {
+                assert_eq!(
+                    v.editor.document().unwrap().history_lengths().0,
+                    history.0 + 1
+                );
+                v.editor.execute(EditorCommand::Undo).unwrap();
+            }
+            let d = v.editor.document().unwrap();
+            assert_eq!(d.history_lengths().0, history.0);
+            assert_eq!(
+                d.skeletal_document()
+                    .mesh(&mesh.id)
+                    .unwrap()
+                    .skinning
+                    .as_ref()
+                    .unwrap()
+                    .vertices[slot]
+                    .influences[0]
+                    .bind
+                    .weight,
+                0.5
+            );
+        });
+        present_canvas(&h, cx);
+    }
+
+    // Start in the feather, move to the center, and retrace the same segment.
+    use crate::tool_cursors::ToolCursor::Brush;
+    use Operation::{Add, Remove, Replace};
+    for (button, base, held_button, held, goal) in [
+        ("weight-add", Add, "weight-remove", Remove, 0.3_f32),
+        ("weight-remove", Remove, "weight-add", Add, 0.7),
+        ("weight-replace", Replace, "weight-replace", Replace, 0.4),
+    ] {
+        let alt = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let (at, slot, history) = cx
+            .update_window(h.window, |_, w, cx| {
+                w.click("weight-direct", cx);
+                option(w, true, cx);
+                w.render_frame(cx);
+                assert_eq!(w.find("weight-direct").checked(), Some(true));
+                option(w, false, cx);
+                let overlay = h.view.read(cx).editor.overlay();
+                let (slot, pie) = overlay
+                    .weight_pies
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.position.y.total_cmp(&b.position.y))
+                    .unwrap();
+                let at = w.find("canvas-body").bounds().origin
+                    + point(px(pie.position.x), px(pie.position.y));
+                press(w, at, cx);
+                release(w, at, cx);
+                w.render_frame(cx);
+                if button == "weight-replace" {
+                    w.click("weight-add", cx);
+                    h.view.update(cx, |v, _| {
+                        let mut settings = v.editor.bone_brush_settings();
+                        settings.weight = goal;
+                        v.editor
+                            .execute(EditorCommand::SetBoneBrushSettings(settings))
+                            .unwrap();
+                    });
+                }
+                w.click(button, cx);
+                w.render_frame(cx);
+                let start = at - point(px(29.), px(0.));
+                w.dispatch_event(
+                    MouseMoveEvent {
+                        position: start,
+                        pressed_button: None,
+                        modifiers: Default::default(),
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                let cursor = |w: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                    w.render_frame(cx);
+                    let view = h.view.read(cx);
+                    view.viewport_surface(view.viewport_slots[0], cx)
+                        .unwrap()
+                        .read(cx)
+                        .tool_cursor_kind
+                };
+                assert_eq!(cursor(w, cx), Some(Brush(base)));
+                option(w, true, cx);
+                assert_eq!(cursor(w, cx), Some(Brush(held)));
+                assert_eq!(w.find(held_button).checked(), Some(true));
+                assert_eq!(cx.cursor_hide_mode(), gpui_kit::CursorHideMode::Never);
+                option(w, false, cx);
+                assert_eq!(cursor(w, cx), Some(Brush(base)));
+                assert_eq!(w.find(button).checked(), Some(true));
+                let history = h
+                    .view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .history_lengths()
+                    .0;
+                option(w, true, cx);
+                press_with_modifiers(w, start, alt, cx);
+                assert_eq!(cursor(w, cx), Some(Brush(held)));
+                (at, slot, history)
+            })
+            .unwrap();
+        present_canvas(&h, cx);
+        let mut last = 0.5;
+        for x in [24., 12., 24.] {
+            let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+            let observed = notifications.clone();
+            let subscription =
+                cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+            cx.update_window(h.window, |_, w, cx| {
+                w.dispatch_event(
+                    MouseMoveEvent {
+                        position: at - point(px(x), px(0.)),
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: alt,
+                    }
+                    .to_platform_input(),
+                    cx,
+                )
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(notifications.get(), 0, "owner notified during {button}");
+            drop(subscription);
+            present_canvas(&h, cx);
+            let w = h.view.read_with(cx, |view, _| {
+                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                let controls = view.editor.bone_weight_controls().unwrap();
+                let doc = view.editor.document().unwrap();
+                let model = doc.skeletal_document();
+                let skin = model.mesh(&mesh.id).unwrap().skinning.as_ref().unwrap();
+                for (j, v) in skin.vertices.iter().enumerate() {
+                    if j != slot {
+                        assert_eq!(v.influences[0].bind.weight, 0.5);
+                    }
+                }
+                assert_eq!(controls.selected, 1);
+                let observed = controls.uniform.unwrap();
+                let overlay = view.editor.overlay();
+                assert!(overlay.warp_frame_lines.is_empty());
+                assert!((overlay.weight_pies[slot].slices[0].1 - observed).abs() < 0.0001);
+                let shown = &view
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .mesh(&mesh.id)
+                    .unwrap()
+                    .vertices[slot];
+                assert!(
+                    (shown.1.x
+                        - mesh.base_positions[slot].x
+                        - 10. * skin.vertices[slot].influences[1].bind.weight)
+                        .abs()
+                        < 0.002
+                );
+                observed
+            });
+            if last == 0.5 {
+                assert!((w - 0.5).abs() > 0.0001 && (goal - w).abs() > 0.0001);
+            } else {
+                assert!((w - goal).abs() < 0.0001);
+            }
+            last = w;
+        }
+        cx.update_window(h.window, |_, w, cx| {
+            option(w, false, cx);
+            w.render_frame(cx);
+            assert_eq!(w.find(button).checked(), Some(true));
+            let current = |cx: &App| {
+                h.view
+                    .read(cx)
+                    .editor
+                    .bone_weight_controls()
+                    .unwrap()
+                    .uniform
+                    .unwrap()
+            };
+            assert!(
+                (current(cx) - goal).abs() < 0.0001,
+                "stationary Option release painted"
+            );
+            let end = at - point(px(12.), px(0.));
+            slide(w, end, false, cx);
+            if base != Replace {
+                assert!((current(cx) - 0.5).abs() < 0.0001, "stroke did not reverse");
+                // Switch back and paint a short segment in the original direction.
+                option(w, true, cx);
+                w.dispatch_event(
+                    MouseMoveEvent {
+                        position: at,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: alt,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                assert!((current(cx) - goal).abs() < 0.0001);
+                option(w, false, cx);
+                if base == Remove {
+                    w.press("escape", cx);
+                }
+                release(w, at, cx);
+            } else {
+                release(w, end, cx);
+            }
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .history_lengths()
+                    .0,
+                history + usize::from(base != Remove)
+            );
+        })
+        .unwrap();
+        h.view.update(cx, |v, _| {
+            if base != Remove {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+            }
+            assert_eq!(v.editor.bone_weight_controls().unwrap().uniform, Some(0.5));
+        });
+        present_canvas(&h, cx);
+    }
+
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-direct", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("weight-apply").is_none());
+        assert!(w.try_find("bone-weight-strength").is_none());
+        let overlay = h.view.read(cx).editor.overlay();
+        let pie = overlay.weight_pies.iter().find(|p| p.selected).unwrap();
+        let at =
+            w.find("canvas-body").bounds().origin + point(px(pie.position.x), px(pie.position.y));
+        let end = at - point(px(0.), px(10.));
+        press(w, at, cx);
+        slide(w, end, false, cx);
+        release(w, end, cx);
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    h.view.read_with(cx, |v, _| {
+        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!((v.editor.bone_weight_controls().unwrap().uniform.unwrap() - 0.6).abs() < 0.0001);
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        let overlay = h.view.read(cx).editor.overlay();
+        let pie = overlay.weight_pies.iter().find(|p| p.selected).unwrap();
+        let at =
+            w.find("canvas-body").bounds().origin + point(px(pie.position.x), px(pie.position.y));
+        press(w, at, cx);
+        release(w, at, cx);
+        w.press("escape", cx);
+    })
+    .unwrap();
+    h.view.update(cx, |v, _| {
+        assert_eq!(v.editor.bone_weight_controls().unwrap().selected, 0);
+        let saved = path.with_file_name("painted.zipzi");
+        let id = v.editor.active_id().unwrap();
+        let task = v.editor.prepare_save(id, &saved, false).unwrap();
+        v.editor.finish_save(&mut task.run()).unwrap();
+        let reopened = zipzi_editor_core::Document::open(&saved).unwrap();
+        let current = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(
+            current.mesh(&mesh.id).unwrap().skinning,
+            reopened
+                .skeletal_document()
+                .mesh(&mesh.id)
+                .unwrap()
+                .skinning
+        );
+    });
+}

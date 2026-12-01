@@ -437,6 +437,9 @@ impl ViewportSurface {
                                     && Some(selected) != previous.as_ref()
                             })
                     });
+                    if owner.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights {
+                        App::notify(cx, self.brush_bar.entity_id());
+                    }
                     if !update.model_changed
                         && ((moving && owner.editor.bone_chain_active_for(binding))
                             || previous.into_iter().chain(self.interaction).any(|token| {

@@ -266,6 +266,11 @@ impl Editor {
                     && !self.manual_active()
                     && self.active_tool() == crate::ToolId::BrushSelect
             }
+            BoneWeightsTool => {
+                !animation_navigation
+                    && !self.manual_active()
+                    && self.active_tool() == crate::ToolId::BoneWeights
+            }
             GlueTool => {
                 !animation_navigation
                     && !self.manual_active()
@@ -566,6 +571,20 @@ impl Editor {
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
+            BoneWeightsTool => {
+                modeling
+                    && target
+                    && !self.is_busy()
+                    && self.document().is_some_and(|d| {
+                        let [mesh] = d.context().selections.as_slice() else {
+                            return false;
+                        };
+                        mesh.kind == crate::ObjectKind::Mesh
+                            && d.model()
+                                .mesh(&mesh.id)
+                                .is_some_and(|m| m.skinning.is_some())
+                    })
+            }
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
@@ -604,6 +623,13 @@ impl Editor {
             Undo => self.execute_for(command.document().unwrap(), EditorCommand::Undo)?,
             Redo => self.execute_for(command.document().unwrap(), EditorCommand::Redo)?,
             Deselect => {
+                if let Some(session) = self.active_session_mut()
+                    && session.active_tool() == crate::ToolId::BoneWeights
+                    && !session.modeling.tools.components.is_empty()
+                {
+                    session.modeling.tools.clear_selection();
+                    return Ok(CommandEffect::Done);
+                }
                 self.execute_for(
                     command.document().unwrap(),
                     EditorCommand::SelectObjects(Vec::new()),
@@ -642,11 +668,12 @@ impl Editor {
             {
                 // Animation exposes navigation without changing the document's Modeling tool.
             }
-            SelectTool | LassoTool | BrushSelectTool | GlueTool | HandTool => {
+            SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | GlueTool | HandTool => {
                 let tool = match command.id {
                     SelectTool => crate::ToolId::Select,
                     LassoTool => crate::ToolId::Lasso,
                     BrushSelectTool => crate::ToolId::BrushSelect,
+                    BoneWeightsTool => crate::ToolId::BoneWeights,
                     GlueTool => crate::ToolId::Glue,
                     _ => crate::ToolId::Hand,
                 };

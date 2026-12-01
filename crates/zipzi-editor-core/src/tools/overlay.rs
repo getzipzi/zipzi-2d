@@ -132,6 +132,11 @@ pub struct OverlaySnapshot {
     pub glue_weights: Vec<super::OverlayGlueWeight>,
     pub glue_weight_meshes: Vec<super::OverlayGlueWeightMesh>,
     pub glue_weight_opacity: f32,
+    /// Bone colors identify skin influences. The active influence uses the normal bone hover highlight.
+    pub editing_bone_weights: bool,
+    pub weight_pies: Vec<super::WeightPie>,
+    /// Normalized bone-weight blend at each displayed vertex, packed as RGBA8.
+    pub weight_triangles: Vec<[(ViewportPoint, u32); 3]>,
     pub marquee: Option<(ViewportPoint, ViewportPoint)>,
     /// Sampled freehand path, including the current pointer position.
     pub lasso: Vec<ViewportPoint>,
@@ -191,6 +196,7 @@ pub enum CanvasGestureKind {
     BrushResize,
     BrushInflate,
     BrushGlue,
+    BrushWeights,
     Move,
     Rotate,
     Scale,
@@ -223,7 +229,7 @@ impl From<super::region::SelectionOperation> for CanvasSelectionOperation {
 pub struct OverlaySelectionBrush {
     pub position: ViewportPoint,
     pub radius: f32,
-    pub subtract: bool,
+    pub operation: CanvasSelectionOperation,
     pub shape: super::BrushShape,
     pub angle: f32,
 }
@@ -257,6 +263,29 @@ pub struct OverlayMeshStyle {
     pub hover_lines: std::ops::Range<usize>,
 }
 impl ToolController {
+    pub(super) fn brush_footprint(
+        &self,
+        frame: &CanvasFrame,
+        settings: super::BrushSelectionSettings,
+        operation: CanvasSelectionOperation,
+    ) -> Option<OverlaySelectionBrush> {
+        let (binding, pointer) = self.pointer?;
+        if binding != frame.version.binding {
+            return None;
+        }
+        let position = match &self.gesture {
+            Some(super::gesture::Gesture::BrushSelect(g)) if g.resizing => g.press.point,
+            _ => pointer,
+        };
+        Some(OverlaySelectionBrush {
+            position,
+            radius: settings.diameter / 2.,
+            shape: settings.shape,
+            angle: settings.angle,
+            operation,
+        })
+    }
+
     fn overlay_selection<'a>(
         &self,
         document: &'a Document,
@@ -293,7 +322,7 @@ impl ToolController {
         if let Err(error) = document.ensure_editable(&selection) {
             return Some(error.to_string());
         }
-        if self.rotation_length_target().is_some() {
+        if self.active == super::ToolId::BoneWeights || self.rotation_length_target().is_some() {
             return None;
         }
         let access = self.edit_access(document, scene, &selection);
@@ -370,6 +399,9 @@ impl ToolController {
         let _span = zipzi_core::benchmark::span("overlay.total");
         let scene = &frame.geometry;
         let t = frame.transform;
+        let weight_controls = (self.active == super::ToolId::BoneWeights)
+            .then(|| self.bone_weight_controls(document))
+            .flatten();
         let visibility = self.deformer_visibility_for(frame);
         let warp_selection = self.warp_selection_gizmo(document, frame);
         let selection = self.overlay_selection(document, scene);
@@ -379,6 +411,7 @@ impl ToolController {
             .clone()
             .filter(|_| self.hovered_binding == Some(frame.version.binding));
         let mut out = OverlaySnapshot {
+            editing_bone_weights: weight_controls.is_some(),
             active_gesture: self
                 .gesture
                 .as_ref()
@@ -386,7 +419,9 @@ impl ToolController {
                 .map(super::gesture::Gesture::kind),
             ..Default::default()
         };
-        if self.active == super::ToolId::Select && !scene.skeleton.bones.is_empty() {
+        if (self.active == super::ToolId::Select || weight_controls.is_some())
+            && !scene.skeleton.bones.is_empty()
+        {
             let states = document.object_state_index();
             let mut selected_bones: HashSet<_> = selection
                 .iter()
@@ -408,18 +443,42 @@ impl ToolController {
                 }
             }
             let mut endpoints = std::collections::HashMap::new();
+            let hovered_bone = if let Some(controls) = &weight_controls {
+                self.pointer
+                    .filter(|(binding, _)| {
+                        *binding == frame.version.binding
+                            && self.gesture.is_none()
+                            && !self.alt
+                            && !self.shift
+                    })
+                    .and_then(|(_, p)| self.weight_bone_hit(document, frame, controls, p))
+            } else {
+                hovered_target.as_ref().map(|hit| hit.object().clone())
+            };
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
-                let selected = selected_bones.contains(object);
+                let selected = if let Some(controls) = &weight_controls {
+                    if !controls.colors.contains_key(&object.id) {
+                        continue;
+                    }
+                    controls.active == object.id
+                } else {
+                    selected_bones.contains(object)
+                };
                 if (!visibility.hide_unselected_bone_controls || selected)
                     && scene.in_isolation_scope(object)
                     && states.state(object).visible()
                 {
-                    let shape = bone.overlay(
+                    let mut shape = bone.overlay(
                         t,
                         selected,
-                        hovered_target.as_ref().map(HitTarget::object) == Some(object),
+                        hovered_bone.as_ref() == Some(object),
                     );
+                    if let Some(controls) = &weight_controls
+                        && let Some(&rgb) = controls.colors.get(&object.id)
+                    {
+                        shape.color = Some(rgb << 8 | shape.color.unwrap_or(255) & 255);
+                    }
                     if create_bones.is_some() {
                         endpoints.insert(bone.object.id.as_str(), (shape.origin, shape.tip));
                     }
@@ -469,31 +528,23 @@ impl ToolController {
                         .collect();
                 }
             }
-            let settings = self.glue_brush;
+            let settings = self.brushes.glue;
             out.glue_weight_opacity = settings.color[3];
-            out.selection_brush = self
-                .pointer
-                .filter(|(binding, _)| *binding == frame.version.binding)
-                .filter(|_| {
-                    out.point_unavailable.is_none() && super::glue::active_glue(document).is_some()
-                })
-                .filter(|(_, point)| !out.glue_labels.iter().any(|label| label.hit(*point)))
-                .map(|(_, position)| OverlaySelectionBrush {
-                    position: self
-                        .gesture
-                        .as_ref()
-                        .and_then(|gesture| match gesture {
-                            super::gesture::Gesture::BrushSelect(g) if g.resizing => {
-                                Some(g.press.point)
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or(position),
-                    radius: settings.diameter / 2.,
-                    shape: settings.shape,
-                    angle: settings.angle,
-                    subtract: self.shift,
-                });
+            let operation = if self.shift {
+                CanvasSelectionOperation::Remove
+            } else {
+                CanvasSelectionOperation::Replace
+            };
+            out.selection_brush =
+                self.brush_footprint(frame, settings, operation)
+                    .filter(|brush| {
+                        out.point_unavailable.is_none()
+                            && super::glue::active_glue(document).is_some()
+                            && !out
+                                .glue_labels
+                                .iter()
+                                .any(|label| label.hit(brush.position))
+                    });
         }
         out.selection_operation = if let Some(gesture) = self
             .gesture
@@ -1061,44 +1112,33 @@ impl ToolController {
             out.warp_frame_adjusting = false;
             out.warp_transform_points = None;
             out.warp_bezier_mode = None;
-            out.selection_brush = self
-                .pointer
-                .filter(|(binding, _)| {
-                    *binding == frame.version.binding
-                        && !matches!(self.gesture, Some(super::gesture::Gesture::Controls(_)))
-                })
-                .map(|(_, position)| OverlaySelectionBrush {
-                    position: self
-                        .gesture
-                        .as_ref()
-                        .and_then(|g| match g {
-                            super::gesture::Gesture::BrushSelect(g) if g.resizing => {
-                                Some(g.press.point)
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or(position),
-                    radius: self.brush_selection.diameter / 2.,
-                    shape: self.brush_selection.shape,
-                    angle: self.brush_selection.angle,
-                    subtract: self.gesture.as_ref().map_or_else(
-                        || match self.brush_mode {
-                            super::BrushMode::Inflate => self.shift,
-                            super::BrushMode::Select => self.alt,
-                            super::BrushMode::Deform => false,
-                        },
-                        |g| {
-                            if let super::gesture::Gesture::Inflate(g) = g {
-                                return g.shrinking;
-                            }
-                            g.press().operation == super::region::SelectionOperation::Remove
-                        },
-                    ),
-                });
+            if !matches!(self.gesture, Some(super::gesture::Gesture::Controls(_))) {
+                let operation = match &self.gesture {
+                    Some(super::gesture::Gesture::Inflate(g)) if g.shrinking => {
+                        CanvasSelectionOperation::Remove
+                    }
+                    Some(super::gesture::Gesture::Inflate(_)) => CanvasSelectionOperation::Replace,
+                    Some(g) => g.press().operation.into(),
+                    None if self.brush_mode == super::BrushMode::Select => {
+                        super::region::SelectionOperation::from_modifiers(self.shift, self.alt)
+                            .into()
+                    }
+                    None if self.brush_mode == super::BrushMode::Inflate && self.shift => {
+                        CanvasSelectionOperation::Remove
+                    }
+                    None => CanvasSelectionOperation::Replace,
+                };
+                out.selection_brush =
+                    self.brush_footprint(frame, self.brushes.selection, operation);
+            }
         }
-        if !self.component_weights.is_empty() {
+        if self.active == super::ToolId::BoneWeights {
+            if let Some(c) = weight_controls {
+                self.weight_overlay(document, frame, &c, &mut out);
+            }
+        } else if !self.component_weights.is_empty() {
             let mut weights = OverlaySelectionWeights {
-                color: self.brush_selection.color,
+                color: self.brushes.selection.color,
                 points: Vec::new(),
                 triangles: Vec::new(),
             };

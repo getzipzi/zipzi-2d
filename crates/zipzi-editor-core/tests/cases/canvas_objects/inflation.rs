@@ -114,7 +114,7 @@ fn inflation_shift_switches_direction_live_and_motion_reaches_new_points_without
             alt: false,
         },
     )?;
-    assert!(editor.overlay().selection_brush.unwrap().subtract);
+    assert_eq!(editor.overlay().selection_brush.unwrap().operation, zipzi_editor_core::CanvasSelectionOperation::Remove);
     hold(&mut editor, 10, Duration::from_millis(500))?;
     assert!(
         editor.document().unwrap().selected_vertex_positions()[0]

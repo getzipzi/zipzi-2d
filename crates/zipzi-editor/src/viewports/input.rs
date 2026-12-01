@@ -303,7 +303,7 @@ impl ViewportSurface {
                 let state = owner.read(cx);
                 matches!(
                     state.editor.active_tool(),
-                    ToolId::BrushSelect | ToolId::Glue
+                    ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
                 ) && !state.editor.manual_active()
                     && !crate::settings::primary_modifier(event.modifiers)
                     && self.binding(&state.editor).is_some_and(|binding| {

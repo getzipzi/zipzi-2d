@@ -180,6 +180,7 @@ impl EditorView {
                         | CommandId::LassoTool
                         | CommandId::BrushSelectTool
                         | CommandId::DrawBoneChain
+                        | CommandId::BoneWeightsTool
                         | CommandId::GlueTool
                         | CommandId::HandTool
                         | CommandId::ManualMesh

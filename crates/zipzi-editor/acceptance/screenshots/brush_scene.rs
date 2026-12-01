@@ -262,7 +262,7 @@ fn inflation(harness: &mut Harness, directory: &std::path::Path) -> anyhow::Resu
                 .overlay()
                 .selection_brush
                 .unwrap()
-                .subtract
+                .operation == zipzi_editor_core::CanvasSelectionOperation::Remove
         );
     })?;
     for _ in 0..5 {

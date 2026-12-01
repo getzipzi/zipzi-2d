@@ -321,7 +321,10 @@ fn same_mesh_skinning_layout(old: &Mesh, new: &Mesh) -> bool {
                             && a.influences.iter().zip(&b.influences).all(|(a, b)| {
                                 a.id == b.id
                                     && a.bind.bone_id == b.bind.bone_id
-                                    && a.bind.weight == b.bind.weight
+                                    // The prepared table may retain positive bone dependencies.
+                                    && b.bind.weight.is_finite()
+                                    && b.bind.weight >= 0.
+                                    && (a.bind.weight > 0.) == (b.bind.weight > 0.)
                             })
                     }))
         }

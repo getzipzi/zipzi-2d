@@ -44,11 +44,7 @@ impl ToolController {
                 }
                 if let Some(gesture) = self.gesture.as_mut() {
                     let point = gesture.press().current;
-                    let settings = if self.active == ToolId::Glue {
-                        &mut self.glue_brush
-                    } else {
-                        &mut self.brush_selection
-                    };
+                    let settings = self.brushes.for_tool_mut(self.active);
                     gesture.update(
                         document,
                         &mut self.components,
@@ -82,7 +78,7 @@ impl ToolController {
                 self.alt = alt;
                 self.shift = shift;
                 self.pointer = Some((frame.version.binding, point));
-                if self.active != ToolId::Hand
+                if !matches!(self.active, ToolId::Hand | ToolId::BoneWeights)
                     && let Some(object) = self.pick_glue_label(document, frame, point)
                 {
                     document.select_object(object)?;
@@ -90,7 +86,9 @@ impl ToolController {
                     return Ok(false);
                 }
                 self.begin_selection(document, frame, point, shift, alt, primary, false);
-                if let Some(Gesture::Glue(gesture)) = self.gesture.as_mut() {
+                if let Some(Gesture::BoneWeights(g)) = self.gesture.as_mut() {
+                    g.update(document)
+                } else if let Some(Gesture::Glue(gesture)) = self.gesture.as_mut() {
                     gesture.update(document)
                 } else {
                     Ok(false)
@@ -98,8 +96,10 @@ impl ToolController {
             }
             CanvasInput::BrushResizeDown { point } => {
                 ensure!(
-                    matches!(self.active, ToolId::BrushSelect | ToolId::Glue)
-                        && !self.manual_active(),
+                    matches!(
+                        self.active,
+                        ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
+                    ) && !self.manual_active(),
                     "Select a brush tool before resizing"
                 );
                 ensure!(
@@ -121,11 +121,7 @@ impl ToolController {
                     if !left_down {
                         return Ok(self.cancel(document));
                     }
-                    let settings = if self.active == ToolId::Glue {
-                        &mut self.glue_brush
-                    } else {
-                        &mut self.brush_selection
-                    };
+                    let settings = self.brushes.for_tool_mut(self.active);
                     self.gesture.as_mut().unwrap().update(
                         document,
                         &mut self.components,
@@ -148,11 +144,7 @@ impl ToolController {
                 }
                 let gesture = self.gesture.as_mut().unwrap();
                 self.pointer = Some((frame.version.binding, point));
-                let settings = if self.active == ToolId::Glue {
-                    &mut self.glue_brush
-                } else {
-                    &mut self.brush_selection
-                };
+                let settings = self.brushes.for_tool_mut(self.active);
                 let mut model_changed = gesture.update(
                     document,
                     &mut self.components,
@@ -160,6 +152,8 @@ impl ToolController {
                     settings,
                     &mut self.component_weights,
                 )?;
+                model_changed |=
+                    matches!(gesture, Gesture::BoneWeights(_)) && document.has_bone_weight_edit();
                 model_changed |=
                     matches!(gesture, Gesture::Glue(_)) && document.has_glue_weight_edit();
                 let frame_change = if let super::gesture::Gesture::Controls(g) = gesture {
@@ -174,6 +168,13 @@ impl ToolController {
                 ) && gesture.press().operation
                     == super::region::SelectionOperation::Replace;
                 gesture.finish(document, &mut self.components, &mut self.component_weights)?;
+                if let Gesture::BoneWeights(g) = gesture
+                    && let Some(bone) = g.pick_on_click.take()
+                {
+                    self.pick_weight_bone(document, &bone, false);
+                } else if matches!(gesture, Gesture::BoneWeights(_)) && model_changed {
+                    self.pending_weight_mesh = None;
+                }
                 if replace_selection {
                     self.component_weights.clear();
                 }

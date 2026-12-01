@@ -126,7 +126,7 @@ impl EditorView {
                     id: zipzi_editor_core::CommandId::BrushSelectTool,
                     ..
                 },
-                zipzi_editor_core::ToolId::BrushSelect
+                zipzi_editor_core::ToolId::BrushSelect | zipzi_editor_core::ToolId::BoneWeights
             ) | (
                 KeyDecision::Invoke {
                     id: zipzi_editor_core::CommandId::GlueTool,

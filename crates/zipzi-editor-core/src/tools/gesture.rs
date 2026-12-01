@@ -45,12 +45,14 @@ pub(super) enum Gesture {
     BrushSelect(BrushSelectionGesture),
     Inflate(inflate::InflateGesture),
     Glue(glue::GlueGesture),
+    BoneWeights(bone_weights::WeightGesture),
     Controls(ControlGesture),
 }
 impl Gesture {
     pub fn selection_operation(&self) -> Option<CanvasSelectionOperation> {
         match self {
             Self::Select(g) => Some(g.press.selection_operation(g.target.as_ref())),
+            Self::BoneWeights(g) => g.selection_operation(),
             Self::Lasso(g) => Some(g.press.selection_operation(g.target.as_ref())),
             Self::BrushSelect(g) if !g.resizing => Some(g.press.operation.into()),
             Self::Controls(g) if !g.press.dragged && g.press.deferred_toggle.is_some() => {
@@ -70,6 +72,7 @@ impl Gesture {
             Self::BrushSelect(_) => K::BrushSelect,
             Self::Inflate(_) => K::BrushInflate,
             Self::Glue(_) => K::BrushGlue,
+            Self::BoneWeights(g) => g.kind(),
             Self::Controls(g) if g.adjusting_bone_length() => K::BoneLength,
             Self::Controls(g) => match g.target {
                 HitTarget::RotationHandle(_) | HitTarget::DeformerHandle(_, H::Rotate) => K::Rotate,
@@ -83,6 +86,10 @@ impl Gesture {
         match self {
             Self::Controls(g) => g.set_modifiers(shift, alt),
             Self::Inflate(g) => g.set_modifiers(shift),
+            Self::BoneWeights(g) => {
+                g.press.alt = alt;
+                false
+            }
             Self::Glue(g) => {
                 g.press.shift = shift;
                 false
@@ -97,6 +104,7 @@ impl Gesture {
             Self::BrushSelect(g) => &g.press,
             Self::Inflate(g) => &g.press,
             Self::Glue(g) => &g.press,
+            Self::BoneWeights(g) => &g.press,
             Self::Controls(g) => &g.press,
         }
     }
@@ -107,13 +115,18 @@ impl Gesture {
             Self::BrushSelect(g) => &mut g.press,
             Self::Inflate(g) => &mut g.press,
             Self::Glue(g) => &mut g.press,
+            Self::BoneWeights(g) => &mut g.press,
             Self::Controls(g) => &mut g.press,
         }
     }
     pub fn target(&self) -> Option<&HitTarget> {
         match self {
             Self::Select(g) => g.target.as_ref(),
-            Self::Lasso(_) | Self::BrushSelect(_) | Self::Inflate(_) | Self::Glue(_) => None,
+            Self::Lasso(_)
+            | Self::BrushSelect(_)
+            | Self::Inflate(_)
+            | Self::Glue(_)
+            | Self::BoneWeights(_) => None,
             Self::Controls(g) => Some(&g.target),
         }
     }
@@ -122,6 +135,7 @@ impl Gesture {
             Self::Controls(g) => g.accepts_frame(version),
             Self::Inflate(g) => g.accepts_frame(version),
             Self::Glue(g) => g.accepts_frame(version),
+            Self::BoneWeights(g) => g.accepts_frame(version),
             _ => false,
         }
     }
@@ -145,6 +159,7 @@ impl Gesture {
             Self::Select(_) => Ok(false),
             Self::Inflate(_) => Ok(false),
             Self::Glue(g) => g.update(document),
+            Self::BoneWeights(g) => g.update(document),
             Self::Lasso(g) => {
                 g.update();
                 Ok(false)
@@ -169,6 +184,7 @@ impl Gesture {
             Self::BrushSelect(_) => Ok(()),
             Self::Inflate(g) => g.finish(document),
             Self::Glue(_) => document.finish_edit(),
+            Self::BoneWeights(g) => g.finish(document, components),
         }
     }
     pub fn cancel(
@@ -182,6 +198,10 @@ impl Gesture {
             Self::Controls(g) => g.cancel(document, components, weights),
             Self::Inflate(g) => g.cancel(document),
             Self::Glue(_) => document.cancel_glue_weights(),
+            Self::BoneWeights(g) => {
+                weights.clone_from(&g.press.weights);
+                g.cancel(document, components)
+            }
             Self::BrushSelect(g) => {
                 g.cancel(components, brush_settings, weights);
                 false
@@ -192,6 +212,7 @@ impl Gesture {
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
         match self {
             Self::Select(g) => g.overlay(out),
+            Self::BoneWeights(g) => g.overlay(out),
             Self::Lasso(g) => g.overlay(out),
             Self::Controls(g) => g.overlay(out),
             Self::BrushSelect(_) | Self::Inflate(_) | Self::Glue(_) => {}
@@ -206,11 +227,16 @@ impl Gesture {
             Self::BrushSelect(_) => brush_select::CAPTURE_HINTS,
             Self::Inflate(_) => inflate::HINTS,
             Self::Glue(_) => glue::HINTS,
+            Self::BoneWeights(_) => &[],
         }
     }
 }
 
 impl ToolId {
+    pub fn uses_brush(self) -> bool {
+        matches!(self, Self::BrushSelect | Self::Glue | Self::BoneWeights)
+    }
+
     pub(super) fn begin(
         self,
         press: Press,
@@ -240,7 +266,7 @@ impl ToolId {
     }
     pub fn idle_hints(self) -> &'static [InteractionHint] {
         match self {
-            Self::Select => &[],
+            Self::Select | Self::BoneWeights => &[],
             Self::Lasso => lasso::IDLE_HINTS,
             Self::BrushSelect => brush_select::IDLE_HINTS,
             Self::Glue => glue::HINTS,
@@ -252,7 +278,10 @@ impl ToolId {
             .then_some(crate::CommandId::Deselect)
     }
     fn uses_component_selection(self) -> bool {
-        matches!(self, Self::Select | Self::Lasso | Self::BrushSelect)
+        matches!(
+            self,
+            Self::Select | Self::Lasso | Self::BrushSelect | Self::BoneWeights
+        )
     }
     pub(super) fn preserves_components(self, next: Self) -> bool {
         self.uses_component_selection() && next.uses_component_selection()

@@ -57,6 +57,9 @@ pub enum EditorCommand {
     SetBrushSelectionSize(f32),
     SetBrushSelectionSettings(crate::BrushSelectionSettings),
     SetBrushMode(crate::BrushMode),
+    SetBoneBrushSettings(crate::BrushSelectionSettings),
+    SetWeightBone(String),
+    SetBoneWeightMode(crate::BoneWeightMode),
     SetGlueBrushSettings(crate::BrushSelectionSettings),
     SetGlueBrushMode(crate::GlueBrushMode),
     GenerateMeshGrid {

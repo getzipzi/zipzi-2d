@@ -134,6 +134,7 @@ pub enum PrimitiveKind {
     Triangle,
     WeightedTriangle,
     GradientTriangle,
+    VertexColorTriangle,
     BoneShaft,
     Capsule,
     BoneJoint,
@@ -175,6 +176,7 @@ impl CanvasPrimitive {
             7. => PrimitiveKind::BoneJoint,
             8. => PrimitiveKind::IconOutline,
             9. => PrimitiveKind::BoneCircle,
+            10. => PrimitiveKind::VertexColorTriangle,
             _ => PrimitiveKind::Triangle,
         }
     }
@@ -205,7 +207,8 @@ impl CanvasPrimitive {
             PrimitiveKind::Triangle
             | PrimitiveKind::IconOutline
             | PrimitiveKind::WeightedTriangle
-            | PrimitiveKind::GradientTriangle => {
+            | PrimitiveKind::GradientTriangle
+            | PrimitiveKind::VertexColorTriangle => {
                 let [_, c, d, _] = self.parameters;
                 [
                     x.min(a).min(c) - 1.,
@@ -217,12 +220,21 @@ impl CanvasPrimitive {
         }
     }
 
-    /// Gradient faces share opacity and interpolate between two RGB colors.
-    /// `border.xyz` holds the three interpolation factors and `border.w` stores
-    /// the second RGB8 color as an exact, integer-valued f32 (24 bits).
-    pub fn gradient_color(&self, influence: f32) -> Color {
-        let other = rgb_color(self.border[3] as u32, self.color[3]);
-        std::array::from_fn(|i| other[i] + (self.color[i] - other[i]) * influence.clamp(0., 1.))
+    /// Decode the three straight RGBA colors used by the native triangle shaders.
+    /// Vertex-color faces pack RGB8 in `border.xyz` and store alpha in `color.xyz`.
+    pub fn triangle_vertex_colors(&self) -> [Color; 3] {
+        std::array::from_fn(|vertex| match self.kind() {
+            PrimitiveKind::VertexColorTriangle => {
+                rgb_color(self.border[vertex] as u32, self.color[vertex])
+            }
+            PrimitiveKind::GradientTriangle => {
+                let other = rgb_color(self.border[3] as u32, self.color[3]);
+                let factor = self.border[vertex].clamp(0., 1.);
+                std::array::from_fn(|i| other[i] + (self.color[i] - other[i]) * factor)
+            }
+            PrimitiveKind::WeightedTriangle => alpha(self.color, self.border[vertex]),
+            _ => self.color,
+        })
     }
 }
 
@@ -301,6 +313,7 @@ impl CanvasDrawList {
                 primitives: Vec::with_capacity(capacity),
             },
             extent,
+            editing_bone_weights: overlay.editing_bone_weights,
             overflow: false,
         };
         b.weight_fills(overlay);
@@ -362,6 +375,7 @@ fn control_colors(
 struct Builder {
     list: CanvasDrawList,
     extent: Point,
+    editing_bone_weights: bool,
     overflow: bool,
 }
 impl Builder {
@@ -513,9 +527,11 @@ impl Builder {
             } else {
                 a * BONE_CONTROL_OPACITY
             };
-            let fill = if bone.selected {
+            let transform_selected = bone.selected && !self.editing_bone_weights;
+            let highlighted = bone.hovered || (self.editing_bone_weights && bone.selected);
+            let fill = if transform_selected {
                 rgb_color(0x00edff, a)
-            } else if bone.hovered {
+            } else if highlighted {
                 let toward_white = |channel| channel + (1. - channel) * 0.72;
                 [toward_white(r), toward_white(g), toward_white(b), a]
             } else {
@@ -534,13 +550,13 @@ impl Builder {
             }
             if shape.glyph.is_some() || shape.length == 0. {
                 let mut control_fill = fill;
-                if !bone.selected && !bone.hovered {
+                if !transform_selected && !highlighted {
                     control_fill[3] = a * BONE_CONTROL_OPACITY;
                 }
                 controls.push((shape, control_fill));
             } else {
                 // Use the same pivot opacity as the zero-length controls.
-                let center_opacity = if bone.selected {
+                let center_opacity = if transform_selected {
                     a
                 } else {
                     a * BONE_CONTROL_OPACITY
@@ -637,7 +653,7 @@ impl Builder {
     fn bone_pivot(&mut self, shape: &BoneGeometry<'_>, o: Point, fill: Color, center_opacity: f32) {
         let [r, g, b, _] = fill;
         let radius = shape.joint_radius;
-        let center = if shape.bone.selected {
+        let center = if shape.bone.selected && !self.editing_bone_weights {
             [0.; 4]
         } else {
             [

@@ -21,10 +21,15 @@ junction; Unbind releases a junction into two outward branches; Edit Glue
 weights pairs the junction with a brush. Keep their square markers hollow
 and their ordinary vertex markers filled so the two remain distinct at 12px.
 
-Weight brushes use mirrored arrows toward A/B and one-sided release branches.
+Glue weight brushes use mirrored arrows toward A/B and one-sided release branches.
 Inactive A/B icons use their red/green mesh hues; selected icons inherit the
 toolbar's contrasting foreground. Reattach and Release both reuse the junction
 merge/split symbols. Mode names and brush directions belong in tooltips.
+
+The bone weight tool pairs a tapered rig bone with a weight pie at its root.
+The bone selector uses the same taper with a solid pivot and takes the bone's
+color. Direct adjustment shows a vertex between two vertical arrows. Add,
+Remove and Replace share a brush with a plus, minus or equals sign at its tip.
 
 Cursor artwork and application branding have their own visual requirements and
 live in separate directories.

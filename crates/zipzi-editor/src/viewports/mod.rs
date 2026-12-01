@@ -345,6 +345,11 @@ impl Render for ViewportSurface {
         }
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
+        let painting = self.kind == zipzi_editor_core::ViewportKind::Modeling
+            && !dialog
+            && !state.modal
+            && !state.editor.manual_active()
+            && state.editor.active_tool().uses_brush();
         let SurfaceContent {
             image,
             mut overlay,
@@ -435,6 +440,10 @@ impl Render for ViewportSurface {
             .w_full()
             .overflow_hidden()
             .bg(crate::theme::viewport_background(cx))
+            // A brush shortcut changes input modality without moving the footprint.
+            .when(painting, |body| {
+                body.hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            })
             .map(|element| self.bind_input(element, capture, cx))
             .when(capture, |body| {
                 body.when_some(cursor, |body, cursor| {

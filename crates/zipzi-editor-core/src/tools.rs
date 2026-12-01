@@ -1,6 +1,7 @@
 //! Canvas interaction state machine. Object selection, component selection and
 //! write targets are independent; a click never opens a model transaction.
 mod access;
+mod bone_weights;
 mod brush_select;
 mod controls;
 mod gesture;
@@ -15,6 +16,7 @@ mod overlay;
 pub(crate) mod region;
 mod select;
 mod transform_constraints;
+pub use bone_weights::{BoneWeightControls, BoneWeightMode, WeightPie};
 pub use brush_select::{BrushSelectionSettings, BrushShape};
 pub use glue::{
     GlueBrushMode, GluePaintControls, OverlayGlueLabel, OverlayGlueWeight, OverlayGlueWeightMesh,
@@ -46,6 +48,7 @@ pub enum ToolId {
     Select,
     Lasso,
     BrushSelect,
+    BoneWeights,
     Glue,
     Hand,
 }
@@ -70,6 +73,22 @@ pub struct CanvasFrame {
     pub geometry: Arc<CanvasScene>,
 }
 #[derive(Default)]
+pub(crate) struct BrushPresets {
+    pub selection: BrushSelectionSettings,
+    pub glue: BrushSelectionSettings,
+    pub bone: BrushSelectionSettings,
+}
+impl BrushPresets {
+    fn for_tool_mut(&mut self, tool: ToolId) -> &mut BrushSelectionSettings {
+        match tool {
+            ToolId::Glue => &mut self.glue,
+            ToolId::BoneWeights => &mut self.bone,
+            _ => &mut self.selection,
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct ToolController {
     mesh_edit_colors: std::collections::HashMap<ObjectRef, usize>,
     pub(crate) hidden_deformer_viewports:
@@ -79,9 +98,12 @@ pub struct ToolController {
     pub deformer_grid: bool,
     pub warp_whole: bool,
     pub original_points: bool,
-    pub(crate) brush_selection: BrushSelectionSettings,
+    pub(crate) brushes: BrushPresets,
     pub(crate) brush_mode: BrushMode,
-    pub(crate) glue_brush: BrushSelectionSettings,
+    pub(crate) bone_weight_mode: BoneWeightMode,
+    weight_bone: Option<String>,
+    // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
+    pending_weight_mesh: Option<String>,
     pub(crate) glue_brush_mode: GlueBrushMode,
     pub(crate) component_weights: std::collections::HashMap<ComponentRef, f32>,
     pub(crate) pointer: Option<(crate::ViewportBinding, ViewportPoint)>,
@@ -162,6 +184,9 @@ impl ToolController {
         document: &Document,
         frame: &CanvasFrame,
     ) -> Option<crate::deformer::WarpGizmos> {
+        if self.active == ToolId::BoneWeights {
+            return None;
+        }
         if let Some(Gesture::Controls(gesture)) = &self.gesture {
             if let Some((object, info)) = gesture.frame_preview() {
                 if gesture.press.version.binding.viewport == frame.version.binding.viewport {
@@ -366,7 +391,15 @@ impl ToolController {
         });
     }
     pub fn reconcile(&mut self, document: &mut Document) {
-        if matches!(&self.gesture, Some(Gesture::Glue(g)) if !g.current(document)) {
+        if self.pending_weight_mesh.as_ref().is_some_and(|mesh| {
+            !matches!(document.context().selections.as_slice(),
+                [object] if object.kind == ObjectKind::Mesh && &object.id == mesh)
+        }) {
+            self.pending_weight_mesh = None;
+        }
+        if matches!(&self.gesture, Some(Gesture::Glue(g)) if !g.current(document))
+            || matches!(&self.gesture, Some(Gesture::BoneWeights(g)) if !g.current(document))
+        {
             self.cancel(document);
         }
         if let Some(mode) = &mut self.manual {
@@ -401,11 +434,7 @@ impl ToolController {
                 None
             }
         });
-        let brush = if self.active == ToolId::Glue {
-            &mut self.glue_brush
-        } else {
-            &mut self.brush_selection
-        };
+        let brush = self.brushes.for_tool_mut(self.active);
         let changed = gesture.is_some_and(|g| {
             g.cancel(
                 document,
@@ -427,6 +456,9 @@ impl ToolController {
     }
     pub fn set_tool(&mut self, tool: ToolId, document: &mut Document) -> bool {
         let changed = self.cancel(document);
+        if tool != ToolId::BoneWeights {
+            self.pending_weight_mesh = None;
+        }
         let preserve_components = self.active.preserves_components(tool);
         self.active = tool;
         if !preserve_components {

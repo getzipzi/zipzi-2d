@@ -35,7 +35,7 @@ pub(super) fn render_secondary(
     }
     if matches!(
         state.editor.active_tool(),
-        ToolId::BrushSelect | ToolId::Glue
+        ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
     ) {
         return canvas.brush_bar.clone().into_any_element();
     }

@@ -3,6 +3,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable,
     button::{Button, ButtonCustomVariant, ButtonVariants},
+    separator::Separator,
 };
 use gpui_kit::{prelude::*, *};
 use zipzi_editor_core::CommandId;
@@ -105,6 +106,11 @@ impl ToolbarRegistry {
                 command: CommandId::GlueTool,
             },
             ToolbarItemConfig {
+                id: "tool_bone_weights",
+                icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/bone-weights.svg")),
+                command: CommandId::BoneWeightsTool,
+            },
+            ToolbarItemConfig {
                 id: "draw-bone-chain",
                 icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/draw-bone-chain.svg")),
                 command: CommandId::DrawBoneChain,
@@ -171,8 +177,16 @@ impl RenderOnce for CanvasToolbar {
             .label(t!("editor.panel_toolbar_actions"))
             .flex_col()
             .gap(compact::rem(1.));
-        for item in items {
+        for (index, item) in items.into_iter().enumerate() {
             let command = item.command;
+            // Mesh tools and bone tools each start a new section after selection.
+            if index > 0 && matches!(command, CommandId::ManualMesh | CommandId::BoneWeightsTool) {
+                tools = tools.content(
+                    Separator::horizontal()
+                        .w(compact::rem(16.))
+                        .h(compact::rem(5.)),
+                );
+            }
             let invocation = canvas.read(cx).command(
                 &view.editor,
                 command,
@@ -197,6 +211,7 @@ impl RenderOnce for CanvasToolbar {
                     "editor.glue_select_two_meshes"
                 }
                 CommandId::GlueStitch => "editor.glue_stitch_intro",
+                CommandId::BoneWeightsTool => "editor.tool_bone_weights_hint",
                 CommandId::GlueTool => "editor.tool_glue_hint",
                 CommandId::ManualMesh => "editor.manual_mesh_edit_hint",
                 _ => command.spec().label,

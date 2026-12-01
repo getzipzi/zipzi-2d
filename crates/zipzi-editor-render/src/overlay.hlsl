@@ -114,6 +114,11 @@ CanvasOut canvas_vertex_impl(uint v, uint id, bool canvas_bones) {
         float weight=v==0 ? i.border.x : v==1 ? i.border.y : i.border.z;
         color.rgb=lerp(other,color.rgb,saturate(weight));
     }
+    if (kind == 10) {
+        uint corner = min(v, 2u);
+        uint rgb = uint(i.border[corner]);
+        color = float4(float3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) / 255.0, i.color[corner]);
+    }
     Out base = output(position,color);
     CanvasOut o;
     o.position=base.position; o.color=base.color;

@@ -110,6 +110,11 @@ vertex CanvasOut canvas_vertex(uint v [[vertex_id]], uint id [[instance_id]],
         float weight=v==0 ? i.border.x : v==1 ? i.border.y : i.border.z;
         color.rgb=mix(other,color.rgb,clamp(weight,0.0,1.0));
     }
+    if (kind == 10) {
+        uint corner = min(v, 2u);
+        uint rgb = uint(i.border[corner]);
+        color = float4(float3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) / 255.0, i.color[corner]);
+    }
     Out base = output(position,color,u);
     float4 border = canvas_bones && kind == 5 ? i.border*u.scale : float4(i.border.rgb*i.border.a,i.border.a);
     return {base.position,base.color,border,local,half_size,

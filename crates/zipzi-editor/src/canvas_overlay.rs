@@ -217,9 +217,8 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
             K::BoneJoint | K::BoneCircle => bones::paint_joints(run, origin, window),
             K::Capsule => bones::paint_capsules(run, origin, window),
             K::BoneShaft => bones::paint_shafts(run, origin, window),
-            K::WeightedTriangle | K::GradientTriangle => {
-                // The native shader interpolates vertex alpha. The fallback
-                // tessellates only weighted faces, retaining the same painter order.
+            K::WeightedTriangle | K::GradientTriangle | K::VertexColorTriangle => {
+                // Match the native shader's interpolation of premultiplied vertex colors.
                 for primitive in run {
                     let [x, y, a, b] = primitive.geometry;
                     let points = [
@@ -227,7 +226,9 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                         [a, b],
                         [primitive.parameters[1], primitive.parameters[2]],
                     ];
-                    let weights = primitive.border;
+                    let colors = primitive
+                        .triangle_vertex_colors()
+                        .map(|[r, g, b, a]| [r * a, g * a, b * a, a]);
                     let steps = 16;
                     let sample = |i: usize, j: usize| {
                         let u = i as f32 / steps as f32;
@@ -237,10 +238,10 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                                 points[0][0] * (1. - u - v) + points[1][0] * u + points[2][0] * v,
                                 points[0][1] * (1. - u - v) + points[1][1] * u + points[2][1] * v,
                             ],
-                            weights[0] * (1. - u - v) + weights[1] * u + weights[2] * v,
+                            [u, v],
                         )
                     };
-                    let mut paint = |vertices: [([f32; 2], f32); 3]| {
+                    let mut paint = |vertices: [([f32; 2], [f32; 2]); 3]| {
                         let p = vertices.map(|(p, _)| point_at(p[0], p[1]));
                         let mut path = gpui_kit::Path::new(p[0]);
                         path.push_triangle(
@@ -248,15 +249,14 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                             (point(0., 1.), point(0., 1.), point(0., 1.)),
                         );
                         path.bounds = path.bounds.dilate(px(1.));
-                        let influence = vertices.iter().map(|(_, w)| *w).sum::<f32>() / 3.;
-                        let c = if primitive.kind() == K::GradientTriangle {
-                            primitive.gradient_color(influence)
-                        } else {
-                            let mut c = primitive.color;
-                            c[3] *= influence;
-                            c
-                        };
-                        window.paint_path(path, color(c));
+                        let u = vertices.iter().map(|(_, uv)| uv[0]).sum::<f32>() / 3.;
+                        let v = vertices.iter().map(|(_, uv)| uv[1]).sum::<f32>() / 3.;
+                        let [r, g, b, a] = std::array::from_fn(|i| {
+                            colors[0][i] * (1. - u - v) + colors[1][i] * u + colors[2][i] * v
+                        });
+                        if a > 0. {
+                            window.paint_path(path, color([r / a, g / a, b / a, a]));
+                        }
                     };
                     for i in 0..steps {
                         for j in 0..steps - i {

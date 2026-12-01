@@ -174,6 +174,31 @@ impl DocumentSession {
             self.invalidate_scene();
         }
     }
+    fn switch_manual_mesh(&mut self, mesh: &crate::ObjectRef) -> Result<()> {
+        let tools = &mut self.modeling.tools;
+        ensure!(!tools.dragging(), "Finish the current mesh edit first");
+        if self.document.context().selections.as_slice() == std::slice::from_ref(mesh)
+            && tools.manual_target().is_some_and(|t| &t.object == mesh)
+        {
+            return Ok(());
+        }
+        // Resolve the new source before releasing the old target or its point selection.
+        let target = self.document.manual_mesh_target_for(mesh)?;
+        let tool = tools.manual_tool().unwrap();
+        let viewport = tools.manual_viewport();
+        let source_view = tools.manual_source_view();
+        tools.enter_manual(&mut self.document, vec![target]);
+        tools.set_manual_tool(tool, &mut self.document);
+        if let Some(viewport) = viewport {
+            tools.bind_manual_viewport(viewport);
+        }
+        if source_view {
+            tools.toggle_manual_source_view();
+        }
+        self.manual_view = None;
+        self.invalidate_scene();
+        Ok(())
+    }
     pub fn execute(&mut self, command: EditorCommand) -> Result<()> {
         self.execute_with_parameter_revision(command, None)
     }
@@ -239,6 +264,28 @@ impl DocumentSession {
             }
             _ => {}
         }
+        if self.modeling.tools.active == crate::ToolId::BoneWeights
+            && !self.modeling.tools.dragging()
+            && let EditorCommand::SelectObjects(objects)
+            | EditorCommand::SelectCanvasObjects(objects) = &command
+            && let [bone] = objects.as_slice()
+            && bone.kind == crate::ObjectKind::Bone
+            && self.modeling.tools.pick_weight_bone(
+                &self.document,
+                &bone.id,
+                matches!(&command, EditorCommand::SelectObjects(_)),
+            )
+        {
+            return Ok(());
+        }
+        if self.modeling.tools.manual_active()
+            && let EditorCommand::SelectObjects(objects)
+            | EditorCommand::SelectCanvasObjects(objects) = &command
+            && let [mesh] = objects.as_slice()
+            && mesh.kind == crate::ObjectKind::Mesh
+        {
+            return self.switch_manual_mesh(mesh);
+        }
         // Only mesh commands and view/history controls belong to the mode.
         // All other intents leave through the same lifecycle before execution.
         if !command.preserves_manual_mesh() {
@@ -271,7 +318,10 @@ impl DocumentSession {
             if self.modeling.tools.settle_manual(&mut self.document)? {
                 self.invalidate_scene();
             }
-        } else {
+        } else if !matches!(command, EditorCommand::SetBoneWeightMode(_))
+            || self.modeling.tools.dragging()
+        {
+            // An idle brush mode switch reuses the current pointer for immediate cursor feedback.
             self.cancel_gesture();
         }
         let visibility_only = matches!(
@@ -372,11 +422,28 @@ impl DocumentSession {
                 return Ok(());
             }
             EditorCommand::SetBrushSelectionSettings(settings) => {
-                self.modeling.tools.brush_selection = settings.validate()?;
+                self.modeling.tools.brushes.selection = settings.validate()?;
+                return Ok(());
+            }
+            EditorCommand::SetBoneBrushSettings(settings) => {
+                self.modeling.tools.brushes.bone = settings.validate()?;
+                return Ok(());
+            }
+            EditorCommand::SetWeightBone(id) => {
+                ensure!(
+                    self.modeling
+                        .tools
+                        .pick_weight_bone(&self.document, &id, false),
+                    "Choose a bone bound to this mesh"
+                );
+                return Ok(());
+            }
+            EditorCommand::SetBoneWeightMode(mode) => {
+                self.modeling.tools.bone_weight_mode = mode;
                 return Ok(());
             }
             EditorCommand::SetGlueBrushSettings(settings) => {
-                self.modeling.tools.glue_brush = settings.validate()?;
+                self.modeling.tools.brushes.glue = settings.validate()?;
                 return Ok(());
             }
             EditorCommand::SetGlueBrushMode(mode) => {
@@ -393,7 +460,11 @@ impl DocumentSession {
                 return Ok(());
             }
             EditorCommand::SetBrushSelectionSize(diameter) => {
-                self.modeling.tools.brush_selection.set_diameter(diameter)?;
+                self.modeling
+                    .tools
+                    .brushes
+                    .selection
+                    .set_diameter(diameter)?;
                 return Ok(());
             }
             EditorCommand::GenerateMeshGrid {

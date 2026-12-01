@@ -85,7 +85,7 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
                     .overlay()
                     .selection_brush
                     .unwrap()
-                    .subtract
+                    .operation == zipzi_editor_core::CanvasSelectionOperation::Remove
             );
         })
         .unwrap();

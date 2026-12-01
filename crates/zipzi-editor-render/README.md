@@ -98,6 +98,7 @@ the rim follows the cyan shaft color. The red center is drawn with the transform
 handles above foreground IK icons and mesh controls. Custom icons show only their
 glyph until selected, when the same red center appears over it. The selected
 bone uses red grips and a rotation ring with a nub pointing toward its tip.
+In weight editing, the active bone uses the normal hover highlight over its influence color.
 Each directional tick is a single round-ended stroke with uniform opacity.
 Shafts, circles and ticks have a thin analytic outline. The canvas tessellates
 vector glyphs at the displayed scale and caches their fill and outside outline

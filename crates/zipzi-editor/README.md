@@ -520,6 +520,11 @@ use distinct ownership colors for topology lines and point borders, with selecte
 points filled in the same hue. Switching the current mesh or reordering selection
 retains its color for the open document. The current mesh name has a matching swatch.
 
+To continue on another mesh, select its row in the hierarchy or choose its name
+from the canvas context menu. Mesh Edit keeps the current tool and starts with
+an empty vertex selection on the new mesh. Undo still reaches edits made on the
+previous mesh.
+
 Mesh Edit retains the complete model and its current camera. The selected mesh's
 handles and artwork follow ordinary parameters, BlendShapes and parent deformers,
 before Glue attachment. Glue is suspended only in the viewport editing the mesh;

@@ -462,15 +462,23 @@ impl Editor {
     }
     pub fn brush_selection_settings(&self) -> crate::BrushSelectionSettings {
         self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.brush_selection)
+            .map_or_else(Default::default, |s| s.modeling.tools.brushes.selection)
     }
     pub fn brush_mode(&self) -> crate::BrushMode {
         self.active_session()
             .map_or_else(Default::default, |s| s.modeling.tools.brush_mode)
     }
+    pub fn bone_brush_settings(&self) -> crate::BrushSelectionSettings {
+        self.active_session()
+            .map_or_else(Default::default, |s| s.modeling.tools.brushes.bone)
+    }
+    pub fn bone_weight_controls(&self) -> Option<crate::BoneWeightControls> {
+        let s = self.active_session()?;
+        s.modeling.tools.bone_weight_controls(&s.document)
+    }
     pub fn glue_brush_settings(&self) -> crate::BrushSelectionSettings {
         self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.glue_brush)
+            .map_or_else(Default::default, |s| s.modeling.tools.brushes.glue)
     }
     pub fn glue_brush_mode(&self) -> crate::GlueBrushMode {
         self.active_session()

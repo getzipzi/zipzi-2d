@@ -159,6 +159,8 @@ pub enum CommandId {
     DrawBoneChain,
     #[serde(rename = "tool.hand")]
     HandTool,
+    #[serde(rename = "tool.bone-weights")]
+    BoneWeightsTool,
     #[serde(rename = "tool.glue")]
     GlueTool,
     #[serde(rename = "tool.glue-stitch")]
@@ -648,6 +650,13 @@ specs![
     (
         ManualSourceView,
         "editor.tool_manual_source_view",
+        Viewport,
+        false,
+        []
+    ),
+    (
+        BoneWeightsTool,
+        "editor.tool_bone_weights",
         Viewport,
         false,
         []

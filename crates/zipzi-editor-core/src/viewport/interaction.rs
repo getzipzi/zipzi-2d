@@ -194,7 +194,7 @@ impl Editor {
         ensure!(
             matches!(
                 self.active_tool(),
-                crate::ToolId::BrushSelect | crate::ToolId::Glue
+                crate::ToolId::BrushSelect | crate::ToolId::Glue | crate::ToolId::BoneWeights
             ) && !self.manual_active(),
             "Brush tool is not active"
         );

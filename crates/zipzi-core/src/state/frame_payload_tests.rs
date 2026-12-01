@@ -535,19 +535,28 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
         builder.freeze().unwrap_err()
     );
 
-    for reorder in [false, true] {
+    for (reorder, weight, shares_layout) in
+        [(false, 0.5, true), (false, 0., false), (true, 0.25, false)]
+    {
         let mut rebuilt = changed.clone();
         let skin = Arc::make_mut(rebuilt.skinning.as_mut().unwrap());
         if reorder {
             skin.vertices[1].influences.swap(0, 1);
         } else {
-            skin.vertices[1].influences[0].bind.weight = 0.5;
+            skin.vertices[1].influences[0].bind.weight = weight;
         }
         let mut builder = base.builder();
         builder.replace_mesh(rebuilt).unwrap();
         let full = freeze_full(builder.clone()).unwrap();
         let next = builder.freeze().unwrap().state;
-        assert_ne!(base.evaluation_layout_id(), next.evaluation_layout_id());
+        assert_eq!(
+            base.evaluation_layout_id() == next.evaluation_layout_id(),
+            shares_layout
+        );
+        assert_eq!(
+            posed_x(&next, Default::default()),
+            posed_x(&full, Default::default())
+        );
         assert_eq!(posed_x(&next, pose), posed_x(&full, pose));
     }
 }

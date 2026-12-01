@@ -136,6 +136,7 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
             item(CommandId::LassoTool),
             item(CommandId::BrushSelectTool),
             item(CommandId::GlueTool),
+            item(CommandId::BoneWeightsTool),
             item(CommandId::HandTool),
             MenuItem::separator(),
             item(CommandId::CancelGesture),

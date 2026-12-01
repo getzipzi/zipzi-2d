@@ -89,7 +89,10 @@ impl ToolController {
             .cloned()
             .collect();
         let brush_drag = self.active == super::ToolId::BrushSelect && primary && !resize_brush;
-        let hit = if self.active == super::ToolId::Glue {
+        let hit = if matches!(
+            self.active,
+            super::ToolId::Glue | super::ToolId::BoneWeights
+        ) {
             None
         } else if brush_drag {
             self.brush_drag_hit(document, frame, point)
@@ -175,7 +178,10 @@ impl ToolController {
             current: point,
             dragged: false,
         };
-        self.gesture = if self.active == super::ToolId::Glue {
+        self.gesture = if matches!(
+            self.active,
+            super::ToolId::Glue | super::ToolId::BoneWeights
+        ) {
             if resize_brush {
                 use super::brush_select::BrushAdjustment;
                 let adjustment = if self.alt {
@@ -188,18 +194,24 @@ impl ToolController {
                 super::brush_select::BrushSelectionGesture::new(
                     document,
                     press,
-                    self.glue_brush,
+                    if self.active == super::ToolId::Glue {
+                        self.brushes.glue
+                    } else {
+                        self.brushes.bone
+                    },
                     true,
                 )
                 .map(|gesture| {
                     super::gesture::Gesture::BrushSelect(gesture.with_adjustment(adjustment))
                 })
+            } else if self.active == super::ToolId::BoneWeights {
+                self.begin_weight_gesture(document, frame, press, primary)
             } else {
                 super::glue::GlueGesture::new(
                     document,
                     frame,
                     press,
-                    self.glue_brush,
+                    self.brushes.glue,
                     self.glue_brush_mode,
                 )
                 .map(super::gesture::Gesture::Glue)
@@ -216,19 +228,19 @@ impl ToolController {
             && !resize_brush
             && self.brush_mode == super::BrushMode::Inflate
         {
-            super::inflate::InflateGesture::new(document, press, self.brush_selection)
+            super::inflate::InflateGesture::new(document, press, self.brushes.selection)
                 .map(super::gesture::Gesture::Inflate)
         } else if self.active == super::ToolId::BrushSelect && !brush_drag {
             super::brush_select::BrushSelectionGesture::new(
                 document,
                 press,
-                self.brush_selection,
+                self.brushes.selection,
                 resize_brush,
             )
             .map(|mut brush| {
                 brush.update(
                     &mut self.components,
-                    &mut self.brush_selection,
+                    &mut self.brushes.selection,
                     &mut self.component_weights,
                 );
                 super::gesture::Gesture::BrushSelect(brush)

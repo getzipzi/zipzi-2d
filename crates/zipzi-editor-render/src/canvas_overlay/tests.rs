@@ -65,7 +65,7 @@ fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
         selection_brush: Some(zipzi_editor_core::OverlaySelectionBrush {
             position: p(40., 50.),
             radius: 24.,
-            subtract: false,
+            operation: zipzi_editor_core::CanvasSelectionOperation::Replace,
             shape: zipzi_editor_core::BrushShape::Circle,
             angle: 0.,
         }),
@@ -77,7 +77,7 @@ fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
     assert_eq!(ordinary.primitives.len(), 1);
     assert_eq!(ordinary.primitives[0].geometry, [40., 50., 24., 24.]);
     assert_eq!(ordinary.primitives[0].color, [0.; 4]);
-    snapshot.selection_brush.as_mut().unwrap().subtract = true;
+    snapshot.selection_brush.as_mut().unwrap().operation = zipzi_editor_core::CanvasSelectionOperation::Remove;
     let erase =
         CanvasDrawList::new(&snapshot, [100.; 2], palette, CanvasOptions::default()).unwrap();
     assert_eq!(erase.primitives.len(), 2);
@@ -251,6 +251,7 @@ fn packed_mesh_markers_match_generic_control_styles_and_clipping() {
     let mut reference = Builder {
         list: CanvasDrawList::default(),
         extent,
+        editing_bone_weights: false,
         overflow: false,
     };
     for emphasized in [false, true] {
@@ -469,6 +470,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     let mut builder = Builder {
         list: CanvasDrawList::default(),
         extent: [100.; 2],
+        editing_bone_weights: false,
         overflow: false,
     };
     let mut bone = zipzi_editor_core::OverlayBone {

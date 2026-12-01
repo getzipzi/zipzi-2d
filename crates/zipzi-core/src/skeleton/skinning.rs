@@ -154,8 +154,9 @@ impl PreparedSkinning {
             let mut invalid_basis = false;
             *point = skin_vertex(self.influences[start..end].iter().enumerate().map(
                 |(index, i)| {
-                    let mut local = source.influences[index].bind.local;
-                    if let Some((delta, reference)) = shape.filter(|_| i.weight != 0.) {
+                    let bind = &source.influences[index].bind;
+                    let mut local = bind.local;
+                    if let Some((delta, reference)) = shape.filter(|_| bind.weight != 0.) {
                         if let Some([x, y]) = reference[i.bone].inverse_vector(delta) {
                             local.x += x as f32;
                             local.y += y as f32;
@@ -168,7 +169,7 @@ impl PreparedSkinning {
                         local.x += v[n];
                         local.y += v[n + 1];
                     }
-                    (&worlds[i.bone], local, i.weight)
+                    (&worlds[i.bone], local, bind.weight)
                 },
             ));
             if invalid_basis {

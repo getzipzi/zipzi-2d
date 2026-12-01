@@ -421,6 +421,53 @@ fn weighted_selection_triangle_interpolates_vertex_alpha_on_gpu() -> anyhow::Res
 }
 
 #[test]
+fn bone_weight_triangle_interpolates_all_three_vertex_colors_on_gpu() -> anyhow::Result<()> {
+    let overlay = OverlaySnapshot {
+        weight_triangles: vec![[
+            (p(8., 8.), 0xff0000e0),
+            (p(56., 8.), 0x00ff00e0),
+            (p(8., 56.), 0x0000ffe0),
+        ]],
+        ..Default::default()
+    };
+    let list = Arc::new(CanvasDrawList::new(
+        &overlay,
+        [64.; 2],
+        CanvasPalette::new(false),
+        CanvasOptions::default(),
+    )?);
+    assert_eq!(list.primitives.len(), 1);
+    let alpha = 224. / 255.;
+    assert_eq!(
+        list.primitives[0].triangle_vertex_colors(),
+        [
+            [1., 0., 0., alpha],
+            [0., 1., 0., alpha],
+            [0., 0., 1., alpha]
+        ]
+    );
+    let bytes = bone_renderer()?(
+        OverlayViewport {
+            extent: [64; 2],
+            scale: 1.,
+            origin: [0.; 2],
+        },
+        list,
+    )?;
+    for (x, y) in [(12, 12), (24, 24), (44, 12), (12, 44)] {
+        let green = (x as f32 + 0.5 - 8.) / 48.;
+        let blue = (y as f32 + 0.5 - 8.) / 48.;
+        let wanted = expected([1. - green - blue, green, blue, alpha]);
+        let actual = pixel(&bytes, 64, x, y);
+        assert!(
+            actual.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 2),
+            "{actual:?} vs {wanted:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn glue_mesh_color_interpolates_red_green_without_changing_opacity_on_gpu() -> anyhow::Result<()> {
     use zipzi_editor_core::{ObjectKind, ObjectRef, OverlayGlueWeightMesh};
     use zipzi_editor_render::canvas_overlay::glue_weight_color;

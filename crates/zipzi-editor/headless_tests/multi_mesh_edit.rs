@@ -48,6 +48,97 @@ fn meshes(h: &Harness, cx: &TestAppContext) -> Vec<zipzi_core::Mesh> {
             .into()
     })
 }
+
+#[gpui_kit::test]
+fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, point, px, test::ClickOptions};
+    use zipzi_editor_core::ManualTool;
+
+    let h = enter(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("parts-item-Mesh:{}", fixture::id(2)), cx);
+        assert_eq!(h.view.read(cx).editor.manual_targets().len(), 1);
+    })
+    .unwrap();
+    present(&h, cx);
+    let start = ModelPoint { x: 20., y: 20. };
+    pointer_gesture(
+        &h,
+        cx,
+        start,
+        ModelPoint { x: 26., y: 24. },
+        Default::default(),
+    );
+    present(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("tool_manual_lasso", cx);
+        w.click("tool_manual_source", cx);
+        w.click(format!("parts-item-Mesh:{}", fixture::id(4)), cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.manual_target().unwrap().object.id, fixture::id(4));
+        assert_eq!(editor.manual_tool(), Some(ManualTool::Lasso));
+        assert!(
+            editor
+                .command_state(editor.command(zipzi_editor_core::CommandId::ManualSourceView))
+                .checked
+        );
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+        w.click("tool_manual_source", cx);
+    })
+    .unwrap();
+    present(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let view = h.view.read(cx);
+        let frame = view.modeling_frame().unwrap();
+        let p = frame
+            .canvas
+            .transform
+            .to_viewport(ModelPoint { x: 33., y: 65. });
+        let candidates = view.editor.pick_candidates(p, Some(frame.canvas.version));
+        assert!(
+            candidates.iter().any(|hit| hit.object.id == fixture::id(2)),
+            "{p:?}: {candidates:?}"
+        );
+        w.click_with_options(
+            "canvas-body",
+            ClickOptions::new()
+                .with_offset(point(px(p.x), px(p.y)))
+                .with_button(MouseButton::Right),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let mut menu = w.within("popup-menu");
+        let item = (0usize..12)
+            .find(|&i| {
+                menu.try_find(i)
+                    .is_some_and(|e| e.label() == Some("Mesh 2"))
+            })
+            .expect("Mesh 2 in the canvas picking menu");
+        menu.click(item, cx);
+    })
+    .unwrap();
+    present(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.manual_target().unwrap().object.id, fixture::id(2));
+        assert_eq!(editor.manual_tool(), Some(ManualTool::Lasso));
+        assert!(!editor.overlay().vertices.iter().any(|v| v.selected));
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+        w.press("cmd-z", cx);
+    })
+    .unwrap();
+    present(&h, cx);
+    let after = meshes(&h, cx);
+    assert_eq!(after[0].base_positions[0], zipzi_core::Vec2::new(20., 20.));
+    assert_eq!(
+        after[1].base_positions[0],
+        zipzi_core::Vec2::new(140., 140.)
+    );
+}
 #[gpui_kit::test]
 fn multi_mesh_native_selection_drag_undo_and_tool_exit(cx: &mut TestAppContext) {
     let h = enter(cx);
