@@ -873,7 +873,7 @@ impl ObjectIndex {
                 s.objects.last_mut().unwrap().diagnostic = Some("Missing attachment".into());
             }
         }
-        s.build_influences(previous);
+        s.build_influences(m, previous);
         s.refresh_combined_parameter_rows(m, &references);
         s
     }

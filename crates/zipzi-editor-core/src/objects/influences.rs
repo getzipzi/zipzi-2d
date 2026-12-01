@@ -1,5 +1,5 @@
 //! Direct parameter targets and transitive deformation/Glue influence paths.
-use super::{ObjectIndex, ObjectKind, ObjectRef, RelationKind};
+use super::{ObjectIndex, ObjectRef, RelationKind};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10,6 +10,7 @@ pub struct InfluencePath {
 }
 #[derive(Clone, Debug, Default)]
 pub struct ParameterBindings {
+    pub truncated: bool,
     pub regular: Vec<ObjectRef>,
     pub blend: Vec<ObjectRef>,
     pub indirect: zipzi_core::SharedVec<InfluencePath>,
@@ -32,7 +33,11 @@ impl ParameterBindings {
     }
 }
 impl ObjectIndex {
-    pub(super) fn build_influences(&mut self, previous: Option<&ObjectIndex>) {
+    pub(super) fn build_influences(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        previous: Option<&ObjectIndex>,
+    ) {
         let mut children: HashMap<ObjectRef, Vec<ObjectRef>> = HashMap::new();
         for e in &self.relations {
             if matches!(e.kind, RelationKind::DeformParent | RelationKind::Skinning) {
@@ -47,27 +52,7 @@ impl ObjectIndex {
                     .push(e.target.clone());
             }
         }
-        fn walk(
-            children: &HashMap<ObjectRef, Vec<ObjectRef>>,
-            node: &ObjectRef,
-            path: &mut Vec<ObjectRef>,
-            out: &mut Vec<InfluencePath>,
-            blend: bool,
-        ) {
-            for child in children.get(node).into_iter().flatten() {
-                if path.contains(child) {
-                    continue;
-                }
-                path.push(child.clone());
-                out.push(InfluencePath {
-                    target: child.clone(),
-                    path: path.clone(),
-                    blend,
-                });
-                walk(children, child, path, out, blend);
-                path.pop();
-            }
-        }
+        let mut shared = None;
         let structure = std::sync::Arc::make_mut(&mut self.structure);
         // Sample coordinates do not affect ancestry. Keep each parameter's paths
         // while its drivers, their targets and the traversal order are unchanged.
@@ -84,18 +69,29 @@ impl ObjectIndex {
                     })
                 {
                     p.indirect = old.indirect.clone();
+                    p.truncated = old.truncated;
                     continue;
                 }
             }
-            for r in p.regular.iter().chain(&p.blend) {
-                let b = &self.bindings[structure.binding_slots[r]];
-                let mut path = vec![
-                    ObjectRef::new(ObjectKind::Parameter, id),
-                    r.clone(),
-                    b.target.clone(),
-                ];
-                walk(&children, &b.target, &mut path, &mut p.indirect, b.blend);
-            }
+            let index = shared.get_or_insert_with(|| {
+                zipzi_sdk::dependencies::ParameterInfluenceIndex::new(model)
+            });
+            let report = index.paths(id, 0, 65_536);
+            p.truncated = report.truncated;
+            p.indirect = report
+                .paths
+                .into_iter()
+                .filter(|p| p.nodes.len() > 3)
+                .map(|p| {
+                    let path: Vec<_> = p.nodes.into_iter().map(ObjectRef::from).collect();
+                    InfluencePath {
+                        target: path.last().unwrap().clone(),
+                        path,
+                        blend: p.blend,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .into();
         }
         structure.influence_children = children;
     }

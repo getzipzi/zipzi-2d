@@ -1,6 +1,6 @@
 //! Frozen Bone parent previews shared by the tree and Properties.
 use super::*;
-use crate::{EditPreview, RelationKind};
+use crate::EditPreview;
 use anyhow::{Result, anyhow, ensure};
 use std::collections::HashSet;
 
@@ -73,42 +73,12 @@ impl Document {
             .parent_id
             .as_ref()
             .map(|id| ObjectRef::new(ObjectKind::Bone, id));
-        let mut affected = HashSet::new();
-        let mut tree = HashSet::new();
-        let mut pending = vec![bone.clone()];
-        while let Some(parent) = pending.pop() {
-            if !tree.insert(parent.clone()) {
-                continue;
-            }
-            for relation in index.incoming(&parent) {
-                let object = &relation.source;
-                if relation.kind != RelationKind::MotionWrites {
-                    affected.insert(object.clone());
-                }
-                if matches!(
-                    relation.kind,
-                    RelationKind::RigParent | RelationKind::DeformParent
-                ) {
-                    pending.push(object.clone());
-                }
-            }
-        }
-        // A track may write more than one affected object, including weighted geometry
-        // outside the bone hierarchy and draw-order targets within it.
-        let motions: HashSet<_> = affected
-            .iter()
-            .chain(&tree)
-            .flat_map(|target| index.incoming(target))
-            .filter(|edge| edge.kind == RelationKind::MotionWrites)
-            .flat_map(|edge| index.incoming(&edge.source))
-            .filter(|edge| {
-                edge.kind == RelationKind::Contains && edge.source.kind == ObjectKind::Motion
-            })
-            .map(|edge| edge.source.clone())
-            .collect();
-        affected.extend(motions);
-        affected.remove(&bone);
-        let mut affected: Vec<_> = affected.into_iter().collect();
+        let mut affected: Vec<ObjectRef> =
+            zipzi_sdk::dependencies::bone_reparent_dependencies(&model, &bone.id)?
+                .affected
+                .into_iter()
+                .map(Into::into)
+                .collect();
         affected
             .sort_by(|a, b| (a.kind, index.name(a), &a.id).cmp(&(b.kind, index.name(b), &b.id)));
         let impact = BoneReparentImpact {

@@ -327,117 +327,16 @@ impl Document {
         candidate.apply(|sdk| native.apply(sdk))?;
         let after = candidate.candidate_document();
         let before = captured.snapshot.document();
-        let mut removed = vec![];
-        let mut migrated_to_root = vec![];
-        let mut preserved = vec![];
-        let after_groups: std::collections::HashSet<_> = after
-            .motion_groups()
-            .iter()
-            .map(|g| g.id.as_str())
-            .collect();
-        let after_registrations: std::collections::HashSet<_> = after
-            .motion_registrations()
-            .map(|e| e.id.as_str())
-            .collect();
-        let after_roots: std::collections::HashSet<_> =
-            after.motion_roots().iter().map(|e| e.id.as_str()).collect();
-        for group in before.motion_groups() {
-            if !after_groups.contains(group.id.as_str()) {
-                removed.push(ObjectRef::new(ObjectKind::MotionGroup, &group.id));
-            }
-        }
-        let entries = before
-            .motion_groups()
-            .iter()
-            .flat_map(|g| {
-                g.entries
-                    .iter()
-                    .map(move |entry| (Some(g.id.as_str()), entry))
-            })
-            .chain(before.motion_roots().iter().map(|entry| (None, entry)));
-        for (owner, entry) in entries {
-            let object = ObjectRef::new(ObjectKind::MotionRegistration, &entry.id);
-            let survives = after_registrations.contains(entry.id.as_str());
-            if !survives {
-                removed.push(object);
-            } else if owner.is_some() && after_roots.contains(entry.id.as_str()) {
-                migrated_to_root.push(object);
-            }
-            let affected = entry.id == source.id || owner == Some(source.id.as_str());
-            if affected {
-                if after.motion(&entry.clip_id).is_some() {
-                    preserved.push(ObjectRef::new(ObjectKind::Motion, &entry.clip_id));
-                }
-                if survives {
-                    preserved.push(ObjectRef::new(ObjectKind::MotionRegistration, &entry.id));
-                }
-            }
-        }
-        for clip in before
-            .motion_order()
-            .iter()
-            .filter_map(|id| before.motion(id))
-        {
-            if after.motion(&clip.id).is_none() {
-                removed.push(ObjectRef::new(ObjectKind::Motion, &clip.id));
-                for track in clip.all_tracks() {
-                    removed.push(ObjectRef::new(ObjectKind::MotionTrack, track.id()));
-                    removed.extend(
-                        track
-                            .keys()
-                            .map(|key| ObjectRef::new(ObjectKind::MotionKey, key.id)),
-                    );
-                }
-                removed.extend(
-                    clip.events
-                        .iter()
-                        .map(|event| ObjectRef::new(ObjectKind::MotionEvent, &event.id)),
-                );
-            }
-        }
-        for expression in before
-            .expression_order()
-            .iter()
-            .filter_map(|id| before.expression(id))
-        {
-            if after.expression(&expression.id).is_none() {
-                removed.push(ObjectRef::new(ObjectKind::Expression, &expression.id));
-                removed.extend(
-                    expression
-                        .entries
-                        .iter()
-                        .map(|e| ObjectRef::new(ObjectKind::ExpressionEntry, &e.id)),
-                );
-            }
-        }
-        let index = self.object_index();
-        let deleted: std::collections::HashSet<_> = removed.iter().cloned().collect();
-        let mut blocked_by = vec![];
-        let mut retained_resources = vec![];
-        for object in &removed {
-            blocked_by.extend(
-                index
-                    .incoming(object)
-                    .filter(|r| {
-                        !deleted.contains(&r.source) && r.kind != crate::RelationKind::Contains
-                    })
-                    .map(|r| r.source.clone()),
-            );
-            retained_resources.extend(
-                index
-                    .outgoing(object)
-                    .filter(|r| {
-                        !deleted.contains(&r.target) && r.kind != crate::RelationKind::Contains
-                    })
-                    .map(|r| r.target.clone()),
-            );
-        }
-        for objects in [&mut preserved, &mut blocked_by, &mut retained_resources] {
-            let mut seen = std::collections::HashSet::new();
-            objects.retain(|o| seen.insert(o.clone()));
-        }
-        let preserved_set: std::collections::HashSet<_> = preserved.iter().collect();
-        retained_resources.retain(|o| !preserved_set.contains(o));
+        let impact =
+            zipzi_sdk::dependencies::animation_deletion_impact(before, &after, &source.id)?;
+        let convert = |nodes: Vec<zipzi_sdk::dependencies::DependencyNode>| {
+            nodes.into_iter().map(ObjectRef::from).collect::<Vec<_>>()
+        };
+        let removed = convert(impact.removed);
+        let preserved = convert(impact.preserved);
+        let blocked_by = convert(impact.blocked_by);
+        let retained_resources = convert(impact.retained_resources);
+        let migrated_to_root = convert(impact.migrated_to_root);
         let noop = after.content_id() == before.content_id();
         let preview = EditPreview::from_candidate(candidate, captured.snapshot.clone(), ())?;
         Ok(AnimationDeletionPlan {

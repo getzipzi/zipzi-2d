@@ -124,6 +124,21 @@ impl From<zipzi_core::skeleton::SkeletalNode<'_>> for ObjectRef {
         Self::new(ObjectKind::skeletal_node(node), node.id())
     }
 }
+impl From<zipzi_sdk::dependencies::DependencyNode> for ObjectRef {
+    fn from(n: zipzi_sdk::dependencies::DependencyNode) -> Self {
+        use zipzi_sdk::dependencies::{DependencyRole, DependencySpecial};
+        let kind = match n.kind {
+            DependencyRole::Object(k) => ObjectKind::from_sdk(k),
+            DependencyRole::Special(s) => match s {
+                DependencySpecial::GlueBinding => ObjectKind::GlueBinding,
+                DependencySpecial::Placeholder => ObjectKind::Placeholder,
+                DependencySpecial::Unresolved => ObjectKind::Unresolved,
+                DependencySpecial::Document => ObjectKind::Document,
+            },
+        };
+        Self::new(kind, n.id)
+    }
+}
 #[derive(Clone, Debug)]
 pub struct ObjectInfo {
     pub reference: ObjectRef,

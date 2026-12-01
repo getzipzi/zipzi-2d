@@ -194,8 +194,9 @@ impl Document {
         } else if draft.runtime_id.trim().is_empty() {
             Some(E::IdRequired)
         } else if self
-            .parameter_runtime_ids(except)
-            .contains(draft.runtime_id.trim())
+            .model()
+            .check_parameter_runtime_id(except, draft.runtime_id.trim())
+            .is_err()
         {
             Some(E::DuplicateId)
         } else if range.is_some() {

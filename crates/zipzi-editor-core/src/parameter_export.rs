@@ -14,6 +14,14 @@ impl Document {
         &self,
         command: &EditorCommand,
     ) -> Vec<ParameterExportDiagnostic> {
+        let invalid = |status: zipzi_core::Status| {
+            vec![ParameterExportDiagnostic {
+                resource: "Candidate".into(),
+                code: status.code,
+                message: status.message,
+                introduced: true,
+            }]
+        };
         let mut candidate = self.model().builder();
         let intent = match command {
             EditorCommand::CreateParameter(draft)
@@ -30,11 +38,21 @@ impl Document {
                     policy: zipzi_contract::document::OrganizationDeletePolicy::Contents,
                 })
             }
-            EditorCommand::CreateParameterGroup { draft, .. } => {
-                self.group_intent(None, draft).ok()
-            }
-            EditorCommand::UpdateParameterGroup { id, draft, .. } => {
-                self.group_intent(Some(id), draft).ok()
+            EditorCommand::CreateParameterGroup { draft, .. }
+            | EditorCommand::UpdateParameterGroup { draft, .. } => {
+                let id = match command {
+                    EditorCommand::UpdateParameterGroup { id, .. } => Some(id.as_str()),
+                    _ => None,
+                };
+                match self.group_intent(id, draft) {
+                    Ok(intent) => Some(intent),
+                    Err(err) => {
+                        return invalid(zipzi_core::Status::error(
+                            "INVALID_PARAMETER_GROUP",
+                            err.to_string(),
+                        ));
+                    }
+                }
             }
             EditorCommand::DeleteParameterGroup { id, .. } => {
                 Some(zipzi_contract::document::OrganizationEdit::Delete {
@@ -43,8 +61,9 @@ impl Document {
                 })
             }
             EditorCommand::UpdateParameter { id, draft, .. } => {
-                if !candidate.replace_parameter(draft.parameter(id)).is_ok() {
-                    return Vec::new();
+                let status = candidate.replace_parameter(draft.parameter(id));
+                if let Err(status) = status {
+                    return invalid(status);
                 }
                 (candidate
                     .preview()
@@ -64,55 +83,37 @@ impl Document {
             _ => None,
         };
         if let Some(intent) = intent {
-            if candidate.edit_organization(intent).is_err() {
-                return Vec::new();
+            if let Err(status) = candidate.edit_organization(intent) {
+                return invalid(status);
             }
         } else if !matches!(command, EditorCommand::UpdateParameter { .. }) {
             return Vec::new();
         }
-        let Ok(candidate) = candidate.freeze() else {
-            return Vec::new();
+        let candidate = match candidate.freeze() {
+            Ok(candidate) => candidate,
+            Err(status) => return invalid(status),
         };
-        let before = export_diagnostics(&self.model());
-        export_diagnostics(&candidate.state)
+        zipzi_sdk::parameter_export_diagnostics(&self.model(), &candidate.state)
             .into_iter()
-            .map(|(resource, code, message)| {
-                let introduced =
-                    !before.contains(&(resource.clone(), code.clone(), message.clone()));
+            .map(|issue| {
+                let name = issue
+                    .resource_id
+                    .as_ref()
+                    .and_then(|id| match issue.format.as_str() {
+                        "Motion" => candidate.state.motion(id).map(|m| &m.name),
+                        "Expression" => candidate.state.expression(id).map(|e| &e.name),
+                        _ => None,
+                    });
                 ParameterExportDiagnostic {
-                    resource,
-                    code,
-                    message,
-                    introduced,
+                    resource: name.map_or_else(
+                        || issue.format.to_string(),
+                        |name| format!("{}: {name}", issue.format),
+                    ),
+                    code: issue.code,
+                    message: issue.message,
+                    introduced: issue.introduced,
                 }
             })
             .collect()
     }
-}
-
-fn export_diagnostics(doc: &zipzi_core::state::DocumentState) -> Vec<(String, String, String)> {
-    let mut result = Vec::new();
-    macro_rules! inspect {
-        ($resource:expr, $export:expr) => {
-            if let Err(e) = $export {
-                result.push(($resource.to_string(), e.code, e.message));
-            }
-        };
-    }
-    inspect!("CDI", zipzi_project::export_cdi3(doc));
-    inspect!("Physics", zipzi_project::export_physics3(doc));
-    inspect!("Model3", zipzi_project::model3::export_settings(doc));
-    for id in doc.expression_order() {
-        inspect!(
-            format!("Expression: {}", doc.expression(id).unwrap().name),
-            zipzi_project::export_expression3(doc, id)
-        );
-    }
-    for id in doc.motion_order() {
-        inspect!(
-            format!("Motion: {}", doc.motion(id).unwrap().name),
-            zipzi_project::export_motion3(doc, id)
-        );
-    }
-    result
 }
