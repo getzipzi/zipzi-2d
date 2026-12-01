@@ -6,7 +6,7 @@ use std::{
 };
 
 use zipzi_core::{
-    evaluation::{evaluate_observation_frame, EvaluatedRigPose, EvaluationTimings},
+    evaluation::{EvaluatedRigPose, EvaluationTimings},
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues,
 };
@@ -1103,7 +1103,17 @@ impl MotionPreview {
                 .physics
                 .clone_from(&self.motion.spring_pose);
         }
-        let status = if let Some(sample) = sampled {
+        let status = if include_hidden {
+            let pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
+            evaluator.evaluate_observation_pose(
+                &self.document,
+                values,
+                &mut frame,
+                pose,
+                capture,
+                vertex_trace,
+            )
+        } else if let Some(sample) = sampled {
             evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,
@@ -1114,8 +1124,6 @@ impl MotionPreview {
                 capture,
                 vertex_trace,
             )
-        } else if include_hidden {
-            evaluate_observation_frame(&self.document, values, &mut frame, capture, vertex_trace)
         } else if let Some(timings) = timings.as_deref_mut() {
             evaluator.evaluate_timed(&self.document, values, &mut frame, &mut timings.core)
         } else {

@@ -1063,6 +1063,60 @@ class ObservationCases:
                     )
                     self.assertEqual(pixels.getpixel(xy), (0, 220, 255, 255))
 
+            (peer_record,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=peer),)
+                )
+            ).records(v.Mesh)
+            clip = str(uuid4())
+            with session.draft(
+                "Animate the sleeve with its stitched neighbor disabled"
+            ) as draft:
+                draft.apply(
+                    v.CommandPutMesh(value=replace(peer_record, enabled=False)),
+                    v.CommandMotion(
+                        edit=v.MotionEditCreate(
+                            id=clip,
+                            name="Sleeve",
+                            registration_id=str(uuid4()),
+                            destination=v.MotionContainerRoot(),
+                        )
+                    ),
+                    v.CommandMotionCurve(
+                        clip=clip,
+                        edit=v.MotionCurveEditWriteMeshDeformKey(
+                            mesh=mesh,
+                            vertex_id=2,
+                            track_id=str(uuid4()),
+                            key_id=str(uuid4()),
+                            time=0.1,
+                            offset=v.Vec2(x=0, y=0.4),
+                        ),
+                    ),
+                )
+
+            def captured_vertices(pose):
+                with session.samples(
+                    v.SampleRequest(
+                        input=pose,
+                        skin_weights=v.SampleSkinWeights(
+                            mesh_id=mesh, vertex_ids=(0, 2), trace=True
+                        ),
+                    )
+                ) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        frame = json.loads(read_all(blob))["frames"][0]
+                return frame["skin_weights"]["vertices"], frame["vertex_trace"]["glue"]
+
+            setup, setup_glue = captured_vertices(v.SampleInputParameters(values=({},)))
+            replay, replay_glue = captured_vertices(
+                v.SampleInputAnimation(times=(0.3,), motions=((clip, 0),))
+            )
+            self.assertGreater(replay[1]["position"]["y"], setup[1]["position"]["y"])
+            self.assertEqual(replay[0]["position"], setup[0]["position"])
+            self.assertEqual(replay_glue, setup_glue)
+
     def test_trace_and_scan_a_midpoint_flip(self):
         import json
         from zipzi.docs.recipes import create_scene, read_all

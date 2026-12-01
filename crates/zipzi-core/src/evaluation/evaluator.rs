@@ -127,6 +127,64 @@ impl FrameEvaluator {
         status
     }
 
+    /// Capture hidden geometry alongside the visible drawables produced by this exact pose.
+    pub fn evaluate_observation_pose(
+        &mut self,
+        doc: &impl EvaluationModel,
+        preview: &PreviewValues,
+        out: &mut DrawableFrame,
+        pose: RigPoseInput<'_>,
+        capture: Option<&mut EvaluatedRigPose>,
+        mut vertex_trace: Option<&mut super::VertexTrace>,
+    ) -> Status {
+        let mut captured = DrawableFrame::default();
+        let status = self.evaluate_with_pose_capture(
+            doc,
+            preview,
+            &mut captured,
+            true,
+            pose,
+            None,
+            capture,
+            vertex_trace.as_deref_mut(),
+        );
+        if !status.is_ok() {
+            return status;
+        }
+        if !doc.glue_order().is_empty() && captured.drawables.iter().any(|d| !d.enabled) {
+            // Hidden geometry must not feed back through Glue into the rendered
+            // pose. Reuse the normal result for enabled drawables; retain the
+            // fully evaluated hidden geometry only for inspection/export.
+            let mut normal = DrawableFrame::default();
+            let normal_trace = vertex_trace.take().filter(|trace| {
+                captured
+                    .drawables
+                    .iter()
+                    .any(|d| d.id == trace.mesh_id && d.enabled)
+            });
+            let status = self.evaluate_with_pose_capture(
+                doc,
+                preview,
+                &mut normal,
+                false,
+                pose,
+                None,
+                None,
+                normal_trace,
+            );
+            if !status.is_ok() {
+                return status;
+            }
+            for (drawable, normal_drawable) in captured.drawables.iter_mut().zip(normal.drawables) {
+                if normal_drawable.enabled {
+                    *drawable = normal_drawable;
+                }
+            }
+        }
+        *out = captured;
+        Status::ok()
+    }
+
     pub fn evaluate_timed(
         &mut self,
         doc: &impl EvaluationModel,
@@ -193,55 +251,16 @@ pub fn evaluate_observation_frame(
     preview: &PreviewValues,
     out: &mut DrawableFrame,
     capture: Option<&mut EvaluatedRigPose>,
-    mut vertex_trace: Option<&mut super::VertexTrace>,
+    vertex_trace: Option<&mut super::VertexTrace>,
 ) -> Status {
-    let mut evaluator = FrameEvaluator::default();
-    let mut captured = DrawableFrame::default();
-    let status = evaluator.evaluate_with_pose_capture(
+    FrameEvaluator::default().evaluate_observation_pose(
         doc,
         preview,
-        &mut captured,
-        true,
+        out,
         Default::default(),
-        None,
         capture,
-        vertex_trace.as_deref_mut(),
-    );
-    if !status.is_ok() {
-        return status;
-    }
-    if !doc.glue_order().is_empty() && captured.drawables.iter().any(|d| !d.enabled) {
-        // Hidden geometry must not feed back through Glue into the rendered
-        // pose. Reuse the normal result for enabled drawables; retain the
-        // fully evaluated hidden geometry only for inspection/export.
-        let mut normal = DrawableFrame::default();
-        let normal_trace = vertex_trace.take().filter(|trace| {
-            captured
-                .drawables
-                .iter()
-                .any(|d| d.id == trace.mesh_id && d.enabled)
-        });
-        let status = evaluator.evaluate_with_pose_capture(
-            doc,
-            preview,
-            &mut normal,
-            false,
-            Default::default(),
-            None,
-            None,
-            normal_trace,
-        );
-        if !status.is_ok() {
-            return status;
-        }
-        for (drawable, normal_drawable) in captured.drawables.iter_mut().zip(normal.drawables) {
-            if normal_drawable.enabled {
-                *drawable = normal_drawable;
-            }
-        }
-    }
-    *out = captured;
-    Status::ok()
+        vertex_trace,
+    )
 }
 
 enum Capture<'a> {
