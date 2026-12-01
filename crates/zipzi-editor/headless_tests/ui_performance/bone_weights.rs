@@ -174,6 +174,41 @@ fn enter_with_mesh(
 }
 
 #[gpui_kit::test]
+fn weight_toolbar_orders_paint_controls_before_binding_actions(cx: &mut TestAppContext) {
+    let (h, ..) = enter_with_mesh(false, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        assert!(w.try_find("bone-weight-size").is_none());
+        w.click("weight-add", cx);
+        w.render_frame(cx);
+        for pair in [
+            "weight-bone",
+            "weight-direct",
+            "weight-add",
+            "weight-remove",
+            "weight-replace",
+            "bone-weight-size",
+            "bone-weight-strength",
+            "brush-selection-more-button",
+            "weight-bind",
+            "weight-auto",
+            "weight-update",
+        ]
+        .windows(2)
+        {
+            let first = w.find(pair[0]).bounds();
+            let next = w.find(pair[1]).bounds();
+            assert!(
+                first.bottom() <= next.top()
+                    || ((first.center().y - next.center().y).abs() <= px(1.)
+                        && first.right() <= next.left()),
+                "{pair:?} out of order: {first:?}, {next:?}"
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn weight_bone_menu_and_canvas_follow_the_mesh_binding(cx: &mut TestAppContext) {
     let (h, mesh, _, bones) = enter_with_mesh(false, cx);
     let other = h.view.read_with(cx, |v, _| {
