@@ -54,7 +54,7 @@ pub(super) fn render(
     control: &ConversionControl,
     mut draw: impl FnMut(&DrawableFrame) -> Result<Vec<u8>, ObservationError>,
 ) -> Result<(Vec<u8>, Option<Value>), ObservationError> {
-    let mut report = json!({"version": 1, "deformers": options.deformers});
+    let mut report = json!({"version": zipzi_contract::observation::DIAGNOSTICS_VERSION, "deformers": options.deformers});
     let frame = &input.frame;
     let selected = options
         .isolate

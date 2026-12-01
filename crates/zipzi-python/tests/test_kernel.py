@@ -1267,7 +1267,11 @@ class Lifecycle(ObservationCases):
         import json
         import struct
         with self.factory() as runtime:
-            if 'gpu_observation' not in runtime.capabilities(): self.skipTest('CPU-only host')
+            expected_backend = os.environ.get('ZIPZI_TEST_OBSERVATION_BACKEND')
+            if expected_backend:
+                self.assertIn('gpu_observation', runtime.capabilities())
+            elif 'gpu_observation' not in runtime.capabilities():
+                self.skipTest('CPU-only host')
             session = runtime.sessions.create()
             source = session.source
             view = v.ObservationView(width=32, height=32, roi=(-1.,-1.,1.,1.))
@@ -1278,6 +1282,9 @@ class Lifecycle(ObservationCases):
             length, = struct.unpack('>I',payload[:4])
             info = json.loads(payload[4:4+length])
             self.assertEqual(info['source'], source.to_wire())
+            if expected_backend:
+                self.assertEqual(info['adapter_backend'].split(' (')[0], expected_backend)
+                self.assertTrue(info['adapter_name'])
             self.assertEqual(payload[4+length:4+length+8], b'\x89PNG\r\n\x1a\n')
             from zipzi.docs.recipes import observation_packets
             packets = observation_packets(payload)

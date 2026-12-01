@@ -209,17 +209,35 @@ def compare_packets(
         background=background,
         side_by_side=_png(strip),
     )
-    reasons = []
-    fields = ("roi", "offset", "scale")
-    views = [header.get("view") for header in (reference[0], current[0])]
-    registered = [
-        isinstance(view, Mapping) and all(view.get(k) is not None for k in fields)
-        for view in views
-    ]
-    for side, valid in zip(("reference", "current"), registered, strict=True):
-        if not valid:
-            reasons.append(f"{side}_view_missing")
-    if all(registered) and any(views[0][k] != views[1][k] for k in fields):
+
+    def registration(header: Mapping[str, Any]) -> tuple[float, ...] | None:
+        view = header.get("view")
+        if not isinstance(view, Mapping):
+            return None
+        view = cast(Mapping[str, Any], view)
+        roi, offset, scale = (view.get(k) for k in ("roi", "offset", "scale"))
+        if not isinstance(roi, (list, tuple)) or not isinstance(offset, (list, tuple)):
+            return None
+        roi = cast(Sequence[Any], roi)
+        offset = cast(Sequence[Any], offset)
+        if not isinstance(scale, (float, int)) or scale <= 0:
+            return None
+        coords = (*roi, *offset, scale)
+        if (
+            len(roi) != 4
+            or len(offset) != 2
+            or not all(isinstance(n, (float, int)) and math.isfinite(n) for n in coords)
+        ):
+            return None
+        return coords if roi[0] < roi[2] and roi[1] < roi[3] else None
+
+    reasons: list[str] = []
+    ref_view, cur_view = registration(reference[0]), registration(current[0])
+    if ref_view is None:
+        reasons.append("reference_view_missing_or_invalid")
+    if cur_view is None:
+        reasons.append("current_view_missing_or_invalid")
+    if ref_view is not None and cur_view is not None and ref_view != cur_view:
         reasons.append("view_mismatch")
     if a.size != b.size:
         reasons.append("extent_mismatch")

@@ -8,14 +8,61 @@ from uuid import uuid4
 from zipzi import values as v
 
 
+def bind_test_triangle(session, bone):
+    from zipzi.docs.recipes import create_scene
+
+    _, mesh_id, _ = create_scene(session)
+    (mesh,) = session.query(
+        v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+    ).records(v.Mesh)
+    skin = v.MeshSkinning(
+        vertices=tuple(
+            v.MeshSkinVertex(
+                vertex_id=vid,
+                influences=(
+                    v.MeshSkinInfluence(
+                        id=1,
+                        bind=v.BoneInfluence(
+                            bone_id=bone.bone.id, weight=1, local=point
+                        ),
+                    ),
+                ),
+            )
+            for vid, point in zip(mesh.vertex_ids, mesh.base_positions, strict=True)
+        )
+    )
+    with session.draft("Bind triangle to the constrained joint") as draft:
+        draft.apply(
+            v.CommandPutMesh(value=replace(mesh, part_id=bone.part_id.value)),
+            v.CommandSetMeshSkinning(mesh=mesh_id, binding=skin),
+        )
+    return v.SampleSkinWeights(mesh_id=mesh_id, vertex_ids=(1,))
+
+
 class ObservationCases:
+    def assert_bound_vertex_matches_pose(self, frame, bone_id):
+        bone = next(b for b in frame["bones"] if b["bone_id"] == bone_id)
+        (vertex,) = frame["skin_weights"]["vertices"]
+        (bind,) = vertex["influences"]
+        self.assertEqual(
+            (bind["bone_id"], bind["weight"], bind["bind_local"]),
+            (bone_id, 1, {"x": 1, "y": 0}),
+        )
+        for axis, key in enumerate(("x", "y")):
+            world = bone["world"]
+            self.assertAlmostEqual(
+                vertex["position"][key],
+                world["origin"][axis] + world["x_axis"][axis],
+                places=5,
+            )
+
     def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
         with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
             path = Path(folder).resolve() / "arm.json"
             path.write_text(
                 """{
                 "skeleton":{"spine":"4.3.26","images":"."},
-                "bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"goal","parent":"root"}],
+                "bones":[{"name":"root"},{"name":"arm","parent":"root","length":1},{"name":"goal","parent":"root","y":2}],
                 "constraints":[{"type":"ik","name":"Aim","bones":["arm"],"target":"goal"}]
             }""",
                 encoding="utf-8",
@@ -42,9 +89,19 @@ class ObservationCases:
             import json
             from zipzi.docs.recipes import read_all
 
+            (arm,) = session.query(
+                v.QueryObjects(
+                    addresses=(
+                        v.ObjectAddress(kind=v.ObjectKind.BONE, id=constraint.bones[0]),
+                    )
+                )
+            ).records(v.BoneRecord)
+            weights = bind_test_triangle(session, arm)
             selection = v.BoneSelection(ids=constraint.bones)
             request = v.SampleRequest(
                 input=v.SampleInputParameters(values=({},)),
+                bones=selection,
+                skin_weights=weights,
                 queries=(v.SpatialQueryBoneConstraints(selection=selection),),
             )
 
@@ -52,9 +109,9 @@ class ObservationCases:
                 with session.samples(request) as job:
                     job.wait()
                     with job.blob() as blob:
-                        return json.loads(read_all(blob))["frames"][0]["spatial"][0][
-                            "value"
-                        ]
+                        frame = json.loads(read_all(blob))["frames"][0]
+                self.assert_bound_vertex_matches_pose(frame, arm.bone.id)
+                return frame["spatial"][0]["value"]
 
             (entry,) = trace()
             self.assertEqual(
@@ -241,6 +298,55 @@ class ObservationCases:
                 self.assertLess(mirrored["world"]["x_axis"][0], 0)
                 self.assertEqual(mirrored["tip"], mirrored["world"]["origin"])
 
+            with session.draft("Reflect the parent of the hidden forearm") as draft:
+                draft.apply(
+                    v.CommandPutBone(
+                        bone=v.Bone(
+                            id=upper,
+                            name="Upper",
+                            length=2,
+                            inherit=v.Inherit.NORMAL,
+                            setup=replace(setup, scale_x=-1),
+                        )
+                    ),
+                    v.CommandPutBone(
+                        bone=v.Bone(
+                            id=fore,
+                            parent_id=upper,
+                            name="Forearm",
+                            length=1,
+                            inherit=v.Inherit.NORMAL,
+                            setup=replace(setup, x=2),
+                        ),
+                        display=v.BoneDisplay(hidden=True),
+                    ),
+                )
+            only_fore = v.BoneSelection(ids=(fore,))
+            (child,) = sample(only_fore)["bones"]
+            self.assertEqual(
+                (child["world"]["origin"], child["tip"]), ([-2, 0], [-3, 0])
+            )
+            if "gpu_observation" in runtime.capabilities():
+                reflected = v.ObservationView(width=64, height=32, roi=(-4, -1, 0, 1))
+                layer = v.BoneOverlay(selection=only_fore, skeleton_only=True)
+                self.assertEqual(
+                    render(reflected)[1], render(replace(reflected, bones=layer))[1]
+                )
+                header, visible = render(
+                    replace(reflected, bones=replace(layer, include_hidden=True))
+                )
+                m = header["view"]
+                with Image.open(BytesIO(visible)) as pixels:
+                    self.assertEqual(
+                        pixels.getpixel(
+                            (
+                                round(m["offset"][0] - 3 * m["scale"]),
+                                round(m["offset"][1]),
+                            )
+                        ),
+                        (255, 186, 55, 255),
+                    )
+
     def test_skin_weight_packets_and_vertex_details_share_the_frozen_mesh(self):
         import json
         from zipzi.docs.recipes import create_scene, observation_packets, read_all
@@ -363,6 +469,11 @@ class ObservationCases:
                             mesh_id=mesh, bone_id=bone
                         ),
                     )
+                )
+                self.assertNotIn("diagnostics_version", clean)
+                self.assertEqual(frame["diagnostics_version"], 1)
+                self.assertEqual(
+                    header["diagnostics_version"], frame["diagnostics_version"]
                 )
                 self.assertNotIn("skin_weights", clean)
                 self.assertEqual(header["skin_weights"]["positive_vertices"], 1)
@@ -798,6 +909,11 @@ class ObservationCases:
             (clip,) = session.query(
                 v.QueryCollection(kind=v.ObjectKind.MOTION, offset=0, limit=2)
             ).records(v.MotionClip)
+            joints = session.query(
+                v.QueryCollection(kind=v.ObjectKind.BONE, offset=0, limit=8)
+            ).records(v.BoneRecord)
+            spring = next(b for b in joints if b.bone.name == "spring")
+            weights = bind_test_triangle(session, spring)
             selection = v.BoneSelection()
 
             def sample(pose):
@@ -805,12 +921,16 @@ class ObservationCases:
                     v.SampleRequest(
                         input=pose,
                         bones=selection,
+                        skin_weights=weights,
                         queries=(v.SpatialQueryBoneConstraints(),),
                     )
                 ) as job:
                     job.wait()
                     with job.blob() as blob:
-                        return json.loads(read_all(blob))["frames"]
+                        frames = json.loads(read_all(blob))["frames"]
+                for frame in frames:
+                    self.assert_bound_vertex_matches_pose(frame, spring.bone.id)
+                return frames
 
             pose = v.SampleInputAnimation(
                 times=(0.2, 0.7), motions=((clip.id, 0),), physics=True
@@ -841,6 +961,38 @@ class ObservationCases:
             self.assertEqual(
                 [c["kind"] for c in disabled["spatial"][0]["value"]], ["path"]
             )
+
+            if "gpu_observation" in runtime.capabilities():
+                from io import BytesIO
+                from PIL import Image
+                from zipzi.docs.recipes import observation_packets
+
+                optional = next(b for b in replay["bones"] if b["name"] == "optional")
+                layer = v.BoneOverlay(
+                    selection=v.BoneSelection(ids=(optional["bone_id"],)),
+                    skeleton_only=True,
+                )
+                for include in (False, True):
+                    view = v.ObservationView(
+                        width=40,
+                        height=40,
+                        roi=(-2, -2, 2, 2),
+                        bones=replace(layer, include_inactive=include),
+                    )
+                    with session.observe(replace(pose, times=(0.7,)), view) as job:
+                        job.wait()
+                        with job.blob() as blob:
+                            ((header, png),) = observation_packets(read_all(blob))
+                    x, y = optional["world"]["origin"]
+                    scale = header["view"]["scale"]
+                    ox, oy = header["view"]["offset"]
+                    with Image.open(BytesIO(png)) as image:
+                        self.assertEqual(
+                            image.getpixel(
+                                (round(ox + x * scale), round(oy - y * scale))
+                            ),
+                            (176, 176, 176, 255) if include else (0, 0, 0, 0),
+                        )
 
     def test_cages_glue_and_nested_offscreen_isolation(self):
         import json

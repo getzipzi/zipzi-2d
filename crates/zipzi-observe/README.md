@@ -25,8 +25,8 @@ source archive/image deletion. ResourceKey is not a content hash: scene digest v
 uses semantic asset descriptions and verified pixel hashes, so equal pixels in
 distinct resource versions have equal digests.
 
-The native backend is Metal on macOS and WGPU elsewhere. The `wgpu-backend`
-feature selects WGPU on macOS too. Texture filtering uses linear mipmaps and
+The default backends are Metal on macOS, D3D11 on Windows, and wgpu elsewhere.
+The `wgpu-backend` feature selects wgpu on macOS and Windows too. Texture filtering uses linear mipmaps and
 repeat sampling. Rendering requires a usable device; capture and digest checks
 run on CPU. Geometry bounds do not prove unoccluded painted pixels.
 
@@ -53,8 +53,7 @@ diagnostic. Planning reports sizes only; execution verifies captured pixel conte
 The planner does not read images, evaluate poses, reserve resources or initialize
 a GPU; compile with `--no-default-features` to exclude all renderer dependencies.
 The default `gpu` feature retains capture rendering through `zipzi-observe-backend`:
-macOS uses Metal without a WGPU dependency; other platforms use WGPU.
-`wgpu-backend` explicitly enables WGPU on macOS as well.
+macOS uses Metal, Windows uses D3D11, and other platforms use wgpu.
 Runtime and Python expose `Original` (default) and explicit `FitBudget` policies.
 The latter chooses the greatest integer longest-edge cap that satisfies the base
 RGBA budget. Preparation executes the admitted table without silently replanning:
@@ -118,8 +117,8 @@ cargo test --locked -p zipzi-observe --test capture
 cargo test --locked -p zipzi-observe --features wgpu-backend --test capture
 ```
 
-Runtime, Editor and Python adapters are still undergoing stage-four migration;
-their gates are not currently passing. Once wired, Runtime's observation target
-and `./tools/test-sdk.sh python --observation` cover these consumers. See the
-[architecture status](../../docs/archive/plans/authoring-architecture.md).
-`ObservedFrame.adapter_backend` distinguishes native `Metal` from `wgpu (Metal)`.
+Runtime exercises admission, frozen sources and resource release through
+`cargo test --locked -p zipzi-runtime --features gpu-observation --test observation -- --include-ignored`.
+Run `./tools/test-sdk.sh python --observation` for the native Local and Connected
+diagnostics and add `--wgpu-backend` to run the same suite with wgpu.
+The gate checks the backend recorded in the observation packet.

@@ -257,3 +257,53 @@ fn texture_preflight_exposes_host_limit_and_fit_sizes() {
     assert_eq!(original["plan"]["render_rgba_bytes"], 64);
     assert_eq!(rt.outstanding_jobs(), 0);
 }
+
+#[test]
+fn cancelled_and_oversized_vertex_traces_release_the_sample_budget() {
+    use zipzi_contract::kernel_tasks::{SampleInput, SampleRequest, SampleSkinWeights};
+
+    let (mut rt, client, version) = fixture(Default::default(), true);
+    let before = rt.task_bytes();
+    for cancel in [false, true] {
+        let job = rt
+            .request_samples(
+                client,
+                QuerySource::Published(version),
+                SampleRequest {
+                    input: SampleInput::Parameters {
+                        values: vec![Default::default()],
+                    },
+                    bones: Some(Default::default()),
+                    skin_weights: Some(SampleSkinWeights {
+                        mesh_id: id(3),
+                        vertex_ids: vec![0; if cancel { 1 } else { 4097 }],
+                        trace: true,
+                    }),
+                    queries: vec![],
+                    quality: false,
+                },
+            )
+            .unwrap();
+        assert!(rt.task_bytes() > before);
+        if cancel {
+            rt.cancel_job(client, job).unwrap();
+        }
+        let work = rt.take_work(job).unwrap();
+        rt.complete(work.run()).unwrap();
+        let state = rt.job(client, job).unwrap();
+        if cancel {
+            assert_eq!(state.state, JobState::Cancelled);
+        } else {
+            assert_eq!(
+                state.result.as_ref().unwrap().as_ref().unwrap_err().code,
+                "RESOURCE_LIMIT"
+            );
+        }
+        rt.release_job(client, job).unwrap();
+        assert_eq!(rt.task_bytes(), before);
+    }
+    assert_eq!(
+        rt.subscribe(client, version.session).unwrap().cursor,
+        version
+    );
+}

@@ -26,6 +26,7 @@ def main() -> None:
     parser.add_argument("--instrumented", action="store_true", help="Build separate P0 allocator/codec/copy probes; never use for latency")
     parser.add_argument("--build-only", action="store_true", help="Copy paired native/CPU artifacts and metadata without running previously accepted tests")
     parser.add_argument("--output", type=Path, help="Separate artifact directory (requires --build-only)")
+    parser.add_argument("--wgpu-backend", action="store_true", help="Use wgpu for both the Local adapter and Connected fixture")
     focus = parser.add_mutually_exclusive_group()
     focus.add_argument("--observation", action="store_true", help="Run explicit GPU observation/inspection acceptance; requires a usable device")
     focus.add_argument("--recovery", action="store_true", help="Run same-request recovery tests")
@@ -36,15 +37,23 @@ def main() -> None:
     if sys.version_info[:2] != (3, 14):
         parser.error("Run with uv run --locked python (CPython 3.14)")
     common = ROOT / "target/python"
-    output = args.output.resolve() if args.output is not None else common / "probes" if args.instrumented else common
+    build_dir = common / "wgpu" if args.wgpu_backend else common
+    if args.instrumented:
+        build_dir = build_dir / "probes"
+    output = args.output.resolve() if args.output is not None else build_dir
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PYO3_PYTHON=sys.executable, PYO3_BUILD_EXTENSION_MODULE="1")
     for name in ("PYTHONPATH", "PYTHONHOME", "ZIPZI_DEV_SESSION_DIR"):
         env.pop(name, None)
     with exclusive_run(common / "runner.lock"):
         subprocess.run([sys.executable, str(ROOT / "crates/zipzi-python/tools/generate.py"), "--check"], cwd=ROOT, check=True)
+        features = ["test-support"]
+        if args.instrumented:
+            features.append("bench-instrumentation")
+        if args.wgpu_backend:
+            features.append("wgpu-backend")
         command = ["cargo", "rustc", "--locked", "-p", "zipzi-python", "--lib",
-            "--message-format=json-render-diagnostics", "--features", "test-support,bench-instrumentation" if args.instrumented else "test-support"]
+            "--message-format=json-render-diagnostics", "--features", ",".join(features)]
         if args.release:
             command.append("--release")
         if sys.platform == "darwin":
@@ -70,7 +79,7 @@ def main() -> None:
         extension = native / ("_native" + sysconfig.get_config_var("EXT_SUFFIX"))
         shutil.copy2(libraries.pop(), extension)
         host_command = ["cargo", "build", "--locked", "-p", "zipzi-runtime", "--features",
-            "gpu-observation,test-support,bench-instrumentation" if args.instrumented else "gpu-observation,test-support", "--example", "local_host_fixture", '--message-format=json-render-diagnostics']
+            ",".join(["gpu-observation", *features]), "--example", "local_host_fixture", '--message-format=json-render-diagnostics']
         if args.release:
             host_command.append("--release")
         build = subprocess.run(host_command, cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE, text=True, encoding='utf-8')
@@ -91,6 +100,9 @@ def main() -> None:
             ZIPZI_KERNEL_HOST=str(host),
         )
         env.pop('ZIPZI_KERNEL_EDITOR_HOST', None)
+        if args.observation:
+            platform_backend = {"darwin": "Metal", "win32": "D3D11"}.get(sys.platform, "wgpu")
+            env["ZIPZI_TEST_OBSERVATION_BACKEND"] = "wgpu" if args.wgpu_backend else platform_backend
         tests = args.tests
         if not tests:
             if args.recovery:

@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Version of the optional skeletal, vertex and compositing diagnostic records.
+pub const DIAGNOSTICS_VERSION: u32 = 1;
+
 /// Default host policy bound for observation base levels, distinct from GPU limits.
 pub const DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES: u64 = 256 << 20;
 

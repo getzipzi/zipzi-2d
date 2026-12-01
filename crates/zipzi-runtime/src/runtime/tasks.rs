@@ -269,6 +269,10 @@ impl Runtime {
                 output.json(&frame)?;
                 output.raw(b",\"spatial\":")?;
                 output.json(&spatial)?;
+                if needs_pose || request.skin_weights.is_some() {
+                    output.raw(b",\"diagnostics_version\":")?;
+                    output.json(&zipzi_contract::observation::DIAGNOSTICS_VERSION)?;
+                }
                 if let (Some(selection), Some(pose)) = (&request.bones, &rig_pose) {
                     let bones = zipzi_sdk::observed_bones::sample(
                         snapshot.snapshot.document(),
@@ -455,6 +459,9 @@ impl Runtime {
                     }
                     if let Some(topology) = &request.topology {
                         metadata["topology"] = serde_json::json!(topology);
+                    }
+                    if request.bones.is_some() || request.skin_weights.is_some() || request.diagnostics.is_some() {
+                        metadata["diagnostics_version"] = serde_json::json!(zipzi_contract::observation::DIAGNOSTICS_VERSION);
                     }
                     if let Some(mut diagnostics) = frame.diagnostics {
                         diagnostics["options"] = serde_json::json!(request.diagnostics);

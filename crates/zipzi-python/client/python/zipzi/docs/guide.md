@@ -319,6 +319,7 @@ with session.observe(pose, view, source=source) as job:
         header, png = observation_packets(read_all(blob))[0]
 ```
 
+Skeletal, vertex and compositing diagnostics carry `diagnostics_version` in their frame.
 Read `frame["skin_weights"]["vertices"]` for raw weights and stable influence IDs.
 The optional `vertex_trace` records keyform samples and stage positions in vertex request
 order. The PNG header reports the mesh's binding, original minimum and maximum
