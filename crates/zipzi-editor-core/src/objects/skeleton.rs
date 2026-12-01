@@ -95,27 +95,7 @@ impl ObjectIndex {
         true
     }
 
-    pub(super) fn add_skinning(
-        &mut self,
-        source: &ObjectRef,
-        skinning: &zipzi_core::skeleton::MeshSkinning,
-    ) {
-        for (id, active) in skinning.referenced_bones() {
-            let (kind, detail) = if active {
-                (R::Skinning, "")
-            } else {
-                (R::ReferenceTarget, "zero-weight bone")
-            };
-            self.edge(source, kind, ObjectRef::new(K::Bone, id), detail);
-        }
-    }
-
-    pub(super) fn add_skeleton(
-        &mut self,
-        model: &DocumentState,
-        rig: &Skeleton,
-        prepared: Option<&PreparedRig>,
-    ) {
+    pub(super) fn add_skeleton(&mut self, rig: &Skeleton, prepared: Option<&PreparedRig>) {
         let first = self.objects.len();
         for (i, b) in rig.bones.iter().enumerate() {
             let part = rig.bone_part(&b.id).expect("bone owner");
@@ -124,9 +104,6 @@ impl ObjectIndex {
             let bone = ObjectRef::new(K::Bone, &b.id);
             self.add(bone.clone(), &b.name, properties, None);
             self.ref_edge(&bone, R::PartOwner, K::Part, part);
-            if let Some(parent) = &b.parent_id {
-                self.ref_edge(&bone, R::DeformParent, K::Bone, parent);
-            }
         }
         std::sync::Arc::make_mut(&mut self.structure).bone_slots = first..self.objects.len();
         for slot in &rig.slots {
@@ -167,9 +144,6 @@ impl ObjectIndex {
         for member in rig.members() {
             if let Some(shape) = member.control() {
                 let control = ObjectRef::new(K::ControlShape, member.target_id());
-                if let Some(skin) = &shape.skinning {
-                    self.add_skinning(&control, skin);
-                }
                 self.add(
                     control,
                     member.name(),
@@ -192,15 +166,6 @@ impl ObjectIndex {
                 None,
             );
         }
-        rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
-            self.edge(&child.into(), R::RigParent, parent.into(), "");
-        });
-        rig.visit_skeletal_references(
-            |id| model.mesh(id).is_some(),
-            |source, target, detail| {
-                self.edge(&source.into(), R::ReferenceTarget, target.into(), detail);
-            },
-        );
     }
 }
 

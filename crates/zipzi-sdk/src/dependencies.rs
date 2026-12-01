@@ -14,20 +14,66 @@ use DependencyRelation as R;
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }
-#[derive(Default)]
-struct Graph {
-    edges: Vec<DependencyEdge>,
+/// Extra context displayed alongside an edge in the Editor's object index.
+#[derive(Clone, Copy)]
+pub enum DependencyDetail<'a> {
+    Text(&'a str),
+    Axis(usize),
+    ModelChannel(&'a str),
+    Unresolved(&'a str, &'a str),
 }
-impl Graph {
+
+struct Relations<'a>(&'a mut dyn FnMut(DependencyEdge, DependencyDetail<'_>));
+
+impl Relations<'_> {
     fn edge(&mut self, source: DependencyNode, relation: R, target: DependencyNode) {
+        self.detail(source, relation, target, DependencyDetail::Text(""));
+    }
+
+    fn detail(
+        &mut self,
+        source: DependencyNode,
+        relation: R,
+        target: DependencyNode,
+        detail: DependencyDetail<'_>,
+    ) {
         if !target.id.is_empty() {
-            self.edges.push(DependencyEdge {
-                source,
-                relation,
-                target,
-            });
+            self.0(
+                DependencyEdge {
+                    source,
+                    relation,
+                    target,
+                },
+                detail,
+            );
         }
     }
+
+    fn unresolved(&mut self, source: DependencyNode, relation: R, category: &str, id: &str) {
+        self.detail(
+            source,
+            relation,
+            DependencyNode::unresolved(category, id),
+            DependencyDetail::Unresolved(category, id),
+        );
+    }
+
+    fn skinning(&mut self, source: DependencyNode, skin: &zipzi_core::skeleton::MeshSkinning) {
+        for (bone, active) in skin.referenced_bones() {
+            let (rel, label) = if active {
+                (R::Skinning, "")
+            } else {
+                (R::Reference, "zero-weight bone")
+            };
+            self.detail(
+                source.clone(),
+                rel,
+                node(K::Bone, bone),
+                DependencyDetail::Text(label),
+            );
+        }
+    }
+
     fn space(&mut self, source: DependencyNode, parent: &Option<SpaceParentId>) {
         if let Some(parent) = parent {
             self.edge(
@@ -54,12 +100,13 @@ impl Graph {
             let m = doc.mesh(id).unwrap();
             self.space(node(K::Mesh, id), &m.parent_id);
             if let Some(skin) = &m.skinning {
-                for (bone, active) in skin.referenced_bones() {
-                    self.edge(
-                        node(K::Mesh, id),
-                        if active { R::Skinning } else { R::Reference },
-                        node(K::Bone, bone),
-                    );
+                self.skinning(node(K::Mesh, id), skin);
+            }
+        }
+        if let Some(rig) = doc.rig() {
+            for member in rig.members() {
+                if let Some(skin) = member.control().and_then(|shape| shape.skinning.as_ref()) {
+                    self.skinning(node(K::ControlShape, member.target_id()), skin);
                 }
             }
         }
@@ -74,8 +121,12 @@ impl Graph {
             self.edge(node(K::Glue, id), R::GlueB, node(K::Mesh, &g.mesh_b_id));
         }
     }
-    fn drawing_references(&mut self, doc: &DocumentState) {
-        for group in zipzi_core::draw_order::resolved_groups(doc) {
+    fn drawing_references(
+        &mut self,
+        doc: &DocumentState,
+        groups: &[zipzi_core::draw_order::DrawOrderGroup],
+    ) {
+        for group in groups {
             let owner = if group.owner.is_empty() {
                 doc.id()
             } else {
@@ -109,23 +160,32 @@ impl Graph {
             }
         }
         for area in doc.model3_settings().hit_areas.iter().flatten() {
-            if let zipzi_contract::document::ModelTargetRef::Resolved { object_id } = &area.mesh {
-                self.edge(
-                    node(K::ModelHitArea, &area.id),
-                    R::HitArea,
-                    node(K::Mesh, object_id),
-                );
-            }
+            use zipzi_contract::document::ModelTargetRef;
+            let target = match &area.mesh {
+                ModelTargetRef::Resolved { object_id } => node(K::Mesh, object_id),
+                ModelTargetRef::Unresolved { runtime_id } => {
+                    self.unresolved(
+                        node(K::ModelHitArea, &area.id),
+                        R::HitArea,
+                        "hit area",
+                        runtime_id,
+                    );
+                    continue;
+                }
+                ModelTargetRef::Unspecified => continue,
+            };
+            self.edge(node(K::ModelHitArea, &area.id), R::HitArea, target);
         }
     }
     fn bindings(&mut self, doc: &DocumentState) {
         let mut binding =
             |b: DependencyNode, target: DependencyNode, axes: &[zipzi_core::BindingAxis]| {
                 for a in axes.iter().filter(|a| !a.parameter_id.is_empty()) {
-                    self.edge(
+                    self.detail(
                         node(K::Parameter, &a.parameter_id),
                         R::ParameterAxis,
                         b.clone(),
+                        DependencyDetail::Axis(a.keys.len()),
                     );
                 }
                 self.edge(b, R::BindingTarget, target);
@@ -136,16 +196,7 @@ impl Graph {
         }
         for id in doc.scene_binding_order() {
             let b = doc.scene_binding(id).unwrap();
-            let kind = match b.track {
-                SceneTrack::Part { .. } => K::Part,
-                SceneTrack::Bone { .. } => K::Bone,
-                _ => K::Transform,
-            };
-            binding(
-                node(K::SceneBinding, id),
-                node(kind, b.target_id()),
-                &b.axes,
-            );
+            binding(node(K::SceneBinding, id), scene_binding_target(b), &b.axes);
         }
         for id in doc.glue_order() {
             if let Some(b) = &doc.glue(id).unwrap().binding {
@@ -158,27 +209,21 @@ impl Graph {
         }
         for id in doc.blend_binding_order() {
             let b = doc.blend_binding(id).unwrap();
-            let k = match b.target_kind {
-                BlendShapeTargetKind::Mesh => K::Mesh,
-                BlendShapeTargetKind::Warp | BlendShapeTargetKind::Rotation => K::Transform,
-                BlendShapeTargetKind::Part => K::Part,
-                BlendShapeTargetKind::Glue => K::Glue,
-                BlendShapeTargetKind::Offscreen => K::Offscreen,
-            };
             if let Some(table) = doc
                 .blend_key_table(&b.key_table_id)
                 .filter(|t| !t.parameter_id.is_empty())
             {
-                self.edge(
+                self.detail(
                     node(K::Parameter, &table.parameter_id),
                     R::ParameterAxis,
                     node(K::BlendBinding, id),
+                    DependencyDetail::Axis(table.keys.len()),
                 );
             }
             self.edge(
                 node(K::BlendBinding, id),
                 R::BlendTarget,
-                node(k, &b.target_id),
+                blend_binding_target(b),
             );
         }
     }
@@ -190,18 +235,15 @@ impl Graph {
                 node(K::Motion, &entry.clip_id),
             );
             if let Some(sound) = &entry.sound {
-                self.edge(
-                    node(K::MotionRegistration, &entry.id),
-                    R::Resource,
-                    match sound {
-                        AttachmentRef::Resolved { attachment_id } => {
-                            node(K::Attachment, attachment_id)
-                        }
-                        AttachmentRef::Unresolved { path } => {
-                            DependencyNode::unresolved("sound", path)
-                        }
-                    },
-                );
+                let source = node(K::MotionRegistration, &entry.id);
+                match sound {
+                    AttachmentRef::Resolved { attachment_id } => {
+                        self.edge(source, R::Resource, node(K::Attachment, attachment_id))
+                    }
+                    AttachmentRef::Unresolved { path } => {
+                        self.unresolved(source, R::Resource, "sound", path)
+                    }
+                }
             }
         }
         for id in d.motion_order() {
@@ -220,19 +262,30 @@ impl Graph {
                         MotionTrackTarget::Unresolved {
                             category,
                             runtime_id,
-                        } => DependencyNode::unresolved(category, runtime_id),
+                        } => {
+                            self.unresolved(track, R::MotionWrites, category, runtime_id);
+                            continue;
+                        }
                         MotionTrackTarget::Unspecified => {
-                            DependencyNode::unresolved("NeedsConfiguration", t.id())
+                            self.unresolved(track, R::MotionWrites, "NeedsConfiguration", t.id());
+                            continue;
                         }
                     };
-                    self.edge(track, R::MotionWrites, target);
+                    let detail = match &c.target {
+                        MotionTrackTarget::Model { runtime_id } => {
+                            DependencyDetail::ModelChannel(runtime_id)
+                        }
+                        _ => DependencyDetail::Text(""),
+                    };
+                    self.detail(track, R::MotionWrites, target, detail);
                 } else {
                     if let MotionTrackView::Attachment(a) = t {
                         for p in a.selected_placeholders() {
-                            self.edge(
+                            self.detail(
                                 track.clone(),
                                 R::Reference,
                                 DependencyNode::special(DependencySpecial::Placeholder, p),
+                                DependencyDetail::Text("selects"),
                             );
                         }
                     }
@@ -245,16 +298,83 @@ impl Graph {
         }
         for id in d.expression_order() {
             for e in &d.expression(id).unwrap().entries {
-                let target = match &e.target {
-                    ExpressionTarget::Resolved { parameter_id } => node(K::Parameter, parameter_id),
-                    ExpressionTarget::Unresolved { runtime_id } => {
-                        DependencyNode::unresolved("expression parameter", runtime_id)
-                    }
-                    ExpressionTarget::Unspecified => continue,
+                let Some(target) = expression_target(&e.target) else {
+                    continue;
                 };
-                self.edge(node(K::ExpressionEntry, &e.id), R::ExpressionWrites, target);
+                let detail = match &e.target {
+                    ExpressionTarget::Unresolved { runtime_id } => {
+                        DependencyDetail::Unresolved("expression parameter", runtime_id)
+                    }
+                    _ => DependencyDetail::Text(""),
+                };
+                self.detail(
+                    node(K::ExpressionEntry, &e.id),
+                    R::ExpressionWrites,
+                    target,
+                    detail,
+                );
             }
         }
+    }
+}
+
+pub fn scene_binding_target(binding: &zipzi_core::SceneBinding) -> DependencyNode {
+    let kind = match binding.track {
+        SceneTrack::Part { .. } => K::Part,
+        SceneTrack::Bone { .. } => K::Bone,
+        _ => K::Transform,
+    };
+    node(kind, binding.target_id())
+}
+
+pub fn blend_binding_target(binding: &zipzi_core::BlendShapeBinding) -> DependencyNode {
+    let kind = match binding.target_kind {
+        BlendShapeTargetKind::Mesh => K::Mesh,
+        BlendShapeTargetKind::Warp | BlendShapeTargetKind::Rotation => K::Transform,
+        BlendShapeTargetKind::Part => K::Part,
+        BlendShapeTargetKind::Glue => K::Glue,
+        BlendShapeTargetKind::Offscreen => K::Offscreen,
+    };
+    node(kind, &binding.target_id)
+}
+
+pub fn expression_target(target: &ExpressionTarget) -> Option<DependencyNode> {
+    match target {
+        ExpressionTarget::Resolved { parameter_id } => Some(node(K::Parameter, parameter_id)),
+        ExpressionTarget::Unresolved { runtime_id } => Some(DependencyNode::unresolved(
+            "expression parameter",
+            runtime_id,
+        )),
+        ExpressionTarget::Unspecified => None,
+    }
+}
+
+/// Enumerate the common model relationships once, independently of UI projections.
+pub fn visit_authoring_dependencies(
+    doc: &DocumentState,
+    groups: &[zipzi_core::draw_order::DrawOrderGroup],
+    mut visit: impl FnMut(DependencyEdge, DependencyDetail<'_>),
+) {
+    let mut g = Relations(&mut visit);
+    g.geometry(doc);
+    g.drawing_references(doc, groups);
+    g.bindings(doc);
+    g.animation(doc);
+    if let Some(rig) = doc.rig() {
+        rig.visit_rig_parents(doc.hierarchy_order(), |child, parent| {
+            g.edge(child.into(), R::RigParent, parent.into())
+        });
+        rig.visit_skeletal_references(
+            |id| doc.mesh(id).is_some(),
+            |source, target, detail| {
+                g.detail(
+                    source.into(),
+                    R::Reference,
+                    target.into(),
+                    DependencyDetail::Text(detail),
+                )
+            },
+        );
     }
 }
 
@@ -266,21 +386,12 @@ pub fn bone_reparent_dependencies(
     if d.bone_record(id).is_none() {
         return Err(Status::error("MISSING_BONE", id));
     }
-    let mut g = Graph::default();
-    g.geometry(d);
-    g.drawing_references(d);
-    g.bindings(d);
-    g.animation(d);
-    let rig = d.rig().unwrap();
-    rig.visit_rig_parents(d.hierarchy_order(), |child, parent| {
-        g.edge(child.into(), R::RigParent, parent.into())
+    let mut edges = Vec::new();
+    visit_authoring_dependencies(d, &zipzi_core::draw_order::resolved_groups(d), |e, _| {
+        edges.push(e)
     });
-    rig.visit_skeletal_references(
-        |id| d.mesh(id).is_some(),
-        |a, b, _| g.edge(a.into(), R::Reference, b.into()),
-    );
     let mut incoming: HashMap<_, Vec<_>> = HashMap::new();
-    for e in &g.edges {
+    for e in &edges {
         incoming.entry(&e.target).or_default().push(e);
     }
     let root = node(K::Bone, id);
@@ -332,30 +443,40 @@ pub fn bone_reparent_dependencies(
 }
 
 pub use zipzi_contract::authoring::reports::{InfluencePath, InfluenceReport};
+#[derive(Debug, Clone, Default)]
 pub struct ParameterInfluenceIndex {
-    children: HashMap<DependencyNode, Vec<(R, DependencyNode)>>,
+    bindings: HashMap<DependencyNode, Vec<(R, DependencyNode)>>,
+    geometry: HashMap<DependencyNode, Vec<(R, DependencyNode)>>,
 }
 impl ParameterInfluenceIndex {
     pub fn new(d: &DocumentState) -> Self {
-        let mut g = Graph::default();
+        let mut index = Self::default();
+        let mut visit = |e: DependencyEdge, _detail: DependencyDetail<'_>| index.insert(&e);
+        let mut g = Relations(&mut visit);
         g.geometry(d);
         g.bindings(d);
-        let mut children: HashMap<_, Vec<_>> = HashMap::new();
-        for e in g.edges {
-            let (parent, child) = match e.relation {
-                R::Skinning | R::DeformParent => (e.target, e.source),
-                R::ParameterAxis | R::BindingTarget | R::BlendTarget | R::GlueA | R::GlueB => {
-                    (e.source, e.target)
-                }
-                _ => continue,
-            };
-            children
-                .entry(parent)
-                .or_default()
-                .push((e.relation, child));
-        }
-        Self { children }
+        index
     }
+
+    pub fn insert(&mut self, e: &DependencyEdge) {
+        let (edges, parent, child) = match e.relation {
+            R::Skinning | R::DeformParent => (&mut self.geometry, &e.target, &e.source),
+            R::GlueA | R::GlueB => (&mut self.geometry, &e.source, &e.target),
+            R::ParameterAxis | R::BindingTarget | R::BlendTarget => {
+                (&mut self.bindings, &e.source, &e.target)
+            }
+            _ => return,
+        };
+        edges
+            .entry(parent.clone())
+            .or_default()
+            .push((e.relation, child.clone()));
+    }
+
+    pub fn same_geometry(&self, other: &Self) -> bool {
+        self.geometry == other.geometry
+    }
+
     /// Each path starts with parameter, binding and direct target. Later hops are indirect effects.
     pub fn paths(&self, parameter: &str, offset: usize, limit: usize) -> InfluenceReport {
         let mut report = InfluenceReport::default();
@@ -363,7 +484,7 @@ impl ParameterInfluenceIndex {
         let root = node(K::Parameter, parameter);
         let mut nodes = vec![root.clone()];
         let mut relations = Vec::new();
-        let mut stack = vec![self.children.get(&root).into_iter().flatten()];
+        let mut stack = vec![self.bindings.get(&root).into_iter().flatten()];
         let mut work = 0;
         while let Some(next) = stack.last_mut() {
             let Some((relation, child)) = next.next() else {
@@ -397,7 +518,12 @@ impl ParameterInfluenceIndex {
                 unique.insert(child);
                 report.path_count += 1;
             }
-            stack.push(self.children.get(child).into_iter().flatten());
+            let edges = if nodes.len() < 3 {
+                &self.bindings
+            } else {
+                &self.geometry
+            };
+            stack.push(edges.get(child).into_iter().flatten());
         }
         report.unique_targets = unique.len();
         report.next_offset = offset
@@ -495,9 +621,9 @@ pub fn animation_deletion_impact(
     let deleted: HashSet<_> = report.removed.iter().collect();
     let mut retained = BTreeSet::new();
     let mut blockers = BTreeSet::new();
-    let mut g = Graph::default();
-    g.animation(before);
-    for e in g.edges.into_iter().filter(|e| e.relation != R::Contains) {
+    let mut edges = Vec::new();
+    Relations(&mut |e, _| edges.push(e)).animation(before);
+    for e in edges.into_iter().filter(|e| e.relation != R::Contains) {
         if deleted.contains(&e.source)
             && !deleted.contains(&e.target)
             && !preserved.contains(&e.target)

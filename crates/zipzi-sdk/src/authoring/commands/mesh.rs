@@ -148,17 +148,7 @@ impl Commands<'_> {
                 return Ok(());
             }
             this.unlocked(asset)?;
-            if doc.mesh_order().iter().any(|other| {
-                other != id
-                    && doc
-                        .mesh(other)
-                        .is_some_and(|m| m.texture_asset_id == mesh.texture_asset_id)
-            }) {
-                return Err(Status::error(
-                    "SHARED_TEXTURE",
-                    "Mesh Edit requires an independent source image",
-                ));
-            }
+            doc.check_mesh_texture_ownership(mesh)?;
             let Some(AssetContent::Image { resource, .. }) = doc.asset(asset).map(|a| &a.content)
             else {
                 return Err(Status::error("MISSING_RESOURCE", asset));
@@ -168,10 +158,8 @@ impl Commands<'_> {
                 .image(*resource)
                 .ok_or_else(|| Status::error("MISSING_RESOURCE", asset))?;
             let geometry = crate::ManualMeshInspection::capture(&doc, id, limits)?.geometry;
-            let mut uvs = geometry.uvs.clone();
-            let Some(texture) = zipzi_project::pad_texture_rgba(
+            let Some(padded) = zipzi_project::PaddedTexture::new(
                 &image.texture(),
-                &mut uvs,
                 margins,
                 limits.max_workspace_bytes,
                 control,
@@ -179,12 +167,67 @@ impl Commands<'_> {
             else {
                 return Ok(());
             };
-            let image = store.prepare_rgba(texture.width, texture.height, texture.rgba)?;
-            this.remesh_with_texture_uvs(id, geometry, uvs, limits, control)?;
-            control.check()?;
-            this.replace_image(asset, image)
+            this.remesh_with_padded_texture(id, geometry, &padded, store, limits, control)?;
+            Ok(())
         })
     }
+
+    /// Publish geometry, all affected sequence UVs, and the padded image in one edit.
+    pub fn remesh_with_padded_texture(
+        &mut self,
+        id: &str,
+        geometry: MeshGeometry,
+        padded: &zipzi_project::PaddedTexture,
+        store: &zipzi_project::ResourceStore,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<ManualMeshOutcome, Status> {
+        self.run(|this| {
+            let doc = this.read_document()?;
+            let mesh = doc.mesh(id).ok_or_else(|| error("MISSING_MESH", id))?;
+            let asset = mesh
+                .texture_asset_id
+                .resolved_id()
+                .ok_or_else(|| error("MISSING_ASSET", id))?;
+            this.unlocked(asset)?;
+            doc.check_mesh_texture_ownership(mesh)?;
+            let mut uvs = geometry.uvs.clone();
+            padded.remap_uvs(&mut uvs)?;
+            let original = doc
+                .slot_member(id)
+                .and_then(|(_, member)| member.sequence());
+            let outcome = this.remesh_with_texture_uvs(id, geometry, uvs, limits, control)?;
+            // Matching frames already follow mesh.uvs during topology transfer. Other
+            // regions on this page still have their transferred UVs in the old image space.
+            if let Some(original) = original {
+                let mut changed = None;
+                for (i, old) in original.frames.iter().enumerate() {
+                    if old.asset == asset && old.uvs != mesh.uvs {
+                        control.check()?;
+                        let sequence = changed.get_or_insert_with(|| {
+                            this.builder
+                                .slot_member(id)
+                                .and_then(|(_, m)| m.sequence())
+                                .expect("transferred mesh sequence")
+                                .clone()
+                        });
+                        padded.remap_uvs(&mut sequence.frames[i].uvs)?;
+                    }
+                }
+                if let Some(sequence) = changed {
+                    this.builder.replace_member_sequence(id, sequence)?;
+                }
+            }
+            control.check()?;
+            let image = &padded.image;
+            this.replace_image(
+                asset,
+                store.prepare_rgba(image.width, image.height, image.rgba.clone())?,
+            )?;
+            Ok(outcome)
+        })
+    }
+
     pub fn remesh_with_texture_uvs(
         &mut self,
         id: &str,

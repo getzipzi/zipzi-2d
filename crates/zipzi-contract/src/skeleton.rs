@@ -477,6 +477,11 @@ impl MeshSkinning {
             })
             .collect()
     }
+    /// Stable-ID lookup for operations visiting multiple vertices in a batch.
+    pub fn vertices_by_id(&self) -> std::collections::HashMap<VertexId, &MeshSkinVertex> {
+        self.vertices.iter().map(|v| (v.vertex_id, v)).collect()
+    }
+
     pub fn vertex(&self, id: VertexId) -> Option<&MeshSkinVertex> {
         self.vertices.iter().find(|vertex| vertex.vertex_id == id)
     }

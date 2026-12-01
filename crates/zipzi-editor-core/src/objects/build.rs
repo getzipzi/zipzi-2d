@@ -4,12 +4,10 @@ use super::properties::deformer_properties;
 use super::{BindingInfo, ObjectIndex, ObjectInfo, ObjectKind, ObjectRef, Relation, RelationKind};
 use serde_json::{Value, json};
 use zipzi_core::SceneTrackEvaluation;
-use zipzi_core::document::{
-    CdiParameterEntry, ExpressionTarget, ModelTargetRef, MotionTrackTarget, MotionTrackView,
-    PosePartRef,
-};
+use zipzi_core::document::{CdiParameterEntry, ExpressionTarget, ModelTargetRef, PosePartRef};
 use zipzi_core::state::PhysicsTargetProjection;
-use zipzi_core::{BindingAxis, BlendShapeTargetKind, SceneTrack, state::DocumentState as Model};
+use zipzi_core::{BindingAxis, state::DocumentState as Model};
+use zipzi_sdk::dependencies::{self, DependencyDetail, ParameterInfluenceIndex};
 
 #[path = "skeleton.rs"]
 mod skeleton;
@@ -87,33 +85,6 @@ impl ObjectIndex {
     }
     fn add_binding(&mut self, info: BindingInfo) {
         self.add(info.reference.clone(), format!("{} · {}", info.target.id, info.layout()), json!({"axes": info.axes, "keyforms": info.points.len(), "parameter_pad_available": info.supports_parameter_pad()}), None);
-        for axis in info.axes.iter().filter(|a| !a.parameter_id.is_empty()) {
-            self.edge(
-                &ObjectRef::new(ObjectKind::Parameter, &axis.parameter_id),
-                RelationKind::ParameterAxis,
-                info.reference.clone(),
-                format!("{} keys", axis.keys.len()),
-            );
-            let p = std::sync::Arc::make_mut(&mut self.structure)
-                .parameters
-                .entry(axis.parameter_id.clone())
-                .or_default();
-            if info.blend {
-                p.blend.push(info.reference.clone());
-            } else {
-                p.regular.push(info.reference.clone());
-            }
-        }
-        self.edge(
-            &info.reference,
-            if info.blend {
-                RelationKind::BlendTarget
-            } else {
-                RelationKind::BindingTarget
-            },
-            info.target.clone(),
-            "",
-        );
         std::sync::Arc::make_mut(&mut self.structure)
             .binding_slots
             .insert(info.reference.clone(), self.bindings.len());
@@ -132,14 +103,10 @@ impl ObjectIndex {
             draw_groups: zipzi_core::draw_order::resolved_groups(m).into(),
             ..Default::default()
         };
-        let parent_kind = |parent: Option<&zipzi_core::SpaceParentId>| match parent {
-            Some(zipzi_core::SpaceParentId::Bone(_)) => K::Bone,
-            _ => K::Deformer,
-        };
         let doc = ObjectRef::new(K::Document, m.id());
         s.add(doc.clone(), "Document", json!({"export_settings":m.setup().export,"source_canvas":m.setup().source_canvas,"model_settings":m.model3_settings(),"display_info":m.display_info(),"missing_attachments":m.missing_attachments(),"draw_groups":m.draw_order_groups()}), None);
         if let Some(rig) = m.rig() {
-            s.add_skeleton(m, rig, m.prepared_rig().ok().flatten());
+            s.add_skeleton(rig, m.prepared_rig().ok().flatten());
             if let Some(id) = &rig.default_skin_id {
                 s.edge(
                     &doc,
@@ -173,18 +140,6 @@ impl ObjectIndex {
                     .map_or(group.owner.as_str(), |p| p.name.as_str())
             };
             s.add(role.clone(), name, json!(group), None);
-            for item in &group.items {
-                s.ref_edge(
-                    &role,
-                    R::DrawMember,
-                    if m.mesh(item).is_some() {
-                        K::Mesh
-                    } else {
-                        K::Part
-                    },
-                    item,
-                );
-            }
         }
         for id in m.part_order() {
             if let Some(x) = m.part(id) {
@@ -198,12 +153,6 @@ impl ObjectIndex {
                 let r = ObjectRef::new(K::Deformer, id);
                 s.add(r.clone(), &x.name, deformer_properties(x), Some(x.enabled));
                 s.ref_edge(&r, R::PartOwner, K::Part, x.part());
-                s.ref_edge(
-                    &r,
-                    R::DeformParent,
-                    parent_kind(x.parent_id.as_ref()),
-                    x.parent(),
-                );
             }
         }
         for id in m.mesh_order() {
@@ -213,19 +162,7 @@ impl ObjectIndex {
                 let slot = *s.structure.slots.get(&r).unwrap();
                 crate::property::mesh::inspector_fields(x, &mut s.objects[slot].properties);
                 s.ref_edge(&r, R::PartOwner, K::Part, &x.part_id);
-                s.ref_edge(
-                    &r,
-                    R::DeformParent,
-                    parent_kind(x.parent_id.as_ref()),
-                    x.parent(),
-                );
-                if let Some(skinning) = &x.skinning {
-                    s.add_skinning(&r, skinning);
-                }
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
-                for mask in &x.masks {
-                    s.ref_edge(&r, R::Mask, K::Mesh, mask);
-                }
             }
         }
         for id in m.offscreen_order() {
@@ -233,9 +170,6 @@ impl ObjectIndex {
                 let r = ObjectRef::new(K::Offscreen, id);
                 s.add(r.clone(), &x.name, json!(x), Some(x.enabled));
                 s.ref_edge(&r, R::PartOwner, K::Part, &x.part_id);
-                for mask in &x.masks {
-                    s.ref_edge(&r, R::Mask, K::Mesh, mask);
-                }
             }
         }
         for id in m.parameter_order() {
@@ -350,14 +284,9 @@ impl ObjectIndex {
         }
         for id in m.scene_binding_order() {
             if let Some(x) = m.scene_binding(id) {
-                let kind = match &x.track {
-                    SceneTrack::Part { .. } => K::Part,
-                    SceneTrack::Bone { .. } => K::Bone,
-                    _ => K::Deformer,
-                };
                 s.add_binding(BindingInfo {
                     reference: ObjectRef::new(K::SceneBinding, id),
-                    target: ObjectRef::new(kind, x.target_id()),
+                    target: dependencies::scene_binding_target(x).into(),
                     axes: x.axes.clone().into(),
                     points: x.track.samples().map(|f| f.keys.to_vec()).collect(),
                     blend: false,
@@ -387,8 +316,6 @@ impl ObjectIndex {
                             Some("Choose both endpoint vertices".into());
                     }
                 }
-                s.ref_edge(&r, R::GlueA, K::Mesh, &x.mesh_a_id);
-                s.ref_edge(&r, R::GlueB, K::Mesh, &x.mesh_b_id);
                 if let Some(b) = &x.binding {
                     s.add_binding(BindingInfo {
                         reference: ObjectRef::new(K::GlueBinding, id),
@@ -430,13 +357,6 @@ impl ObjectIndex {
         }
         for id in m.blend_binding_order() {
             if let Some(x) = m.blend_binding(id) {
-                let kind = match x.target_kind {
-                    BlendShapeTargetKind::Mesh => K::Mesh,
-                    BlendShapeTargetKind::Warp | BlendShapeTargetKind::Rotation => K::Deformer,
-                    BlendShapeTargetKind::Part => K::Part,
-                    BlendShapeTargetKind::Glue => K::Glue,
-                    BlendShapeTargetKind::Offscreen => K::Offscreen,
-                };
                 let r = ObjectRef::new(K::BlendBinding, id);
                 let axes = m
                     .blend_key_table(&x.key_table_id)
@@ -452,7 +372,7 @@ impl ObjectIndex {
                 let points = grid_points(&axes);
                 s.add_binding(BindingInfo {
                     reference: r.clone(),
-                    target: ObjectRef::new(kind, &x.target_id),
+                    target: dependencies::blend_binding_target(x).into(),
                     axes: axes.into(),
                     points: points.into(),
                     blend: true,
@@ -484,18 +404,6 @@ impl ObjectIndex {
                 json!(e),
                 None,
             );
-            s.ref_edge(&r, R::Resource, K::Motion, &e.clip_id);
-            if let Some(reference) = &e.sound {
-                let target = match reference {
-                    zipzi_core::document::AttachmentRef::Resolved { attachment_id } => {
-                        ObjectRef::new(K::Attachment, attachment_id)
-                    }
-                    zipzi_core::document::AttachmentRef::Unresolved { path } => {
-                        s.unresolved("sound", path)
-                    }
-                };
-                s.edge(&r, R::Resource, target, "");
-            }
         }
         for id in m.motion_order() {
             if let Some(x) = m.motion(id) {
@@ -510,7 +418,6 @@ impl ObjectIndex {
                     let tr = ObjectRef::new(K::MotionTrack, track.id());
                     let props = super::motions::indexed_track_properties(track);
                     s.add(tr.clone(), format!("Track {}", track.id()), props, None);
-                    s.edge(&r, R::Contains, tr.clone(), "");
                     for key in track.keys() {
                         let kr = ObjectRef::new(K::MotionKey, key.id);
                         s.add(
@@ -521,46 +428,6 @@ impl ObjectIndex {
                         );
                         s.edge(&tr, R::Contains, kr, "");
                     }
-                    let MotionTrackView::Curve(t) = track else {
-                        if let MotionTrackView::Attachment(t) = track {
-                            for id in t.selected_placeholders() {
-                                s.edge(
-                                    &tr,
-                                    R::ReferenceTarget,
-                                    ObjectRef::new(K::Placeholder, id),
-                                    "selects",
-                                );
-                            }
-                        }
-                        track.visit_skeletal_targets(
-                            |id| m.mesh(id).is_some(),
-                            |target| {
-                                s.edge(&tr, R::MotionWrites, target.into(), "");
-                            },
-                        );
-                        continue;
-                    };
-                    let target = match &t.target {
-                        MotionTrackTarget::Unspecified => s.unresolved("NeedsConfiguration", &t.id),
-                        MotionTrackTarget::Parameter { parameter_id } => {
-                            ObjectRef::new(K::Parameter, parameter_id)
-                        }
-                        MotionTrackTarget::PartOpacity { part_id } => {
-                            ObjectRef::new(K::Part, part_id)
-                        }
-                        MotionTrackTarget::Model { .. } => doc.clone(),
-                        MotionTrackTarget::Unresolved {
-                            category,
-                            runtime_id,
-                        } => s.unresolved(category, runtime_id),
-                    };
-                    let detail = match &t.target {
-                        MotionTrackTarget::Model { runtime_id } => {
-                            format!("Model channel {runtime_id}")
-                        }
-                        _ => "".into(),
-                    };
-                    s.edge(&tr, R::MotionWrites, target, detail);
                 }
             }
         }
@@ -589,20 +456,13 @@ impl ObjectIndex {
                     };
                     s.objects.last_mut().unwrap().diagnostic = diagnostic;
                     s.edge(&er, R::EntryOf, r.clone(), "");
-                    let target = match &e.target {
-                        ExpressionTarget::Unspecified => continue,
-                        ExpressionTarget::Resolved { parameter_id } => {
-                            ObjectRef::new(K::Parameter, parameter_id)
-                        }
-                        ExpressionTarget::Unresolved { runtime_id } => {
-                            s.unresolved("expression parameter", runtime_id)
-                        }
+                    let Some(target) = dependencies::expression_target(&e.target) else {
+                        continue;
                     };
-                    s.edge(&er, R::ExpressionWrites, target.clone(), "");
                     s.edge(
                         &r,
                         R::ExpressionWrites,
-                        target,
+                        target.into(),
                         format!(
                             "{} · {:?}",
                             e.value,
@@ -779,16 +639,6 @@ impl ObjectIndex {
             let r = ObjectRef::new(K::ModelHitArea, &area.id);
             s.add(r.clone(), &area.name, json!(area), None);
             s.edge(&doc, R::Contains, r.clone(), "HitArea");
-            let target = match &area.mesh {
-                ModelTargetRef::Resolved { object_id } => Some(ObjectRef::new(K::Mesh, object_id)),
-                ModelTargetRef::Unresolved { runtime_id } => {
-                    Some(s.unresolved("hit area", runtime_id))
-                }
-                ModelTargetRef::Unspecified => None,
-            };
-            if let Some(target) = target {
-                s.edge(&r, R::HitArea, target, "");
-            }
         }
         for group in m.model3_settings().groups.iter().flatten() {
             let r = ObjectRef::new(K::ModelParameterGroup, &group.id);
@@ -853,6 +703,33 @@ impl ObjectIndex {
                 info.properties["availability"] = json!(diagnostics);
             }
         }
+        let mut influences = ParameterInfluenceIndex::default();
+        dependencies::visit_authoring_dependencies(m, &s.draw_groups.clone(), |edge, detail| {
+            influences.insert(&edge);
+            let source = ObjectRef::from(edge.source);
+            let target = ObjectRef::from(edge.target);
+            let label = match detail {
+                DependencyDetail::Text(text) => text.to_owned(),
+                DependencyDetail::ModelChannel(channel) => format!("Model channel {channel}"),
+                DependencyDetail::Axis(keys) => {
+                    let p = std::sync::Arc::make_mut(&mut s.structure)
+                        .parameters
+                        .entry(source.id.clone())
+                        .or_default();
+                    if target.kind == K::BlendBinding {
+                        p.blend.push(target.clone());
+                    } else {
+                        p.regular.push(target.clone());
+                    }
+                    format!("{keys} keys")
+                }
+                DependencyDetail::Unresolved(category, id) => {
+                    s.unresolved(category, id);
+                    String::new()
+                }
+            };
+            s.edge(&source, edge.relation.into(), target, label);
+        });
         // Missing endpoints stay navigable diagnostic objects, distinct from unused objects.
         let missing: Vec<_> = s
             .relations
@@ -873,7 +750,7 @@ impl ObjectIndex {
                 s.objects.last_mut().unwrap().diagnostic = Some("Missing attachment".into());
             }
         }
-        s.build_influences(m, previous);
+        s.build_influences(influences, previous);
         s.refresh_combined_parameter_rows(m, &references);
         s
     }

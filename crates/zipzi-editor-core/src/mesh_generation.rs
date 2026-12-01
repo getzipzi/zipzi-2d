@@ -254,29 +254,20 @@ impl MeshGenerationSource {
             let limits = self.limits;
             let padded = padded_texture.clone();
             let resources = self.source.resource_store();
-            let texture_id = self
-                .source
-                .captured
-                .snapshot
-                .document()
-                .mesh(&mesh_id)
-                .unwrap()
-                .texture_asset_id
-                .to_string();
             let plan = crate::EditPreview::convert(
                 &self.source,
                 "Generate mesh",
                 limits,
                 &Default::default(),
                 move |commands, control| {
-                    let outcome = commands
-                        .remesh_with_texture_uvs(&mesh_id, sampled, target_uvs, limits, control)?;
-                    if let Some(texture) = padded {
-                        let image =
-                            resources.prepare_rgba(texture.width, texture.height, texture.rgba)?;
-                        commands.replace_image(&texture_id, image)?;
+                    if let Some(padded) = padded {
+                        commands.remesh_with_padded_texture(
+                            &mesh_id, sampled, &padded, &resources, limits, control,
+                        )
+                    } else {
+                        commands
+                            .remesh_with_texture_uvs(&mesh_id, sampled, target_uvs, limits, control)
                     }
-                    Ok(outcome)
                 },
             )?;
             if self.manual_target.is_none() {
@@ -350,7 +341,18 @@ impl MeshGenerationSource {
             geometry,
             minimum_angle,
             source_bounds,
-            padded_texture,
+            padded_texture: padded_texture.map(|p| crate::SceneTexture {
+                asset_id: self
+                    .texture
+                    .as_ref()
+                    .expect("padded source")
+                    .asset_id
+                    .clone(),
+                width: p.image.width,
+                height: p.image.height,
+                rgba: p.image.rgba,
+                cache_key: p.image.cache_key,
+            }),
             manual_target: self.manual_target.clone(),
             texture_identity: self
                 .texture
@@ -682,14 +684,13 @@ impl Document {
             self.textures.contains(&mesh.texture_asset_id),
             "Missing source texture"
         );
-        ensure!(
-            !self.session.mesh_ids().iter().any(|id| id != &object.id
-                && self
-                    .session
-                    .mesh(id)
-                    .is_some_and(|m| m.texture_asset_id == mesh.texture_asset_id)),
-            "Alpha generation requires a dedicated source texture, not a shared atlas"
-        );
+        self.model()
+            .check_mesh_texture_ownership(&mesh)
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "Alpha generation requires a dedicated source texture, not a shared atlas"
+                )
+            })?;
         self.alpha_transform(object)?;
         Ok(())
     }

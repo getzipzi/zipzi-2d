@@ -13,6 +13,9 @@ pub fn fill_existing_geometry(
     if width == 0 || height == 0 {
         return Err(MeshError::Input);
     }
+    if source.vertex_ids.len() > settings.max_vertices {
+        return Err(MeshError::Limit);
+    }
     let map = AffineUvMap::from_geometry(source)
         .map_err(|_| MeshError::Geometry("non-affine image mapping"))?;
     let slots: BTreeMap<_, _> = source
@@ -158,6 +161,9 @@ pub fn fill_existing_geometry(
         ids.resize(out.points.len(), None);
         for (i, &p) in out.points.iter().enumerate() {
             if ids[i].is_none() {
+                if result.vertex_ids.len() == settings.max_vertices {
+                    return Err(MeshError::Limit);
+                }
                 let id = allocator.allocate(&result).map_err(|_| MeshError::Limit)?;
                 let uv = Vec2::new(
                     (p[0] / width as f64) as f32,
@@ -179,9 +185,6 @@ pub fn fill_existing_geometry(
     }
     if result.vertex_ids.len() == source.vertex_ids.len() {
         return Ok(source.clone());
-    }
-    if result.vertex_ids.len() > settings.max_vertices {
-        return Err(MeshError::Limit);
     }
     if result.meshing.is_some() {
         extract_manual_meshing(&result)

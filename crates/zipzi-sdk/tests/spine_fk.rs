@@ -947,6 +947,70 @@ fn physics_reference() {
 }
 
 #[test]
+fn padding_remaps_all_owned_sequence_regions_on_one_page() {
+    let mut session = session();
+    let store = ResourceStore::default();
+    let asset = id(5);
+    let image = store.prepare_rgba(2, 2, vec![255; 16].into()).unwrap();
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |c| {
+            c.edit_resource(zipzi_core::document::ResourceEdit::Create {
+                id: asset.clone(),
+                name: "Page".into(),
+                before: None,
+            })?;
+            c.replace_image(&asset, image)?;
+            c.import_spine(
+                id(2).into(),
+                include_str!("../../../fixtures/spine_compat/dating/timed-tracks.json"),
+                "tile.png\nsize: 2,2\ntile0\nbounds: 0,0,1,2\ntile1\nbounds: 1,0,1,2",
+                &HashMap::from([("tile.png".into(), asset.clone())]),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    session.publish(draft.prepare("Sequence").unwrap()).unwrap();
+    let before = session.snapshot().clone();
+    let member = before
+        .document()
+        .rig()
+        .unwrap()
+        .members()
+        .find(|m| m.sequence().is_some())
+        .unwrap();
+    let mesh = member.target_id();
+    let frames = &member.sequence().unwrap().frames;
+    assert_eq!(frames.len(), 2);
+    assert!(frames.iter().all(|frame| frame.asset == asset));
+    assert_ne!(frames[0].uvs, frames[1].uvs);
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |c| {
+            c.pad_mesh_texture(
+                mesh,
+                [2, 0, 0, 0],
+                &store,
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
+    session.publish(draft.prepare("Pad").unwrap()).unwrap();
+    let (_, updated) = session.snapshot().document().slot_member(mesh).unwrap();
+    for (old, new) in frames.iter().zip(&updated.sequence().unwrap().frames) {
+        let expected: Vec<_> = old
+            .uvs
+            .iter()
+            .map(|uv| zipzi_core::Vec2::new((uv.x + 1.) / 2., uv.y))
+            .collect();
+        assert_eq!(new.uvs, expected);
+    }
+    session.undo(session.version()).unwrap();
+    assert_eq!(session.snapshot().content_id(), before.content_id());
+}
+
+#[test]
 fn native_motion_queue_blends_before_solving_and_rewinds() {
     let mut session = session();
     let mut draft = session.begin_draft();

@@ -567,27 +567,14 @@ impl CanvasScene {
                 )
             });
         let parameter_values = Self::capture_parameter_values(&source, previous);
-        let mut glue_operations =
-            zipzi_core::evaluation::evaluated_glue_operations(model, &parameter_values);
+        let glue_operations = zipzi_core::evaluation::evaluated_glue_operations(
+            model,
+            &parameter_values,
+            Some(&source.viewport_frame.slot_members),
+        )
+        .unwrap_or_default();
         let skeleton = skeleton
             .unwrap_or_else(|| Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame)));
-        // Both workspaces use the slot selections of the displayed pose. Editor
-        // visibility alone does not remove a mesh from the evaluator's Glue pass.
-        if !glue_operations.is_empty()
-            && let Some(rig) = model.rig()
-        {
-            let omitted: HashSet<&str> = rig
-                .slot_members()
-                .filter_map(|(slot, member)| {
-                    let mesh = member.mesh_id()?;
-                    let (_, active) = skeleton.slots.get(&slot.id)?;
-                    (active.as_deref() != Some(mesh)).then_some(mesh)
-                })
-                .collect();
-            glue_operations.retain(|op| {
-                !omitted.contains(op.mesh_a.as_str()) && !omitted.contains(op.mesh_b.as_str())
-            });
-        }
         // The inverse depends on ordered Glue weights and pairs, not posed positions.
         let (glue_operations, glue_map) = if let Some(previous) = previous.filter(|old| {
             old.glue_operations.len() == glue_operations.len()

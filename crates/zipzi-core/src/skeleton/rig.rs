@@ -976,9 +976,7 @@ impl PreparedRig {
         positions: &mut [Vec2],
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
-        if let Some(geometry) =
-            self.rigid_mesh_geometry(slot, mesh.vertex_ids.len(), channels)?
-        {
+        if let Some(geometry) = self.rigid_mesh_geometry(slot, mesh.vertex_ids.len(), channels)? {
             for (index, point) in positions.iter_mut().enumerate() {
                 *point = geometry.position(index, mesh.base_positions[index], *point);
             }
@@ -1036,6 +1034,10 @@ impl PreparedRig {
         Ok(())
     }
 
+    pub(crate) fn mesh_is_active(&self, mesh: usize, selected: &[Option<usize>]) -> bool {
+        self.layout.mesh_members[mesh].is_none_or(|(slot, member)| selected[slot] == Some(member))
+    }
+
     pub(crate) fn mesh_slot(&self, mesh: usize) -> Option<usize> {
         self.layout.mesh_members[mesh].map(|(slot, _)| slot)
     }
@@ -1073,22 +1075,19 @@ impl PreparedRig {
             input.slots,
             &mut scratch.selected,
         )?;
-        scratch.inactive_meshes.clear();
-        scratch.inactive_meshes.resize(frame.drawables.len(), false);
         let channels = input.channels;
         frame.slot_members.clone_from(&scratch.selected);
         for (slot_index, slot) in self.layout.slots.iter().enumerate() {
-            for (i, plan) in slot.members.iter().enumerate() {
+            for plan in &slot.members {
                 let Some(mesh) = plan.mesh else { continue };
                 let d = &mut frame.drawables[mesh];
-                let active = scratch.selected[slot_index] == Some(i);
+                let active = self.mesh_is_active(mesh, &scratch.selected);
                 d.enabled &= active;
                 if !active {
                     // Keep vertex slots and mask references stable across skin switches. No
                     // triangles contribute to a mask and Glue ignores the omitted attachment.
                     d.visible = false;
                     d.opacity = 0.;
-                    scratch.inactive_meshes[mesh] = true;
                     d.indices = scratch.empty_indices.clone();
                     if !include_hidden {
                         d.positions.fill(Vec2::default());
@@ -1125,7 +1124,6 @@ impl PreparedRig {
 #[derive(Default, Debug)]
 pub(crate) struct RigWorkspace {
     locals: Vec<BoneLocal>,
-    pub(crate) inactive_meshes: Vec<bool>,
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,
 }

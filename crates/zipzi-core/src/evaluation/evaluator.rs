@@ -412,16 +412,7 @@ fn evaluate_into(
         return Status::error("MISSING_RIG", "Skeletal pose requires a rig");
     }
     record_stage!(meshes);
-    let status = super::glue::evaluate(
-        doc,
-        layout,
-        &mut state,
-        if prepared.rig.is_some() {
-            &rig_workspace.inactive_meshes
-        } else {
-            &[]
-        },
-    );
+    let status = super::glue::evaluate(doc, layout, &mut state, prepared.rig.as_deref());
     if !status.is_ok() {
         return status;
     }

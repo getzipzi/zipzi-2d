@@ -322,6 +322,15 @@ class Lifecycle:
                 self.assertEqual(mesh, runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=options))
                 interior = runtime.generate_editor_mesh(64, 64, settings=options, stage='interior', geometry=edges)
                 self.assertTrue(set(edges.vertex_ids).issubset(interior.vertex_ids))
+            square = tuple(v.Vec2(x=x, y=y) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)))
+            quad = v.MeshGeometry(vertex_ids=(0, 1, 2, 3), positions=square, uvs=square,
+                                  triangles=((0, 1, 2), (0, 2, 3)))
+            self.assertEqual(runtime.generate_editor_mesh(2, 2, stage='interior',
+                geometry=quad, settings={'max_vertices': 4}), quad)
+            with self.assertRaises(zipzi.SdkFailure) as limit:
+                runtime.generate_editor_mesh(2, 2, stage='interior',
+                    geometry=quad, settings={'max_vertices': 3})
+            self.assertEqual(limit.exception.code, 'MESH_GENERATION_LIMIT')
             for field in ('edge_spacing', 'interior_spacing', 'wrap'):
                 with self.assertRaises(zipzi.SdkFailure) as error:
                     runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=dict(settings, **{field: 0 if field != 'wrap' else -1}))
@@ -387,13 +396,17 @@ class Lifecycle:
             self.assertEqual(binding(), original)
             mesh_before = session.query(query).records(v.Mesh)[0]
             positions = points()
-            with session.draft('Move a posed vertex') as draft:
-                draft.apply(v.CommandDisplaceMeshPose(parameter_values={}, targets=(
-                    v.MeshPoseDisplacement(mesh=case['mesh'], target=v.ShapeTargetBase(),
-                        updates=((42, v.Vec2(x=2, y=-1)),)),)))
+            with session.draft('Move posed vertices by stable ID') as draft:
+                draft.apply(v.CommandSetMeshSkinning(mesh=case['mesh'],
+                    binding=replace(original, vertices=tuple(reversed(original.vertices)))),
+                    v.CommandDisplaceMeshPose(parameter_values={}, targets=(
+                        v.MeshPoseDisplacement(mesh=case['mesh'], target=v.ShapeTargetBase(),
+                            updates=((99, v.Vec2(x=-1, y=0)), (42, v.Vec2(x=2, y=-1)))),)))
             moved = points()
             self.assertEqual(moved[0], {'x': positions[0]['x'] + 2, 'y': positions[0]['y'] - 1})
-            self.assertEqual(moved[1:], positions[1:])
+            self.assertEqual(moved[1], positions[1])
+            self.assertAlmostEqual(moved[2]['x'] - positions[2]['x'], -1, places=6)
+            self.assertEqual(moved[2]['y'], positions[2]['y'])
             session.undo()
             self.assertEqual(session.query(query).records(v.Mesh)[0], mesh_before)
             clip_id = case['packed_setup'][-1]['value']['id']
@@ -577,6 +590,117 @@ class Lifecycle:
                     warp=warp, bezier=False)).value)
                 self.assertGreater(metrics.samples_per_shape, 4)
                 self.assertEqual(metrics.shapes, 1)
+
+    def test_pose_displacement_skips_inactive_glue_endpoint(self):
+        import json
+        case = json.loads((ROOT / 'fixtures/sparse-weights.json').read_text())
+        left = case['mesh']
+        right, slot, placeholder = (str(uuid4()) for _ in range(3))
+        geometry = v.Command.from_wire(case['setup'][5]).spec.geometry
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft() as draft:
+                draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:6]))
+                draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, name='Switcher',
+                    bone=case['setup'][1]['bone']['id'], placeholder=placeholder)),
+                    v.CommandCreateMeshUnder(under=v.ObjectAddress(kind=v.ObjectKind.SLOT, id=slot),
+                        spec=v.MeshCreateSpec(id=right, name='Inactive endpoint', geometry=geometry)),
+                    v.CommandBindMatchedGlueVertices(mesh_a=left, mesh_b=right,
+                        vertices_a=(42,), vertices_b=(42,)),
+                    v.CommandRig(edit=v.RigEditSetSlotPlaceholder(slot=slot, placeholder=None)))
+            def sample():
+                with session.samples(v.SampleRequest(input=v.SampleInputParameters(values=({},)))) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        drawables = json.loads(blob.read(0, blob.length))['frames'][0]['geometry']['drawables']
+                self.assertFalse(next(d['enabled'] for d in drawables if d['id'] == right))
+                return next(d['positions'] for d in drawables if d['id'] == left)
+            before = sample()
+            with session.draft() as draft:
+                draft.apply(v.CommandDisplaceMeshPose(parameter_values={}, targets=(
+                    v.MeshPoseDisplacement(mesh=left, target=v.ShapeTargetBase(),
+                                           updates=((42, v.Vec2(x=1, y=0)),)),)))
+            after = sample()
+            self.assertEqual(after[0], dict(x=before[0]['x'] + 1, y=before[0]['y']))
+            self.assertEqual(after[1:], before[1:])
+            session.undo()
+            self.assertEqual(sample(), before)
+
+    def test_cross_bone_control_shape_dependencies(self):
+        import json
+        case = json.loads((ROOT / 'fixtures/sparse-weights.json').read_text())
+        owner, driver = (c['bone']['id'] for c in case['setup'] if c['command'] == 'create_bone')
+        slot, parameter, active, zero = (str(uuid4()) for _ in range(4))
+        point = v.Vec2(x=1, y=2)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft() as draft:
+                draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:3]))
+                draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=owner,
+                    name='Control slot', placeholder=str(uuid4()))))
+                for identity, weight in ((active, 1), (zero, 0)):
+                    influences = tuple(v.MeshSkinInfluence(id=i, bind=v.BoneInfluence(
+                        bone_id=bone, local=point, weight=w))
+                        for i, (bone, w) in enumerate(((driver, weight), (owner, 1 - weight))))
+                    shape = v.ControlShape(vertex_ids=(42,), vertices=(point,),
+                        kind=v.ControlKindPoint(rotation=0), skinning=v.MeshSkinning(vertices=(
+                            v.MeshSkinVertex(vertex_id=42, influences=influences),)))
+                    draft.apply(v.CommandRig(edit=v.RigEditCreateControlShape(
+                        id=identity, name='Point', slot=slot, shape=shape)))
+                draft.apply(v.CommandCreateParameter(spec=v.ParameterCreateSpec(
+                    id=parameter, name='Driver', minimum=0, maximum=1, default_value=0)),
+                    v.CommandEditParameterKeyforms(targets=(driver,), parameter=parameter, value=0,
+                        action=v.ParameterKeyformAction.ADD_ENDPOINTS))
+            report = session.query(v.QueryBoneReparentDependencies(bone=driver)).value
+            edges = {(e['source']['id'], e['relation']) for e in report['evidence'] if e['target']['id'] == driver}
+            self.assertIn((active, 'skinning'), edges)
+            self.assertIn((zero, 'reference'), edges)
+            paths = session.query(v.QueryParameterInfluences(parameter=parameter, offset=0, limit=32)).value
+            self.assertEqual({p['nodes'][-1]['id'] for p in paths['paths']}, {driver, active})
+
+    def test_padding_rejects_image_used_only_by_another_mesh_sequence(self):
+        import json
+        fixture = ROOT / 'fixtures/spine_compat/dating'
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'sequence.json'
+            source = json.loads((fixture / 'timed-tracks.json').read_text())
+            source['skeleton']['images'] = '.'
+            path.write_text(json.dumps(source))
+            for name in ('tile0.png', 'tile1.png'):
+                (path.parent / name).write_bytes((fixture / 'tile.png').read_bytes())
+            session = runtime.sessions.create()
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            def collection(kind):
+                return session.query(v.QueryCollection(kind=kind, offset=0, limit=16))
+            sequence = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
+                            if slot.members)
+            target = str(uuid4())
+            original, = collection(v.ObjectKind.MESH).records(v.Mesh)
+            asset = sequence.frames[1].asset
+            self.assertNotEqual(asset, sequence.frames[sequence.setup].asset)
+            geometry = v.MeshGeometry(vertex_ids=original.vertex_ids, positions=original.base_positions,
+                                      uvs=original.uvs, triangles=original.triangles)
+            with session.draft() as draft:
+                draft.apply(v.CommandCreateMeshUnder(under=v.ObjectAddress(kind=v.ObjectKind.PART,
+                    id=original.part_id), spec=v.MeshCreateSpec(id=target, name='Pad me',
+                    texture_asset_id=asset, geometry=geometry)))
+            before = session.info()
+            assets = collection(v.ObjectKind.ASSET)
+            with self.assertRaises(zipzi.SdkFailure) as error, session.draft() as draft:
+                draft.apply(v.CommandPadMeshTexture(mesh=target, margins=(2, 0, 0, 0)))
+            self.assertEqual(error.exception.code, 'SHARED_TEXTURE')
+            self.assertEqual(collection(v.ObjectKind.ASSET), assets)
+            self.assertEqual(session.info(), before)
+            # The sequence mesh owns its setup page. Its own frame follows the new UVs.
+            with session.draft() as draft:
+                draft.apply(v.CommandPadMeshTexture(mesh=original.id, margins=(2, 0, 0, 0)))
+            updated = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
+                           if slot.members)
+            mesh = next(m for m in collection(v.ObjectKind.MESH).records(v.Mesh) if m.id == original.id)
+            self.assertNotEqual(mesh.uvs, original.uvs)
+            self.assertEqual(updated.frames[sequence.setup].uvs, mesh.uvs)
+            self.assertEqual(updated.frames[1], sequence.frames[1])
 
     def test_static_and_playback_diagnostics_preserve_track_identity(self):
         from zipzi.docs import recipes

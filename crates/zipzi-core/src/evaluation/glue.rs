@@ -10,7 +10,7 @@ pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &EvaluationLayout,
     state: &mut EvalContext<'_>,
-    inactive_meshes: &[bool],
+    rig: Option<&crate::skeleton::PreparedRig>,
 ) -> Status {
     // Apply Glues across transformed mesh positions (before canvas Y-reversal, matching PurismCore)
     let glue_order = doc.glue_order();
@@ -67,9 +67,10 @@ pub(super) fn evaluate(
                     None => continue,
                 };
 
-                if !inactive_meshes.is_empty()
-                    && (inactive_meshes[slot_a] || inactive_meshes[slot_b])
-                {
+                if rig.is_some_and(|rig| {
+                    let selected = &state.frame.slot_members;
+                    !rig.mesh_is_active(slot_a, selected) || !rig.mesh_is_active(slot_b, selected)
+                }) {
                     continue;
                 }
                 for (pair, slots) in glue.pairs.iter().zip(&prepared.glue_vertices[glue_slot]) {

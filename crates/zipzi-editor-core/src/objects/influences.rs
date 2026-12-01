@@ -1,6 +1,7 @@
 //! Direct parameter targets and transitive deformation/Glue influence paths.
-use super::{ObjectIndex, ObjectRef, RelationKind};
-use std::collections::{HashMap, HashSet};
+use super::{ObjectIndex, ObjectRef};
+use std::collections::HashSet;
+use zipzi_sdk::dependencies::ParameterInfluenceIndex;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InfluencePath {
@@ -35,28 +36,14 @@ impl ParameterBindings {
 impl ObjectIndex {
     pub(super) fn build_influences(
         &mut self,
-        model: &zipzi_core::state::DocumentState,
+        influences: ParameterInfluenceIndex,
         previous: Option<&ObjectIndex>,
     ) {
-        let mut children: HashMap<ObjectRef, Vec<ObjectRef>> = HashMap::new();
-        for e in &self.relations {
-            if matches!(e.kind, RelationKind::DeformParent | RelationKind::Skinning) {
-                children
-                    .entry(e.target.clone())
-                    .or_default()
-                    .push(e.source.clone());
-            } else if matches!(e.kind, RelationKind::GlueA | RelationKind::GlueB) {
-                children
-                    .entry(e.source.clone())
-                    .or_default()
-                    .push(e.target.clone());
-            }
-        }
-        let mut shared = None;
         let structure = std::sync::Arc::make_mut(&mut self.structure);
         // Sample coordinates do not affect ancestry. Keep each parameter's paths
         // while its drivers, their targets and the traversal order are unchanged.
-        let previous = previous.filter(|index| index.structure.influence_children == children);
+        let previous =
+            previous.filter(|index| index.structure.influences.same_geometry(&influences));
         for (id, p) in &mut structure.parameters {
             if let Some(index) = previous {
                 let old = index.parameter(id);
@@ -73,10 +60,7 @@ impl ObjectIndex {
                     continue;
                 }
             }
-            let index = shared.get_or_insert_with(|| {
-                zipzi_sdk::dependencies::ParameterInfluenceIndex::new(model)
-            });
-            let report = index.paths(id, 0, 65_536);
+            let report = influences.paths(id, 0, 65_536);
             p.truncated = report.truncated;
             p.indirect = report
                 .paths
@@ -93,6 +77,6 @@ impl ObjectIndex {
                 .collect::<Vec<_>>()
                 .into();
         }
-        structure.influence_children = children;
+        structure.influences = influences;
     }
 }

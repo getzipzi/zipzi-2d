@@ -2,7 +2,7 @@ pub mod archive;
 pub use archive::{LoadedProject, ProjectIo, ProjectLoadStats, ProjectMetadata};
 mod atlas;
 mod padding;
-pub use padding::pad_texture_rgba;
+pub use padding::{pad_texture_rgba, PaddedTexture};
 mod export_preflight;
 pub use export_preflight::*;
 pub mod cdi;

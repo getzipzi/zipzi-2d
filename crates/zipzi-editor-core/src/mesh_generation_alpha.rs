@@ -9,7 +9,7 @@ use zipzi_core::Vec2;
 pub(super) fn pad_texture(
     texture: &crate::SceneTexture,
     geometry: &mut MeshGeometry,
-) -> Result<Option<crate::SceneTexture>> {
+) -> Result<Option<zipzi_project::PaddedTexture>> {
     let (w, h) = (texture.width as f64, texture.height as f64);
     let mut bounds = [0.0_f64, 0.0, w, h];
     for uv in &geometry.uvs {
@@ -31,35 +31,23 @@ pub(super) fn pad_texture(
         pad(bounds[2] - w),
         pad(bounds[3] - h),
     ];
-    pad_texture_edges(texture, geometry, [left, top, right, bottom])
-}
 
-/// Extend the image with transparent pixels and keep every UV on the same texel.
-pub(crate) fn pad_texture_edges(
-    texture: &crate::SceneTexture,
-    geometry: &mut MeshGeometry,
-    [left, top, right, bottom]: [u32; 4],
-) -> Result<Option<crate::SceneTexture>> {
     let input = zipzi_project::TextureData {
         width: texture.width,
         height: texture.height,
         rgba: texture.rgba.clone(),
         cache_key: texture.cache_key.clone(),
     };
-    Ok(zipzi_project::pad_texture_rgba(
+    let padded = zipzi_project::PaddedTexture::new(
         &input,
-        &mut geometry.uvs,
         [left, top, right, bottom],
         usize::MAX,
         &Default::default(),
-    )?
-    .map(|t| crate::SceneTexture {
-        asset_id: texture.asset_id.clone(),
-        width: t.width,
-        height: t.height,
-        rgba: t.rgba,
-        cache_key: t.cache_key,
-    }))
+    )?;
+    if let Some(p) = &padded {
+        p.remap_uvs(&mut geometry.uvs)?;
+    }
+    Ok(padded)
 }
 
 #[derive(Clone, Copy, Debug)]

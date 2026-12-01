@@ -71,18 +71,50 @@ pub fn evaluated_glue_intensity(
 }
 
 /// Values are the evaluated parameters of the displayed frame. Disabled scene
-/// relationships and incomplete pairs are excluded, just as in frame evaluation.
+/// relationships and inactive Slot endpoints are excluded as in forward evaluation.
+/// Pass the displayed frame's Slot members, or None for a parameter-only authoring pose.
 pub fn evaluated_glue_operations(
-    doc: &impl EvaluationModel,
+    doc: &crate::state::DocumentState,
     values: &PreviewValues,
-) -> Vec<GlueOperation> {
-    let projection = doc.scene_projection();
+    slot_members: Option<&[Option<usize>]>,
+) -> Result<Vec<GlueOperation>, crate::Status> {
+    if doc.glue_order().is_empty() {
+        return Ok(Vec::new());
+    }
+    let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
+    let layout = &prepared.layout;
+    let setup;
+    let selected = match (&prepared.rig, slot_members) {
+        (Some(rig), None) => {
+            setup = rig.slot_members(None, &[])?;
+            &setup
+        }
+        (_, Some(selected)) => selected,
+        (None, None) => &[][..],
+    };
+    if doc
+        .rig()
+        .is_some_and(|rig| rig.slots.len() != selected.len())
+    {
+        return Err(crate::Status::error(
+            "INVALID_SLOT_SELECTION",
+            "Slot count differs from the evaluated rig",
+        ));
+    }
+    let projection = &layout.scene;
     let mut result = Vec::new();
     for id in doc.glue_order() {
         if !projection.glue_slots.contains_key(id) {
             continue;
         }
         let glue = doc.get_glue(id).unwrap();
+        if prepared.rig.as_ref().is_some_and(|rig| {
+            [&glue.mesh_a_id, &glue.mesh_b_id]
+                .iter()
+                .any(|id| !rig.mesh_is_active(layout.meshes[id.as_str()], selected))
+        }) {
+            continue;
+        }
         let intensity = evaluated_glue_intensity(doc, values, glue);
         if intensity <= 0. {
             continue;
@@ -104,5 +136,5 @@ pub fn evaluated_glue_operations(
             });
         }
     }
-    result
+    Ok(result)
 }

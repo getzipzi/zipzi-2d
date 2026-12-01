@@ -45,7 +45,7 @@ pub(crate) fn skin_bases(
         .zip(prepared.bind_worlds())
         .map(|(bone, world)| (bone.id.as_str(), world))
         .collect();
-    let vertices: HashMap<_, _> = skinning.vertices.iter().map(|v| (v.vertex_id, v)).collect();
+    let vertices = skinning.vertices_by_id();
     let per_vertex = |id: &u32| {
         zipzi_core::evaluation::pose_edit::skin_edit_basis(vertices[id], |bone| {
             Some((**reference.get(bone)?, *scene.skeleton.worlds.get(bone)?))

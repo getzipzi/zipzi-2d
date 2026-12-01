@@ -1,6 +1,37 @@
 //! Immutable native inspection projections; identities remain stable domain IDs.
 use super::*;
 impl DocumentState {
+    /// A texture edit also affects every sequence frame that samples this image.
+    pub fn check_mesh_texture_ownership(&self, mesh: &Mesh) -> Result<(), Status> {
+        let shared = self
+            .mesh_order()
+            .iter()
+            .filter(|id| *id != &mesh.id)
+            .any(|id| {
+                self.mesh(id)
+                    .is_some_and(|other| other.texture_asset_id == mesh.texture_asset_id)
+            })
+            || self
+                .rig()
+                .into_iter()
+                .flat_map(|rig| rig.members())
+                .filter(|member| member.target_id() != mesh.id)
+                .any(|member| {
+                    member.sequence().is_some_and(|seq| {
+                        seq.frames.iter().any(|frame| {
+                            mesh.texture_asset_id.resolved_id() == Some(frame.asset.as_str())
+                        })
+                    })
+                });
+        if shared {
+            return Err(Status::error(
+                "SHARED_TEXTURE",
+                "Mesh Edit requires an independent source image",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn parameter_group_for(&self, id: &str) -> Option<&str> {
         self.display_info().parameters.iter().flatten()
             .find(|entry| matches!(entry, CdiParameterEntry::Resolved { parameter_id, .. } if parameter_id == id))

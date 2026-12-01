@@ -52,7 +52,7 @@ struct ObjectStructure {
     incoming: HashMap<ObjectRef, Vec<usize>>,
     binding_slots: HashMap<ObjectRef, usize>,
     parameters: HashMap<String, ParameterBindings>,
-    influence_children: HashMap<ObjectRef, Vec<ObjectRef>>,
+    influences: zipzi_sdk::dependencies::ParameterInfluenceIndex,
 }
 impl ObjectIndex {
     /// A manual topology transfer preserves objects, bindings and relationships.

@@ -3,7 +3,7 @@ use zipzi_contract::kernel_commands::MeshBindingEdit;
 use zipzi_core::{
     document::{DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit},
     evaluation::{authoring_mesh_positions, mesh_binding_pose, EvaluationModel},
-    skeleton::{weights::*, BoneWorld, MeshSkinVertex, MeshSkinning},
+    skeleton::{weights::*, BoneWorld, MeshSkinInfluence, MeshSkinVertex, MeshSkinning},
     PreviewValues, VertexId,
 };
 
@@ -106,6 +106,13 @@ impl Commands<'_> {
             let mesh = source
                 .mesh(id)
                 .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+            control.check()?;
+            let mut budget = limits.max_workspace_bytes;
+            let n = mesh.vertex_ids.len();
+            charge_binding(
+                &mut budget,
+                n.saturating_mul(72 + size_of::<MeshSkinVertex>()),
+            )?;
             let first = mesh.skinning.is_none();
             let ids: Vec<&str> = match &edit {
                 MeshBindingEdit::Bind { bones } => bones.iter().map(String::as_str).collect(),
@@ -129,6 +136,32 @@ impl Commands<'_> {
                     "Expected distinct bones in the mesh's Part",
                 ));
             }
+            let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
+            if auto {
+                charge_binding(
+                    &mut budget,
+                    n.saturating_mul(ids.len())
+                        .saturating_mul(12)
+                        .saturating_add(mesh.triangles.len().saturating_mul(48)),
+                )?;
+            }
+            // The first write to SharedVec copies every existing influence and bone ID,
+            // including vertices outside an Auto selection.
+            if let Some(skin) = &mesh.skinning {
+                for vertex in &skin.vertices {
+                    control.check()?;
+                    charge_binding(
+                        &mut budget,
+                        vertex
+                            .influences
+                            .len()
+                            .saturating_mul(size_of::<MeshSkinInfluence>()),
+                    )?;
+                    for influence in &vertex.influences {
+                        charge_binding(&mut budget, influence.bind.bone_id.len())?;
+                    }
+                }
+            }
             let slots: HashMap<_, _> = mesh
                 .vertex_ids
                 .iter()
@@ -148,22 +181,11 @@ impl Commands<'_> {
                 }
                 _ => None,
             };
-            control.check()?;
-            if first || matches!(edit, MeshBindingEdit::Auto { .. }) {
-                let per_vertex = ids.len().saturating_mul(12).saturating_add(72);
-                if mesh
-                    .vertex_ids
-                    .len()
-                    .saturating_mul(per_vertex)
-                    .saturating_add(mesh.triangles.len().saturating_mul(48))
-                    > limits.max_workspace_bytes
-                {
-                    return Err(Status::error(
-                        "AUTHORING_MEMORY_LIMIT",
-                        "Automatic weighting exceeds conversion workspace",
-                    ));
-                }
-            }
+            let update = matches!(edit, MeshBindingEdit::Update);
+            let extend = !update
+                || !source
+                    .slot_member(id)
+                    .is_some_and(|(_, m)| source.member_has_animated_positions(m));
             let (points, worlds) = mesh_binding_pose(&source, id, values)?;
             let rig = source
                 .prepared_rig()
@@ -189,7 +211,6 @@ impl Commands<'_> {
                     tip: world.point([f64::from(record.bone.length), 0.]),
                 });
             }
-            let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
             let weights = if auto {
                 let segments: Vec<_> = bones.iter().map(|b| (b.world.origin, b.tip)).collect();
                 Some(automatic_weights_with_control(
@@ -223,11 +244,6 @@ impl Commands<'_> {
                 .mesh(id)
                 .ok_or_else(|| Status::error("MISSING_MESH", id))?;
             let authored = authoring_mesh_positions(&candidate, id, values)?;
-            let update = matches!(edit, MeshBindingEdit::Update);
-            let extend = !update
-                || !source
-                    .slot_member(id)
-                    .is_some_and(|(_, m)| source.member_has_animated_positions(m));
             let mut skin = mesh
                 .skinning
                 .as_deref()
@@ -265,6 +281,7 @@ impl Commands<'_> {
                     update,
                     extend,
                     weights.as_ref().map(|w| w[i].as_slice()),
+                    &mut budget,
                 )?;
             }
             if mesh.skinning.as_deref() != Some(&skin) {
@@ -273,6 +290,16 @@ impl Commands<'_> {
             Ok(())
         })
     }
+}
+
+fn charge_binding(remaining: &mut usize, bytes: usize) -> Result<(), Status> {
+    *remaining = remaining.checked_sub(bytes).ok_or_else(|| {
+        Status::error(
+            "AUTHORING_MEMORY_LIMIT",
+            "Mesh binding exceeds conversion workspace",
+        )
+    })?;
+    Ok(())
 }
 
 fn record_vertex(
@@ -284,6 +311,7 @@ fn record_vertex(
     update: bool,
     extend: bool,
     weights: Option<&[f32]>,
+    budget: &mut usize,
 ) -> Result<(), Status> {
     let mut totals = vec![0.; bones.len()];
     let mut first = vec![None; bones.len()];
@@ -309,6 +337,16 @@ fn record_vertex(
         }
     }
     if extend {
+        // Charge only genuinely absent bones. Existing zero weights and repeated
+        // influences retain their IDs and do not require new storage.
+        let mut count = 0;
+        for (slot, bone) in first.iter().zip(bones) {
+            if slot.is_none() {
+                charge_binding(budget, size_of::<MeshSkinInfluence>() + bone.id.len())?;
+                count += 1;
+            }
+        }
+        vertex.influences.reserve_exact(count);
         let mut next = vertex.influences.len();
         let missing = first.iter_mut().zip(bones).filter_map(|(slot, bone)| {
             if slot.is_some() {
@@ -372,6 +410,43 @@ mod tests {
             })
             .unwrap();
         session.publish(draft.prepare("fixture").unwrap()).unwrap();
+        let before = session.snapshot().content_id();
+        let mesh = session.snapshot().document().mesh(&case.mesh).unwrap();
+        // The existing skin fits this budget exactly. Both edits need new sparse records.
+        let workspace = mesh.vertex_ids.len() * (72 + size_of::<MeshSkinVertex>())
+            + mesh
+                .skinning
+                .as_ref()
+                .unwrap()
+                .vertices
+                .iter()
+                .flat_map(|v| &v.influences)
+                .map(|i| size_of::<MeshSkinInfluence>() + i.bind.bone_id.len())
+                .sum::<usize>();
+        for edit in [
+            MeshBindingEdit::Bind {
+                bones: vec![case.bone.clone()],
+            },
+            MeshBindingEdit::Update,
+        ] {
+            let mut draft = session.begin_draft();
+            let error = draft
+                .batch(draft.source(), |c| {
+                    c.edit_mesh_binding(
+                        &case.mesh,
+                        edit,
+                        &Default::default(),
+                        ConversionLimits {
+                            max_workspace_bytes: workspace,
+                            ..Default::default()
+                        },
+                        &Default::default(),
+                    )
+                })
+                .unwrap_err();
+            assert_eq!(error.code, "AUTHORING_MEMORY_LIMIT");
+            assert_eq!(session.snapshot().content_id(), before);
+        }
         let mut draft = session.begin_draft();
         draft
             .batch(draft.source(), |c| {

@@ -64,13 +64,7 @@ impl Document {
         let mesh = model
             .mesh(&object.id)
             .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
-        ensure!(
-            !self.session.mesh_ids().iter().any(|id| id != &object.id
-                && model
-                    .mesh(id)
-                    .is_some_and(|other| other.texture_asset_id == mesh.texture_asset_id)),
-            "Mesh Edit requires an independent source image"
-        );
+        model.check_mesh_texture_ownership(mesh)?;
         let texture = self
             .textures
             .get(&mesh.texture_asset_id)

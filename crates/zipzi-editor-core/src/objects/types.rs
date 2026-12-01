@@ -183,6 +183,30 @@ pub struct Relation {
     pub kind: RelationKind,
     pub detail: String,
 }
+impl From<zipzi_sdk::dependencies::DependencyRelation> for RelationKind {
+    fn from(relation: zipzi_sdk::dependencies::DependencyRelation) -> Self {
+        use zipzi_sdk::dependencies::DependencyRelation as R;
+        match relation {
+            R::DeformParent => Self::DeformParent,
+            R::RigParent => Self::RigParent,
+            R::Skinning => Self::Skinning,
+            R::DrawMember => Self::DrawMember,
+            R::Mask => Self::Mask,
+            R::HitArea => Self::HitArea,
+            R::Reference => Self::ReferenceTarget,
+            R::GlueA => Self::GlueA,
+            R::GlueB => Self::GlueB,
+            R::BindingTarget => Self::BindingTarget,
+            R::BlendTarget => Self::BlendTarget,
+            R::ParameterAxis => Self::ParameterAxis,
+            R::MotionWrites => Self::MotionWrites,
+            R::Contains => Self::Contains,
+            R::Resource => Self::Resource,
+            R::ExpressionWrites => Self::ExpressionWrites,
+        }
+    }
+}
+
 impl RelationKind {
     pub fn label(self, incoming: bool) -> &'static str {
         use RelationKind::*;

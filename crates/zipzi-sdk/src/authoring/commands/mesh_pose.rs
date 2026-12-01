@@ -114,7 +114,7 @@ impl Commands<'_> {
                 .iter()
                 .map(|(_, v)| v.x.hypot(v.y))
                 .fold(0., f32::max);
-            let operations = evaluation::evaluated_glue_operations(&doc, &values);
+            let operations = evaluation::evaluated_glue_operations(&doc, &values, None)?;
             let solved = GlueInverse::with_budget(&operations, limits.max_workspace_bytes, || {
                 control.check()
             })?
@@ -133,6 +133,7 @@ impl Commands<'_> {
                     .collect();
                 let local = evaluation::authoring_mesh_positions(&doc, id, &values)?;
                 let parent = MeshParentSpace::new(&doc, mesh.parent(), &values)?;
+                let skin_vertices = mesh.skinning.as_ref().map(|skin| skin.vertices_by_id());
                 let mut bones = HashMap::new();
                 if mesh.skinning.is_some() {
                     let (_, posed) = evaluation::mesh_binding_pose(&doc, id, &values)?;
@@ -157,9 +158,9 @@ impl Commands<'_> {
                     if delta.x.hypot(delta.y) / weight > maximum / MIN_EDIT_GAIN as f32 + 0.001 {
                         return Err(error("WEAK_EDIT_INFLUENCE", &vertex.to_string()));
                     }
-                    let change = if let Some(skin) = &mesh.skinning {
-                        let v = skin
-                            .vertex(*vertex)
+                    let change = if let Some(vertices) = &skin_vertices {
+                        let v = vertices
+                            .get(vertex)
                             .ok_or_else(|| error("MISSING_SKIN_VERTEX", &vertex.to_string()))?;
                         let basis = skin_edit_basis(v, |id| bones.get(id).copied());
                         let [x, y] = basis
