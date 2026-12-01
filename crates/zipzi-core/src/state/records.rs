@@ -137,26 +137,31 @@ impl<T: PartialEq, Cache: Default> Records<T, Cache> {
         if touched.is_empty() {
             return false;
         }
-        let start = writes.len();
-        for id in touched {
-            let before = base.get(&id);
-            let after = self.get(&id);
-            let change = match (before, after) {
-                (None, Some(_)) => Some(RecordChange::Created),
-                (Some(_), None) => Some(RecordChange::Deleted),
-                (Some(before), Some(after)) if before != after => Some(RecordChange::Replaced),
-                _ => None,
-            };
-            if let Some(change) = change {
-                writes.push(RecordWrite { domain, id, change });
-            } else if let Some(original) = base.values.get(&id) {
-                // Reverted records recover their original sharing even when
-                // another record in this batch has a net change.
-                Arc::make_mut(&mut self.values).insert(id, original.clone());
+        // Reordering only detaches the order vector. The shared directory
+        // already proves that every record is unchanged.
+        if !Arc::ptr_eq(&self.values, &base.values) {
+            let start = writes.len();
+            for id in touched {
+                let before = base.get(&id);
+                let after = self.get(&id);
+                let change = match (before, after) {
+                    (None, Some(_)) => Some(RecordChange::Created),
+                    (Some(_), None) => Some(RecordChange::Deleted),
+                    (Some(before), Some(after)) if std::ptr::eq(before, after) => continue,
+                    (Some(before), Some(after)) if before != after => Some(RecordChange::Replaced),
+                    _ => None,
+                };
+                if let Some(change) = change {
+                    writes.push(RecordWrite { domain, id, change });
+                } else if let Some(original) = base.values.get(&id) {
+                    // Reverted records recover their original sharing even when
+                    // another record in this batch has a net change.
+                    Arc::make_mut(&mut self.values).insert(id, original.clone());
+                }
             }
-        }
-        if writes.len() == start {
-            self.values = base.values.clone();
+            if writes.len() == start {
+                self.values = base.values.clone();
+            }
         }
         let order_changed = !Arc::ptr_eq(&self.order, &base.order) && self.order != base.order;
         if !order_changed {
@@ -171,3 +176,32 @@ impl<T: Clone, Cache: Default> Records<T, Cache> {
         self.values_mut().get_mut(id).map(Arc::make_mut)
     }
 }
+
+// Content stores a distinct Records<T, Cache> type for each domain. Dispatch
+// operations that need the typed collection through one exhaustive mapping.
+macro_rules! with_record_field {
+    ($domain:expr, $visit:ident) => {
+        match $domain {
+            RecordDomain::Asset => $visit!(assets),
+            RecordDomain::Parameter => $visit!(parameters),
+            RecordDomain::Part => $visit!(parts),
+            RecordDomain::Transform => $visit!(transforms),
+            RecordDomain::Mesh => $visit!(meshes),
+            RecordDomain::Binding => $visit!(bindings),
+            RecordDomain::SceneBinding => $visit!(scene_bindings),
+            RecordDomain::BlendKeyTable => $visit!(blend_key_tables),
+            RecordDomain::BlendConstraint => $visit!(blend_constraints),
+            RecordDomain::BlendBinding => $visit!(blend_bindings),
+            RecordDomain::Glue => $visit!(glues),
+            RecordDomain::Offscreen => $visit!(offscreens),
+            RecordDomain::Expression => $visit!(expressions),
+            RecordDomain::Motion => $visit!(motions),
+            RecordDomain::Bone => $visit!(bones),
+            RecordDomain::Slot => $visit!(slots),
+            RecordDomain::Skin => $visit!(skins),
+            RecordDomain::SkeletalConstraint => $visit!(skeletal_constraints),
+            RecordDomain::DrawingGroup => $visit!(drawing_groups),
+        }
+    };
+}
+pub(super) use with_record_field;

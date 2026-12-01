@@ -1,14 +1,11 @@
 //! Framework-compatible fixed-step physics state for detached previews.
-use crate::parameter_values::set_value;
-use std::collections::BTreeMap;
+mod solver;
 
+use crate::parameter_values::set_value;
 use crate::AnimationError;
-use std::sync::Arc;
-use zipzi_core::physics::{PhysicsAxis, PhysicsInput, PhysicsOutput, PhysicsRange, PhysicsSetting};
-use zipzi_core::{
-    state::DocumentState,
-    state::{ExecutablePhysics, PhysicsProjection},
-};
+use solver::write_output;
+use std::{collections::BTreeMap, sync::Arc};
+use zipzi_core::state::{DocumentState, PhysicsProjection};
 
 #[derive(Clone, Copy, Default)]
 struct Vector {
@@ -383,31 +380,7 @@ impl PhysicsRuntime {
                 set_value(&mut self.input_cache, id, blended);
             }
             for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-                rig.previous.clone_from(&rig.current);
-                rig.inputs.clear();
-                rig.inputs.extend(setting.inputs.iter().map(|input| {
-                    asset
-                        .parameter_bindings
-                        .get(&input.source.id)
-                        .and_then(|id| self.parameter_cache.get(id))
-                        .copied()
-                        .unwrap_or(0.)
-                }));
-                let (translation, angle) =
-                    read_inputs(document, asset, setting, &self.parameter_cache);
-                let radian = (-angle).to_radians();
-                // Preserve Framework's in-place X update in the rotation.
-                let x = translation.x * radian.cos() - translation.y * radian.sin();
-                let y = x * radian.sin() + translation.y * radian.cos();
-                update_particles(setting, rig, Vector { x, y }, angle, step);
-                for (index, output) in setting.outputs.iter().enumerate() {
-                    if output.vertex_index == 0 {
-                        continue;
-                    }
-                    let value = output_value(output, &rig.particles);
-                    rig.current[index] = value;
-                    write_output(document, asset, output, value, &mut self.parameter_cache);
-                }
+                rig.step(document, asset, setting, &mut self.parameter_cache, step);
             }
             self.remaining -= step;
         }
@@ -454,215 +427,9 @@ impl PhysicsRuntime {
         self.input_cache = parameters.clone();
         self.initialized_inputs = true;
         for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-            rig.inputs.clear();
-            rig.inputs.extend(setting.inputs.iter().map(|input| {
-                asset
-                    .parameter_bindings
-                    .get(&input.source.id)
-                    .and_then(|id| parameters.get(id))
-                    .copied()
-                    .unwrap_or(0.)
-            }));
-            let (translation, angle) = read_inputs(document, asset, setting, parameters);
-            rig.input_angle = angle;
-            let radian = (-angle).to_radians();
-            let x = translation.x * radian.cos() - translation.y * radian.sin();
-            let y = x * radian.sin() + translation.y * radian.cos();
-            rig.particles[0].position = Vector { x, y };
-            let gravity = Vector {
-                x: angle.to_radians().sin(),
-                y: angle.to_radians().cos(),
-            }
-            .normalized();
-            for index in 1..rig.particles.len() {
-                let vertex = &setting.vertices[index];
-                let force = gravity
-                    .mul(vertex.acceleration)
-                    .normalized()
-                    .mul(vertex.radius);
-                let mut position = rig.particles[index - 1].position.add(force);
-                if position.x.abs() < 0.001 * setting.normalization.position.maximum {
-                    position.x = 0.0;
-                }
-                rig.particles[index].last_position = rig.particles[index].position;
-                rig.particles[index].position = position;
-                rig.particles[index].velocity = Vector::default();
-                rig.particles[index].last_gravity = gravity;
-            }
-            for (index, output) in setting.outputs.iter().enumerate() {
-                if output.vertex_index == 0 {
-                    continue;
-                }
-                let value = output_value(output, &rig.particles);
-                rig.current[index] = value;
-                rig.previous[index] = value;
-                rig.outputs[index] = write_output(document, asset, output, value, parameters);
-            }
+            rig.stabilize(document, asset, setting, parameters);
         }
     }
-}
-
-fn read_inputs(
-    document: &DocumentState,
-    asset: &ExecutablePhysics,
-    setting: &PhysicsSetting,
-    values: &BTreeMap<String, f32>,
-) -> (Vector, f32) {
-    let mut translation = Vector::default();
-    let mut angle = 0.0;
-    for input in &setting.inputs {
-        let Some(id) = asset.parameter_bindings.get(&input.source.id) else {
-            continue;
-        };
-        let Some(parameter) = document.parameter(id) else {
-            continue;
-        };
-        let value = values.get(id).copied().unwrap_or(parameter.default_value);
-        let range = if input.kind == PhysicsAxis::Angle {
-            setting.normalization.angle
-        } else {
-            setting.normalization.position
-        };
-        let normalized = normalize(value, parameter.minimum, parameter.maximum, range, input);
-        match input.kind {
-            PhysicsAxis::X => translation.x += normalized,
-            PhysicsAxis::Y => translation.y += normalized,
-            PhysicsAxis::Angle => angle += normalized,
-        }
-    }
-    (translation, angle)
-}
-
-fn normalize(
-    value: f32,
-    minimum: f32,
-    maximum: f32,
-    range: PhysicsRange,
-    input: &PhysicsInput,
-) -> f32 {
-    let value = value.clamp(minimum, maximum);
-    let middle = minimum + (maximum - minimum) / 2.0;
-    let deviation = value - middle;
-    let result = if deviation > 0.0 && maximum != middle {
-        deviation * ((range.maximum - range.default) / (maximum - middle)) + range.default
-    } else if deviation < 0.0 && minimum != middle {
-        deviation * ((range.minimum - range.default) / (minimum - middle)) + range.default
-    } else {
-        range.default
-    };
-    result * (if input.reflect { 1.0 } else { -1.0 }) * (input.weight / 100.0)
-}
-
-fn update_particles(
-    setting: &PhysicsSetting,
-    rig: &mut RigState,
-    translation: Vector,
-    angle: f32,
-    step: f32,
-) {
-    rig.input_angle = angle;
-    rig.particles[0].position = translation;
-    let gravity = Vector {
-        x: angle.to_radians().sin(),
-        y: angle.to_radians().cos(),
-    }
-    .normalized();
-    for index in 1..rig.particles.len() {
-        let vertex = &setting.vertices[index];
-        let previous = rig.particles[index - 1].position;
-        let particle = &mut rig.particles[index];
-        particle.last_position = particle.position;
-        let delay = vertex.delay * step * 30.0;
-        let mut direction = particle.position.sub(previous);
-        let radian = direction_radian(particle.last_gravity, gravity) / 5.0;
-        direction.x = radian.cos() * direction.x - direction.y * radian.sin();
-        direction.y = radian.sin() * direction.x + direction.y * radian.cos();
-        let force = gravity.mul(vertex.acceleration);
-        particle.position = previous
-            .add(direction)
-            .add(particle.velocity.mul(delay))
-            .add(force.mul(delay * delay));
-        particle.position = previous.add(
-            particle
-                .position
-                .sub(previous)
-                .normalized()
-                .mul(vertex.radius),
-        );
-        if particle.position.x.abs() < 0.001 * setting.normalization.position.maximum {
-            particle.position.x = 0.0;
-        }
-        if delay != 0.0 {
-            particle.velocity = particle
-                .position
-                .sub(particle.last_position)
-                .mul(vertex.mobility / delay);
-        }
-        particle.last_gravity = gravity;
-    }
-}
-
-fn direction_radian(from: Vector, to: Vector) -> f32 {
-    let mut result = to.y.atan2(to.x) - from.y.atan2(from.x);
-    while result < -std::f32::consts::PI {
-        result += std::f32::consts::TAU;
-    }
-    while result > std::f32::consts::PI {
-        result -= std::f32::consts::TAU;
-    }
-    result
-}
-
-fn output_value(output: &PhysicsOutput, particles: &[Particle]) -> f32 {
-    let index = output.vertex_index;
-    let translation = particles[index].position.sub(particles[index - 1].position);
-    let value = match output.kind {
-        PhysicsAxis::X | PhysicsAxis::Y => 0.0, // Framework TranslationScale is zero-initialized.
-        PhysicsAxis::Angle => {
-            let parent = if index >= 2 {
-                particles[index - 1]
-                    .position
-                    .sub(particles[index - 2].position)
-            } else {
-                Vector { x: 0.0, y: 1.0 }
-            };
-            direction_radian(parent, translation)
-        }
-    };
-    if output.reflect {
-        -value
-    } else {
-        value
-    }
-}
-
-fn write_output(
-    document: &DocumentState,
-    asset: &ExecutablePhysics,
-    output: &PhysicsOutput,
-    raw: f32,
-    values: &mut BTreeMap<String, f32>,
-) -> Option<PhysicsOutputSnapshot> {
-    let id = asset.parameter_bindings.get(&output.destination.id)?;
-    let parameter = document.parameter(id)?;
-    let value = (raw * output.scale).clamp(parameter.minimum, parameter.maximum);
-    let current = values.get(id).copied().unwrap_or(parameter.default_value);
-    let weight = output.weight / 100.0;
-    set_value(
-        values,
-        id,
-        if weight >= 1.0 {
-            value
-        } else {
-            current * (1.0 - weight) + value * weight
-        },
-    );
-    Some(PhysicsOutputSnapshot {
-        raw,
-        before: current,
-        after: values[id],
-        clamped: value != raw * output.scale,
-    })
 }
 
 #[cfg(test)]

@@ -587,282 +587,61 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
     }
     let mut before = Footprint::default();
     let mut next = Footprint::default();
-    let ids: Vec<_> = writes
-        .records
+    let mut by_domain: BTreeMap<RecordDomain, Vec<&str>> = BTreeMap::new();
+    for write in &writes.records {
+        by_domain.entry(write.domain).or_default().push(&write.id);
+    }
+    // An order-only edit has no record writes. Assets and parameters keep
+    // their order flags separately in WriteSet.
+    for domain in writes
+        .orders
         .iter()
-        .filter(|w| w.domain == RecordDomain::Asset)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.assets, &ids, &mut before);
-        records(&after.assets, &ids, &mut next);
+        .copied()
+        .chain([RecordDomain::Asset, RecordDomain::Parameter])
+    {
+        if writes.order_changed(domain) {
+            by_domain.entry(domain).or_default();
+        }
     }
-    if writes.order_changed(RecordDomain::Asset) {
-        base.assets.order_vec().retained(&mut before);
-        after.assets.order_vec().retained(&mut next);
+
+    for (domain, ids) in by_domain {
+        macro_rules! charge_collection {
+            ($field:ident) => {{
+                if !ids.is_empty() {
+                    records(&base.$field, &ids, &mut before);
+                    records(&after.$field, &ids, &mut next);
+                }
+                if writes.order_changed(domain) {
+                    base.$field.order_vec().retained(&mut before);
+                    after.$field.order_vec().retained(&mut next);
+                }
+            }};
+        }
+        records::with_record_field!(domain, charge_collection);
     }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Parameter)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.parameters, &ids, &mut before);
-        records(&after.parameters, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Parameter) {
-        base.parameters.order_vec().retained(&mut before);
-        after.parameters.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Part)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.parts, &ids, &mut before);
-        records(&after.parts, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Part) {
-        base.parts.order_vec().retained(&mut before);
-        after.parts.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Transform)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.transforms, &ids, &mut before);
-        records(&after.transforms, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Transform) {
-        base.transforms.order_vec().retained(&mut before);
-        after.transforms.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Mesh)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.meshes, &ids, &mut before);
-        records(&after.meshes, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Mesh) {
-        base.meshes.order_vec().retained(&mut before);
-        after.meshes.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Binding)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.bindings, &ids, &mut before);
-        records(&after.bindings, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Binding) {
-        base.bindings.order_vec().retained(&mut before);
-        after.bindings.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::SceneBinding)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.scene_bindings, &ids, &mut before);
-        records(&after.scene_bindings, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::SceneBinding) {
-        base.scene_bindings.order_vec().retained(&mut before);
-        after.scene_bindings.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::BlendKeyTable)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.blend_key_tables, &ids, &mut before);
-        records(&after.blend_key_tables, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::BlendKeyTable) {
-        base.blend_key_tables.order_vec().retained(&mut before);
-        after.blend_key_tables.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::BlendConstraint)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.blend_constraints, &ids, &mut before);
-        records(&after.blend_constraints, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::BlendConstraint) {
-        base.blend_constraints.order_vec().retained(&mut before);
-        after.blend_constraints.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::BlendBinding)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.blend_bindings, &ids, &mut before);
-        records(&after.blend_bindings, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::BlendBinding) {
-        base.blend_bindings.order_vec().retained(&mut before);
-        after.blend_bindings.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Glue)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.glues, &ids, &mut before);
-        records(&after.glues, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Glue) {
-        base.glues.order_vec().retained(&mut before);
-        after.glues.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Offscreen)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.offscreens, &ids, &mut before);
-        records(&after.offscreens, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Offscreen) {
-        base.offscreens.order_vec().retained(&mut before);
-        after.offscreens.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Expression)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.expressions, &ids, &mut before);
-        records(&after.expressions, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Expression) {
-        base.expressions.order_vec().retained(&mut before);
-        after.expressions.order_vec().retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Motion)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.motions, &ids, &mut before);
-        records(&after.motions, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Motion) {
-        base.motions.order_vec().retained(&mut before);
-        after.motions.order_vec().retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::SkinSettings) {
-        base.skin_settings.retained(&mut before);
-        after.skin_settings.retained(&mut next);
-    }
-    let ids: Vec<_> = writes
-        .records
-        .iter()
-        .filter(|w| w.domain == RecordDomain::Bone)
-        .map(|w| w.id.as_str())
-        .collect();
-    if !ids.is_empty() {
-        records(&base.bones, &ids, &mut before);
-        records(&after.bones, &ids, &mut next);
-    }
-    if writes.order_changed(RecordDomain::Bone) {
-        base.bones.order_vec().retained(&mut before);
-        after.bones.order_vec().retained(&mut next);
-    }
-    macro_rules! record_cost {
-        ($field:ident, $domain:ident) => {{
-            let domain = RecordDomain::$domain;
-            let ids: Vec<_> = writes
-                .records
-                .iter()
-                .filter(|w| w.domain == domain)
-                .map(|w| w.id.as_str())
-                .collect();
-            if !ids.is_empty() {
-                records(&base.$field, &ids, &mut before);
-                records(&after.$field, &ids, &mut next);
-            }
-            if writes.order_changed(domain) {
-                base.$field.order_vec().retained(&mut before);
-                after.$field.order_vec().retained(&mut next);
-            }
-        }};
-    }
-    record_cost!(slots, Slot);
-    record_cost!(skins, Skin);
-    record_cost!(skeletal_constraints, SkeletalConstraint);
-    record_cost!(drawing_groups, DrawingGroup);
-    if writes.root_changed(RootDomain::DisplayInfo) {
-        base.display_info.retained(&mut before);
-        after.display_info.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::HierarchyOrder) {
-        base.hierarchy_order.retained(&mut before);
-        after.hierarchy_order.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::EditorState) {
-        base.editor_state.retained(&mut before);
-        after.editor_state.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::MotionGroups) {
-        base.motion_groups.retained(&mut before);
-        after.motion_groups.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::MotionRoots) {
-        base.motion_roots.retained(&mut before);
-        after.motion_roots.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::Pose) {
-        base.pose.retained(&mut before);
-        after.pose.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::Physics) {
-        base.physics.retained(&mut before);
-        after.physics.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::MissingAttachments) {
-        base.missing_attachments.retained(&mut before);
-        after.missing_attachments.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::Model3Settings) {
-        base.model3_settings.retained(&mut before);
-        after.model3_settings.retained(&mut next);
-    }
-    if writes.root_changed(RootDomain::PackageAttachments) {
-        base.package_attachments.retained(&mut before);
-        after.package_attachments.retained(&mut next);
+
+    for root in &writes.roots {
+        macro_rules! charge_root {
+            ($field:ident) => {{
+                base.$field.retained(&mut before);
+                after.$field.retained(&mut next);
+            }};
+        }
+        match root {
+            RootDomain::SkinSettings => charge_root!(skin_settings),
+            RootDomain::DisplayInfo => charge_root!(display_info),
+            RootDomain::HierarchyOrder => charge_root!(hierarchy_order),
+            RootDomain::EditorState => charge_root!(editor_state),
+            RootDomain::MotionGroups => charge_root!(motion_groups),
+            RootDomain::MotionRoots => charge_root!(motion_roots),
+            RootDomain::Pose => charge_root!(pose),
+            RootDomain::Physics => charge_root!(physics),
+            RootDomain::MissingAttachments => charge_root!(missing_attachments),
+            RootDomain::Model3Settings => charge_root!(model3_settings),
+            RootDomain::PackageAttachments => charge_root!(package_attachments),
+            // The drawing-enabled flag is inline in Content.
+            RootDomain::DrawOrderGroups => {}
+        }
     }
     if !Arc::ptr_eq(&base.parameter_runtime_ids, &after.parameter_runtime_ids) {
         base.parameter_runtime_ids.retained(&mut before);

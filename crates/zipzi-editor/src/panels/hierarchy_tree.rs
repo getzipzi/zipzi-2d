@@ -2,6 +2,7 @@ mod filter;
 mod guides;
 mod locking;
 mod management;
+mod rows;
 mod selection;
 mod state_sweep;
 mod visibility;
@@ -113,6 +114,19 @@ mod tests {
 struct TreeViewState {
     collapsed: HashSet<String>,
     filter: TreeFilter,
+}
+
+impl TreeViewState {
+    fn collapsed_mut<'a>(
+        &'a mut self,
+        filtered: &'a mut HashSet<String>,
+    ) -> &'a mut HashSet<String> {
+        if self.filter.is_active() {
+            filtered
+        } else {
+            &mut self.collapsed
+        }
+    }
 }
 
 pub struct HierarchyTreePanel {
@@ -297,11 +311,7 @@ impl HierarchyTreePanel {
     }
 
     fn toggle_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
-        let collapsed = if self.view.filter.is_active() {
-            &mut self.filtered_collapsed
-        } else {
-            &mut self.view.collapsed
-        };
+        let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
         if !collapsed.insert(key.to_owned()) {
             collapsed.remove(key);
         }
@@ -320,11 +330,7 @@ impl HierarchyTreePanel {
                 }
             }
         }
-        let collapsed = if self.view.filter.is_active() {
-            &mut self.filtered_collapsed
-        } else {
-            &mut self.view.collapsed
-        };
+        let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
         collapsed.clear();
         if !expanded {
             collect(&self.nodes, collapsed);
@@ -652,11 +658,7 @@ impl Render for HierarchyTreePanel {
                 false
             }
             if let Some(r) = locate.as_ref().or(selected.as_ref()) {
-                let collapsed = if self.view.filter.is_active() {
-                    &mut self.filtered_collapsed
-                } else {
-                    &mut self.view.collapsed
-                };
+                let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
                 reveal(&self.nodes, r, collapsed);
             }
             if self.selection.cursor.is_none() {
@@ -700,461 +702,127 @@ impl Render for HierarchyTreePanel {
         });
         let rows = self.rows.clone();
         let panel = cx.entity();
-        let query = self.view.filter.query();
         let filtered = self.view.filter.is_active();
         thumbnails.update(cx, |cache, cx| cache.sync_document(target, window, cx));
+        let row_list = rows::TreeRows {
+            rows: rows.clone(),
+            document: target,
+            selections,
+            disabled,
+            filtered,
+            query: self.view.filter.query(),
+        };
         let theme = cx.theme().clone();
 
-        div().id(SharedString::from(format!("{prefix}-tree-panel")))
-        .map(|element| {
-            sorting::panel_actions(element, &self.sorting).key_context("ZipziPalette")
-        })
-        .test_support()
-        .size_full()
-        .min_h_0()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .bg(theme.background)
-        .text_color(theme.foreground)
-        .text_sm()
-        .track_focus(&self.focus)
-        .on_key_down(cx.listener(Self::tree_key_down))
-        .child(if rows.is_empty() {
-            div()
-                .id(SharedString::from(format!("{}-tree-empty", prefix)))
-                .test_support()
-                .p_4()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(if filtered {
-                    t!("editor.tree_no_matches")
-                } else if hierarchy == HierarchyKind::Bone {
-                    t!("editor.no_bones")
-                } else if hierarchy == HierarchyKind::Deformer {
-                    t!("editor.no_deformers")
-                } else {
-                    t!("editor.no_meshes")
-                })
-                .map(|element| management::root_menu(element, cx.weak_entity(), target))
-                .into_any_element()
-        } else {
-            sorting::scroll_area(
-                uniform_list(
-                    SharedString::from(format!("{prefix}-tree-scroll-area")),
-                    rows.len(),
-                    move |range, window, cx| {
-                        panel.update(cx, |this, cx| {
-                            let mesh_ids: Vec<_> = rows[range.clone()]
-                                .iter()
-                                .filter(|row| row.node.kind == TreeNodeKind::Mesh)
-                                .map(|row| row.node.id.as_str())
-                                .collect();
-                            let mut images = thumbnails
-                                .update(cx, |cache, cx| {
-                                    cache.request(&owner, &mesh_ids, window, cx)
-                                })
-                                .into_iter();
-                            let theme = cx.theme().clone();
-                            range
-                                .map(|index| {
-                                    let row = rows[index].clone();
-                                    let node = row.node;
-                                    let is_mesh = node.kind == TreeNodeKind::Mesh;
-                                    let thumbnail = if is_mesh {
-                                        images.next().flatten()
-                                    } else {
-                                        None
-                                    };
-                                    let reference = node.reference();
-                                    let reveal_badge = this.view.filter.reveal_kind.badge().filter(|_| {
-                                        filtered && reference.is_some()
-                                            && this.view.filter.revealed == reference
-                                    });
-                                    let state_object = reference.as_ref().filter(|_| node.visible.is_some());
-                                    let lock_owner = this.owner.clone();
-                                    let locked =
-                                        reference.as_ref().is_some_and(|r| {
-                                            owner.read(cx).editor.document().is_some_and(|d| {
-                                                d.object_state_index().is_locked(r)
-                                            })
-                                        });
-                                    let sort_item = reference.as_ref().map(|object| SortItem::Tree {
-                                        projection:hierarchy.projection(), object:object.clone()
-                                    });
-                                    let panel = cx.weak_entity();
-                                    let expand_key = node_key(&node);
-                                    let expand: sorting::ExpandTarget = Rc::new(move |_, _, cx| {
-                                        _ = panel.update(cx, |this, cx| {
-                                            let collapsed = if this.view.filter.is_active() {
-                                                &mut this.filtered_collapsed
-                                            } else {
-                                                &mut this.view.collapsed
-                                            };
-                                            if collapsed.remove(&expand_key) {
-                                                this.rows_dirty = true;
-                                                cx.notify();
-                                            }
-                                        });
-                                    });
-                                    let is_selected =
-                                        reference.as_ref().is_some_and(|r| selections.contains(r));
-                                    let key = node_key(&node);
-                                    let is_collapsed = this.collapsed().contains(&key);
-                                    let id = node.id.clone();
-                                    let cursor = this.focus.is_focused(window)
-                                        && this.selection.cursor.as_ref() == Some(&key);
-                                    let icon_color = crate::theme::object_icon(node.kind, &theme);
-                                    let icon = if let Some(image) = thumbnail {
-                                        img(image).size_full().into_any_element()
-                                    } else if node.kind == TreeNodeKind::Skeletal(zipzi_editor_core::ObjectKind::Bone) {
-                                        bone_icon(
-                                            node.bone_icon.as_deref(),
-                                            node.bone_color.map_or(icon_color, |color| rgba(color).into()),
-                                            window,
-                                        )
-                                    } else {
-                                        match node.kind {
-                                            TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),
-                                            TreeNodeKind::Group | TreeNodeKind::Part => {
-                                                Icon::new(IconName::Folder)
-                                            }
-                                            TreeNodeKind::Skeletal(kind) => {
-                                                use zipzi_editor_core::ObjectKind as K;
-                                                Icon::new(match kind {
-                                                    K::Slot => IconName::CircleDot,
-                                                    K::Placeholder => IconName::SquareDashed,
-                                                    K::ControlShape => IconName::Image,
-                                                    _ => IconName::Layers,
-                                                })
-                                            }
-                                            TreeNodeKind::Offscreen => Icon::new(IconName::Layers),
-                                            TreeNodeKind::Mesh if node.region => Icon::new(IconName::Image),
-                                            TreeNodeKind::Mesh => Icon::new(IconName::Grid2x2),
-                                            TreeNodeKind::WarpDeformer => Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg")),
-                                            TreeNodeKind::RotationDeformer => Icon::default().data(include_bytes!("../../assets/icons/rotation-visible.svg")),
-                                        }.small().into_any_element()
-                                    };
-                                    let label = if node.name.is_empty() {
-                                        if is_mesh {
-                                            t!("editor.untitled_layer").into_owned()
-                                        } else {
-                                            node.id.clone()
-                                        }
-                                    } else {
-                                        node.name
-                                    };
-                                    let label = if !query.is_empty()
-                                        && highlight_ranges(&label, &query).is_empty()
-                                        && !highlight_ranges(&id, &query).is_empty()
-                                    {
-                                        format!("{label} · {id}")
-                                    } else {
-                                        label
-                                    };
-
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "{}-item-{key}",
-                                            prefix
-                                        )))
-                                        .group("layer-row")
-                                        .relative()
-                                        .flex()
-                                        .w_full()
-                                        .min_w_0()
-                                        .items_center()
-                                        .h(crate::ui::compact::rem(crate::ui::compact::ROW))
-                                        .pl(guides::indent(row.depth))
-                                        .pr_2()
-                                        .rounded_none()
-                                        .bg(if is_selected {
-                                            theme.primary.opacity(0.15)
-                                        } else {
-                                            gpui::transparent_black()
-                                        })
-                                        .hover(|style| {
-                                            style.bg(if is_selected {
-                                                theme.primary.opacity(0.22)
-                                            } else {
-                                                theme.muted.opacity(0.5)
-                                            })
-                                        })
-                                        .cursor_pointer()
-                                        .test_support()
-                                        .when_some(sort_item.clone(), |element, target_item| {
-                                            sorting::drop_target(
-                                                element,
-                                                &this.sorting,
-                                                target_item,
-                                                Some(expand.clone()),
-                                                cx,
-                                            )
-                                        })
-                                        .border_1()
-                                        .border_color(if cursor {
-                                            theme.primary
-                                        } else {
-                                            gpui::transparent_black()
-                                        })
-                                        .on_click(cx.listener({
-                                            let key = key.clone();
-                                            move |this, event: &ClickEvent, window, cx| {
-                                                if let Some(target) = target {
-                                                    this.select_row(
-                                                        target,
-                                                        &key,
-                                                        event.modifiers(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-                                            }
-                                        }))
-                                        .child(guides::lines(rows.clone(), index))
-                                        .child(
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "tree-expand-{key}"
-                                                )))
-                                                .test_support()
-                                                .w(crate::ui::compact::rem(guides::DISCLOSURE))
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    if row.has_children {
-                                                        this.toggle_expanded(&key, cx);
-                                                    }
-                                                }))
-                                                .text_color(theme.muted_foreground)
-                                                .when(row.has_children, |element| {
-                                                    element.child(
-                                                        Icon::new(if is_collapsed {
-                                                            IconName::ChevronRight
-                                                        } else {
-                                                            IconName::ChevronDown
-                                                        })
-                                                        .small(),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "{}-drag-{id}",
-                                                    prefix
-                                                )))
-                                                .test_support()
-                                                .h_full()
-                                                .flex()
-                                                .items_center()
-                                                .when_some(sort_item, |element, source| {
-                                                    sorting::drag_source(
-                                                        element,
-                                                        &this.sorting,
-                                                        target.unwrap(),
-                                                        source,
-                                                        label.clone(),
-                                                        !disabled && !locked,
-                                                    )
-                                                })
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(
-                                                    div()
-                                                        .id(SharedString::from(format!(
-                                                            "{}-icon-{id}",
-                                                            prefix
-                                                        )))
-                                                        .test_support()
-                                                        .mr_1p5()
-                                                        .size(crate::ui::compact::rem(20.))
-                                                        .flex_shrink_0()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .text_color(icon_color)
-                                                        .child(icon),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .id(SharedString::from(format!(
-                                                            "{}-label-{id}",
-                                                            prefix
-                                                        )))
-                                                        .test_support()
-                                                        .h_full()
-                                                        .flex()
-                                                        .items_center()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .text_xs()
-                                                        .text_ellipsis()
-                                                        .overflow_hidden()
-                                                        .text_color(if row.context_only {
-                                                            theme.muted_foreground
-                                                        } else {
-                                                            theme.foreground
-                                                        })
-                                                        .child(
-                                                            StyledText::new(label.clone()).with_highlights(
-                                                                highlight_ranges(&label, &query)
-                                                                    .into_iter()
-                                                                    .map(|range| {
-                                                                        (
-                                                                            range,
-                                                                            HighlightStyle {
-                                                                                font_weight: Some(
-                                                                                    FontWeight::SEMIBOLD,
-                                                                                ),
-                                                                                ..Default::default()
-                                                                            },
-                                                                        )
-                                                                    }),
-                                                            ),
-                                                        )
-                                                        .when_some(node.diagnostic, |this, d| {
-                                                            this.child(format!(" ⚠ {d}"))
-                                                        }),
-                                                ),
-                                        )
-                                        .when(node.slot_setup_active, |element| {
-                                            element.child(div().id(SharedString::from(format!("slot-active-{id}"))).test_support()
-                                                .child(Icon::new(IconName::Link).small())
-                                                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(
-                                                    t!("skeletal.slot_active_content").into_owned()
-                                                ).build(window, cx)))
-                                        })
-                                        .when_some(reveal_badge, |element, (id, label)| {
-                                            element.child(div().id(id).test_support().text_xs()
-                                                .text_color(theme.muted_foreground).child(t!(label)))
-                                        })
-                                        .when_some(state_object, |element, object| {
-                                            element.when_some(target, |element, target| {
-                                                let column = StateColumn::Visibility;
-                                                let button = visibility::button(
-                                                    this.owner.clone(),
-                                                    target,
-                                                    object.clone(),
-                                                    SharedString::from(format!(
-                                                        "{}-vis-{id}",
-                                                        prefix
-                                                    )),
-                                                    disabled,
-                                                    this.preview_state(column, index),
-                                                    cx,
-                                                );
-                                                element.child(this.state_control(
-                                                    target, column, index, disabled, button, cx,
-                                                ))
-                                            })
-                                        })
-                                        .when_some(state_object, |element, object| {
-                                            element.when_some(target, |element, target| {
-                                                let column = StateColumn::Lock;
-                                                let button = locking::button(
-                                                    lock_owner.clone(),
-                                                    target,
-                                                    object.clone(),
-                                                    SharedString::from(format!(
-                                                        "{}-lock-{id}",
-                                                        prefix
-                                                    )),
-                                                    disabled,
-                                                    this.preview_state(column, index),
-                                                    cx,
-                                                );
-                                                element.child(this.state_control(
-                                                    target, column, index, disabled, button, cx,
-                                                ))
-                                            })
-                                        })
-                                        .map(|element| match (state_object, target) {
-                                            (Some(object), Some(target)) => locking::menu(
-                                                element,
-                                                lock_owner.clone(),
-                                                target,
-                                                object.clone(),
-                                                cx.weak_entity(),
-                                            )
-                                            .into_any_element(),
-                                            _ => management::root_menu(
-                                                element,
-                                                cx.weak_entity(),
-                                                target,
-                                            )
-                                            .into_any_element(),
-                                        })
-                                })
-                                .collect()
-                        })
-                    },
-                ),
-                &self.sorting,
-                &self.scroll,
-                self.rows.len(),
-            )
-            .flex_1()
+        div()
+            .id(SharedString::from(format!("{prefix}-tree-panel")))
+            .map(|element| {
+                sorting::panel_actions(element, &self.sorting).key_context("ZipziPalette")
+            })
+            .test_support()
+            .size_full()
             .min_h_0()
-            .track_scroll(&self.scroll)
-            .map(|list| {
-                crate::ui::compact::scroll_frame(list, &self.scroll)
-                    .id(SharedString::from(format!("{prefix}-tree-scroll-frame")))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_sm()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::tree_key_down))
+            .child(if rows.is_empty() {
+                div()
+                    .id(SharedString::from(format!("{}-tree-empty", prefix)))
                     .test_support()
-            })
-            .into_any_element()
-        })
-        .when(target.is_some(), |element| {
-            element.child(management::root_menu(
-                sorting::drop_target(
-                    div()
-                        .id(SharedString::from(format!("{prefix}-tree-root-drop")))
-                        .test_support()
-                        .h(crate::ui::compact::rem(crate::ui::compact::ROW))
-                        .flex_shrink_0()
-                        .px_3()
-                        .flex()
-                        .items_center()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(if hierarchy == HierarchyKind::Deformer {
-                            t!("editor.tree_drop_model_space")
-                        } else {
-                            t!("editor.tree_drop_root")
-                        }),
+                    .p_4()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(if filtered {
+                        t!("editor.tree_no_matches")
+                    } else if hierarchy == HierarchyKind::Bone {
+                        t!("editor.no_bones")
+                    } else if hierarchy == HierarchyKind::Deformer {
+                        t!("editor.no_deformers")
+                    } else {
+                        t!("editor.no_meshes")
+                    })
+                    .map(|element| management::root_menu(element, cx.weak_entity(), target))
+                    .into_any_element()
+            } else {
+                sorting::scroll_area(
+                    uniform_list(
+                        SharedString::from(format!("{prefix}-tree-scroll-area")),
+                        rows.len(),
+                        move |range, window, cx| {
+                            panel.update(cx, |this, cx| {
+                                row_list.render_range(this, range, &thumbnails, &owner, window, cx)
+                            })
+                        },
+                    ),
                     &self.sorting,
-                    SortItem::TreeRoot { projection: hierarchy.projection() },
-                    None,
-                    cx,
-                ),
-                cx.weak_entity(),
-                target,
-            ))
-        })
-        .child(
-            canvas(|_, _, _| (), {
-                let panel = cx.weak_entity();
-                move |_, _, window, _| {
-                    let panel = panel.clone();
-                    // Run after the row buttons clear their pressed state and before they click.
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture
-                            && event.button == MouseButton::Left
-                            && panel
-                                .update(cx, |panel, cx| panel.release_state_sweep(window, cx))
-                                .unwrap_or(false)
-                        {
-                            cx.stop_propagation();
-                        }
-                    });
-                }
+                    &self.scroll,
+                    self.rows.len(),
+                )
+                .flex_1()
+                .min_h_0()
+                .track_scroll(&self.scroll)
+                .map(|list| {
+                    crate::ui::compact::scroll_frame(list, &self.scroll)
+                        .id(SharedString::from(format!("{prefix}-tree-scroll-frame")))
+                        .test_support()
+                })
+                .into_any_element()
             })
-            .absolute()
-            .size_full(),
-        )
-        .into_any_element()
+            .when(target.is_some(), |element| {
+                element.child(management::root_menu(
+                    sorting::drop_target(
+                        div()
+                            .id(SharedString::from(format!("{prefix}-tree-root-drop")))
+                            .test_support()
+                            .h(crate::ui::compact::rem(crate::ui::compact::ROW))
+                            .flex_shrink_0()
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(if hierarchy == HierarchyKind::Deformer {
+                                t!("editor.tree_drop_model_space")
+                            } else {
+                                t!("editor.tree_drop_root")
+                            }),
+                        &self.sorting,
+                        SortItem::TreeRoot {
+                            projection: hierarchy.projection(),
+                        },
+                        None,
+                        cx,
+                    ),
+                    cx.weak_entity(),
+                    target,
+                ))
+            })
+            .child(
+                canvas(|_, _, _| (), {
+                    let panel = cx.weak_entity();
+                    move |_, _, window, _| {
+                        let panel = panel.clone();
+                        // Run after the row buttons clear their pressed state and before they click.
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture
+                                && event.button == MouseButton::Left
+                                && panel
+                                    .update(cx, |panel, cx| panel.release_state_sweep(window, cx))
+                                    .unwrap_or(false)
+                            {
+                                cx.stop_propagation();
+                            }
+                        });
+                    }
+                })
+                .absolute()
+                .size_full(),
+            )
+            .into_any_element()
     }
 }

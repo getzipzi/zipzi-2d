@@ -1,13 +1,16 @@
 //! Sample native skeletal animation tracks against an immutable document.
+mod deform;
+use deform::{sample_packed_deform, BoundDeform};
+pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
     skeleton::{
-        BoneLocal, Channel, DeformKey, MeshInfluenceOffset, MeshVertexOffset, RigPoseChannels,
-        RigPoseInput, ScalarCurve, SkeletalChannels, Skeleton, SlotSelection,
+        BoneLocal, Channel, RigPoseChannels, RigPoseInput, ScalarCurve, SkeletalChannels, Skeleton,
+        SlotSelection,
     },
     state::DocumentState,
-    DrawableFrame, FrameEvaluator, PreviewValues, Status, VertexId,
+    DrawableFrame, FrameEvaluator, PreviewValues, Status,
 };
 
 pub(crate) fn reset_in_range(
@@ -48,49 +51,6 @@ fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
 }
 
-/// Visit the contributions of both neighboring authored Mesh keyframes. The
-/// caller accumulates them by stable vertex ID, with missing offsets equal to zero.
-pub fn visit_mesh_deform_offsets(
-    keys: &[DeformKey],
-    time: f32,
-    mut visit: impl FnMut(MeshVertexOffset, f32),
-) {
-    for (key, weight) in mesh_key_weights(keys, time) {
-        for offset in key.vertex_offsets.iter().flat_map(|offsets| offsets.iter()) {
-            visit(*offset, weight);
-        }
-    }
-}
-
-pub fn visit_mesh_influence_offsets(
-    keys: &[DeformKey],
-    time: f32,
-    mut visit: impl FnMut(MeshInfluenceOffset, f32),
-) {
-    for (key, weight) in mesh_key_weights(keys, time) {
-        for offset in key
-            .influence_offsets
-            .iter()
-            .flat_map(|offsets| offsets.iter())
-        {
-            visit(*offset, weight);
-        }
-    }
-}
-
-fn mesh_key_weights(keys: &[DeformKey], time: f32) -> impl Iterator<Item = (&DeformKey, f32)> {
-    at(keys, time, |key| key.time)
-        .into_iter()
-        .flat_map(move |index| {
-            let a = &keys[index];
-            let b = keys.get(index + 1);
-            let mix = b.map_or(0., |b| (time - a.time) / (b.time - a.time));
-            std::iter::once((a, 1. - mix))
-                .chain(b.map(|b| (b, mix)))
-                .filter(|&(_, weight)| weight != 0.)
-        })
-}
-
 fn sequence_frame(
     count: usize,
     keys: &[zipzi_core::skeleton::SequenceKey],
@@ -125,35 +85,6 @@ fn sequence_frame(
     })
 }
 
-fn sample_packed_deform(
-    a: &DeformKey,
-    next: Option<&DeformKey>,
-    time: f32,
-    offsets: &mut [f32],
-) -> Result<(), Status> {
-    // Each key stores only a contiguous range of the complete offset array.
-    let mut add = |key: &DeformKey, weight: f32| {
-        let range = key.offset..key.offset.saturating_add(key.values.len());
-        let out = offsets
-            .get_mut(range)
-            .ok_or_else(|| Status::error("INVALID_DEFORM", &key.id))?;
-        for (dst, value) in out.iter_mut().zip(&key.values) {
-            *dst += value * weight;
-        }
-        Ok::<_, Status>(())
-    };
-    if let Some(b) = next {
-        let mix = a.interpolation.as_ref().map_or_else(
-            || (time - a.time) / (b.time - a.time),
-            |curve| sample_scalar_curve(curve, time, curve.initial.value),
-        );
-        add(a, 1. - mix)?;
-        add(b, mix)
-    } else {
-        add(a, 1.)
-    }
-}
-
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
     rig: &Skeleton,
@@ -182,26 +113,13 @@ pub fn sample_rigid_mesh_channels(
         channels.sequences.insert(id.to_owned(), frame);
     }
     if let Some(keys) = deform.map(|track| &track.keys) {
-        if let Some(i) = at(keys, time, |key| key.time) {
-            let mut offsets = vec![0.; vertex_count * 2];
-            sample_packed_deform(&keys[i], keys.get(i + 1), time, &mut offsets)?;
+        if let Some(offsets) = sample_packed_deform(keys, time, vertex_count)? {
             channels.source_deforms.insert(id.to_owned(), offsets);
         }
     }
     Ok(Some(channels))
 }
 
-#[derive(Debug, Clone)]
-enum DeformLayout {
-    Vertex(std::collections::HashMap<VertexId, usize>),
-    Influence(std::collections::HashMap<(VertexId, u32), usize>),
-}
-
-#[derive(Debug, Clone)]
-struct BoundDeform {
-    size: usize,
-    layout: DeformLayout,
-}
 #[derive(Debug, Clone)]
 pub struct SkeletalClip {
     document: DocumentState,
@@ -211,7 +129,7 @@ pub struct SkeletalClip {
     targets: Vec<usize>,
     deforms: std::collections::HashMap<String, BoundDeform>,
     sequence_lengths: std::collections::HashMap<String, usize>,
-    source_sizes: std::collections::HashMap<String, usize>,
+    source_point_counts: std::collections::HashMap<String, usize>,
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
     last_event_time: f32,
     duration: f32,
@@ -370,46 +288,13 @@ impl SkeletalClip {
             .deforms
             .keys()
             .map(|id| {
-                if let Some(mesh) = document.mesh(id) {
-                    let (size, layout) = if let Some(skinning) = &mesh.skinning {
-                        let vertices: std::collections::HashMap<_, _> = skinning
-                            .vertices
-                            .iter()
-                            .map(|vertex| (vertex.vertex_id, &vertex.influences))
-                            .collect();
-                        let slots: std::collections::HashMap<_, _> = mesh
-                            .vertex_ids
-                            .iter()
-                            .flat_map(|id| {
-                                vertices[id]
-                                    .iter()
-                                    .map(move |influence| (*id, influence.id))
-                            })
-                            .enumerate()
-                            .map(|(index, key)| (key, index))
-                            .collect();
-                        (slots.len(), DeformLayout::Influence(slots))
-                    } else {
-                        let slots = mesh
-                            .vertex_ids
-                            .iter()
-                            .enumerate()
-                            .map(|(index, &id)| (id, index))
-                            .collect();
-                        (mesh.vertex_ids.len(), DeformLayout::Vertex(slots))
-                    };
-                    return Ok((
-                        id.clone(),
-                        BoundDeform {
-                            size: 2 * size,
-                            layout,
-                        },
-                    ));
-                }
-                Err(Status::error("MISSING_DEFORM_TARGET", id))
+                let mesh = document
+                    .mesh(id)
+                    .ok_or_else(|| Status::error("MISSING_DEFORM_TARGET", id))?;
+                Ok((id.clone(), BoundDeform::bind(mesh)))
             })
             .collect::<Result<_, Status>>()?;
-        let source_sizes = clip
+        let source_point_counts = clip
             .source_deforms
             .keys()
             .map(|id| {
@@ -424,7 +309,7 @@ impl SkeletalClip {
                 } else {
                     mesh.expect("validated mesh").vertex_ids.len()
                 };
-                Ok((id.clone(), 2 * n))
+                Ok((id.clone(), n))
             })
             .collect::<Result<_, Status>>()?;
         let last_event_time = motion
@@ -446,7 +331,7 @@ impl SkeletalClip {
             source_events: motion.events.clone(),
             targets,
             deforms,
-            source_sizes,
+            source_point_counts,
             sequence_lengths,
             events: Default::default(),
             last_event_time,
@@ -617,41 +502,16 @@ impl SkeletalClip {
             }
         }
         for (id, track) in &data.source_deforms {
-            let keys = &track.keys;
-            if let Some(i) = at(keys, time, |key| key.time) {
-                let mut offsets = vec![0.; self.source_sizes[id]];
-                sample_packed_deform(&keys[i], keys.get(i + 1), time, &mut offsets)?;
+            if let Some(offsets) =
+                sample_packed_deform(&track.keys, time, self.source_point_counts[id])?
+            {
                 channels.source_deforms.insert(id.clone(), offsets);
             }
         }
         for (id, track) in &data.deforms {
-            let keys = &track.keys;
-            if at(keys, time, |k| k.time).is_none() {
-                continue;
+            if let Some(offsets) = self.deforms[id].sample(&track.keys, time) {
+                channels.deforms.insert(id.clone(), offsets);
             }
-            let target = &self.deforms[id];
-            let mut offsets = vec![0.; target.size];
-            let mut add = |index: usize, offset: zipzi_core::Vec2, weight: f32| {
-                offsets[index * 2] += offset.x * weight;
-                offsets[index * 2 + 1] += offset.y * weight;
-            };
-            match &target.layout {
-                DeformLayout::Vertex(slots) => {
-                    visit_mesh_deform_offsets(keys, time, |point, weight| {
-                        add(slots[&point.vertex_id], point.offset, weight);
-                    })
-                }
-                DeformLayout::Influence(slots) => {
-                    visit_mesh_influence_offsets(keys, time, |point, weight| {
-                        add(
-                            slots[&(point.vertex_id, point.influence_id)],
-                            point.offset,
-                            weight,
-                        );
-                    })
-                }
-            }
-            channels.deforms.insert(id.clone(), offsets);
         }
         Ok(SkeletalSample {
             locals,

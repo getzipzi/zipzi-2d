@@ -82,7 +82,7 @@ def overlap_ms(start, end, intervals):
     return sum(max(0, min(end, b) - max(start, a)) for a, b in intervals) / 1e6
 
 
-def analyze(records, budget_ms=1000 / 120):
+def index_capture(records):
     metadata = [r for r in records if r.get("type") == "metadata"]
     ends = [r for r in records if r.get("type") == "end"]
     issues = []
@@ -108,6 +108,67 @@ def analyze(records, budget_ms=1000 / 120):
         if event["stage"] in ("preview_complete", "compose_complete", "offscreen_complete") and event["fields"].get("status") != 4:
             issues.append(f"GPU failure on {event['stage']} ID {event['id']}")
 
+    return metadata, events, groups, issues
+
+
+def benchmark_ancestor(groups, input_id):
+    seen = set()
+    while input_id and input_id not in seen:
+        seen.add(input_id)
+        group = groups.get(input_id, {})
+        if "benchmark_tick" in group:
+            return input_id, group["benchmark_tick"]["fields"]
+        input_id = group.get("input_begin", {}).get("fields", {}).get("parent", 0)
+    return 0, {}
+
+
+def correlate_surfaces(events, groups, metadata, issues):
+    # New captures carry identity on the live Metal resource. Address history
+    # alone cannot distinguish a preview from an overlay reusing its address.
+    # The compose scene owns the immutable texture until encoding is complete.
+    # Events are ordered by time, so a legacy surface can only refer to the
+    # most recent publication of that texture seen so far.
+    latest_preview = {}
+    compositions = collections.defaultdict(set)
+    tagged_surfaces = surface_count = 0
+    for event in events:
+        if event["stage"] == "published":
+            if "texture" not in event["fields"]:
+                # The Windows image bridge publishes CPU pixels, not a Metal
+                # texture. Keep its rows, but do not invent a surface identity.
+                if metadata.get("platform") != "windows":
+                    issues.append(f"published frame {event['id']} has no texture identity")
+                continue
+            latest_preview[event["fields"]["texture"]] = event["id"]
+        elif event["stage"] == "compose_surface":
+            surface_count += 1
+            if "preview" in event["fields"]:
+                tagged_surfaces += 1
+                request_id = event["fields"]["preview"]
+                if request_id:
+                    publication = groups.get(request_id, {}).get("published")
+                    if (publication is None or publication["at_ns"] > event["at_ns"]
+                            or publication["fields"].get("texture") != event["fields"]["texture"]):
+                        issues.append(f"invalid preview surface identity {request_id}")
+                    else:
+                        compositions[request_id].add(event["id"])
+                continue
+            request_id = latest_preview.get(event["fields"]["texture"])
+            if request_id is not None:
+                compositions[request_id].add(event["id"])
+
+    surface_identity = "preview_id" if tagged_surfaces else "legacy_pointer"
+    if tagged_surfaces and tagged_surfaces != surface_count:
+        issues.append("mixed preview identity and legacy pointer surfaces")
+    if not tagged_surfaces:
+        legacy_matches = collections.Counter(c for ids in compositions.values() for c in ids)
+        if any(count > 1 for count in legacy_matches.values()):
+            issues.append("ambiguous legacy texture pointers: non-preview surfaces may reuse preview addresses")
+
+    return compositions, surface_identity
+
+
+def request_rows(groups, compositions, issues):
     drawable_waits = merge_intervals(
         (g.get("drawable_wait_begin", g["compose_begin"])["at_ns"], g["drawable_acquired"]["at_ns"])
         for g in groups.values() if "compose_begin" in g and "drawable_acquired" in g
@@ -119,58 +180,8 @@ def analyze(records, budget_ms=1000 / 120):
         if start in g and end in g
     )
 
-    def ancestor(input_id):
-        seen = set()
-        while input_id and input_id not in seen:
-            seen.add(input_id)
-            group = groups[input_id]
-            if "benchmark_tick" in group:
-                return input_id, group["benchmark_tick"]["fields"]
-            input_id = group.get("input_begin", {}).get("fields", {}).get("parent", 0)
-        return 0, {}
-
-    # New captures carry identity on the live Metal resource. Address history
-    # alone cannot distinguish a preview from an overlay reusing its address.
-    # The compose scene owns the immutable texture until encoding is complete.
-    publications = collections.defaultdict(list)
-    compositions = collections.defaultdict(set)
-    for event in events:
-        if event["stage"] == "published":
-            if "texture" not in event["fields"]:
-                # The Windows image bridge publishes CPU pixels, not a Metal
-                # texture. Keep its rows, but do not invent a surface identity.
-                if metadata.get("platform") != "windows":
-                    issues.append(f"published frame {event['id']} has no texture identity")
-                continue
-            publications[event["fields"]["texture"]].append((event["at_ns"], event["id"]))
-        elif event["stage"] == "compose_surface":
-            if "preview" in event["fields"]:
-                request_id = event["fields"]["preview"]
-                if request_id:
-                    publication = groups.get(request_id, {}).get("published")
-                    if (publication is None or publication["at_ns"] > event["at_ns"]
-                            or publication["fields"].get("texture") != event["fields"]["texture"]):
-                        issues.append(f"invalid preview surface identity {request_id}")
-                    else:
-                        compositions[request_id].add(event["id"])
-                continue
-            history = publications[event["fields"]["texture"]]
-            index = bisect.bisect_right(history, (event["at_ns"], math.inf)) - 1
-            if index >= 0:
-                compositions[history[index][1]].add(event["id"])
-
-    surface_events = [e for e in events if e["stage"] == "compose_surface"]
-    tagged_surfaces = sum("preview" in e["fields"] for e in surface_events)
-    surface_identity = "preview_id" if tagged_surfaces else "legacy_pointer"
-    if tagged_surfaces and tagged_surfaces != len(surface_events):
-        issues.append("mixed preview identity and legacy pointer surfaces")
-    if not tagged_surfaces:
-        legacy_matches = collections.Counter(c for ids in compositions.values() for c in ids)
-        if any(count > 1 for count in legacy_matches.values()):
-            issues.append("ambiguous legacy texture pointers: non-preview surfaces may reuse preview addresses")
-
     rows, used_ticks = [], set()
-    for request_id, group in list(groups.items()):
+    for request_id, group in groups.items():
         if "request" in group:
             input_id = group["scene_begin"]["fields"].get("input", 0)
             req_fields = group["request"]["fields"]
@@ -179,7 +190,7 @@ def analyze(records, budget_ms=1000 / 120):
             req_fields = {"revision": group["animation_enqueued"]["fields"].get("request", 0)}
         else:
             continue
-        tick_id, tick = ancestor(input_id)
+        tick_id, tick = benchmark_ancestor(groups, input_id)
         if tick_id:
             used_ticks.add(tick_id)
         row = {"request_id": request_id, "input_id": input_id, "tick_id": tick_id,
@@ -189,9 +200,10 @@ def analyze(records, budget_ms=1000 / 120):
             row["timer_late_ms"] = tick["timer_late_ns"] / 1e6
         times = {name: e["at_ns"] for name, e in group.items()}
         for stage in ("input_begin", "input_end"):
-            if stage in groups[input_id]:
-                times[stage] = groups[input_id][stage]["at_ns"]
-        candidates = [groups[c] for c in compositions[request_id]]
+            event = groups.get(input_id, {}).get(stage)
+            if event is not None:
+                times[stage] = event["at_ns"]
+        candidates = [groups[c] for c in compositions.get(request_id, ())]
         presented = [c for c in candidates if "presented" in c]
         submitted = [c for c in candidates if "compose_submitted" in c]
         if presented:
@@ -208,7 +220,7 @@ def analyze(records, budget_ms=1000 / 120):
         if compose:
             times.update({name: e["at_ns"] for name, e in compose.items()})
             cpu_id = compose["compose_begin"]["fields"].get("cpu_frame", 0)
-            times.update({name: e["at_ns"] for name, e in groups[cpu_id].items()})
+            times.update({name: e["at_ns"] for name, e in groups.get(cpu_id, {}).items()})
             row["composition_id"] = compose["compose_begin"]["id"]
         if "published" in group:
             row.update({k: v for k, v in group["published"]["fields"].items() if k != "texture"})
@@ -233,83 +245,93 @@ def analyze(records, budget_ms=1000 / 120):
             row["presented_ns"] = times["presented"]
         rows.append(row)
     # No-op, ignored, or dropped-before-request benchmark inputs remain visible.
-    for tick_id, group in list(groups.items()):
+    for tick_id, group in groups.items():
         if "benchmark_tick" in group and tick_id not in used_ticks:
             tick = group["benchmark_tick"]["fields"]
             rows.append({"request_id": "", "input_id": tick_id, "tick_id": tick_id,
                          "mode": MODES[tick["mode"]], "sample": tick["sample"],
                          "warmup": tick["warmup"], "outcome": "no_request",
                          "timer_late_ms": tick["timer_late_ns"] / 1e6})
-    window_frames = collections.Counter(
-        "presented" if "presented" in group else "dropped" if "present_dropped" in group else "unconfirmed"
-        for group in groups.values() if "compose_begin" in group
-    )
-    summary = {"metadata": metadata, "budget_ms": budget_ms, "issues": issues,
-               "surface_identity": surface_identity,
-               "window_frames_including_startup": dict(window_frames), "modes": {}}
-    for mode in sorted({r["mode"] for r in rows}):
-        selected = [r for r in rows if r["mode"] == mode and not r["warmup"]]
+    return rows
+
+
+def fps(times):
+    return (len(times) - 1) * 1e9 / (times[-1] - times[0]) if len(times) > 1 else None
+
+
+def interval_ms(times):
+    return quantiles((b - a) / 1e6 for a, b in zip(times, times[1:]))
+
+
+def overlap_fraction(rows, overlap, duration):
+    total = sum(row.get(duration, 0) for row in rows)
+    return sum(row.get(overlap, 0) for row in rows) / total if total else None
+
+
+def summarize_modes(rows, groups, events, metadata, budget_ms, issues):
+    measured_by_mode = collections.defaultdict(list)
+    for row in rows:
+        selected = measured_by_mode[row["mode"]]
+        if not row["warmup"]:
+            selected.append(row)
+    presentations = sorted({event["at_ns"] for event in events if event["stage"] == "presented"})
+    modes = {}
+    for mode, selected in sorted(measured_by_mode.items()):
         latencies = [r["input_to_present_ms"] for r in selected if "input_to_present_ms" in r]
         timestamps = sorted({r["presented_ns"] for r in selected if "presented_ns" in r})
         ticks = {r["tick_id"] for r in selected if r["tick_id"]}
         tick_times = sorted(groups[t]["benchmark_tick"]["at_ns"] for t in ticks)
-        window_timestamps = sorted({e["at_ns"] for e in events
-                                    if e["stage"] == "presented" and tick_times
-                                    and tick_times[0] <= e["at_ns"] <= tick_times[-1]})
-        def fps(times):
-            return (len(times) - 1) * 1e9 / (times[-1] - times[0]) if len(times) > 1 else None
-        summary["modes"][mode] = {
+        if tick_times:
+            start = bisect.bisect_left(presentations, tick_times[0])
+            stop = bisect.bisect_right(presentations, tick_times[-1])
+            window_timestamps = presentations[start:stop]
+        else:
+            window_timestamps = []
+        modes[mode] = {
             "rows": len(selected), "inputs": len(ticks),
             "actual_input_hz": fps(tick_times),
             "window_present_fps": fps(window_timestamps),
             "new_preview_present_fps": fps(timestamps),
-            "window_present_interval_ms": quantiles([(b - a) / 1e6 for a, b in zip(window_timestamps, window_timestamps[1:])]),
+            "window_present_interval_ms": interval_ms(window_timestamps),
             "outcomes": dict(collections.Counter(r["outcome"] for r in selected)),
             "metrics_ms": {name: quantiles([r[name] for r in selected if name in r])
                            for name in (*PAIRS, "timer_late_ms", "delivery_drawable_overlap_ms", "preview_queue_compose_overlap_ms")},
-            "delivery_drawable_overlap_fraction": (
-                sum(r.get("delivery_drawable_overlap_ms", 0) for r in selected) /
-                sum(r.get("delivery_ms", 0) for r in selected)
-                if sum(r.get("delivery_ms", 0) for r in selected) else None
+            "delivery_drawable_overlap_fraction": overlap_fraction(
+                selected, "delivery_drawable_overlap_ms", "delivery_ms"
             ),
-            "preview_queue_compose_overlap_fraction": (
-                sum(r.get("preview_queue_compose_overlap_ms", 0) for r in selected) /
-                sum(r.get("preview_queue_ms", 0) for r in selected)
-                if sum(r.get("preview_queue_ms", 0) for r in selected) else None
+            "preview_queue_compose_overlap_fraction": overlap_fraction(
+                selected, "preview_queue_compose_overlap_ms", "preview_queue_ms"
             ),
-            "actual_input_interval_ms": quantiles([(b - a) / 1e6 for a, b in zip(tick_times, tick_times[1:])]),
+            "actual_input_interval_ms": interval_ms(tick_times),
             "input_to_present_over_budget": sum(t > budget_ms for t in latencies),
-            "new_preview_present_interval_ms": quantiles([(b - a) / 1e6 for a, b in zip(timestamps, timestamps[1:])]),
+            "new_preview_present_interval_ms": interval_ms(timestamps),
         }
         if metadata.get("automatic") and mode != "manual":
             if len(ticks) != metadata["samples"]:
                 issues.append(f"{mode}: expected {metadata['samples']} measured inputs, got {len(ticks)}")
             if not latencies:
                 issues.append(f"{mode}: no correlated presentation timestamps")
+    return modes
+
+
+def verify_workloads(metadata, groups, modes, issues):
     workload_ids = metadata.get("workloads")
     if workload_ids is None:  # Historical schema-1 captures predate explicit workloads.
         workload_ids = [4] if metadata.get("parameters_only") else [1, 2, 3]
     if not workload_ids or any(i not in MODES for i in workload_ids):
         issues.append("invalid workload list in metadata")
     expected_modes = {MODES[i] for i in workload_ids if i in MODES}
-    if metadata.get("automatic") and not expected_modes.issubset(summary["modes"]):
+    if metadata.get("automatic") and not expected_modes.issubset(modes):
         issues.append("one or more workloads are missing")
     for mode_id in workload_ids:
-        if mode_id in BONE_MODES:
-            mode = BONE_MODES[mode_id]
-            verified_stage, change_field = "bone_drag_verified", "changed_drawables"
-        elif mode_id in BONE_PARAM_MODES:
-            mode = BONE_PARAM_MODES[mode_id]
-            verified_stage, change_field = "bone_drag_verified", "changed_drawables"
-        elif mode_id in ANIMATION_BONE_MODES:
-            mode = ANIMATION_BONE_MODES[mode_id]
+        if mode_id in BONE_MODES or mode_id in BONE_PARAM_MODES or mode_id in ANIMATION_BONE_MODES:
             verified_stage, change_field = "bone_drag_verified", "changed_drawables"
         elif mode_id in MESH_MODES and (metadata.get("mesh_drag") or {}).get("transforms"):
-            mode = MESH_MODES[mode_id]
             verified_stage, change_field = "mesh_drag_verified", "changed_vertices"
         else:
             continue
-        if mode not in summary["modes"]:
+        mode = MODES[mode_id]
+        if mode not in modes:
             continue
         releases = [g for g in groups.values() if g.get("benchmark_release", {}).get("fields", {}).get("mode") == mode_id]
         required = ("input_end", "benchmark_settled", verified_stage)
@@ -322,11 +344,26 @@ def analyze(records, budget_ms=1000 / 120):
         if not start <= end <= settled <= verified or changed <= 0:
             issues.append(f"{mode}: invalid release timings or unchanged geometry")
             continue
-        summary["modes"][mode]["release"] = {
+        modes[mode]["release"] = {
             "dispatch_ms": (end - start) / 1e6,
             "current_preview_ms": (settled - start) / 1e6,
             change_field: changed,
         }
+
+
+def analyze(records, budget_ms=1000 / 120):
+    metadata, events, groups, issues = index_capture(records)
+    compositions, surface_identity = correlate_surfaces(events, groups, metadata, issues)
+    rows = request_rows(groups, compositions, issues)
+    modes = summarize_modes(rows, groups, events, metadata, budget_ms, issues)
+    verify_workloads(metadata, groups, modes, issues)
+    window_frames = collections.Counter(
+        "presented" if "presented" in group else "dropped" if "present_dropped" in group else "unconfirmed"
+        for group in groups.values() if "compose_begin" in group
+    )
+    summary = {"metadata": metadata, "budget_ms": budget_ms, "issues": issues,
+               "surface_identity": surface_identity,
+               "window_frames_including_startup": dict(window_frames), "modes": modes}
     return rows, summary
 
 

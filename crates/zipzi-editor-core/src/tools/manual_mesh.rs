@@ -12,8 +12,10 @@ use zipzi_contract::authoring::MeshGeometry;
 use zipzi_core::{Vec2, VertexId};
 use zipzi_sdk::ManualVertexIdAllocator;
 mod mapping;
+mod projection;
 mod session;
 use mapping::{PoseMapping, PositionUvMap};
+use projection::ProjectedEdges;
 pub use session::ManualGlueControls;
 pub(super) use session::ManualMeshSession;
 
@@ -167,19 +169,6 @@ impl Gesture {
     }
 }
 
-type ScreenLine = (ViewportPoint, ViewportPoint);
-#[derive(Clone)]
-struct ProjectedEdges {
-    scene_revision: u64,
-    topology: usize,
-    mesh: usize,
-    merged_positions: HashMap<VertexId, crate::ModelPoint>,
-    transform: ViewportTransform,
-    structural: Arc<[ScreenLine]>,
-    automatic: Arc<[ScreenLine]>,
-    truncated: bool,
-}
-
 pub(super) struct ManualMeshMode {
     pub target: ManualMeshTarget,
     pub tool: ManualTool,
@@ -323,126 +312,6 @@ impl ManualMeshMode {
             self.selected_edge = None;
         }
         Ok(changed)
-    }
-
-    /// Endpoints share one editing position, used for topology lines and picking.
-    /// The source frame still owns their independent pre-Glue artwork positions.
-    fn merged_positions(&self, frame: &CanvasFrame) -> HashMap<VertexId, crate::ModelPoint> {
-        if self.source_view {
-            return HashMap::new();
-        }
-        let mut result = HashMap::new();
-        for glue in frame.geometry.topology.glues.iter() {
-            let id = &self.target.object.id;
-            let side = if glue.mesh_a == *id {
-                0
-            } else if glue.mesh_b == *id {
-                1
-            } else {
-                continue;
-            };
-            if !frame
-                .geometry
-                .control(&glue.object.id)
-                .is_some_and(|c| c.visible && c.enabled)
-                || !frame.geometry.in_isolation_scope(&glue.object)
-                || [&glue.mesh_a, &glue.mesh_b].into_iter().any(|mesh| {
-                    !frame.geometry.mesh_visible(mesh)
-                        || !frame.geometry.in_isolation_scope(&crate::ObjectRef::new(
-                            crate::ObjectKind::Mesh,
-                            mesh,
-                        ))
-                })
-            {
-                continue;
-            }
-            let (Some(a_mesh), Some(b_mesh)) = (
-                frame.geometry.mesh(&glue.mesh_a),
-                frame.geometry.mesh(&glue.mesh_b),
-            ) else {
-                continue;
-            };
-            for &(a, b) in &glue.pairs {
-                let (Some(&(a_id, pa)), Some(&(b_id, pb))) =
-                    (a_mesh.vertices.get(a), b_mesh.vertices.get(b))
-                else {
-                    continue;
-                };
-                let middle = crate::ModelPoint {
-                    x: pa.x * 0.5 + pb.x * 0.5,
-                    y: pa.y * 0.5 + pb.y * 0.5,
-                };
-                result
-                    .entry(if side == 0 { a_id } else { b_id })
-                    .or_insert(middle);
-            }
-        }
-        result
-    }
-
-    fn hit(&self, frame: &CanvasFrame, point: ViewportPoint) -> Hit {
-        let Some(mesh) = frame.geometry.mesh(&self.target.object.id) else {
-            return Hit::Empty;
-        };
-        let Some(topology) = frame.geometry.topology.meshes.get(&self.target.object.id) else {
-            return Hit::Empty;
-        };
-        let merged = self.merged_positions(frame);
-        let project = |slot: usize| {
-            let (id, p) = mesh.vertices[slot];
-            frame
-                .transform
-                .to_viewport(merged.get(&id).copied().unwrap_or(p))
-        };
-        if let Some((id, _)) = mesh
-            .vertices
-            .iter()
-            .enumerate()
-            .filter(|(_, (id, _))| !merged.contains_key(id))
-            .map(|(slot, &(id, _))| (id, crate::picking::distance2(point, project(slot))))
-            .filter(|(_, distance)| *distance <= crate::canvas_style::POINT_HIT_RADIUS.powi(2))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-        {
-            return Hit::Vertex(id);
-        }
-        for (edges, kind) in [
-            (topology.boundary.as_ref(), EdgeHitKind::Boundary),
-            (topology.user_edges.as_ref(), EdgeHitKind::Constraint),
-            (topology.support_edges.as_ref(), EdgeHitKind::Constraint),
-            (topology.automatic_edges.as_ref(), EdgeHitKind::Automatic),
-        ] {
-            if let Some(((a, b), _)) = edges
-                .iter()
-                .copied()
-                .map(|(a, b)| {
-                    (
-                        (a, b),
-                        crate::picking::segment_distance2(point, project(a), project(b)),
-                    )
-                })
-                .filter(|(_, distance)| *distance <= crate::canvas_style::LINE_HIT_RADIUS.powi(2))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-            {
-                let ids = [mesh.vertices[a].0, mesh.vertices[b].0];
-                return Hit::Edge([ids[0].min(ids[1]), ids[0].max(ids[1])], kind);
-            }
-        }
-        Hit::Empty
-    }
-
-    pub fn edge_at(&self, frame: &CanvasFrame, point: ViewportPoint) -> Option<ManualMeshEdge> {
-        if self.blocked.is_some() || self.dragging() {
-            return None;
-        }
-        match self.hit(frame, point) {
-            Hit::Edge(endpoints, kind @ (EdgeHitKind::Constraint | EdgeHitKind::Automatic)) => {
-                Some(ManualMeshEdge {
-                    endpoints,
-                    constrained: kind == EdgeHitKind::Constraint,
-                })
-            }
-            _ => None,
-        }
     }
 
     fn selected_starts(&self, document: &Document) -> Vec<ManualVertexTarget> {
@@ -600,19 +469,7 @@ impl ManualMeshMode {
                     } => {
                         if gesture.moved {
                             if let Some(region) = path.region(gesture.start, point) {
-                                let merged = self.merged_positions(frame);
-                                let ids = frame
-                                    .geometry
-                                    .mesh(&self.target.object.id)
-                                    .into_iter()
-                                    .flat_map(|mesh| &mesh.vertices)
-                                    .filter_map(|&(id, position)| {
-                                        (!merged.contains_key(&id)
-                                            && region
-                                                .contains(gesture.transform.to_viewport(position)))
-                                        .then_some(id)
-                                    })
-                                    .collect();
+                                let ids = self.region_vertices(frame, gesture.transform, &region);
                                 operation.apply(&mut self.selected, ids);
                                 self.selected_edge = None;
                             }
@@ -718,17 +575,11 @@ impl ManualMeshMode {
             let uv = if let Hit::Edge([a, b], _) = hit {
                 let a = mesh.vertex_ids.iter().position(|id| *id == a).unwrap();
                 let b = mesh.vertex_ids.iter().position(|id| *id == b).unwrap();
-                let merged = self.merged_positions(frame);
-                let project = |slot: usize| {
-                    let (id, p) = frame
-                        .geometry
-                        .mesh(&self.target.object.id)
-                        .unwrap()
-                        .vertices[slot];
-                    transform.to_viewport(merged.get(&id).copied().unwrap_or(p))
-                };
-                let pa = project(a);
-                let pb = project(b);
+                let projection = self
+                    .projection(frame)
+                    .ok_or_else(|| anyhow::anyhow!("Mesh is unavailable in this frame"))?;
+                let pa = projection.point(a);
+                let pb = projection.point(b);
                 let dx = (pb.x - pa.x) as f64;
                 let dy = (pb.y - pa.y) as f64;
                 anyhow::ensure!(
@@ -878,228 +729,5 @@ impl ManualMeshMode {
                 Ok(false)
             }
         }
-    }
-
-    pub fn overlay(&self, frame: &CanvasFrame, shift: bool, alt: bool) -> OverlaySnapshot {
-        let mut out = OverlaySnapshot::default();
-        if self
-            .edit_viewport
-            .is_some_and(|id| id != frame.version.binding.viewport)
-        {
-            return out;
-        }
-        if let Some(reason) = &self.blocked {
-            out.target_label = Some(self.target.object.id.clone());
-            out.interaction_label = Some(reason.clone());
-            out.point_unavailable = Some(reason.clone());
-            out.unavailable = Some(reason.clone());
-            return out;
-        }
-        let Some(mesh) = frame.geometry.mesh(&self.target.object.id) else {
-            return out;
-        };
-        let Some(topology) = frame.geometry.topology.meshes.get(&self.target.object.id) else {
-            return out;
-        };
-        let merged = self.merged_positions(frame);
-        let project = |slot: usize| {
-            let (id, p) = mesh.vertices[slot];
-            frame
-                .transform
-                .to_viewport(merged.get(&id).copied().unwrap_or(p))
-        };
-        let line = |(a, b): (usize, usize)| (project(a), project(b));
-        let topology_identity = Arc::as_ptr(topology) as usize;
-        let mesh_identity = mesh as *const _ as usize;
-        let viewport = frame.version.binding.viewport;
-        let projected = {
-            let mut cache = self.projected.borrow_mut();
-            let current = cache
-                .get(&viewport)
-                .filter(|value| {
-                    value.scene_revision == frame.version.scene
-                        && value.topology == topology_identity
-                        && value.mesh == mesh_identity
-                        && value.merged_positions == merged
-                        && value.transform == frame.transform
-                })
-                .cloned();
-            if let Some(current) = current {
-                current
-            } else {
-                // Projection is local to a viewport. Topology remains shared by
-                // all viewports; a fixed display budget bounds cached line memory.
-                const MAX_VIEWPORTS: usize = 8;
-                const MAX_LINES: usize = 100_000;
-                if cache.len() >= MAX_VIEWPORTS && !cache.contains_key(&viewport) {
-                    cache.clear();
-                }
-                let total = topology.boundary.len()
-                    + topology.user_edges.len()
-                    + topology.support_edges.len()
-                    + topology.automatic_edges.len();
-                let mut budget = MAX_LINES;
-                let mut take = |edges: &[(usize, usize)]| {
-                    let lines: Vec<_> = edges.iter().copied().take(budget).map(line).collect();
-                    budget -= lines.len();
-                    lines
-                };
-                let mut structural = take(&topology.boundary);
-                structural.extend(take(&topology.user_edges));
-                structural.extend(take(&topology.support_edges));
-                let automatic = take(&topology.automatic_edges);
-                let value = ProjectedEdges {
-                    scene_revision: frame.version.scene,
-                    topology: topology_identity,
-                    mesh: mesh_identity,
-                    merged_positions: merged.clone(),
-                    transform: frame.transform,
-                    structural: structural.into(),
-                    automatic: automatic.into(),
-                    truncated: total > MAX_LINES,
-                };
-                cache.insert(viewport, value.clone());
-                value
-            }
-        };
-        out.lines.extend_from_slice(&projected.structural);
-        out.automatic_lines.extend_from_slice(&projected.automatic);
-        if self.source_view {
-            let corners = [
-                Vec2::new(0., 0.),
-                Vec2::new(1., 0.),
-                Vec2::new(1., 1.),
-                Vec2::new(0., 1.),
-            ]
-            .map(|uv| {
-                let p = self.target.mapping.position(uv);
-                frame
-                    .transform
-                    .to_viewport(crate::ModelPoint { x: p.x, y: p.y })
-            });
-            for i in 0..4 {
-                out.image_bounds.push((corners[i], corners[(i + 1) % 4]));
-            }
-        }
-        for edge in topology
-            .boundary
-            .iter()
-            .chain(topology.user_edges.iter())
-            .chain(topology.support_edges.iter())
-            .chain(topology.automatic_edges.iter())
-        {
-            let ids = [mesh.vertices[edge.0].0, mesh.vertices[edge.1].0];
-            let ids = [ids[0].min(ids[1]), ids[0].max(ids[1])];
-            if self.selected_edge == Some(ids) {
-                out.accent_lines.push(line(*edge));
-            }
-            if matches!(self.hover, Hit::Edge(hovered, _) if hovered == ids) {
-                out.hover_lines.push(line(*edge));
-            }
-        }
-        for &(id, position) in &mesh.vertices {
-            if merged.contains_key(&id) {
-                continue;
-            }
-            out.vertices.push(OverlayVertex {
-                id,
-                position: frame.transform.to_viewport(position),
-                selected: self.selected.contains(&id),
-                hovered: self.hover == Hit::Vertex(id),
-                kind: OverlayVertexKind::Mesh,
-                editable: true,
-            });
-        }
-        let points = mesh
-            .vertices
-            .iter()
-            .filter(|(id, _)| self.source_view && self.target.glue_vertices.contains(id))
-            .map(|(id, p)| crate::OverlayGluePoint {
-                position: frame.transform.to_viewport(*p),
-                state: crate::GluePointState::Editable,
-                selected: self.selected.contains(id),
-                hovered: self.hover == Hit::Vertex(*id),
-            })
-            .collect();
-        out.glues.push(crate::OverlayGlue {
-            points,
-            pairs: vec![],
-            selected: false,
-            hovered: false,
-        });
-        out.manual_mesh_feedback = Some(match self.hover {
-            Hit::Vertex(_) => ManualMeshFeedback::Vertex,
-            Hit::Edge(_, EdgeHitKind::Automatic) => ManualMeshFeedback::AutomaticEdge,
-            Hit::Edge(..) => ManualMeshFeedback::FixedEdge,
-            Hit::Empty => ManualMeshFeedback::Empty,
-        });
-        out.manual_mesh_delete_unavailable =
-            matches!(self.hover, Hit::Vertex(id) if self.target.glue_vertices.contains(&id));
-        out.selection_operation = match self.hover {
-            Hit::Vertex(id) if alt && self.selected.iter().all(|selected| *selected == id) => {
-                Some(super::CanvasSelectionOperation::Remove)
-            }
-            Hit::Vertex(_) => None,
-            _ => Some(SelectionOperation::from_modifiers(shift, alt).into()),
-        };
-        if let Some(gesture) = &self.gesture {
-            out.active_gesture = Some(gesture.kind());
-            out.selection_operation = gesture.selection_operation();
-            if let GestureKind::Delete(Hit::Vertex(id)) = gesture.kind {
-                out.manual_mesh_delete_unavailable = self.target.glue_vertices.contains(&id);
-            }
-            gesture.selection_overlay(&mut out);
-            match gesture.kind {
-                GestureKind::Create(Hit::Vertex(id)) | GestureKind::Connect(Hit::Vertex(id)) => {
-                    out.manual_mesh_feedback = Some(match self.hover {
-                        Hit::Vertex(target) if target == id => ManualMeshFeedback::ConnectStart,
-                        Hit::Vertex(_) => ManualMeshFeedback::ConnectVertex,
-                        _ => ManualMeshFeedback::ConnectNewVertex,
-                    });
-                    if let Some((_, position)) =
-                        mesh.vertices.iter().find(|(vertex, _)| *vertex == id)
-                    {
-                        if gesture.moved {
-                            let end = if let Hit::Vertex(target) = self.hover {
-                                mesh.vertices
-                                    .iter()
-                                    .find(|(id, _)| *id == target)
-                                    .map(|(_, p)| frame.transform.to_viewport(*p))
-                                    .unwrap_or(gesture.current)
-                            } else {
-                                gesture.current
-                            };
-                            out.gizmo_lines
-                                .push((frame.transform.to_viewport(*position), end));
-                        }
-                    }
-                }
-                GestureKind::Connect(Hit::Edge(_, EdgeHitKind::Automatic)) => {
-                    out.manual_mesh_feedback = Some(if gesture.moved {
-                        ManualMeshFeedback::Cancelled
-                    } else {
-                        ManualMeshFeedback::FixEdge
-                    });
-                }
-                _ => {}
-            }
-        }
-        out.target_label = Some(self.target.object.id.clone());
-        let tool = match self.gesture.as_ref().map(|gesture| &gesture.kind) {
-            Some(GestureKind::Create(_) | GestureKind::Connect(_)) => ManualTool::Create,
-            Some(GestureKind::Delete(_)) => ManualTool::Delete,
-            _ => self.tool,
-        };
-        out.interaction_label = Some(if projected.truncated {
-            format!("Mesh Edit · {tool:?} · showing first 100000 edges")
-        } else {
-            format!("Mesh Edit · {tool:?}")
-        });
-        if let Some(reason) = &self.diagnostic {
-            out.interaction_label = Some(reason.clone());
-            out.point_unavailable = Some(reason.clone());
-        }
-        out.unavailable = self.diagnostic.clone();
-        out
     }
 }

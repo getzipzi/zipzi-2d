@@ -253,6 +253,7 @@ fn overlay_matches_paths_markers_and_retains_old_frames() -> anyhow::Result<()> 
 
 #[path = "../../src/canvas_overlay.rs"]
 mod canvas_overlay;
+use canvas_overlay::reference;
 
 struct ScenePainter {
     scene: Scene,
@@ -408,14 +409,8 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                 .collect(),
                 ..Default::default()
             };
-            canvas_overlay::paint_lines(
-                &overlay,
-                painter.mask.bounds,
-                palette,
-                false,
-                &mut painter,
-            );
-            canvas_overlay::paint_markers(
+            reference::paint_lines(&overlay, painter.mask.bounds, palette, false, &mut painter);
+            reference::paint_markers(
                 &overlay,
                 point(px(0.), px(0.)),
                 palette,
@@ -797,8 +792,8 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
                         palette.mesh.opacity(0.45),
                     )
                 });
-                canvas_overlay::paint_lines(&overlay, bounds, palette, false, &mut legacy);
-                canvas_overlay::paint_markers(&overlay, origin, palette, true, true, &mut legacy);
+                reference::paint_lines(&overlay, bounds, palette, false, &mut legacy);
+                reference::paint_markers(&overlay, origin, palette, true, true, &mut legacy);
                 legacy.scene.finish();
                 let mut native = painter();
                 native.scene.insert_primitive(PaintSurface {
@@ -929,8 +924,8 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                 };
                 let start = Instant::now();
                 let mut old = painter();
-                canvas_overlay::paint_lines(&overlay, old.mask.bounds, palette, false, &mut old);
-                canvas_overlay::paint_markers(
+                reference::paint_lines(&overlay, old.mask.bounds, palette, false, &mut old);
+                reference::paint_markers(
                     &overlay,
                     point(px(0.), px(0.)),
                     palette,

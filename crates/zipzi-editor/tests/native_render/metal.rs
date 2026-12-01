@@ -707,10 +707,10 @@ fn check_animation_opacity(
         } else {
             let ids = sdk.snapshot().document().mesh_order().to_vec();
             let mut source = sdk.snapshot().document().mesh(&ids[0]).unwrap().clone();
-            source.parent().clear();
+            source.parent_id = None;
             let mut masked = sdk.snapshot().document().mesh(&ids[1]).unwrap().clone();
             masked.masks = vec![ids[0].clone()];
-            masked.parent().clear();
+            masked.parent_id = None;
             support::publish_fixture(&mut sdk, "Masked overlap", |edit| {
                 edit.replace_mesh(source)?;
                 edit.replace_mesh(masked)

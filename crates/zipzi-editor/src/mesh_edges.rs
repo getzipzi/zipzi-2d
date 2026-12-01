@@ -102,14 +102,6 @@ fn paint_edges_impl<const DIRECT_BOUNDS: bool>(
 }
 
 /// Retained as an opt-in benchmark/reference for the direct straight strokes.
-pub fn paint_edges_tessellated(
-    edges: &[(ViewportPoint, ViewportPoint)],
-    origin: Point<Pixels>,
-    paint: impl FnMut(Path<Pixels>),
-) {
-    paint_edges_with_width_tessellated(edges, origin, 1., paint);
-}
-
 pub fn paint_edges_with_width_tessellated(
     edges: &[(ViewportPoint, ViewportPoint)],
     origin: Point<Pixels>,

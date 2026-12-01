@@ -226,27 +226,10 @@ impl ManualMeshSession {
             let Some(mesh) = frame.geometry.mesh(&mode.target.object.id) else {
                 continue;
             };
-            let merged = mode.merged_positions(frame);
-            let project = |&(id, p): &(VertexId, crate::ModelPoint)| {
-                frame
-                    .transform
-                    .to_viewport(merged.get(&id).copied().unwrap_or(p))
-            };
-            let rank = match mode.hit(frame, point) {
-                Hit::Vertex(id) => (
-                    0,
-                    mesh.vertices
-                        .iter()
-                        .find(|v| v.0 == id)
-                        .map_or(f32::INFINITY, |v| {
-                            crate::picking::distance2(point, project(v))
-                        }),
-                ),
-                Hit::Edge([a, b], _) => {
-                    let at = |id| project(mesh.vertices.iter().find(|v| v.0 == id).unwrap());
-                    (1, crate::picking::segment_distance2(point, at(a), at(b)))
-                }
-                Hit::Empty => {
+            let rank = match mode.nearest_hit(frame, point) {
+                Some((Hit::Vertex(_), distance)) => (0, distance),
+                Some((Hit::Edge(..), distance)) => (1, distance),
+                _ => {
                     let p = frame.transform.to_model(point);
                     let topology = &frame.geometry.topology.meshes[&mode.target.object.id];
                     let contains = mesh.triangles.iter().any(|ids| {
@@ -439,19 +422,8 @@ impl ManualMeshSession {
                                         continue;
                                     }
                                     let mode = &mut self.modes[index];
-                                    let merged = mode.merged_positions(frame);
-                                    let mut ids: Vec<_> = frame
-                                        .geometry
-                                        .mesh(&mode.target.object.id)
-                                        .into_iter()
-                                        .flat_map(|m| &m.vertices)
-                                        .filter_map(|&(id, p)| {
-                                            (!merged.contains_key(&id)
-                                                && region
-                                                    .contains(gesture.transform.to_viewport(p)))
-                                            .then_some(id)
-                                        })
-                                        .collect();
+                                    let mut ids =
+                                        mode.region_vertices(frame, gesture.transform, &region);
                                     ids.extend(
                                         binding_vertices
                                             .iter()

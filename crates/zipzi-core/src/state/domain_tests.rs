@@ -595,6 +595,32 @@ fn metadata_only_order_changes_and_net_zero_roots_are_tracked() {
 }
 
 #[test]
+fn order_only_history_charges_each_reordered_collection() {
+    let mut input = owned();
+    input.assets.push(AssetRecord {
+        id: id(51),
+        name: "another image".into(),
+        content: AssetContent::Empty,
+    });
+    let base = DocumentState::from_owned(input).unwrap();
+    for (domain, order) in [
+        (RecordDomain::Asset, base.asset_order()),
+        (RecordDomain::Parameter, base.parameter_order()),
+        (RecordDomain::Mesh, base.mesh_order()),
+    ] {
+        let mut builder = base.builder();
+        builder
+            .reorder(domain, order.iter().rev().cloned().collect())
+            .unwrap();
+        let result = builder.freeze().unwrap();
+        assert!(result.writes.records().is_empty());
+        assert!(result.writes.order_changed(domain));
+        let id_bytes: usize = order.iter().map(String::len).sum();
+        assert!(result.writes.estimated_bytes() >= 2 * (std::mem::size_of::<Content>() + id_bytes));
+    }
+}
+
+#[test]
 fn motion_rename_estimate_excludes_shared_curve_payloads() {
     fn cost(segments: usize) -> usize {
         let mut input = owned();

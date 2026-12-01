@@ -1,6 +1,7 @@
 //! Pure, atomic edits of a single UV triangulation. No document or UI state lives here.
+mod motion;
+
 use crate::{MeshGeometry, Status};
-use rstar::{RTree, RTreeObject, AABB};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use zipzi_core::{
@@ -49,6 +50,9 @@ fn edge(a: VertexId, b: VertexId) -> Edge {
 fn bad(message: impl Into<String>) -> Status {
     Status::error("INVALID_MANUAL_MESH", &message.into())
 }
+fn inside_source_image(uv: Vec2) -> bool {
+    (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y)
+}
 fn xy(p: Vec2) -> [f64; 2] {
     [p.x as f64, p.y as f64]
 }
@@ -96,191 +100,6 @@ fn det(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
-}
-fn lerp(a: [f64; 2], b: [f64; 2], t: f64) -> [f64; 2] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-}
-fn add_linear_root(times: &mut Vec<f64>, a: f64, b: f64) {
-    if b != 0. {
-        let t = -a / b;
-        if t > 0. && t < 1. {
-            times.push(t);
-        }
-    }
-}
-fn add_orient_roots(times: &mut Vec<f64>, a: [[f64; 2]; 2], b: [[f64; 2]; 2], c: [[f64; 2]; 2]) {
-    let ab = sub(b[0], a[0]);
-    let ac = sub(c[0], a[0]);
-    let dab = sub(sub(b[1], b[0]), sub(a[1], a[0]));
-    let dac = sub(sub(c[1], c[0]), sub(a[1], a[0]));
-    let (p, q, r) = (det(dab, dac), det(ab, dac) + det(dab, ac), det(ab, ac));
-    if p == 0. {
-        add_linear_root(times, r, q);
-    } else {
-        let disc = q * q - 4. * p * r;
-        if disc >= 0. {
-            let root = disc.sqrt();
-            for t in [(-q - root) / (2. * p), (-q + root) / (2. * p)] {
-                if t > 0. && t < 1. {
-                    times.push(t);
-                }
-            }
-        }
-    }
-}
-fn swept_intersect(a: [[f64; 2]; 2], b: [[f64; 2]; 2], c: [[f64; 2]; 2], d: [[f64; 2]; 2]) -> bool {
-    let mut times = vec![0., 1.];
-    for (x, y, z) in [(a, b, c), (a, b, d), (c, d, a), (c, d, b)] {
-        add_orient_roots(&mut times, x, y, z);
-    }
-    // When two segments remain collinear, overlap changes at an endpoint meeting.
-    for x in [a, b] {
-        for y in [c, d] {
-            for axis in 0..2 {
-                add_linear_root(
-                    &mut times,
-                    x[0][axis] - y[0][axis],
-                    (x[1][axis] - x[0][axis]) - (y[1][axis] - y[0][axis]),
-                );
-            }
-        }
-    }
-    times.sort_by(f64::total_cmp);
-    times.dedup();
-    for window in times.windows(2) {
-        for t in [window[0], (window[0] + window[1]) * 0.5] {
-            if t == 0. {
-                continue;
-            }
-            let (a, b, c, d) = (
-                lerp(a[0], a[1], t),
-                lerp(b[0], b[1], t),
-                lerp(c[0], c[1], t),
-                lerp(d[0], d[1], t),
-            );
-            if proper_cross(a, b, c, d)
-                || between(a, c, d)
-                || between(b, c, d)
-                || between(c, a, b)
-                || between(d, a, b)
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn motion_crossing(
-    edges: &BTreeSet<Edge>,
-    old: &HashMap<VertexId, [f64; 2]>,
-    from: &HashMap<VertexId, Vec2>,
-    targets: &HashMap<VertexId, Vec2>,
-) -> Option<(Edge, Edge)> {
-    #[derive(Clone)]
-    struct SweptEdge {
-        ids: Edge,
-        index: usize,
-        points: [[[f64; 2]; 2]; 2],
-        moving: bool,
-        bounds: AABB<[f64; 2]>,
-    }
-    impl RTreeObject for SweptEdge {
-        type Envelope = AABB<[f64; 2]>;
-        fn envelope(&self) -> Self::Envelope {
-            self.bounds
-        }
-    }
-    let trajectory = |id: VertexId| {
-        let start = from.get(&id).copied().map(xy).unwrap_or(old[&id]);
-        let end = targets.get(&id).copied().map(xy).unwrap_or(old[&id]);
-        [start, end]
-    };
-    let tree = RTree::bulk_load(
-        edges
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(index, ids)| {
-                let points = [trajectory(ids[0]), trajectory(ids[1])];
-                let bounds = AABB::from_corners(
-                    [
-                        points
-                            .iter()
-                            .flat_map(|p| p.iter())
-                            .map(|p| p[0])
-                            .fold(f64::INFINITY, f64::min),
-                        points
-                            .iter()
-                            .flat_map(|p| p.iter())
-                            .map(|p| p[1])
-                            .fold(f64::INFINITY, f64::min),
-                    ],
-                    [
-                        points
-                            .iter()
-                            .flat_map(|p| p.iter())
-                            .map(|p| p[0])
-                            .fold(f64::NEG_INFINITY, f64::max),
-                        points
-                            .iter()
-                            .flat_map(|p| p.iter())
-                            .map(|p| p[1])
-                            .fold(f64::NEG_INFINITY, f64::max),
-                    ],
-                );
-                SweptEdge {
-                    ids,
-                    index,
-                    points,
-                    moving: ids.iter().any(|id| targets.contains_key(id)),
-                    bounds,
-                }
-            })
-            .collect(),
-    );
-    for a in &tree {
-        if !a.moving {
-            continue;
-        }
-        for b in tree.locate_in_envelope_intersecting(&a.bounds) {
-            if a.index == b.index
-                || (b.moving && b.index < a.index)
-                || a.ids.iter().any(|id| b.ids.contains(id))
-            {
-                continue;
-            }
-            if swept_intersect(a.points[0], a.points[1], b.points[0], b.points[1]) {
-                return Some((a.ids, b.ids));
-            }
-        }
-    }
-    None
-}
-fn motion_face_collapse(
-    triangles: &[[VertexId; 3]],
-    old: &HashMap<VertexId, [f64; 2]>,
-    from: &HashMap<VertexId, Vec2>,
-    targets: &HashMap<VertexId, Vec2>,
-) -> Option<[VertexId; 3]> {
-    let trajectory = |id: VertexId| {
-        [
-            from.get(&id).copied().map(xy).unwrap_or(old[&id]),
-            targets.get(&id).copied().map(xy).unwrap_or(old[&id]),
-        ]
-    };
-    for &triangle in triangles {
-        if !triangle.iter().any(|id| targets.contains_key(id)) {
-            continue;
-        }
-        let [a, b, c] = triangle.map(trajectory);
-        let mut roots = Vec::new();
-        add_orient_roots(&mut roots, a, b, c);
-        if !roots.is_empty() {
-            return Some(triangle);
-        }
-    }
-    None
 }
 fn uv_map(g: &MeshGeometry) -> HashMap<VertexId, [f64; 2]> {
     g.vertex_ids
@@ -814,11 +633,7 @@ pub(crate) fn edit_manual_uv_candidate(
             if g.vertex_ids.contains(&id) {
                 return Err(bad(format!("vertex {id}: ID already exists")));
             }
-            if !uv.x.is_finite()
-                || !uv.y.is_finite()
-                || !(0.0..=1.0).contains(&uv.x)
-                || !(0.0..=1.0).contains(&uv.y)
-            {
+            if !inside_source_image(uv) {
                 return Err(bad("new UV lies outside the source image"));
             }
             let p = xy(uv);
@@ -921,88 +736,8 @@ pub(crate) fn edit_manual_uv_candidate(
             targets,
             motion_from,
         } => {
-            let ids: BTreeSet<_> = targets.iter().map(|v| v.id).collect();
-            if ids.len() != targets.len() {
-                return Err(bad("duplicate moved vertex ID"));
-            }
-            let old = uv_map(&g);
-            for id in &ids {
-                if !old.contains_key(id) {
-                    return Err(bad(format!("vertex {id}: unknown ID")));
-                }
-            }
-            let moved: BTreeSet<_> = targets
-                .iter()
-                .filter(|v| old[&v.id] != xy(v.uv))
-                .map(|v| v.id)
-                .collect();
-            touched.extend(&moved);
-            let from: HashMap<_, _> = motion_from
-                .unwrap_or_else(|| {
-                    targets
-                        .iter()
-                        .map(|v| ManualVertexTarget {
-                            id: v.id,
-                            uv: Vec2::new(old[&v.id][0] as f32, old[&v.id][1] as f32),
-                        })
-                        .collect()
-                })
-                .into_iter()
-                .map(|v| (v.id, v.uv))
-                .collect();
-            if from.len() != ids.len() || from.keys().any(|id| !ids.contains(id)) {
-                return Err(bad("motion start IDs do not match targets"));
-            }
-            if from.values().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
-                return Err(bad("motion start UVs must be finite"));
-            }
-            for v in &targets {
-                let (id, to) = (v.id, v.uv);
-                if !to.x.is_finite()
-                    || !to.y.is_finite()
-                    || !(0.0..=1.0).contains(&to.x)
-                    || !(0.0..=1.0).contains(&to.y)
-                {
-                    return Err(bad(format!("vertex {id}: UV outside source image")));
-                }
-            }
-            // Automatic edges and generated support are triangulation output,
-            // not barriers to editing. Only the outline and authored fixed
-            // edges constrain motion; free triangles may flip and reconnect.
-            let fixed: BTreeSet<_> = boundary_edges(&m.boundary)
-                .into_iter()
-                .chain(
-                    m.constraints
-                        .iter()
-                        .filter(|c| c.kind == MeshConstraintKind::User)
-                        .map(|c| c.endpoints),
-                )
-                .collect();
-            let endpoints: HashMap<_, _> = targets.iter().map(|v| (v.id, v.uv)).collect();
-            if let Some((a, b)) = motion_crossing(&fixed, &old, &from, &endpoints) {
-                return Err(bad(format!("motion crosses edges {a:?} and {b:?}")));
-            }
-            let fixed_faces: Vec<_> = g
-                .triangles
-                .iter()
-                .copied()
-                .filter(|t| (0..3).all(|i| fixed.contains(&edge(t[i], t[(i + 1) % 3]))))
-                .collect();
-            if let Some(face) = motion_face_collapse(&fixed_faces, &old, &from, &endpoints) {
-                return Err(bad(format!("motion collapses triangle {face:?}")));
-            }
-            for ManualVertexTarget { id, uv: to } in targets {
-                let i = g
-                    .vertex_ids
-                    .iter()
-                    .position(|v| *v == id)
-                    .ok_or_else(|| bad(format!("vertex {id}: unknown ID")))?;
-                if moved.contains(&id) {
-                    g.uvs[i] = to;
-                    g.positions[i] = to;
-                }
-            }
-            force_rebuild = !moved.is_empty();
+            touched = motion::move_vertices(&mut g, &m, &targets, motion_from)?;
+            force_rebuild = !touched.is_empty();
             if force_rebuild {
                 preserved.clear();
                 m.constraints.retain(|c| c.kind == MeshConstraintKind::User);
@@ -1182,11 +917,7 @@ pub fn add_manual_interior_sites(
     sorted.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     let mut added = Vec::new();
     for uv in sorted {
-        if !uv.x.is_finite()
-            || !uv.y.is_finite()
-            || !(0.0..=1.0).contains(&uv.x)
-            || !(0.0..=1.0).contains(&uv.y)
-        {
+        if !inside_source_image(uv) {
             return Err(bad("interior site lies outside the source image"));
         }
         let point = xy(uv);

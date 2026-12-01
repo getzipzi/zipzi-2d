@@ -440,272 +440,31 @@ impl DocumentBuilder {
     }
     pub fn reorder(&mut self, domain: RecordDomain, order: Vec<String>) -> Result<(), Status> {
         self.write(|this| {
+            macro_rules! set_order {
+                ($field:ident) => {{
+                    this.content.$field.set_order(order)?;
+                    this.content.$field.order()
+                }};
+            }
+            let ids = records::with_record_field!(domain, set_order);
+            let touched = match domain {
+                RecordDomain::Asset => &mut this.touched_assets,
+                RecordDomain::Parameter => &mut this.touched_parameters,
+                _ => this.touched.entry(domain).or_default(),
+            };
+            touched.extend(ids.iter().cloned());
             match domain {
-                RecordDomain::Asset => {
-                    this.content.assets.set_order(order)?;
-                    this.touched_assets
-                        .extend(this.content.assets.order().iter().cloned());
-                }
-                RecordDomain::Parameter => {
-                    this.content.parameters.set_order(order)?;
-                    this.touched_parameters
-                        .extend(this.content.parameters.order().iter().cloned());
-                }
-                RecordDomain::Part => {
-                    this.content.parts.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.parts.order().iter().cloned());
-                }
-                RecordDomain::Transform => {
-                    this.content.transforms.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.transforms.order().iter().cloned());
-                }
-                RecordDomain::Bone => {
-                    this.content.bones.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.bones.order().iter().cloned());
-                    this.content.invalidate_rig_projection();
-                }
-                RecordDomain::SkeletalConstraint => {
-                    this.content.skeletal_constraints.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.skeletal_constraints.order().iter().cloned());
-                    this.content.invalidate_rig_projection();
-                }
-                RecordDomain::Slot | RecordDomain::Skin => {
-                    let ids = match domain {
-                        RecordDomain::Slot => {
-                            this.content.slots.set_order(order)?;
-                            this.content.slots.order()
-                        }
-                        RecordDomain::Skin => {
-                            this.content.skins.set_order(order)?;
-                            this.content.skins.order()
-                        }
-                        _ => {
-                            unreachable!()
-                        }
-                    };
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(ids.iter().cloned());
-                    this.content.invalidate_rig_projection();
-                }
-                RecordDomain::DrawingGroup => {
-                    this.content.drawing_groups.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.drawing_groups.order().iter().cloned());
-                    this.content.invalidate_drawing_projection();
-                }
-                RecordDomain::Mesh => {
-                    this.content.meshes.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.meshes.order().iter().cloned());
-                }
-                RecordDomain::Binding => {
-                    this.content.bindings.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.bindings.order().iter().cloned());
-                }
-                RecordDomain::SceneBinding => {
-                    this.content.scene_bindings.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.scene_bindings.order().iter().cloned());
-                }
-                RecordDomain::BlendKeyTable => {
-                    this.content.blend_key_tables.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.blend_key_tables.order().iter().cloned());
-                }
-                RecordDomain::BlendConstraint => {
-                    this.content.blend_constraints.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.blend_constraints.order().iter().cloned());
-                }
-                RecordDomain::BlendBinding => {
-                    this.content.blend_bindings.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.blend_bindings.order().iter().cloned());
-                }
-                RecordDomain::Glue => {
-                    this.content.glues.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.glues.order().iter().cloned());
-                }
-                RecordDomain::Offscreen => {
-                    this.content.offscreens.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.offscreens.order().iter().cloned());
-                }
-                RecordDomain::Expression => {
-                    this.content.expressions.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.expressions.order().iter().cloned());
-                }
-                RecordDomain::Motion => {
-                    this.content.motions.set_order(order)?;
-                    this.touched
-                        .entry(domain)
-                        .or_default()
-                        .extend(this.content.motions.order().iter().cloned());
-                }
+                RecordDomain::Bone
+                | RecordDomain::Slot
+                | RecordDomain::Skin
+                | RecordDomain::SkeletalConstraint => this.content.invalidate_rig_projection(),
+                RecordDomain::DrawingGroup => this.content.invalidate_drawing_projection(),
+                _ => {}
             }
             Ok(())
         })
     }
     pub(super) fn finish_domains(&mut self, writes: &mut WriteSet) {
-        if self.content.parts.finish(
-            &self.base.content.parts,
-            self.touched.remove(&RecordDomain::Part).unwrap_or_default(),
-            RecordDomain::Part,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Part);
-        }
-        if self.content.transforms.finish(
-            &self.base.content.transforms,
-            self.touched
-                .remove(&RecordDomain::Transform)
-                .unwrap_or_default(),
-            RecordDomain::Transform,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Transform);
-        }
-        if self.content.meshes.finish(
-            &self.base.content.meshes,
-            self.touched.remove(&RecordDomain::Mesh).unwrap_or_default(),
-            RecordDomain::Mesh,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Mesh);
-        }
-        if self.content.bindings.finish(
-            &self.base.content.bindings,
-            self.touched
-                .remove(&RecordDomain::Binding)
-                .unwrap_or_default(),
-            RecordDomain::Binding,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Binding);
-        }
-        if self.content.scene_bindings.finish(
-            &self.base.content.scene_bindings,
-            self.touched
-                .remove(&RecordDomain::SceneBinding)
-                .unwrap_or_default(),
-            RecordDomain::SceneBinding,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::SceneBinding);
-        }
-        if self.content.blend_key_tables.finish(
-            &self.base.content.blend_key_tables,
-            self.touched
-                .remove(&RecordDomain::BlendKeyTable)
-                .unwrap_or_default(),
-            RecordDomain::BlendKeyTable,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::BlendKeyTable);
-        }
-        if self.content.blend_constraints.finish(
-            &self.base.content.blend_constraints,
-            self.touched
-                .remove(&RecordDomain::BlendConstraint)
-                .unwrap_or_default(),
-            RecordDomain::BlendConstraint,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::BlendConstraint);
-        }
-        if self.content.blend_bindings.finish(
-            &self.base.content.blend_bindings,
-            self.touched
-                .remove(&RecordDomain::BlendBinding)
-                .unwrap_or_default(),
-            RecordDomain::BlendBinding,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::BlendBinding);
-        }
-        if self.content.glues.finish(
-            &self.base.content.glues,
-            self.touched.remove(&RecordDomain::Glue).unwrap_or_default(),
-            RecordDomain::Glue,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Glue);
-        }
-        if self.content.offscreens.finish(
-            &self.base.content.offscreens,
-            self.touched
-                .remove(&RecordDomain::Offscreen)
-                .unwrap_or_default(),
-            RecordDomain::Offscreen,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Offscreen);
-        }
-        if self.content.expressions.finish(
-            &self.base.content.expressions,
-            self.touched
-                .remove(&RecordDomain::Expression)
-                .unwrap_or_default(),
-            RecordDomain::Expression,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Expression);
-        }
-        if self.content.motions.finish(
-            &self.base.content.motions,
-            self.touched
-                .remove(&RecordDomain::Motion)
-                .unwrap_or_default(),
-            RecordDomain::Motion,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Motion);
-        }
-        if self.content.bones.finish(
-            &self.base.content.bones,
-            self.touched.remove(&RecordDomain::Bone).unwrap_or_default(),
-            RecordDomain::Bone,
-            &mut writes.records,
-        ) {
-            writes.orders.insert(RecordDomain::Bone);
-        }
         macro_rules! finish {
             ($field:ident, $domain:ident) => {{
                 let domain = RecordDomain::$domain;
@@ -719,89 +478,47 @@ impl DocumentBuilder {
                 }
             }};
         }
+        finish!(parts, Part);
+        finish!(transforms, Transform);
+        finish!(meshes, Mesh);
+        finish!(bindings, Binding);
+        finish!(scene_bindings, SceneBinding);
+        finish!(blend_key_tables, BlendKeyTable);
+        finish!(blend_constraints, BlendConstraint);
+        finish!(blend_bindings, BlendBinding);
+        finish!(glues, Glue);
+        finish!(offscreens, Offscreen);
+        finish!(expressions, Expression);
+        finish!(motions, Motion);
+        finish!(bones, Bone);
         finish!(slots, Slot);
         finish!(skins, Skin);
         finish!(drawing_groups, DrawingGroup);
         finish!(skeletal_constraints, SkeletalConstraint);
-        if self.roots_touched.contains(&RootDomain::SkinSettings) {
-            if self.content.skin_settings != self.base.content.skin_settings {
-                writes.roots.insert(RootDomain::SkinSettings);
-            } else {
-                self.content.skin_settings = self.base.content.skin_settings.clone();
-            }
+        macro_rules! finish_root {
+            ($field:ident, $domain:ident) => {
+                if self.roots_touched.contains(&RootDomain::$domain) {
+                    if self.content.$field != self.base.content.$field {
+                        writes.roots.insert(RootDomain::$domain);
+                    } else {
+                        self.content.$field = self.base.content.$field.clone();
+                    }
+                }
+            };
         }
+        finish_root!(skin_settings, SkinSettings);
+        finish_root!(display_info, DisplayInfo);
+        finish_root!(hierarchy_order, HierarchyOrder);
+        finish_root!(editor_state, EditorState);
+        finish_root!(motion_groups, MotionGroups);
+        finish_root!(motion_roots, MotionRoots);
+        finish_root!(pose, Pose);
+        finish_root!(physics, Physics);
+        finish_root!(missing_attachments, MissingAttachments);
+        finish_root!(model3_settings, Model3Settings);
+        finish_root!(package_attachments, PackageAttachments);
         if self.content.drawing_enabled != self.base.content.drawing_enabled {
             writes.roots.insert(RootDomain::DrawOrderGroups);
-        }
-        if self.roots_touched.contains(&RootDomain::DisplayInfo) {
-            if self.content.display_info != self.base.content.display_info {
-                writes.roots.insert(RootDomain::DisplayInfo);
-            } else {
-                self.content.display_info = self.base.content.display_info.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::HierarchyOrder) {
-            if self.content.hierarchy_order != self.base.content.hierarchy_order {
-                writes.roots.insert(RootDomain::HierarchyOrder);
-            } else {
-                self.content.hierarchy_order = self.base.content.hierarchy_order.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::EditorState) {
-            if self.content.editor_state != self.base.content.editor_state {
-                writes.roots.insert(RootDomain::EditorState);
-            } else {
-                self.content.editor_state = self.base.content.editor_state.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::MotionGroups) {
-            if self.content.motion_groups != self.base.content.motion_groups {
-                writes.roots.insert(RootDomain::MotionGroups);
-            } else {
-                self.content.motion_groups = self.base.content.motion_groups.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::MotionRoots) {
-            if self.content.motion_roots != self.base.content.motion_roots {
-                writes.roots.insert(RootDomain::MotionRoots);
-            } else {
-                self.content.motion_roots = self.base.content.motion_roots.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::Pose) {
-            if self.content.pose != self.base.content.pose {
-                writes.roots.insert(RootDomain::Pose);
-            } else {
-                self.content.pose = self.base.content.pose.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::Physics) {
-            if self.content.physics != self.base.content.physics {
-                writes.roots.insert(RootDomain::Physics);
-            } else {
-                self.content.physics = self.base.content.physics.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::MissingAttachments) {
-            if self.content.missing_attachments != self.base.content.missing_attachments {
-                writes.roots.insert(RootDomain::MissingAttachments);
-            } else {
-                self.content.missing_attachments = self.base.content.missing_attachments.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::Model3Settings) {
-            if self.content.model3_settings != self.base.content.model3_settings {
-                writes.roots.insert(RootDomain::Model3Settings);
-            } else {
-                self.content.model3_settings = self.base.content.model3_settings.clone();
-            }
-        }
-        if self.roots_touched.contains(&RootDomain::PackageAttachments) {
-            if self.content.package_attachments != self.base.content.package_attachments {
-                writes.roots.insert(RootDomain::PackageAttachments);
-            } else {
-                self.content.package_attachments = self.base.content.package_attachments.clone();
-            }
         }
     }
 }

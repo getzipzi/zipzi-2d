@@ -1,0 +1,371 @@
+use super::*;
+use zipzi_core::skeleton::{BoneChannel, DeformKey, ScalarSegment, ScalarTrack, SkeletalKeyTrack};
+
+impl TimelineKey {
+    fn set_bone_segment(&mut self, segment: &ScalarSegment) {
+        self.outgoing_sampled = !segment.stepped && segment.has_samples();
+        self.outgoing = if self.outgoing_sampled {
+            None
+        } else if segment.stepped {
+            Some(MotionInterpolation::Stepped)
+        } else {
+            Some(MotionInterpolation::Linear)
+        };
+    }
+}
+
+fn bone_curve_range(curve: &ScalarCurve, channel: BoneChannel) -> (f32, f32) {
+    let neutral = channel.neutral();
+    let mut range = (
+        neutral.min(curve.initial.value),
+        neutral.max(curve.initial.value),
+    );
+    let mut start = curve.initial;
+    for segment in curve.segments.iter() {
+        for point in segment.samples(start).chain(std::iter::once(segment.end)) {
+            range = (range.0.min(point.value), range.1.max(point.value));
+        }
+        start = segment.end;
+    }
+    range
+}
+
+impl TimelineProjection {
+    pub(super) fn update_skeletal_values(
+        &mut self,
+        previous: &MotionClip,
+        next: &MotionClip,
+    ) -> Option<()> {
+        let (old_c, new_c) = match (&previous.skeletal, &next.skeletal) {
+            (None, None) => return Some(()),
+            (Some(old), Some(new)) if Arc::ptr_eq(&old.channels, &new.channels) => return Some(()),
+            (Some(old), Some(new)) => (&old.channels, &new.channels),
+            _ => return None,
+        };
+        if old_c.scalars.len() != new_c.scalars.len()
+            || old_c.attachments != new_c.attachments
+            || old_c.physics_resets != new_c.physics_resets
+            || old_c.draw_order != new_c.draw_order
+            || old_c.sequences != new_c.sequences
+            || old_c.deforms != new_c.deforms
+            || old_c.source_deforms != new_c.source_deforms
+        {
+            return None;
+        }
+        for (before, track) in old_c.scalars.iter().zip(&new_c.scalars) {
+            if before.id != track.id
+                || before.target != track.target
+                || before.channel != track.channel
+            {
+                return None;
+            }
+            if before.initial_key_id == track.initial_key_id
+                && before.curve.initial == track.curve.initial
+                && Arc::ptr_eq(&before.curve.segments, &track.curve.segments)
+            {
+                continue;
+            }
+            let Channel::Bone(bone_channel) = track.channel else {
+                return None;
+            };
+            let existing = self.tracks.get(&track.id)?;
+            if !existing.has_key_layout(track.keys().map(|(id, point)| (id, point.time))) {
+                return None;
+            }
+            let mut changed = (**existing).clone();
+            for ((_, point), key) in track.keys().zip(&mut changed.keys) {
+                key.value = point.value;
+            }
+            for (index, segment) in track.curve.segments.iter().enumerate() {
+                let key = &mut changed.keys[index];
+                key.set_bone_segment(segment);
+            }
+            changed.bone_curve = Some(track.curve.clone());
+            let range = Some(bone_curve_range(&track.curve, bone_channel));
+            let index = self.channel_index(&existing.channel)?;
+            if self.channels[index].curve_range != range {
+                Arc::make_mut(&mut self.channels)
+                    .update(index, |channel| channel.curve_range = range);
+            }
+            self.tracks.insert(track.id.clone(), Arc::new(changed));
+        }
+        Some(())
+    }
+
+    pub(super) fn append_mesh_deforms(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        clip: &MotionClip,
+        deforms: &HashMap<&str, &SkeletalKeyTrack<DeformKey>>,
+    ) {
+        let meshes = model
+            .mesh_order()
+            .iter()
+            .filter_map(|id| model.mesh(id))
+            .filter(|mesh| !mesh.vertex_ids.is_empty());
+        for (index, mesh) in meshes.enumerate() {
+            if index == 0 {
+                Arc::make_mut(&mut self.rows).push(TimelineRow::group(
+                    TimelineRowId::Category(TimelineCategory::MeshDeforms),
+                    "Mesh deform".into(),
+                    0,
+                ));
+            }
+            let track = deforms.get(mesh.id.as_str()).copied();
+            let channel = TimelineChannel {
+                id: TimelineChannelId::MeshDeform(mesh.id.clone()),
+                name: mesh.name.clone(),
+                runtime_id: mesh.runtime_id.clone(),
+                range: None,
+                curve_range: None,
+                default_value: 0.,
+                tracks: track.into_iter().map(|track| track.id.clone()).collect(),
+                editable: self.editable
+                    && !model.editor_state().get(&clip.id).locked
+                    && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
+                diagnostics: vec![],
+            };
+            if let Some(track) = track {
+                self.append_projected_skeletal_track(
+                    model,
+                    channel,
+                    &track.id,
+                    true,
+                    None,
+                    track.keys.iter().map(|key| (key.id.as_str(), key.time, 0.)),
+                );
+            } else {
+                let id = channel.id.clone();
+                self.push_channel(channel);
+                self.append_channel(&id, 1);
+            }
+        }
+    }
+
+    pub(super) fn append_skeletal_tracks(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        bones: &HashMap<(&str, BoneChannel), &ScalarTrack>,
+        rows: Vec<MotionTrackView<'_>>,
+    ) {
+        Arc::make_mut(&mut self.rows).push(TimelineRow::group(
+            TimelineRowId::Category(TimelineCategory::Skeletal),
+            "Skeleton".into(),
+            0,
+        ));
+        let rig = model.rig().expect("validated skeletal motion");
+        for bone in &rig.bones {
+            for channel in BoneChannel::ALL {
+                let track = bones.get(&(bone.id.as_str(), channel)).copied();
+                let id = TimelineChannelId::Bone {
+                    bone_id: bone.id.clone(),
+                    channel,
+                };
+                let channel = TimelineChannel {
+                    id: id.clone(),
+                    name: format!(
+                        "{} · {}",
+                        bone.name,
+                        skeletal_channel_label(Channel::Bone(channel))
+                    ),
+                    runtime_id: String::new(),
+                    range: None,
+                    curve_range: track.map(|track| bone_curve_range(&track.curve, channel)),
+                    default_value: channel.value(bone.setup),
+                    tracks: track.into_iter().map(|track| track.id.clone()).collect(),
+                    editable: self.editable
+                        && !model.editor_state().get(&self.clip_id).locked
+                        && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(track) = track {
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &track.id,
+                        true,
+                        Some(track.curve.clone()),
+                        track
+                            .keys()
+                            .map(|(id, point)| (id, point.time, point.value)),
+                    );
+                } else {
+                    self.push_channel(channel);
+                    self.append_channel(&id, 1);
+                }
+            }
+        }
+        for track in rows {
+            let mut keys = track.keys().peekable();
+            if keys.peek().is_none() {
+                continue;
+            }
+            let name = match track {
+                MotionTrackView::Scalar(scalar) => {
+                    let owner = match scalar.channel {
+                        Channel::Bone(_) => continue,
+                        Channel::Constraint(_) => rig
+                            .constraints
+                            .iter()
+                            .find(|c| c.id == scalar.target)
+                            .map(|c| &c.name),
+                        _ => rig
+                            .slots
+                            .iter()
+                            .find(|s| s.id == scalar.target)
+                            .map(|s| &s.name),
+                    }
+                    .unwrap_or(&scalar.target);
+                    format!("{owner} · {}", skeletal_channel_label(scalar.channel))
+                }
+                MotionTrackView::Attachment(attachment) => {
+                    let name = rig
+                        .slots
+                        .iter()
+                        .find(|s| s.id == attachment.slot)
+                        .map_or(attachment.slot.as_str(), |s| &s.name);
+                    format!("{name} · Attachment")
+                }
+                MotionTrackView::DrawOrder(_) => "Draw order".into(),
+                MotionTrackView::PhysicsReset(id, _) => {
+                    let name = rig
+                        .constraints
+                        .iter()
+                        .find(|c| c.id == id)
+                        .map_or(id, |c| &c.name);
+                    format!("{name} · Physics reset")
+                }
+                MotionTrackView::Sequence(id, _) | MotionTrackView::SourceDeform(id, _) => {
+                    let name = rig.slot_member(id).map_or(id, |(_, member)| member.name());
+                    let channel = if matches!(track, MotionTrackView::Sequence(..)) {
+                        "Sequence"
+                    } else {
+                        "Deform"
+                    };
+                    format!("{name} · {channel}")
+                }
+                // Mesh deforms have their own rows, including empty authorable channels.
+                MotionTrackView::MeshDeform(..) | MotionTrackView::Curve(_) => continue,
+            };
+            self.append_skeletal_track(
+                model,
+                track.id(),
+                name,
+                track.protects_adjacent_intervals(),
+                keys.map(|key| (key.id, key.time, key.value.unwrap_or_default())),
+            );
+        }
+    }
+
+    pub(super) fn append_skeletal_track<'a>(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        id: &str,
+        name: String,
+        protect_adjacent_intervals: bool,
+        points: impl Iterator<Item = (&'a str, f32, f32)>,
+    ) {
+        self.append_projected_skeletal_track(
+            model,
+            TimelineChannel {
+                id: TimelineChannelId::Skeletal(id.into()),
+                name,
+                runtime_id: String::new(),
+                range: None,
+                curve_range: None,
+                default_value: 0.,
+                tracks: vec![id.into()],
+                editable: false,
+                diagnostics: vec![],
+            },
+            id,
+            protect_adjacent_intervals,
+            None,
+            points,
+        );
+    }
+
+    fn append_projected_skeletal_track<'a>(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        channel: TimelineChannel,
+        id: &str,
+        protect_adjacent_intervals: bool,
+        bone_curve: Option<ScalarCurve>,
+        points: impl Iterator<Item = (&'a str, f32, f32)>,
+    ) {
+        let track_unlocked = self.editable
+            && ![self.clip_id.as_str(), id]
+                .into_iter()
+                .any(|id| model.editor_state().get(id).locked);
+        let mut keys: Vec<_> = points
+            .map(|(id_in_track, time, value)| {
+                let mut key = TimelineKey::new(
+                    TimelineKeyRef {
+                        clip_id: self.clip_id.clone(),
+                        track_id: id.into(),
+                        key_id: id_in_track.into(),
+                    },
+                    time,
+                    value,
+                );
+                key.time_editable = track_unlocked && !model.editor_state().get(id_in_track).locked;
+                key
+            })
+            .collect();
+        if let Some(curve) = &bone_curve {
+            for (index, segment) in curve.segments.iter().enumerate() {
+                let [key, end] = &mut keys[index..index + 2] else {
+                    unreachable!()
+                };
+                key.outgoing_locked = !key.time_editable || !end.time_editable;
+                key.set_bone_segment(segment);
+            }
+        }
+        if protect_adjacent_intervals && track_unlocked {
+            let mut previous_locked = false;
+            let mut iter = keys.iter_mut().peekable();
+            while let Some(key) = iter.next() {
+                let locked = !key.time_editable;
+                key.time_editable &=
+                    !previous_locked && iter.peek().is_none_or(|next| next.time_editable);
+                previous_locked = locked;
+            }
+        }
+        self.display_end = self.display_end.max(keys.last().map_or(0., |key| key.time));
+        let channel_id = channel.id.clone();
+        let editable = channel.editable;
+        self.push_channel(channel);
+        self.tracks.insert(
+            id.into(),
+            Arc::new(TimelineTrack {
+                id: id.into(),
+                channel: channel_id.clone(),
+                key_indices: TimelineTrack::index_keys(&keys),
+                keys,
+                editable,
+                curve: None,
+                bone_curve,
+            }),
+        );
+        self.append_channel(&channel_id, 1);
+    }
+}
+
+fn skeletal_channel_label(channel: zipzi_core::skeleton::Channel) -> String {
+    use zipzi_core::skeleton::{BoneChannel as Bone, Channel};
+    match channel {
+        Channel::Bone(Bone::X) => "Position X".into(),
+        Channel::Bone(Bone::Y) => "Position Y".into(),
+        Channel::Bone(Bone::Rotation) => "Rotation".into(),
+        Channel::Bone(Bone::ScaleX) => "Scale X".into(),
+        Channel::Bone(Bone::ScaleY) => "Scale Y".into(),
+        Channel::Bone(Bone::ShearX) => "Shear X".into(),
+        Channel::Bone(Bone::ShearY) => "Shear Y".into(),
+        Channel::Constraint(channel) => format!("{channel:?}"),
+        Channel::SlotRed => "Red".into(),
+        Channel::SlotGreen => "Green".into(),
+        Channel::SlotBlue => "Blue".into(),
+        Channel::SlotAlpha => "Opacity".into(),
+    }
+}
