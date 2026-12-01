@@ -2,6 +2,7 @@
 
 - [Repository layout](../MONOREPO.md) and [licensing](../LICENSING.md)
 - [SDK boundaries](../MONOREPO.md#sdk-and-language-boundaries), [Python SDK](../crates/zipzi-python/README.md)
+- [Editor 创作能力向 SDK 共享层迁移方案](plans/editor-sdk-authoring.md)梳理模型编辑、动画和只读诊断的职责，给出分阶段迁移与验收路径。
 - [Python SDK 契约拆分方案](archive/plans/python2-contract-extraction.md): 生成器脱离 Core、SDK、Runtime 实现依赖，保留 Rust 契约来源与本地独立生成
 - [Python 契约阶段 6 验收](archive/plans/python2-contract-acceptance.md): 依赖隔离、归档安装、集成回归和实际生成／native 循环耗时
 - [Python 生成代码与文档拆分实施方案](archive/plans/python-generated-code-readability/README.md): 文档去重、类型归属、领域拆分、schema 引用和分阶段验收
@@ -9,12 +10,14 @@
 - [Python generated reference 全领域推广计划](archive/plans/python-reference-rollout.md): 从 Session/Edit 与 meshes 样板推广到全部公开领域，明确说明来源、分批任务、类型引用与验收门禁
 - [Motion Track 重构方案](plans/unified-motion-tracks.md)涵盖类型化轨道、曲线求值、绘制顺序目标及原生项目迁移。
 - [Spine 单 Mesh Slot 合并方案](plans/spine-single-mesh-slot-merge.md)列出合并条件、动态排序迁移、加权 Mesh 的树归属与逐帧验收方法。
+- Spine 导出草案定义首版可交付的模型、Cubism 依赖诊断和官方运行时对照样例。[Spine 导出设计](plans/spine-export.md)
 - [Editor development](../crates/zipzi-editor/README.md) and [dependencies](../vendor/README.md#dependencies)
 - [Zipzi 原生骨骼动画与 Spine 数据导入方案](plans/native-skeletal-animation.md)记录实施前的求值设计、首版编辑范围与样本验收标准。
 - [Modeling 骨骼与 Warp 融合方案](plans/modeling-rig-warp.md)描述目标工作流、文档关系、求值顺序、兼容范围与分阶段验收。
 - [骨骼树中的 Mesh 创建与 Slot 关联方案](plans/mesh-tree-authoring.md)评估按目标创建 Mesh、三棵树的显示规则和 SDK 的分阶段改造范围。
 - [Part Tree 与 Deformer Tree 的骨骼拖放方案](plans/rig-tree-drag.md)梳理 Bone、Slot、Mesh 的同级排序、换父级和加入槽的规则，以及手工顺序的持久化方式。
 - [Editor 画布建骨与动作编辑方案](plans/editor-canvas-rig-authoring.md)覆盖 Modeling 画骨链、Animation 拖骨与顶点打键，以及两个视口共用手柄的交付顺序。
+- SDK Observe 方案覆盖骨骼姿态与蒙皮、像素归属与遮挡、部件隔离与取景、变形来源追踪、参考图对比及区间补采样。[SDK Observe 观察与诊断方案](plans/observe-diagnostics.md)
 - [Zipzi 统一原生创作模型重构方案](plans/unified-native-document.md)定义骨骼对象、动作轨道与几何绑定的所有权，以及从 v22 起的迁移与验收路径。
 - [Test domains and CI](../tools/README.md#test-coverage)
 - [Source, wheel and app artifacts](../tools/README.md#local-distribution-artifacts)

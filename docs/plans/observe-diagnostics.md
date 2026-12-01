@@ -1,0 +1,139 @@
+# SDK Observe 观察与诊断方案
+
+状态为设计草案。首版从弯肘模型入手，让脚本读出肘、腕的位置，并在袖口图上标出同一条骨链。完整方案还要回答袖口被哪一层遮住、哪组绑定使它变形、编辑前后哪里发生了变化，以及动画的哪些时刻值得复查。CPU 数值查询走 `session.samples()`，需要合成语义的诊断走 GPU `session.observe()`。两张已生成图像的比较可在客户端完成。
+
+## 当前能力与缺口
+
+在提交 `1bfc1ae9` 上用 Python Local 做了最小验证。在空场景里创建一个 Part 和两根有父子关系的骨骼，用相同参数、ROI 和分辨率在创建前后各渲染一次。`session.query()` 能读回两条 `BoneRecord`，两次 PNG 字节相同，`drawable_bounds` 均为空。`samples()` 的几何结果含有 drawable、deformer 和 Slot 成员，缺少逐骨姿态。在有蒙皮的模型上，骨骼变换已经参与网格求值，PNG 可以呈现变形后的外观。[对象查询](../../crates/zipzi-runtime/src/query.rs) · [当前几何帧](../../crates/zipzi-contract/src/evaluation.rs) · [网格求值](../../crates/zipzi-core/src/evaluation/meshes.rs)
+
+| 脚本要回答的问题 | 已有依据 | 需要补充的能力 |
+| --- | --- | --- |
+| 这一帧的肘、腕在哪里？ | 骨骼记录含父骨、长度、继承方式和 setup 局部姿态。 | 读出求值后的骨根、骨尖、模型空间变换及本帧状态。 |
+| 骨链跟袖口是否对齐？ | 可以渲染完整合成图，叠加选定 Mesh 的线框、顶点和稳定顶点 ID。 | 在同一 ROI 上显示骨链，也能画出没有关联 Mesh 的控制骨。 |
+| 袖口上哪个点受前臂影响？ | Mesh 记录按顶点保存骨骼 ID、权重和骨局部绑定点。几何命中可返回三角形的稳定顶点 ID。 | 将选中顶点的绑定记录与本帧位置关联，并绘制单骨权重图。 |
+| 手腕为什么没有到达预期位置？ | 可以查询约束定义。求值器知道本帧受约束直接控制的骨骼。 | 查询所选骨骼实际参与的约束、目标及有效混合通道。 |
+| 点到的像素由哪些对象画出？一个部件露出了多少？ | `SpatialQueryHits` 给出几何候选。`drawable_bounds` 是投影包围盒，质量报告中的覆盖率取样自源纹理 UV。 | 结合纹理透明度、遮罩、遮挡和 Offscreen 合成查询点或区域，返回候选层、可见轮廓与面积。 |
+| 能否单看袖口，或让镜头跟随袖口？ | `topology.targets` 选择诊断层，底图仍是整场合成。现在可先查几何范围，再手工构造每次调用的 ROI。 | 按 Mesh 或 Part 隔离渲染并保留合成依赖，支持跨帧固定视野和逐帧跟拍。 |
+| 一个异常三角形是由哪里驱动的？ | 有线框、拉伸热图、翻折指标。CPU 几何帧还有已求值的 Warp 控制点和 Rotation 基。 | 绘制变形器控制笼，从稳定顶点追到本帧参与的参数、绑定、关键形态和后续形变。 |
+| 两次编辑改到了哪里？ | 可用固定 ROI 各出一张 PNG。逐三角形的质量指标以同一来源的默认姿态为基准。 | 比较指定参考与当前结果，生成并排图、洋葱皮、差异热图、变化范围和分区指标，也能把多帧排成拼图。 |
+| 两个采样点之间有没有坏帧？ | 目前只检查调用方指定的姿态或时间点。 | 在给定参数或时间区间内自动补采样，返回异常样本、已检查范围和剩余不确定区间。 |
+
+骨骼能力按 P0–P2 交付。下文的通用诊断分别说明像素归属、取景、形变追踪和比较怎样接入这两个入口。以上新增能力均为提案。[空间查询](../../crates/zipzi-contract/src/spatial.rs) · [当前观察视图](../../crates/zipzi-contract/src/observation.rs) · [质量指标与源纹理覆盖](../../crates/zipzi-contract/src/authoring/sampling_quality.rs)
+
+## P0　同帧姿态和骨架图
+
+为 `SampleRequest` 增加可选的 `bones: BoneSelection`，为 `ObservationView` 增加可选的 `bones: BoneOverlay`。两个入口接受同一种骨骼选择，继续使用既有 `SampleInput`、Published 或 Draft 来源以及帧序号。数值采样可独立运行在 CPU 宿主。以下是拟议的 Python 调用。
+
+```python
+import json
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
+
+source = session.source
+pose = v.SampleInputAnimation(times=(0.25,), motions=((arm_clip_id, 0.0),))
+chain = v.BoneSelection(ids=(upper_arm_id,), include_descendants=True)
+
+# 从 Job 的 JSON blob 读取 frames[0]["bones"]。
+with session.samples(v.SampleRequest(input=pose, bones=chain), source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        frame = json.loads(read_all(blob))["frames"][0]
+
+view = v.ObservationView(
+    width=512, height=512, roi=arm_roi,
+    bones=v.BoneOverlay(selection=chain, labels=True),
+)
+with session.observe(pose, view, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        header, png = observation_packets(read_all(blob))[0]
+```
+
+**选择与身份。** 省略 `bones` 走普通采样或渲染。显式请求时，`ids=None` 选择全部骨骼，空序列选择零根。`include_descendants` 默认关闭，打开时纳入所列骨骼的所有后代。结果去重并按作者骨序返回，未知 ID 返回带该 ID 的错误。逐骨结果使用持久骨骼 ID。即使父骨在选择范围之外，仍返回真实的 `parent_id`。无骨场景的全选请求返回空数组。[现有数据包读取示例](../../crates/zipzi-python/client/python/zipzi/docs/recipes.py)
+
+| 每帧逐骨字段 | 语义 |
+| --- | --- |
+| `bone_id`、`parent_id` | 与同一来源的 `BoneRecord` 对应。名称、setup、长度等静态数据可按 ID 查询。 |
+| `local_before_constraints` | 本帧送入约束求解器的局部姿态。保留平移、旋转、缩放和剪切。参数绑定与已采样的动作混合均已生效。 |
+| `world.origin`、`world.x_axis`、`world.y_axis` | Core 的最终二维仿射基，采用 X 向右、Y 向上的模型坐标。`origin` 即骨根。完整保留镜像、非均匀缩放及剪切。 |
+| `tip` | 同坐标系中的骨尖，按 `world.point([bone.length, 0])` 计算。该点可位于子骨根部以外。长度为零时与骨根重合。 |
+| `active`、`directly_constrained` | 前者表达当前 Skin 组合下的骨骼激活状态，后者沿用 Core 对本帧直接约束的判定。父骨受约束带来的继承运动不设置子骨的直接约束标记。 |
+
+**绘制。** 默认在合成图上画骨根、骨段与骨尖，穿过纹理遮挡。可打开名称标签、局部轴，或切换为纯骨架图。零长度骨保留关节点。默认绘制激活且未设置 `BoneDisplay.hidden` 的骨，分别提供包含隐藏骨和未激活骨的选项，未激活骨使用可辨识的虚线。显示设置只影响绘制，CPU 查询仍可读回选中骨的状态。标签拥挤时先省略标签，保留骨段与关节。骨架与 Mesh 顶点共用现有 ROI 到像素的映射。[骨骼仿射基](../../crates/zipzi-core/src/skeleton.rs) · [编辑器骨尖与显示计算](../../crates/zipzi-editor-core/src/picking/scene.rs) · [Observe 视图映射](../../crates/zipzi-observe/src/view.rs)
+
+**接入求值器。** Core 的 `EvaluatedRigPose` 已在同一次求值中捕获局部姿态、最终世界矩阵、直接约束标记和 Slot 选择。将可选的姿态捕获与既有的“保留隐藏几何”选项组合，再用本次 `RigPoseInput` 取得激活标记。参数采样和组合播放都从这条路径投影结果。动画观察必须沿用 `MotionPreview` 的活动片段、淡入淡出和骨骼物理历史。用帧头的最终参数重新求值会丢掉这些输入。Editor 的原始片段编辑预览可用来对照捕获方式。[Core 帧求值](../../crates/zipzi-core/src/evaluation/evaluator.rs) · [组合播放](../../crates/zipzi-animation/src/motion_preview.rs) · [原始片段编辑预览](../../crates/zipzi-animation/src/motion_editing_preview.rs)
+
+## P1　单骨权重与顶点明细
+
+`ObservationView.skin_weights` 指定一个 `mesh_id` 和一个 `bone_id`。按稳定顶点 ID 关联创作绑定与当前求值位置，对同顶点、同骨的所有 influence 求和，再在当前三角形内插值着色。色标固定为 0–1，超出色标的正值饱和显示，数值结果保留原值。默认图层从下至上依次为模型、权重、拓扑、骨架，可在袖口线框上同时读到顶点 ID 和骨段位置。[蒙皮数据结构](../../crates/zipzi-contract/src/skeleton.rs) · [权重求值](../../crates/zipzi-core/src/skeleton/skinning.rs)
+
+给 `samples()` 增加按 Mesh 和一组稳定顶点 ID 查询绑定明细的能力。结果包括本帧最终顶点位置，以及原始顺序的 `influence_id`、`bone_id`、`bind_local` 和 `weight`。零权重项、同骨多项和四项以上的绑定都应能读回。直接挂在骨骼空间下的刚性 Mesh 标记为 `rigid_parent` 并返回父骨 ID。其余无蒙皮记录的 Mesh 标记为 `unweighted`。分类依据是几何绑定与空间父级，Slot 或树中的组织归属单独读取。
+
+权重图用于解释绑定分布。某顶点的最终位置还会受到绑定点偏移、动画 deform、空间父级及 Glue 的影响。需要解释位移时，使用同一来源的姿态、绑定和最终几何作对照。[Mesh 与 Glue 的求值顺序](../../crates/zipzi-core/src/evaluation/evaluator.rs) · [编辑器骨骼权重工具](bone-weight-tool.md)
+
+## P2　骨段拾取、取景与约束追踪
+
+- **骨段命中。** 扩展 CPU 空间查询，输入模型坐标、模型单位半径和骨骼选择，按到有限骨段的距离返回候选 ID、最近点和距离。零长度骨使用点距离，重合候选按作者骨序稳定输出。客户端可通过帧的视图缩放把像素容差换算为模型单位。
+- **骨链取景。** 查询选中骨根与骨尖的模型空间包围盒，空选择返回空范围。单点或单轴范围由调用端补足正的视野宽高后提交 ROI。动画多帧可取范围并集，保持各帧相机一致。
+- **约束追踪。** 对所选骨骼，按求解顺序记录本帧实际应用的约束 ID、类型、受控骨、目标和该类型的有效通道。IK 目标可引用骨，Path 目标引用 Slot 及本帧选中的路径成员。物理结果关联本次播放历史。沿真实求解路径记录应用状态，避免用静态约束列表推断执行结果。[空间查询契约](../../crates/zipzi-contract/src/spatial.rs) · [约束求解](../../crates/zipzi-core/src/skeleton/constraints.rs)
+
+## 通用 Observe 诊断
+
+### 像素归属、遮挡与可见范围
+
+在观察请求中可选地提交图像像素点或半开矩形区域，以及透明度阈值。坐标以左上角为原点，在像素中心取样。查询使用绘制诊断线框、骨架之前的合成帧，复用该帧的纹理采样、绘制顺序、普通及反转遮罩、Offscreen 层级。返回样本序号、实际视图和使用的阈值，使点击位置能映射回同一帧的模型坐标。[GPU 渲染与诊断叠加](../../crates/zipzi-observe/src/gpu.rs) · [合成计划](../../crates/zipzi-render/src/scene.rs)
+
+| 查询结果 | 判读方式 |
+| --- | --- |
+| 点上的覆盖与遮挡 | 返回最终 RGBA、从前到后的候选对象 ID、通过遮罩后的覆盖值及合成路径。可分别查询阈值以上最前方的对象和该点的各参与层。半透明前景允许背景仍有贡献。 |
+| 区域内的可见范围 | 在支持的普通 source-over 合成中，按遮罩和前方图层的透过率计算对象的剩余 alpha 贡献，再按阈值统计输出分辨率下的像素数、包围盒及轮廓。记录总像素数与裁剪范围，完整遮挡返回零面积。 |
+| 复杂混合的影响 | 针对读取目标颜色的混合及尚无逐层归因实现的分组，返回支持状态和合成路径。需要衡量视觉影响时，在相同输入上额外渲染一次，仅禁用目标的颜色绘制并保留其遮罩职责，报告最终 RGBA 的变化范围。该测量描述此操作造成的色差，贡献比例字段留空。 |
+
+### 部件隔离与自动取景
+
+为视图增加独立的隔离选择，接受 Mesh 或 Part 及其后代。`topology.targets` 继续选择要画线框的对象。隔离渲染从选中对象沿渲染计划保留所需遮罩源和上层 Offscreen，遮罩源按其在原场景的职责参与计算。结果列出实际选中对象、保留的依赖，以及隔离使用的背景。当外观取决于被排除的背景时，返回背景依赖状态，保留完整场景图供对照。整个过程读取冻结来源。[遮罩与目标依赖](../../crates/zipzi-render/src/scene.rs)
+
+取景与隔离可分别使用。显式 ROI 沿用现有入口。自动取景接受目标、模型单位留白和输出尺寸。固定视野取所有请求帧的目标范围并集，适合编辑前后对照。跟随视野逐帧计算，适合追踪移动部件。默认依据求值几何范围，像素归属就绪后可显式选用可见范围。记录每帧实际 ROI、缩放和偏移。当前选用的范围查询返回空值时，记录原因。例如可见范围模式下，目标可能被完全遮挡。跟随模式可沿用上一次有效视野并标记该帧。首帧没有有效视野时使用调用方指定的备用 ROI，缺省则返回无视野状态。[目标范围查询](../../crates/zipzi-contract/src/spatial.rs) · [ROI 映射](../../crates/zipzi-observe/src/view.rs)
+
+### 变形器控制笼与关键形态追踪
+
+在 `observe` 中按变形器 ID 绘制 Warp 的行列控制网、Rotation 的原点与局部轴。坐标直接取同帧 `EvaluatedDeformer`，投影与网格、骨架一致。在 `samples` 中按 Mesh 和稳定顶点 ID 请求追踪，也可从异常三角形的三个顶点开始。沿实际求值路径记录参与的参数值、绑定 ID、关键形态的采样组合与插值权重，以及经过的 BlendShape、蒙皮、父变形器和 Glue 阶段。将权重标明为关键形态插值权重或骨骼绑定权重。只对所选元素捕获可取得的阶段前后位置，并标记数据缺失的阶段。这样能沿着“袖口翻折 → 异常顶点 → 生效绑定”查回创作数据。[变形器结果](../../crates/zipzi-contract/src/evaluation.rs) · [关键形态选择](../../crates/zipzi-core/src/evaluation/selection.rs) · [网格求值](../../crates/zipzi-core/src/evaluation/meshes.rs)
+
+### 参考图对比与批量展示
+
+客户端接收当前帧和调用方指定的参考帧，可来自不同姿态、正式版本和草稿，或带配准信息的外部参考图。保留双方独立的来源、参数或时间、实际 ROI、分辨率和图层配置。量化差异前核对坐标映射、像素及背景约定。跟随镜头造成的取景变化可通过重渲染到共同 ROI 消除。缺少配准信息时提供并排查看，并说明定量比较所缺的信息。
+
+同视图输出包括并排图、洋葱皮、固定色标的绝对差热图、变化像素数与包围盒。分别报告 alpha 差异和指定展示背景上的颜色差异。允许传入显式区域，分别统计目标区与其余区域，便于发现调整袖口时误动了肩膀。多时间点、多参数姿态可按顺序或参数网格分页拼图，各格标注样本值及视图。需要按对象可见轮廓分区时，使用像素查询产生的区域掩码。[现有图像包读取](../../crates/zipzi-python/client/python/zipzi/docs/recipes.py)
+
+若要量化网格本身的变化，允许显式指定参考样本，并用稳定 Mesh ID、顶点 ID 和三角形连接关系建立对应。拓扑匹配时报告顶点位移与相对参考姿态的面积、翻折、边长变化。拓扑不匹配时报告受影响的 Mesh 及缺失的对应关系。图像比较仍可独立进行。
+
+### 动画与参数区间补采样
+
+在已有 `samples` 上增加有预算的扫描流程。输入一个时间区间或参数扫描路径、几何阈值和样本预算。先检查端点、已知关键位置和区间中点，再对翻折、拉伸、形变突变或图像误差变化明显的区间细分。有图像指标时对候选样本调用 `observe`。每批遵守现有上限，多批固定来源与播放设置，并支持取消。报告实际检查的时间或参数值、触发指标、最坏样本、未细分区间和停止原因。离散采样可能漏掉两点之间的短时异常，因此结论只覆盖实际检查的样本。[采样输入](../../crates/zipzi-contract/src/kernel_tasks.rs) · [质量参考语义](../../crates/zipzi-contract/src/authoring/sampling_quality.rs)
+
+## 协议与交付
+
+1. **先打通 P0。** 在 Contract 定义请求与结果，由 Core 和 Animation 捕获姿态，Runtime 在 CPU 采样结果上投影骨骼记录，Observe 使用同一捕获与 `ViewMapping` 画图。普通请求跳过新增记录的复制、序列化与绘制。通过现有生成器同步 Python 类型、schema 和 API 参考。[采样请求](../../crates/zipzi-contract/src/kernel_tasks.rs) · [观察请求](../../crates/zipzi-contract/src/observation.rs) · [Python 生成流程](../../crates/zipzi-python/README.md)
+2. **控制传输量。** 逐骨矩阵和逐顶点 influence 明细通过 CPU 采样的 Job Blob 交付。观察帧包沿用 JSON 头加 PNG，仅补充已启用图层和选择摘要。沿用当前批次数、结果字节与帧头预算。按展开后的选择计费，超限返回现有资源错误。把参与绘制的姿态、权重和图层选项纳入渲染及输入摘要，覆盖“只移动没有挂 Mesh 的骨”也能改变叠加图的情况。[Runtime 帧包与预算](../../crates/zipzi-runtime/src/runtime/tasks.rs) · [渲染摘要](../../crates/zipzi-observe/src/digest.rs) · [输入摘要](../../crates/zipzi-observe/src/gpu.rs)
+3. **再交付 P1、P2。** 先完成单骨着色与按顶点读取，再加入距离查询、骨链范围和求解器追踪。各阶段都在冻结的 Published 或 Draft 来源上只读执行，复用 Job 取消和预算释放。项目文件中的骨骼与绑定已足以支持这套设计。
+4. **通用诊断按依赖交付。** 基于现有帧包先做几何自动取景、图像比较和多帧展示。控制笼复用同帧变形器数据，逐顶点追踪与 P1 共用稳定顶点选择。隔离渲染和像素查询共用遮罩及 Offscreen 依赖，再接按可见轮廓取景与分区比较。区间扫描先使用 CPU 几何指标，待参考图比较就绪后增加图像指标。
+5. **沿用 Job 预算。** 像素探测按点数或区域像素数计费，隔离和色差重渲染计入渲染次数。追踪按选中顶点和实际记录数计费，区间扫描记录总样本数。少量摘要进入结果元数据，大面积掩码和稠密追踪明细使用有界的 Job Blob。结果记录实际诊断选项、算法版本和来源，普通帧包继续使用现有解码方式。
+
+## 验收
+
+| 阶段与场景 | 通过条件 |
+| --- | --- |
+| P0　空场景与无 Mesh 双骨链 | 空场景返回空数组。创建双骨后查询得到父子 ID。开启骨架时 PNG 中可见两骨，关闭时恢复基线图像。 |
+| P0　弯肘与 ROI | 用上臂长 2、前臂长 1 的测试模型，将前臂在肘部旋转 90°。上臂从原点沿 +X 时，预期肘在 `(2, 0)`、腕在 `(2, 1)`。数值结果与预期相符，投影点落在关节像素内。改变 ROI 和输出宽高比后复查。 |
+| P0　播放、约束与边界 | 覆盖骨骼参数关键形态、动作混合、IK、启用骨骼物理的重放。逐帧对照同次求值的蒙皮几何。另测镜像父级、零长度骨、显示隐藏和 Skin 未激活四种情况。 |
+| P0/P1　来源与成本 | Draft 中改变骨长或绑定后提交观察，再推进或取消 Draft。已提交 Job 对应原来源。分别检查取消和超限后的预算释放，以及默认请求的输出和捕获开销。 |
+| P1　袖口多重绑定 | 同一顶点给前臂两条权重 0.15、0.25 的 influence，保留不同 ID 与绑定点。顶点明细返回两项，热图顶点值为 0.40。刚性绑定、零权重和未蒙皮模型分别覆盖。 |
+| P2　命中与追踪 | 重叠和零长度骨命中顺序可重复。对 IK 开关、路径成员切换和混合通道归零逐帧核对追踪记录。 |
+| 像素归属与面积 | 用有透明孔洞的前景覆盖纯色背景。孔内命中背景，孔外遮挡关系正确。将前景改为半透明后两层均返回。再测反转遮罩、嵌套 Offscreen 和读取目标颜色的混合模式，分别核对可见面积、支持状态与重渲染色差。 |
+| 部件隔离与跟拍 | 将移动袖口置于有遮罩的 Part，旁边放一件无关部件。隔离图只显示袖口和正确的裁切边缘。固定视野各帧映射一致，跟随视野把袖口纳入画面，目标消失的帧有明确状态。 |
+| 控制笼与形变来源 | 以两关键形态插值驱动一个顶点，再叠加父 Warp 和 Glue。在中点采样，核对关键形态的采样组合与权重、Warp 控制点投影、最终顶点位置，以及追踪列出的各阶段。 |
+| 参考图比较与拼图 | 在相同视图中人为改动一个已知矩形，检查差异像素数、包围盒、目标内外指标和热图。零改动得到空差异。打乱输入时间后按标签核对拼图，视图不兼容时返回配准状态。 |
+| 参考姿态与拓扑 | 对同一三角形指定两个非默认姿态，核对已知位移与边长变化。在参考版本中换掉一个顶点 ID 后，报告该 Mesh 无法逐顶点对应。 |
+| 区间扫描 | 构造端点正常、中点翻折的动作和参数路径，要求输出异常位置及触发指标。另用紧预算覆盖提前停止，报告能指出实际采样点和未检查的区间。 |
+
+数值部分以 Core 的骨骼集成用例和 Runtime 采样为起点。图像部分扩充 Runtime 的 `observation` 目标与 Python 的 `--observation` 门禁，在 Local 和 Connected 两种宿主路径对照数值、视图映射和 PNG。[现有骨骼用例](../../crates/zipzi-core/tests/skeletal_rig.rs) · [Runtime 观察用例](../../crates/zipzi-runtime/tests/observation.rs) · [Python 观察用例](../../crates/zipzi-python/tests/test_kernel.py)
