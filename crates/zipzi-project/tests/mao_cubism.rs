@@ -41,6 +41,65 @@ fn local_mao_exports_linked_editable_cubism_projects() {
     assert_eq!(document.glue_order().len(), 7);
     assert_eq!(document.motion_order().len(), 7);
     assert_eq!(document.expression_order().len(), 8);
+    fs::write(
+        output.join("mao.moc3"),
+        zipzi_moc3::encode_moc3(document).unwrap().bytes,
+    )
+    .unwrap();
+    if let Some(probe) = std::env::var_os("ZIPZI_OFFICIAL_CORE_PROBE") {
+        let points = |file: &std::path::Path| {
+            let run = std::process::Command::new(&probe)
+                .arg(file)
+                .arg("--setup")
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let stdout = String::from_utf8(run.stdout).unwrap();
+            let data: serde_json::Value = serde_json::from_str(
+                stdout
+                    .lines()
+                    .find(|s| s.starts_with("{\"core_version\""))
+                    .unwrap(),
+            )
+            .unwrap();
+            let ppu = data["pixels_per_unit"].as_f64().unwrap();
+            let mut result = BTreeMap::new();
+            for mesh in data["samples"][0].as_array().unwrap() {
+                for (index, p) in mesh["positions"].as_array().unwrap().iter().enumerate() {
+                    assert!(result
+                        .insert(
+                            (mesh["runtime_id"].as_str().unwrap().to_owned(), index),
+                            [ppu * p[0].as_f64().unwrap(), ppu * p[1].as_f64().unwrap()]
+                        )
+                        .is_none());
+                }
+            }
+            result
+        };
+        let original = points(&source.with_file_name("mao_pro.moc3"));
+        let exported = points(&output.join("mao.moc3"));
+        assert!(original.keys().eq(exported.keys()));
+        assert_eq!(original.len(), 6012);
+        let worst = original
+            .iter()
+            .map(|(id, [x, y])| {
+                let [a, b] = exported[id];
+                ((x - a).hypot(y - b), id)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        eprintln!(
+            "Official Core setup: {} vertices, maximum {} px at {:?}",
+            original.len(),
+            worst.0,
+            worst.1
+        );
+        assert!(worst.0 <= 0.032, "{worst:?}");
+    }
     let before = document.clone();
     let mut poses = vec![std::collections::HashMap::new()];
     for runtime in ["ParamAngleX", "ParamAngleY", "ParamAngleZ", "ParamEyeLOpen"] {

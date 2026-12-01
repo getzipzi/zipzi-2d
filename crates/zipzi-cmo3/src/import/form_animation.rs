@@ -31,6 +31,7 @@ pub(super) fn read(
         let group = g.req(entry, "value")?;
         if !group.has_tag_name("KeyFormsForArtMesh")
             || g.guid(group, "guid")? != id
+            || g.text(group, "parentDeformerTypeName")? != "FA_ROOT_DEFORMER"
             || !mesh.parent().is_empty()
             || !seen.insert(id.clone())
         {
@@ -83,6 +84,8 @@ pub(super) fn read(
             let target = g.req(key, "targetForm")?;
             if !orig.has_tag_name("CArtMeshForm")
                 || !target.has_tag_name("CArtMeshForm")
+                || g.text(g.req(orig, "coordType")?, "coordName")? != "Canvas"
+                || g.text(g.req(target, "coordType")?, "coordName")? != "Canvas"
                 || g.number::<f32>(orig, "opacity")? != g.number::<f32>(target, "opacity")?
             {
                 return Err(invalid("Unsupported CAN3 animated form appearance"));
