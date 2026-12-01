@@ -1,31 +1,8 @@
 //! Range playback uses a single clip-local phase and an independent event cursor.
 use super::*;
 use crate::{TimelineLoopRange, represented_timeline_frame};
-use zipzi_core::{SharedVec, document::MotionEvent};
-
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
-pub struct AnimationRangeProgress {
-    pub cycle: u64,
-    pub local: f32,
-}
-
-/// Events crossed between accepted frames, in playback order. Full cycles
-/// retain one copy of the interval's event sequence even during a long stall.
-#[derive(Default, Debug)]
-pub struct AnimationRangeEvents {
-    pub tail: Vec<MotionEvent>,
-    pub full_cycles: u64,
-    pub cycle_events: Vec<MotionEvent>,
-    pub head: Vec<MotionEvent>,
-}
-
-impl AnimationRangeEvents {
-    pub fn count(&self) -> u128 {
-        self.tail.len() as u128
-            + u128::from(self.full_cycles) * self.cycle_events.len() as u128
-            + self.head.len() as u128
-    }
-}
+use zipzi_animation::RangeEventIndex;
+pub use zipzi_animation::{AnimationRangeEvents, AnimationRangeProgress};
 
 pub(super) struct RangePlayback {
     bounds: TimelineLoopRange,
@@ -38,7 +15,7 @@ pub(super) struct RangePlayback {
     pub shown: Option<AnimationRangeProgress>,
     sdk_cycle: u64,
     include_first: bool,
-    events: SharedVec<MotionEvent>,
+    events: RangeEventIndex,
     pub clip: Arc<zipzi_core::document::MotionClip>,
 }
 
@@ -49,7 +26,7 @@ impl RangePlayback {
         sdk_cycle: u64,
         resume: bool,
         clip: Arc<zipzi_core::document::MotionClip>,
-    ) -> Self {
+    ) -> Result<Self> {
         let start = bounds.start as f32;
         let end = bounds.end as f32;
         let inside = start <= head && head < end;
@@ -70,14 +47,8 @@ impl RangePlayback {
                 )
             };
         let offset = if local == start { 0. } else { head_offset };
-        let mut events: Vec<_> = clip
-            .events
-            .iter()
-            .filter(|e| start <= e.time && e.time < end)
-            .cloned()
-            .collect();
-        events.sort_by(|a, b| a.time.total_cmp(&b.time));
-        Self {
+        let events = RangeEventIndex::new(&clip.events, start, end)?;
+        Ok(Self {
             bounds,
             units_per_second,
             width,
@@ -88,9 +59,9 @@ impl RangePlayback {
             shown: None,
             sdk_cycle,
             include_first: !(inside && resume),
-            events: events.into(),
+            events,
             clip,
-        }
+        })
     }
 
     pub fn update(&mut self, elapsed: f64) {
@@ -127,35 +98,16 @@ impl RangePlayback {
     }
 
     pub fn present(&mut self, progress: AnimationRangeProgress) -> AnimationRangeEvents {
-        let from = self
-            .shown
-            .replace(progress)
-            .unwrap_or(AnimationRangeProgress {
-                cycle: 0,
-                local: self.initial_local,
-            });
-        let first = self.events.partition_point(|e| {
-            e.time < from.local || (e.time == from.local && !self.include_first)
+        let from = self.shown.unwrap_or(AnimationRangeProgress {
+            cycle: 0,
+            local: self.initial_local,
         });
+        let Ok(events) = self.events.between(from, progress, self.include_first) else {
+            return AnimationRangeEvents::default();
+        };
+        self.shown = Some(progress);
         self.include_first = false;
-        let last = self.events.partition_point(|e| e.time <= progress.local);
-        if from.cycle == progress.cycle {
-            return AnimationRangeEvents {
-                head: self.events[first..last].to_vec(),
-                ..Default::default()
-            };
-        }
-        let full_cycles = progress.cycle - from.cycle - 1;
-        AnimationRangeEvents {
-            tail: self.events[first..].to_vec(),
-            full_cycles,
-            cycle_events: if full_cycles == 0 {
-                Vec::new()
-            } else {
-                self.events.to_vec()
-            },
-            head: self.events[..last].to_vec(),
-        }
+        events
     }
 }
 
@@ -170,7 +122,7 @@ impl AnimationSession {
             .result_position
             .as_ref()
             .map_or(0, |position| position.loop_index);
-        let run = RangePlayback::new(bounds, self.edit_time, sdk_cycle, resume, clip);
+        let run = RangePlayback::new(bounds, self.edit_time, sdk_cycle, resume, clip)?;
         let time = run.sample_time(self.preview_mode)?;
         Ok((run, time))
     }

@@ -5,10 +5,7 @@ use std::{
     sync::Arc,
 };
 use zipzi_animation::MotionSnapshot;
-use zipzi_core::document::{
-    ExpressionTarget, MOTION_EFFECT_GROUPS, MotionTrackTarget, supported_model_motion_channel,
-};
-use zipzi_core::state::PhysicsTargetProjection;
+use zipzi_animation::diagnostics::{AnimationIssue, Code};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AnimationFailure {
@@ -97,174 +94,139 @@ pub struct AnimationCatalog {
     pub diagnostics: Vec<AnimationDiagnostic>,
     // Match SDK coverage to the same typed resource issue, so feedback is localized
     // and deduplicated. Unknown future SDK messages remain visible as details.
-    coverage: HashMap<String, AnimationDiagnostic>,
+    static_issues: BTreeSet<AnimationIssue>,
+    legacy: BTreeSet<String>,
 }
 impl AnimationCatalog {
     pub fn diagnostics_for(&self, snapshot: Option<&MotionSnapshot>) -> Vec<AnimationDiagnostic> {
-        let mut result: BTreeSet<_> = self.diagnostics.iter().cloned().collect();
+        let mut result = self.diagnostics.clone();
         if let Some(snapshot) = snapshot {
-            for detail in &snapshot.coverage {
-                result.insert(self.coverage.get(detail).cloned().unwrap_or_else(|| {
-                    if detail == "Physics: step limit reached" {
-                        AnimationDiagnostic::PhysicsStepLimit
-                    } else {
-                        AnimationDiagnostic::RuntimeCoverage {
-                            detail: detail.clone(),
-                        }
-                    }
-                }));
+            let mut extra = BTreeSet::new();
+            let mut covered = self.legacy.clone();
+            for issue in &snapshot.diagnostics {
+                if let Some(message) = &issue.legacy_coverage {
+                    covered.insert(message.clone());
+                }
+                if self.static_issues.contains(issue) {
+                    continue;
+                }
+                extra.insert(match issue.code {
+                    Code::PhysicsStepLimit => AnimationDiagnostic::PhysicsStepLimit,
+                    _ => AnimationDiagnostic::RuntimeCoverage {
+                        detail: issue
+                            .legacy_coverage
+                            .clone()
+                            .unwrap_or_else(|| format!("{:?} {}", issue.code, issue.object_id)),
+                    },
+                });
             }
+            for detail in snapshot.coverage.iter().filter(|d| !covered.contains(*d)) {
+                extra.insert(if detail == "Physics: step limit reached" {
+                    AnimationDiagnostic::PhysicsStepLimit
+                } else {
+                    AnimationDiagnostic::RuntimeCoverage {
+                        detail: detail.clone(),
+                    }
+                });
+            }
+            result.extend(extra);
         }
-        result.into_iter().collect()
+        result
     }
     fn from_model(model: &zipzi_core::state::DocumentState) -> Self {
-        let mut issues = BTreeSet::new();
-        let mut coverage = HashMap::new();
-        for path in model.missing_attachments() {
-            issues.insert(AnimationDiagnostic::MissingAttachment { path: path.clone() });
-        }
-        for id in model.motion_order() {
-            let Some(motion) = model.motion(id) else {
-                continue;
-            };
-            for track in &motion.tracks {
-                let (message, diagnostic) = match &track.target {
-                    MotionTrackTarget::Unresolved {
-                        category,
-                        runtime_id,
-                    } => (
-                        format!("{id}: virtual {category} {runtime_id} has no drawable target"),
-                        AnimationDiagnostic::UnresolvedMotion {
-                            motion: motion.name.clone(),
-                            category: category.clone(),
-                            target: runtime_id.clone(),
-                        },
-                    ),
-                    MotionTrackTarget::Model { runtime_id }
-                        if MOTION_EFFECT_GROUPS.contains(&runtime_id.as_str())
-                            && model
-                                .model3_settings()
-                                .motion_effect_parameters(runtime_id)
-                                .next()
-                                .is_none() =>
-                    {
-                        (
-                            format!("{id}: Model {runtime_id} mapping requires model3 Groups"),
-                            AnimationDiagnostic::UnconfiguredMotionEffect {
-                                motion: motion.name.clone(),
-                                group: runtime_id.clone(),
-                            },
-                        )
-                    }
-                    MotionTrackTarget::Model { runtime_id }
-                        if !supported_model_motion_channel(runtime_id) =>
-                    {
-                        (
-                            format!("{id}: Model {runtime_id} mapping requires model3 Groups"),
-                            AnimationDiagnostic::UnsupportedChannel {
-                                motion: motion.name.clone(),
-                                channel: runtime_id.clone(),
-                            },
-                        )
-                    }
-                    MotionTrackTarget::PartOpacity { part_id } if model.pose().is_none() => (
-                        format!("{id}: PartOpacity {part_id} has no Pose asset"),
-                        AnimationDiagnostic::PartOpacityWithoutPose {
-                            motion: motion.name.clone(),
-                            part: model
-                                .part(part_id)
-                                .map_or_else(|| part_id.clone(), |p| p.name.clone()),
-                        },
-                    ),
-                    _ => continue,
-                };
-                coverage.insert(message, diagnostic.clone());
-                issues.insert(diagnostic);
-            }
-        }
-        for (group, entries) in model
+        let static_issues: BTreeSet<_> = zipzi_animation::diagnostics::animation_issues(model)
+            .expect("validated animation resources")
+            .into_iter()
+            .collect();
+        let legacy = static_issues
+            .iter()
+            .filter_map(|i| i.legacy_coverage.clone())
+            .collect();
+        let registrations: HashMap<_, _> = model
             .motion_groups()
             .iter()
-            .map(|g| (Some(g.name.as_str()), g.entries.as_slice()))
-            .chain(std::iter::once((None, model.motion_roots().as_slice())))
-        {
-            for (index, entry) in entries.iter().enumerate() {
-                if let Some(file) = &entry.sound {
-                    issues.insert(AnimationDiagnostic::SoundUnsupported {
-                        motion: group.map_or_else(
-                            || model.motion(&entry.clip_id).unwrap().name.clone(),
-                            |name| format!("{}[{}]", name, index + 1),
-                        ),
-                        file: model
-                            .attachment_path(file)
-                            .unwrap_or("missing attachment")
-                            .to_owned(),
-                    });
-                }
-            }
-        }
-        for id in model.expression_order() {
-            let Some(expression) = model.expression(id) else {
-                continue;
-            };
-            for entry in &expression.entries {
-                if entry.target == ExpressionTarget::Unspecified {
-                    issues.insert(AnimationDiagnostic::UnconfiguredExpressionEntry {
-                        expression: expression.name.clone(),
-                        entry_id: entry.id.clone(),
-                    });
-                }
-                if let ExpressionTarget::Unresolved { runtime_id } = &entry.target {
-                    issues.insert(AnimationDiagnostic::UnresolvedExpression {
-                        expression: expression.name.clone(),
-                        target: runtime_id.clone(),
-                    });
-                }
-            }
-        }
-        if let Some(physics) = model.physics() {
-            for (channel_id, target) in physics.data.settings.iter().flat_map(|g| {
-                g.inputs
+            .flat_map(|g| {
+                g.entries
                     .iter()
-                    .map(|v| (&v.id, &v.source))
-                    .chain(g.outputs.iter().map(|v| (&v.id, &v.destination)))
-            }) {
-                if let Some(reason) = target.disabled_reason() {
-                    let issue = match target {
-                        zipzi_core::document::PhysicsTarget::Unresolved { runtime_id } => {
-                            AnimationDiagnostic::UnresolvedPhysics {
-                                target: runtime_id.clone(),
-                            }
-                        }
-                        _ => AnimationDiagnostic::UnconfiguredPhysicsChannel {
-                            channel_id: channel_id.clone(),
-                        },
-                    };
-                    coverage.insert(
-                        format!("Physics: {reason:?} channel {channel_id}"),
-                        issue.clone(),
-                    );
-                    issues.insert(issue);
-                }
-            }
-        }
-        if let Ok(Some(projection)) = model.pose_projection() {
-            for disabled in projection.disabled {
-                let issue = match disabled.reason {
-                    zipzi_core::state::PoseDisabledReason::Unresolved { runtime_id } => {
-                        AnimationDiagnostic::UnresolvedPose { target: runtime_id }
-                    }
-                    _ => AnimationDiagnostic::UnconfiguredPoseItem {
-                        item_id: disabled.id.clone(),
-                    },
+                    .enumerate()
+                    .map(move |(n, r)| (r.id.as_str(), format!("{}[{}]", g.name, n + 1)))
+            })
+            .collect();
+        let mut diagnostics: Vec<_> = static_issues
+            .iter()
+            .map(|i| {
+                let motion = || {
+                    model
+                        .motion(&i.owner_id)
+                        .map_or_else(|| i.owner_id.clone(), |m| m.name.clone())
                 };
-                coverage.insert(
-                    format!("pose item {} is unavailable", disabled.id),
-                    issue.clone(),
-                );
-                issues.insert(issue);
-            }
-        }
+                let expression = || {
+                    model
+                        .expression(&i.owner_id)
+                        .map_or_else(|| i.owner_id.clone(), |m| m.name.clone())
+                };
+                match i.code {
+                    Code::MissingAttachment => AnimationDiagnostic::MissingAttachment {
+                        path: i.reference.clone(),
+                    },
+                    Code::UnconfiguredMotion => AnimationDiagnostic::RuntimeCoverage {
+                        detail: i.legacy_coverage.clone().unwrap(),
+                    },
+                    Code::UnresolvedMotion => AnimationDiagnostic::UnresolvedMotion {
+                        motion: motion(),
+                        category: i.category.clone(),
+                        target: i.reference.clone(),
+                    },
+                    Code::UnsupportedChannel => AnimationDiagnostic::UnsupportedChannel {
+                        motion: motion(),
+                        channel: i.reference.clone(),
+                    },
+                    Code::UnconfiguredMotionEffect => {
+                        AnimationDiagnostic::UnconfiguredMotionEffect {
+                            motion: motion(),
+                            group: i.reference.clone(),
+                        }
+                    }
+                    Code::PartOpacityWithoutPose => AnimationDiagnostic::PartOpacityWithoutPose {
+                        motion: motion(),
+                        part: model
+                            .part(&i.reference)
+                            .map_or_else(|| i.reference.clone(), |p| p.name.clone()),
+                    },
+                    Code::UnconfiguredExpression => {
+                        AnimationDiagnostic::UnconfiguredExpressionEntry {
+                            expression: expression(),
+                            entry_id: i.object_id.clone(),
+                        }
+                    }
+                    Code::UnresolvedExpression => AnimationDiagnostic::UnresolvedExpression {
+                        expression: expression(),
+                        target: i.reference.clone(),
+                    },
+                    Code::UnconfiguredPhysics => AnimationDiagnostic::UnconfiguredPhysicsChannel {
+                        channel_id: i.object_id.clone(),
+                    },
+                    Code::UnresolvedPhysics => AnimationDiagnostic::UnresolvedPhysics {
+                        target: i.reference.clone(),
+                    },
+                    Code::UnconfiguredPose => AnimationDiagnostic::UnconfiguredPoseItem {
+                        item_id: i.object_id.clone(),
+                    },
+                    Code::UnresolvedPose => AnimationDiagnostic::UnresolvedPose {
+                        target: i.reference.clone(),
+                    },
+                    Code::SoundUnsupported => AnimationDiagnostic::SoundUnsupported {
+                        motion: registrations
+                            .get(i.object_id.as_str())
+                            .cloned()
+                            .unwrap_or_else(motion),
+                        file: i.reference.clone(),
+                    },
+                    Code::PhysicsStepLimit => AnimationDiagnostic::PhysicsStepLimit,
+                }
+            })
+            .collect();
+        diagnostics.sort();
         Self {
             motions: Vec::new(),
             expressions: Vec::new(),
@@ -280,8 +242,9 @@ impl AnimationCatalog {
                 .collect(),
             physics: model.physics().is_some(),
             pose: model.pose().is_some(),
-            diagnostics: issues.into_iter().collect(),
-            coverage,
+            diagnostics,
+            static_issues,
+            legacy,
         }
     }
 }

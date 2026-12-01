@@ -56,7 +56,7 @@ impl TimelineProjection {
                     point.value,
                 );
                 key.outgoing_locked = track.segments.get(index).is_some_and(|segment| {
-                    zipzi_core::document::motion_interval_lock(
+                    zipzi_sdk::motion_interval_locked(
                         model.editor_state(),
                         &self.clip_id,
                         &track.id,

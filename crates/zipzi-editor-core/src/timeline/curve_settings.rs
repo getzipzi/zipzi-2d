@@ -52,11 +52,7 @@ impl TimelineCurveSettings {
         self.disabled.is_none()
     }
     pub fn supports_interpolation(&self, kind: MotionInterpolation) -> bool {
-        !self.includes_bone
-            || matches!(
-                kind,
-                MotionInterpolation::Linear | MotionInterpolation::Stepped
-            )
+        !self.includes_bone || zipzi_sdk::bone_interpolation_supported(kind)
     }
     pub fn bezier(&self) -> bool {
         self.interpolation == TimelineMixed::Uniform(MotionInterpolation::Bezier)

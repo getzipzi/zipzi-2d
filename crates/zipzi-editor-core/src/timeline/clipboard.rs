@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::{Result, ensure};
-use zipzi_core::document::MotionCurve;
-use zipzi_core::document::{MotionClip, MotionKey, MotionSegment, MotionTrack};
+use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionPasteKey};
+use zipzi_core::document::{MotionClip, MotionKey, MotionSegment};
 
 #[derive(Debug, Clone)]
 pub struct TimelinePasteTarget {
@@ -78,12 +78,11 @@ impl TimelineClipboard {
     fn paste(
         &self,
         document_id: crate::DocumentId,
-        document: &crate::Document,
         projection: &TimelineProjection,
         time: f64,
         snap: bool,
         target: Option<&TimelinePasteTarget>,
-    ) -> Result<(MotionClip, Vec<TimelineKeyRef>)> {
+    ) -> Result<(Vec<MotionCurveEdit>, Vec<TimelineKeyRef>)> {
         ensure!(
             document_id == self.document && projection.clip_id == self.clip_id,
             "Cross-document and cross-clip paste are unavailable"
@@ -92,15 +91,7 @@ impl TimelineClipboard {
             target.is_none() || self.tracks.len() == 1,
             "Multiple copied tracks paste to their original targets"
         );
-        let mut clip = document
-            .motion_definition(&self.clip_id)
-            .unwrap()
-            .as_ref()
-            .clone();
-        ensure!(
-            !clip.has_extensions(),
-            "Reimport motion3 to edit unknown fields"
-        );
+        let mut edits = Vec::new();
         let anchor = f64::from(timeline_time(time, projection.fps, snap)?);
         let mut selected = Vec::new();
         for copied in &self.tracks {
@@ -140,131 +131,28 @@ impl TimelineClipboard {
                 );
                 uuid::Uuid::new_v4().to_string()
             };
-            let mut incoming = Vec::new();
-            for key in &copied.keys {
-                let value = key.key.value;
-                let (min, max) = channel.range.unwrap();
-                ensure!(
-                    (min..=max).contains(&value),
-                    "Pasted value is outside the target range"
-                );
-                let time = (f64::from(key.key.time) - self.anchor + anchor) as f32;
-                ensure!(
-                    time.is_finite() && time >= 0. && time <= clip.duration,
-                    "Pasted key is outside motion duration"
-                );
-                let key = MotionKey {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    time,
-                    value,
-                };
+            let mut keys = Vec::with_capacity(copied.keys.len());
+            for captured in &copied.keys {
+                let id = uuid::Uuid::new_v4().to_string();
                 selected.push(TimelineKeyRef {
-                    clip_id: clip.id.clone(),
+                    clip_id: self.clip_id.clone(),
                     track_id: target_id.clone(),
-                    key_id: key.id.clone(),
+                    key_id: id.clone(),
                 });
-                incoming.push(key);
+                keys.push(MotionPasteKey {
+                    id,
+                    point: captured.key.point(),
+                    incoming: captured.incoming.clone(),
+                });
             }
-            ensure!(
-                incoming.windows(2).all(|keys| keys[0].time < keys[1].time),
-                "Pasted times collide at f32 precision"
-            );
-            let existing = clip.tracks.iter().position(|track| track.id == target_id);
-            let original = existing.map(|index| clip.tracks[index].clone());
-            let old_keys: Vec<_> = original
-                .as_ref()
-                .map_or_else(Vec::new, |track| track.keys().cloned().collect());
-            let mut merged: Vec<_> = old_keys
-                .iter()
-                .enumerate()
-                .map(|(i, key)| (key.clone(), false, i))
-                .chain(
-                    incoming
-                        .iter()
-                        .enumerate()
-                        .map(|(i, key)| (key.clone(), true, i)),
-                )
-                .collect();
-            merged.sort_by(|a, b| a.0.time.total_cmp(&b.0.time));
-            ensure!(
-                merged
-                    .windows(2)
-                    .all(|keys| keys[0].0.time < keys[1].0.time),
-                "Paste collides with an existing key on track {target_id}"
-            );
-            let mut segments = Vec::new();
-            for pair in merged.windows(2) {
-                let (left, left_new, left_index) = &pair[0];
-                let (right, right_new, right_index) = &pair[1];
-                let segment = if !left_new && !right_new && *right_index == left_index + 1 {
-                    original.as_ref().unwrap().segments[*left_index].clone()
-                } else if *left_new && *right_new && *right_index == left_index + 1 {
-                    if let Some(segment) = &copied.keys[*right_index].incoming {
-                        let mut segment = segment.clone();
-                        *segment.end_mut() = right.clone();
-                        if let MotionSegment {
-                            curve:
-                                MotionCurve::Bezier {
-                                    control1, control2, ..
-                                },
-                            ..
-                        } = &mut segment
-                        {
-                            for point in [control1, control2] {
-                                point.time = (f64::from(point.time) - self.anchor + anchor) as f32;
-                            }
-                            if clip.restricted_beziers {
-                                let MotionSegment {
-                                    curve:
-                                        MotionCurve::Bezier {
-                                            control1, control2, ..
-                                        },
-                                    ..
-                                } = &mut segment
-                                else {
-                                    unreachable!()
-                                };
-                                let span = f64::from(right.time) - f64::from(left.time);
-                                control1.time = (f64::from(left.time) + span / 3.) as f32;
-                                control2.time = (f64::from(right.time) - span / 3.) as f32;
-                            }
-                        }
-                        if let MotionCurve::Bezier {
-                            control1,
-                            control2,
-                            preset: Some(source),
-                        } = &mut segment.curve
-                        {
-                            [*control1, *control2] =
-                                source.mapped_controls(left.point(), right.point()).unwrap();
-                        }
-                        segment
-                    } else {
-                        MotionSegment::new(right.clone(), MotionCurve::Linear {})
-                    }
-                } else {
-                    MotionSegment::new(right.clone(), MotionCurve::Linear {})
-                };
-                segments.push(segment);
-            }
-            let mut track = original.unwrap_or_else(|| MotionTrack {
-                id: target_id.clone(),
+            edits.push(MotionCurveEdit::PasteKeys {
+                track: target_id,
                 target: scalar_target,
-                initial: merged[0].0.clone(),
-                segments: Arc::new(vec![]),
-                fade_in: None,
-                fade_out: None,
-                extensions: Default::default(),
+                time_offset: anchor - self.anchor,
+                keys,
             });
-            track.initial = merged[0].0.clone();
-            track.segments = Arc::new(segments);
-            if let Some(index) = existing {
-                clip.tracks[index] = track;
-            } else {
-                clip.push_curve_track(track);
-            }
         }
-        Ok((clip, selected))
+        Ok((edits, selected))
     }
 }
 
@@ -334,9 +222,8 @@ impl crate::Editor {
             .timeline
             .current()
             .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
-        let (candidate, keys) = clipboard.paste(
+        let (commands, keys) = clipboard.paste(
             document,
-            &session.document,
             &state.projection,
             f64::from(session.animation.playback.edit_time),
             state.view.snap,
@@ -351,9 +238,20 @@ impl crate::Editor {
             .edit
             .as_mut()
             .unwrap();
-        edit.draft
-            .preview(|commands| commands.replace_motion(candidate.clone()))?;
-        edit.candidate = candidate;
+        let clip = &clipboard.clip_id;
+        let result = edit.draft.preview(|c| c.edit_motion_curves(clip, commands));
+        if let Err(error) = result {
+            self.cancel_timeline_edit();
+            return Err(error.into());
+        }
+        edit.candidate = edit
+            .draft
+            .read_snapshot()?
+            .snapshot
+            .document()
+            .motion(clip)
+            .unwrap()
+            .clone();
         self.finish_timeline_edit(document, gesture)?;
         self.reveal_timeline_keys(document, &keys)
     }
