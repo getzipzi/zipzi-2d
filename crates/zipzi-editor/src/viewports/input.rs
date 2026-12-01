@@ -17,7 +17,9 @@ impl ViewportSurface {
             && !editor.gesture_active_for(binding)
             && editor.viewport_interaction_binding() != Some(binding)
         {
-            target.idle_escape = if editor.bone_chain_active_for(binding) {
+            target.idle_escape = if editor.bone_chain_active_for(binding)
+                || editor.picking_weight_bones()
+            {
                 Some(CommandId::CancelGesture)
             } else {
                 editor.active_tool().idle_escape_command()

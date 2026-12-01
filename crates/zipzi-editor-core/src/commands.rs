@@ -572,18 +572,7 @@ impl Editor {
             }
             CancelGesture => target && !self.is_busy(),
             BoneWeightsTool => {
-                modeling
-                    && target
-                    && !self.is_busy()
-                    && self.document().is_some_and(|d| {
-                        let [mesh] = d.context().selections.as_slice() else {
-                            return false;
-                        };
-                        mesh.kind == crate::ObjectKind::Mesh
-                            && d.model()
-                                .mesh(&mesh.id)
-                                .is_some_and(|m| m.skinning.is_some())
-                    })
+                modeling && target && !self.is_busy() && self.can_bind_selected_mesh()
             }
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
@@ -814,6 +803,9 @@ impl Editor {
                     self.cancel_viewport_interaction(token);
                 }
                 self.cancel_gesture_for(binding);
+                if self.picking_weight_bones() {
+                    self.execute(EditorCommand::ToggleWeightBinding)?;
+                }
                 if exit_manual {
                     self.exit_manual_mesh();
                 }

@@ -104,6 +104,7 @@ pub struct ToolController {
     weight_bone: Option<String>,
     // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
     pending_weight_mesh: Option<String>,
+    pub(crate) binding_bones: Option<bone_weights::BindSelection>,
     pub(crate) glue_brush_mode: GlueBrushMode,
     pub(crate) component_weights: std::collections::HashMap<ComponentRef, f32>,
     pub(crate) pointer: Option<(crate::ViewportBinding, ViewportPoint)>,
@@ -391,6 +392,13 @@ impl ToolController {
         });
     }
     pub fn reconcile(&mut self, document: &mut Document) {
+        if self
+            .binding_bones
+            .as_ref()
+            .is_some_and(|pick| !pick.current(document))
+        {
+            self.binding_bones = None;
+        }
         if self.pending_weight_mesh.as_ref().is_some_and(|mesh| {
             !matches!(document.context().selections.as_slice(),
                 [object] if object.kind == ObjectKind::Mesh && &object.id == mesh)
@@ -457,6 +465,7 @@ impl ToolController {
     pub fn set_tool(&mut self, tool: ToolId, document: &mut Document) -> bool {
         let changed = self.cancel(document);
         if tool != ToolId::BoneWeights {
+            self.binding_bones = None;
             self.pending_weight_mesh = None;
         }
         let preserve_components = self.active.preserves_components(tool);

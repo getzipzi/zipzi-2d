@@ -62,6 +62,16 @@ impl EditorView {
                     && !modifiers.platform
                     && !self.editor.manual_for_viewport(binding.viewport)
                 {
+                    if event.keystroke.key == "space"
+                        && !modifiers.shift
+                        && !modifiers.alt
+                        && self.editor.picking_weight_bones()
+                    {
+                        let result = self.editor.execute(EditorCommand::ToggleWeightBinding);
+                        self.complete_edit(result, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     let direction = match event.keystroke.key.as_str() {
                         "left" => Some((-1., 0.)),
                         "right" => Some((1., 0.)),

@@ -28,7 +28,8 @@ fn option(window: &mut Window, held: bool, cx: &mut App) {
     );
 }
 
-fn enter(
+fn enter_with_mesh(
+    rigid: bool,
     cx: &mut TestAppContext,
 ) -> (
     super::super::Harness,
@@ -94,6 +95,35 @@ fn enter(
                     .collect(),
             }),
         )?;
+        if rigid {
+            let mut rigid_mesh = mesh.clone();
+            rigid_mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(bones[2].clone()));
+            c.replace_mesh(rigid_mesh)?;
+            let id = || uuid::Uuid::new_v4().to_string();
+            let slot = id();
+            let skin = id();
+            let placeholder = id();
+            use zipzi_sdk::RigEdit;
+            c.edit_rig(RigEdit::CreateSlot {
+                id: slot.clone(),
+                bone: bones[2].clone(),
+                name: "Sleeve".into(),
+                placeholder: placeholder.clone(),
+            })?;
+            c.edit_rig(RigEdit::CreateSkin {
+                id: skin.clone(),
+                name: "Sleeve".into(),
+            })?;
+            c.edit_rig(RigEdit::SetDefaultSkin {
+                skin: Some(skin.clone()),
+            })?;
+            return c.edit_rig(RigEdit::SetSkinMapping {
+                skin,
+                slot,
+                placeholder,
+                target: Some(zipzi_sdk::SkinMappingTarget::Mesh(mesh.id.clone())),
+            });
+        }
         c.set_mesh_skinning(
             &mesh.id,
             Some(MeshSkinning {
@@ -145,7 +175,7 @@ fn enter(
 
 #[gpui_kit::test]
 fn weight_bone_menu_and_canvas_follow_the_mesh_binding(cx: &mut TestAppContext) {
-    let (h, mesh, _, bones) = enter(cx);
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
     let other = h.view.read_with(cx, |v, _| {
         v.editor
             .document()
@@ -274,7 +304,7 @@ fn weight_bone_menu_and_canvas_follow_the_mesh_binding(cx: &mut TestAppContext) 
 fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
     cx: &mut TestAppContext,
 ) {
-    let (h, mesh, _, bones) = enter(cx);
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
@@ -411,7 +441,7 @@ fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
 
 #[gpui_kit::test]
 fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) {
-    let (h, mesh, path, _) = enter(cx);
+    let (h, mesh, path, _) = enter_with_mesh(false, cx);
     for cancel in [true, false] {
         let (at, slot, history) = cx
             .update_window(h.window, |_, w, cx| {
@@ -767,4 +797,236 @@ fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) 
                 .skinning
         );
     });
+}
+
+#[gpui_kit::test]
+fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
+    let (h, mesh, path, bones) = enter_with_mesh(true, cx);
+    let read_mesh = |cx: &TestAppContext| {
+        h.view.read_with(cx, |v, _| {
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh(&mesh.id)
+                .unwrap()
+                .clone()
+        })
+    };
+    let original = read_mesh(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        assert!(h.view.read(cx).editor.can_bind_selected_mesh());
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        let overlay = h.view.read(cx).editor.overlay();
+        assert_eq!(overlay.bones.len(), 4);
+        let parent_origin = overlay.bones.iter().find(|b| b.selected).unwrap().origin;
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .overlay()
+                .bones
+                .iter()
+                .filter(|b| b.selected)
+                .count(),
+            1
+        );
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        // Click the original rigid parent twice on canvas to deselect and reselect it.
+        let parent_point =
+            w.find("canvas-body").bounds().origin + point(px(parent_origin.x), px(parent_origin.y));
+        for count in [1, 2] {
+            press(w, parent_point, cx);
+            release(w, parent_point, cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .overlay()
+                    .bones
+                    .iter()
+                    .filter(|b| b.selected)
+                    .count(),
+                count
+            );
+        }
+        w.press("escape", cx);
+        assert!(
+            h.view.read(cx).edit_error.is_none(),
+            "{:?}",
+            h.view.read(cx).edit_error
+        );
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    let converted = read_mesh(cx);
+    assert!(converted.parent_id.is_none());
+    h.view.read_with(cx, |v, _| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(model.slot_member(&mesh.id).unwrap().0.bone_id, bones[2]);
+    });
+    let initial = converted.skinning.as_ref().unwrap();
+    for (&p, v) in mesh.base_positions.iter().zip(initial.vertices.iter()) {
+        assert_eq!(v.influences.len(), 2);
+        let sum: f32 = v.influences.iter().map(|i| i.bind.weight).sum();
+        assert!((sum - 1.).abs() < 1e-5);
+        for i in &v.influences {
+            let offset = if i.bind.bone_id == bones[0] { 128. } else { 0. };
+            assert!((i.bind.local.x - p.x - offset).abs() < 1e-3);
+            assert!((i.bind.local.y - p.y - offset).abs() < 1e-3);
+        }
+    }
+    assert!(
+        initial
+            .vertices
+            .windows(2)
+            .any(
+                |v| (v[0].influences[0].bind.weight - v[1].influences[0].bind.weight).abs() > 1e-4
+            )
+    );
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+    });
+    assert_eq!(read_mesh(cx), original);
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Redo).unwrap();
+    });
+    assert_eq!(read_mesh(cx), converted);
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-bind", cx);
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[1]), cx);
+        w.click("weight-bind", cx);
+    })
+    .unwrap();
+    let appended = read_mesh(cx);
+    for (old, new) in initial
+        .vertices
+        .iter()
+        .zip(appended.skinning.as_ref().unwrap().vertices.iter())
+    {
+        assert_eq!(new.influences.len(), 3);
+        assert_eq!(new.influences[..2], old.influences);
+        assert_eq!(new.influences[2].bind.weight, 0.);
+    }
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-auto", cx);
+    })
+    .unwrap();
+    let automatic = read_mesh(cx);
+    assert!(
+        automatic
+            .skinning
+            .as_ref()
+            .unwrap()
+            .vertices
+            .iter()
+            .all(|v| v.influences[2].bind.weight > 0.)
+    );
+    h.view.update(cx, |v, _| {
+        let saved = path.with_file_name("bound.zipzi");
+        let task = v
+            .editor
+            .prepare_save(v.editor.active_id().unwrap(), &saved, false)
+            .unwrap();
+        v.editor.finish_save(&mut task.run()).unwrap();
+        let reopened = zipzi_editor_core::Document::open(&saved).unwrap();
+        assert_eq!(
+            reopened.skeletal_document().mesh(&mesh.id).unwrap(),
+            &automatic
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn update_bindings_holds_the_pose_while_reweighting_selected_vertices(cx: &mut TestAppContext) {
+    let (h, mesh, _, _) = enter_with_mesh(false, cx);
+    let skin = |cx: &TestAppContext| {
+        h.view.read_with(cx, |v, _| {
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh(&mesh.id)
+                .unwrap()
+                .skinning
+                .clone()
+                .unwrap()
+        })
+    };
+    let pies = |cx: &TestAppContext| h.view.read_with(cx, |v, _| v.editor.overlay().weight_pies);
+    let old = skin(cx);
+    let before = pies(cx);
+    let slot = before
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.position.y.total_cmp(&b.position.y))
+        .unwrap()
+        .0;
+    let drag = |cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, w, cx| {
+            let p = h.view.read(cx).editor.overlay().weight_pies[slot].position;
+            let at = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+            let end = at - point(px(0.), px(20.));
+            press(w, at, cx);
+            slide(w, end, false, cx);
+            release(w, end, cx);
+        })
+        .unwrap();
+        present_canvas(&h, cx);
+    };
+    drag(cx);
+    assert!((pies(cx)[slot].position.x - before[slot].position.x).abs() > 0.1);
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+    });
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-update", cx);
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    let updated = skin(cx);
+    assert_ne!(updated, old);
+    for (a, b) in updated.vertices.iter().zip(old.vertices.iter()) {
+        for (i, j) in a.influences.iter().zip(&b.influences) {
+            assert_eq!(i.bind.weight, j.bind.weight);
+            assert_eq!(i.id, j.id);
+        }
+    }
+    drag(cx);
+    assert!((skin(cx).vertices[slot].influences[0].bind.weight - 0.7).abs() < 1e-5);
+    for (a, b) in before.iter().zip(pies(cx)) {
+        assert!(
+            (a.position.x - b.position.x).abs() < 1e-3
+                && (a.position.y - b.position.y).abs() < 1e-3
+        );
+    }
+    let painted = skin(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-auto", cx);
+    })
+    .unwrap();
+    let auto = skin(cx);
+    for (i, (a, b)) in painted
+        .vertices
+        .iter()
+        .zip(auto.vertices.iter())
+        .enumerate()
+    {
+        if i == slot {
+            assert_ne!(a, b);
+        } else {
+            assert_eq!(a, b);
+        }
+    }
 }

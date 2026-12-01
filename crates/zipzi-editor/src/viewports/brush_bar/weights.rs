@@ -25,17 +25,77 @@ impl BrushSelectionBar {
         cx: &Context<Self>,
     ) -> AnyElement {
         use zipzi_editor_core::BoneWeightMode::*;
-        let controls = self
-            .owner
-            .upgrade()
-            .and_then(|owner| owner.read(cx).editor.bone_weight_controls());
+        let Some(owner) = self.owner.upgrade() else {
+            return div().into_any_element();
+        };
+        let editor = &owner.read(cx).editor;
+        let picking = editor.picking_weight_bones();
+        let can_bind = editor.can_bind_selected_mesh();
         let mut row = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(compact::rem(4.))
             .text_size(compact::rem(11.));
-        if let Some(controls) = controls {
+        if can_bind {
+            let label = t!(if picking {
+                "editor.weight_bind_done"
+            } else {
+                "editor.weight_bind"
+            })
+            .into_owned();
+            let bind = compact::toggle(Button::new("weight-bind"), picking)
+                .icon(if picking {
+                    IconName::Check
+                } else {
+                    IconName::Link
+                })
+                .accessibility_label(label.clone())
+                .tooltip(label)
+                .disabled(disabled)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.weight_command(EditorCommand::ToggleWeightBinding, cx)
+                }));
+            row = row.child(secondary_icon_button(bind, cx));
+            if picking {
+                return row
+                    .child(t!("editor.weight_pick_bones").into_owned())
+                    .into_any_element();
+            }
+        }
+        if let Some(controls) = editor.bone_weight_controls() {
+            for (id, key, icon, auto) in [
+                (
+                    "weight-update",
+                    "editor.weight_update",
+                    IconName::RefreshCw,
+                    false,
+                ),
+                (
+                    "weight-auto",
+                    "editor.weight_auto",
+                    IconName::WandSparkles,
+                    true,
+                ),
+            ] {
+                let label = t!(key).into_owned();
+                let button = compact::button(Button::new(id))
+                    .icon(icon)
+                    .accessibility_label(label.clone())
+                    .tooltip(label)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.weight_command(
+                            if auto {
+                                EditorCommand::AutoBoneWeights
+                            } else {
+                                EditorCommand::UpdateWeightBindings
+                            },
+                            cx,
+                        )
+                    }));
+                row = row.child(secondary_icon_button(button, cx));
+            }
             let active = controls.active.clone();
             let active_color = controls.colors[&active];
             let owner = self.owner.clone();
@@ -162,7 +222,7 @@ impl BrushSelectionBar {
                     .unwrap_or_else(|| t!("editor.weight_mixed").into_owned());
                 row = row.child(weight);
             }
-        } else {
+        } else if !can_bind {
             row = row.child(t!("editor.weight_select_mesh").into_owned());
         }
         row.into_any_element()

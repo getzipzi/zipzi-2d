@@ -399,9 +399,10 @@ impl ToolController {
         let _span = zipzi_core::benchmark::span("overlay.total");
         let scene = &frame.geometry;
         let t = frame.transform;
-        let weight_controls = (self.active == super::ToolId::BoneWeights)
-            .then(|| self.bone_weight_controls(document))
-            .flatten();
+        let weight_controls = (self.active == super::ToolId::BoneWeights
+            && self.binding_bones.is_none())
+        .then(|| self.bone_weight_controls(document))
+        .flatten();
         let visibility = self.deformer_visibility_for(frame);
         let warp_selection = self.warp_selection_gizmo(document, frame);
         let selection = self.overlay_selection(document, scene);
@@ -411,7 +412,7 @@ impl ToolController {
             .clone()
             .filter(|_| self.hovered_binding == Some(frame.version.binding));
         let mut out = OverlaySnapshot {
-            editing_bone_weights: weight_controls.is_some(),
+            editing_bone_weights: self.active == super::ToolId::BoneWeights,
             active_gesture: self
                 .gesture
                 .as_ref()
@@ -419,7 +420,9 @@ impl ToolController {
                 .map(super::gesture::Gesture::kind),
             ..Default::default()
         };
-        if (self.active == super::ToolId::Select || weight_controls.is_some())
+        if (self.active == super::ToolId::Select
+            || weight_controls.is_some()
+            || self.binding_bones.is_some())
             && !scene.skeleton.bones.is_empty()
         {
             let states = document.object_state_index();
@@ -457,7 +460,12 @@ impl ToolController {
             };
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
-                let selected = if let Some(controls) = &weight_controls {
+                let selected = if let Some(pick) = &self.binding_bones {
+                    if !pick.available.contains(&object.id) {
+                        continue;
+                    }
+                    pick.chosen.contains(&object.id) || pick.bound.contains(&object.id)
+                } else if let Some(controls) = &weight_controls {
                     if !controls.colors.contains_key(&object.id) {
                         continue;
                     }
@@ -465,7 +473,9 @@ impl ToolController {
                 } else {
                     selected_bones.contains(object)
                 };
-                if (!visibility.hide_unselected_bone_controls || selected)
+                if (self.binding_bones.is_some()
+                    || !visibility.hide_unselected_bone_controls
+                    || selected)
                     && scene.in_isolation_scope(object)
                     && states.state(object).visible()
                 {

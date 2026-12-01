@@ -107,7 +107,7 @@ mod resources;
 pub use resources::{ResourceAuthoringCapabilities, TextureInfo};
 
 impl Document {
-    fn ensure_authoring_idle(&self) -> anyhow::Result<()> {
+    pub(super) fn ensure_authoring_idle(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.pending.is_none(),
             "Finish the active editor gesture first"

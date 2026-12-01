@@ -78,6 +78,27 @@ impl ToolController {
                 self.alt = alt;
                 self.shift = shift;
                 self.pointer = Some((frame.version.binding, point));
+                if let Some(pick) = &self.binding_bones {
+                    let hit = frame
+                        .geometry
+                        .skeleton
+                        .hits(
+                            point,
+                            frame.transform,
+                            &document.object_state_index(),
+                            |b| {
+                                pick.available.contains(&b.id)
+                                    && frame.geometry.in_isolation_scope(b)
+                            },
+                            false,
+                        )
+                        .next()
+                        .map(|(b, ..)| b.object.id.clone());
+                    if let Some(id) = hit {
+                        self.pick_weight_bone(document, &id, true);
+                    }
+                    return Ok(false);
+                }
                 if !matches!(self.active, ToolId::Hand | ToolId::BoneWeights)
                     && let Some(object) = self.pick_glue_label(document, frame, point)
                 {

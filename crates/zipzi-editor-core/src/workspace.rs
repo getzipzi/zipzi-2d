@@ -472,6 +472,29 @@ impl Editor {
         self.active_session()
             .map_or_else(Default::default, |s| s.modeling.tools.brushes.bone)
     }
+    pub fn picking_weight_bones(&self) -> bool {
+        self.active_session()
+            .is_some_and(|s| s.modeling.tools.binding_bones.is_some())
+    }
+    pub fn can_bind_selected_mesh(&self) -> bool {
+        let Some(s) = self.active_session() else {
+            return false;
+        };
+        let [object] = s.document.context().selections.as_slice() else {
+            return false;
+        };
+        let model = s.document.model();
+        model.mesh(&object.id).is_some_and(|mesh| {
+            !mesh.vertex_ids.is_empty()
+                && (mesh.skinning.is_some()
+                    || model.bone_order().iter().any(|id| {
+                        model
+                            .bone_record(id)
+                            .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
+                    }))
+        })
+    }
+
     pub fn bone_weight_controls(&self) -> Option<crate::BoneWeightControls> {
         let s = self.active_session()?;
         s.modeling.tools.bone_weight_controls(&s.document)

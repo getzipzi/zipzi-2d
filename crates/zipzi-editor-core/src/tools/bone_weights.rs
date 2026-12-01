@@ -38,6 +38,22 @@ pub struct BoneWeightControls {
     pub uniform: Option<f32>,
 }
 
+#[derive(Debug)]
+pub(crate) struct BindSelection {
+    pub mesh: String,
+    pub chosen: Vec<String>,
+    pub available: HashSet<String>,
+    pub bound: HashSet<String>,
+    version: zipzi_sdk::Version,
+}
+
+impl BindSelection {
+    pub(super) fn current(&self, document: &Document) -> bool {
+        self.version == document.session.version()
+            && selected_mesh(document).is_some_and(|m| m.id == self.mesh)
+    }
+}
+
 fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
     match document.context().selections.as_slice() {
         [mesh] if mesh.kind == ObjectKind::Mesh => Some(mesh),
@@ -128,6 +144,45 @@ fn assign_weight(
 }
 
 impl ToolController {
+    pub(crate) fn start_binding(&mut self, document: &Document) -> Result<()> {
+        let object = selected_mesh(document).ok_or_else(|| anyhow!("Select a mesh"))?;
+        document.ensure_editable(std::slice::from_ref(object))?;
+        let model = document.model();
+        let mesh = model
+            .mesh(&object.id)
+            .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
+        let available: HashSet<_> = model
+            .bone_order()
+            .iter()
+            .filter(|id| {
+                model
+                    .bone_record(id)
+                    .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
+            })
+            .cloned()
+            .collect();
+        ensure!(!available.is_empty(), "The mesh’s Part has no bones");
+        let bound = mesh
+            .skinning
+            .iter()
+            .flat_map(|s| s.referenced_bones().into_keys().map(str::to_owned))
+            .collect();
+        let chosen = mesh
+            .parent_id
+            .iter()
+            .filter(|id| available.contains(id.as_str()))
+            .map(|id| id.as_str().to_owned())
+            .collect();
+        self.binding_bones = Some(BindSelection {
+            mesh: mesh.id.clone(),
+            available,
+            bound,
+            chosen,
+            version: document.session.version(),
+        });
+        Ok(())
+    }
+
     pub(crate) fn bone_weight_controls(&self, document: &Document) -> Option<BoneWeightControls> {
         let object = selected_mesh(document)?;
         let model = document.model();
@@ -200,6 +255,16 @@ impl ToolController {
         let Some(mesh) = selected_mesh(document).and_then(|r| model.mesh(&r.id)) else {
             return false;
         };
+        if let Some(pick) = &mut self.binding_bones {
+            if pick.available.contains(id) && !pick.bound.contains(id) {
+                if let Some(index) = pick.chosen.iter().position(|b| b == id) {
+                    pick.chosen.remove(index);
+                } else {
+                    pick.chosen.push(id.to_owned());
+                }
+            }
+            return true;
+        }
         let Some(skin) = &mesh.skinning else {
             return false;
         };

@@ -429,6 +429,43 @@ impl DocumentSession {
                 self.modeling.tools.brushes.bone = settings.validate()?;
                 return Ok(());
             }
+            EditorCommand::ToggleWeightBinding => {
+                ensure!(
+                    self.modeling.tools.active == crate::ToolId::BoneWeights,
+                    "Select the weight tool"
+                );
+                let Some(pick) = &self.modeling.tools.binding_bones else {
+                    return self.modeling.tools.start_binding(&self.document);
+                };
+                if pick.chosen.is_empty() {
+                    self.modeling.tools.binding_bones = None;
+                    return Ok(());
+                }
+                let bones = pick.chosen.clone();
+                let scene = self.scene()?.1;
+                self.document.edit_weight_bindings(
+                    &scene,
+                    crate::document::WeightBindingEdit::Bind(bones),
+                    &[],
+                )?;
+                self.modeling.tools.binding_bones = None;
+                Ok(())
+            }
+            EditorCommand::UpdateWeightBindings | EditorCommand::AutoBoneWeights => {
+                ensure!(
+                    self.modeling.tools.active == crate::ToolId::BoneWeights
+                        && self.modeling.tools.binding_bones.is_none(),
+                    "Finish choosing bones first"
+                );
+                let edit = if matches!(command, EditorCommand::UpdateWeightBindings) {
+                    crate::document::WeightBindingEdit::Update
+                } else {
+                    crate::document::WeightBindingEdit::Auto
+                };
+                let scene = self.scene()?.1;
+                self.document
+                    .edit_weight_bindings(&scene, edit, &self.modeling.tools.components)
+            }
             EditorCommand::SetWeightBone(id) => {
                 ensure!(
                     self.modeling

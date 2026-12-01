@@ -230,6 +230,8 @@ pub use authoring::{
     SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType, TextureInfo,
     TreeDeletionCancellation, TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask,
 };
+mod weight_binding;
+pub(crate) use weight_binding::WeightBindingEdit;
 mod edits;
 mod glue;
 mod physics;
