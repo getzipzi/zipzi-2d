@@ -417,7 +417,8 @@ fn compile(entry: &str, target: &str) -> Result<Vec<u8>> {
         concat!(
             include_str!("overlay.hlsl"),
             include_str!("bone_shaft.shader"),
-            include_str!("bone_circle.shader")
+            include_str!("bone_circle.shader"),
+            include_str!("canvas_fragment.shader")
         )
         .as_bytes(),
         entry,

@@ -88,6 +88,8 @@ shoulder seats against the round pivot, followed by gently concave
 flanks. A constrained shaft has a closed tapered opening in its front half and a
 wider solid nose. Metal and D3D11 shade both profiles and their outlines from
 `bone_shaft.shader` with one instance per shaft per pass.
+Both pipelines use `canvas_fragment.shader` to combine fill, rim and outline
+coverage into premultiplied color.
 Shaft tips that end inside visible circular handles are trimmed before
 compositing. The root meets its own pivot, and nearby handles overlap it in
 painter order.
@@ -169,8 +171,18 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --release --locked -p zipzi-editor --fea
 The Metal tests execute on a real GPU and cover themes, 1x/1.5x/2x DPI,
 fractional origins, control states, translucent bones, even-odd fills, cache reuse
 and retained surfaces. The native Editor tests compare complete surfaces with
-the shared GPUI fallback and the pre-migration deformer painter. D3D11 has the
-matching entry point, packed instances and Windows hardware tests. The
+the shared GPUI fallback and the pre-migration deformer painter. On Windows,
+the same skeletal pixel assertions run after GPUI composites the D3D11 surface.
+The animation test imports a Spine rig, seeks its motion and compares the
+presented D3D11 and wgpu DX12 images.
+
+```powershell
+Remove-Item Env:ZIPZI_DEV_SESSION_DIR -ErrorAction SilentlyContinue
+cargo test --locked -p zipzi-editor-render --test windows_overlay
+cargo test --locked -p zipzi-editor-render --features wgpu-backend --test windows_shared_texture spine_animation
+```
+
+The
 [Windows validation record](../../docs/archive/benchmarks/2026-11-05-windows-native-canvas-validation.md)
 covers RTX 5060 hardware execution, pixel assertions and native-window workloads;
 complete Editor-surface parity with the GPUI fallback remains a separate gate.

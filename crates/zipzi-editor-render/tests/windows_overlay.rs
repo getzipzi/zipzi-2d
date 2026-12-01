@@ -7,7 +7,10 @@ use windows::Win32::{
     Graphics::{Direct3D::*, Direct3D11::*},
 };
 use zipzi_editor_core::{OverlaySnapshot, OverlayVertex, OverlayVertexKind, ViewportPoint};
-use zipzi_editor_render::{OverlayPass, OverlayStyle, OverlayViewport, WindowsOverlayRenderer};
+use zipzi_editor_render::{
+    OverlayPass, OverlayStyle, OverlayViewport, WindowsOverlayRenderer,
+    canvas_overlay::CanvasDrawList,
+};
 fn device() -> Result<ID3D11Device> {
     let mut d = None;
     unsafe {
@@ -477,4 +480,26 @@ fn empty_non_mesh_and_nonfinite_inputs_do_not_publish_mesh_surfaces() -> Result<
             .is_err()
     );
     Ok(())
+}
+
+#[path = "canvas_overlay/bones.rs"]
+mod bones;
+
+fn bone_renderer() -> Result<impl FnMut(OverlayViewport, Arc<CanvasDrawList>) -> Result<Vec<u8>>> {
+    let device = device()?;
+    let mut renderer = WindowsOverlayRenderer::new(device.clone())?;
+    let mut gpui = gpui_windows::SurfaceTestRenderer::new(device)?;
+    Ok(move |viewport, list| {
+        let image = renderer
+            .draw_prepared(viewport, list)?
+            .context("bone overlay")?;
+        // GPUI reads RGBA; the shared assertions use the Metal texture's BGRA byte order.
+        let mut bgra = gpui
+            .render(&scene(image), viewport.extent, [0.; 4])?
+            .into_raw();
+        for pixel in bgra.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        Ok(bgra)
+    })
 }

@@ -431,6 +431,90 @@ fn model_adapter_hands_premultiplied_output_to_gpui_without_readback() -> Result
 }
 
 #[test]
+fn spine_animation_moves_the_presented_attachment_and_restores_it_on_seek() -> Result<()> {
+    use zipzi_editor_core::{
+        AnimationEvaluator, Document, Editor, ViewportId, ViewportKind, ViewportMetrics,
+        ViewportPoint, ViewportTransform, WorkspaceKind,
+    };
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path)?;
+    let motion = doc.motion_resources()[0].selection.clone();
+    let mut editor = Editor::from_document(doc);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.register_primary_viewport(ViewportId::new(), ViewportKind::Animation)?;
+    let extent = [128, 64];
+    let transform = ViewportTransform {
+        scale: 8.,
+        offset: ViewportPoint { x: 20., y: 32. },
+        metrics: ViewportMetrics {
+            width: 128.,
+            height: 64.,
+            scale_factor: 1.,
+        },
+    };
+    editor.set_canvas_metrics(transform.metrics);
+    let id = editor.active_id().unwrap();
+    editor.select_motion(id, motion)?;
+    let mut evaluator = AnimationEvaluator::default();
+
+    let device = device()?;
+    let mut native = D3d11Preview::new(device.clone())?;
+    let context = windows_context(&device)?;
+    let mut presenter = WindowsPresenter::new(&context, device.clone())?;
+    let target = WgpuTargetConfig {
+        width: extent[0],
+        height: extent[1],
+        format: wgpu::TextureFormat::Rgba8Unorm,
+    };
+    let mut wgpu = WgpuSceneRenderer::with_context(context, target)?;
+    let mut gpui = gpui_windows::SurfaceTestRenderer::new(device.clone())?;
+    let mut images = Vec::new();
+    for time in [0., 0.75, 0.] {
+        editor.seek_timeline(id, time)?;
+        let request = editor.animation_request().context("animation frame")?;
+        let scene = evaluator.evaluate(&request, |_, _| true)?.scene;
+        let frame = native
+            .record(extent, &scene, transform, |_| {})?
+            .context("D3D11 slot")?;
+        unsafe {
+            device
+                .GetImmediateContext()?
+                .ExecuteCommandList(&frame.commands, true)
+        };
+        let actual = gpui.render(&full_surface(frame.surface, extent), extent, [0.; 4])?;
+        let slot = presenter.acquire(extent)?.context("wgpu slot")?;
+        let frame = wgpu.submit_transformed(target, &scene, transform)?;
+        let surface = presenter.publish(wgpu.context(), slot, frame.image)?;
+        let reference = gpui.render(&full_surface(surface, extent), extent, [0.; 4])?;
+        for (x, y, pixel) in actual.enumerate_pixels() {
+            assert_eq!(
+                pixel,
+                reference.get_pixel(x, y),
+                "Spine pose at {time}s, pixel ({x}, {y})"
+            );
+        }
+        assert!(
+            actual.pixels().any(|p| p.0[3] == 255),
+            "empty pose at {time}s"
+        );
+        images.push(actual);
+    }
+    assert_eq!(images[0].get_pixel(20, 32).0, [255; 4]);
+    assert_eq!(
+        images[1].get_pixel(20, 32).0,
+        [0; 4],
+        "attachment stayed at its setup position"
+    );
+    assert!(
+        images[0] == images[2],
+        "seeking back must restore the first pose"
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires a local model3 or project fixture"]
 fn d3d11_preview_matches_wgpu_on_local_model() -> Result<()> {
     use zipzi_editor_core::{

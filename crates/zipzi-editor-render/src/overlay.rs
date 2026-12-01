@@ -29,7 +29,8 @@ impl MetalOverlayRenderer {
                 concat!(
                     include_str!("overlay.metal"),
                     include_str!("bone_shaft.shader"),
-                    include_str!("bone_circle.shader")
+                    include_str!("bone_circle.shader"),
+                    include_str!("canvas_fragment.shader")
                 ),
                 &options,
             )
