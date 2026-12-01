@@ -83,7 +83,7 @@ impl ExportForm {
                 inputs,
                 dialog: FormDialogState::new(cx),
                 invalid: None,
-                allow_loss: true,
+                allow_loss: false,
                 _subscriptions: subscriptions,
             };
             state.validate(cx);
@@ -188,6 +188,7 @@ impl FormDialogView for ExportForm {
             view.redraw(cx);
             Ok::<_, anyhow::Error>(snapshot)
         })?;
+        snapshot.check_export(self.format, self.allow_loss).map_err(|s| anyhow::anyhow!("{}", s.message))?;
         let document = self.document;
         let format = self.format;
         let publish_options = TransferPublishOptions {

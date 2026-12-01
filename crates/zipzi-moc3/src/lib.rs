@@ -24,3 +24,32 @@ pub const CURSOR_PREVIEW_MODEL3_FIELD: &str = "ZipziCursorPreview";
 
 /// Whether optional native consistency checks were compiled into this build.
 pub const HAS_CORE_VALIDATION: bool = cfg!(has_purism_core);
+
+/// Inspect native model dependencies without evaluating the model or reading images.
+pub fn check_native_model(
+    doc: &zipzi_core::state::DocumentState,
+) -> Result<(), zipzi_core::Status> {
+    use zipzi_core::Status;
+    let issues = zipzi_core::cubism::model_blockers(doc);
+    if !issues.is_empty() {
+        return Err(Status::error(
+            "SKELETAL_MODEL_NOT_REPRESENTABLE",
+            issues
+                .iter()
+                .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ));
+    }
+    if let Some(id) = doc
+        .mesh_order()
+        .iter()
+        .find(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
+    {
+        return Err(Status::error(
+            "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
+            format!("MOC3 cannot store the texture addressing override on mesh {id}"),
+        ));
+    }
+    Ok(())
+}

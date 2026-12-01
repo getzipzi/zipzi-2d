@@ -11,27 +11,7 @@ pub(super) fn validate_preflight(
     doc: &DocumentState,
     target_version: Moc3ExportVersion,
 ) -> Result<(u8, DrawableFrame), Status> {
-    let issues = zipzi_core::cubism::model_blockers(doc);
-    if !issues.is_empty() {
-        return Err(Status::error(
-            "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            issues
-                .iter()
-                .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    if let Some(id) = doc
-        .mesh_order()
-        .iter()
-        .find(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
-    {
-        return Err(Status::error(
-            "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
-            format!("MOC3 cannot store the texture addressing override on mesh {id}"),
-        ));
-    }
+    crate::check_native_model(doc)?;
     if let Some(omission) = doc.scene_export_omissions().first() {
         return Err(Status::error(
             "SCENE_NEEDS_CONFIGURATION",

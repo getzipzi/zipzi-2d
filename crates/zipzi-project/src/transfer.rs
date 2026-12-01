@@ -122,6 +122,32 @@ impl TransferSnapshot {
     pub fn document(&self) -> &DocumentState {
         &self.document
     }
+    /// Inspect conversion losses before reserving a job or choosing a destination.
+    pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
+        let doc = &self.document;
+        match format {
+            TransferFormat::Runtime => {
+                let estimate = crate::preflight_motion_exports(doc, &Default::default())
+                    .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)))?;
+                zipzi_moc3::check_native_model(doc)?;
+                Ok(estimate.estimated_workspace_bytes)
+            }
+            TransferFormat::Cubism => {
+                let report =
+                    if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
+                        zipzi_cmo3::inspect_export(doc)
+                    } else {
+                        zipzi_cmo3::inspect_cubism(doc)
+                    }
+                    .map_err(codec)?;
+                if report.has_blocker() || (!allow_loss && report.has_loss()) {
+                    return Err(codec(zipzi_cmo3::Cmo3Error::Unsupported(report)));
+                }
+                Ok(0)
+            }
+            TransferFormat::Psd => Ok(0),
+        }
+    }
     pub fn publish(
         self,
         format: TransferFormat,

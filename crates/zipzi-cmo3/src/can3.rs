@@ -128,17 +128,8 @@ pub fn inspect_can3(doc: &DocumentState) -> Result<Cmo3Report, Cmo3Error> {
 }
 /// Inspect the paired export; motions are carried by CAN3 rather than lost in CMO3.
 pub fn inspect_cubism(doc: &DocumentState) -> Result<Cmo3Report, Cmo3Error> {
-    inspect_cubism_with_baking(doc, false, false)
-}
-fn inspect_cubism_with_baking(
-    doc: &DocumentState,
-    bake: bool,
-    auto: bool,
-) -> Result<Cmo3Report, Cmo3Error> {
     let mut report = crate::export::inspect_with_animation(doc, true)?;
-    report
-        .diagnostics
-        .extend(prepare(doc, bake, auto)?.2.diagnostics);
+    report.diagnostics.extend(inspect_can3(doc)?.diagnostics);
     Ok(report)
 }
 /// Encode animation only, linking the CMO3 filename supplied by the caller.
@@ -151,6 +142,16 @@ pub fn encode_can3(doc: &DocumentState, options: &Can3Options) -> Result<Can3Art
     }
     let (scenes, canvas, report) = prepare(doc, options.bake_animation, options.auto_frame_rate)?;
     reject(&report, options.loss_policy)?;
+    encode_scenes(doc, options, scenes, canvas, report)
+}
+
+fn encode_scenes(
+    doc: &DocumentState,
+    options: &Can3Options,
+    scenes: Vec<Scene>,
+    canvas: Canvas,
+    report: Cmo3Report,
+) -> Result<Can3Artifact, Cmo3Error> {
     let xml = Animation::new(doc, canvas, options).build(&scenes)?;
     Ok(Can3Artifact {
         bytes: crate::caff::encode(Vec::new(), &xml, options.obfuscation_key)?,
@@ -165,11 +166,16 @@ pub fn encode_cubism(
     options: &CubismOptions,
 ) -> Result<CubismArtifact, Cmo3Error> {
     validate_name(&options.base_name)?;
-    let report = inspect_cubism_with_baking(doc, options.bake_animation, options.auto_frame_rate)?;
+    let (scenes, canvas, animation_report) =
+        prepare(doc, options.bake_animation, options.auto_frame_rate)?;
+    let mut report = crate::export::inspect_with_animation(doc, true)?;
+    report
+        .diagnostics
+        .extend(animation_report.diagnostics.iter().cloned());
     reject(&report, options.model.loss_policy)?;
     let model_file_name = format!("{}.cmo3", options.base_name);
     let animation_file_name = format!("{}.can3", options.base_name);
-    let can3 = encode_can3(
+    let can3 = encode_scenes(
         doc,
         &Can3Options {
             model_file_name: model_file_name.clone(),
@@ -179,6 +185,9 @@ pub fn encode_cubism(
             bake_animation: options.bake_animation,
             auto_frame_rate: options.auto_frame_rate,
         },
+        scenes,
+        canvas,
+        animation_report,
     )?;
     let cmo3 = crate::export::encode_with_animation(doc, assets, &options.model, true)?;
     let mut report = cmo3.report.clone();

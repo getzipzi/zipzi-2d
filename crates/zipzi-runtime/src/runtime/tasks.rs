@@ -517,16 +517,13 @@ impl Runtime {
                 "Export overlaps a resident project or pending output",
             ));
         }
-        let motion_workspace = if matches!(format, ExportFormat::Runtime) {
-            zipzi_project::preflight_motion_exports(
-                snapshot.document(),
-                &zipzi_project::MotionExportLimits::default(),
-            )
-            .map_err(|e| error(&e.code, &format!("{}: {}", e.path, e.message)))?
-            .estimated_workspace_bytes
-        } else {
-            0
-        };
+        let motion_workspace = snapshot.check_export(
+            match format {
+                ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
+                ExportFormat::Cubism => zipzi_project::TransferFormat::Cubism,
+            },
+            allow_loss,
+        )?;
         let leases = self.admit_job(TaskBudget {
             workspace_bytes: (256usize << 20)
                 .checked_add(motion_workspace)
