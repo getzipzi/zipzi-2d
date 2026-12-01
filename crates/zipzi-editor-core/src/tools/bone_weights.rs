@@ -7,7 +7,8 @@ use super::{
 use anyhow::{Result, anyhow, ensure};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::skeleton::{
-    BoneInfluence, BoneWorld, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+    BoneWorld, MeshSkinning,
+    weights::{assign_weight, bind_unbound_bone, bone_weight},
 };
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,103 +60,6 @@ fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
         [mesh] if mesh.kind == ObjectKind::Mesh => Some(mesh),
         _ => None,
     }
-}
-
-fn bone_weight(vertex: &MeshSkinVertex, bone: &str) -> f32 {
-    vertex
-        .influences
-        .iter()
-        .filter(|i| i.bind.bone_id == bone)
-        .map(|i| i.bind.weight)
-        .sum()
-}
-
-fn add_influence(vertex: &mut MeshSkinVertex, bone: &str, local: zipzi_core::Vec2) -> Result<()> {
-    let highest = vertex.influences.iter().map(|i| i.id).max().unwrap_or(0);
-    let id = match highest.checked_add(1) {
-        Some(id) => id,
-        None => {
-            let used: HashSet<_> = vertex.influences.iter().map(|i| i.id).collect();
-            (0..=u32::MAX)
-                .find(|id| !used.contains(id))
-                .ok_or_else(|| anyhow!("No free influence ID"))?
-        }
-    };
-    vertex.influences.push(MeshSkinInfluence {
-        id,
-        bind: BoneInfluence {
-            bone_id: bone.to_owned(),
-            local,
-            weight: 0.,
-        },
-    });
-    Ok(())
-}
-
-// Picking a previously unbound bone in the hierarchy binds it on the first
-// stroke. Give every vertex a bind point so later strokes use the same pose.
-fn bind_unbound_bone(
-    skin: &mut MeshSkinning,
-    bone: &str,
-    worlds: &HashMap<String, BoneWorld>,
-) -> Result<()> {
-    for vertex in skin.vertices.iter_mut() {
-        let point = zipzi_core::skeleton::skin_vertex(
-            vertex
-                .influences
-                .iter()
-                .map(|i| (&worlds[&i.bind.bone_id], i.bind.local, i.bind.weight)),
-        );
-        let [x, y] = worlds[bone]
-            .inverse_point([point.x.into(), point.y.into()])
-            .ok_or_else(|| anyhow!("Cannot bind to a singular bone transform"))?;
-        add_influence(vertex, bone, zipzi_core::Vec2::new(x as f32, y as f32))?;
-    }
-    Ok(())
-}
-
-fn assign_weight(vertex: &mut MeshSkinVertex, bone: &str, target: f32) -> Result<()> {
-    let old = bone_weight(vertex, bone);
-    let other: f32 = vertex
-        .influences
-        .iter()
-        .filter(|i| i.bind.bone_id != bone)
-        .map(|i| i.bind.weight)
-        .sum();
-    let target = target.clamp(0., 1.);
-    // With no other positive influence there is nowhere to transfer a reduction.
-    if other == 0. && target < 1. {
-        return Ok(());
-    }
-    if target == old {
-        return Ok(());
-    }
-    let first = vertex
-        .influences
-        .iter()
-        .position(|i| i.bind.bone_id == bone);
-    if first.is_none() && target > 0. {
-        // A sparse mesh can reference this bone without storing a local
-        // position at this vertex. Its first positive weight uses the bone origin.
-        add_influence(vertex, bone, zipzi_core::Vec2::default())?;
-    }
-    let first = first.unwrap_or(vertex.influences.len() - 1);
-    for (index, i) in vertex.influences.iter_mut().enumerate() {
-        i.bind.weight = if i.bind.bone_id == bone {
-            if old > 0. {
-                (i.bind.weight / old) * target
-            } else if index == first {
-                target
-            } else {
-                0.
-            }
-        } else if other > 0. {
-            (i.bind.weight / other) * (1. - target)
-        } else {
-            0.
-        };
-    }
-    Ok(())
 }
 
 impl ToolController {
@@ -731,7 +635,10 @@ impl ToolController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zipzi_core::Vec2;
+    use zipzi_core::{
+        Vec2,
+        skeleton::{BoneInfluence, MeshSkinInfluence, MeshSkinVertex},
+    };
 
     fn influence(id: u32, bone: &str, x: f32, weight: f32) -> MeshSkinInfluence {
         MeshSkinInfluence {
