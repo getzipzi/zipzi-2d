@@ -38,6 +38,7 @@ impl SpineIssue {
     }
 }
 
+#[derive(Debug)]
 pub struct SpineExport {
     pub skeleton: String,
     pub atlas: String,
@@ -127,11 +128,31 @@ pub fn build(doc: &DocumentState) -> Result<SpineExport, Status> {
 
 /// Validate every native dependency before resolving pixels or publishing.
 pub fn plan(doc: &DocumentState) -> Result<SpineExport, Vec<SpineIssue>> {
-    let issues = inspect::collect(doc);
-    if !issues.is_empty() {
+    let mut issues = inspect::collect(doc);
+    let mut layouts = HashMap::new();
+    for id in doc.mesh_order() {
+        match Layout::new(doc.mesh(id).unwrap()) {
+            Ok(layout) => {
+                layouts.insert(id.clone(), layout);
+            }
+            Err(err) => issues.push(SpineIssue::encoding(id, err)),
+        }
+    }
+    // A missing image or vertex mapping makes attachment encoding impossible.
+    // Other scene blockers still permit checking all clips for encoding errors.
+    if layouts.len() != doc.mesh_order().len()
+        || issues.iter().any(|i| i.code == "SPINE_MISSING_IMAGE")
+    {
         return Err(issues);
     }
-    encode(doc).map_err(|e| vec![SpineIssue::encoding(doc.id(), e)])
+    match encode(doc, layouts, &mut issues) {
+        Ok(package) if issues.is_empty() => Ok(package),
+        Ok(_) => Err(issues),
+        Err(e) => {
+            issues.push(SpineIssue::encoding(doc.id(), e));
+            Err(issues)
+        }
+    }
 }
 
 impl SpineIssue {
@@ -149,7 +170,11 @@ impl SpineIssue {
     }
 }
 
-fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
+fn encode(
+    doc: &DocumentState,
+    layouts: HashMap<String, Layout>,
+    issues: &mut Vec<SpineIssue>,
+) -> Result<SpineExport, Status> {
     let empty = Skeleton::default();
     let rig = doc.rig().unwrap_or(&empty);
     let roots: Vec<_> = rig.bones.iter().filter(|b| b.parent_id.is_none()).collect();
@@ -214,7 +239,7 @@ fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
         slots: HashMap::new(),
         setup: Vec::new(),
         destinations: HashMap::new(),
-        layouts: HashMap::new(),
+        layouts,
     };
     map.setup = map.order(None)?;
     let mut slot_defs = HashMap::new();
@@ -242,8 +267,11 @@ fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
         let repeat = m.texture_repeat.unwrap_or(true);
         let path = format!("tex-{asset_id}-{}", if repeat { "repeat" } else { "clamp" });
         pages.insert(path.clone(), (asset_id, repeat));
-        let layout = Layout::new(m)?;
-        let v = layout.attachment(m, &path, &indices)?;
+        let layout = &map.layouts[id];
+        let AssetContent::Image { width, height, .. } = doc.asset(asset_id).unwrap().content else {
+            return Err(problem(asset_id, "Missing image"));
+        };
+        let v = layout.attachment(m, &path, [width, height], &indices)?;
         if doc.slot_member(id).is_none() {
             let name = if m.name.is_empty() {
                 format!("mesh-{id}")
@@ -272,7 +300,6 @@ fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
                 .insert(id.clone(), vec![("default".into(), name.clone(), name)]);
         }
         attachments.insert(id.clone(), v);
-        map.layouts.insert(id.clone(), layout);
     }
     for skin in &rig.skins {
         let name = if rig.default_skin_id.as_ref() == Some(&skin.id) {
@@ -320,9 +347,11 @@ fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
         .iter()
         .map(|id| &slot_defs[id])
         .collect::<Vec<_>>();
-    let mut data = json!({"skeleton":{"spine":"4.3.0","images":"images/"},"bones":bones,"slots":slots,"skins":skins.into_values().collect::<Vec<_>>()});
+    let default = skins.remove("default");
+    let skins: Vec<_> = default.into_iter().chain(skins.into_values()).collect();
+    let mut data = json!({"skeleton":{"spine":"4.3.26","images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
-    let playback = animation::encode(&map, &mut data)?;
+    let playback = animation::encode(&map, &mut data, issues);
     let mut atlas = String::new();
     let mut images = BTreeMap::new();
     for (path, (id, repeat)) in pages {

@@ -9,7 +9,10 @@ function load(stem) {
     const atlas = new api.TextureAtlas(fs.readFileSync(stem + ".atlas", "utf8"));
     const data = new api.SkeletonJson(new api.AtlasAttachmentLoader(atlas))
         .readSkeletonData(JSON.parse(fs.readFileSync(stem + ".json", "utf8")));
-    return { data, skeleton: new api.Skeleton(data), state: new api.AnimationState(new api.AnimationStateData(data)) };
+    const state = new api.AnimationState(new api.AnimationStateData(data));
+    const events = [];
+    state.addListener({event: (_, event) => events.push([event.time,event.data.name,event.intValue,event.floatValue,event.stringValue])});
+    return { data, skeleton: new api.Skeleton(data), state, events };
 }
 function sample(actor) {
     const {skeleton} = actor;
@@ -29,9 +32,17 @@ function sample(actor) {
         const uv = xy.length ? attachment.sequence.getUVs(0) : [];
         for (let i = 0; i < xy.length; i += 2) vertices.push([uv[i], uv[i+1], xy[i], xy[i+1]]);
         vertices.sort((a,b) => a[0]-b[0] || a[1]-b[1]);
-        return {name:slot.data.name, attachment:attachment?.name, tint:[color.r,color.g,color.b,color.a], vertices};
+        const control = [];
+        if (attachment instanceof api.PointAttachment) {
+            const pose = slot.bone.appliedPose;
+            const pt = attachment.computeWorldPosition(pose, {x:0,y:0});
+            control.push(pt.x,pt.y,attachment.computeWorldRotation(pose));
+        } else if (attachment instanceof api.PathAttachment || attachment instanceof api.BoundingBoxAttachment) {
+            attachment.computeWorldVertices(skeleton,slot,0,attachment.worldVerticesLength,control,0,2);
+        }
+        return {control,name:slot.data.name, attachment:attachment?.name, tint:[color.r,color.g,color.b,color.a], vertices};
     });
-    return {bones, slots};
+    return {bones, slots, events:actor.events};
 }
 function compare(a,b,label) {
     if (typeof a === "number") {
@@ -60,3 +71,5 @@ for (let frame = 0; frame <= 60; frame++) {
     }
     compare(sample(actors[0]),sample(actors[1]),"frame " + frame);
 }
+
+assert.equal(actors[0].events.length,2);

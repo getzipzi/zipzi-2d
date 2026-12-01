@@ -197,9 +197,16 @@ impl ExportPlan {
         );
         let mut references = Vec::new();
         for (filename, id) in &export.images {
-            let image =
-                resources.read_asset(doc.asset(id).expect("export planned a frozen image"))?;
-            add(filename, ExportFileKind::Texture, image.bytes);
+            let asset = doc.asset(id).expect("export planned a frozen image");
+            let (png, sha256) = resources.asset_image(asset)?.encoded_png()?;
+            files.insert(
+                filename.clone(),
+                ExportFile {
+                    kind: ExportFileKind::Texture,
+                    bytes: png.to_vec(),
+                    sha256,
+                },
+            );
             references.push(PackageReference {
                 from: "skeleton.atlas".into(),
                 to: filename.clone(),

@@ -9,6 +9,8 @@ The Editor preserves source slots by default. Enable merging under Preferences â
 
 The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert pages marked `pma: true` to straight alpha. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
 
+`export::plan` checks the frozen native scene and clips and builds the editable Spine 4.3.26 JSON, atlas and texture references. Project publishes the corresponding PNGs from the captured resource view. See the [supported features and acceptance checks](../../docs/plans/spine-export.md).
+
 ```sh
 cargo test --locked -p zipzi-spine
 ```

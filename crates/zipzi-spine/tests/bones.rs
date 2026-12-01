@@ -381,6 +381,20 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     };
     let (original, original_clip) = import(false);
     let (merged, merged_clip) = import(true);
+    let exported_issues = zipzi_spine::export::plan(&original).unwrap_err();
+    let linked = original
+        .rig()
+        .unwrap()
+        .slots
+        .iter()
+        .find(|s| s.name == "linked")
+        .unwrap();
+    assert!(
+        exported_issues
+            .iter()
+            .any(|e| e.code == "SPINE_LINKED_TIMELINE"
+                && e.object_id == linked.members[0].target_id())
+    );
     let rig = merged.rig().unwrap();
     assert_eq!(original.rig().unwrap().slots.len(), 14);
     assert_eq!(
@@ -530,5 +544,313 @@ fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
             export.skeleton,
             zipzi_spine::export::build(&doc).unwrap().skeleton
         );
+    }
+}
+
+#[test]
+fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
+    use std::collections::BTreeMap;
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::{
+        document::{MotionClip, MotionPoint},
+        skeleton::*,
+        state::{AssetContent, AssetRecord, ResourceKey},
+        DrawableFrame, FrameEvaluator, Mesh, SpaceParentId, Vec2,
+    };
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut base = document().builder();
+    let asset = id();
+    base.create_asset(AssetRecord {
+        id: asset.clone(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 2,
+            height: 2,
+        },
+    })
+    .unwrap();
+    let mut edit = base.clone();
+    let (upper, forearm) = (id(), id());
+    for (bone, name, parent, x) in [
+        (&upper, "upper", None, 0.),
+        (&forearm, "forearm", Some(upper.clone()), 8.),
+    ] {
+        edit.create_bone(
+            PART.into(),
+            Bone {
+                id: bone.clone(),
+                name: name.into(),
+                parent_id: parent,
+                length: 8.,
+                inherit: Default::default(),
+                setup: BoneLocal {
+                    x,
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    }
+    let mut channels = SkeletalChannels::default();
+    for (target, channel, value) in [
+        (&upper, BoneChannel::X, 5.),
+        (&forearm, BoneChannel::Rotation, 90.),
+    ] {
+        let track = id();
+        channels.scalars.push(ScalarTrack {
+            id: track,
+            initial_key_id: id(),
+            target: target.clone(),
+            channel: Channel::Bone(channel),
+            curve: ScalarCurve {
+                initial: MotionPoint {
+                    time: 0.,
+                    value: 0.,
+                },
+                segments: vec![ScalarSegment {
+                    key_id: id(),
+                    end: MotionPoint { time: 1., value },
+                    interior: vec![],
+                    stepped: false,
+                    spine_bezier: None,
+                }]
+                .into(),
+            },
+        });
+    }
+    let (bg, cloth, hand) = (id(), id(), id());
+    let uv = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+    for (rank, (object, name)) in [(&bg, "background"), (&cloth, "cuff"), (&hand, "palm")]
+        .into_iter()
+        .enumerate()
+    {
+        let vertex_ids = vec![91, 5, 52];
+        let positions = vec![Vec2::new(11., 4.), Vec2::new(12., 4.), Vec2::new(11., 5.)];
+        let skinning = (object == &cloth).then(|| {
+            MeshSkinning::from(
+                vertex_ids
+                    .iter()
+                    .zip(&positions)
+                    .map(|(&vertex_id, p)| {
+                        let mut influences = vec![
+                            BoneInfluence {
+                                bone_id: upper.clone(),
+                                local: Vec2::new(p.x + 3., p.y),
+                                weight: 0.25,
+                            },
+                            BoneInfluence {
+                                bone_id: forearm.clone(),
+                                local: Vec2::new(p.x - 9., p.y),
+                                weight: 0.75,
+                            },
+                        ];
+                        if vertex_id == 52 {
+                            influences[1].weight = 0.5;
+                            for (offset, weight) in [(1., 0.125), (-1., 0.125), (4., 0.)] {
+                                influences.push(BoneInfluence {
+                                    bone_id: forearm.clone(),
+                                    local: Vec2::new(p.x - 9. + offset, p.y),
+                                    weight,
+                                });
+                            }
+                        }
+                        WeightedVertex {
+                            vertex_id,
+                            influences,
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .into()
+        });
+        edit.create_mesh(Mesh {
+            id: object.clone(),
+            name: name.into(),
+            runtime_id: name.into(),
+            part_id: PART.into(),
+            texture_asset_id: asset.clone().into(),
+            vertex_ids,
+            base_positions: positions,
+            uvs: uv.clone(),
+            triangles: vec![[91, 5, 52]],
+            skinning,
+            parent_id: (object == &hand).then(|| SpaceParentId::Bone(forearm.clone())),
+            draw_order: Some(rank as f32),
+            ..Default::default()
+        })
+        .unwrap();
+        if object != &bg {
+            let track = id();
+            let keys = [0., 1.].map(|time| {
+                let offset = Vec2::new(2. * time, 3. * time);
+                DeformKey {
+                    id: id(),
+                    time,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: (object == &hand).then(|| {
+                        vec![MeshVertexOffset {
+                            vertex_id: 5,
+                            offset,
+                        }]
+                        .into()
+                    }),
+                    influence_offsets: (object == &cloth).then(|| {
+                        vec![MeshInfluenceOffset {
+                            vertex_id: 91,
+                            influence_id: 1,
+                            offset,
+                        }]
+                        .into()
+                    }),
+                }
+            });
+            channels.deforms.insert(
+                object.clone(),
+                SkeletalKeyTrack {
+                    id: track,
+                    keys: keys.to_vec().into(),
+                },
+            );
+        }
+    }
+    let order = id();
+    channels.draw_order = SkeletalKeyTrack {
+        id: order,
+        keys: vec![
+            DrawOrderKey {
+                id: id(),
+                time: 0.25,
+                values: BTreeMap::new(),
+                mesh_values: BTreeMap::from([(bg.clone(), 4)]),
+            },
+            DrawOrderKey {
+                id: id(),
+                time: 0.75,
+                values: BTreeMap::new(),
+                mesh_values: BTreeMap::new(),
+            },
+        ]
+        .into(),
+    };
+    let motion = id();
+    edit.create_motion(MotionClip {
+        id: motion.clone(),
+        name: "bend".into(),
+        duration: 1.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: true,
+        fade_in: None,
+        fade_out: None,
+        track_order: Vec::new(),
+        tracks: Default::default(),
+        events: Default::default(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: Some(SkeletalMotion {
+            binding_name: "bend".into(),
+            channels: channels.into(),
+        }),
+    })
+    .unwrap();
+    let original = edit.freeze().unwrap().state;
+    let package = zipzi_spine::export::build(&original).unwrap();
+    let result: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+    assert_eq!(result["bones"].as_array().unwrap().len(), 3);
+    let pages = package
+        .images
+        .keys()
+        .map(|path| {
+            (
+                std::path::Path::new(path)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                zipzi_spine::ResolvedRegion::whole_image(asset.clone()),
+            )
+        })
+        .collect();
+    let imported = zipzi_spine::import_animation_with_options(
+        &mut base,
+        PART.into(),
+        package.skeleton.as_bytes(),
+        &pages,
+        false,
+    )
+    .unwrap();
+    let read = base.freeze().unwrap().state;
+    let roundtrip_cuff = read
+        .mesh_order()
+        .iter()
+        .map(|id| read.mesh(id).unwrap())
+        .find(|m| m.name == "cuff")
+        .unwrap();
+    let five = roundtrip_cuff
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertices
+        .iter()
+        .find(|v| v.influences.len() == 5)
+        .unwrap();
+    assert_eq!(five.influences[4].bind.weight, 0.);
+    let native = SkeletalClip::bind_motion(&original, &motion).unwrap();
+    let capture = |doc: &DocumentState, clip: &SkeletalClip, t| {
+        let mut frame = DrawableFrame::default();
+        let pose = clip.sample(t).unwrap();
+        let status = FrameEvaluator::default().evaluate_rig(
+            doc,
+            &Default::default(),
+            pose.pose(None),
+            &mut frame,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        frame
+            .drawables
+            .iter()
+            .map(|d| {
+                let mut points: Vec<_> = d
+                    .uvs
+                    .iter()
+                    .zip(&d.positions)
+                    .map(|(uv, p)| ((uv.x.to_bits(), uv.y.to_bits()), *p))
+                    .collect();
+                points.sort_by_key(|p| p.0);
+                (
+                    doc.mesh(&d.id).unwrap().name.clone(),
+                    (d.render_order, d.visible, points),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    for t in [0., 0.249, 0.25, 0.251, 0.5, 0.749, 0.75, 0.751, 1.] {
+        let src = capture(&original, &native, t);
+        let dst = capture(&read, &imported["bend"], t);
+        assert!(
+            src.keys().eq(dst.keys()),
+            "{:?} vs {:?}",
+            src.keys(),
+            dst.keys()
+        );
+        assert_eq!(src["background"].2[0].1, Vec2::new(11., 4.));
+        for (name, (rank, visible, points)) in src {
+            let (got_rank, got_visible, got_points) = &dst[&name];
+            assert_eq!((rank, visible), (*got_rank, *got_visible), "{name} at {t}");
+            assert_eq!(points.len(), got_points.len());
+            for ((uv, a), (got_uv, b)) in points.iter().zip(got_points) {
+                assert_eq!(uv, got_uv);
+                assert!(
+                    (a.x - b.x).hypot(a.y - b.y) < 1e-5,
+                    "{name} at {t}: {a:?} vs {b:?}"
+                );
+            }
+        }
     }
 }

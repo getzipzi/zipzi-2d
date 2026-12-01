@@ -16,6 +16,14 @@ fn curve(segment: &ScalarSegment) -> Option<Value> {
             .map(|[a, b]| json!([a.time, a.value, b.time, b.value]))
     }
 }
+// With original controls the native evaluator regenerates the Spine samples.
+fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document::MotionPoint] {
+    if segment.stepped || segment.spine_bezier.is_some() {
+        &[]
+    } else {
+        &segment.interior
+    }
+}
 fn scalar(t: &ScalarTrack) -> Result<Value, Status> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
@@ -58,7 +66,7 @@ fn grouped(id: &str, components: &[Component<'_>], tint: bool) -> Result<Value, 
                     t.curve
                         .segments
                         .iter()
-                        .flat_map(|s| s.interior.iter().map(|p| p.time).chain([s.end.time])),
+                        .flat_map(|s| legacy_samples(s).iter().map(|p| p.time).chain([s.end.time])),
                 )
             })
             .collect(),
@@ -240,7 +248,24 @@ fn deforms(
         .source_deforms
         .get(id)
         .map_or(&[][..], |t| t.keys.as_slice());
-    let grid = times(authored.iter().chain(source).map(|k| k.time).collect());
+    let mut anchors: Vec<_> = authored.iter().chain(source).map(|k| k.time).collect();
+    for key in source {
+        if let Some(curve) = &key.interpolation {
+            let mut previous = curve.initial.time;
+            for segment in curve.segments.iter() {
+                for point in legacy_samples(segment) {
+                    if point.time <= previous || point.time >= segment.end.time {
+                        return Err(problem(id, "Legacy deform samples reverse time"));
+                    }
+                    anchors.push(point.time);
+                    previous = point.time;
+                }
+                anchors.push(segment.end.time);
+                previous = segment.end.time;
+            }
+        }
+    }
+    let grid = times(anchors);
     if grid.is_empty() {
         return Ok(());
     }
@@ -316,18 +341,27 @@ fn deforms(
             if n > 0 && n < source.len() {
                 let k = &source[n - 1];
                 if let Some(c) = &k.interpolation {
-                    let s = c.segments.first().ok_or_else(conflict)?;
-                    if c.segments.len() != 1
-                        || !s.interior.is_empty()
-                        || (time != k.time
-                            || end != source[n].time
-                            || authored_at(time) != authored_at(end))
-                            && (s.stepped || s.spine_bezier.is_some())
-                    {
+                    let index = c.segments.partition_point(|s| s.end.time <= time);
+                    let segment = c.segments.get(index).ok_or_else(conflict)?;
+                    if c.initial.value != 0. || c.segments.last().unwrap().end.value != 1. {
                         return Err(conflict());
                     }
-                    if let Some(c) = curve(s) {
-                        key["curve"] = c;
+                    if segment.stepped {
+                        if segment.end.time == end {
+                            if authored_at(time) != authored_at(end) {
+                                return Err(conflict());
+                            }
+                            key["curve"] = json!("stepped");
+                        }
+                    } else if let Some(controls) = curve(segment) {
+                        if c.segments.len() != 1
+                            || time != k.time
+                            || end != source[n].time
+                            || authored_at(time) != authored_at(end)
+                        {
+                            return Err(conflict());
+                        }
+                        key["curve"] = controls;
                     }
                 }
             }
@@ -507,16 +541,27 @@ fn clip(map: &Mapping<'_>, clip: &MotionClip, events: &mut Value) -> Result<Valu
     }
     Ok(out)
 }
-pub(super) fn encode(map: &Mapping<'_>, data: &mut Value) -> Result<Vec<Value>, Status> {
+pub(super) fn encode(
+    map: &Mapping<'_>,
+    data: &mut Value,
+    issues: &mut Vec<SpineIssue>,
+) -> Vec<Value> {
     let mut playback = Vec::new();
     let mut events = json!({});
     for id in map.doc.motion_order() {
         let c = map.doc.motion(id).unwrap();
-        data["animations"][&c.name] = clip(map, c, &mut events)?;
-        playback.push(
-            json!({"animation":c.name,"loop":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out}),
-        );
+        match clip(map, c, &mut events) {
+            Ok(encoded) => {
+                data["animations"][&c.name] = encoded;
+                playback.push(json!({"animation":c.name,"loop":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out}));
+            }
+            Err(status) => {
+                let mut issue = SpineIssue::encoding(id, status);
+                issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
+                issues.push(issue);
+            }
+        }
     }
     data["events"] = events;
-    Ok(playback)
+    playback
 }

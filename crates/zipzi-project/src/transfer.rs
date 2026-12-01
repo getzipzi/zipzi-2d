@@ -174,7 +174,10 @@ impl TransferSnapshot {
                 }
                 Ok(0)
             }
-            TransferFormat::Spine => self.spine().map(|_| 0),
+            TransferFormat::Spine => {
+                let plan = self.spine()?;
+                Ok(plan.skeleton.len().saturating_add(plan.atlas.len()))
+            }
             TransferFormat::Psd => Ok(0),
         }
     }

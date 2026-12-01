@@ -170,7 +170,7 @@ impl ResourceView {
         Ok(self.asset_image(asset)?.texture())
     }
 
-    fn asset_image(
+    pub(crate) fn asset_image(
         &self,
         asset: &zipzi_core::state::AssetRecord,
     ) -> Result<&ImageResource, Status> {

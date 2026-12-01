@@ -136,6 +136,11 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             .texture_asset_id
             .as_str();
         let sprite_mesh = doc.mesh(sprite.mesh_id().unwrap()).unwrap();
+        let issues = zipzi_spine::export::plan(doc).unwrap_err();
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"
+                && issue.object_id == sprite_mesh.id));
         let sequence = sprite.sequence().unwrap();
         let [setup, alternate] = sequence.frames.as_slice() else {
             panic!("expected two sequence frames");
@@ -912,6 +917,25 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
         "../../../fixtures/spine_compat/export/ordered-constraints.json"
     ))
     .unwrap();
+    for (name, attachment) in [
+        (
+            "marker",
+            json!({"type":"point","x":3.0,"y":2.0,"rotation":35.0}),
+        ),
+        (
+            "hitbox",
+            json!({"type":"boundingbox","vertexCount":3,"vertices":[0,0,3,0,2,5]}),
+        ),
+    ] {
+        actor["slots"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":name,"bone":"spring","attachment":name}));
+        actor["skins"][0]["attachments"][name][name] = attachment;
+    }
+    // Leave the IK target independently editable in setup while retaining the transform solver.
+    actor["constraints"][1]["mixX"] = json!(0.5);
+    actor["constraints"][1]["mixY"] = json!(0.5);
     let sprite = &mut actor["skins"][0]["attachments"]["sprite"]["tile"];
     *sprite = json!({"type":"mesh","path":"tile","uvs":[0,0,1.5,0,0,1],"triangles":[0,1,2],"hull":3,
         "vertices":[2,0,14,4,0.25,4,2,4,0.75,1,4,3,4,1,1,4,2,5,1]});
@@ -921,13 +945,32 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
         .push(json!({"name":"forearm","parent":"aim","x":5,"length":3}));
     actor["constraints"][2]["bones"] = json!(["aim", "forearm"]);
     let mut alternate = actor["skins"][0]["attachments"]["guide"]["line"].clone();
+    alternate["name"] = json!("alternate-line");
     alternate["vertices"][3] = json!(4.);
     alternate["vertices"][8] = json!(4.);
     actor["skins"]
         .as_array_mut()
         .unwrap()
         .push(json!({"name":"alternate","attachments":{"guide":{"line":alternate}}}));
+    actor["events"] = json!({"beat":{"int":2,"float":0.5,"string":"default"}});
+    // A standalone default attachment and a named-skin placeholder are two
+    // distinct editor tree entries. The official runtime also accepts a name
+    // collision here, but the 4.3 Editor rejects it during Import Data.
+    let file = dir.path().join("actor.json");
+    fs::write(&file, actor.to_string()).unwrap();
+    let collision = importer.import_spine(&file).unwrap();
+    assert!(zipzi_spine::export::plan(&collision.document)
+        .unwrap_err()
+        .iter()
+        .any(|e| e.code == "SPINE_DEFAULT_PLACEHOLDER_COLLISION"));
+    let guide = actor["skins"][0]["attachments"]["guide"]
+        .as_object_mut()
+        .unwrap();
+    let base = guide.remove("line").unwrap();
+    guide.insert("base".into(), base);
+    actor["slots"][0]["attachment"] = json!("base");
     let motion = &mut actor["animations"]["move"];
+    motion["events"] = json!([{"time":0.25,"name":"beat","int":4,"string":"incoming"},{"time":0.75,"name":"beat"}]);
     motion["ik"] = json!({"point":[{"mix":0.2,"softness":0.2},{"time":1,"mix":0.9,"softness":0.8,"bendPositive":false}]});
     motion["transform"] =
         json!({"copytip":[{"mixX":0.5,"mixY":0.3},{"time":1,"mixX":0.8,"mixY":0.9}]});
@@ -936,20 +979,99 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
     motion["attachments"] =
         json!({"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[0,2,1,3]}]}}}});
     motion["slots"] = json!({"sprite":{"rgba":[{"color":"ff0000ff"},{"time":1,"color":"00ff00ff"}],"attachment":[{"name":"tile"},{"time":0.25},{"time":0.5,"name":"tile"}]}});
+    motion["slots"]["guide"]["attachment"] =
+        json!([{"name":"base"},{"time":0.35,"name":"line"},{"time":0.65,"name":"base"}]);
     motion["drawOrder"] =
         json!([{"time":0.25,"offsets":[{"slot":"guide","offset":1}]},{"time":0.5}]);
-    let file = dir.path().join("actor.json");
     fs::write(&file, actor.to_string()).unwrap();
     let imported = importer.import_spine(&file).unwrap();
-    let out = dir.path().join("export");
-    TransferSnapshot::new(
-        imported.document,
-        imported.resources,
-        imported.protected_paths,
-    )
-    .unwrap()
-    .publish(TransferFormat::Spine, &out)
-    .unwrap();
+    // Edit the frozen native weights and add an authored influence track on top
+    // of the imported attachment deform. Build the official reference separately.
+    use std::sync::Arc;
+    use zipzi_core::skeleton::{DeformKey, MeshInfluenceOffset, SkeletalKeyTrack};
+    let mut edit = imported.document.builder();
+    let mesh_id = imported.document.mesh_order()[0].clone();
+    let mut mesh = imported.document.mesh(&mesh_id).unwrap().clone();
+    let vertex = &mut Arc::make_mut(mesh.skinning.as_mut().unwrap()).vertices[0];
+    vertex.influences[0].bind.weight = 0.4;
+    vertex.influences[1].bind.weight = 0.6;
+    let (vertex_id, influence_id) = (vertex.vertex_id, vertex.influences[1].id);
+    edit.replace_mesh(mesh).unwrap();
+    let mut clip = imported
+        .document
+        .motion(&imported.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    // Older documents retain sampled interpolation in the packed source track.
+    use zipzi_core::{
+        document::MotionPoint,
+        skeleton::{ScalarCurve, ScalarSegment},
+    };
+    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(ScalarCurve {
+        initial: MotionPoint {
+            time: 0.,
+            value: 0.,
+        },
+        segments: vec![ScalarSegment {
+            key_id: String::new(),
+            end: MotionPoint {
+                time: 1.,
+                value: 1.,
+            },
+            stepped: false,
+            spine_bezier: None,
+            interior: vec![MotionPoint {
+                time: 0.5,
+                value: 0.25,
+            }],
+        }]
+        .into(),
+    });
+    channels.deforms.insert(
+        mesh_id,
+        SkeletalKeyTrack::from(
+            [0., 1.]
+                .into_iter()
+                .map(|time| DeformKey {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    time,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: Some(
+                        vec![MeshInfluenceOffset {
+                            vertex_id,
+                            influence_id,
+                            offset: zipzi_core::Vec2::new(2. * time, 4. * time),
+                        }]
+                        .into(),
+                    ),
+                })
+                .collect::<Vec<_>>(),
+        ),
+    );
+    edit.replace_motion(clip).unwrap();
+    let native = edit.freeze().unwrap().state;
+    let native_path = dir.path().join("edited.zipzi");
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    io.save(&native, &imported.resources, &native_path, None, || true)
+        .unwrap();
+    let saved = io.load(&native_path, || true).unwrap();
+    let out = std::env::var_os("ZIPZI_SPINE_EDITOR_FIXTURE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| dir.path().join("export"));
+    TransferSnapshot::new(saved.document, saved.resources, imported.protected_paths)
+        .unwrap()
+        .publish(TransferFormat::Spine, &out)
+        .unwrap();
+    let mesh_values = &mut actor["skins"][0]["attachments"]["sprite"]["tile"]["vertices"];
+    mesh_values[4] = json!(0.4);
+    mesh_values[8] = json!(0.6);
+    actor["animations"]["move"]["attachments"]["default"]["sprite"]["tile"]["deform"] =
+        json!([{}, {"time":0.5,"vertices":[0,0.5,1.25,2.75]}, {"time":1,"vertices":[0,2,3,7]}]);
+    fs::write(&file, actor.to_string()).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let result = std::process::Command::new("node")
         .current_dir(&root)

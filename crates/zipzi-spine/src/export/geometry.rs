@@ -52,6 +52,7 @@ impl Layout {
         &self,
         mesh: &Mesh,
         path: &str,
+        image_size: [u32; 2],
         bones: &HashMap<String, usize>,
     ) -> Result<Value, Status> {
         let indices: HashMap<_, _> = self
@@ -88,14 +89,20 @@ impl Layout {
             ],
             &mesh.id,
         )?;
-        let edges: Vec<_> = mesh
-            .meshing
-            .iter()
-            .flat_map(|m| &m.constraints)
-            .flat_map(|c| c.endpoints.map(|v| 2 * indices[&v]))
-            .collect();
+        // The editor expects the boundary as well as user-defined internal edges.
+        // Spine edge indices address coordinates (two per vertex).
+        let mut edges: Vec<_> = (0..self.hull).map(|i| [i, (i + 1) % self.hull]).collect();
+        let mut seen: HashSet<_> = edges.iter().map(|&[a, b]| (a.min(b), a.max(b))).collect();
+        for constraint in mesh.meshing.iter().flat_map(|m| &m.constraints) {
+            let [a, b] = constraint.endpoints.map(|v| indices[&v]);
+            if seen.insert((a.min(b), a.max(b))) {
+                edges.push([a, b]);
+            }
+        }
+        let edges: Vec<_> = edges.into_iter().flatten().map(|i| 2 * i).collect();
+        let [width, height] = image_size;
         Ok(
-            json!({"type":"mesh","path":path,"uvs":uvs,"vertices":vertices,"triangles":triangles,"hull":self.hull,"edges":edges,"color":color}),
+            json!({"type":"mesh","path":path,"width":width,"height":height,"uvs":uvs,"vertices":vertices,"triangles":triangles,"hull":self.hull,"edges":edges,"color":color}),
         )
     }
 }

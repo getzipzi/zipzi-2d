@@ -175,12 +175,20 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
             );
         }
         if let Some((s, memb)) = doc.slot_member(id) {
-            if memb.sequence().is_some() || memb.timeline_source().is_some() {
+            if memb.sequence().is_some() {
                 add(
                     id,
-                    "SPINE_ATTACHMENT_TIMELINE",
-                    "Sequence or linked timeline".into(),
+                    "SPINE_ATTACHMENT_SEQUENCE",
+                    "Attachment uses a sequence of images".into(),
                     "Use independent attachments with editable timelines.",
+                );
+            }
+            if let Some(source) = memb.timeline_source() {
+                add(
+                    id,
+                    "SPINE_LINKED_TIMELINE",
+                    format!("Attachment inherits the timeline of {source}"),
+                    "Use an independent attachment timeline.",
                 );
             }
             if m.skinning.is_none() && m.parent() != s.bone_id {
@@ -280,6 +288,27 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
                 "Choose the default skin as the only setup skin.",
             );
         }
+        let default_entries: HashMap<_, _> = rig
+            .default_skin_id
+            .as_deref()
+            .and_then(|id| doc.skin(id))
+            .into_iter()
+            .flat_map(|s| &s.entries)
+            .map(|e| ((&e.slot_id, &e.placeholder_id), &e.target_id))
+            .collect();
+        for skin in rig
+            .skins
+            .iter()
+            .filter(|s| Some(&s.id) != rig.default_skin_id.as_ref())
+        {
+            for entry in &skin.entries {
+                if let Some(other) = default_entries.get(&(&entry.slot_id, &entry.placeholder_id)) {
+                    add(&entry.target_id,"SPINE_DEFAULT_PLACEHOLDER_COLLISION",
+                        format!("Slot {} uses placeholder {} for default attachment {other} and skin '{}' attachment {}",entry.slot_id,entry.placeholder_id,skin.name,entry.target_id),
+                        "Use separate placeholders for the default attachment and named skins, or put both variants in named skins.");
+                }
+            }
+        }
         for skin in &rig.skins {
             if skin.name == "default" && rig.default_skin_id.as_ref() != Some(&skin.id) {
                 add(
@@ -293,6 +322,20 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
     }
     for id in doc.motion_order() {
         let clip = doc.motion(id).unwrap();
+        for event in &clip.events {
+            if event
+                .skeletal
+                .as_ref()
+                .is_some_and(|e| e.legacy_direct_only || e.legacy_order.is_some())
+            {
+                add(
+                    &event.id,
+                    "SPINE_LEGACY_EVENT",
+                    format!("Motion {id} uses legacy event delivery order"),
+                    "Use the motion timeline event ordering.",
+                );
+            }
+        }
         for t in &clip.tracks {
             add(
                 &t.id,
