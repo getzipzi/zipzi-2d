@@ -456,3 +456,118 @@ fn event_only_motion_reports_native_payload_before_asset_resolution() {
         .iter()
         .any(|d| d.message.contains(&event)));
 }
+
+#[test]
+#[ignore = "requires the locally built official Cubism framework_animation_cpu_probe"]
+fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
+    use std::{fs, path::PathBuf, process::Command};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform};
+    let uid = || uuid::Uuid::new_v4().to_string();
+    let base = document();
+    let asset = uid();
+    let target = uid();
+    let p = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+    let axis = BindingAxis::new(PARAM, vec![0., 0.5, 1.]);
+    let doc = prepare(&base, |b| {
+        b.create_asset(AssetRecord {
+            id: asset.clone(),
+            name: "tile".into(),
+            content: AssetContent::Image {
+                resource: ResourceKey::new(),
+                width: 1,
+                height: 1,
+            },
+        })?;
+        for (id, name, order) in [(target.clone(), "Animated", 0.), (uid(), "Static", 5.)] {
+            b.create_mesh(Mesh {
+                id,
+                runtime_id: name.into(),
+                name: name.into(),
+                texture_asset_id: asset.clone().into(),
+                vertex_ids: vec![1, 2, 3],
+                base_positions: p.clone(),
+                uvs: p.clone(),
+                triangles: vec![[1, 2, 3]],
+                draw_order: Some(order),
+                ..Default::default()
+            })?;
+        }
+        b.create_binding(MeshBinding {
+            id: uid(),
+            mesh_id: target.clone(),
+            axes: vec![axis.clone()],
+            keyforms: axis
+                .samples
+                .iter()
+                .zip([(0., 0.), (12., 50.), (0., 100.)])
+                .map(|(s, (x, order))| MeshKeyform {
+                    samples: vec![s.id.clone()],
+                    positions: p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
+                    draw_order: Some(order),
+                    ..Default::default()
+                })
+                .collect(),
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let moc = dir.path().join("model.moc3");
+    fs::write(&moc, zipzi_moc3::encode_moc3(&doc).unwrap().bytes).unwrap();
+    let paths=[0.,1.].map(|value| {
+        let mut input:Value=serde_json::from_str(include_str!("../../../fixtures/animation_cpu/minimal.motion3.json")).unwrap();
+        input["Meta"]["CurveCount"]=1.into();
+        input["Meta"]["TotalSegmentCount"]=1.into();
+        input["Meta"]["TotalPointCount"]=2.into();
+        input["Meta"]["FadeInTime"]=serde_json::json!(0.5);
+        input["Meta"]["FadeOutTime"]=serde_json::json!(0.5);
+        input["Curves"]=serde_json::json!([{"Target":"Parameter","Id":"ParamX","Segments":[0,value,0,1,value]}]);
+        let state=import_motion3(&doc,MOTION,"Phase",&input.to_string()).unwrap().candidate;
+        let path=dir.path().join(format!("phase-{value}.motion3.json"));
+        fs::write(&path,export_motion3(&state,MOTION).unwrap()).unwrap();path
+    });
+    let exe = std::env::var_os("ZIPZI_FRAMEWORK_ANIMATION_PROBE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/animation-cpu-probe/zipzi_framework_animation_cpu_probe")
+        });
+    let output = Command::new(exe)
+        .arg("--motion-overlay")
+        .arg(moc)
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let trace: Value =
+        serde_json::from_str(stdout.lines().find(|s| s.starts_with('{')).unwrap()).unwrap();
+    let samples = trace["samples"].as_array().unwrap();
+    let x = |s: &Value| s["vertex_x"].as_f64().unwrap();
+    // Both endpoint forms have identical positions. The weighted native offsets
+    // stay zero. Interpolating a phase parameter visits the middle shape.
+    let sample = samples
+        .iter()
+        .find(|s| (x(s) - x(&samples[0])).abs() > 10.)
+        .unwrap();
+    eprintln!(
+        "Non-affine phase at {} s: parameter {}, displacement {} px",
+        sample["time"],
+        sample["param_x"],
+        x(sample) - x(&samples[0])
+    );
+    // Native discrete priorities switch at 50% mix. With a third layer at
+    // priority 5 the numeric form crosses that layer much earlier.
+    let early = samples
+        .iter()
+        .find(|s| s["param_x"].as_f64().is_some_and(|w| w > 0.05 && w < 0.5))
+        .unwrap();
+    assert_ne!(early["order"], samples[0]["order"]);
+    eprintln!(
+        "Numeric order crossed at {} s, weight {}",
+        early["time"], early["param_x"]
+    );
+}
