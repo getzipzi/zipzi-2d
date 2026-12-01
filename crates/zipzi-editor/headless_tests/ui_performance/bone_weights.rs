@@ -1222,3 +1222,93 @@ fn imported_shoulder_add_moves_sparse_vertex_until_update(cx: &mut TestAppContex
         assert!((restored.x - before.x).abs() < 0.02 && (restored.y - before.y).abs() < 0.02);
     }
 }
+
+#[gpui_kit::test]
+fn shared_sparse_fixture_matches_canvas_weights_and_positions(cx: &mut TestAppContext) {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        setup: Vec<zipzi_sdk::Command>,
+        mesh: String,
+        bone: String,
+        positions: Vec<zipzi_core::Vec2>,
+    }
+    let case: Case =
+        serde_json::from_str(include_str!("../../../../fixtures/sparse-weights.json")).unwrap();
+    let mut session = document_fixture::fixture_session(
+        &uuid::Uuid::new_v4().to_string(),
+        zipzi_core::Canvas::new(32., 32., Default::default(), 1.),
+    )
+    .unwrap();
+    let resources = zipzi_sdk::ResourceStore::default();
+    document_fixture::publish_fixture(&mut session, "Sparse mesh", |commands| {
+        for command in case.setup {
+            commands.execute(command, &resources, Default::default(), &Default::default())?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    let path = assets.path().join("sparse.zipzi");
+    document_fixture::save_fixture(&mut session, &path).unwrap();
+    let mut document = zipzi_editor_core::Document::open(&path).unwrap();
+    document
+        .navigate(ObjectRef::new(ObjectKind::Mesh, &case.mesh))
+        .unwrap();
+    let h = setup_with_document(cx, document, assets);
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.activate_window();
+        window.click("tool_bone_weights", cx);
+        window.click("weight-direct", cx);
+        h.view.update(cx, |v, _| {
+            let editor = &mut v.editor;
+            editor
+                .execute(EditorCommand::SetWeightBone(case.bone.clone()))
+                .unwrap();
+            let binding = editor.primary_viewport_binding().unwrap();
+            editor.set_viewport_zoom(binding, 12., None).unwrap();
+        });
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    for slot in [0, 1] {
+        cx.update_window(h.window, |_, window, cx| {
+            let p = h.view.read(cx).editor.overlay().weight_pies[slot].position;
+            let at = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+            let end = at - point(px(0.), px(25.));
+            press(window, at, cx);
+            slide(window, end, false, cx);
+            release(window, end, cx);
+        })
+        .unwrap();
+        present_canvas(&h, cx);
+    }
+    for updated in [false, true] {
+        if updated {
+            cx.update_window(h.window, |_, window, cx| window.click("weight-update", cx))
+                .unwrap();
+            present_canvas(&h, cx);
+        }
+        h.view.read_with(cx, |v, _| {
+            let state = v.editor.document().unwrap().skeletal_document();
+            let skin = state.mesh(&case.mesh).unwrap().skinning.as_ref().unwrap();
+            let sparse = &skin.vertices[0].influences[1];
+            let stored = &skin.vertices[1].influences[1];
+            assert_eq!((sparse.id, stored.id), (0, 13));
+            assert_eq!((sparse.bind.weight, stored.bind.weight), (0.25, 0.25));
+            assert_eq!(
+                sparse.bind.local,
+                zipzi_core::Vec2::new(if updated { -3. } else { 0. }, 0.)
+            );
+            if !updated {
+                assert_eq!(stored.bind.local, zipzi_core::Vec2::new(2., 4.));
+            }
+            let frame = &v.modeling_frame().unwrap().canvas;
+            let vertices = &frame.geometry.mesh(&case.mesh).unwrap().vertices;
+            assert_eq!(vertices.len(), case.positions.len());
+            for ((_, p), q) in vertices.iter().zip(&case.positions) {
+                assert!((p.x - q.x).hypot(p.y - q.y) < 1e-5);
+            }
+        });
+    }
+}
