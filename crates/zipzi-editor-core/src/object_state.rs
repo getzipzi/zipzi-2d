@@ -164,22 +164,33 @@ impl ObjectStateIndex {
             );
             index.organization.insert(object.clone(), parts);
         }
-        index.inherit_bone_visibility(model);
+        index.inherit_skeletal_visibility(model);
         index
     }
 
-    fn inherit_bone_visibility(&mut self, model: &zipzi_core::state::DocumentState) {
-        let mut hidden_bones = model
+    fn inherit_skeletal_visibility(&mut self, model: &zipzi_core::state::DocumentState) {
+        let mut hidden_sources = model
             .editor_state()
             .objects
             .iter()
-            .filter(|(id, flags)| flags.hidden_in_editor && model.bone(id).is_some())
-            .map(|(id, _)| id.as_str())
+            .filter(|(_, flags)| flags.hidden_in_editor)
+            .filter_map(|(id, _)| {
+                let kind = if model.bone(id).is_some() {
+                    K::Bone
+                } else if model.slot(id).is_some() {
+                    K::Slot
+                } else {
+                    return None;
+                };
+                Some((kind, id.as_str()))
+            })
             .peekable();
-        if hidden_bones.peek().is_none() {
+        if hidden_sources.peek().is_none() {
             return;
         }
-        let rig = model.rig().expect("hidden bone belongs to a rig");
+        let rig = model
+            .rig()
+            .expect("hidden skeletal object belongs to a rig");
         let mut children: HashMap<&str, Vec<(K, &str)>> = HashMap::new();
         let mut add = |parent, kind, id| {
             children.entry(parent).or_default().push((kind, id));
@@ -197,10 +208,10 @@ impl ObjectStateIndex {
                 add(parent.as_str(), K::Mesh, id);
             }
         }
-        for bone in hidden_bones {
-            let source = ObjectRef::new(K::Bone, bone);
-            let mut pending = vec![bone];
-            let mut seen = HashSet::from([bone]);
+        for (kind, id) in hidden_sources {
+            let source = ObjectRef::new(kind, id);
+            let mut pending = vec![id];
+            let mut seen = HashSet::from([id]);
             while let Some(parent) = pending.pop() {
                 for &(kind, id) in children.get(parent).into_iter().flatten() {
                     // A drawable can be below this bone through both its Slot and its space parent.

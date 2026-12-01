@@ -832,8 +832,26 @@ fn bone_tree_state_controls_share_state_without_enabling_drag_sort(cx: &mut Test
             window.render_frame(cx);
             if panel == PanelKind::BoneTree {
                 assert!(window.find(format!("{prefix}-label-{}", slot.id)).visible());
-                assert!(window.try_find(format!("{prefix}-vis-{}", slot.id)).is_none());
-                assert!(window.try_find(format!("{prefix}-lock-{}", slot.id)).is_none());
+                let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
+                for restricted in [true, false] {
+                    window.hover(format!("{prefix}-label-{}", slot.id), cx);
+                    window.click(format!("{prefix}-vis-{}", slot.id), cx);
+                    window.click(format!("{prefix}-lock-{}", slot.id), cx);
+                    harness.view.read_with(cx, |view, _| {
+                        let doc = view.editor.document().unwrap();
+                        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                        let state = doc.object_state(&slot);
+                        assert_eq!(state.explicit.hidden_in_editor, restricted);
+                        assert_eq!(state.explicit.locked, restricted);
+                        assert_eq!(
+                            doc.ensure_editable(std::slice::from_ref(&slot)).is_err(),
+                            restricted
+                        );
+                        assert_eq!(doc.object_state(&mesh).visible(), !restricted);
+                        assert!(doc.object_state(&bone).visible());
+                        assert_eq!(doc.context().selections, selection);
+                    });
+                }
             } else {
                 assert!(window.try_find(format!("{prefix}-label-{}", slot.id)).is_none());
             }

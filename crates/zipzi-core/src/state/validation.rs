@@ -5,6 +5,7 @@ impl Content {
         Model::new(ModelContent {
             rig: self.rig(),
             bones: RecordView::Shared(self.bones.shared_map()),
+            slots: RecordView::Shared(self.slots.shared_map()),
             source_canvas: self.setup.source_canvas,
             id: &self.id,
             image_availability: ImageAvailability::Shared(self.assets.shared_map()),

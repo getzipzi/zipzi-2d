@@ -269,6 +269,7 @@ fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyho
     let rig = model.rig().unwrap();
     let slot = &rig.slots[0];
     let hand = ObjectRef::new(ObjectKind::Bone, &slot.bone_id);
+    let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
     let root = ObjectRef::new(
         ObjectKind::Bone,
         model.bone(&hand.id).unwrap().parent_id.as_ref().unwrap(),
@@ -303,14 +304,23 @@ fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyho
     };
     assert!(scene.mesh_hits(center).contains(&artwork.id));
 
-    for branch in [&hand, &other, &root] {
+    for branch in [&slot, &hand, &other, &root] {
         doc.set_object_visible(branch, false)?;
         let state = doc.object_state(&artwork);
         assert_eq!(state.hidden_by, [branch.clone()]);
         assert!(!state.explicit.hidden_in_editor);
-        assert_eq!(doc.object_state(&direct).visible(), branch == &other);
-        assert_eq!(doc.object_state(&sibling).visible(), branch == &hand);
-        assert_eq!(doc.object_state(&warp).visible(), branch == &hand);
+        assert_eq!(
+            doc.object_state(&direct).visible(),
+            branch == &slot || branch == &other
+        );
+        assert_eq!(
+            doc.object_state(&sibling).visible(),
+            branch == &slot || branch == &hand
+        );
+        assert_eq!(
+            doc.object_state(&warp).visible(),
+            branch == &slot || branch == &hand
+        );
         let hidden = doc.snapshot()?;
         assert!(std::sync::Arc::ptr_eq(
             &original.runtime_frame,
@@ -337,6 +347,14 @@ fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyho
     doc.set_object_visible(&root, true)?;
     assert!(!doc.object_state(&direct).visible());
     assert!(doc.object_state(&artwork).visible());
+
+    doc.set_object_visible(&slot, false)?;
+    doc.set_objects_locked(std::slice::from_ref(&slot), true)?;
+    let dir = tempfile::tempdir()?;
+    let saved = doc.save(&dir.path().join("slot-state.zipzi"))?;
+    let reopened = Document::open(&saved.path)?;
+    assert_eq!(reopened.object_state(&slot), doc.object_state(&slot));
+    assert_eq!(reopened.object_state(&artwork).hidden_by, [slot]);
     Ok(())
 }
 

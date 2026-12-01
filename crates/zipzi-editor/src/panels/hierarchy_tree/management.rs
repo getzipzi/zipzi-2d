@@ -129,24 +129,6 @@ pub(super) fn creation_menu(
     menu
 }
 
-pub(super) fn row_menu<E: ContextMenuExt + IntoElement + 'static>(
-    element: E,
-    panel: WeakEntity<HierarchyTreePanel>,
-    document: Option<DocumentId>,
-    object: ObjectRef,
-) -> impl IntoElement {
-    element.context_menu(move |menu, window, cx| {
-        creation_menu(
-            menu,
-            panel.clone(),
-            document,
-            Some(vec![object.clone()]),
-            window,
-            cx,
-        )
-    })
-}
-
 pub(super) fn root_menu<E: ContextMenuExt + IntoElement + 'static>(
     element: E,
     panel: WeakEntity<HierarchyTreePanel>,

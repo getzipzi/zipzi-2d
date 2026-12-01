@@ -199,7 +199,11 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
         } else {
             vec![object.clone()]
         };
-        let creation_selection = objects.clone();
+        let creation_selection = if object.kind == zipzi_editor_core::ObjectKind::Slot {
+            vec![object.clone()]
+        } else {
+            objects.clone()
+        };
         let deletion_selection = objects.clone();
         let objects: Vec<_> = objects
             .into_iter()

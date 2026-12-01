@@ -1088,9 +1088,6 @@ impl Render for HierarchyTreePanel {
                                                 cx.weak_entity(),
                                             )
                                             .into_any_element(),
-                                            _ if reference.as_ref().is_some_and(|r| r.kind == zipzi_editor_core::ObjectKind::Slot) => management::row_menu(
-                                                element, cx.weak_entity(), target, reference.clone().unwrap(),
-                                            ).into_any_element(),
                                             _ => management::root_menu(
                                                 element,
                                                 cx.weak_entity(),
