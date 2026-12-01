@@ -16,7 +16,7 @@ Editor 的「文件 → 导出 → Spine 4.3」和 SDK 的 Spine 导出作业都
 | 兼容性诊断 | 检查所有皮肤和动作。有效的 Cubism 参数绑定、变形器、蒙版或合成依赖会阻断。空参数可以导出。序列帧、链接附件时间线及改变回退的初始皮肤叠层给出定位。默认附件与命名皮肤在同一 Slot 占用同名占位符时，Spine Editor 会拒绝导入，预检同时给出两端引用。 |
 | Spine 编辑器 | 本机 Spine 4.3.26 Trial 通过「Import Data」载入发布的 JSON，识别外部图片、网格、动作及四类约束。编辑加权路径后长度由 12 变为 12.41。移动 IK 目标后双骨链随之转动。权重面板列出两根影响骨，时间轴可移动附件 deform 键。授权版的「另存为 .spine → 重开」仍待验收。试用版禁用工程保存。[Spine 官方试用版说明](https://us.esotericsoftware.com/spine-download) |
 
-以下命令从仓库根目录运行。官方对照需要本地 `third_party/spine-runtimes` 的 4.3 源代码和 Node 24 或更高版本。设置 `ZIPZI_SPINE_EDITOR_FIXTURE` 可以保留发布目录，供编辑器直接打开。
+以下命令从仓库根目录运行。官方对照需要本地 `third_party/spine-runtimes` 的 4.3 源代码和 Node 24 或更高版本。设置 `ZIPZI_SPINE_EDITOR_FIXTURE` 可以保留发布目录，供编辑器直接打开。配有授权版时，再将 `ZIPZI_SPINE_EDITOR` 设为编辑器可执行文件的绝对路径。同一测试会用官方 CLI 将 JSON 导入临时 `.spine` 工程，在第二个进程重开、重新导出 JSON，并再次运行逐帧对照。[Spine CLI 的导入和导出参数](https://en.esotericsoftware.com/spine-command-line-interface)
 
 ```sh
 cargo test --locked -p zipzi-spine --test bones

@@ -1073,17 +1073,54 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
         json!([{}, {"time":0.5,"vertices":[0,0.5,1.25,2.75]}, {"time":1,"vertices":[0,2,3,7]}]);
     fs::write(&file, actor.to_string()).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let result = std::process::Command::new("node")
-        .current_dir(&root)
-        .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
-        .arg(dir.path().join("actor"))
-        .arg(out.join("skeleton"))
-        .arg(dir.path())
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    let compare = |reference: &Path, result: &Path, scratch: &Path| {
+        let run = std::process::Command::new("node")
+            .current_dir(&root)
+            .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+            .arg(reference)
+            .arg(result)
+            .arg(scratch)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    };
+    compare(&dir.path().join("actor"), &out.join("skeleton"), dir.path());
+    if let Some(editor) = std::env::var_os("ZIPZI_SPINE_EDITOR") {
+        let work = dir.path().join("editor");
+        let reopened = work.join("reopened");
+        fs::create_dir_all(&reopened).unwrap();
+        let project = work.join("actor.spine");
+        let run = |input: &Path, output: &Path, action: &str, arg: &str| {
+            let process = std::process::Command::new(&editor)
+                .current_dir(&work)
+                .args(["--update", "4.3.26", "-i"])
+                .arg(input)
+                .arg("-o")
+                .arg(output)
+                .args([action, arg])
+                .output()
+                .unwrap();
+            assert!(
+                process.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&process.stdout),
+                String::from_utf8_lossy(&process.stderr)
+            );
+        };
+        run(
+            &out.join("skeleton.json").canonicalize().unwrap(),
+            &project,
+            "--import",
+            "skeleton",
+        );
+        assert!(fs::metadata(&project).unwrap().len() > 0);
+        // A second editor process opens the saved project and exports its current data.
+        run(&project, &reopened, "--export", "json");
+        fs::copy(out.join("skeleton.atlas"), reopened.join("skeleton.atlas")).unwrap();
+        compare(&out.join("skeleton"), &reopened.join("skeleton"), &work);
+    }
 }
