@@ -571,3 +571,87 @@ fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
         early["time"], early["param_x"]
     );
 }
+
+#[test]
+#[ignore = "requires ZIPZI_FRAMEWORK_ANIMATION_PROBE built with the official Cubism SDK"]
+fn grouped_motion3_matches_official_pose_with_duplicate_and_real_part_controls() {
+    use std::{fs, path::Path, process::Command};
+    let probe = std::env::var_os("ZIPZI_FRAMEWORK_ANIMATION_PROBE").unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/animation_cpu");
+    let dir = tempfile::tempdir().unwrap();
+    let baseline = dir.path().join("grouped.motion3.json");
+    let mixed = dir.path().join("mixed.motion3.json");
+    let encoded = dir.path().join("export.motion3.json");
+    let mut wire: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/minimal.motion3.json"
+    ))
+    .unwrap();
+    // Moving the second ParamX ahead of the first changes last-writer behavior.
+    let mut curves = wire["Curves"].as_array().unwrap().clone();
+    let mut first = curves[1].clone();
+    first["Segments"] = serde_json::json!([0, 0.9, 0, 1, 0.9]);
+    curves.insert(1, first);
+    let mut part = curves[1].clone();
+    part["Id"] = "Part0".into();
+    curves.insert(3, part);
+    wire["Meta"]["CurveCount"] = 6.into();
+    wire["Meta"]["TotalSegmentCount"] = 6.into();
+    wire["Meta"]["TotalPointCount"] = 12.into();
+    wire["Curves"] = curves.clone().into();
+    fs::write(&baseline, serde_json::to_string_pretty(&wire).unwrap()).unwrap();
+    wire["Curves"] = [4, 1, 5, 2, 0, 3]
+        .map(|n| curves[n].clone())
+        .to_vec()
+        .into();
+    fs::write(&mixed, serde_json::to_string_pretty(&wire).unwrap()).unwrap();
+    for real in [false, true] {
+        let doc = prepare(&document(), |edit| {
+            for runtime in ["Part0", "Part1"] {
+                edit.create_part(zipzi_core::Part {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    runtime_id: runtime.into(),
+                    ..Default::default()
+                })?;
+            }
+            if real {
+                edit.create_parameter(Parameter {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    runtime_id: "Part0".into(),
+                    ..Default::default()
+                })?;
+            }
+            Ok(())
+        });
+        let doc = import_motion3(&doc, MOTION, "Grouped", &wire.to_string())
+            .unwrap()
+            .candidate;
+        fs::write(&encoded, export_motion3(&doc, MOTION).unwrap()).unwrap();
+        let trace = |path: &Path| {
+            let mut command = Command::new(&probe);
+            let moc = if real {
+                command.arg("--real-control");
+                "model_real_part_control.moc3"
+            } else {
+                "model.moc3"
+            };
+            let run = command
+                .arg(fixtures.join(moc))
+                .arg(path)
+                .arg(fixtures.join("minimal.pose3.json"))
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}: {}",
+                path.display(),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let stdout = String::from_utf8(run.stdout).unwrap();
+            serde_json::from_str::<Value>(stdout.lines().find(|s| s.starts_with('{')).unwrap())
+                .unwrap()
+        };
+        let reference = trace(&baseline);
+        assert_ne!(trace(&mixed), reference);
+        assert_eq!(trace(&encoded), reference);
+    }
+}

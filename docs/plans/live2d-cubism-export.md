@@ -22,7 +22,7 @@ ZIPZI_OFFICIAL_CORE_PROBE="$PWD/target/export-validation/framework/zipzi_documen
 uv run --locked python tools/validation/check_cmo3.py --editor '/Applications/Live2D Cubism 5.3' \
   --check-textures --expected-geometry target/mao-cubism-integration/expected-geometry.json target/mao-cubism-integration/editable/mao.cmo3
 ZIPZI_FRAMEWORK_ANIMATION_PROBE="$PWD/target/export-validation/framework/zipzi_framework_animation_cpu_probe" \
-  cargo test --locked -p zipzi-project --test motion_tests hidden_mesh_phase -- --ignored --nocapture
+  cargo test --locked -p zipzi-project --test motion_tests -- --ignored --nocapture
 cargo test --locked -p zipzi-cmo3 --test can3 independent_artmesh
 uv run --locked python tools/validation/check_cmo3.py --editor '/Applications/Live2D Cubism 5.3' \
   --expected-animation target/cmo3-acceptance/forms/expected.json --resave-animation target/cmo3-acceptance/forms/saved.can3 \

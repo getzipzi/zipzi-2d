@@ -236,7 +236,7 @@ fn spine_export_job_publishes_the_requested_snapshot() {
     ));
     let json: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.join("skeleton.json")).unwrap()).unwrap();
-    assert_eq!(json["skeleton"]["spine"], "4.3.0");
+    assert_eq!(json["skeleton"]["spine"], "4.3.26");
     assert!(dir.join("skeleton.atlas").is_file());
     assert_eq!(rt.subscribe(client, base.session).unwrap().cursor, base);
 }
