@@ -99,7 +99,7 @@ impl DocumentState {
     pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
         self.prepared_evaluation().map(|p| p.rig.as_deref())
     }
-    pub(crate) fn prepared_evaluation(
+    pub fn prepared_evaluation(
         &self,
     ) -> Result<&crate::evaluation::PreparedEvaluation, &Status> {
         self.read_cache

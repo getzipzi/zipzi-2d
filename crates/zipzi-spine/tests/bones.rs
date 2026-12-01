@@ -452,3 +452,82 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
         }
     }
 }
+
+#[test]
+fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
+    use serde_json::{json, Value};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
+    let asset = "00000000-0000-4000-8000-000000000003";
+    let source = json!({
+        "skeleton":{"spine":"4.3.0"},"bones":[{"name":"root"},{"name":"arm","parent":"root","x":8}],
+        "slots":[{"name":"sleeve","bone":"arm","attachment":"cloth"}],
+        "skins":[{"name":"default","attachments":{"sleeve":{"cloth":{"type":"mesh","path":"tile",
+            "uvs":[0,0,1,0,0,1],"triangles":[0,1,2],
+            "vertices":[2,0,14,4,0.25,1,2,4,0.75,1,0,15,4,1,1,0,14,5,1]}}}}],
+        "animations":{"bend":{"bones":{"arm":{"rotate":[{"value":0},{"time":1,"value":90}]}}}}
+    });
+    let mut base = document().builder();
+    base.create_asset(AssetRecord {
+        id: asset.into(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 8,
+            height: 8,
+        },
+    })
+    .unwrap();
+    let regions = [("tile".into(), ResolvedRegion::whole_image(asset.into()))].into();
+    for merge in [false, true] {
+        let mut b = base.clone();
+        import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
+            .unwrap();
+        let doc = b.freeze().unwrap().state;
+        let export = zipzi_spine::export::build(&doc).unwrap();
+        let v: Value = serde_json::from_str(&export.skeleton).unwrap();
+        assert_eq!(v["bones"][1]["name"], "arm");
+        let slot = v["slots"][0]["name"].as_str().unwrap();
+        let a = &v["skins"][0]["attachments"][slot]["cloth"];
+        assert_eq!(a["hull"], 3);
+        assert_eq!(
+            &a["vertices"].as_array().unwrap()[..9],
+            json!([2, 0, 14.0, 4.0, 0.25, 1, 2.0, 4.0, 0.75])
+                .as_array()
+                .unwrap()
+        );
+        let regions = [(
+            a["path"].as_str().unwrap().to_owned(),
+            ResolvedRegion::whole_image(asset.into()),
+        )]
+        .into();
+        let mut b = base.clone();
+        let clips = import_animation_with_options(
+            &mut b,
+            PART.into(),
+            export.skeleton.as_bytes(),
+            &regions,
+            false,
+        )
+        .unwrap();
+        let read = b.freeze().unwrap().state;
+        let clip = &clips["bend"];
+        for (time, x, y) in [(0., 11., 4.), (1., 6.5, 2.5)] {
+            let sample = clip.sample(time).unwrap();
+            let mut frame = zipzi_core::DrawableFrame::default();
+            let s = zipzi_core::FrameEvaluator::default().evaluate_rig(
+                &read,
+                &Default::default(),
+                sample.pose(None),
+                &mut frame,
+            );
+            assert!(s.is_ok(), "{s:?}");
+            let p = frame.drawables[0].positions[0];
+            assert!((p.x - x).abs() < 1e-5 && (p.y - y).abs() < 1e-5, "{p:?}");
+        }
+        assert_eq!(
+            export.skeleton,
+            zipzi_spine::export::build(&doc).unwrap().skeleton
+        );
+    }
+}

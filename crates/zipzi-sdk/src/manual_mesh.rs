@@ -401,46 +401,7 @@ pub fn extract_manual_meshing(g: &MeshGeometry) -> Result<MeshMeshing, Status> {
         validate(g, m)?;
         return Ok(m.clone());
     }
-    let mut incidence = BTreeMap::<Edge, Vec<(VertexId, VertexId)>>::new();
-    for t in &g.triangles {
-        for i in 0..3 {
-            let (a, b) = (t[i], t[(i + 1) % 3]);
-            incidence.entry(edge(a, b)).or_default().push((a, b));
-        }
-    }
-    let directed: Vec<_> = incidence
-        .values()
-        .filter(|uses| uses.len() == 1)
-        .map(|uses| uses[0])
-        .collect();
-    if directed.len() < 3 {
-        return Err(bad("mesh has no single closed outer boundary"));
-    }
-    let mut next = HashMap::new();
-    for (a, b) in directed {
-        if next.insert(a, b).is_some() {
-            return Err(bad("mesh boundary branches"));
-        }
-    }
-    let start = *next.keys().min().unwrap();
-    let mut boundary = Vec::new();
-    let mut visited = BTreeSet::new();
-    let mut current = start;
-    loop {
-        if !visited.insert(current) {
-            return Err(bad("mesh boundary repeats a vertex"));
-        }
-        boundary.push(current);
-        current = *next
-            .get(&current)
-            .ok_or_else(|| bad("mesh boundary is open"))?;
-        if current == start {
-            break;
-        }
-    }
-    if boundary.len() != next.len() {
-        return Err(bad("mesh has holes or separate regions"));
-    }
+    let mut boundary = zipzi_core::geometry::triangle_boundary(&g.triangles).map_err(|s| bad(s.message))?;
     canonical_boundary(&mut boundary, &uv_map(g));
     let meshing = MeshMeshing {
         boundary,

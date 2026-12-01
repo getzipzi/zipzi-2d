@@ -1,0 +1,522 @@
+use super::*;
+use zipzi_animation::skeletal::{sample_packed_deform, sample_scalar_curve, BoundDeform};
+use zipzi_core::document::MotionClip;
+
+fn times(mut values: Vec<f32>) -> Vec<f32> {
+    values.sort_by(f32::total_cmp);
+    values.dedup();
+    values
+}
+fn curve(segment: &ScalarSegment) -> Option<Value> {
+    if segment.stepped {
+        Some(json!("stepped"))
+    } else {
+        segment
+            .spine_bezier
+            .map(|[a, b]| json!([a.time, a.value, b.time, b.value]))
+    }
+}
+fn scalar(t: &ScalarTrack) -> Result<Value, Status> {
+    let mut point = t.curve.initial;
+    let mut keys = Vec::new();
+    for s in t.curve.segments.iter() {
+        let mut key = json!({"time":point.time,"value":point.value});
+        if let Some(c) = curve(s) {
+            key["curve"] = c;
+        }
+        keys.push(key);
+        if !s.interior.is_empty() && s.spine_bezier.is_none() && !s.stepped {
+            let mut prior = point.time;
+            for p in &s.interior {
+                if p.time <= prior || p.time >= s.end.time {
+                    return Err(problem(&t.id, "Legacy curve samples reverse time"));
+                }
+                keys.push(json!({"time":p.time,"value":p.value}));
+                prior = p.time;
+            }
+        }
+        point = s.end;
+    }
+    keys.push(json!({"time":point.time,"value":point.value}));
+    Ok(json!(keys))
+}
+
+struct Component<'a> {
+    name: &'a str,
+    track: Option<&'a ScalarTrack>,
+    setup: f32,
+    discrete: bool,
+}
+/// Spine stores one key grid for all components of a constraint or color.
+fn grouped(id: &str, components: &[Component<'_>], tint: bool) -> Result<Value, Status> {
+    let grid = times(
+        components
+            .iter()
+            .filter_map(|c| c.track)
+            .flat_map(|t| {
+                std::iter::once(t.curve.initial.time).chain(
+                    t.curve
+                        .segments
+                        .iter()
+                        .flat_map(|s| s.interior.iter().map(|p| p.time).chain([s.end.time])),
+                )
+            })
+            .collect(),
+    );
+    let mut keys = Vec::new();
+    for (i, &time) in grid.iter().enumerate() {
+        let mut key = json!({"time":time});
+        let mut handles = Vec::new();
+        let mut step = false;
+        let mut moving = false;
+        let mut bezier = false;
+        let mut rgba = [1.; 4];
+        for (axis, c) in components.iter().enumerate() {
+            let sample = |at| {
+                c.track
+                    .map_or(c.setup, |t| sample_scalar_curve(&t.curve, at, c.setup))
+            };
+            let value = sample(time);
+            if tint {
+                rgba[axis] = value;
+            } else {
+                key[c.name] = if c.discrete {
+                    json!(value != 0.)
+                } else {
+                    json!(value)
+                };
+            }
+            let Some(&end) = grid.get(i + 1) else {
+                continue;
+            };
+            if c.discrete {
+                continue;
+            }
+            let to = sample(end);
+            if let Some(t) = c.track {
+                let n = t.curve.segments.partition_point(|s| s.end.time <= time);
+                if time < t.curve.initial.time {
+                    step |= to != value;
+                } else if let Some(s) = t.curve.segments.get(n) {
+                    if let Some([a, b]) = s.spine_bezier {
+                        let start = if n == 0 {
+                            t.curve.initial.time
+                        } else {
+                            t.curve.segments[n - 1].end.time
+                        };
+                        if start != time || s.end.time != end {
+                            return Err(problem(
+                                &t.id,
+                                "Bezier component spans incompatible key grids",
+                            ));
+                        }
+                        handles.extend([a.time, a.value, b.time, b.value]);
+                        bezier = true;
+                        moving = true;
+                        continue;
+                    }
+                    if s.stepped {
+                        step |= value != to;
+                    } else {
+                        moving |= value != to;
+                    }
+                }
+            }
+            handles.extend([
+                time + (end - time) / 3.,
+                value + (to - value) / 3.,
+                end - (end - time) / 3.,
+                to - (to - value) / 3.,
+            ]);
+        }
+        if tint {
+            key["color"] = json!(color(rgba, id)?);
+        }
+        if step && moving {
+            return Err(problem(
+                id,
+                &format!(
+                    "Continuous and stepped components disagree over {time}..{}",
+                    grid[i + 1]
+                ),
+            ));
+        }
+        if step {
+            key["curve"] = json!("stepped");
+        } else if bezier {
+            key["curve"] = json!(handles);
+        }
+        keys.push(key);
+    }
+    Ok(json!(keys))
+}
+
+fn constraint_tracks(
+    c: &RigConstraint,
+    tracks: &[&ScalarTrack],
+    out: &mut Value,
+) -> Result<(), Status> {
+    use ConstraintChannel::*;
+    let kind = constraints::kind(&c.kind);
+    let mut emit =
+        |key: &str, channels: &[(ConstraintChannel, &str, f32, bool)]| -> Result<(), Status> {
+            let fields: Vec<_> = channels
+                .iter()
+                .map(|&(ch, name, base, discrete)| Component {
+                    name,
+                    discrete,
+                    setup: c.setup.get(&ch).copied().unwrap_or(base),
+                    track: tracks
+                        .iter()
+                        .copied()
+                        .find(|t| t.channel == Channel::Constraint(ch)),
+                })
+                .collect();
+            if fields.iter().any(|c| c.track.is_some()) {
+                let dest = &mut out[kind][&c.name];
+                let keys = grouped(&c.id, &fields, false)?;
+                if key.is_empty() {
+                    *dest = keys;
+                } else {
+                    dest[key] = keys;
+                }
+            }
+            Ok(())
+        };
+    match &c.kind {
+        ConstraintKind::Physics(_) => {
+            for t in tracks {
+                let Channel::Constraint(ch) = t.channel else {
+                    unreachable!()
+                };
+                out[kind][&c.name][constraints::field(ch)] = scalar(t)?;
+            }
+        }
+        ConstraintKind::Path { .. } => {
+            emit("position", &[(Position, "value", 0., false)])?;
+            emit("spacing", &[(Spacing, "value", 0., false)])?;
+            emit(
+                "mix",
+                &[
+                    (MixRotate, "mixRotate", 1., false),
+                    (MixX, "mixX", 1., false),
+                    (MixY, "mixY", 1., false),
+                ],
+            )?;
+        }
+        ConstraintKind::Ik { .. } => emit(
+            "",
+            &[
+                (Mix, "mix", 1., false),
+                (Softness, "softness", 0., false),
+                (BendPositive, "bendPositive", 1., true),
+                (Compress, "compress", 0., true),
+                (Stretch, "stretch", 0., true),
+            ],
+        )?,
+        ConstraintKind::Transform { .. } => emit(
+            "",
+            &[
+                (MixRotate, "mixRotate", 1., false),
+                (MixX, "mixX", 1., false),
+                (MixY, "mixY", 1., false),
+                (MixScaleX, "mixScaleX", 1., false),
+                (MixScaleY, "mixScaleY", 1., false),
+                (MixShearY, "mixShearY", 1., false),
+            ],
+        )?,
+    }
+    Ok(())
+}
+
+fn deforms(
+    map: &Mapping<'_>,
+    id: &str,
+    ch: &SkeletalChannels,
+    out: &mut Value,
+) -> Result<(), Status> {
+    let authored = ch.deforms.get(id).map_or(&[][..], |t| t.keys.as_slice());
+    let source = ch
+        .source_deforms
+        .get(id)
+        .map_or(&[][..], |t| t.keys.as_slice());
+    let grid = times(authored.iter().chain(source).map(|k| k.time).collect());
+    if grid.is_empty() {
+        return Ok(());
+    }
+    let mesh = map.doc.mesh(id);
+    let bound = mesh.map(BoundDeform::bind);
+    let (ids, skinning, order) = if let Some(m) = mesh {
+        (
+            &m.vertex_ids,
+            m.skinning.as_deref(),
+            map.layouts[id].order.clone(),
+        )
+    } else {
+        let s = map
+            .doc
+            .control_shape(id)
+            .ok_or_else(|| problem(id, "Missing deform shape"))?;
+        (
+            &s.vertex_ids,
+            s.skinning.as_ref(),
+            (0..s.vertices.len()).collect(),
+        )
+    };
+    let influence_counts: HashMap<_, _> = skinning
+        .into_iter()
+        .flat_map(|s| &s.vertices)
+        .map(|v| (v.vertex_id, v.influences.len()))
+        .collect();
+    let mut size = 0;
+    let ranges: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            let start = size;
+            size += 2 * influence_counts.get(id).copied().unwrap_or(1);
+            start..size
+        })
+        .collect();
+    let mut keys = Vec::new();
+    for (i, &time) in grid.iter().enumerate() {
+        let mut values =
+            sample_packed_deform(source, time, size / 2)?.unwrap_or_else(|| vec![0.; size]);
+        let authored_at = |t| bound.as_ref().and_then(|b| b.sample(authored, t));
+        if let Some(add) = authored_at(time) {
+            for (v, a) in values.iter_mut().zip(add) {
+                *v += a;
+            }
+        }
+        let values: Vec<_> = order
+            .iter()
+            .flat_map(|&i| values[ranges[i].clone()].iter().copied())
+            .collect();
+        let mut key = json!({"time":time});
+        if let Some(start) = values.iter().position(|v| *v != 0.) {
+            let end = values.iter().rposition(|v| *v != 0.).unwrap() + 1;
+            key["offset"] = json!(start);
+            key["vertices"] = json!(&values[start..end]);
+        }
+        let next = grid.get(i + 1).copied();
+        if let Some(end) = next {
+            let n = source.partition_point(|k| k.time <= time);
+            let conflict = || {
+                problem(id,&format!("Deform tracks {:?} and {:?} require different interpolation over {time}..{end}",ch.deforms.get(id).map(|t|&t.id),ch.source_deforms.get(id).map(|t|&t.id)))
+            };
+            if n == 0
+                && source
+                    .first()
+                    .is_some_and(|k| k.time == end && k.values.iter().any(|v| *v != 0.))
+                || authored.first().is_some_and(|k| {
+                    k.time == end && authored_at(end).is_some_and(|a| a.iter().any(|v| *v != 0.))
+                })
+            {
+                return Err(conflict());
+            }
+            if n > 0 && n < source.len() {
+                let k = &source[n - 1];
+                if let Some(c) = &k.interpolation {
+                    let s = c.segments.first().ok_or_else(conflict)?;
+                    if c.segments.len() != 1
+                        || !s.interior.is_empty()
+                        || (time != k.time
+                            || end != source[n].time
+                            || authored_at(time) != authored_at(end))
+                            && (s.stepped || s.spine_bezier.is_some())
+                    {
+                        return Err(conflict());
+                    }
+                    if let Some(c) = curve(s) {
+                        key["curve"] = c;
+                    }
+                }
+            }
+        }
+        keys.push(key);
+    }
+    let dest = map
+        .destinations
+        .get(id)
+        .ok_or_else(|| problem(id, "Deform has no mapped skin attachment"))?;
+    for (skin, slot, name) in dest {
+        out["attachments"][skin][slot][name]["deform"] = json!(keys);
+    }
+    Ok(())
+}
+
+fn clip(map: &Mapping<'_>, clip: &MotionClip, events: &mut Value) -> Result<Value, Status> {
+    let mut out = json!({});
+    let mut last = 0f32;
+    if let Some(motion) = &clip.skeletal {
+        let ch = &motion.channels;
+        last = ch.duration();
+        let mut constraints = BTreeMap::<_, Vec<_>>::new();
+        let mut slots = BTreeMap::<_, Vec<_>>::new();
+        for t in &ch.scalars {
+            match t.channel {
+                Channel::Bone(ch) => {
+                    let key = match ch {
+                        BoneChannel::X => "translatex",
+                        BoneChannel::Y => "translatey",
+                        BoneChannel::Rotation => "rotate",
+                        BoneChannel::ScaleX => "scalex",
+                        BoneChannel::ScaleY => "scaley",
+                        BoneChannel::ShearX => "shearx",
+                        BoneChannel::ShearY => "sheary",
+                    };
+                    out["bones"][&map.doc.bone(&t.target).unwrap().name][key] = scalar(t)?;
+                }
+                Channel::Constraint(_) => constraints.entry(&t.target).or_default().push(t),
+                _ => slots.entry(&t.target).or_default().push(t),
+            }
+        }
+        for (id, tracks) in constraints {
+            constraint_tracks(map.doc.skeletal_constraint(id).unwrap(), &tracks, &mut out)?;
+        }
+        for (id, tracks) in slots {
+            let s = map.doc.slot(id).unwrap();
+            if tracks.len() == 1 && tracks[0].channel == Channel::SlotAlpha {
+                out["slots"][&s.name]["alpha"] = scalar(tracks[0])?;
+                continue;
+            }
+            let fields: Vec<_> = [
+                Channel::SlotRed,
+                Channel::SlotGreen,
+                Channel::SlotBlue,
+                Channel::SlotAlpha,
+            ]
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Component {
+                name: "",
+                discrete: false,
+                setup: s.color[i],
+                track: tracks.iter().copied().find(|t| t.channel == *c),
+            })
+            .collect();
+            out["slots"][&s.name]["rgba"] = grouped(id, &fields, true)?;
+        }
+        for t in &ch.attachments {
+            let s = map.doc.slot(&t.slot).unwrap();
+            out["slots"][&s.name]["attachment"]=json!(t.keys.iter().map(|k|json!({"time":k.time,"name":k.placeholder_id.as_deref().map(|id|placeholder(s,id))})).collect::<Vec<_>>());
+        }
+        for (id, t) in &ch.physics_resets {
+            out["physics"][&map.doc.skeletal_constraint(id).unwrap().name]["reset"] = json!(t
+                .keys
+                .iter()
+                .map(|k| json!({"time":k.time}))
+                .collect::<Vec<_>>());
+        }
+        let mut orders = Vec::new();
+        for k in &ch.draw_order.keys {
+            let order = map.order(Some(k))?;
+            let ranks: HashMap<_, _> = order
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (id, i as i64))
+                .collect();
+            let offsets: Vec<_> = map
+                .setup
+                .iter()
+                .enumerate()
+                .filter_map(|(i, id)| {
+                    let offset = ranks[id] - i as i64;
+                    (offset != 0).then(|| json!({"slot":map.slots[id],"offset":offset}))
+                })
+                .collect();
+            orders.push(json!({"time":k.time,"offsets":offsets}));
+        }
+        if !orders.is_empty() {
+            out["drawOrder"] = json!(orders);
+        }
+        for id in ch
+            .deforms
+            .keys()
+            .chain(ch.source_deforms.keys())
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            deforms(map, id, ch, &mut out)?;
+        }
+        for t in ch.sequences.values() {
+            if !t.keys.is_empty() {
+                return Err(problem(&t.id, "Sequence timeline needs sequence images"));
+            }
+        }
+    }
+    let mut keys = Vec::new();
+    for event in &clip.events {
+        let mut key = json!({"time":event.time,"name":event.value});
+        let mut def = json!({});
+        if let Some(p) = &event.skeletal {
+            if p.legacy_direct_only || p.legacy_order.is_some() {
+                return Err(problem(&event.id, "Legacy event delivery order"));
+            }
+            key["int"] = json!(p.int);
+            key["float"] = json!(p.float);
+            key["string"] = json!(p.string);
+            if let Some(audio) = &p.audio {
+                def["audio"] = json!(audio);
+            }
+            if let Some(v) = p.volume {
+                key["volume"] = json!(v);
+            }
+            if let Some(v) = p.balance {
+                key["balance"] = json!(v);
+            }
+        }
+        if !events[&event.value].is_null() && events[&event.value] != def {
+            return Err(problem(
+                &event.id,
+                "Event audio conflicts with another definition",
+            ));
+        }
+        events[&event.value] = def;
+        keys.push(key);
+        last = last.max(event.time);
+    }
+    if !keys.is_empty() {
+        out["events"] = json!(keys);
+    }
+    if clip.duration != last {
+        if clip.duration < last {
+            return Err(problem(&clip.id, "Clip ends before its final Spine key"));
+        }
+        // Repeating the last continuous value extends the timeline without
+        // injecting an event, attachment change, reset, or new animated property.
+        fn extend(value: &mut Value, duration: f32) -> bool {
+            if let Some(keys) = value.as_array_mut() {
+                if let Some(mut k) = keys.last().cloned() {
+                    k["time"] = json!(duration);
+                    keys.push(k);
+                    return true;
+                }
+            } else if let Some(obj) = value.as_object_mut() {
+                return obj.values_mut().any(|v| extend(v, duration));
+            }
+            false
+        }
+        if !out
+            .get_mut("bones")
+            .is_some_and(|v| extend(v, clip.duration))
+        {
+            return Err(problem(
+                &clip.id,
+                "Spine derives duration from the final key; clip has an unkeyed tail",
+            ));
+        }
+    }
+    Ok(out)
+}
+pub(super) fn encode(map: &Mapping<'_>, data: &mut Value) -> Result<Vec<Value>, Status> {
+    let mut playback = Vec::new();
+    let mut events = json!({});
+    for id in map.doc.motion_order() {
+        let c = map.doc.motion(id).unwrap();
+        data["animations"][&c.name] = clip(map, c, &mut events)?;
+        playback.push(
+            json!({"animation":c.name,"loop":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out}),
+        );
+    }
+    data["events"] = events;
+    Ok(playback)
+}

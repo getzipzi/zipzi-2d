@@ -238,3 +238,48 @@ pub fn validate_mesh_meshing(
 
 #[cfg(test)]
 mod manual_mesh;
+
+/// Follow the unique boundary loop of a consistently wound triangle mesh.
+pub fn triangle_boundary(triangles: &[[VertexId; 3]]) -> Result<Vec<VertexId>, Status> {
+    let mut incidence = BTreeMap::<Edge, Vec<(VertexId, VertexId)>>::new();
+    for t in triangles {
+        for i in 0..3 {
+            let (a, b) = (t[i], t[(i + 1) % 3]);
+            incidence.entry(edge(a, b)).or_default().push((a, b));
+        }
+    }
+    let directed: Vec<_> = incidence
+        .values()
+        .filter(|uses| uses.len() == 1)
+        .map(|uses| uses[0])
+        .collect();
+    if directed.len() < 3 {
+        return Err(invalid("mesh has no single closed outer boundary"));
+    }
+    let mut next = HashMap::new();
+    for (a, b) in directed {
+        if next.insert(a, b).is_some() {
+            return Err(invalid("mesh boundary branches"));
+        }
+    }
+    let start = *next.keys().min().unwrap();
+    let mut boundary = Vec::new();
+    let mut visited = BTreeSet::new();
+    let mut current = start;
+    loop {
+        if !visited.insert(current) {
+            return Err(invalid("mesh boundary repeats a vertex"));
+        }
+        boundary.push(current);
+        current = *next
+            .get(&current)
+            .ok_or_else(|| invalid("mesh boundary is open"))?;
+        if current == start {
+            break;
+        }
+    }
+    if boundary.len() != next.len() {
+        return Err(invalid("mesh has holes or separate regions"));
+    }
+    Ok(boundary)
+}
