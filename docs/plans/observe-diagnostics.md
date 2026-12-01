@@ -67,9 +67,9 @@ with session.observe(pose, view, source=source) as job:
 
 `ObservationView.skin_weights` 指定一个 `mesh_id` 和一个 `bone_id`。按稳定顶点 ID 关联创作绑定与当前求值位置，对同顶点、同骨的所有 influence 求和，再在当前三角形内插值着色。色标固定为 0–1，超出色标的正值饱和显示，数值结果保留原值。默认图层从下至上依次为模型、权重、拓扑、骨架，可在袖口线框上同时读到顶点 ID 和骨段位置。[蒙皮数据结构](../../crates/zipzi-contract/src/skeleton.rs) · [权重求值](../../crates/zipzi-core/src/skeleton/skinning.rs)
 
-给 `samples()` 增加按 Mesh 和一组稳定顶点 ID 查询绑定明细的能力。结果包括本帧最终顶点位置，以及原始顺序的 `influence_id`、`bone_id`、`bind_local` 和 `weight`。零权重项、同骨多项和四项以上的绑定都应能读回。直接挂在骨骼空间下的刚性 Mesh 标记为 `rigid_parent` 并返回父骨 ID。其余无蒙皮记录的 Mesh 标记为 `unweighted`。分类依据是几何绑定与空间父级，Slot 或树中的组织归属单独读取。
+给 `samples()` 增加按 Mesh 和一组稳定顶点 ID 查询绑定明细的能力。结果包括本帧最终顶点位置，以及原始顺序的 `influence_id`、`bone_id`、`bind_local` 和 `weight`。权重图上的 0 既可能对应缺项，也可能对应已有局部绑定点的显式零权重项。绑定明细应保留原始稀疏布局，只返回实际存在的项，包括零权重项、同骨多项及四项以上的绑定。这能解释两个顶点刷到相同权重后为何产生不同位移。直接挂在骨骼空间下的刚性 Mesh 标记为 `rigid_parent` 并返回父骨 ID。其余无蒙皮记录的 Mesh 标记为 `unweighted`。分类依据是几何绑定与空间父级，Slot 或树中的组织归属单独读取。
 
-权重图用于解释绑定分布。某顶点的最终位置还会受到绑定点偏移、动画 deform、空间父级及 Glue 的影响。需要解释位移时，使用同一来源的姿态、绑定和最终几何作对照。[Mesh 与 Glue 的求值顺序](../../crates/zipzi-core/src/evaluation/evaluator.rs) · [编辑器骨骼权重工具](bone-weight-tool.md)
+权重图用于解释绑定分布。某顶点的最终位置还会受到绑定点偏移、动画 deform、空间父级及 Glue 的影响。需要解释位移时，使用同一来源的姿态、绑定和最终几何作对照。[Mesh 与 Glue 的求值顺序](../../crates/zipzi-core/src/evaluation/evaluator.rs) · [配权操作与稀疏布局](editor-sdk-authoring.md#m1-骨骼配权的现行行为与迁移问题) · [骨骼权重工具设计](../archive/plans/bone-weight-tool.md)
 
 ## P2　骨段拾取、取景与约束追踪
 
