@@ -234,6 +234,28 @@ public final class ReadCmo3 {
                     }
                 }
             }
+            if (expectedScene.get("forms") instanceof java.util.List<?> forms) {
+                for (Object itemForm : forms) {
+                    var expected = (java.util.Map<?,?>)itemForm;
+                    var attr = attributes.get(expected.get("attribute"));
+                    if (attr == null || attr.getLinked_keyFormsForObject() == null)
+                        throw new AssertionError("Missing editable Form Animation attribute " + expected.get("attribute"));
+                    var group = attr.getLinked_keyFormsForObject();
+                    for (Object itemFrame : (java.util.List<?>)expected.get("samples")) {
+                        var row = (java.util.Map<?,?>)itemFrame;
+                        int frame = ((Number)row.get("frame")).intValue();
+                        var form = (com.live2d.cubism.doc.model.drawable.artMesh.CArtMeshForm)group.getInterpolatedForm(frame, null);
+                        var xy = (java.util.List<?>)row.get("positions");
+                        if (form.getDrawOrder() != ((Number)row.get("order")).intValue() || form.getPositions().length != xy.size())
+                            throw new AssertionError("Form Animation order or topology at frame " + frame);
+                        for (int i=0; i<xy.size(); i++) {
+                            double delta = Math.abs(form.getPositions()[i] - ((Number)xy.get(i)).doubleValue());
+                            if (!(delta <= 0.0001)) throw new AssertionError("Form Animation position at frame " + frame + ", coordinate " + i + ": " + delta);
+                        }
+                        samples++;
+                    }
+                }
+            }
             for (Object channel : (java.util.List<?>)expectedScene.get("tracks")) {
                 java.util.Map<?,?> expected = (java.util.Map<?,?>)channel;
                 String id = (String)expected.get("attribute");

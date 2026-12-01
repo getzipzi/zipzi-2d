@@ -3,6 +3,7 @@
 use zipzi_core::document::MotionCurve;
 mod attributes;
 mod bake;
+mod forms;
 mod frame_step;
 mod grid;
 mod inverse;
@@ -270,6 +271,7 @@ struct Track {
     fade_out: Option<i32>,
 }
 struct Scene {
+    forms: Vec<forms::Forms>,
     name: String,
     guid: String,
     frames: i32,
@@ -528,9 +530,13 @@ fn prepare(
         BTreeMap::new()
     };
     for clip in clips {
+        let inferred = grids.contains_key(&clip.fps.to_bits());
+        let fps = grids.get(&clip.fps.to_bits()).copied().unwrap_or(clip.fps);
+        let (forms, supported) = forms::prepare(doc, clip, fps, &mut sample_budget);
         report.diagnostics.extend(
             zipzi_core::cubism::motion_blockers(clip)
                 .into_iter()
+                .filter(|b| !supported.contains(b.object))
                 .map(|b| Cmo3Diagnostic {
                     severity: DiagnosticSeverity::Blocker,
                     code: b.code.into(),
@@ -538,8 +544,6 @@ fn prepare(
                     message: format!("CAN3: {}", b.detail),
                 }),
         );
-        let inferred = grids.contains_key(&clip.fps.to_bits());
-        let fps = grids.get(&clip.fps.to_bits()).copied().unwrap_or(clip.fps);
         let frame_steps = frame_step::native_schedule(clip, fps);
         if !frame_steps.is_empty() {
             bake::info(&mut report, &clip.id, "CAN3_NATIVE_FRAME_STEP", "Retained the shared interval frame grid as editable native Frame Step keys; numeric curve anchors and handles are retained");
@@ -581,6 +585,7 @@ fn prepare(
             );
         }
         let mut scene = Scene {
+            forms,
             name: clip.name.clone(),
             guid: clip.id.clone(),
             frames: frames.max(1),
@@ -706,6 +711,7 @@ fn prepare(
     }
     if scenes.is_empty() {
         scenes.push(Scene {
+            forms: vec![],
             name: "Scene".into(),
             // The native editor requires one scene even for a static model.
             // A scene is a Motion identity on import, so it must not reuse the

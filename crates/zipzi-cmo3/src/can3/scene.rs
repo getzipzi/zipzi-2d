@@ -31,13 +31,27 @@ impl Animation<'_> {
             track: model.clone(),
             adapt,
         };
-        let effects = vec![
+        let (local_forms, form_attrs) = self.form_map(&ctx, &scene.forms);
+        let mut effects = vec![
             blink.clone(),
             lip.clone(),
             parameters.clone(),
             parts.clone(),
             visual.clone(),
         ];
+        let form_effect = if form_attrs.is_empty() {
+            N::null()
+        } else {
+            let e = self.graph.add(effect(
+                "CMvEffect_FormEdit",
+                "live2DFormEdit",
+                false,
+                &model,
+                &form_attrs,
+            ));
+            effects.push(e.clone());
+            e
+        };
         let root_base = track_base(
             &root,
             &source,
@@ -139,12 +153,12 @@ impl Animation<'_> {
                 .field("partsVisibleEffect", parts.clone())
                 .field("lipSyncEffect", lip.clone())
                 .field("eyeBlinkEffect", blink.clone())
-                .field("formEditEffect", N::null())
+                .field("formEditEffect", form_effect)
                 .field(
                     "formAnimationSet",
                     N::new("FormAnimationSet")
                         .field("formMapOnGlobal", N::empty_map())
-                        .field("formMapOnLocal", N::empty_map())
+                        .field("formMapOnLocal", local_forms)
                         .field("trackSource", model.clone()),
                 )
                 .field("bounds", rect(width, height))

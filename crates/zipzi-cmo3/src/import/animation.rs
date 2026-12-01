@@ -14,7 +14,7 @@ use zipzi_core::{
     },
     state::DocumentState,
 };
-fn id() -> String {
+pub(super) fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 fn xml(bytes: &[u8], workspace: usize) -> Result<String> {
@@ -95,6 +95,7 @@ pub fn read_with_budget(
         let mut events = Vec::new();
         let mut other_animation = false;
         let mut has_model = false;
+        let mut skeletal = None;
         let mut expression_operations = BTreeMap::new();
         for source in g.list(g.req(scene, "trackSourceSet")?, "_sources")? {
             if source.has_tag_name("CMvTrack_Group_Source") {
@@ -120,11 +121,13 @@ pub fn read_with_budget(
                 ));
             }
             if let Some(forms) = g.field(source, "formAnimationSet")? {
-                if !g.list(forms, "formMapOnGlobal")?.is_empty()
-                    || !g.list(forms, "formMapOnLocal")?.is_empty()
-                {
-                    return Err(invalid("CAN3 form animation is not supported"));
-                }
+                skeletal = super::form_animation::read(&g, forms, document, fps)?.map(|channels| {
+                    zipzi_core::skeleton::SkeletalMotion {
+                        binding_name: String::new(),
+                        channels: channels.into(),
+                    }
+                });
+                other_animation |= skeletal.is_some();
             }
             let step_settings = super::frame_step::Settings::read(&g, source)?;
             other_animation |= step_settings.active();
@@ -309,7 +312,7 @@ pub fn read_with_budget(
                 meta_extensions: Default::default(),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
-                skeletal: None,
+                skeletal,
             },
             other_animation,
             expression_operations,

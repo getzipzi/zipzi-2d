@@ -134,7 +134,7 @@ fn alpha_mode(mode: u32) -> &'static str {
 fn identity() -> N {
     affine([1., 0., 0., 0., 1., 0.])
 }
-fn coord(parent: &str) -> N {
+pub(crate) fn coord(parent: &str) -> N {
     N::new("CoordType").field(
         "coordName",
         s(if parent.is_empty() {
@@ -160,7 +160,7 @@ fn morphs() -> N {
             N::new("MorphTargetBlendWeightConstraintSet").field("_constraints", N::empty_list()),
         )
 }
-fn appearance(n: N, a: Appearance) -> N {
+pub(crate) fn appearance(n: N, a: Appearance) -> N {
     n.field("opacity", f(a.opacity))
         .field("multiplyColor", color(a.multiply))
         .field("screenColor", color(a.screen))

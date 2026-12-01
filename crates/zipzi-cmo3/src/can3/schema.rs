@@ -4,6 +4,10 @@ pub(super) fn class_name(tag: &str) -> Option<&'static str> {
         "Animation" => "com.live2d.cubism.CETargetVersion$Animation",
         "CAnimation" => "com.live2d.cubism.doc.animation.CAnimation",
         "CSceneSource" => "com.live2d.cubism.doc.animation.CSceneSource",
+        "FramePosAndForm" => "com.live2d.cubism.doc.animation.formAnimation.FormAnimationSet$FramePosAndForm",
+        "KeyFormsForArtMesh" => "com.live2d.cubism.doc.animation.formAnimation.FormAnimationSet$KeyFormsForArtMesh",
+        "KeyFormsForObject" => "com.live2d.cubism.doc.animation.formAnimation.FormAnimationSet$KeyFormsForObject",
+        "CMvEffect_FormEdit" => "com.live2d.cubism.doc.animation.movie.effect.CMvEffect_FormEdit",
         "FormAnimationSet" => "com.live2d.cubism.doc.animation.formAnimation.FormAnimationSet",
         "CMvMovieInfo" => "com.live2d.cubism.doc.animation.movie.core.CMvMovieInfo",
         "CMvEffect_VisualDefault" => "com.live2d.cubism.doc.animation.movie.effect.CMvEffect_VisualDefault",
@@ -61,6 +65,7 @@ pub(super) fn class_name(tag: &str) -> Option<&'static str> {
 }
 pub(super) fn version(tag: &str) -> Option<(&'static str, u32)> {
     Some(match tag {
+        "FramePosAndForm" => ("FramePosAndForm", 1),
         "CSceneSource" => ("CSceneSource", 3),
         "CAnimation" => ("CAnimation", 4),
         "CMvEffect_VisualDefault" => ("CMvEffect_VisualDefault", 1),
