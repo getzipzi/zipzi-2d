@@ -287,6 +287,60 @@ a sequence of packets: four-byte big-endian JSON-header length, that header,
 then `png_bytes` bytes of PNG. The first header includes the shared texture report.
 The `observe` and `observation_packets` recipes decode complete packets.
 
+### Inspect a posed mesh and its driving bones
+
+Use the same source and input for both jobs. CPU samples expose the final joint
+transforms and each selected stable vertex's authored influence records. GPU
+observation paints the sum of that bone's influences on the evaluated triangle.
+A rigidly parented mesh reports its parent bone separately.
+
+```python
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
+import json
+
+source = session.source
+pose = v.SampleInputParameters(values=({},))
+chain = v.BoneSelection(ids=(bone_id,), include_descendants=True)
+request = v.SampleRequest(input=pose, bones=chain,
+    skin_weights=v.SampleSkinWeights(mesh_id=mesh_id, vertex_ids=(vertex_id,), trace=True),
+    queries=(v.SpatialQueryBoneConstraints(selection=chain),))
+with session.samples(request, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        frame = json.loads(read_all(blob))["frames"][0]
+
+view = v.ObservationView(width=256, height=256, roi=roi,
+    bones=v.BoneOverlay(selection=chain),
+    skin_weights=v.ObservationSkinWeights(mesh_id=mesh_id, bone_id=bone_id))
+with session.observe(pose, view, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        header, png = observation_packets(read_all(blob))[0]
+```
+
+Read `frame["skin_weights"]["vertices"]` for raw weights and stable influence IDs.
+The optional `vertex_trace` records keyform samples and stage positions in vertex request
+order. The PNG header reports the mesh's binding, original minimum and maximum
+summed weights, positive vertex count, and visibility. A blue-to-red overlay
+uses the fixed 0–1 scale. Numeric summaries retain values outside that scale.
+
+Use `SpatialQueryBoneHits(point=…, radius=…)` for model-space picking and
+`SpatialQueryBoneBounds` for bounds. Set `ObservationView.diagnostics` to
+`ObservationDiagnostics(isolate=(v.ObjectTargetPart(value=part_id),),
+pixels=v.ObservationPixels(region=(x,y,x+1,y+1), threshold=1),
+deformers=(warp_id,))` to inspect a pixel of an isolated Part. Pixel coordinates
+start at the top left. Read `header["diagnostics"]["pixels"]` for the composited
+sample and attribution status. Supply `without_mesh=mesh_id` to measure the
+RGBA change from suppressing that color draw while preserving its mask role.
+
+The `zipzi.inspection` module provides fixed and follow views with `observe_framed`,
+registered image differences with `compare_packets`, labelled pages with `montage`,
+and mesh comparison with `geometry_samples` and `compare_geometry`. Install the
+`zipzi[inspection]` extra for image comparisons and montage. `scan_interval`
+accepts a function from a scalar time or parameter path coordinate to a single-pose
+input. Use `track_vertices` with `max_deviation` to flag a sampled midpoint that departs from linear vertex motion in model units. Use `known` to include authored key positions and `budget` to cap sampling.
+
 ## Handle timeouts and lost responses
 
 A `JobTimeout` leaves work running. Catch it **inside** the Job context to wait

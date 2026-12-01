@@ -21,6 +21,9 @@ pub struct RenderRequest {
     pub topology: Option<zipzi_sdk::TopologyOverlay>,
     /// Include mesh quality and alpha coverage reports. Alpha threshold is 8.
     pub quality: bool,
+    pub skin_weights: Option<zipzi_contract::observation::ObservationSkinWeights>,
+    pub bones: Option<zipzi_contract::observation::BoneOverlay>,
+    pub diagnostics: Option<zipzi_contract::observation::ObservationDiagnostics>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +54,23 @@ impl RenderRequest {
                 message: e.message.into(),
                 asset_id: None,
             })?;
+        }
+        if let Some(diag) = &self.diagnostics {
+            if diag.deformers.len() > 4096 || diag.isolate.as_ref().is_some_and(|s| s.len() > 4096)
+            {
+                return Err(invalid("At most 4096 diagnostic selectors per layer"));
+            }
+            if let Some(pixels) = &diag.pixels {
+                let [l, t, r, b] = pixels.region;
+                if l >= r
+                    || t >= b
+                    || r > self.width
+                    || b > self.height
+                    || u64::from(r - l) * u64::from(b - t) > 65536
+                {
+                    return Err(invalid("Pixel region must be a nonempty in-bounds rectangle of at most 65536 pixels"));
+                }
+            }
         }
         let ModelRoi { x0, y0, x1, y1 } = self.roi;
         if self.width == 0 || self.height == 0 {
@@ -142,6 +162,9 @@ mod tests {
             padding_model: 5.0,
             topology: None,
             quality: false,
+            skin_weights: None,
+            bones: None,
+            diagnostics: None,
         }
         .mapping()
         .unwrap();
@@ -166,6 +189,9 @@ mod tests {
             padding_model: 0.0,
             topology: None,
             quality: false,
+            skin_weights: None,
+            bones: None,
+            diagnostics: None,
         };
         assert_eq!(request.mapping().unwrap_err().code, "INVALID_VIEW");
     }
@@ -184,6 +210,9 @@ mod tests {
             padding_model: 0.0,
             topology: None,
             quality: false,
+            skin_weights: None,
+            bones: None,
+            diagnostics: None,
         };
         assert_eq!(
             RenderRequest {

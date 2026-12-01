@@ -1,0 +1,889 @@
+"""Shared observation diagnostics acceptance for Local and Connected runtime hosts."""
+
+from dataclasses import replace
+from pathlib import Path
+import tempfile
+from uuid import uuid4
+
+from zipzi import values as v
+
+
+class ObservationCases:
+    def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
+        with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
+            path = Path(folder).resolve() / "arm.json"
+            path.write_text(
+                """{
+                "skeleton":{"spine":"4.3.26","images":"."},
+                "bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"goal","parent":"root"}],
+                "constraints":[{"type":"ik","name":"Aim","bones":["arm"],"target":"goal"}]
+            }""",
+                encoding="utf-8",
+            )
+            session = runtime.sessions.create()
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            query = v.QueryCollection(
+                kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=10
+            )
+            (constraint,) = session.query(query).records(v.RigConstraint)
+            self.assertEqual(
+                constraint.kind, v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE)
+            )
+            updated = replace(
+                constraint, kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.VOLUME)
+            )
+            with session.draft("Update IK") as draft:
+                draft.apply(
+                    v.CommandRig(edit=v.RigEditPutConstraint(constraint=updated))
+                )
+            self.assertEqual(session.query(query).records(v.RigConstraint), (updated,))
+
+            import json
+            from zipzi.docs.recipes import read_all
+
+            selection = v.BoneSelection(ids=constraint.bones)
+            request = v.SampleRequest(
+                input=v.SampleInputParameters(values=({},)),
+                queries=(v.SpatialQueryBoneConstraints(selection=selection),),
+            )
+
+            def trace():
+                with session.samples(request) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))["frames"][0]["spatial"][0][
+                            "value"
+                        ]
+
+            (entry,) = trace()
+            self.assertEqual(
+                (entry["constraint_id"], entry["target_id"], entry["bone_ids"]),
+                (constraint.id, constraint.target, list(constraint.bones)),
+            )
+            self.assertGreater(
+                {c["channel"]: c["value"] for c in entry["channels"]}["mix"], 0
+            )
+            with session.draft("Mute aim") as draft:
+                draft.apply(
+                    v.CommandRig(
+                        edit=v.RigEditPutConstraint(
+                            constraint=replace(
+                                updated, setup={**updated.setup, "mix": 0}
+                            )
+                        )
+                    )
+                )
+            self.assertEqual(trace(), [])
+
+    def test_bone_chain_pose_picking_and_png(self):
+        import json
+        from zipzi.docs.recipes import observation_packets, read_all
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            pose = v.SampleInputParameters(values=({},))
+
+            def sample(selection, queries=()):
+                with session.samples(
+                    v.SampleRequest(input=pose, bones=selection, queries=queries)
+                ) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))["frames"][0]
+
+            self.assertEqual(sample(v.BoneSelection())["bones"], [])
+            part, upper, fore = (str(uuid4()) for _ in range(3))
+            setup = v.BoneLocal(
+                x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0
+            )
+            with session.draft("Bent elbow") as draft:
+                draft.apply(
+                    v.CommandCreatePart(
+                        value=v.Part(
+                            id=part,
+                            runtime_id=part,
+                            name="Arm",
+                            parent_id="",
+                            enabled=True,
+                            draw_order=0,
+                        )
+                    ),
+                    v.CommandCreateBone(
+                        part_id=v.PartId(value=part),
+                        bone=v.Bone(
+                            id=upper,
+                            name="Upper",
+                            length=2,
+                            inherit=v.Inherit.NORMAL,
+                            setup=setup,
+                        ),
+                    ),
+                    v.CommandCreateBone(
+                        part_id=v.PartId(value=part),
+                        bone=v.Bone(
+                            id=fore,
+                            parent_id=upper,
+                            name="Forearm",
+                            length=1,
+                            inherit=v.Inherit.NORMAL,
+                            setup=replace(setup, x=2, rotation=90),
+                        ),
+                    ),
+                )
+            chain = v.BoneSelection(ids=(upper,), include_descendants=True)
+            frame = sample(
+                chain,
+                (
+                    v.SpatialQueryBoneBounds(selection=chain),
+                    v.SpatialQueryBoneHits(selection=chain, point=(2, 0), radius=0.01),
+                ),
+            )
+            arm, wrist = frame["bones"]
+            self.assertEqual(
+                [arm["bone_id"], wrist["bone_id"], wrist["parent_id"]],
+                [upper, fore, upper],
+            )
+            self.assertEqual(wrist["world"]["origin"], [2, 0])
+            self.assertAlmostEqual(wrist["tip"][0], 2)
+            self.assertAlmostEqual(wrist["tip"][1], 1)
+            bounds, hits = [q["value"] for q in frame["spatial"]]
+            self.assertEqual(bounds, [0, 0, 2, 1])
+            self.assertEqual([hit["bone_id"] for hit in hits], [upper, fore])
+            self.assertEqual(sample(v.BoneSelection(ids=()))["bones"], [])
+            if "gpu_observation" in runtime.capabilities():
+                view = v.ObservationView(width=80, height=48, roi=(-1, -1, 4, 2))
+
+                def render(view):
+                    with session.observe(pose, view) as job:
+                        job.wait()
+                        with job.blob() as blob:
+                            return observation_packets(read_all(blob))[0]
+
+                clean, blank = render(view)
+                header, overlay = render(
+                    replace(view, bones=v.BoneOverlay(selection=chain, labels=True))
+                )
+                self.assertNotEqual(overlay, blank)
+                self.assertNotEqual(header["input_sha256"], clean["input_sha256"])
+                self.assertEqual(header["bones"]["selected_count"], 2)
+                from PIL import Image
+                from io import BytesIO
+
+                for width, height in [(80, 48), (64, 96)]:
+                    projection, diagram = render(
+                        replace(
+                            view,
+                            width=width,
+                            height=height,
+                            bones=v.BoneOverlay(selection=chain),
+                        )
+                    )
+                    mapping = projection["view"]
+                    ox, oy = mapping["offset"]
+                    with Image.open(BytesIO(diagram)) as pixels:
+                        for x, y in (wrist["world"]["origin"], wrist["tip"]):
+                            self.assertEqual(
+                                pixels.getpixel(
+                                    (
+                                        round(x * mapping["scale"] + ox),
+                                        round(oy - y * mapping["scale"]),
+                                    )
+                                )[:3],
+                                (255, 186, 55),
+                            )
+            with session.draft("Mirrored zero-length wrist") as draft:
+                draft.apply(
+                    v.CommandPutBone(
+                        bone=v.Bone(
+                            id=fore,
+                            parent_id=upper,
+                            name="Forearm",
+                            length=0,
+                            inherit=v.Inherit.NORMAL,
+                            setup=replace(setup, x=2, scale_x=-1),
+                        ),
+                        display=v.BoneDisplay(hidden=True),
+                    )
+                )
+                frozen = v.QuerySourceDraft(value=draft.source)
+                with session.samples(
+                    v.SampleRequest(input=pose, bones=chain), source=frozen
+                ) as job:
+                    draft.apply(
+                        v.CommandPutBone(
+                            bone=v.Bone(
+                                id=fore,
+                                parent_id=upper,
+                                name="Forearm",
+                                length=4,
+                                inherit=v.Inherit.NORMAL,
+                                setup=replace(setup, x=2),
+                            )
+                        )
+                    )
+                    job.wait()
+                    with job.blob() as blob:
+                        candidate = json.loads(read_all(blob))
+                mirrored = candidate["frames"][0]["bones"][1]
+                self.assertEqual(candidate["source"], frozen.to_wire())
+                self.assertTrue(mirrored["hidden"])
+                self.assertLess(mirrored["world"]["x_axis"][0], 0)
+                self.assertEqual(mirrored["tip"], mirrored["world"]["origin"])
+
+    def test_skin_weight_packets_and_vertex_details_share_the_frozen_mesh(self):
+        import json
+        from zipzi.docs.recipes import create_scene, observation_packets, read_all
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            _, mesh, _ = create_scene(session)
+            part, bone, other = (str(uuid4()) for _ in range(3))
+            local = v.BoneLocal(
+                x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0
+            )
+            address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh)
+            (authored,) = session.query(v.QueryObjects(addresses=(address,))).records(
+                v.Mesh
+            )
+            rows = []
+            for i, point in zip(
+                authored.vertex_ids, authored.base_positions, strict=True
+            ):
+                binds = (
+                    (
+                        (bone, 0.15),
+                        (bone, 0.25),
+                        (other, 0.60),
+                        (other, 0.0),
+                        (bone, 0.0),
+                    )
+                    if i == 0
+                    else ((other, 1.0),)
+                )
+                rows.append(
+                    v.MeshSkinVertex(
+                        vertex_id=i,
+                        influences=tuple(
+                            v.MeshSkinInfluence(
+                                id=j + 11,
+                                bind=v.BoneInfluence(bone_id=b, weight=w, local=point),
+                            )
+                            for j, (b, w) in enumerate(binds)
+                        ),
+                    )
+                )
+            with session.draft("Bind triangle") as draft:
+                draft.apply(
+                    v.CommandCreatePart(
+                        value=v.Part(
+                            id=part,
+                            runtime_id=part,
+                            name="Arm",
+                            parent_id="",
+                            enabled=True,
+                            draw_order=0,
+                        )
+                    ),
+                    *(
+                        v.CommandCreateBone(
+                            part_id=v.PartId(value=part),
+                            bone=v.Bone(
+                                id=b,
+                                name=b,
+                                length=1,
+                                inherit=v.Inherit.NORMAL,
+                                setup=local,
+                            ),
+                        )
+                        for b in (bone, other)
+                    ),
+                    v.CommandPutMesh(value=replace(authored, part_id=part)),
+                    v.CommandSetMeshSkinning(
+                        mesh=mesh,
+                        binding=v.MeshSkinning(vertices=tuple(reversed(rows))),
+                    ),
+                )
+            pose = v.SampleInputParameters(values=({},))
+            source = session.source
+            request = v.SampleRequest(
+                input=pose,
+                skin_weights=v.SampleSkinWeights(
+                    mesh_id=mesh, vertex_ids=(2, 0), trace=True
+                ),
+            )
+            with session.samples(request, source=source) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frame = json.loads(read_all(blob))["frames"][0]
+            trace = frame["vertex_trace"]
+            self.assertEqual(trace["vertex_ids"], [2, 0])
+            self.assertEqual(trace["stages"][-1]["stage"], "after_space_parent")
+            details = frame["skin_weights"]
+            self.assertEqual(details["binding"], "weighted")
+            self.assertEqual([r["vertex_id"] for r in details["vertices"]], [2, 0])
+            self.assertAlmostEqual(details["vertices"][0]["position"]["x"], 0)
+            self.assertAlmostEqual(details["vertices"][0]["position"]["y"], 1)
+            influences = details["vertices"][1]["influences"]
+            self.assertEqual(
+                [i["influence_id"] for i in influences], [11, 12, 13, 14, 15]
+            )
+            selected = sum(i["weight"] for i in influences if i["bone_id"] == bone)
+            self.assertAlmostEqual(selected, 0.4)
+            if "gpu_observation" in runtime.capabilities():
+                view = v.ObservationView(width=32, height=32, roi=(0, 0, 1, 1))
+
+                def render(view):
+                    with session.observe(pose, view, source=source) as job:
+                        job.wait()
+                        with job.blob() as blob:
+                            return observation_packets(read_all(blob))[0]
+
+                clean, picture = render(view)
+                header, heat = render(
+                    replace(
+                        view,
+                        skin_weights=v.ObservationSkinWeights(
+                            mesh_id=mesh, bone_id=bone
+                        ),
+                    )
+                )
+                self.assertNotIn("skin_weights", clean)
+                self.assertEqual(header["skin_weights"]["positive_vertices"], 1)
+                self.assertEqual(header["skin_weights"]["min_weight"], 0)
+                self.assertAlmostEqual(header["skin_weights"]["max_weight"], selected)
+                self.assertNotEqual(header["input_sha256"], clean["input_sha256"])
+                self.assertNotEqual(picture, heat)
+                from PIL import Image
+                from io import BytesIO
+
+                with Image.open(BytesIO(heat)) as image:
+                    # Pixel center maps to (1/64,1/64), with barycentric weight 31/32 at vertex 0.
+                    red = round(255 * selected * 31 / 32)
+                    rgba = image.getpixel((0, 31))
+                    self.assertEqual(
+                        rgba,
+                        (
+                            (red * 192 + 255 * 63 + 127) // 255,
+                            0,
+                            ((255 - red) * 192 + 127) // 255,
+                            255,
+                        ),
+                    )
+
+            with session.draft("Rigid bone parent") as draft:
+                draft.apply(
+                    v.CommandSetMeshSkinning(mesh=mesh, binding=None),
+                    v.CommandPutMesh(
+                        value=replace(
+                            authored,
+                            part_id=part,
+                            parent_id=v.SpaceParentIdBone(value=bone),
+                        )
+                    ),
+                )
+            with session.samples(request) as job:
+                job.wait()
+                with job.blob() as blob:
+                    rigid = json.loads(read_all(blob))["frames"][0]["skin_weights"]
+            self.assertEqual(
+                (rigid["binding"], rigid["parent_bone_id"]), ("rigid_parent", bone)
+            )
+            self.assertTrue(all(not item["influences"] for item in rigid["vertices"]))
+
+    def test_target_pixels_framing_and_reference_comparison(self):
+        from zipzi.docs.recipes import create_scene, observation_packets, read_all
+        from zipzi.inspection import (
+            compare_packets,
+            compare_geometry,
+            geometry_samples,
+            montage,
+            observe_framed,
+            scan_interval,
+        )
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            parameter, mesh, _ = create_scene(session)
+            pose = v.SampleInputParameters(values=({},))
+            target = v.ObjectTargetMesh(value=mesh)
+            (shot,) = geometry_samples(session, pose)
+            self.assertEqual(
+                compare_geometry(shot, shot)["meshes"][mesh]["displacement"][0], (0, 0)
+            )
+            scan = scan_interval(
+                session,
+                lambda x: v.SampleInputParameters(values=({parameter: x},)),
+                -1.0,
+                1.0,
+                budget=3,
+            )
+            self.assertEqual([s["position"] for s in scan["samples"]], [-1, 0, 1])
+            if "gpu_observation" not in runtime.capabilities():
+                self.skipTest("CPU-only host")
+            view = v.ObservationView(width=16, height=16, roi=(0, 0, 1, 1))
+
+            def packet(options):
+                with session.observe(pose, replace(view, diagnostics=options)) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return observation_packets(read_all(blob))[0]
+
+            options = v.ObservationDiagnostics(
+                isolate=(target,),
+                pixels=v.ObservationPixels(
+                    region=(2, 13, 3, 14), threshold=1, without_mesh=mesh
+                ),
+            )
+            picture = packet(options)
+            pixel = picture[0]["diagnostics"]["pixels"]
+            self.assertEqual(pixel["front_mesh_id"], mesh)
+            self.assertEqual(pixel["rgba"], [255, 0, 0, 255])
+            self.assertEqual(pixel["layers"][0]["visible_runs"], [[13, 2, 3]])
+            self.assertEqual(pixel["without_mesh"]["changed_pixels"], 1)
+            blank = packet(replace(options, isolate=(), pixels=None))
+            diff = compare_packets(blank, picture, region=(2, 13, 3, 14))
+            self.assertEqual(diff["inside"]["count"], 1)
+            self.assertGreater(diff["outside"]["count"], 0)
+            self.assertEqual(compare_packets(picture, picture)["changed"]["count"], 0)
+            self.assertEqual(
+                compare_packets(({}, picture[1]), picture)["status"],
+                "registration_required",
+            )
+            self.assertEqual(
+                len(
+                    list(
+                        montage(
+                            [("reference", blank), ("current", picture)],
+                            columns=1,
+                            rows=1,
+                        )
+                    )
+                ),
+                2,
+            )
+            for visible in [None, (0, 0, 16, 16)]:
+                ((framing, framed),) = observe_framed(
+                    session,
+                    pose,
+                    view,
+                    v.SpatialQueryBounds(targets=(target,)),
+                    follow=True,
+                    visible_region=visible,
+                )
+                self.assertEqual(framing["status"], "follow")
+                self.assertIsNotNone(framed)
+
+            foreground, blue = str(uuid4()), str(uuid4())
+            points = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
+            geometry = v.MeshGeometry(
+                vertex_ids=(0, 1, 2),
+                positions=points,
+                uvs=points,
+                triangles=((0, 1, 2),),
+            )
+            with session.draft("Translucent foreground") as draft:
+                draft.apply(
+                    v.CommandCreateAsset(id=blue, name="Translucent blue"),
+                    v.CommandReplaceImage(
+                        id=blue,
+                        input=v.ImageInputRgba(
+                            width=1, height=1, bytes=(0, 0, 255, 128)
+                        ),
+                    ),
+                    v.CommandCreateMesh(
+                        spec=v.MeshCreateSpec(
+                            id=foreground,
+                            name="Foreground",
+                            geometry=geometry,
+                            texture_asset_id=blue,
+                        )
+                    ),
+                )
+            address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=foreground)
+            (front,) = session.query(v.QueryObjects(addresses=(address,))).records(
+                v.Mesh
+            )
+            masked = replace(front, draw_order=999, masks=(mesh,))
+            with session.draft("Mask foreground") as draft:
+                draft.apply(v.CommandPutMesh(value=masked))
+            combined = packet(replace(options, isolate=None))[0]["diagnostics"][
+                "pixels"
+            ]
+            self.assertEqual(combined["front_mesh_id"], foreground)
+            self.assertEqual(
+                [row["mesh_id"] for row in combined["layers"]], [foreground, mesh]
+            )
+            self.assertTrue(
+                all(
+                    120 <= row["contribution_alpha"] <= 135
+                    for row in combined["layers"]
+                )
+            )
+            only_fore = replace(
+                options, isolate=(v.ObjectTargetMesh(value=foreground),)
+            )
+            isolated = packet(only_fore)[0]["diagnostics"]
+            self.assertEqual(isolated["isolation"]["mask_sources"], [mesh])
+            self.assertAlmostEqual(isolated["pixels"]["rgba"][3], 128, delta=1)
+            with session.draft("Invert clipping mask") as draft:
+                draft.apply(v.CommandPutMesh(value=replace(masked, inverted_mask=True)))
+            self.assertEqual(
+                packet(only_fore)[0]["diagnostics"]["pixels"]["rgba"], [0, 0, 0, 0]
+            )
+            with session.draft("Additive foreground") as draft:
+                draft.apply(
+                    v.CommandPutMesh(
+                        value=replace(masked, blend_mode=v.BlendMode.ADDITIVE)
+                    )
+                )
+            complex_result = packet(
+                replace(
+                    options,
+                    isolate=None,
+                    pixels=replace(options.pixels, without_mesh=foreground),
+                )
+            )[0]["diagnostics"]["pixels"]
+            self.assertEqual(complex_result["attribution"], "unsupported_compositing")
+            self.assertEqual(complex_result["without_mesh"]["changed_pixels"], 1)
+
+    def test_path_members_and_physics_follow_replay(self):
+        import json
+        from zipzi.docs.recipes import read_all
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder).resolve() / "paths.json"
+
+            def line(y):
+                return {
+                    "type": "path",
+                    "vertexCount": 6,
+                    "vertices": [n for x in range(6) for n in (x, y)],
+                }
+
+            scene = {
+                "skeleton": {"spine": "4.3.26", "images": "."},
+                "bones": [
+                    {"name": "root"},
+                    {"name": "driven", "parent": "root", "length": 1},
+                    {"name": "spring", "parent": "driven", "length": 1},
+                    {"name": "optional", "parent": "root", "skin": True},
+                ],
+                "slots": [{"name": "paths", "bone": "root", "attachment": "low"}],
+                "skins": [
+                    {
+                        "name": "default",
+                        "attachments": {"paths": {"low": line(0), "high": line(5)}},
+                    }
+                ],
+                "constraints": [
+                    {
+                        "type": "path",
+                        "name": "Follow",
+                        "slot": "paths",
+                        "bones": ["driven"],
+                    },
+                    {
+                        "type": "physics",
+                        "name": "Spring",
+                        "bone": "spring",
+                        "rotate": 1,
+                        "wind": 1,
+                    },
+                ],
+                "animations": {
+                    "switch": {
+                        "slots": {
+                            "paths": {
+                                "attachment": [
+                                    {"name": "low"},
+                                    {"time": 0.5, "name": "high"},
+                                    {"time": 1, "name": "high"},
+                                ]
+                            }
+                        }
+                    }
+                },
+            }
+            path.write_text(json.dumps(scene), encoding="utf-8")
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            (clip,) = session.query(
+                v.QueryCollection(kind=v.ObjectKind.MOTION, offset=0, limit=2)
+            ).records(v.MotionClip)
+            selection = v.BoneSelection()
+
+            def sample(pose):
+                with session.samples(
+                    v.SampleRequest(
+                        input=pose,
+                        bones=selection,
+                        queries=(v.SpatialQueryBoneConstraints(),),
+                    )
+                ) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))["frames"]
+
+            pose = v.SampleInputAnimation(
+                times=(0.2, 0.7), motions=((clip.id, 0),), physics=True
+            )
+            frames = sample(pose)
+            solutions = [f["spatial"][0]["value"] for f in frames]
+            self.assertEqual(
+                [[c["kind"] for c in rows] for rows in solutions],
+                [["path", "physics"], ["path", "physics"]],
+            )
+            self.assertNotEqual(
+                solutions[0][0]["path_member_id"], solutions[1][0]["path_member_id"]
+            )
+            self.assertTrue(
+                all(
+                    not next(b["active"] for b in f["bones"] if b["name"] == "optional")
+                    for f in frames
+                )
+            )
+            origins = [
+                next(b["world"]["origin"] for b in f["bones"] if b["name"] == "driven")
+                for f in frames
+            ]
+            self.assertAlmostEqual(abs(origins[1][1] - origins[0][1]), 5)
+            (replay,) = sample(replace(pose, times=(0.7,)))
+            self.assertEqual(replay["bones"], frames[-1]["bones"])
+            (disabled,) = sample(replace(pose, times=(0.7,), physics=False))
+            self.assertEqual(
+                [c["kind"] for c in disabled["spatial"][0]["value"]], ["path"]
+            )
+
+    def test_cages_glue_and_nested_offscreen_isolation(self):
+        import json
+        from zipzi.docs.recipes import create_scene, observation_packets, read_all
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            _, mesh, _ = create_scene(session)
+            _, peer, _ = create_scene(session)
+            root, child, outer, inner, warp, rotation, glue, pair = (
+                str(uuid4()) for _ in range(8)
+            )
+            (authored,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),)
+                )
+            ).records(v.Mesh)
+            with session.draft("Nested sleeve and glue") as draft:
+                draft.apply(
+                    v.CommandCreatePart(
+                        value=v.Part(
+                            id=root,
+                            runtime_id=root,
+                            name="Body",
+                            parent_id="",
+                            enabled=True,
+                            draw_order=0,
+                        )
+                    ),
+                    v.CommandCreatePart(
+                        value=v.Part(
+                            id=child,
+                            runtime_id=child,
+                            name="Sleeve",
+                            parent_id=root,
+                            enabled=True,
+                            draw_order=0,
+                        )
+                    ),
+                    v.CommandScene(
+                        edit=v.SceneEditCreate(
+                            id=outer,
+                            name="Body buffer",
+                            object=v.SceneCreateOffscreen(),
+                            part_id=root,
+                        )
+                    ),
+                    v.CommandScene(
+                        edit=v.SceneEditCreate(
+                            id=inner,
+                            name="Sleeve buffer",
+                            object=v.SceneCreateOffscreen(),
+                            part_id=child,
+                        )
+                    ),
+                    v.CommandScene(
+                        edit=v.SceneEditCreate(
+                            id=warp,
+                            name="Cage",
+                            object=v.SceneCreateWarp(bounds=(0, 0, 1, 1)),
+                            part_id=child,
+                        )
+                    ),
+                    v.CommandScene(
+                        edit=v.SceneEditCreate(
+                            id=rotation,
+                            name="Axes",
+                            object=v.SceneCreateRotation(),
+                            part_id=child,
+                        )
+                    ),
+                    v.CommandPutMesh(
+                        value=replace(
+                            authored,
+                            part_id=child,
+                            parent_id=v.SpaceParentIdTransform(value=warp),
+                        )
+                    ),
+                    v.CommandScene(
+                        edit=v.SceneEditCreate(
+                            id=glue,
+                            name="Stitch",
+                            object=v.SceneCreateGlue(
+                                a=v.SceneReferenceResolved(object_id=mesh),
+                                b=v.SceneReferenceResolved(object_id=peer),
+                            ),
+                        )
+                    ),
+                    v.CommandSceneContent(
+                        edit=v.SceneContentEditInsertGluePair(
+                            glue_id=glue,
+                            pair=v.GlueVertexPair(
+                                id=pair,
+                                vertex_a=0,
+                                vertex_b=1,
+                                weight_a=0.5,
+                                weight_b=0.0,
+                            ),
+                        )
+                    ),
+                )
+            pose = v.SampleInputParameters(values=({},))
+            with session.samples(
+                v.SampleRequest(
+                    input=pose,
+                    skin_weights=v.SampleSkinWeights(
+                        mesh_id=mesh, vertex_ids=(0,), trace=True
+                    ),
+                )
+            ) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frame = json.loads(read_all(blob))["frames"][0]
+            trace = frame["vertex_trace"]
+            (step,) = trace["glue"]
+            self.assertEqual(step["glue_id"], glue)
+            self.assertEqual(step["pair_id"], pair)
+            self.assertAlmostEqual(step["position"]["x"], 0.5)
+            self.assertEqual(
+                frame["skin_weights"]["vertices"][0]["position"], step["position"]
+            )
+            if "gpu_observation" not in runtime.capabilities():
+                self.skipTest("CPU-only host")
+            options = v.ObservationDiagnostics(
+                isolate=(v.ObjectTargetPart(value=child),),
+                pixels=v.ObservationPixels(
+                    region=(10, 21, 11, 22), threshold=1, without_mesh=mesh
+                ),
+            )
+            view = v.ObservationView(width=32, height=32, roi=(-0.5, -0.5, 1.5, 1.5))
+
+            def render(diag):
+                with session.observe(pose, replace(view, diagnostics=diag)) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return observation_packets(read_all(blob))[0]
+
+            header, picture = render(options)
+            self.assertEqual(header["diagnostics"]["isolation"]["mesh_ids"], [mesh])
+            self.assertEqual(
+                set(header["diagnostics"]["isolation"]["offscreens"]), {inner, outer}
+            )
+            self.assertEqual(
+                header["diagnostics"]["pixels"]["attribution"],
+                "unsupported_compositing",
+            )
+            overlay, cages = render(replace(options, deformers=(warp, rotation)))
+            self.assertNotEqual(cages, picture)
+            self.assertEqual(
+                overlay["diagnostics"]["pixels"], header["diagnostics"]["pixels"]
+            )
+            self.assertEqual(overlay["diagnostics"]["deformers"], [warp, rotation])
+
+    def test_trace_and_scan_a_midpoint_flip(self):
+        import json
+        from zipzi.docs.recipes import create_scene, read_all
+        from zipzi.inspection import scan_interval, geometry_samples, compare_geometry
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            parameter, mesh, _ = create_scene(session)
+            at = lambda x: v.SampleInputParameters(values=({parameter: x},))
+            base = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
+            flipped = (*base[:2], v.Vec2(x=0, y=-1))
+            binding = str(uuid4())
+            with session.draft("Fold and unfold") as draft:
+                draft.apply(
+                    v.CommandCreateBinding(
+                        spec=v.MeshBindingCreateSpec(
+                            id=binding,
+                            mesh_id=mesh,
+                            axes=(
+                                v.MeshBindingAxisSpec(
+                                    parameter_id=parameter, keys=(0, 1, 2)
+                                ),
+                            ),
+                            keyforms=tuple(
+                                v.MeshKeyformSpec(keys=(float(i),), positions=points)
+                                for i, points in enumerate([base, flipped, base])
+                            ),
+                        )
+                    )
+                )
+            report = scan_interval(
+                session,
+                at,
+                0,
+                2,
+                budget=3,
+                track_vertices=v.SampleSkinWeights(mesh_id=mesh, vertex_ids=(2,)),
+                max_deviation=1,
+            )
+            self.assertEqual(report["stop_reason"], "budget")
+            self.assertEqual(report["worst"]["position"], 1)
+            self.assertIn("flipped", report["worst"]["triggers"])
+            reference, current = geometry_samples(
+                session,
+                v.SampleInputParameters(values=({parameter: 0.5}, {parameter: 1})),
+            )
+            metrics = compare_geometry(reference, current)["meshes"][mesh]
+            self.assertEqual(metrics["displacement"][2], (0, -1))
+            self.assertIsNone(metrics["triangles"][0]["relative_area"])
+            current["meshes"][mesh]["triangles"] = []
+            self.assertEqual(
+                compare_geometry(reference, current)["meshes"][mesh]["status"],
+                "topology_changed",
+            )
+            self.assertEqual(report["worst"]["metrics"]["midpoint_deviation"], 2)
+            self.assertEqual(report["unresolved"], [(0, 1), (1, 2)])
+            request = v.SampleRequest(
+                input=at(0.5),
+                skin_weights=v.SampleSkinWeights(
+                    mesh_id=mesh, vertex_ids=(2,), trace=True
+                ),
+            )
+            with session.samples(request) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frame = json.loads(read_all(blob))["frames"][0]
+            self.assertEqual(frame["skin_weights"]["binding"], "unweighted")
+            self.assertEqual(frame["vertex_trace"]["parameters"], {parameter: 0.5})
+            keys = frame["vertex_trace"]["keyforms"]
+            self.assertEqual([k["weight"] for k in keys], [0.5, 0.5])
+            self.assertTrue(
+                all(
+                    k["binding_id"] == binding and len(k["sample_ids"]) == 1
+                    for k in keys
+                )
+            )
+            self.assertEqual(
+                frame["skin_weights"]["vertices"][0]["position"], {"x": 0, "y": 0}
+            )

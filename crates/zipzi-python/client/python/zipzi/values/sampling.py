@@ -9,6 +9,26 @@ from . import common as common
 from . import expressions as expressions
 from . import physics as physics
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneOverlay(Value):
+    """Draw the sampled skeleton over the same view as the artwork.
+    """
+    _type = 'BoneOverlay'
+    selection: BoneSelection = field(default_factory=lambda: _default(BoneOverlay, 'selection'))
+    labels: bool = field(default_factory=lambda: _default(BoneOverlay, 'labels'))
+    axes: bool = field(default_factory=lambda: _default(BoneOverlay, 'axes'))
+    skeleton_only: bool = field(default_factory=lambda: _default(BoneOverlay, 'skeleton_only'))
+    include_hidden: bool = field(default_factory=lambda: _default(BoneOverlay, 'include_hidden'))
+    include_inactive: bool = field(default_factory=lambda: _default(BoneOverlay, 'include_inactive'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BoneSelection(Value):
+    """Select bones in authored order. Omit IDs for all bones; an empty selection selects none.
+    """
+    _type = 'BoneSelection'
+    ids: tuple[str, ...] | None = None
+    include_descendants: bool = field(default_factory=lambda: _default(BoneSelection, 'include_descendants'))
+
 class ObservationContentIdentity(Value):
     """A source content identity includes its representation. A PNG byte digest
     and a domain-separated straight RGBA8 pixel digest are not interchangeable.
@@ -34,6 +54,47 @@ class ObservationContentIdentityRgba8Sha256(ObservationContentIdentity):
     """
     _variant = 'rgba8_sha256'
     hash: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ObservationDiagnostics(Value):
+    """Optional diagnostic passes in the frozen frame's output coordinates.
+
+    Fields:
+    isolate: Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork.
+    deformers: Draw evaluated Warp grids and Rotation bases for these deformer IDs.
+    """
+    _type = 'ObservationDiagnostics'
+    isolate: tuple[common.ObjectTarget, ...] | None = None
+    deformers: tuple[str, ...] = field(default_factory=lambda: _default(ObservationDiagnostics, 'deformers'))
+    pixels: ObservationPixels | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ObservationPixels(Value):
+    """Inspect a half-open pixel rectangle before drawing any diagnostic overlays.
+
+    Fields:
+    region: [left,top,right,bottom] inside the viewport. Use a 1x1 region for picking.
+    threshold: Minimum positive remaining alpha contribution, in 8-bit units.
+    without_mesh: Optionally measure the RGBA change from suppressing this mesh's color draw.
+    """
+    _type = 'ObservationPixels'
+    region: tuple[int, ...]
+    threshold: int
+    without_mesh: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ObservationSkinWeights(Value):
+    """Single-bone authored weights painted over one mesh in its evaluated pose.
+
+    Fields:
+    mesh_id: Stable mesh object ID.
+    bone_id: Stable bone object ID; a valid bone with no influence has zero weight.
+    include_hidden: Paint even when the mesh is hidden, disabled or fully transparent.
+    """
+    _type = 'ObservationSkinWeights'
+    mesh_id: str
+    bone_id: str
+    include_hidden: bool = field(default_factory=lambda: _default(ObservationSkinWeights, 'include_hidden'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ObservationTexturePlan(Value):
@@ -174,6 +235,7 @@ class ObservationView(Value):
     masks and occlusion; None preserves the ordinary GPU image.
     quality: Include per-mesh evaluated quality and approximate source-alpha coverage.
     Uses default parameters of the same source as reference; checks requested frames only.
+    skin_weights: Paint selected bind weights below topology. The frame header carries exact aggregate statistics.
     """
     _type = 'ObservationView'
     texture_policy: ObservationTexturePolicy = field(default_factory=lambda: _default(ObservationView, 'texture_policy'))
@@ -183,6 +245,9 @@ class ObservationView(Value):
     padding_model: float = field(default_factory=lambda: _default(ObservationView, 'padding_model'))
     topology: TopologyOverlay | None = None
     quality: bool = field(default_factory=lambda: _default(ObservationView, 'quality'))
+    skin_weights: ObservationSkinWeights | None = None
+    bones: BoneOverlay | None = None
+    diagnostics: ObservationDiagnostics | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ParameterActivation(Value):
@@ -235,6 +300,21 @@ class SampleRequest(Value):
     input: SampleInput
     queries: tuple[SpatialQuery, ...] = field(default_factory=lambda: _default(SampleRequest, 'queries'))
     quality: bool = field(default_factory=lambda: _default(SampleRequest, 'quality'))
+    skin_weights: SampleSkinWeights | None = None
+    bones: BoneSelection | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SampleSkinWeights(Value):
+    """Read full authored influences and evaluated positions of selected vertices in request order.
+
+    Fields:
+    vertex_ids: Stable authoring vertex IDs, not array offsets.
+    trace: Capture intermediate positions and active keyform samples for these vertices.
+    """
+    _type = 'SampleSkinWeights'
+    mesh_id: str
+    vertex_ids: tuple[int, ...]
+    trace: bool = field(default_factory=lambda: _default(SampleSkinWeights, 'trace'))
 
 class SpatialQuery(Value):
     """CPU geometric queries; masks, textures and occlusion are not pixel-tested.
@@ -268,6 +348,29 @@ class SpatialQueryHits(SpatialQuery):
     include_hidden: bool = field(default_factory=lambda: _default(SpatialQueryHits, 'include_hidden'))
     details: bool = field(default_factory=lambda: _default(SpatialQueryHits, 'details'))
     max_candidates: int = field(default_factory=lambda: _default(SpatialQueryHits, 'max_candidates'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SpatialQueryBoneBounds(SpatialQuery):
+    """Bounds of all selected roots and tips, including inactive and hidden bones.
+    """
+    _variant = 'bone_bounds'
+    selection: BoneSelection = field(default_factory=lambda: _default(SpatialQueryBoneBounds, 'selection'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SpatialQueryBoneConstraints(SpatialQuery):
+    """Constraints applied to any selected bone, in execution order.
+    """
+    _variant = 'bone_constraints'
+    selection: BoneSelection = field(default_factory=lambda: _default(SpatialQueryBoneConstraints, 'selection'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SpatialQueryBoneHits(SpatialQuery):
+    """Find selected finite bone segments within a model-space radius.
+    """
+    _variant = 'bone_hits'
+    selection: BoneSelection = field(default_factory=lambda: _default(SpatialQueryBoneHits, 'selection'))
+    point: tuple[float, ...]
+    radius: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class TopologyOverlay(Value):
@@ -326,10 +429,13 @@ class TopologyThresholds(Value):
     max_edge_stretch: float = field(default_factory=lambda: _default(TopologyThresholds, 'max_edge_stretch'))
 
 __all__ = [
-    'ObservationContentIdentity', 'ObservationContentIdentityPngSha256', 'ObservationContentIdentityRgba8Sha256', 'ObservationTexturePlan',
-    'ObservationTexturePlanning', 'ObservationTexturePlanningReady', 'ObservationTexturePlanningInsufficientBudget', 'ObservationTexturePolicy',
-    'ObservationTexturePolicyOriginal', 'ObservationTexturePolicyFitBudget', 'ObservationTextureSize', 'ObservationTextureSource',
-    'ObservationTextureTarget', 'ObservationView', 'ParameterActivation', 'SampleInput',
-    'SampleInputParameters', 'SampleInputAnimation', 'SampleRequest', 'SpatialQuery',
-    'SpatialQueryBounds', 'SpatialQueryHits', 'TopologyOverlay', 'TopologyThresholds',
+    'BoneOverlay', 'BoneSelection', 'ObservationContentIdentity', 'ObservationContentIdentityPngSha256',
+    'ObservationContentIdentityRgba8Sha256', 'ObservationDiagnostics', 'ObservationPixels', 'ObservationSkinWeights',
+    'ObservationTexturePlan', 'ObservationTexturePlanning', 'ObservationTexturePlanningReady', 'ObservationTexturePlanningInsufficientBudget',
+    'ObservationTexturePolicy', 'ObservationTexturePolicyOriginal', 'ObservationTexturePolicyFitBudget', 'ObservationTextureSize',
+    'ObservationTextureSource', 'ObservationTextureTarget', 'ObservationView', 'ParameterActivation',
+    'SampleInput', 'SampleInputParameters', 'SampleInputAnimation', 'SampleRequest',
+    'SampleSkinWeights', 'SpatialQuery', 'SpatialQueryBounds', 'SpatialQueryHits',
+    'SpatialQueryBoneBounds', 'SpatialQueryBoneConstraints', 'SpatialQueryBoneHits', 'TopologyOverlay',
+    'TopologyThresholds',
 ]

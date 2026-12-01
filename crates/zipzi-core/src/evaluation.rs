@@ -16,6 +16,8 @@ pub(crate) use projection::build_scene_projection;
 mod glue;
 mod glue_controls;
 mod meshes;
+mod vertex_trace;
+pub use vertex_trace::VertexTrace;
 mod parameters;
 mod parts;
 mod prepared;
@@ -26,7 +28,7 @@ mod types;
 pub use types::DrawableFrameBounds;
 
 pub use evaluator::{
-    evaluate_frame, evaluate_frame_including_hidden, mesh_binding_pose, EvaluatedRigPose,
+    evaluate_frame, evaluate_frame_including_hidden, evaluate_observation_frame, mesh_binding_pose, EvaluatedRigPose,
     EvaluationTimings, FrameEvaluator,
 };
 pub use glue_controls::{

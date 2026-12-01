@@ -10,6 +10,7 @@ use super::transforms::TransformState;
 use super::types::{DrawableFrame, PreviewValues};
 
 pub(super) struct EvalContext<'a> {
+    pub(super) vertex_trace: Option<&'a mut super::VertexTrace>,
     pub(super) frame: &'a mut DrawableFrame,
     pub(super) blend_selections: &'a mut Vec<BlendSelection>,
     pub(super) enabled_parts: &'a mut Vec<bool>,
@@ -43,11 +44,14 @@ pub struct FrameEvaluator {
 }
 
 /// Author-order rig data captured by the same evaluation as the drawables.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constrained: Vec<bool>,
+    /// Set to Some before evaluation to capture the executed constraint sequence.
+    pub constraint_trace: Option<Vec<zipzi_contract::spatial::AppliedConstraint>>,
+    pub active: Vec<bool>,
     pub slot_members: Vec<Option<usize>>,
 }
 
@@ -93,14 +97,29 @@ impl FrameEvaluator {
         out: &mut DrawableFrame,
         capture: &mut EvaluatedRigPose,
     ) -> Status {
+        self.evaluate_with_pose_capture(doc, preview, out, false, pose, None, Some(capture), None)
+    }
+
+    pub fn evaluate_with_pose_capture(
+        &mut self,
+        doc: &impl EvaluationModel,
+        preview: &PreviewValues,
+        out: &mut DrawableFrame,
+        include_hidden: bool,
+        pose: RigPoseInput<'_>,
+        timings: Option<&mut EvaluationTimings>,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut super::VertexTrace>,
+    ) -> Status {
         let status = evaluate_into(
             doc,
             preview,
             self,
-            false,
+            include_hidden,
             pose,
-            None,
-            Some(Capture::Rig(capture)),
+            timings,
+            capture.map(Capture::Rig),
+            vertex_trace,
         );
         if status.is_ok() {
             std::mem::swap(out, &mut self.scratch);
@@ -135,19 +154,16 @@ impl FrameEvaluator {
         pose: RigPoseInput<'_>,
         timings: Option<&mut EvaluationTimings>,
     ) -> Status {
-        let status = evaluate_into(
+        self.evaluate_with_pose_capture(
             doc,
             preview,
-            self,
+            out,
             include_hidden_geometry,
             pose,
             timings,
             None,
-        );
-        if status.is_ok() {
-            std::mem::swap(out, &mut self.scratch);
-        }
-        status
+            None,
+        )
     }
 }
 
@@ -168,15 +184,28 @@ pub fn evaluate_frame_including_hidden(
     preview: &PreviewValues,
     out: &mut DrawableFrame,
 ) -> Status {
+    evaluate_observation_frame(doc, preview, out, None, None)
+}
+
+/// Capture the same constrained pose used for this hidden-inclusive observation frame.
+pub fn evaluate_observation_frame(
+    doc: &impl EvaluationModel,
+    preview: &PreviewValues,
+    out: &mut DrawableFrame,
+    capture: Option<&mut EvaluatedRigPose>,
+    mut vertex_trace: Option<&mut super::VertexTrace>,
+) -> Status {
     let mut evaluator = FrameEvaluator::default();
     let mut captured = DrawableFrame::default();
-    let status = evaluator.evaluate_with_hidden_geometry(
+    let status = evaluator.evaluate_with_pose_capture(
         doc,
         preview,
         &mut captured,
         true,
         Default::default(),
         None,
+        capture,
+        vertex_trace.as_deref_mut(),
     );
     if !status.is_ok() {
         return status;
@@ -186,7 +215,22 @@ pub fn evaluate_frame_including_hidden(
         // pose. Reuse the normal result for enabled drawables; retain the
         // fully evaluated hidden geometry only for inspection/export.
         let mut normal = DrawableFrame::default();
-        let status = evaluator.evaluate(doc, preview, &mut normal);
+        let normal_trace = vertex_trace.take().filter(|trace| {
+            captured
+                .drawables
+                .iter()
+                .any(|d| d.id == trace.mesh_id && d.enabled)
+        });
+        let status = evaluator.evaluate_with_pose_capture(
+            doc,
+            preview,
+            &mut normal,
+            false,
+            Default::default(),
+            None,
+            None,
+            normal_trace,
+        );
         if !status.is_ok() {
             return status;
         }
@@ -231,6 +275,7 @@ pub fn mesh_binding_pose(
         RigPoseInput::default(),
         None,
         Some(capture),
+        None,
     );
     if status.is_ok() {
         Ok((positions, worlds))
@@ -247,6 +292,7 @@ fn evaluate_into(
     pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
     capture: Option<Capture<'_>>,
+    vertex_trace: Option<&mut super::VertexTrace>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
     let _benchmark_span = crate::benchmark::span("core.evaluate");
@@ -294,6 +340,7 @@ fn evaluate_into(
 
     let layout = &prepared.layout;
     let mut state = EvalContext {
+        vertex_trace,
         frame,
         blend_selections,
         enabled_parts,
@@ -342,8 +389,12 @@ fn evaluate_into(
     } else {
         pose
     };
+    let mut trace = match &capture {
+        Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),
+        _ => None,
+    };
     let worlds = match &prepared.rig {
-        Some(rig) => match rig.frame_worlds(pose, bone_worlds, rig_workspace) {
+        Some(rig) => match rig.frame_worlds(pose, bone_worlds, rig_workspace, trace.as_mut()) {
             Ok(w) => w,
             Err(e) => return e,
         },
@@ -427,15 +478,23 @@ fn evaluate_into(
             };
             EvaluatedRigPose {
                 worlds: worlds.to_vec(),
+                active: match rig.active_bones(pose) {
+                    Ok(active) => active,
+                    Err(error) => return error,
+                },
                 locals: pose
                     .locals
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
                 constrained,
+                constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
             }
         } else {
-            EvaluatedRigPose::default()
+            EvaluatedRigPose {
+                constraint_trace: trace,
+                ..Default::default()
+            }
         };
     }
     status

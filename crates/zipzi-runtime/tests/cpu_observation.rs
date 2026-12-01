@@ -27,6 +27,9 @@ fn cpu_host_rejects_images_before_admission_and_keeps_sampling_usable() {
         padding_model: 0.,
         topology: None,
         quality: false,
+        skin_weights: None,
+        bones: None,
+        diagnostics: None,
     };
     let input = SampleInput::Animation {
         times: vec![0., 0.25],
@@ -54,6 +57,8 @@ fn cpu_host_rejects_images_before_admission_and_keeps_sampling_usable() {
                 input,
                 queries: vec![],
                 quality: false,
+                skin_weights: None,
+                bones: None,
             },
         )
         .unwrap();

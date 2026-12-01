@@ -521,7 +521,7 @@ class Draft:
     def _failure(self, error: SdkFailure) -> None:
         state = error.details.get("draft_state")
         if state in ("ready", "working", "ended"):
-            self._state = cast(Literal["ready", "working", "ended"], state)
+            self._state = state
         elif error.code == "DRAFT_ENDED":
             self._state = "ended"
 

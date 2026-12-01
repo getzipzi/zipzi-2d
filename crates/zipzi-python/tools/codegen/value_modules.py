@@ -47,6 +47,8 @@ SPECIAL = {
     "BoneKeyform": "bindings",
     "MeshVertexOffset": "motion",
     "MeshInfluenceOffset": "motion",
+    "BoneOverlay": "sampling",
+    "BoneSelection": "sampling",
     "BoneInfluence": "meshes",
     "Attachment": "scene",
     "SceneTrack": "bindings",

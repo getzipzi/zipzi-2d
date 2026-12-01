@@ -116,6 +116,8 @@ impl Background {
                     input,
                     queries: Vec::new(),
                     quality: false,
+                    skin_weights: None,
+                    bones: None,
                 },
             ),
             Kind::Observe => runtime.request_observation(
@@ -130,6 +132,9 @@ impl Background {
                     padding_model: 0.,
                     topology: None,
                     quality: false,
+                    skin_weights: None,
+                    bones: None,
+                    diagnostics: None,
                 },
             ),
         }

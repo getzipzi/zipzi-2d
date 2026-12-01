@@ -47,13 +47,13 @@ pub(super) fn apply(
     offset: f32,
     slot: BoneWorld,
     v: &Values<'_>,
-) {
+) -> bool {
     use ConstraintChannel as C;
     let mr = v.get(C::MixRotate, 1.);
     let mx = v.get(C::MixX, 1.);
     let my = v.get(C::MixY, 1.);
     if mr == 0. && mx == 0. && my == 0. {
-        return;
+        return false;
     }
     let count = points.len() / 3 - usize::from(!closed);
     let curves: Vec<_> = (0..count)
@@ -77,7 +77,7 @@ pub(super) fn apply(
         })
         .collect();
     if total < 1e-9 {
-        return;
+        return false;
     }
     let at = |mut d: f64| {
         if closed {
@@ -167,4 +167,5 @@ pub(super) fn apply(
         s.recover_local(b);
         s.descendants(b);
     }
+    true
 }

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "crates/zipzi-python"
 
 
-def install(output: Path) -> Path:
+def install(output: Path, inspection: bool = False) -> Path:
     wheels = output / "wheels"
     subprocess.run(["uv", "build", "--wheel", "--out-dir", str(wheels), str(PACKAGE / "client")], cwd=ROOT, check=True, stdout=sys.stderr)
     environment = output / "venv"
@@ -22,8 +22,10 @@ def install(output: Path) -> Path:
         subprocess.run(["uv", "venv", "--python", "3.14", str(environment)], cwd=ROOT, check=True, stdout=sys.stderr)
     python = venv_python(environment)
     version = tomllib.loads((PACKAGE / "client/pyproject.toml").read_text(encoding='utf-8'))["project"]["version"]
+    wheel = wheels / f"zipzi-{version}-py3-none-any.whl"
+    requirement = f"{wheel}[inspection]" if inspection else str(wheel)
     subprocess.run(["uv", "pip", "install", "--python", str(python), "--reinstall",
-        str(wheels / f"zipzi-{version}-py3-none-any.whl")], cwd=ROOT, check=True, stdout=sys.stderr)
+        requirement], cwd=ROOT, check=True, stdout=sys.stderr)
     return python
 
 
@@ -38,7 +40,7 @@ def main() -> None:
     output = ROOT / "target/python/connected"
     output.mkdir(parents=True, exist_ok=True)
     with exclusive_run(output / "runner.lock"):
-        python = install(output)
+        python = install(output, inspection=not args.install_only)
         if args.install_only:
             print(python)
             return

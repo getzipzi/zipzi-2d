@@ -66,6 +66,16 @@ pub(super) fn evaluate(
         }
         d.enabled = d.visible;
 
+        let mut trace = state
+            .vertex_trace
+            .as_deref_mut()
+            .filter(|trace| trace.mesh_id == *id);
+        if let Some(t) = trace.as_deref_mut() {
+            if let Err(error) = t.reset(mesh) {
+                return error;
+            }
+            t.stage("base", &mesh.base_positions);
+        }
         if d.visible || state.include_hidden_geometry {
             let sel_ref = selection.unwrap_or(default_selection());
             let blended = blend_positions(
@@ -84,6 +94,28 @@ pub(super) fn evaluate(
                 Err(e) => return Status::error(e.code, format!("{}: {}", id, e.message)),
             }
 
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("ordinary_keyforms", &d.positions);
+                if let Some(b) = b {
+                    for axis in &b.axes {
+                        if let Some(value) = state
+                            .frame
+                            .parameters
+                            .iter()
+                            .find(|p| p.id == axis.parameter_id)
+                        {
+                            t.parameters.insert(value.id.clone(), value.value);
+                        }
+                    }
+                    for (&index, &weight) in sel_ref.indices.iter().zip(&sel_ref.weights) {
+                        if let Err(e) =
+                            t.form("ordinary", &b.id, &b.keyforms[index].samples, weight)
+                        {
+                            return e;
+                        }
+                    }
+                }
+            }
             if let Some(b_ref) = b {
                 appearance = blend_appearance(sel_ref, |i| b_ref.keyforms[i].appearance);
                 if slot_order.is_none() {
@@ -109,6 +141,26 @@ pub(super) fn evaluate(
                         for &(kf_idx, eff_w) in selection {
                             if kf_idx < forms.len() {
                                 let f = &forms[kf_idx];
+                                if let Some(t) = trace.as_deref_mut() {
+                                    if let Some(table) = doc.get_blend_key_table(&bs.key_table_id) {
+                                        if let Some(value) = state
+                                            .frame
+                                            .parameters
+                                            .iter()
+                                            .find(|p| p.id == table.parameter_id)
+                                        {
+                                            t.parameters.insert(value.id.clone(), value.value);
+                                        }
+                                    }
+                                    if let Err(e) = t.form(
+                                        "blend_shape",
+                                        &bs.id,
+                                        std::slice::from_ref(&f.sample_id),
+                                        eff_w,
+                                    ) {
+                                        return e;
+                                    }
+                                }
                                 for (p, dp) in d.positions.iter_mut().zip(&f.positions) {
                                     p.x += dp.x * eff_w;
                                     p.y += dp.y * eff_w;
@@ -145,6 +197,9 @@ pub(super) fn evaluate(
                 }
             }
 
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("after_blend_shapes", &d.positions);
+            }
             if let Some(rig) = &prepared.rig {
                 if let Err(status) = rig.evaluate_mesh_geometry(
                     mesh_index,
@@ -167,6 +222,9 @@ pub(super) fn evaluate(
                     }
                 }
             }
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("after_skinning_and_deform", &d.positions);
+            }
             if let super::prepared::SpaceParent::Bone(slot) = parent {
                 bone_worlds[slot].apply_points(&mut d.positions);
             }
@@ -174,6 +232,9 @@ pub(super) fn evaluate(
                 let parent = &state.transforms[parent];
                 inherit_appearance(&mut appearance, &parent.appearance);
                 parent.apply(&mut d.positions);
+            }
+            if let Some(t) = trace {
+                t.stage("after_space_parent", &d.positions);
             }
         } else {
             d.positions.resize(mesh.vertex_ids.len(), Vec2::default());

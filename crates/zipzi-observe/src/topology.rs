@@ -160,6 +160,16 @@ impl Canvas<'_> {
             (alpha + (self.rgba[offset + 3] as u32 * (255 - alpha) + 127) / 255) as u8;
     }
     fn line(&mut self, a: Point, b: Point, color: [u8; 4]) -> Result<(), ObservationError> {
+        self.stroke(a, b, color, false)
+    }
+
+    fn stroke(
+        &mut self,
+        a: Point,
+        b: Point,
+        color: [u8; 4],
+        dashed: bool,
+    ) -> Result<(), ObservationError> {
         // Liang-Barsky clipping bounds work even for edges far outside the ROI.
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let (mut low, mut high) = (0f64, 1f64);
@@ -187,6 +197,9 @@ impl Canvas<'_> {
         let steps = (end.0 - start.0).abs().max((end.1 - start.1).abs()).ceil() as usize;
         self.spend(steps + 1)?;
         for i in 0..=steps {
+            if dashed && (i / 4) % 2 != 0 {
+                continue;
+            }
             let t = if steps == 0 {
                 0.
             } else {
@@ -206,6 +219,15 @@ impl Canvas<'_> {
         color: [u8; 4],
         heat: &mut HeatLayer,
         rank: f32,
+    ) -> Result<(), ObservationError> {
+        self.shade_triangle(p, heat, |_| (color, rank))
+    }
+
+    fn shade_triangle(
+        &mut self,
+        p: [Point; 3],
+        heat: &mut HeatLayer,
+        shade: impl Fn([f64; 3]) -> ([u8; 4], f32),
     ) -> Result<(), ObservationError> {
         let cross =
             |a: Point, b: Point, c: Point| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
@@ -241,7 +263,13 @@ impl Canvas<'_> {
         for y in y0..y1 {
             for x in x0..x1 {
                 let q = (x as f64 + 0.5, y as f64 + 0.5);
-                if (0..3).all(|i| cross(p[i], p[(i + 1) % 3], q) * signed >= 0.) {
+                let numerators = [
+                    cross(p[1], p[2], q),
+                    cross(p[2], p[0], q),
+                    cross(p[0], p[1], q),
+                ];
+                if numerators.iter().all(|n| n * signed >= 0.) {
+                    let (color, rank) = shade(numerators.map(|n| n / signed));
                     heat.paint((y * self.width + x) as usize, color, rank);
                 }
             }
@@ -331,6 +359,12 @@ impl Canvas<'_> {
     }
 }
 
+mod bones;
+pub(crate) use bones::{draw_bones, BoneFonts};
+mod skin_weights;
+pub(crate) use skin_weights::draw_weights;
+pub use skin_weights::SkinWeightReport;
+
 pub(crate) fn draw(
     rgba: &mut [u8],
     request: &RenderRequest,
@@ -342,9 +376,6 @@ pub(crate) fn draw(
     overlay: &TopologyOverlay,
 ) -> Result<(), ObservationError> {
     let selected = selection(meshes, parts, Some(overlay))?;
-    if overlay.topology_only {
-        rgba.fill(0);
-    }
     let mut canvas = Canvas {
         rgba,
         width: request.width as i32,
@@ -732,6 +763,9 @@ mod tests {
             padding_model: 0.,
             topology: None,
             quality: false,
+            skin_weights: None,
+            bones: None,
+            diagnostics: None,
         };
         let mapping = request.mapping().unwrap();
         let mut rgba = vec![0; 64 * 64 * 4];
@@ -774,4 +808,83 @@ mod tests {
         .unwrap();
         assert_eq!(untouched, original);
     }
+}
+
+pub(crate) fn draw_deformers(
+    rgba: &mut [u8],
+    request: &RenderRequest,
+    view: ViewMapping,
+    input: &crate::ObservationInput,
+    ids: &[String],
+) -> Result<(), ObservationError> {
+    use zipzi_contract::model::TransformData;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut canvas = Canvas {
+        rgba,
+        width: request.width as i32,
+        height: request.height as i32,
+        remaining: 64_000_000,
+        labels: Default::default(),
+    };
+    let project = |p: zipzi_core::Vec2| {
+        (
+            f64::from(p.x) * f64::from(view.scale) + f64::from(view.offset.0),
+            -f64::from(p.y) * f64::from(view.scale) + f64::from(view.offset.1),
+        )
+    };
+    let mut selected: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    for d in &input.frame.deformers {
+        if !selected.remove(d.id.as_str()) || !d.enabled {
+            continue;
+        }
+        let transform = input
+            .document
+            .transform(&d.id)
+            .ok_or_else(|| ObservationError {
+                code: "MISSING_TRANSFORM".into(),
+                message: d.id.clone(),
+                asset_id: None,
+            })?;
+        match &transform.data {
+            TransformData::Warp(warp) => {
+                let stride = warp.columns as usize + 1;
+                for (i, p) in d.points.iter().enumerate() {
+                    if i % stride > 0 {
+                        canvas.line(project(d.points[i - 1]), project(*p), CYAN)?;
+                    }
+                    if i >= stride {
+                        canvas.line(project(d.points[i - stride]), project(*p), CYAN)?;
+                    }
+                }
+            }
+            TransformData::Rotation(_) => {
+                if let (Some(p), Some(basis)) = (d.points.first(), d.rotation_basis) {
+                    let origin = project(*p);
+                    for (axis, color) in basis.into_iter().zip([MAGENTA, GREEN]) {
+                        canvas.line(
+                            origin,
+                            (
+                                origin.0 + f64::from(axis.x) * f64::from(view.scale),
+                                origin.1 - f64::from(axis.y) * f64::from(view.scale),
+                            ),
+                            color,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(id) = ids
+        .iter()
+        .find(|id| selected.contains(id.as_str()) && input.document.transform(id).is_none())
+    {
+        return Err(ObservationError {
+            code: "MISSING_TRANSFORM".into(),
+            message: id.clone(),
+            asset_id: None,
+        });
+    }
+    Ok(())
 }

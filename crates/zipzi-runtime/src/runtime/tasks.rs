@@ -157,6 +157,11 @@ impl Runtime {
         sampling_admission(&self.capture(client, source)?)?;
         if request.queries.len() > 64
             || request.queries.iter().any(|q| match q {
+                zipzi_sdk::SpatialQuery::BoneBounds { selection }
+                | zipzi_sdk::SpatialQuery::BoneConstraints { selection }
+                | zipzi_sdk::SpatialQuery::BoneHits { selection, .. } => {
+                    selection.ids.as_ref().is_some_and(|v| v.len() > 4096)
+                }
                 zipzi_sdk::SpatialQuery::Bounds { targets, .. } => targets.len() > 4096,
                 zipzi_sdk::SpatialQuery::Hits { max_candidates, .. } => *max_candidates > 4096,
             })
@@ -194,29 +199,62 @@ impl Runtime {
                     output.json(&snapshot.snapshot.content_id())?;
                     output.raw(b",\"frames\":[")?;
                 }
+                let trace = request
+                    .queries
+                    .iter()
+                    .any(|q| matches!(q, zipzi_sdk::SpatialQuery::BoneConstraints { .. }));
+                let needs_pose = trace
+                    || request.bones.is_some()
+                    || request.queries.iter().any(|q| {
+                        matches!(
+                            q,
+                            zipzi_sdk::SpatialQuery::BoneHits { .. }
+                                | zipzi_sdk::SpatialQuery::BoneBounds { .. }
+                        )
+                    });
+                let mut rig_pose = needs_pose.then(|| zipzi_core::evaluation::EvaluatedRigPose {
+                    constraint_trace: trace.then(Vec::new),
+                    ..Default::default()
+                });
+                let mut vertex_trace = request
+                    .skin_weights
+                    .as_ref()
+                    .filter(|s| s.trace)
+                    .map(|s| {
+                        let mesh = snapshot
+                            .snapshot
+                            .document()
+                            .mesh(&s.mesh_id)
+                            .ok_or_else(|| zipzi_core::Status::error("MISSING_MESH", &s.mesh_id))?;
+                        zipzi_core::evaluation::VertexTrace::new(mesh, &s.vertex_ids)
+                    })
+                    .transpose()?;
                 let frame = if let Some(preview) = &mut animation {
                     seek(preview, &request.input, index, cancel)?;
                     preview
-                        .evaluate_drawables_including_hidden()
+                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
                         .map_err(animation_error)?
                 } else {
                     let SampleInput::Parameters { values } = &request.input else {
                         unreachable!()
                     };
                     let mut frame = zipzi_core::DrawableFrame::default();
-                    let status = zipzi_core::evaluation::evaluate_frame_including_hidden(
+                    let status = zipzi_core::evaluation::evaluate_observation_frame(
                         snapshot.snapshot.document(),
                         &values[index],
                         &mut frame,
+                        rig_pose.as_mut(),
+                        vertex_trace.as_mut(),
                     );
                     if !status.is_ok() {
                         return Err(status);
                     }
                     frame
                 };
-                let spatial = zipzi_sdk::query_spatial_frame(
+                let spatial = zipzi_sdk::query_spatial_frame_with_pose(
                     snapshot.snapshot.document(),
                     &frame,
+                    rig_pose.as_ref(),
                     &request.queries,
                     &cancel.conversion_control(),
                 )?;
@@ -231,6 +269,28 @@ impl Runtime {
                 output.json(&frame)?;
                 output.raw(b",\"spatial\":")?;
                 output.json(&spatial)?;
+                if let (Some(selection), Some(pose)) = (&request.bones, &rig_pose) {
+                    let bones = zipzi_sdk::observed_bones::sample(
+                        snapshot.snapshot.document(),
+                        pose,
+                        selection,
+                    )?;
+                    output.raw(b",\"bones\":")?;
+                    output.json(&bones)?;
+                }
+                if let Some(trace) = vertex_trace {
+                    output.raw(b",\"vertex_trace\":")?;
+                    output.json(&trace)?;
+                }
+                if let Some(selection) = &request.skin_weights {
+                    let weights = zipzi_sdk::skin_weights::sample(
+                        snapshot.snapshot.document(),
+                        &frame,
+                        selection,
+                    )?;
+                    output.raw(b",\"skin_weights\":")?;
+                    output.json(&weights)?;
+                }
                 output.raw(b",\"quality\":")?;
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
@@ -293,6 +353,9 @@ impl Runtime {
                 padding_model: view.padding_model,
                 topology: view.topology,
                 quality: view.quality,
+                skin_weights: view.skin_weights,
+                bones: view.bones,
+                diagnostics: view.diagnostics,
             };
             request.mapping().map_err(observation_error)?;
             let captured = self.capture(client, source)?;
@@ -351,18 +414,52 @@ impl Runtime {
                     cancel.check()?;
                     let captured = if let Some(preview) = &mut animation {
                         seek(preview, &input, index, cancel)?;
-                        ObservationInput::capture_motion_from_snapshot_with_quality(&snapshot, preview, request.needs_quality()).map_err(observation_error)?
+                        ObservationInput::capture_motion(&snapshot, preview, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     } else {
                         let SampleInput::Parameters { values } = &input else { unreachable!() };
-                        ObservationInput::capture_from_snapshot_with_quality(&snapshot, &values[index], request.needs_quality()).map_err(observation_error)?
+                        ObservationInput::capture_parameters(&snapshot, &values[index], request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     };
                     let limits = zipzi_observe::ObservationCaptureLimits { max_frames: 1, max_rgba_bytes: texture_budget, png: zipzi_core::image::PngDecodeLimits { max_encoded_bytes: 64 << 20, max_workspace_bytes: 256 << 20 } };
                     let resolved = ResolvedObservation::capture_many_with_plan(vec![captured], &plan, limits, request.needs_quality(), &cancel.conversion_control()).map_err(observation_error)?;
-                    let frame = observer.render(&resolved[0], request.clone()).map_err(observation_error)?;
+                    let frame = observer.render_controlled(&resolved[0], request.clone(), &cancel.conversion_control()).map_err(observation_error)?;
                     cancel.check()?;
                     let png = frame.png_bytes().map_err(observation_error)?;
                     let mut header = Bytes::new(1 << 20);
-                    header.json(&serde_json::json!({"source":source,"content":snapshot.snapshot.content_id(),"index":index,"width":frame.width,"height":frame.height,"png_bytes":png.len(),"input_sha256":frame.input_sha256,"scene_digest":resolved[0].scene_digest(),"parameters":frame.parameters,"quality":frame.quality,"adapter_name":frame.adapter_name,"adapter_backend":frame.adapter_backend,"texture_addressing":(index == 0).then_some(&texture_addressing),"texture_report":if index == 0 { Some(resolved[0].texture_report()) } else { None },"view":{"roi":[frame.view.visible_roi.x0,frame.view.visible_roi.y0,frame.view.visible_roi.x1,frame.view.visible_roi.y1],"scale":frame.view.scale,"offset":frame.view.offset},"drawable_bounds":frame.drawable_bounds.iter().map(|b| serde_json::json!({"id":b.id,"visible":b.visible,"bounds":b.bounds})).collect::<Vec<_>>()}))?;
+                    let roi = frame.view.visible_roi;
+                    let mut metadata = serde_json::json!({
+                        "source": source,
+                        "content": snapshot.snapshot.content_id(),
+                        "index": index,
+                        "width": frame.width,
+                        "height": frame.height,
+                        "png_bytes": png.len(),
+                        "input_sha256": frame.input_sha256,
+                        "scene_digest": resolved[0].scene_digest(),
+                        "parameters": frame.parameters,
+                        "quality": frame.quality,
+                        "adapter_name": frame.adapter_name,
+                        "adapter_backend": frame.adapter_backend,
+                        "texture_addressing": (index == 0).then_some(&texture_addressing),
+                        "texture_report": (index == 0).then(|| resolved[0].texture_report()),
+                        "view": {
+                            "roi": [roi.x0, roi.y0, roi.x1, roi.y1],
+                            "scale": frame.view.scale,
+                            "offset": frame.view.offset,
+                        },
+                        "drawable_bounds": frame.drawable_bounds.iter().map(|b| serde_json::json!({
+                            "id": b.id, "visible": b.visible, "bounds": b.bounds,
+                        })).collect::<Vec<_>>(),
+                    });
+                    if let Some(diagnostics) = frame.diagnostics {
+                        metadata["diagnostics"] = diagnostics;
+                    }
+                    if let Some(count) = frame.selected_bone_count {
+                        metadata["bones"] = serde_json::json!({"selected_count": count, "options": request.bones});
+                    }
+                    if let Some(weights) = &frame.skin_weights {
+                        metadata["skin_weights"] = serde_json::json!(weights);
+                    }
+                    header.json(&metadata)?;
                     out.raw(&(header.data.len() as u32).to_be_bytes())?;
                     out.raw(&header.data)?;
                     out.raw(&png)?;

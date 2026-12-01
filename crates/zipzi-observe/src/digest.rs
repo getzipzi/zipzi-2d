@@ -130,6 +130,15 @@ impl ResolvedObservation {
     pub fn render_digest(&self, request: RenderRequest) -> Result<String, ObservationError> {
         request.mapping()?;
         let mut bytes = b"zipzi-observe-render-digest-v2\0".to_vec();
+        let bone_overlay = request
+            .bones
+            .as_ref()
+            .map(|o| {
+                Ok::<_, ObservationError>(serde_json::json!((o, self.input.selected_bones(o)?)))
+            })
+            .transpose()?;
+        let diagnostics = &request.diagnostics;
+        let skin_weights = &request.skin_weights;
         let mut request = serde_json::json!({
             "scene_digest": self.scene_digest,
             "width": request.width,
@@ -148,6 +157,15 @@ impl ResolvedObservation {
             "mipmap_version": self.texture_report.mipmap_version,
             "source_alpha_sampling_version": crate::alpha::SOURCE_ALPHA_SAMPLING_VERSION,
         });
+        if let Some(diag) = diagnostics {
+            request["diagnostics_v1"] = serde_json::json!(diag);
+        }
+        if let Some(bones) = bone_overlay {
+            request["bones_v1"] = bones;
+        }
+        if let Some(selection) = skin_weights {
+            request["skin_weights_v1"] = serde_json::json!(selection);
+        }
         request["texture_sampling"] = "linear_mipmap_linear_material_or_repeat".into();
         request["mipmap_generation"] = "area_box_v2".into();
         canonical_json(&request, &mut bytes)?;

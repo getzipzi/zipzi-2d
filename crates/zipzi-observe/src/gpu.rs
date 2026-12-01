@@ -63,6 +63,9 @@ pub struct ObservedFrame {
     pub parameters: zipzi_core::PreviewValues,
     pub view: ViewMapping,
     pub drawable_bounds: Vec<DrawableBounds>,
+    pub diagnostics: Option<serde_json::Value>,
+    pub selected_bone_count: Option<usize>,
+    pub skin_weights: Option<crate::SkinWeightReport>,
     pub textures: Vec<ObservedTexture>,
     pub quality: Vec<zipzi_sdk::MeshQuality>,
     pub adapter_name: String,
@@ -157,6 +160,7 @@ impl std::fmt::Write for DigestWriter<'_> {
 }
 
 pub struct Observer {
+    bone_fonts: Option<crate::topology::BoneFonts>,
     #[cfg(all(target_os = "macos", not(feature = "wgpu-backend")))]
     context: MetalContext,
     #[cfg(all(target_os = "windows", not(feature = "wgpu-backend")))]
@@ -253,6 +257,7 @@ impl Observer {
             (context, renderer, name)
         };
         Ok(Self {
+            bone_fonts: None,
             context,
             renderer,
             textures: HashMap::new(),
@@ -387,6 +392,15 @@ impl Observer {
         captured: &ResolvedObservation,
         request: RenderRequest,
     ) -> Result<ObservedFrame, ObservationError> {
+        self.render_controlled(captured, request, &zipzi_sdk::ConversionControl::default())
+    }
+
+    pub fn render_controlled(
+        &mut self,
+        captured: &ResolvedObservation,
+        request: RenderRequest,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<ObservedFrame, ObservationError> {
         let input = &captured.input;
         let resolved = &captured.textures;
         let view = request.mapping()?;
@@ -444,6 +458,33 @@ impl Observer {
             serde_json::to_vec(&(&request.topology, request.quality))
                 .map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
         );
+        if let Some(diag) = &request.diagnostics {
+            digest.update(b"diagnostics-v1");
+            digest.update(captured.scene_digest().as_bytes());
+            digest.update(
+                serde_json::to_vec(diag).map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
+            );
+        }
+        let bones = request
+            .bones
+            .as_ref()
+            .map(|o| input.selected_bones(o))
+            .transpose()?;
+        if let Some(records) = &bones {
+            digest.update(b"bone-overlay-v1");
+            digest.update(
+                serde_json::to_vec(&(&request.bones, records))
+                    .map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
+            );
+        }
+        if let Some(selection) = &request.skin_weights {
+            digest.update(b"skin-weights-v1");
+            digest.update(captured.scene_digest().as_bytes());
+            digest.update(
+                serde_json::to_vec(selection)
+                    .map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
+            );
+        }
         let mut input_sha256 = String::with_capacity(64);
         for byte in digest.finalize() {
             use std::fmt::Write;
@@ -485,20 +526,37 @@ impl Observer {
                 }
             })
             .collect();
-        let mut rgba = self.render_sample(
-            &input.frame,
-            ViewportConfig {
-                transform: Affine2 {
-                    a: Vec2::new(scale, 0.0),
-                    b: Vec2::new(0.0, -scale),
-                    origin: Vec2::new(offset_x, offset_y),
-                },
-                target_extent: Vec2::new(width as f32, height as f32),
-                mask_scale: scale as f64,
+        let bones_only = request.bones.as_ref().is_some_and(|o| o.skeleton_only);
+        let viewport = ViewportConfig {
+            transform: Affine2 {
+                a: Vec2::new(scale, 0.0),
+                b: Vec2::new(0.0, -scale),
+                origin: Vec2::new(offset_x, offset_y),
             },
-        )?;
+            target_extent: Vec2::new(width as f32, height as f32),
+            mask_scale: scale as f64,
+        };
+        let (mut rgba, diagnostics) = if let Some(diag) = &request.diagnostics {
+            crate::diagnostics::render(input, diag, width, height, control, |frame| {
+                self.render_sample(frame, viewport)
+            })?
+        } else if bones_only {
+            (vec![0; width as usize * height as usize * 4], None)
+        } else {
+            (self.render_sample(&input.frame, viewport)?, None)
+        };
+        if bones_only || request.topology.as_ref().is_some_and(|o| o.topology_only) {
+            rgba.fill(0);
+        }
+        let skin_weights = request
+            .skin_weights
+            .as_ref()
+            .map(|selection| {
+                crate::topology::draw_weights(&mut rgba, &request, view, input, selection)
+            })
+            .transpose()?;
         let quality = captured.quality(&request)?;
-        if let Some(overlay) = &request.topology {
+        if let Some(overlay) = request.topology.as_ref().filter(|_| !bones_only) {
             crate::topology::draw(
                 &mut rgba,
                 &request,
@@ -508,6 +566,19 @@ impl Observer {
                 &input.authoring.parts,
                 &quality,
                 overlay,
+            )?;
+        }
+        if let Some(diag) = request.diagnostics.as_ref().filter(|_| !bones_only) {
+            crate::topology::draw_deformers(&mut rgba, &request, view, input, &diag.deformers)?;
+        }
+        if let (Some(records), Some(overlay)) = (&bones, &request.bones) {
+            crate::topology::draw_bones(
+                &mut rgba,
+                &request,
+                view,
+                records,
+                overlay,
+                &mut self.bone_fonts,
             )?;
         }
         let mut textures: Vec<_> = self
@@ -535,6 +606,9 @@ impl Observer {
                 .collect(),
             view,
             drawable_bounds,
+            diagnostics,
+            selected_bone_count: bones.as_ref().map(Vec::len),
+            skin_weights,
             textures,
             quality: if request.quality { quality } else { vec![] },
             adapter_name: self.adapter_name.clone(),

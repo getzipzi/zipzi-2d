@@ -12,6 +12,8 @@ pub mod adaptive_mesh;
 mod alpha_mesh;
 pub use alpha_mesh::*;
 mod mesh_quality;
+pub mod observed_bones;
+pub mod skin_weights;
 pub use mesh_quality::*;
 
 mod export_diagnostics;
@@ -37,8 +39,9 @@ pub use motion_curve::{
 
 mod spatial;
 pub use spatial::{
-    hit_test_geometry, object_bounds, query_spatial_frame, validate_spatial_queries, GeometryHit,
-    GeometryQuery, ObjectBounds, SpatialError, SpatialQuery, SpatialResult, TriangleHit,
+    hit_test_geometry, object_bounds, query_spatial_frame, query_spatial_frame_with_pose,
+    validate_spatial_queries, GeometryHit, GeometryQuery, ObjectBounds, SpatialError, SpatialQuery,
+    SpatialResult, TriangleHit,
 };
 
 #[cfg(test)]

@@ -22,6 +22,9 @@ fn view() -> ObservationView {
         padding_model: 0.,
         topology: None,
         quality: false,
+        skin_weights: None,
+        bones: None,
+        diagnostics: None,
     }
 }
 

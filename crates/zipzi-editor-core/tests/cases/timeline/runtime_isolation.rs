@@ -75,6 +75,8 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
                 },
                 queries: vec![],
                 quality: false,
+                skin_weights: None,
+                bones: None,
             },
         )?;
         let mut workers = Manual::default();

@@ -93,6 +93,8 @@ fn sample(values: Vec<zipzi_core::PreviewValues>) -> SampleRequest {
         input: SampleInput::Parameters { values },
         queries: vec![],
         quality: false,
+        skin_weights: None,
+        bones: None,
     }
 }
 

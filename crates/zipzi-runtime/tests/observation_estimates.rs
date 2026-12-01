@@ -137,6 +137,8 @@ fn a_small_result_budget_bounds_sampling_even_after_admission() {
                 },
                 queries: vec![],
                 quality: true,
+                skin_weights: None,
+                bones: None,
             },
         )
         .unwrap();
@@ -188,6 +190,9 @@ fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
                 roi: [0., 0., 1., 1.],
                 padding_model: 0.,
                 quality: true,
+                skin_weights: None,
+                bones: None,
+                diagnostics: None,
                 topology: None,
                 texture_policy: policy,
             },

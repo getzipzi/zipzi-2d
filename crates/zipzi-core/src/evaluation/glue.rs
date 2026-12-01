@@ -111,6 +111,24 @@ pub(super) fn evaluate(
                         state.frame.drawables[slot_b].positions[idx_b].y -=
                             d.y * (intensity * pair.weight_b);
                     }
+                    if let Some(t) = state.vertex_trace.as_deref_mut() {
+                        for (mesh, vertex, amount, slot, index) in [
+                            (&glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),
+                            (&glue.mesh_b_id, pair.vertex_b, pair.weight_b, slot_b, idx_b),
+                        ] {
+                            if let Some(vertex) = vertex.filter(|_| mesh.as_str() == t.mesh_id) {
+                                if let Err(e) = t.glue_step(
+                                    gid,
+                                    &pair.id,
+                                    vertex,
+                                    intensity * amount,
+                                    state.frame.drawables[slot].positions[index],
+                                ) {
+                                    return e;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

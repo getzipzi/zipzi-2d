@@ -224,6 +224,7 @@ impl Solver {
         selected: &[Option<usize>],
         active: &[bool],
         simulation: Option<&mut PhysicsStep>,
+        trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
     ) -> Result<(), Status> {
         if !self.active(pose, rig, active) {
             return Ok(());
@@ -235,6 +236,7 @@ impl Solver {
             setup: &self.data.setup,
             animated: input,
         };
+        let mut applied = true;
         match &self.data.kind {
             ConstraintKind::Physics(config) => {
                 let i = self.target;
@@ -254,6 +256,7 @@ impl Solver {
                 } else {
                     return Ok(());
                 }
+                applied = values.get(ConstraintChannel::Mix, 1.) != 0.;
                 s.recover_local(i);
                 s.descendants(i);
             }
@@ -263,6 +266,7 @@ impl Solver {
                 rotation,
                 offset,
             } => {
+                applied = false;
                 if let Some((vertices, kind, slot_world)) =
                     rig.path_points(self.target, selected, s.worlds, pose.channels)?
                 {
@@ -272,7 +276,7 @@ impl Solver {
                         lengths,
                     } = kind
                     {
-                        path::apply(
+                        applied = path::apply(
                             s,
                             &self.bones,
                             &vertices,
@@ -317,12 +321,14 @@ impl Solver {
                 offsets,
                 mappings,
             } => {
+                applied = false;
                 for &b in &self.bones {
                     for m in mappings {
                         let mix = values.get(m.to.mix(), 1.);
                         if mix == 0. {
                             continue;
                         }
+                        applied = true;
                         let src = s.property(self.target, m.from, *local_source, offsets);
                         let v =
                             f64::from(m.offset) + (src - f64::from(m.origin)) * f64::from(m.scale);
@@ -344,6 +350,88 @@ impl Solver {
                     s.descendants(b);
                 }
             }
+        }
+        if let Some(trace) = trace.filter(|_| applied) {
+            use zipzi_contract::spatial::{AppliedConstraint, EffectiveChannel};
+            use ConstraintChannel as C;
+            if trace.len() >= 4096 || self.data.bones.len() > 4096 {
+                return Err(Status::error(
+                    "RESOURCE_LIMIT",
+                    "Constraint trace limit exceeded",
+                ));
+            }
+            let mut channels = Vec::new();
+            let mut add = |channel, default| {
+                if !channels
+                    .iter()
+                    .any(|c: &EffectiveChannel| c.channel == channel)
+                {
+                    channels.push(EffectiveChannel {
+                        channel,
+                        value: values.get(channel, default),
+                    });
+                }
+            };
+            let (kind, member) = match &self.data.kind {
+                ConstraintKind::Physics(_) => {
+                    for (c, v) in [
+                        (C::Mix, 1.),
+                        (C::Inertia, 0.5),
+                        (C::Strength, 100.),
+                        (C::Damping, 0.85),
+                        (C::Mass, 1.),
+                        (C::Wind, 0.),
+                        (C::Gravity, 0.),
+                    ] {
+                        add(c, v);
+                    }
+                    ("physics", None)
+                }
+                ConstraintKind::Ik { .. } => {
+                    add(C::Mix, 1.);
+                    add(C::Stretch, 0.);
+                    if self.bones.len() == 2 {
+                        add(C::BendPositive, 1.);
+                        add(C::Softness, 0.);
+                    } else {
+                        add(C::Compress, 0.);
+                    }
+                    ("ik", None)
+                }
+                ConstraintKind::Path { .. } => {
+                    for (c, v) in [
+                        (C::MixRotate, 1.),
+                        (C::MixX, 1.),
+                        (C::MixY, 1.),
+                        (C::Position, 0.),
+                        (C::Spacing, 0.),
+                    ] {
+                        add(c, v);
+                    }
+                    (
+                        "path",
+                        selected[self.target].map(|i| rig.member_id(self.target, i).to_owned()),
+                    )
+                }
+                ConstraintKind::Transform { mappings, .. } => {
+                    for mapping in mappings {
+                        add(mapping.to.mix(), 1.);
+                    }
+                    ("transform", None)
+                }
+            };
+            trace.push(AppliedConstraint {
+                constraint_id: self.data.id.clone(),
+                kind: kind.to_owned(),
+                bone_ids: if kind == "physics" {
+                    vec![self.data.target.clone()]
+                } else {
+                    self.data.bones.clone()
+                },
+                target_id: self.data.target.clone(),
+                path_member_id: member,
+                channels,
+            });
         }
         Ok(())
     }

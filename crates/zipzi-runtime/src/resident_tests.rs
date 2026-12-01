@@ -1647,6 +1647,8 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
         },
         queries: vec![],
         quality: false,
+        skin_weights: None,
+        bones: None,
     };
     let job = rt.request_samples(client, source, request).unwrap();
     while !rt.job(client, job).unwrap().state.is_terminal() {
@@ -1692,6 +1694,8 @@ fn sampled_tasks_keep_frozen_provenance_across_publication_and_yield() {
         },
         queries: vec![],
         quality: true,
+        skin_weights: None,
+        bones: None,
     };
     let job = rt.request_samples(client, source, input).unwrap();
     let work = rt.take_work(job).unwrap();
@@ -1861,6 +1865,9 @@ fn observation_worker_returns_png_and_exact_frozen_source() {
         padding_model: 0.,
         topology: None,
         quality: false,
+        skin_weights: None,
+        bones: None,
+        diagnostics: None,
     };
     let input = zipzi_contract::kernel_tasks::SampleInput::Parameters {
         values: vec![Default::default()],

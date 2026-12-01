@@ -11,6 +11,9 @@ license = "MIT"
 license-files = ["LICENSE-MIT", "THIRD_PARTY_NOTICES.md"]
 readme = "PYPI.md"
 
+[project.optional-dependencies]
+inspection = ["pillow>=12,<14"]
+
 [tool.uv.build-backend]
 module-name = "zipzi"
 module-root = "python"

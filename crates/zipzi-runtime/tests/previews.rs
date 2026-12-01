@@ -52,6 +52,8 @@ fn animation(times: Vec<f32>, value: Option<f32>, motions: usize) -> SampleReque
         },
         queries: vec![],
         quality: false,
+        skin_weights: None,
+        bones: None,
     }
 }
 

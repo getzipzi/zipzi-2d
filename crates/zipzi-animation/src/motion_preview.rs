@@ -6,7 +6,7 @@ use std::{
 };
 
 use zipzi_core::{
-    evaluation::{evaluate_frame_including_hidden, EvaluationTimings},
+    evaluation::{evaluate_observation_frame, EvaluatedRigPose, EvaluationTimings},
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues,
 };
@@ -1027,7 +1027,7 @@ impl MotionPreview {
     /// Model opacity remains separate in [`MotionSnapshot::model_opacity`].
     /// Does not advance playback. Returns [`AnimationError::Evaluation`] on failure.
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_drawables_with_hidden_geometry(false, None)
+        self.evaluate_drawables_with_hidden_geometry(false, None, None, None)
     }
 
     /// Evaluate the same frame while measuring its CPU stages.
@@ -1035,19 +1035,31 @@ impl MotionPreview {
         &self,
     ) -> Result<(DrawableFrame, PreviewGeometryTimings), AnimationError> {
         let mut timings = PreviewGeometryTimings::default();
-        let frame = self.evaluate_drawables_with_hidden_geometry(false, Some(&mut timings))?;
+        let frame =
+            self.evaluate_drawables_with_hidden_geometry(false, Some(&mut timings), None, None)?;
         Ok((frame, timings))
     }
 
     /// Preserve hidden mesh positions for frozen observation queries.
     pub fn evaluate_drawables_including_hidden(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_drawables_with_hidden_geometry(true, None)
+        self.evaluate_observation(None, None)
+    }
+
+    /// Sample drawables and optionally the exact skeletal solution from the replay clock.
+    pub fn evaluate_observation(
+        &self,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+    ) -> Result<DrawableFrame, AnimationError> {
+        self.evaluate_drawables_with_hidden_geometry(true, None, capture, vertex_trace)
     }
 
     fn evaluate_drawables_with_hidden_geometry(
         &self,
         include_hidden: bool,
         mut timings: Option<&mut PreviewGeometryTimings>,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
         let setup_start = timings.as_ref().map(|_| Instant::now());
         let mut workspace = self
@@ -1092,16 +1104,18 @@ impl MotionPreview {
                 .clone_from(&self.motion.spring_pose);
         }
         let status = if let Some(sample) = sampled {
-            evaluator.evaluate_with_hidden_geometry(
+            evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,
                 &mut frame,
                 include_hidden,
                 sample.pose(None),
                 timings.as_deref_mut().map(|t| &mut t.core),
+                capture,
+                vertex_trace,
             )
         } else if include_hidden {
-            evaluate_frame_including_hidden(&self.document, values, &mut frame)
+            evaluate_observation_frame(&self.document, values, &mut frame, capture, vertex_trace)
         } else if let Some(timings) = timings.as_deref_mut() {
             evaluator.evaluate_timed(&self.document, values, &mut frame, &mut timings.core)
         } else {

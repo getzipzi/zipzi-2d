@@ -64,6 +64,17 @@ pub fn query_spatial_frame(
     queries: &[SpatialQuery],
     control: &ConversionControl,
 ) -> Result<Vec<SpatialResult>, Status> {
+    query_spatial_frame_with_pose(document, frame, None, queries, control)
+}
+
+/// Run mesh and bone queries against geometry and the rig pose captured with it.
+pub fn query_spatial_frame_with_pose(
+    document: &zipzi_core::state::DocumentState,
+    frame: &DrawableFrame,
+    pose: Option<&zipzi_core::evaluation::EvaluatedRigPose>,
+    queries: &[SpatialQuery],
+    control: &ConversionControl,
+) -> Result<Vec<SpatialResult>, Status> {
     cancelled(control).map_err(spatial_error)?;
     let meshes = document
         .mesh_order()
@@ -78,6 +89,36 @@ pub fn query_spatial_frame(
         .map(|query| {
             cancelled(control).map_err(spatial_error)?;
             match query {
+                SpatialQuery::BoneBounds { selection }
+                | SpatialQuery::BoneConstraints { selection }
+                | SpatialQuery::BoneHits { selection, .. } => {
+                    let pose = pose.ok_or_else(|| {
+                        Status::error("MISSING_RIG_POSE", "Bone queries require a captured pose")
+                    })?;
+                    let bones = crate::observed_bones::sample(document, pose, selection)?;
+                    if matches!(query, SpatialQuery::BoneConstraints { .. }) {
+                        let ids: HashSet<_> = bones.iter().map(|b| b.bone_id).collect();
+                        let trace = pose.constraint_trace.as_ref().ok_or_else(|| {
+                            Status::error("MISSING_RIG_TRACE", "Constraint tracing was not enabled")
+                        })?;
+                        return Ok(SpatialResult::BoneConstraints(
+                            trace
+                                .iter()
+                                .filter(|c| c.bone_ids.iter().any(|id| ids.contains(id.as_str())))
+                                .cloned()
+                                .collect(),
+                        ));
+                    }
+                    if let SpatialQuery::BoneHits { point, radius, .. } = query {
+                        validate_bone_point(*point, *radius)?;
+                        return Ok(SpatialResult::BoneHits(crate::observed_bones::hits(
+                            &bones, *point, *radius,
+                        )));
+                    }
+                    return Ok(SpatialResult::BoneBounds(crate::observed_bones::bounds(
+                        &bones,
+                    )));
+                }
                 SpatialQuery::Bounds {
                     targets,
                     include_hidden,
@@ -122,6 +163,8 @@ pub fn validate_spatial_queries(
     for query in queries {
         cancelled(control).map_err(spatial_error)?;
         match query {
+            SpatialQuery::BoneBounds { .. } | SpatialQuery::BoneConstraints { .. } => {}
+            SpatialQuery::BoneHits { point, radius, .. } => validate_bone_point(*point, *radius)?,
             SpatialQuery::Bounds { targets, .. } => {
                 for target in targets {
                     let error = match target {
@@ -151,6 +194,16 @@ pub fn validate_spatial_queries(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn validate_bone_point(point: [f64; 2], radius: f64) -> Result<(), Status> {
+    if point.iter().any(|x| !x.is_finite()) || !radius.is_finite() || radius < 0. {
+        return Err(Status::error(
+            "INVALID_SPATIAL_POINT",
+            "Expected a finite point and nonnegative finite radius",
+        ));
     }
     Ok(())
 }

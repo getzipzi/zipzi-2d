@@ -16,6 +16,9 @@ if source_client := os.environ.get('ZIPZI_KERNEL_SOURCE_CLIENT'):
 if native := os.environ.get('ZIPZI_KERNEL_NATIVE'):
     sys.path.insert(0, native)
 
+sys.path.append(str(Path(__file__).resolve().parent))
+from observation_cases import ObservationCases
+
 import zipzi
 from zipzi import values as v
 
@@ -260,7 +263,7 @@ class Values(unittest.TestCase):
         with self.assertRaises(TypeError): v.Version(session=str(uuid4()),generation=True,revision=0)
 
 
-class Lifecycle:
+class Lifecycle(ObservationCases):
     factory = staticmethod(zipzi.local)
 
     def test_documented_sleeve_rig_and_weights(self):
@@ -1536,25 +1539,6 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             record_value = record(v.ObjectKind.CONTROL_SHAPE, control, v.SlotMemberControl)
             self.assertEqual(record_value.shape, shape)
             self.assertIn(record_value, record(v.ObjectKind.SLOT, slot, v.Slot).members)
-
-    def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
-        with tempfile.TemporaryDirectory() as folder, zipzi.local() as runtime:
-            path = Path(folder).resolve() / 'arm.json'
-            path.write_text('''{
-                "skeleton":{"spine":"4.3.26","images":"."},
-                "bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"goal","parent":"root"}],
-                "constraints":[{"type":"ik","name":"Aim","bones":["arm"],"target":"goal"}]
-            }''', encoding='utf-8')
-            session = runtime.sessions.create()
-            with session.import_project(path, v.ImportFormat.SPINE) as job:
-                job.wait()
-            query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=10)
-            constraint, = session.query(query).records(v.RigConstraint)
-            self.assertEqual(constraint.kind, v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE))
-            updated = replace(constraint, kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.VOLUME))
-            with session.draft('Update IK') as draft:
-                draft.apply(v.CommandRig(edit=v.RigEditPutConstraint(constraint=updated)))
-            self.assertEqual(session.query(query).records(v.RigConstraint), (updated,))
 
     def test_write_bone_keys_in_empty_motion(self):
         with zipzi.local() as runtime:

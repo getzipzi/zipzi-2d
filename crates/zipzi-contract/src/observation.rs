@@ -236,6 +236,105 @@ pub struct ObservationTextureReport {
     pub textures: Vec<ObservationTextureReportEntry>,
 }
 
+/// Select bones in authored order. Omit IDs for all bones; an empty selection selects none.
+#[derive(
+    Default,
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(default, deny_unknown_fields)]
+pub struct BoneSelection {
+    pub ids: Option<Vec<String>>,
+    pub include_descendants: bool,
+}
+
+/// Draw the sampled skeleton over the same view as the artwork.
+#[derive(
+    Default,
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(default, deny_unknown_fields)]
+pub struct BoneOverlay {
+    pub selection: BoneSelection,
+    pub labels: bool,
+    pub axes: bool,
+    pub skeleton_only: bool,
+    pub include_hidden: bool,
+    pub include_inactive: bool,
+}
+
+/// Single-bone authored weights painted over one mesh in its evaluated pose.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationSkinWeights {
+    /// Stable mesh object ID.
+    pub mesh_id: String,
+    /// Stable bone object ID; a valid bone with no influence has zero weight.
+    pub bone_id: String,
+    /// Paint even when the mesh is hidden, disabled or fully transparent.
+    #[serde(default)]
+    pub include_hidden: bool,
+}
+
+/// Optional diagnostic passes in the frozen frame's output coordinates.
+#[derive(
+    Default,
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(default, deny_unknown_fields)]
+pub struct ObservationDiagnostics {
+    /// Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork.
+    pub isolate: Option<Vec<crate::spatial::ObjectTarget>>,
+    /// Draw evaluated Warp grids and Rotation bases for these deformer IDs.
+    pub deformers: Vec<String>,
+    pub pixels: Option<ObservationPixels>,
+}
+
+/// Inspect a half-open pixel rectangle before drawing any diagnostic overlays.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationPixels {
+    /// [left,top,right,bottom] inside the viewport. Use a 1x1 region for picking.
+    pub region: [u32; 4],
+    /// Minimum positive remaining alpha contribution, in 8-bit units.
+    pub threshold: u8,
+    /// Optionally measure the RGBA change from suppressing this mesh's color draw.
+    pub without_mesh: Option<String>,
+}
+
 /// Output dimensions and Y-up model-space region for GPU observation.
 #[derive(
     Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire,
@@ -262,6 +361,13 @@ pub struct ObservationView {
     /// Uses default parameters of the same source as reference; checks requested frames only.
     #[serde(default)]
     pub quality: bool,
+    /// Paint selected bind weights below topology. The frame header carries exact aggregate statistics.
+    #[serde(default)]
+    pub skin_weights: Option<ObservationSkinWeights>,
+    #[serde(default)]
+    pub bones: Option<BoneOverlay>,
+    #[serde(default)]
+    pub diagnostics: Option<ObservationDiagnostics>,
 }
 
 impl ObservationView {

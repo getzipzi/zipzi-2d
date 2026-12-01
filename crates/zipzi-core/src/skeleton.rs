@@ -16,7 +16,7 @@ pub use rig::{PreparedRig, RigPoseChannels, RigPoseInput, SlotSelection};
 pub use skinning::skin_vertex;
 
 /// A column-vector affine transform. Model point = origin + x_axis * x + y_axis * y.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct BoneWorld {
     pub origin: [f64; 2],
     pub x_axis: [f64; 2],

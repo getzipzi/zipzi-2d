@@ -772,6 +772,9 @@ fn check_animation_opacity(
                     padding_model: 0.,
                     topology: None,
                     quality: false,
+                    skin_weights: None,
+                    bones: None,
+                    diagnostics: None,
                 },
             )?;
             let mut editor = Editor::from_document(Document::open(&manifest)?);

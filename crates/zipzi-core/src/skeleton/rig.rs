@@ -699,7 +699,7 @@ impl PreparedRig {
 
     pub fn pose_worlds(&self, input: RigPoseInput<'_>) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();
-        self.solve(input, &mut worlds, &mut Vec::new(), None)?;
+        self.solve(input, &mut worlds, &mut Vec::new(), None, None)?;
         Ok(worlds)
     }
     /// Setup and layer-specific bone activation, in native bone order.
@@ -753,6 +753,9 @@ impl PreparedRig {
         Ok(effects)
     }
 
+    pub(super) fn member_id(&self, slot: usize, member: usize) -> &str {
+        &self.layout.slots[slot].members[member].id
+    }
     pub(super) fn has_path(&self, slot: usize, member: Option<usize>) -> bool {
         member
             .and_then(|i| self.layout.slots[slot].members[i].control.as_ref())
@@ -869,7 +872,13 @@ impl PreparedRig {
             time,
             output: &mut output,
         };
-        self.solve(input, &mut Vec::new(), &mut Vec::new(), Some(&mut step))?;
+        self.solve(
+            input,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            Some(&mut step),
+            None,
+        )?;
         *state = next;
         Ok(output)
     }
@@ -879,6 +888,7 @@ impl PreparedRig {
         worlds: &mut Vec<BoneWorld>,
         locals: &mut Vec<BoneLocal>,
         mut simulation: Option<&mut super::constraints::PhysicsStep>,
+        mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
     ) -> Result<(), Status> {
         let base = input.locals.unwrap_or(self.bones.setup());
         self.bones.evaluate_into(base, worlds)?;
@@ -893,7 +903,9 @@ impl PreparedRig {
             };
             let selected = self.pose_members(input)?;
             let active = self.active_bones(input)?;
+            let mut traced_bones = 0;
             for solver in &self.layout.solvers {
+                let entries = trace.as_ref().map_or(0, |t| t.len());
                 solver.apply(
                     input,
                     &mut pose,
@@ -901,7 +913,17 @@ impl PreparedRig {
                     &selected,
                     &active,
                     simulation.as_deref_mut(),
+                    trace.as_deref_mut(),
                 )?;
+                if let Some(row) = trace.as_ref().and_then(|t| t.get(entries)) {
+                    traced_bones += row.bone_ids.len();
+                    if traced_bones > 16384 {
+                        return Err(Status::error(
+                            "RESOURCE_LIMIT",
+                            "Constraint trace exceeds 16384 bone references",
+                        ));
+                    }
+                }
             }
             if worlds.iter().any(|w| {
                 w.origin
@@ -923,15 +945,17 @@ impl PreparedRig {
         input: RigPoseInput<'_>,
         worlds: &'a mut Vec<BoneWorld>,
         scratch: &mut RigWorkspace,
+        trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
     ) -> Result<&'a [BoneWorld], Status> {
         if input.locals.is_none()
             && input.channels.is_none()
             && input.skin_id.is_none()
+            && trace.is_none()
             && input.slots.is_empty()
         {
             return Ok(&self.setup_worlds);
         }
-        self.solve(input, worlds, &mut scratch.locals, None)?;
+        self.solve(input, worlds, &mut scratch.locals, None, trace)?;
         Ok(worlds)
     }
     /// Resolve imported contributions before applying native Mesh keys and its space parent.

@@ -96,8 +96,15 @@ def main() -> None:
             if args.recovery:
                 tests = ['Recovery']
             elif args.observation:
-                tests = [f'{backend}.test_observation_uses_explicit_view_and_bulk_png'
-                         for backend in ('LocalLifecycle', 'ConnectedLifecycle')]
+                tests = [f'{backend}.{case}' for backend in ('LocalLifecycle', 'ConnectedLifecycle')
+                         for case in ('test_observation_uses_explicit_view_and_bulk_png',
+                                      'test_bone_chain_pose_picking_and_png',
+                                      'test_imported_ik_constraint_roundtrips_typed_query_and_edit',
+                                      'test_target_pixels_framing_and_reference_comparison',
+                                      'test_trace_and_scan_a_midpoint_flip',
+                                      'test_cages_glue_and_nested_offscreen_isolation',
+                                      'test_path_members_and_physics_follow_replay',
+                                      'test_skin_weight_packets_and_vertex_details_share_the_frozen_mesh')]
             elif args.discovery:
                 tests = [f'{backend}.{case}'
                          for backend in ('LocalLifecycle', 'ConnectedLifecycle')

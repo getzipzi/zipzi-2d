@@ -130,9 +130,49 @@ pub enum SpatialQuery {
         #[serde(default = "default_candidates")]
         max_candidates: usize,
     },
+    /// Bounds of all selected roots and tips, including inactive and hidden bones.
+    BoneBounds {
+        #[serde(default)]
+        selection: crate::observation::BoneSelection,
+    },
+    /// Constraints applied to any selected bone, in execution order.
+    BoneConstraints {
+        #[serde(default)]
+        selection: crate::observation::BoneSelection,
+    },
+    /// Find selected finite bone segments within a model-space radius.
+    BoneHits {
+        #[serde(default)]
+        selection: crate::observation::BoneSelection,
+        point: [f64; 2],
+        radius: f64,
+    },
 }
 fn default_candidates() -> usize {
     32
+}
+
+#[derive(Clone, Debug, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput)]
+pub struct BoneHit {
+    pub bone_id: String,
+    pub closest: [f64; 2],
+    pub distance: f64,
+}
+
+#[derive(Clone, Debug, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput)]
+pub struct AppliedConstraint {
+    pub constraint_id: String,
+    pub kind: String,
+    pub bone_ids: Vec<String>,
+    pub target_id: String,
+    pub path_member_id: Option<String>,
+    pub channels: Vec<EffectiveChannel>,
+}
+
+#[derive(Clone, Debug, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput)]
+pub struct EffectiveChannel {
+    pub channel: crate::skeleton::ConstraintChannel,
+    pub value: f64,
 }
 
 /// Result of one spatial query, retaining its request kind.
@@ -149,4 +189,10 @@ pub enum SpatialResult {
         /// Geometric candidates in SDK order, including total and truncation metadata.
         GeometryQuery,
     ),
+    /// Model-space bounds or null for an empty bone selection.
+    BoneBounds(Option<[f64; 4]>),
+    /// Applied constraints in solver order.
+    BoneConstraints(Vec<AppliedConstraint>),
+    /// Sorted by distance with ties in author order.
+    BoneHits(Vec<BoneHit>),
 }

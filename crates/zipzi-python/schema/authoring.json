@@ -2157,6 +2157,79 @@
       "transparent": false,
       "tuple": false
     },
+    "BoneOverlay": {
+      "doc": "Draw the sampled skeleton over the same view as the artwork.",
+      "fields": [
+        {
+          "default": {
+            "ids": null,
+            "include_descendants": false
+          },
+          "doc": "",
+          "name": "selection",
+          "rust_name": "selection",
+          "shape": {
+            "kind": "ref",
+            "name": "BoneSelection"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "labels",
+          "rust_name": "labels",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "axes",
+          "rust_name": "axes",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "skeleton_only",
+          "rust_name": "skeleton_only",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "include_hidden",
+          "rust_name": "include_hidden",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "include_inactive",
+          "rust_name": "include_inactive",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::BoneOverlay",
+      "transparent": false,
+      "tuple": false
+    },
     "BoneRecord": {
       "doc": "A bone and its optional authored viewport appearance.",
       "fields": [
@@ -2286,6 +2359,41 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::kernel_commands::BoneSegmentSpec",
+      "transparent": false,
+      "tuple": false
+    },
+    "BoneSelection": {
+      "doc": "Select bones in authored order. Omit IDs for all bones; an empty selection selects none.",
+      "fields": [
+        {
+          "default": null,
+          "doc": "",
+          "name": "ids",
+          "rust_name": "ids",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "string"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "include_descendants",
+          "rust_name": "include_descendants",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::BoneSelection",
       "transparent": false,
       "tuple": false
     },
@@ -13819,6 +13927,140 @@
         }
       ]
     },
+    "ObservationDiagnostics": {
+      "doc": "Optional diagnostic passes in the frozen frame's output coordinates.",
+      "fields": [
+        {
+          "default": null,
+          "doc": "Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork.",
+          "name": "isolate",
+          "rust_name": "isolate",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "ObjectTarget"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "Draw evaluated Warp grids and Rotation bases for these deformer IDs.",
+          "name": "deformers",
+          "rust_name": "deformers",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "pixels",
+          "rust_name": "pixels",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ObservationPixels"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::ObservationDiagnostics",
+      "transparent": false,
+      "tuple": false
+    },
+    "ObservationPixels": {
+      "doc": "Inspect a half-open pixel rectangle before drawing any diagnostic overlays.",
+      "fields": [
+        {
+          "doc": "[left,top,right,bottom] inside the viewport. Use a 1x1 region for picking.",
+          "name": "region",
+          "rust_name": "region",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "array",
+            "length": 4
+          },
+          "skip": false
+        },
+        {
+          "doc": "Minimum positive remaining alpha contribution, in 8-bit units.",
+          "name": "threshold",
+          "rust_name": "threshold",
+          "shape": {
+            "kind": "u8"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optionally measure the RGBA change from suppressing this mesh's color draw.",
+          "name": "without_mesh",
+          "rust_name": "without_mesh",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::ObservationPixels",
+      "transparent": false,
+      "tuple": false
+    },
+    "ObservationSkinWeights": {
+      "doc": "Single-bone authored weights painted over one mesh in its evaluated pose.",
+      "fields": [
+        {
+          "doc": "Stable mesh object ID.",
+          "name": "mesh_id",
+          "rust_name": "mesh_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Stable bone object ID; a valid bone with no influence has zero weight.",
+          "name": "bone_id",
+          "rust_name": "bone_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Paint even when the mesh is hidden, disabled or fully transparent.",
+          "name": "include_hidden",
+          "rust_name": "include_hidden",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::ObservationSkinWeights",
+      "transparent": false,
+      "tuple": false
+    },
     "ObservationTexturePlan": {
       "doc": "Feasible deterministic CPU plan. Clients cannot submit this as a trusted\nexecution plan. Mipmap bytes exclude the base level and are logical bytes,\nnot GPU allocation measurements.",
       "fields": [
@@ -14221,6 +14463,48 @@
           "rust_name": "quality",
           "shape": {
             "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Paint selected bind weights below topology. The frame header carries exact aggregate statistics.",
+          "name": "skin_weights",
+          "rust_name": "skin_weights",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ObservationSkinWeights"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "bones",
+          "rust_name": "bones",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BoneOverlay"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "diagnostics",
+          "rust_name": "diagnostics",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ObservationDiagnostics"
+            },
+            "kind": "optional"
           },
           "skip": false
         }
@@ -22173,10 +22457,78 @@
             "kind": "bool"
           },
           "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "skin_weights",
+          "rust_name": "skin_weights",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SampleSkinWeights"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "bones",
+          "rust_name": "bones",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BoneSelection"
+            },
+            "kind": "optional"
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::kernel_tasks::SampleRequest",
+      "transparent": false,
+      "tuple": false
+    },
+    "SampleSkinWeights": {
+      "doc": "Read full authored influences and evaluated positions of selected vertices in request order.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "mesh_id",
+          "rust_name": "mesh_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Stable authoring vertex IDs, not array offsets.",
+          "name": "vertex_ids",
+          "rust_name": "vertex_ids",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Capture intermediate positions and active keyform samples for these vertices.",
+          "name": "trace",
+          "rust_name": "trace",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_tasks::SampleSkinWeights",
       "transparent": false,
       "tuple": false
     },
@@ -26216,6 +26568,94 @@
           "form": "record",
           "name": "hits",
           "rust_name": "Hits"
+        },
+        {
+          "doc": "Bounds of all selected roots and tips, including inactive and hidden bones.",
+          "fields": [
+            {
+              "default": {
+                "ids": null,
+                "include_descendants": false
+              },
+              "doc": "",
+              "name": "selection",
+              "rust_name": "selection",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneSelection"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone_bounds",
+          "rust_name": "BoneBounds"
+        },
+        {
+          "doc": "Constraints applied to any selected bone, in execution order.",
+          "fields": [
+            {
+              "default": {
+                "ids": null,
+                "include_descendants": false
+              },
+              "doc": "",
+              "name": "selection",
+              "rust_name": "selection",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneSelection"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone_constraints",
+          "rust_name": "BoneConstraints"
+        },
+        {
+          "doc": "Find selected finite bone segments within a model-space radius.",
+          "fields": [
+            {
+              "default": {
+                "ids": null,
+                "include_descendants": false
+              },
+              "doc": "",
+              "name": "selection",
+              "rust_name": "selection",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneSelection"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "point",
+              "rust_name": "point",
+              "shape": {
+                "item": {
+                  "kind": "f64"
+                },
+                "kind": "array",
+                "length": 2
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "radius",
+              "rust_name": "radius",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone_hits",
+          "rust_name": "BoneHits"
         }
       ]
     },

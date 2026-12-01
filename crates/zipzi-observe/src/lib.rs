@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use zipzi_animation::{MotionPreview, MotionSnapshot};
 use zipzi_core::draw_order::DrawOrderGroup;
-use zipzi_core::evaluation::evaluate_frame_including_hidden;
+use zipzi_core::evaluation::{evaluate_observation_frame, EvaluatedRigPose};
 use zipzi_core::state::{AssetContent, AssetRecord, ContentId};
 use zipzi_core::{
     BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable, DrawableFrame, Glue, Mesh,
@@ -18,6 +18,8 @@ use zipzi_project::{ResourceView, TextureData};
 use zipzi_sdk::{QuerySource, SourcedSnapshot};
 
 mod alpha;
+#[cfg(feature = "gpu")]
+mod diagnostics;
 mod digest;
 #[cfg(feature = "gpu")]
 mod gpu;
@@ -31,6 +33,8 @@ mod preparation;
 mod quality;
 #[cfg(feature = "gpu")]
 mod topology;
+#[cfg(feature = "gpu")]
+pub use topology::SkinWeightReport;
 mod view;
 #[cfg(feature = "gpu")]
 pub use gpu::{DrawableBounds, ObservedFrame, ObservedTexture, Observer, ObserverConfig};
@@ -42,10 +46,12 @@ pub struct ObservationInput {
     provenance: QuerySource,
     content_id: ContentId,
     document_id: String,
+    rig_pose: Option<EvaluatedRigPose>,
     requested: PreviewValues,
     frame: DrawableFrame,
     assets: Vec<AssetRecord>,
     resources: ResourceView,
+    document: zipzi_core::state::DocumentState,
     source: ObservationSource,
     authoring: CapturedAuthoring,
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
@@ -364,6 +370,24 @@ impl std::fmt::Display for ObservationError {
 impl std::error::Error for ObservationError {}
 
 impl ObservationInput {
+    fn selected_bones(
+        &self,
+        overlay: &zipzi_contract::observation::BoneOverlay,
+    ) -> Result<Vec<zipzi_sdk::observed_bones::ObservedBone<'_>>, ObservationError> {
+        let pose = self.rig_pose.as_ref().ok_or_else(|| ObservationError {
+            code: "POSE_CAPTURE_REQUIRED".into(),
+            message: "Capture the skeletal pose before drawing bones".into(),
+            asset_id: None,
+        })?;
+        zipzi_sdk::observed_bones::sample(&self.document, pose, &overlay.selection).map_err(|s| {
+            ObservationError {
+                code: s.code,
+                message: s.message,
+                asset_id: None,
+            }
+        })
+    }
+
     /// Evaluate a detached authoring snapshot; no live session is consulted.
     pub fn capture_from_snapshot(
         snapshot: &SourcedSnapshot,
@@ -378,9 +402,24 @@ impl ObservationInput {
         requested: &PreviewValues,
         quality: bool,
     ) -> Result<Self, ObservationError> {
+        Self::capture_parameters(snapshot, requested, quality, false)
+    }
+
+    pub fn capture_parameters(
+        snapshot: &SourcedSnapshot,
+        requested: &PreviewValues,
+        quality: bool,
+        bones: bool,
+    ) -> Result<Self, ObservationError> {
+        let mut rig_pose = bones.then(EvaluatedRigPose::default);
         let mut frame = DrawableFrame::default();
-        let status =
-            evaluate_frame_including_hidden(snapshot.snapshot.document(), requested, &mut frame);
+        let status = evaluate_observation_frame(
+            snapshot.snapshot.document(),
+            requested,
+            &mut frame,
+            rig_pose.as_mut(),
+            None,
+        );
         if !status.is_ok() {
             return Err(ObservationError {
                 code: status.code,
@@ -394,6 +433,7 @@ impl ObservationInput {
             frame,
             ObservationSource::Parameters,
             quality,
+            rig_pose,
         )
     }
 
@@ -412,6 +452,16 @@ impl ObservationInput {
         preview: &MotionPreview,
         quality: bool,
     ) -> Result<Self, ObservationError> {
+        Self::capture_motion(snapshot, preview, quality, false)
+    }
+
+    pub fn capture_motion(
+        snapshot: &SourcedSnapshot,
+        preview: &MotionPreview,
+        quality: bool,
+        bones: bool,
+    ) -> Result<Self, ObservationError> {
+        let mut rig_pose = bones.then(EvaluatedRigPose::default);
         if preview.source_identity() != Some(snapshot.source)
             || !preview.matches_document(snapshot.snapshot.document())
         {
@@ -428,7 +478,7 @@ impl ObservationInput {
             .map(|(id, value)| (id.clone(), *value))
             .collect();
         let mut frame = preview
-            .evaluate_drawables_including_hidden()
+            .evaluate_observation(rig_pose.as_mut(), None)
             .map_err(|error| ObservationError {
                 code: "ANIMATION_EVALUATION".into(),
                 message: error.to_string(),
@@ -448,6 +498,7 @@ impl ObservationInput {
                 snapshot: Box::new(preview.snapshot().clone()),
             },
             quality,
+            rig_pose,
         )
     }
 
@@ -457,6 +508,7 @@ impl ObservationInput {
         frame: DrawableFrame,
         source: ObservationSource,
         quality: bool,
+        rig_pose: Option<EvaluatedRigPose>,
     ) -> Result<Self, ObservationError> {
         let provenance = snapshot.source;
         let document = snapshot.snapshot.document();
@@ -581,7 +633,9 @@ impl ObservationInput {
             } else {
                 None
             },
+            rig_pose,
             resources: snapshot.snapshot.resources().clone(),
+            document: document.clone(),
             provenance,
             content_id,
             document_id: document.id().to_owned(),

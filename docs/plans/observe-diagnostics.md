@@ -1,6 +1,6 @@
 # SDK Observe 观察与诊断方案
 
-状态为设计草案。首版从弯肘模型入手，让脚本读出肘、腕的位置，并在袖口图上标出同一条骨链。完整方案还要回答袖口被哪一层遮住、哪组绑定使它变形、编辑前后哪里发生了变化，以及动画的哪些时刻值得复查。CPU 数值查询走 `session.samples()`，需要合成语义的诊断走 GPU `session.observe()`。两张已生成图像的比较可在客户端完成。
+本方案在 `codex/observe-diagnostics` worktree 中实施。脚本现在可以读出肘、腕的位置，并在袖口图上标出同一条骨链。其余诊断用于定位袖口的遮挡层、变形绑定、编辑前后的变化和需要复查的动画时刻。CPU 数值查询走 `session.samples()`，需要合成语义的诊断走 GPU `session.observe()`。两张已生成图像的比较可在客户端完成。
 
 ## 当前能力与缺口
 
@@ -18,11 +18,25 @@
 | 两次编辑改到了哪里？ | 可用固定 ROI 各出一张 PNG。逐三角形的质量指标以同一来源的默认姿态为基准。 | 比较指定参考与当前结果，生成并排图、洋葱皮、差异热图、变化范围和分区指标，也能把多帧排成拼图。 |
 | 两个采样点之间有没有坏帧？ | 目前只检查调用方指定的姿态或时间点。 | 在给定参数或时间区间内自动补采样，返回异常样本、已检查范围和剩余不确定区间。 |
 
-骨骼能力按 P0–P2 交付。下文的通用诊断分别说明像素归属、取景、形变追踪和比较怎样接入这两个入口。以上新增能力均为提案。[空间查询](../../crates/zipzi-contract/src/spatial.rs) · [当前观察视图](../../crates/zipzi-contract/src/observation.rs) · [质量指标与源纹理覆盖](../../crates/zipzi-contract/src/authoring/sampling_quality.rs)
+骨骼能力按 P0–P2 交付。下文的通用诊断分别说明像素归属、取景、形变追踪和比较怎样接入这两个入口。表中“已有依据”指盘点时的基线。当前 worktree 的实现入口与限制如下。[空间查询](../../crates/zipzi-contract/src/spatial.rs) · [当前观察视图](../../crates/zipzi-contract/src/observation.rs) · [质量指标与源纹理覆盖](../../crates/zipzi-contract/src/authoring/sampling_quality.rs)
+
+## 实现入口
+
+| 问题 | 当前调用 | 返回结果与边界 |
+| --- | --- | --- |
+| 骨链、关节和姿态 | `SampleRequest.bones`、`ObservationView.bones` | CPU 返回骨骼记录。PNG 支持骨架、局部轴、名称、隐藏和未激活过滤。帧头记录选中数和图层设置。 |
+| 权重和变形过程 | `ObservationView.skin_weights`、`SampleSkinWeights(trace=True)` | 逐骨热图附统计摘要。顶点按请求顺序返回最终位置和所有影响项。追踪另给基形、普通关键形态、BlendShape、蒙皮与 deform 后、父空间后的选中位置和实际 Glue 步骤。 |
+| 骨段命中、取景和约束 | `SpatialQueryBoneHits`、`SpatialQueryBoneBounds`、`SpatialQueryBoneConstraints` | 在 `frames[i].spatial` 按请求顺序返回结果。约束包含实际目标、路径成员和本帧有效通道。 |
+| 隔离、像素和控制笼 | `ObservationDiagnostics(isolate=…, pixels=…, deformers=…)` | 支持按 Mesh 或 Part 隔离、半开矩形查询和控制笼叠加。普通 source-over 返回区域可见像素的逐行区间 `[y, x0, x1)`。复杂混合或 Offscreen 返回支持状态，可用 `without_mesh` 测量色差。 |
+| 固定取景与逐帧跟随 | `zipzi.inspection.observe_framed` | 几何取景适用于 Mesh、Part、骨链。Mesh 和 Part 也可用 `visible_region` 限定初始视图内的可见像素测量区域。 |
+| 图像和几何对比 | `compare_packets`、`montage`、`geometry_samples`、`compare_geometry` | 支持指定参考、ROI 配准、alpha 与背景色差、可见轮廓分区、分页拼图、顶点位移与三角形拓扑检查。图像处理使用可选依赖 `zipzi[inspection]`。 |
+| 动画和参数路径 | `scan_interval` | 用单帧输入函数描述路径，可传入已知关键位置和图像指标。结果含采样值、触发项、最坏样本、剩余细分区间与停止原因。 |
+
+像素探测的一次调用接受一个区域。单帧最多测量 65,536 个区域像素、64 次额外渲染及 64,000,000 个额外渲染像素，轮廓最多 16,384 条扫描线区间。各层覆盖值取自隔离渲染的 RGBA8 读回，剩余贡献以该精度计算。完整结果仍受 Job 和帧头字节预算约束。复杂合成可读取最终 RGBA 与禁用 Mesh 后的差异。来源或 Draft 序号在多次调用之间变化时，调用会按 Runtime 现有规则返回错误。取景遇到单点或单轴范围时，对退化轴各补 0.5 个模型单位。区间扫描每个位置提交一个单帧任务，按预算在任务之间响应取消。下方验收矩阵保留跨设备及复杂模型的复验场景。
 
 ## P0　同帧姿态和骨架图
 
-为 `SampleRequest` 增加可选的 `bones: BoneSelection`，为 `ObservationView` 增加可选的 `bones: BoneOverlay`。两个入口接受同一种骨骼选择，继续使用既有 `SampleInput`、Published 或 Draft 来源以及帧序号。数值采样可独立运行在 CPU 宿主。以下是拟议的 Python 调用。
+为 `SampleRequest` 增加可选的 `bones: BoneSelection`，为 `ObservationView` 增加可选的 `bones: BoneOverlay`。两个入口接受同一种骨骼选择，继续使用既有 `SampleInput`、Published 或 Draft 来源以及帧序号。数值采样可独立运行在 CPU 宿主。以下调用可在支持 GPU 观察的宿主运行。
 
 ```python
 import json
@@ -66,6 +80,10 @@ with session.observe(pose, view, source=source) as job:
 ## P1　单骨权重与顶点明细
 
 `ObservationView.skin_weights` 指定一个 `mesh_id` 和一个 `bone_id`。按稳定顶点 ID 关联创作绑定与当前求值位置，对同顶点、同骨的所有 influence 求和，再在当前三角形内插值着色。色标固定为 0–1，超出色标的正值饱和显示，数值结果保留原值。默认图层从下至上依次为模型、权重、拓扑、骨架，可在袖口线框上同时读到顶点 ID 和骨段位置。[蒙皮数据结构](../../crates/zipzi-contract/src/skeleton.rs) · [权重求值](../../crates/zipzi-core/src/skeleton/skinning.rs)
+
+**图像和数值共用同一来源。** 调用为 `ObservationView(..., skin_weights=ObservationSkinWeights(mesh_id=mesh, bone_id=bone))`。每一帧的 PNG 都在最终网格位置画单骨热图，固定色标从蓝（0）到红（1）。帧头的 `skin_weights` 摘要返回 Mesh ID、Bone ID、绑定类型、直接空间父骨 ID（如有）、顶点总数、正权重顶点数及按骨汇总后的原始最小值和最大值。空的或没有显式蒙皮权重的网格使用空范围；刚性父骨通过绑定类型表达。可见状态与绑定权重分开报告，隐藏网格默认只给摘要。摘要不重复整张绑定表。
+
+脚本要读取精确数值时，以同一 `source` 和 `SampleInput` 调用 `SampleRequest(..., skin_weights=SampleSkinWeights(mesh_id=mesh, vertex_ids=(vertex_id,)))`。按请求顺序返回顶点 ID、本帧模型空间坐标和全部原始影响项。热图的顶点值可以用同骨影响项的原始权重之和复算。未知 Mesh、Bone 或顶点 ID 返回明确错误，省略选项保持原有包格式。
 
 给 `samples()` 增加按 Mesh 和一组稳定顶点 ID 查询绑定明细的能力。结果包括本帧最终顶点位置，以及原始顺序的 `influence_id`、`bone_id`、`bind_local` 和 `weight`。权重图上的 0 既可能对应缺项，也可能对应已有局部绑定点的显式零权重项。绑定明细应保留原始稀疏布局，只返回实际存在的项，包括零权重项、同骨多项及四项以上的绑定。这能解释两个顶点刷到相同权重后为何产生不同位移。直接挂在骨骼空间下的刚性 Mesh 标记为 `rigid_parent` 并返回父骨 ID。其余无蒙皮记录的 Mesh 标记为 `unweighted`。分类依据是几何绑定与空间父级，Slot 或树中的组织归属单独读取。
 
@@ -119,6 +137,14 @@ with session.observe(pose, view, source=source) as job:
 4. **通用诊断按依赖交付。** 基于现有帧包先做几何自动取景、图像比较和多帧展示。控制笼复用同帧变形器数据，逐顶点追踪与 P1 共用稳定顶点选择。隔离渲染和像素查询共用遮罩及 Offscreen 依赖，再接按可见轮廓取景与分区比较。区间扫描先使用 CPU 几何指标，待参考图比较就绪后增加图像指标。
 5. **沿用 Job 预算。** 像素探测按点数或区域像素数计费，隔离和色差重渲染计入渲染次数。追踪按选中顶点和实际记录数计费，区间扫描记录总样本数。少量摘要进入结果元数据，大面积掩码和稠密追踪明细使用有界的 Job Blob。结果记录实际诊断选项、算法版本和来源，普通帧包继续使用现有解码方式。
 
+## 已执行的验证
+
+已通过 Python SDK 全量测试、独立安装的 Connected 客户端测试、Observe 的捕获与 GPU 用例，以及 Runtime 的冻结来源和取消回归。macOS 上的原生 Metal 门禁包含 16 项观察验收。切换到 wgpu 后，3 项 Runtime 观察测试和独立安装客户端的 30 项 Connected 生命周期测试同样通过。Windows 原生 D3D11 后端尚待实机复验。
+
+在 macOS Metal 上通过 Python Local 和 Connected 两条路径验证了无 Mesh 骨架、镜像与零长度骨、冻结 Draft、IK 混合归零、路径成员切换、骨骼物理开关与重放。权重用例包含同骨多项、零权重、五条影响项、无蒙皮和刚性父骨，并按像素中心的重心坐标核对了 PNG 的 RGBA。
+
+通用诊断用例覆盖半透明层叠加、遮罩源单独保留、反转遮罩、嵌套 Offscreen、加色混合的色差、两种取景方式、控制笼与 Glue 的求值位置、参考比较和分页拼图。区间用例在两个健康端点之间设置一次翻折，核对中点的关键形态插值、异常分数和预算耗尽后的剩余区间。以下矩阵同时作为其他后端的复验依据。
+
 ## 验收
 
 | 阶段与场景 | 通过条件 |
@@ -127,7 +153,7 @@ with session.observe(pose, view, source=source) as job:
 | P0　弯肘与 ROI | 用上臂长 2、前臂长 1 的测试模型，将前臂在肘部旋转 90°。上臂从原点沿 +X 时，预期肘在 `(2, 0)`、腕在 `(2, 1)`。数值结果与预期相符，投影点落在关节像素内。改变 ROI 和输出宽高比后复查。 |
 | P0　播放、约束与边界 | 覆盖骨骼参数关键形态、动作混合、IK、启用骨骼物理的重放。逐帧对照同次求值的蒙皮几何。另测镜像父级、零长度骨、显示隐藏和 Skin 未激活四种情况。 |
 | P0/P1　来源与成本 | Draft 中改变骨长或绑定后提交观察，再推进或取消 Draft。已提交 Job 对应原来源。分别检查取消和超限后的预算释放，以及默认请求的输出和捕获开销。 |
-| P1　袖口多重绑定 | 同一顶点给前臂两条权重 0.15、0.25 的 influence，保留不同 ID 与绑定点。顶点明细返回两项，热图顶点值为 0.40。刚性绑定、零权重和未蒙皮模型分别覆盖。 |
+| P1　袖口多重绑定 | 同一顶点给前臂两条权重 0.15、0.25 的 influence，保留不同 ID 与绑定点。顶点明细返回两项，热图顶点值为 0.40。将同一套数据通过 Local 和 Connected 读取，核对帧头的原始权重范围、正权重顶点数和当前姿态坐标。刚性绑定、零权重和未蒙皮模型分别覆盖。 |
 | P2　命中与追踪 | 重叠和零长度骨命中顺序可重复。对 IK 开关、路径成员切换和混合通道归零逐帧核对追踪记录。 |
 | 像素归属与面积 | 用有透明孔洞的前景覆盖纯色背景。孔内命中背景，孔外遮挡关系正确。将前景改为半透明后两层均返回。再测反转遮罩、嵌套 Offscreen 和读取目标颜色的混合模式，分别核对可见面积、支持状态与重渲染色差。 |
 | 部件隔离与跟拍 | 将移动袖口置于有遮罩的 Part，旁边放一件无关部件。隔离图只显示袖口和正确的裁切边缘。固定视野各帧映射一致，跟随视野把袖口纳入画面，目标消失的帧有明确状态。 |
@@ -136,4 +162,4 @@ with session.observe(pose, view, source=source) as job:
 | 参考姿态与拓扑 | 对同一三角形指定两个非默认姿态，核对已知位移与边长变化。在参考版本中换掉一个顶点 ID 后，报告该 Mesh 无法逐顶点对应。 |
 | 区间扫描 | 构造端点正常、中点翻折的动作和参数路径，要求输出异常位置及触发指标。另用紧预算覆盖提前停止，报告能指出实际采样点和未检查的区间。 |
 
-数值部分以 Core 的骨骼集成用例和 Runtime 采样为起点。图像部分扩充 Runtime 的 `observation` 目标与 Python 的 `--observation` 门禁，在 Local 和 Connected 两种宿主路径对照数值、视图映射和 PNG。[现有骨骼用例](../../crates/zipzi-core/tests/skeletal_rig.rs) · [Runtime 观察用例](../../crates/zipzi-runtime/tests/observation.rs) · [Python 观察用例](../../crates/zipzi-python/tests/test_kernel.py)
+数值部分以 Core 的骨骼集成用例和 Runtime 采样为起点。图像部分扩充 Runtime 的 `observation` 目标与 Python 的 `--observation` 门禁，在 Local 和 Connected 两种宿主路径对照数值、视图映射和 PNG。[现有骨骼用例](../../crates/zipzi-core/tests/skeletal_rig.rs) · [Runtime 观察用例](../../crates/zipzi-runtime/tests/observation.rs) · [Python 观察用例](../../crates/zipzi-python/tests/observation_cases.py)

@@ -39,6 +39,18 @@ pub enum SampleInput {
         stabilized_start: bool,
     },
 }
+/// Read full authored influences and evaluated positions of selected vertices in request order.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct SampleSkinWeights {
+    pub mesh_id: String,
+    /// Stable authoring vertex IDs, not array offsets.
+    pub vertex_ids: Vec<u32>,
+    /// Capture intermediate positions and active keyform samples for these vertices.
+    #[serde(default)]
+    pub trace: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(deny_unknown_fields)]
 pub struct SampleRequest {
@@ -47,6 +59,10 @@ pub struct SampleRequest {
     pub queries: Vec<crate::spatial::SpatialQuery>,
     #[serde(default)]
     pub quality: bool,
+    #[serde(default)]
+    pub skin_weights: Option<SampleSkinWeights>,
+    #[serde(default)]
+    pub bones: Option<crate::observation::BoneSelection>,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]

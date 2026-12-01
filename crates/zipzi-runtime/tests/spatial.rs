@@ -80,6 +80,8 @@ fn request(input: SampleInput, queries: Vec<Q>) -> SampleRequest {
         input,
         queries,
         quality: false,
+        skin_weights: None,
+        bones: None,
     }
 }
 fn parameters(count: usize) -> SampleInput {

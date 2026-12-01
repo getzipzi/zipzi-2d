@@ -1,0 +1,566 @@
+"""Diagnostics over frozen Session jobs and observation packets."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
+from io import BytesIO
+import json
+import math
+from typing import Any, TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
+
+from . import values as v
+from ._kernel import Job, Session
+from .docs.recipes import observation_packets, read_all
+
+type Packet = tuple[Mapping[str, Any], bytes]
+type Bounds = tuple[float, float, float, float]
+
+
+def _payload(job: Job[Any]) -> bytes:
+    with job:
+        job.wait()
+        with job.blob() as blob:
+            return read_all(blob)
+
+
+def _one(pose: v.SampleInput, index: int) -> v.SampleInput:
+    if isinstance(pose, v.SampleInputAnimation):
+        return replace(pose, times=(pose.times[index],))
+    if isinstance(pose, v.SampleInputParameters):
+        return replace(pose, values=(pose.values[index],))
+    raise ValueError("Unsupported pose type")
+
+
+def observe_framed(
+    session: Session,
+    pose: v.SampleInput,
+    view: v.ObservationView,
+    query: v.SpatialQueryBounds | v.SpatialQueryBoneBounds,
+    *,
+    follow: bool = False,
+    fallback: Bounds | None = None,
+    source: v.QuerySource | None = None,
+    visible_region: tuple[int, int, int, int] | None = None,
+) -> Iterator[tuple[dict[str, Any], Packet | None]]:
+    """Yield (framing status, packet or None). Padding and aspect come from view."""
+    source = session.source if source is None else source
+    request = v.SampleRequest(input=pose, queries=(query,))
+    frames = json.loads(_payload(session.samples(request, source=source)))["frames"]
+    boxes: list[Bounds | None] = []
+    reasons: list[str | None] = []
+    for index, frame in enumerate(frames):
+        result = frame["spatial"][0]["value"]
+        if isinstance(query, v.SpatialQueryBounds):
+            if visible_region is None:
+                boxes.append(result["model_bounds"])
+                reasons.append(result.get("empty_reason"))
+            else:
+                options = replace(
+                    view.diagnostics or v.ObservationDiagnostics(),
+                    pixels=v.ObservationPixels(region=visible_region, threshold=1),
+                )
+                (packet,) = observation_packets(
+                    _payload(
+                        session.observe(
+                            _one(pose, index),
+                            replace(view, diagnostics=options),
+                            source=source,
+                        )
+                    )
+                )
+                header = packet[0]
+                probe = header["diagnostics"]["pixels"]
+                if probe["attribution"] != "source_over":
+                    raise ValueError("Visible framing requires source-over attribution")
+                mesh_ids = set(result["mesh_ids"])
+                included = [
+                    layer["bounds"]
+                    for layer in probe["layers"]
+                    if layer["mesh_id"] in mesh_ids and layer["bounds"]
+                ]
+                if included:
+                    ox, oy = header["view"]["offset"]
+                    s = header["view"]["scale"]
+                    boxes.append(
+                        (
+                            (min(b[0] for b in included) - ox) / s,
+                            (oy - max(b[3] for b in included)) / s,
+                            (max(b[2] for b in included) - ox) / s,
+                            (oy - min(b[1] for b in included)) / s,
+                        )
+                    )
+                    reasons.append(None)
+                else:
+                    boxes.append(None)
+                    reasons.append("no_visible_pixels_in_region")
+        else:
+            if visible_region is not None:
+                raise ValueError("Visible framing requires mesh or Part targets")
+            boxes.append(result)
+            reasons.append(None if result else "empty_selection")
+    valid = [b for b in boxes if b is not None]
+    union = (
+        (
+            min(b[0] for b in valid),
+            min(b[1] for b in valid),
+            max(b[2] for b in valid),
+            max(b[3] for b in valid),
+        )
+        if valid
+        else None
+    )
+    previous = None
+    for index, box in enumerate(boxes):
+        target = box if follow else union
+        status = "follow" if follow else "fixed"
+        if target is None:
+            target = previous or fallback
+            status = "previous" if previous else "fallback" if fallback else "empty"
+        framing = dict(
+            index=index, status=status, empty_reason=reasons[index], bounds=box
+        )
+        if target is None:
+            yield framing, None
+            continue
+        l, t, r, b = target
+        # A point or a line needs positive extent on both axes for ObservationView.
+        roi = (
+            l - 0.5 if l == r else l,
+            t - 0.5 if t == b else t,
+            r + 0.5 if l == r else r,
+            b + 0.5 if t == b else b,
+        )
+        previous = roi
+        (packet,) = observation_packets(
+            _payload(
+                session.observe(
+                    _one(pose, index), replace(view, roi=roi), source=source
+                )
+            )
+        )
+        yield framing, packet
+
+
+def _display(
+    packet: Packet, background: tuple[int, int, int]
+) -> tuple[PillowImage, PillowImage, str | None]:
+    from PIL import Image, ImageChops, ImageOps
+
+    header, png = packet
+    with Image.open(BytesIO(png), formats=("PNG",)) as source:
+        if source.width > 4096 or source.height > 4096:
+            raise ValueError("Observation exceeds 4096 pixels per side")
+        if (
+            header.get("width", source.width),
+            header.get("height", source.height),
+        ) != source.size:
+            raise ValueError("PNG extent differs from header")
+        rgba = source.convert("RGBA")
+    alpha = rgba.getchannel("A")
+    mode = header.get(
+        "alpha_mode", "premultiplied" if "input_sha256" in header else None
+    )
+    if mode not in ("premultiplied", "straight", None):
+        raise ValueError("Unknown alpha representation")
+    rgb = rgba.convert("RGB")
+    if mode != "premultiplied":
+        rgb = Image.composite(rgb, Image.new("RGB", rgb.size), alpha)
+    backdrop = Image.composite(
+        Image.new("RGB", rgb.size, background),
+        Image.new("RGB", rgb.size),
+        ImageOps.invert(alpha),
+    )
+    return ImageChops.add(rgb, backdrop), alpha, mode
+
+
+def _png(image: PillowImage) -> bytes:
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def compare_packets(
+    reference: Packet,
+    current: Packet,
+    *,
+    background: tuple[int, int, int] = (255, 255, 255),
+    region: tuple[int, int, int, int] | None = None,
+    visible_runs: Iterable[tuple[int, int, int]] | None = None,
+    threshold: int = 0,
+) -> dict[str, Any]:
+    """Compare registered images. Regions and contour runs use exclusive upper bounds."""
+    from PIL import Image, ImageChops, ImageDraw, ImageOps
+
+    if not 0 <= threshold <= 255:
+        raise ValueError("threshold must be in 0..255")
+    a, aa, am = _display(reference, background)
+    b, ba, bm = _display(current, background)
+    strip = Image.new("RGB", (a.width + b.width, max(a.height, b.height)), background)
+    strip.paste(a, (0, 0))
+    strip.paste(b, (a.width, 0))
+    result = dict(
+        reference=reference[0],
+        current=current[0],
+        background=background,
+        side_by_side=_png(strip),
+    )
+    mapping = reference[0].get("view")
+    if (
+        not mapping
+        or any(mapping.get(k) is None for k in ("roi", "offset", "scale"))
+        or mapping != current[0].get("view")
+        or a.size != b.size
+        or am is None
+        or bm is None
+    ):
+        return dict(result, status="registration_required")
+    diff = ImageChops.difference(a, b)
+    rgb_delta = ImageChops.lighter(
+        ImageChops.lighter(diff.getchannel("R"), diff.getchannel("G")),
+        diff.getchannel("B"),
+    )
+    alpha_delta = ImageChops.difference(aa, ba)
+    strength = ImageChops.lighter(rgb_delta, alpha_delta)
+    mask = Image.new("L", a.size, 255 if region is None and visible_runs is None else 0)
+    painter = ImageDraw.Draw(mask)
+    if region is not None:
+        l, t, r, bot = region
+        if not (0 <= l < r <= a.width and 0 <= t < bot <= a.height):
+            raise ValueError("Region outside image")
+        painter.rectangle((l, t, r - 1, bot - 1), fill=255)
+    if visible_runs is not None:
+        if region is not None:
+            raise ValueError("Choose a rectangle or visible runs")
+        for y, l, r in visible_runs:
+            if not (0 <= y < a.height and 0 <= l < r <= a.width):
+                raise ValueError("Invalid contour run")
+            painter.line((l, y, r - 1, y), fill=255)
+
+    def measure(
+        channel: PillowImage, partition: PillowImage | None = None
+    ) -> dict[str, Any]:
+        # A byte lookup table matches the 8-bit input and avoids optional NumPy typing.
+        changed = Image.frombytes(
+            "L",
+            channel.size,
+            channel.tobytes().translate(
+                bytes(255 if x > threshold else 0 for x in range(256))
+            ),
+        )
+        if partition is not None:
+            changed = ImageChops.multiply(changed, partition)
+        return dict(count=changed.histogram()[255], bounds=changed.getbbox())
+
+    return dict(
+        result,
+        status="registered",
+        threshold=threshold,
+        changed=measure(strength),
+        alpha=measure(alpha_delta),
+        color=measure(rgb_delta),
+        inside=measure(strength, mask),
+        outside=measure(strength, ImageOps.invert(mask)),
+        onion=_png(Image.blend(a, b, 0.5)),
+        heatmap=_png(ImageOps.colorize(strength, "black", "red")),
+    )
+
+
+def montage(
+    packets: Iterable[tuple[str, Packet]],
+    *,
+    columns: int = 4,
+    rows: int = 4,
+    cell: tuple[int, int] = (192, 160),
+    background: tuple[int, int, int] = (255, 255, 255),
+) -> Iterator[bytes]:
+    """Yield PNG pages in input order, including the supplied label and actual view."""
+    from PIL import Image, ImageDraw
+    from itertools import islice
+
+    w, h = cell
+    if min(columns, rows, w, h) < 1 or w * columns > 4096 or (h + 36) * rows > 4096:
+        raise ValueError("Invalid montage dimensions")
+    items = iter(packets)
+    while page := list(islice(items, columns * rows)):
+        image = Image.new(
+            "RGB", (w * columns, (h + 36) * math.ceil(len(page) / columns)), background
+        )
+        for i, (label, packet) in enumerate(page):
+            picture, _, _ = _display(packet, background)
+            picture.thumbnail((w, h))
+            x, y = i % columns * w, i // columns * (h + 36)
+            tile = Image.new("RGB", (w, h + 36), background)
+            tile.paste(picture, (0, 0))
+            text = ImageDraw.Draw(tile)
+            text.text((1, h), label, fill="black")
+            text.text(
+                (1, h + 16), str(packet[0].get("view", {}).get("roi", "")), fill="black"
+            )
+            image.paste(tile, (x, y))
+        yield _png(image)
+
+
+def scan_interval(
+    session: Session,
+    at: Callable[[float], v.SampleInput],
+    start: float,
+    end: float,
+    *,
+    budget: int = 32,
+    known: Sequence[float] = (),
+    max_stretch: float = 2.0,
+    min_step: float = 0.0,
+    track_vertices: v.SampleSkinWeights | None = None,
+    max_deviation: float = 1.0,
+    source: v.QuerySource | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
+    image_metric: Callable[[Session, v.SampleInput, v.QuerySource], float]
+    | None = None,
+) -> dict[str, Any]:
+    """Scan one-pose inputs on a parameter path or replay timeline. Image scores >=1 trigger refinement."""
+    from heapq import heappush, heappop
+
+    if not (
+        math.isfinite(start)
+        and math.isfinite(end)
+        and start < end
+        and math.isfinite(end - start)
+        and math.isfinite(max_deviation)
+        and max_deviation > 0
+        and 2 <= budget <= 4096
+        and math.isfinite(min_step)
+        and min_step >= 0
+        and math.isfinite(max_stretch)
+        and max_stretch > 0
+    ):
+        raise ValueError("Invalid interval, budget or thresholds")
+    source = session.source if source is None else source
+    points = sorted({start, end, *known})
+    if any(not math.isfinite(t) or t < start or t > end for t in points):
+        raise ValueError("Known positions must lie in the interval")
+    if track_vertices is not None and len(track_vertices.vertex_ids) * budget > 262144:
+        raise ValueError("Vertex tracking exceeds 262144 sampled positions")
+    positions: dict[float, list[tuple[float, float]]] = {}
+    samples: dict[float, dict[str, Any]] = {}
+
+    def sample(t: float) -> None:
+        pose = at(t)
+        if not isinstance(pose, (v.SampleInputAnimation, v.SampleInputParameters)):
+            raise ValueError("Unsupported pose type")
+        values = pose.times if isinstance(pose, v.SampleInputAnimation) else pose.values
+        if len(values) != 1:
+            raise ValueError("Each scan input must select one pose")
+        (frame,) = json.loads(
+            _payload(
+                session.samples(
+                    v.SampleRequest(
+                        input=pose, quality=True, skin_weights=track_vertices
+                    ),
+                    source=source,
+                )
+            )
+        )["frames"]
+        if track_vertices is not None:
+            positions[t] = [
+                (vtx["position"]["x"], vtx["position"]["y"])
+                for vtx in frame["skin_weights"]["vertices"]
+            ]
+        quality = frame["quality"]
+        metrics = {
+            "flipped": sum(m["flipped_triangles"] for m in quality),
+            "collapsed": sum(m["degenerate_triangles"] for m in quality),
+            "stretch": max((m["max_edge_stretch"] or 0 for m in quality), default=0),
+        }
+        scores = {
+            "flipped": metrics["flipped"],
+            "collapsed": metrics["collapsed"],
+            "stretch": metrics["stretch"] / max_stretch,
+        }
+        if image_metric is not None:
+            score = float(image_metric(session, pose, source))
+            if not math.isfinite(score):
+                raise ValueError("Image score must be finite")
+            scores["image"] = score
+            metrics["image"] = score
+        samples[t] = dict(
+            position=t,
+            metrics=metrics,
+            score=max(scores.values()),
+            triggers=[k for k, v in scores.items() if v >= 1],
+        )
+
+    for t in dict.fromkeys([start, end, *points]):
+        if cancelled() or len(samples) >= budget:
+            break
+        sample(t)
+    heap: list[tuple[float, float, float, float]] = []
+    for lo, hi in zip(points, points[1:]):
+        heappush(heap, (-1.0, -(hi - lo), lo, hi))
+    while heap and len(samples) < budget and not cancelled():
+        _, _, lo, hi = heappop(heap)
+        mid = lo + (hi - lo) / 2
+        if hi - lo <= min_step or mid in (lo, hi):
+            continue
+        sample(mid)
+        if track_vertices is not None:
+            residual = max(
+                (
+                    math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2)
+                    for a, m, b in zip(
+                        positions[lo], positions[mid], positions[hi], strict=True
+                    )
+                ),
+                default=0.0,
+            )
+            samples[mid]["metrics"]["midpoint_deviation"] = residual
+            score = residual / max_deviation
+            samples[mid]["score"] = max(samples[mid]["score"], score)
+            if score >= 1:
+                samples[mid]["triggers"].append("midpoint_deviation")
+        severity = max(samples[t]["score"] for t in (lo, mid, hi))
+        if severity >= 1:
+            for a, b in ((lo, mid), (mid, hi)):
+                heappush(heap, (-severity, -(b - a), a, b))
+    reason = (
+        "cancelled"
+        if cancelled()
+        else "budget"
+        if heap or any(t not in samples for t in points)
+        else "criteria"
+    )
+    ordered = [samples[t] for t in sorted(samples)]
+    return dict(
+        source=source.to_wire(),
+        samples=ordered,
+        worst=max(ordered, key=lambda s: s["score"], default=None),
+        unresolved=sorted((a, b) for _, _, a, b in heap),
+        unvisited_known=[t for t in points if t not in samples],
+        stop_reason=reason,
+    )
+
+
+def geometry_samples(
+    session: Session, pose: v.SampleInput, *, source: v.QuerySource | None = None
+) -> list[dict[str, Any]]:
+    """Capture both evaluated geometry and its stable vertex table from the same source."""
+    source = session.source if source is None else source
+    payload = json.loads(
+        _payload(session.samples(v.SampleRequest(input=pose), source=source))
+    )
+    ids = sorted(
+        {
+            str(d["id"])
+            for frame in payload["frames"]
+            for d in frame["geometry"]["drawables"]
+        }
+    )
+    vertices: dict[str, tuple[int, ...]] = {}
+    for start in range(0, len(ids), 64):
+        addresses = tuple(
+            v.ObjectAddress(kind=v.ObjectKind.MESH, id=m)
+            for m in ids[start : start + 64]
+        )
+        for mesh in session.query(
+            v.QueryObjects(addresses=addresses), source=source
+        ).records(v.Mesh):
+            vertices[mesh.id] = mesh.vertex_ids
+    frames: list[dict[str, Any]] = []
+    for i, frame in enumerate(payload["frames"]):
+        meshes: dict[str, Any] = {}
+        for drawable in frame["geometry"]["drawables"]:
+            stable_ids = vertices[drawable["id"]]
+            indices = cast(list[int], drawable["indices"])
+            meshes[drawable["id"]] = dict(
+                positions={
+                    k: (p["x"], p["y"])
+                    for k, p in zip(stable_ids, drawable["positions"], strict=True)
+                },
+                triangles=[
+                    (
+                        stable_ids[indices[j]],
+                        stable_ids[indices[j + 1]],
+                        stable_ids[indices[j + 2]],
+                    )
+                    for j in range(0, len(indices), 3)
+                ],
+            )
+        frames.append(
+            dict(
+                source=payload["source"],
+                content=payload["content"],
+                index=i,
+                meshes=meshes,
+            )
+        )
+    return frames
+
+
+def compare_geometry(
+    reference: Mapping[str, Any], current: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Compare stable vertex identities and oriented triangle connectivity across two captures."""
+    from collections import Counter
+
+    def canonical(tri: Sequence[int]) -> tuple[int, int, int]:
+        a, b, c = tri
+        return min((a, b, c), (b, c, a), (c, a, b))
+
+    def area(pa: Sequence[float], pb: Sequence[float], pc: Sequence[float]) -> float:
+        return (
+            (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])
+        ) / 2
+
+    result: dict[str, Any] = {}
+    old = reference["meshes"]
+    new = current["meshes"]
+    for mesh in sorted(old.keys() | new.keys()):
+        if mesh not in old or mesh not in new:
+            result[mesh] = dict(status="added" if mesh in new else "removed")
+            continue
+        before, after = old[mesh]["positions"], new[mesh]["positions"]
+        tris = Counter(canonical(t) for t in old[mesh]["triangles"])
+        other = Counter(canonical(t) for t in new[mesh]["triangles"])
+        if before.keys() != after.keys() or tris != other:
+            result[mesh] = dict(
+                status="topology_changed",
+                removed_vertices=sorted(before.keys() - after.keys()),
+                added_vertices=sorted(after.keys() - before.keys()),
+                removed_triangles=list((tris - other).elements()),
+                added_triangles=list((other - tris).elements()),
+            )
+            continue
+        metrics: list[dict[str, Any]] = []
+        for tri in old[mesh]["triangles"]:
+            a, b, c = (before[k] for k in tri)
+            x, y, z = (after[k] for k in tri)
+            first, second = area(a, b, c), area(x, y, z)
+            edges = [
+                (math.dist(u, v), math.dist(p, q))
+                for u, v, p, q in ((a, b, x, y), (b, c, y, z), (c, a, z, x))
+            ]
+            metrics.append(
+                dict(
+                    vertex_ids=tri,
+                    reference_area=first,
+                    current_area=second,
+                    relative_area=second / first if first else None,
+                    flipped=first * second < 0,
+                    edge_ratios=[q / p if p else None for p, q in edges],
+                )
+            )
+        result[mesh] = dict(
+            status="matched",
+            displacement={
+                k: (after[k][0] - p[0], after[k][1] - p[1]) for k, p in before.items()
+            },
+            triangles=metrics,
+        )
+    return dict(
+        reference={k: reference[k] for k in ("source", "content", "index")},
+        current={k: current[k] for k in ("source", "content", "index")},
+        meshes=result,
+    )

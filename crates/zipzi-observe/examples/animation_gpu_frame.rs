@@ -71,6 +71,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         padding_model: 0.,
         topology: None,
         quality: false,
+        skin_weights: None,
+        bones: None,
+        diagnostics: None,
     };
     let mut observer = Observer::new(ObserverConfig {
         width: 128,

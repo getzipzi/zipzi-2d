@@ -73,6 +73,9 @@ pub fn render_project_preview(
             roi,
             topology: None,
             quality: false,
+            skin_weights: None,
+            bones: None,
+            diagnostics: None,
         },
     )?;
     check_capture(control)?;

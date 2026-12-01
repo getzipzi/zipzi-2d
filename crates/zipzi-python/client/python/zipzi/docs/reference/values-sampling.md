@@ -8,9 +8,14 @@ Import from `zipzi.values.sampling` or `zipzi.values`; both expose the same clas
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.BoneOverlay](values-sampling.md#zipzi-values-boneoverlay)
+- [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection)
 - [zipzi.values.ObservationContentIdentity](values-sampling.md#zipzi-values-observationcontentidentity)
 - [zipzi.values.ObservationContentIdentityPngSha256](values-sampling.md#zipzi-values-observationcontentidentitypngsha256)
 - [zipzi.values.ObservationContentIdentityRgba8Sha256](values-sampling.md#zipzi-values-observationcontentidentityrgba8sha256)
+- [zipzi.values.ObservationDiagnostics](values-sampling.md#zipzi-values-observationdiagnostics)
+- [zipzi.values.ObservationPixels](values-sampling.md#zipzi-values-observationpixels)
+- [zipzi.values.ObservationSkinWeights](values-sampling.md#zipzi-values-observationskinweights)
 - [zipzi.values.ObservationTexturePlan](values-sampling.md#zipzi-values-observationtextureplan)
 - [zipzi.values.ObservationTexturePlanning](values-sampling.md#zipzi-values-observationtextureplanning)
 - [zipzi.values.ObservationTexturePlanningReady](values-sampling.md#zipzi-values-observationtextureplanningready)
@@ -27,11 +32,51 @@ Import from `zipzi.values.sampling` or `zipzi.values`; both expose the same clas
 - [zipzi.values.SampleInputParameters](values-sampling.md#zipzi-values-sampleinputparameters)
 - [zipzi.values.SampleInputAnimation](values-sampling.md#zipzi-values-sampleinputanimation)
 - [zipzi.values.SampleRequest](values-sampling.md#zipzi-values-samplerequest)
+- [zipzi.values.SampleSkinWeights](values-sampling.md#zipzi-values-sampleskinweights)
 - [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
 - [zipzi.values.SpatialQueryBounds](values-sampling.md#zipzi-values-spatialquerybounds)
 - [zipzi.values.SpatialQueryHits](values-sampling.md#zipzi-values-spatialqueryhits)
+- [zipzi.values.SpatialQueryBoneBounds](values-sampling.md#zipzi-values-spatialquerybonebounds)
+- [zipzi.values.SpatialQueryBoneConstraints](values-sampling.md#zipzi-values-spatialqueryboneconstraints)
+- [zipzi.values.SpatialQueryBoneHits](values-sampling.md#zipzi-values-spatialquerybonehits)
 - [zipzi.values.TopologyOverlay](values-sampling.md#zipzi-values-topologyoverlay)
 - [zipzi.values.TopologyThresholds](values-sampling.md#zipzi-values-topologythresholds)
+
+<a id="zipzi-values-boneoverlay"></a>
+
+## zipzi.values.BoneOverlay
+
+```python
+class BoneOverlay(Value)
+```
+
+Draw the sampled skeleton over the same view as the artwork.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` |  |
+| `labels` | `bool` | `false` |  |
+| `axes` | `bool` | `false` |  |
+| `skeleton_only` | `bool` | `false` |  |
+| `include_hidden` | `bool` | `false` |  |
+| `include_inactive` | `bool` | `false` |  |
+
+Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection)
+
+<a id="zipzi-values-boneselection"></a>
+
+## zipzi.values.BoneSelection
+
+```python
+class BoneSelection(Value)
+```
+
+Select bones in authored order. Omit IDs for all bones; an empty selection selects none.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `ids` | `tuple[str, ...] \| None` | `null` (`None`) |  |
+| `include_descendants` | `bool` | `false` |  |
 
 <a id="zipzi-values-observationcontentidentity"></a>
 
@@ -77,6 +122,56 @@ Domain-separated digest of source dimensions and straight RGBA8 pixels.
 | `hash` | `str` | Required | Domain-separated hash including dimensions and pixel conventions. |
 
 Related: [zipzi.values.ObservationContentIdentity](values-sampling.md#zipzi-values-observationcontentidentity)
+
+<a id="zipzi-values-observationdiagnostics"></a>
+
+## zipzi.values.ObservationDiagnostics
+
+```python
+class ObservationDiagnostics(Value)
+```
+
+Optional diagnostic passes in the frozen frame's output coordinates.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `isolate` | `tuple[common.ObjectTarget, ...] \| None` | `null` (`None`) | Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork. |
+| `deformers` | `tuple[str, ...]` | `[]` | Draw evaluated Warp grids and Rotation bases for these deformer IDs. |
+| `pixels` | `ObservationPixels \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget), [zipzi.values.ObservationPixels](values-sampling.md#zipzi-values-observationpixels)
+
+<a id="zipzi-values-observationpixels"></a>
+
+## zipzi.values.ObservationPixels
+
+```python
+class ObservationPixels(Value)
+```
+
+Inspect a half-open pixel rectangle before drawing any diagnostic overlays.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `region` | `tuple[int, ...]` | Required | [left,top,right,bottom] inside the viewport. Use a 1x1 region for picking. |
+| `threshold` | `int` | Required | Minimum positive remaining alpha contribution, in 8-bit units. |
+| `without_mesh` | `str \| None` | `null` (`None`) | Optionally measure the RGBA change from suppressing this mesh's color draw. |
+
+<a id="zipzi-values-observationskinweights"></a>
+
+## zipzi.values.ObservationSkinWeights
+
+```python
+class ObservationSkinWeights(Value)
+```
+
+Single-bone authored weights painted over one mesh in its evaluated pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh_id` | `str` | Required | Stable mesh object ID. |
+| `bone_id` | `str` | Required | Stable bone object ID; a valid bone with no influence has zero weight. |
+| `include_hidden` | `bool` | `false` | Paint even when the mesh is hidden, disabled or fully transparent. |
 
 <a id="zipzi-values-observationtextureplan"></a>
 
@@ -265,8 +360,11 @@ Output dimensions and Y-up model-space region for GPU observation.
 | `padding_model` | `float` | `0.0` | Nonnegative padding around the ROI in model units; aspect ratio is preserved. |
 | `topology` | `TopologyOverlay \| None` | `null` (`None`) | Optional topology overlay in the same frozen Source and ROI mapping. It ignores<br>masks and occlusion; None preserves the ordinary GPU image. |
 | `quality` | `bool` | `false` | Include per-mesh evaluated quality and approximate source-alpha coverage.<br>Uses default parameters of the same source as reference; checks requested frames only. |
+| `skin_weights` | `ObservationSkinWeights \| None` | `null` (`None`) | Paint selected bind weights below topology. The frame header carries exact aggregate statistics. |
+| `bones` | `BoneOverlay \| None` | `null` (`None`) |  |
+| `diagnostics` | `ObservationDiagnostics \| None` | `null` (`None`) |  |
 
-Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.TopologyOverlay](values-sampling.md#zipzi-values-topologyoverlay)
+Related: [zipzi.values.BoneOverlay](values-sampling.md#zipzi-values-boneoverlay), [zipzi.values.ObservationDiagnostics](values-sampling.md#zipzi-values-observationdiagnostics), [zipzi.values.ObservationSkinWeights](values-sampling.md#zipzi-values-observationskinweights), [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.TopologyOverlay](values-sampling.md#zipzi-values-topologyoverlay)
 
 <a id="zipzi-values-parameteractivation"></a>
 
@@ -349,8 +447,26 @@ SampleRequest contract value.
 | `input` | `SampleInput` | Required |  |
 | `queries` | `tuple[SpatialQuery, ...]` | `[]` |  |
 | `quality` | `bool` | `false` |  |
+| `skin_weights` | `SampleSkinWeights \| None` | `null` (`None`) |  |
+| `bones` | `BoneSelection \| None` | `null` (`None`) |  |
 
-Related: [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput), [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
+Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput), [zipzi.values.SampleSkinWeights](values-sampling.md#zipzi-values-sampleskinweights), [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
+
+<a id="zipzi-values-sampleskinweights"></a>
+
+## zipzi.values.SampleSkinWeights
+
+```python
+class SampleSkinWeights(Value)
+```
+
+Read full authored influences and evaluated positions of selected vertices in request order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh_id` | `str` | Required |  |
+| `vertex_ids` | `tuple[int, ...]` | Required | Stable authoring vertex IDs, not array offsets. |
+| `trace` | `bool` | `false` | Capture intermediate positions and active keyform samples for these vertices. |
 
 <a id="zipzi-values-spatialquery"></a>
 
@@ -362,7 +478,7 @@ class SpatialQuery(Value)
 
 CPU geometric queries; masks, textures and occlusion are not pixel-tested.
 
-Variants: [SpatialQueryBounds](values-sampling.md#zipzi-values-spatialquerybounds), [SpatialQueryHits](values-sampling.md#zipzi-values-spatialqueryhits)
+Variants: [SpatialQueryBounds](values-sampling.md#zipzi-values-spatialquerybounds), [SpatialQueryHits](values-sampling.md#zipzi-values-spatialqueryhits), [SpatialQueryBoneBounds](values-sampling.md#zipzi-values-spatialquerybonebounds), [SpatialQueryBoneConstraints](values-sampling.md#zipzi-values-spatialqueryboneconstraints), [SpatialQueryBoneHits](values-sampling.md#zipzi-values-spatialquerybonehits)
 
 <a id="zipzi-values-spatialquerybounds"></a>
 
@@ -399,6 +515,56 @@ Find geometric candidates containing a model-space point.
 | `max_candidates` | `int` | `32` | Maximum mesh candidates retained in descending draw order; total remains untruncated. |
 
 Related: [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
+
+<a id="zipzi-values-spatialquerybonebounds"></a>
+
+## zipzi.values.SpatialQueryBoneBounds
+
+```python
+class SpatialQueryBoneBounds(SpatialQuery)
+```
+
+Bounds of all selected roots and tips, including inactive and hidden bones.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` |  |
+
+Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection), [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
+
+<a id="zipzi-values-spatialqueryboneconstraints"></a>
+
+## zipzi.values.SpatialQueryBoneConstraints
+
+```python
+class SpatialQueryBoneConstraints(SpatialQuery)
+```
+
+Constraints applied to any selected bone, in execution order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` |  |
+
+Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection), [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
+
+<a id="zipzi-values-spatialquerybonehits"></a>
+
+## zipzi.values.SpatialQueryBoneHits
+
+```python
+class SpatialQueryBoneHits(SpatialQuery)
+```
+
+Find selected finite bone segments within a model-space radius.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` |  |
+| `point` | `tuple[float, ...]` | Required |  |
+| `radius` | `float` | Required |  |
+
+Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection), [zipzi.values.SpatialQuery](values-sampling.md#zipzi-values-spatialquery)
 
 <a id="zipzi-values-topologyoverlay"></a>
 
