@@ -112,6 +112,15 @@ pub(super) fn read(
                 .collect();
             let base_order = g.number::<i32>(orig, "drawOrder")?;
             let target_order = g.number::<i32>(target, "drawOrder")?;
+            if deform.is_empty()
+                && order.is_empty()
+                && frame > 0
+                && (target_order != base_order || !offsets.is_empty())
+            {
+                return Err(invalid(
+                    "Animated first form after frame zero has no neutral setup key",
+                ));
+            }
             if stepped {
                 if !offsets.is_empty() || doc.binding_for_mesh(&id).is_some() {
                     return Err(invalid(

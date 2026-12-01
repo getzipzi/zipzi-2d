@@ -139,12 +139,26 @@ impl TransferSnapshot {
     pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
         self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
     }
+    pub fn with_export_settings(
+        mut self,
+        settings: zipzi_core::ExportSettings,
+    ) -> Result<Self, Status> {
+        let mut setup = self.document.setup();
+        if setup.export != settings {
+            setup.export = settings;
+            let mut draft = self.document.builder();
+            draft.set_setup(setup)?;
+            self.document = draft.freeze()?.state;
+            self.spine = Default::default();
+        }
+        Ok(self)
+    }
     pub fn inspect_cubism(&self) -> Result<zipzi_cmo3::Cmo3Report, Status> {
         let doc = &self.document;
         if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
             zipzi_cmo3::inspect_export(doc)
         } else {
-            zipzi_cmo3::inspect_cubism(doc)
+            zipzi_cmo3::inspect_cubism_with_options(doc, true, true)
         }
         .map_err(codec)
     }
@@ -152,12 +166,7 @@ impl TransferSnapshot {
     pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
         let doc = &self.document;
         match format {
-            TransferFormat::Runtime => {
-                let estimate = crate::preflight_motion_exports(doc, &Default::default())
-                    .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)))?;
-                zipzi_moc3::check_native_model(doc)?;
-                Ok(estimate.estimated_workspace_bytes)
-            }
+            TransferFormat::Runtime => crate::package::check_runtime_export(doc),
             TransferFormat::Cubism => {
                 let report = self.inspect_cubism()?;
                 if report.has_blocker() || (!allow_loss && report.has_loss()) {

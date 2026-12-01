@@ -55,6 +55,7 @@ pub struct PackageOptions {
 
 mod managed;
 mod plan;
+pub(crate) use plan::check_runtime_export;
 pub use plan::{
     build_export_plan, build_export_plan_with, ExportFile, ExportFileKind, ExportPlan,
     PackageReference,

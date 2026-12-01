@@ -1134,6 +1134,7 @@ merge_spine_slots = "Merge single-mesh Spine slots"
 merge_spine_hint = "On subsequent Spine imports, place a lone mesh directly under its bone when the slot can be removed without changing its appearance or animation."
 
 [transfer]
+review_export = "Review the export diagnostics."
 spine_issues = "Spine export needs changes"
 psd_hint = "Exports the default parameter pose as one raster layer per ArtMesh. Rigging and animation are omitted; unsupported effects are reported after export."
 settings = "Export Settings"

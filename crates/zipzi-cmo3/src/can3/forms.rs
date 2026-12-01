@@ -32,7 +32,7 @@ pub(super) fn prepare(
         .collect();
     let frame = |time: f32| {
         let n = f64::from(time) * f64::from(fps);
-        ((n - n.round()).abs() < 0.0001 && n >= 0. && n <= f64::from(i32::MAX))
+        (n >= 0. && n <= f64::from(i32::MAX) && (n.round() / f64::from(fps)) as f32 == time)
             .then(|| n.round() as i32)
     };
     let eligible = |id: &str| {

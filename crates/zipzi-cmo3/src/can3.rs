@@ -129,8 +129,17 @@ pub fn inspect_can3(doc: &DocumentState) -> Result<Cmo3Report, Cmo3Error> {
 }
 /// Inspect the paired export; motions are carried by CAN3 rather than lost in CMO3.
 pub fn inspect_cubism(doc: &DocumentState) -> Result<Cmo3Report, Cmo3Error> {
+    inspect_cubism_with_options(doc, false, false)
+}
+pub fn inspect_cubism_with_options(
+    doc: &DocumentState,
+    bake_animation: bool,
+    auto_frame_rate: bool,
+) -> Result<Cmo3Report, Cmo3Error> {
     let mut report = crate::export::inspect_with_animation(doc, true)?;
-    report.diagnostics.extend(inspect_can3(doc)?.diagnostics);
+    report
+        .diagnostics
+        .extend(prepare(doc, bake_animation, auto_frame_rate)?.2.diagnostics);
     Ok(report)
 }
 /// Encode animation only, linking the CMO3 filename supplied by the caller.
@@ -544,7 +553,12 @@ fn prepare(
                     message: format!("CAN3: {}", b.detail),
                 }),
         );
-        let frame_steps = frame_step::native_schedule(clip, fps);
+        // Form remapping is independent of numeric-channel Frame Step.
+        let frame_steps = if forms.is_empty() {
+            frame_step::native_schedule(clip, fps)
+        } else {
+            Vec::new()
+        };
         if !frame_steps.is_empty() {
             bake::info(&mut report, &clip.id, "CAN3_NATIVE_FRAME_STEP", "Retained the shared interval frame grid as editable native Frame Step keys; numeric curve anchors and handles are retained");
         }

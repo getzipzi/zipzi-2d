@@ -30,26 +30,23 @@ pub fn check_native_model(
     doc: &zipzi_core::state::DocumentState,
 ) -> Result<(), zipzi_core::Status> {
     use zipzi_core::Status;
-    let issues = zipzi_core::cubism::model_blockers(doc);
-    if !issues.is_empty() {
-        return Err(Status::error(
-            "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            issues
-                .iter()
-                .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    if let Some(id) = doc
-        .mesh_order()
+    let mut messages: Vec<_> = zipzi_core::cubism::model_blockers(doc)
         .iter()
-        .find(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
-    {
-        return Err(Status::error(
-            "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
-            format!("MOC3 cannot store the texture addressing override on mesh {id}"),
-        ));
+        .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
+        .collect();
+    let code = if messages.is_empty() {
+        "TEXTURE_SAMPLING_NOT_REPRESENTABLE"
+    } else {
+        "SKELETAL_MODEL_NOT_REPRESENTABLE"
+    };
+    messages.extend(
+        doc.mesh_order()
+            .iter()
+            .filter(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
+            .map(|id| format!("MOC3 cannot store the texture addressing override on mesh {id}")),
+    );
+    if !messages.is_empty() {
+        return Err(Status::error(code, messages.join("\n")));
     }
     Ok(())
 }

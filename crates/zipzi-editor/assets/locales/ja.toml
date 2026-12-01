@@ -1530,6 +1530,7 @@ merge_spine_slots = "メッシュが1つの Spine スロットを統合"
 merge_spine_hint = "次回の Spine インポート時に、見た目やアニメーションを維持できる場合はスロットを取り除き、メッシュをボーンの直下に配置します。"
 
 [transfer]
+review_export = "書き出しの診断を確認してください。"
 spine_issues = "Spine 書き出しに必要な修正"
 psd_hint = "デフォルトのパラメータ姿勢で、ArtMeshごとにラスターレイヤーを出力します。リグとアニメーションは含まれません。未対応の効果は出力後に通知されます。"
 settings = "エクスポート設定"

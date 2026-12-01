@@ -517,6 +517,7 @@ pub fn preflight_motion_exports(
     limits: &MotionExportLimits,
 ) -> Result<MotionExportSummary, MotionProjectError> {
     let mut total = MotionExportSummary::default();
+    let mut failures: Option<MotionProjectError> = None;
     for id in document.motion_order() {
         let remaining = MotionExportLimits {
             max_output_segments: limits
@@ -526,7 +527,19 @@ pub fn preflight_motion_exports(
                 .max_workspace_bytes
                 .saturating_sub(total.estimated_workspace_bytes),
         };
-        let current = preflight_motion3(document, id, &remaining)?;
+        let current = match preflight_motion3(document, id, &remaining) {
+            Ok(value) => value,
+            Err(e) => {
+                if let Some(first) = &mut failures {
+                    first
+                        .message
+                        .push_str(&format!("\n{} · {}: {}", e.code, e.path, e.message));
+                } else {
+                    failures = Some(e);
+                }
+                continue;
+            }
+        };
         macro_rules! add { ($($field:ident),*) => { $(total.$field = total.$field.checked_add(current.$field).ok_or_else(|| error("MOTION_EXPORT_LIMIT", "$.Curves", "Package motion estimate overflow"))?;)* }; }
         add!(
             source_segments,
@@ -536,7 +549,7 @@ pub fn preflight_motion_exports(
             estimated_workspace_bytes
         );
     }
-    Ok(total)
+    failures.map_or(Ok(total), Err)
 }
 
 fn resolved_target<'a>(

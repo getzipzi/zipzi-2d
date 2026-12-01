@@ -130,6 +130,11 @@ pub fn read_with_budget(
                 other_animation |= skeletal.is_some();
             }
             let step_settings = super::frame_step::Settings::read(&g, source)?;
+            if skeletal.is_some() && step_settings.active() {
+                return Err(invalid(
+                    "Model Frame Step with CAN3 Form Animation is not supported",
+                ));
+            }
             other_animation |= step_settings.active();
             let first_track = tracks.len();
             // Inspect all channels, including preview transforms not mapped to
