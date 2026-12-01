@@ -74,6 +74,12 @@ use explicit module imports, including cycles, so runtime type-hint inspection
 works without constructing a host. Module routing lives in
 `tools/codegen/value_modules.py`; fields remain derived from Rust.
 
+Use `values.rig` for bone setup, slots, skins and skeletal constraints, and
+`values.meshes` for vertex weights. Earlier imports such as `values.scene.Bone`
+resolve to the same classes. The installed guides walk through selecting a
+sleeve and binding its vertices at the elbow.
+[Bones, slots and skins](client/python/zipzi/docs/rig.md) · [Skinning and vertex weights](client/python/zipzi/docs/skinning.md)
+
 The public Python layer lives in `_kernel.py`: Runtime, Sessions, Session, Draft,
 Job, Snapshot and Blob. `results.py` describes immutable response keys and query
 overloads; `Snapshot.records(Type)` projects object payloads into generated domain

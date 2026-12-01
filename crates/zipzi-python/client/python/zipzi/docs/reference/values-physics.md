@@ -17,7 +17,6 @@ Import from `zipzi.values.physics` or `zipzi.values`; both expose the same class
 - [zipzi.values.PhysicsCollectionInputs](values-physics.md#zipzi-values-physicscollectioninputs)
 - [zipzi.values.PhysicsCollectionOutputs](values-physics.md#zipzi-values-physicscollectionoutputs)
 - [zipzi.values.PhysicsCollectionNodes](values-physics.md#zipzi-values-physicscollectionnodes)
-- [zipzi.values.PhysicsConfig](values-physics.md#zipzi-values-physicsconfig)
 - [zipzi.values.PhysicsDefinition](values-physics.md#zipzi-values-physicsdefinition)
 - [zipzi.values.PhysicsDictionaryEntry](values-physics.md#zipzi-values-physicsdictionaryentry)
 - [zipzi.values.PhysicsEdit](values-physics.md#zipzi-values-physicsedit)
@@ -203,29 +202,6 @@ Select nodes of one rig.
 | `group_id` | `str` | Required | Stable Physics rig ID owning the selected rows. |
 
 Related: [zipzi.values.PhysicsCollection](values-physics.md#zipzi-values-physicscollection)
-
-<a id="zipzi-values-physicsconfig"></a>
-
-## zipzi.values.PhysicsConfig
-
-```python
-class PhysicsConfig(Value)
-```
-
-PhysicsConfig contract value.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `translation` | `tuple[float, ...]` | Required |  |
-| `rotate` | `float` | Required |  |
-| `shear` | `float` | Required |  |
-| `scale` | `float` | Required |  |
-| `scale_y` | `common.ScaleYMode` | Required |  |
-| `limit` | `float` | Required |  |
-| `fps` | `float` | Required |  |
-| `reference_scale` | `float` | Required |  |
-
-Related: [zipzi.values.ScaleYMode](values-common.md#zipzi-values-scaleymode)
 
 <a id="zipzi-values-physicsdefinition"></a>
 
@@ -1089,3 +1065,9 @@ Two components in the native Physics coordinate convention.
 | --- | --- | --- | --- |
 | `X` | `float` | Required | Horizontal component in the native Physics coordinate convention. |
 | `Y` | `float` | Required | Vertical component in the native Physics coordinate convention. |
+
+## Earlier import paths
+
+These names are also available from this module.
+
+- <a id="zipzi-values-physicsconfig"></a>[PhysicsConfig](values-rig.md#zipzi-values-physicsconfig)

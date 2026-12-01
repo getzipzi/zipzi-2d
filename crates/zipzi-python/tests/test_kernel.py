@@ -73,19 +73,23 @@ def query(id):
     return v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.PARAMETER,id=id),))
 
 
-def documented_example(name, arguments):
-    from contextlib import redirect_stdout
+def installed_example(page, name):
     from importlib.resources import files
-    import io
     import re
-    from unittest.mock import patch
-    source = files('zipzi').joinpath('docs/getting-started.md').read_text(encoding='utf-8')
+    source = files('zipzi').joinpath('docs', page).read_text(encoding='utf-8')
     match = re.search(r'<!-- example: ' + re.escape(name) + r' -->\n```python\n(.*?)\n```', source, re.DOTALL)
     if match is None:
         raise AssertionError('Missing installed example: ' + name)
+    return compile(match[1], page + '#' + name, 'exec')
+
+
+def documented_example(name, arguments):
+    from contextlib import redirect_stdout
+    import io
+    from unittest.mock import patch
     output = io.StringIO()
     with patch.object(sys, 'argv', [name + '.py', *arguments]), redirect_stdout(output):
-        exec(compile(match[1], name + '.py', 'exec'), {'__name__': '__main__'})
+        exec(installed_example('getting-started.md', name), {'__name__': '__main__'})
     return output.getvalue()
 
 
@@ -114,13 +118,19 @@ class Values(unittest.TestCase):
                 continue
             page = reference.joinpath('values-' + domain + '.md').read_text(encoding='utf-8')
             for exported in module.__all__:
-                self.assertIn('## zipzi.values.' + exported + '\n', page)
-        for page in reference.iterdir():
+                owner = getattr(module, exported).__module__.rsplit('.', 1)[-1]
+                if owner == domain:
+                    self.assertIn('## zipzi.values.' + exported + '\n', page)
+                else:
+                    anchor = 'zipzi-values-' + exported.lower()
+                    self.assertIn(f'<a id="{anchor}"></a>[{exported}](values-{owner}.md#{anchor})', page)
+        docs = package.joinpath('docs')
+        for page in [*reference.iterdir(), docs.joinpath('rig.md'), docs.joinpath('skinning.md')]:
             text = page.read_text(encoding='utf-8')
             prose = re.sub(r'```.*?```', '', text, flags=re.DOTALL)
             for link in re.findall(r'\]\(([^)]+)\)', prose):
                 destination, _, anchor = link.partition('#')
-                content = reference.joinpath(destination).read_text(encoding='utf-8')
+                content = page.parent.joinpath(destination).read_text(encoding='utf-8')
                 if anchor:
                     self.assertIn(f'<a id="{anchor}">', content)
 
@@ -135,6 +145,14 @@ class Values(unittest.TestCase):
         self.assertIs(v.Mesh, Mesh)
         self.assertIs(v.Parameter, Parameter)
         self.assertIs(v.MeshGeometry, MeshGeometry)
+        self.assertIs(v.scene.Bone, v.rig.Bone)
+        self.assertIs(v.Bone, v.rig.Bone)
+        self.assertIs(v.scene.RigEditSetSkinMapping, v.rig.RigEditSetSkinMapping)
+        self.assertIs(v.scene.WeightedVertex, v.meshes.WeightedVertex)
+        self.assertIs(v.common.ConstraintKindIk, v.rig.ConstraintKindIk)
+        self.assertIs(v.physics.PhysicsConfig, v.rig.PhysicsConfig)
+        self.assertIs(pickle.loads(b'czipzi.values.scene\nBone\n.'), v.rig.Bone)
+        self.assertIn('Bind position', zipzi.describe('values.meshes.BoneInfluence').documentation)
         self.assertIs(get_type_hints(v.CommandCreateMesh)['spec'], v.MeshCreateSpec)
         self.assertEqual(get_type_hints(v.MeshGeometry)['positions'], tuple[v.Vec2, ...])
         for name in v.__all__:
@@ -233,6 +251,45 @@ class Values(unittest.TestCase):
 
 class Lifecycle:
     factory = staticmethod(zipzi.local)
+
+    def test_documented_sleeve_rig_and_weights(self):
+        from zipzi.docs.recipes import create_mesh_under, read_all
+        import json
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            part = str(uuid4())
+            with session.draft() as draft:
+                draft.apply(v.CommandCreatePart(value=v.Part(
+                    id=part, runtime_id=part, name='Arm', parent_id='', enabled=True, draw_order=0)))
+            points = tuple(v.Vec2(x=x, y=y) for x, y in ((0, 0), (10, 2), (12, 0)))
+            geometry = v.MeshGeometry(vertex_ids=(10, 20, 30), positions=points, uvs=points,
+                                      triangles=((10, 20, 30),))
+            owner = v.ObjectAddress(kind=v.ObjectKind.PART, id=part)
+            short = create_mesh_under(session, owner, 'Short sleeve', geometry)
+            long = create_mesh_under(session, owner, 'Long sleeve', geometry)
+            scope = dict(session=session, part_id=part, short_mesh=short, long_mesh=long)
+
+            def sleeves():
+                with session.samples(v.SampleRequest(input=v.SampleInputParameters(values=({},)))) as job:
+                    job.wait(timeout=10)
+                    with job.blob() as blob:
+                        drawables = json.loads(read_all(blob))['frames'][0]['geometry']['drawables']
+                return {d['id']: d['positions'] for d in drawables if d['visible'] and d['id'] in (short, long)}
+
+            exec(installed_example('rig.md', 'sleeve-rig'), scope)
+            self.assertEqual(set(sleeves()), {short})
+            exec(installed_example('rig.md', 'switch-sleeve'), scope)
+            self.assertEqual(set(sleeves()), {long})
+            exec(installed_example('skinning.md', 'weight-sleeve'), scope)
+            self.assertEqual(sleeves()[long], [p.to_wire() for p in points])
+
+            address = v.ObjectAddress(kind=v.ObjectKind.BONE, id=scope['forearm'])
+            record, = session.query(v.QueryObjects(addresses=(address,))).records(v.rig.BoneRecord)
+            shifted = replace(record.bone, setup=replace(record.bone.setup, x=14))
+            with session.draft() as draft:
+                draft.apply(v.CommandPutBone(bone=shifted))
+            self.assertEqual([p['x'] for p in sleeves()[long]], [0, 12, 16])
 
     def test_metadata_read_modify_write_preserves_other_root_fields(self):
         with self.factory() as runtime:

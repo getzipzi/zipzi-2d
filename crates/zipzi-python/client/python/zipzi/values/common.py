@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
-from . import physics as physics
-from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Appearance(Value):
@@ -29,47 +27,6 @@ class BlendMode(StrEnum):
     NORMAL = 'normal'
     ADDITIVE = 'additive'
     MULTIPLICATIVE = 'multiplicative'
-
-class ConstraintKind(Value):
-    """ConstraintKind variants; inspect subclasses for constructors.
-    """
-    _type = 'ConstraintKind'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ConstraintKindPhysics(ConstraintKind):
-    """Physics variant of ConstraintKind.
-    """
-    _variant = 'Physics'
-    value: physics.PhysicsConfig
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ConstraintKindPath(ConstraintKind):
-    """Path variant of ConstraintKind.
-    """
-    _variant = 'Path'
-    position_percent: bool
-    spacing: PathSpacing
-    rotation: PathRotation
-    offset: float
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ConstraintKindIk(ConstraintKind):
-    """Ik variant of ConstraintKind.
-    """
-    _variant = 'Ik'
-    scale_y: ScaleYMode
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ConstraintKindTransform(ConstraintKind):
-    """Transform variant of ConstraintKind.
-    """
-    _variant = 'Transform'
-    local_source: bool
-    local_target: bool
-    additive: bool
-    clamp: bool
-    offsets: tuple[float, ...]
-    mappings: tuple[scene.TransformMapping, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DraftSource(Value):
@@ -164,21 +121,6 @@ class ObjectTargetPart(ObjectTarget):
     _variant = 'part'
     value: str
 
-class PathRotation(StrEnum):
-    """PathRotation choices.
-    """
-    TANGENT = 'tangent'
-    CHAIN = 'chain'
-    CHAIN_SCALE = 'chainScale'
-
-class PathSpacing(StrEnum):
-    """PathSpacing choices.
-    """
-    LENGTH = 'length'
-    FIXED = 'fixed'
-    PERCENT = 'percent'
-    PROPORTIONAL = 'proportional'
-
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PreciseVec2(Value):
     """Authoring-space origins need f64: adding a pixel-space canvas origin to an
@@ -212,22 +154,6 @@ class QuerySourceDraft(QuerySource):
     _variant = 'draft'
     value: DraftSource
 
-class ScaleYMode(StrEnum):
-    """ScaleYMode choices.
-    """
-    NONE = 'none'
-    UNIFORM = 'uniform'
-    VOLUME = 'volume'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SequenceFrame(Value):
-    """SequenceFrame contract value.
-    """
-    _type = 'SequenceFrame'
-    asset: str
-    uvs: tuple[Vec2, ...]
-    positions: tuple[Vec2, ...] | None = None
-
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Vec2(Value):
     """Two coordinates whose units and space are defined by their containing value.
@@ -250,11 +176,23 @@ class Version(Value):
     generation: int
     revision: int
 
+from .rig import (
+    ConstraintKind as ConstraintKind,
+    ConstraintKindPhysics as ConstraintKindPhysics,
+    ConstraintKindPath as ConstraintKindPath,
+    ConstraintKindIk as ConstraintKindIk,
+    ConstraintKindTransform as ConstraintKindTransform,
+    PathRotation as PathRotation,
+    PathSpacing as PathSpacing,
+    ScaleYMode as ScaleYMode,
+    SequenceFrame as SequenceFrame,
+)
+
 __all__ = [
-    'Appearance', 'BlendMode', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'DraftSource',
-    'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
-    'ObjectTargetPart', 'PathRotation', 'PathSpacing', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'ScaleYMode',
-    'SequenceFrame', 'Vec2', 'Version',
+    'Appearance', 'BlendMode', 'DraftSource', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

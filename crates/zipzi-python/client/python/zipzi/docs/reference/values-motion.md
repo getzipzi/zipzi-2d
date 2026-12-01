@@ -18,7 +18,6 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen)
 - [zipzi.values.ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue)
 - [zipzi.values.ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha)
-- [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel)
 - [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
 - [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
 - [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset)
@@ -201,9 +200,9 @@ Constraint variant of Channel.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `ConstraintChannel` | Required |  |
+| `value` | `rig.ConstraintChannel` | Required |  |
 
-Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.ConstraintChannel](values-motion.md#zipzi-values-constraintchannel)
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel)
 
 <a id="zipzi-values-channelslotred"></a>
 
@@ -252,38 +251,6 @@ class ChannelSlotAlpha(Channel)
 SlotAlpha variant of Channel.
 
 Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
-
-<a id="zipzi-values-constraintchannel"></a>
-
-## zipzi.values.ConstraintChannel
-
-```python
-class ConstraintChannel(StrEnum)
-```
-
-ConstraintChannel choices.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `MIX` | `'mix'` |  |
-| `SOFTNESS` | `'softness'` |  |
-| `BEND_POSITIVE` | `'bendPositive'` |  |
-| `STRETCH` | `'stretch'` |  |
-| `COMPRESS` | `'compress'` |  |
-| `MIX_ROTATE` | `'mixRotate'` |  |
-| `MIX_X` | `'mixX'` |  |
-| `MIX_Y` | `'mixY'` |  |
-| `MIX_SCALE_X` | `'mixScaleX'` |  |
-| `MIX_SCALE_Y` | `'mixScaleY'` |  |
-| `MIX_SHEAR_Y` | `'mixShearY'` |  |
-| `POSITION` | `'position'` |  |
-| `SPACING` | `'spacing'` |  |
-| `INERTIA` | `'inertia'` |  |
-| `STRENGTH` | `'strength'` |  |
-| `DAMPING` | `'damping'` |  |
-| `MASS` | `'mass'` |  |
-| `WIND` | `'wind'` |  |
-| `GRAVITY` | `'gravity'` |  |
 
 <a id="zipzi-values-deformkey"></a>
 
@@ -1794,3 +1761,9 @@ of imported clips even after changing their display name.
 | `channels` | `SkeletalChannels` | Required |  |
 
 Related: [zipzi.values.SkeletalChannels](values-motion.md#zipzi-values-skeletalchannels)
+
+## Earlier import paths
+
+These names are also available from this module.
+
+- <a id="zipzi-values-constraintchannel"></a>[ConstraintChannel](values-rig.md#zipzi-values-constraintchannel)

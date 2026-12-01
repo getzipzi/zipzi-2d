@@ -4,13 +4,15 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from .._value_codec import Value, default as _default
-from . import bindings as bindings
-from . import common as common
-from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BoneInfluence(Value):
-    """BoneInfluence contract value.
+    """One bone’s contribution to a skinned vertex.
+
+    Fields:
+    bone_id: ID of the bone that transforms this bind point.
+    local: Bind position of the vertex in this bone’s local coordinates, in model units.
+    weight: Finite, nonnegative multiplier applied to the transformed bind point before summing contributions.
     """
     _type = 'BoneInfluence'
     bone_id: str
@@ -161,6 +163,7 @@ class Mesh(Value):
     array offsets.
     meshing: Optional single-region modeling topology in UV space; independent of posed positions.
     skinning: Bone-local bindings for this geometry, independent of slot and skin selection.
+    A bound mesh has no geometry parent. Each influence references a bone in its Part.
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
@@ -254,10 +257,11 @@ class MeshMeshing(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinInfluence(Value):
-    """MeshSkinInfluence contract value.
+    """Identifies a bone contribution so deformation keys can address it within a vertex.
 
     Fields:
     id: Stable within its vertex, including for multiple influences from the same bone.
+    bind: Bone ID, bone-local bind position and contribution weight.
     """
     _type = 'MeshSkinInfluence'
     id: int
@@ -265,7 +269,11 @@ class MeshSkinInfluence(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinVertex(Value):
-    """MeshSkinVertex contract value.
+    """Bind points for a single vertex of a mesh or control shape.
+
+    Fields:
+    vertex_id: Stable ID of the geometry vertex.
+    influences: Ordered influences with IDs unique within this vertex. Each bound vertex needs at least one.
     """
     _type = 'MeshSkinVertex'
     vertex_id: int
@@ -274,6 +282,9 @@ class MeshSkinVertex(Value):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinning(Value):
     """One ordered set of bone influences for each vertex of a mesh or control shape.
+
+    Fields:
+    vertices: One binding per geometry vertex, matched by vertex ID.
     """
     _type = 'MeshSkinning'
     vertices: tuple[MeshSkinVertex, ...]
@@ -328,6 +339,22 @@ class VertexWeight(Value):
     vertex_id: int
     weight: float
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class WeightedVertex(Value):
+    """Bone weights for one vertex in a control-shape edit. Influence IDs are assigned in list order.
+
+    Fields:
+    vertex_id: Stable vertex ID within the control shape.
+    influences: Ordered bone-local bind points and their contributions.
+    """
+    _type = 'WeightedVertex'
+    vertex_id: int
+    influences: tuple[BoneInfluence, ...]
+
+from . import bindings as bindings
+from . import common as common
+from . import scene as scene
+
 __all__ = [
     'BoneInfluence', 'GlueVertexPair', 'ManualMeshOperation', 'ManualMeshOperationInsertVertex',
     'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices', 'ManualMeshOperationDeleteVertices',
@@ -335,4 +362,5 @@ __all__ = [
     'Mesh', 'MeshCreateSpec', 'MeshGeometry', 'MeshMeshing',
     'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
     'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
+    'WeightedVertex',
 ]

@@ -7,6 +7,9 @@ matching `zipzi-native` as well for Local execution.
 New users: start with [installation and first run](getting-started.md), then
 [ownership and lifetimes](lifecycle.md). This guide focuses on task workflows.
 
+To select artwork by skin, see [Bones, slots and skins](rig.md). To deform mesh
+or control vertices with bones, see [Skinning and vertex weights](skinning.md).
+
 ## Find an API without starting a host
 
 Browse the [generated API reference](reference/index.md) for methods and
@@ -38,7 +41,7 @@ to continue an entry's children; the default page contains 32 paths. Use
 work too. No discovery call starts an Editor or imports the native adapter.
 
 The value package is divided into domains such as `values.parameters`,
-`values.meshes`, `values.bindings`, `values.motion`, `values.physics`,
+`values.meshes`, `values.rig`, `values.bindings`, `values.motion`, `values.physics`,
 `values.commands` and `values.operations`. Browse one with
 `describe('values.meshes')`. Existing `from zipzi import values as v` code works;
 focused imports are also available:

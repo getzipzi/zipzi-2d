@@ -17,6 +17,7 @@ use crate::model::{PartId, Vec2, VertexId};
 pub struct BoneDisplay {
     /// Packed RGBA in most-to-least significant byte order.
     pub color: Option<u32>,
+    /// Viewport icon name. An empty name uses the standard bone display.
     pub icon: String,
     /// Scale relative to the icon's size in model units.
     pub icon_size: f32,
@@ -176,6 +177,7 @@ impl Skeleton {
     }
 }
 
+/// A bone-owned drawing slot. The selected placeholder and skin determine its active member.
 #[derive(
     Serialize,
     Deserialize,
@@ -186,8 +188,10 @@ impl Skeleton {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct Slot {
+    /// Candidate meshes and controls that skin entries can select in this slot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: crate::SharedVec<SlotMember>,
+    /// Stable slot ID used by skin entries and motion tracks.
     pub id: String,
     /// Setup drawing priority within the owning Part's drawing group.
     #[serde(default)]
@@ -195,10 +199,15 @@ pub struct Slot {
     /// Preserve historical group-member ties for old documents with interleaved alternatives.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub legacy_attachment_ties: bool,
+    /// Display name of the slot.
     pub name: String,
+    /// Bone that owns the slot and supplies its local space for controls.
     pub bone_id: String,
+    /// Named choices addressable by setup, motion and skin mappings.
     pub placeholders: Vec<Placeholder>,
+    /// Placeholder selected in the setup pose. An absent ID leaves the slot empty in setup.
     pub setup_placeholder_id: Option<String>,
+    /// Setup tint as red, green, blue and alpha multipliers.
     pub color: [f32; 4],
 }
 
@@ -213,19 +222,29 @@ pub struct Slot {
     zipzi_api_derive::BinaryWire,
 )]
 pub enum SlotMember {
+    /// An existing drawable offered as a candidate in this slot.
     Mesh {
+        /// Stable ID of the referenced mesh.
         mesh_id: String,
+        /// Display name for the slot member.
         name: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        /// Marks a region attachment represented by mesh geometry.
         region: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Optional image sequence with per-frame texture coordinates.
         sequence: Option<AttachmentSequence>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Member ID whose deformation timeline this member shares.
         timeline_source: Option<String>,
     },
+    /// Non-drawing geometry owned by this slot.
     Control {
+        /// Stable control ID used by skin mappings.
         id: String,
+        /// Display name of this control.
         name: String,
+        /// Geometry of the point, bounding polygon or path.
         shape: ControlShape,
     },
 }
@@ -281,6 +300,7 @@ impl SlotMember {
     }
 }
 
+/// Named selection within a slot. Each skin can map it to a different member.
 #[derive(
     Serialize,
     Deserialize,
@@ -291,10 +311,13 @@ impl SlotMember {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct Placeholder {
+    /// Stable ID referenced by setup selection, attachment keys and skin entries.
     pub id: String,
+    /// Display name of the choice.
     pub name: String,
 }
 
+/// Maps slot placeholders to the mesh or control to select when this skin is active.
 #[derive(
     Serialize,
     Deserialize,
@@ -305,11 +328,15 @@ pub struct Placeholder {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct Skin {
+    /// Stable skin ID used by default, setup and motion selections.
     pub id: String,
+    /// Display name of the skin.
     pub name: String,
+    /// Mappings keyed by slot ID and placeholder ID within this skin.
     pub entries: Vec<SkinEntry>,
 }
 
+/// Selects one slot member for a particular placeholder in a skin.
 #[derive(
     Serialize,
     Deserialize,
@@ -320,8 +347,11 @@ pub struct Skin {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SkinEntry {
+    /// Slot that owns the placeholder and target member.
     pub slot_id: String,
+    /// Placeholder to resolve in this slot.
     pub placeholder_id: String,
+    /// ID of the mesh or control member selected by this mapping.
     #[serde(alias = "attachment_id")]
     pub target_id: String,
 }
@@ -337,11 +367,15 @@ pub struct SkinEntry {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SkinRecord {
+    /// Skin identity and placeholder mappings.
     pub skin: Skin,
+    /// IDs of bones this skin activates.
     pub bones: Option<Vec<String>>,
+    /// IDs of skeletal constraints this skin activates.
     pub constraints: Option<Vec<String>>,
 }
 
+/// Bone weights for one vertex in a control-shape edit. Influence IDs are assigned in list order.
 #[derive(
     Serialize,
     Deserialize,
@@ -352,10 +386,13 @@ pub struct SkinRecord {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct WeightedVertex {
+    /// Stable vertex ID within the control shape.
     pub vertex_id: VertexId,
+    /// Ordered bone-local bind points and their contributions.
     pub influences: Vec<BoneInfluence>,
 }
 
+/// One bone’s contribution to a skinned vertex.
 #[derive(
     Serialize,
     Deserialize,
@@ -366,8 +403,11 @@ pub struct WeightedVertex {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct BoneInfluence {
+    /// ID of the bone that transforms this bind point.
     pub bone_id: String,
+    /// Bind position of the vertex in this bone’s local coordinates, in model units.
     pub local: Vec2,
+    /// Finite, nonnegative multiplier applied to the transformed bind point before summing contributions.
     pub weight: f32,
 }
 
@@ -382,9 +422,11 @@ pub struct BoneInfluence {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct MeshSkinning {
+    /// One binding per geometry vertex, matched by vertex ID.
     pub vertices: crate::SharedVec<MeshSkinVertex>,
 }
 
+/// Bind points for a single vertex of a mesh or control shape.
 #[derive(
     Serialize,
     Deserialize,
@@ -395,10 +437,13 @@ pub struct MeshSkinning {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct MeshSkinVertex {
+    /// Stable ID of the geometry vertex.
     pub vertex_id: VertexId,
+    /// Ordered influences with IDs unique within this vertex. Each bound vertex needs at least one.
     pub influences: Vec<MeshSkinInfluence>,
 }
 
+/// Identifies a bone contribution so deformation keys can address it within a vertex.
 #[derive(
     Serialize,
     Deserialize,
@@ -411,6 +456,7 @@ pub struct MeshSkinVertex {
 pub struct MeshSkinInfluence {
     /// Stable within its vertex, including for multiple influences from the same bone.
     pub id: u32,
+    /// Bone ID, bone-local bind position and contribution weight.
     pub bind: BoneInfluence,
 }
 
@@ -466,23 +512,34 @@ impl From<Vec<WeightedVertex>> for MeshSkinning {
     }
 }
 
+/// Setup transform and hierarchy of one bone in a Part.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct Bone {
+    /// Stable bone ID used by children, slots, constraints and skinning influences.
     pub id: String,
+    /// Display name of the bone.
     pub name: String,
+    /// Parent bone ID in the same Part. Omit for a root bone.
     pub parent_id: Option<String>,
+    /// Setup length from the origin to the tip along local positive X, in model units.
     pub length: f32,
+    /// Selects which components of the parent transform affect the bone axes.
     pub inherit: Inherit,
+    /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
 }
 
 /// A bone and its optional authored viewport appearance.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct BoneRecord {
+    /// ID of the Part that owns this bone.
     pub part_id: PartId,
+    /// This bone requires an active skin that lists its ID.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skin_required: bool,
+    /// Hierarchy and setup pose of the bone.
     pub bone: Bone,
+    /// Optional viewport styling for this bone.
     pub display: Option<BoneDisplay>,
 }
 
@@ -509,15 +566,21 @@ pub struct SkeletalRecords {
     pub skin_settings: Option<SkinSettings>,
 }
 
+/// How a child bone composes its local axes with its parent transform.
 #[derive(
     Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq, zipzi_api_derive::ApiShape,
 )]
 pub enum Inherit {
+    /// Inherit the full parent transform.
     #[default]
     Normal,
+    /// Inherit the parent position while using the local axes.
     OnlyTranslation,
+    /// Remove parent rotation and reflection from the inherited axes.
     NoRotationOrReflection,
+    /// Remove parent scale while retaining reflection.
     NoScale,
+    /// Remove both parent scale and reflection.
     NoScaleOrReflection,
 }
 
@@ -533,12 +596,19 @@ pub enum Inherit {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct BoneLocal {
+    /// Local X translation in model units.
     pub x: f32,
+    /// Local Y translation in model units.
     pub y: f32,
+    /// Counterclockwise rotation in degrees.
     pub rotation: f32,
+    /// Scale factor along the local X axis.
     pub scale_x: f32,
+    /// Scale factor along the local Y axis.
     pub scale_y: f32,
+    /// Angular offset of the local X axis in degrees.
     pub shear_x: f32,
+    /// Angular offset of the local Y axis in degrees.
     pub shear_y: f32,
 }
 
@@ -583,8 +653,11 @@ impl BoneLocal {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct ControlShape {
+    /// Setup points in the local space of the slot bone.
     pub vertices: Vec<Vec2>,
+    /// How the points are interpreted as control geometry.
     pub kind: ControlKind,
+    /// Optional per-vertex bone influences used to deform this shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skinning: Option<MeshSkinning>,
     /// Vertex identities in path or shape order. Omitted IDs are assigned on admission.
@@ -599,6 +672,7 @@ impl ControlShape {
             .map_or(self.vertices.len(), MeshSkinning::influence_count)
     }
 }
+/// Geometry and evaluation settings for a non-drawing slot member.
 #[derive(
     Serialize,
     Deserialize,
@@ -609,13 +683,20 @@ impl ControlShape {
     zipzi_api_derive::BinaryWire,
 )]
 pub enum ControlKind {
+    /// A point with an orientation in degrees.
     Point {
+        /// Counterclockwise angle in the slot bone’s local space.
         rotation: f32,
     },
+    /// A polygon defining a boundary.
     BoundingBox,
+    /// A cubic path that path constraints can follow.
     Path {
+        /// Connect the end of the path to its start.
         closed: bool,
+        /// Compute travel distances from the evaluated curve geometry.
         constant_speed: bool,
+        /// Cumulative setup lengths per curve used when constant speed is disabled.
         lengths: Vec<f32>,
     },
 }

@@ -17,6 +17,7 @@ from . import physics as physics
 from . import pose as pose
 from . import references as references
 from . import resources as resources
+from . import rig as rig
 from . import scene as scene
 from . import scene_content as scene_content
 from . import scene_edit as scene_edit
@@ -67,18 +68,26 @@ class CommandCreatePart(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateBone(Command):
     """Add a bone to the Part's skeleton, creating it for the first root.
+
+    Fields:
+    part_id: Part that owns the new bone and its parent, if any.
+    bone: New bone ID, hierarchy and setup pose.
     """
     _variant = 'create_bone'
     part_id: scene.PartId
-    bone: scene.Bone
+    bone: rig.Bone
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPutBone(Command):
     """Replace a bone's setup and optionally its viewport appearance.
+
+    Fields:
+    bone: Existing bone with its updated setup properties. Use a reparent command to change its parent.
+    display: Replacement viewport settings. Omit to keep the current appearance.
     """
     _variant = 'put_bone'
-    bone: scene.Bone
-    display: scene.BoneDisplay | None = None
+    bone: rig.Bone
+    display: rig.BoneDisplay | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateMesh(Command):
@@ -109,7 +118,13 @@ class CommandPutMesh(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandSetMeshSkinning(Command):
-    """Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.
+    """Set per-vertex weights on a model-space mesh or remove an existing binding.
+    A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+    A mesh in a slot keeps its membership and skin mappings.
+
+    Fields:
+    mesh: Stable mesh ID.
+    binding: Complete per-vertex binding. Omit to remove the mesh’s skinning.
     """
     _variant = 'set_mesh_skinning'
     mesh: str
@@ -459,9 +474,12 @@ class CommandProperty(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandRig(Command):
     """Edit one skeletal authoring record or its setup selection.
+
+    Fields:
+    edit: Slot, skin, control or skeletal constraint edit to apply.
     """
     _variant = 'rig'
-    edit: scene.RigEdit
+    edit: rig.RigEdit
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandReorderSiblings(Command):
@@ -476,6 +494,10 @@ class CommandReorderSiblings(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandReparentBone(Command):
     """Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+
+    Fields:
+    id: Bone whose parent changes.
+    parent: New parent bone ID in the same Part. Omit to make the bone a root.
     """
     _variant = 'reparent_bone'
     id: str
@@ -484,6 +506,9 @@ class CommandReparentBone(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDuplicateBoneSubtree(Command):
     """Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+
+    Fields:
+    id: Root of the bone chain to copy.
     """
     _variant = 'duplicate_bone_subtree'
     id: str
@@ -491,6 +516,11 @@ class CommandDuplicateBoneSubtree(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMoveBoneSubtree(Command):
     """Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+
+    Fields:
+    id: Root of the chain to move.
+    part_id: Destination Part.
+    parent: New parent in the destination Part. Omit to make the chain a root.
     """
     _variant = 'move_bone_subtree'
     id: str
@@ -500,6 +530,9 @@ class CommandMoveBoneSubtree(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDissolveBone(Command):
     """Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.
+
+    Fields:
+    id: Bone to remove from the hierarchy.
     """
     _variant = 'dissolve_bone'
     id: str

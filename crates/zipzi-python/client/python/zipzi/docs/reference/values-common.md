@@ -10,25 +10,16 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 
 - [zipzi.values.Appearance](values-common.md#zipzi-values-appearance)
 - [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
-- [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind)
-- [zipzi.values.ConstraintKindPhysics](values-common.md#zipzi-values-constraintkindphysics)
-- [zipzi.values.ConstraintKindPath](values-common.md#zipzi-values-constraintkindpath)
-- [zipzi.values.ConstraintKindIk](values-common.md#zipzi-values-constraintkindik)
-- [zipzi.values.ConstraintKindTransform](values-common.md#zipzi-values-constraintkindtransform)
 - [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource)
 - [zipzi.values.ObjectAddress](values-common.md#zipzi-values-objectaddress)
 - [zipzi.values.ObjectKind](values-common.md#zipzi-values-objectkind)
 - [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget)
 - [zipzi.values.ObjectTargetMesh](values-common.md#zipzi-values-objecttargetmesh)
 - [zipzi.values.ObjectTargetPart](values-common.md#zipzi-values-objecttargetpart)
-- [zipzi.values.PathRotation](values-common.md#zipzi-values-pathrotation)
-- [zipzi.values.PathSpacing](values-common.md#zipzi-values-pathspacing)
 - [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2)
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
-- [zipzi.values.ScaleYMode](values-common.md#zipzi-values-scaleymode)
-- [zipzi.values.SequenceFrame](values-common.md#zipzi-values-sequenceframe)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
 
@@ -63,90 +54,6 @@ Compositing mode used when drawing a drawable.
 | `NORMAL` | `'normal'` | Use normal compositing. |
 | `ADDITIVE` | `'additive'` | Use additive compositing. |
 | `MULTIPLICATIVE` | `'multiplicative'` | Use multiplicative compositing. |
-
-<a id="zipzi-values-constraintkind"></a>
-
-## zipzi.values.ConstraintKind
-
-```python
-class ConstraintKind(Value)
-```
-
-ConstraintKind variants; inspect subclasses for constructors.
-
-Variants: [ConstraintKindPhysics](values-common.md#zipzi-values-constraintkindphysics), [ConstraintKindPath](values-common.md#zipzi-values-constraintkindpath), [ConstraintKindIk](values-common.md#zipzi-values-constraintkindik), [ConstraintKindTransform](values-common.md#zipzi-values-constraintkindtransform)
-
-<a id="zipzi-values-constraintkindphysics"></a>
-
-## zipzi.values.ConstraintKindPhysics
-
-```python
-class ConstraintKindPhysics(ConstraintKind)
-```
-
-Physics variant of ConstraintKind.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `physics.PhysicsConfig` | Required |  |
-
-Related: [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind), [zipzi.values.PhysicsConfig](values-physics.md#zipzi-values-physicsconfig)
-
-<a id="zipzi-values-constraintkindpath"></a>
-
-## zipzi.values.ConstraintKindPath
-
-```python
-class ConstraintKindPath(ConstraintKind)
-```
-
-Path variant of ConstraintKind.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `position_percent` | `bool` | Required |  |
-| `spacing` | `PathSpacing` | Required |  |
-| `rotation` | `PathRotation` | Required |  |
-| `offset` | `float` | Required |  |
-
-Related: [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind), [zipzi.values.PathRotation](values-common.md#zipzi-values-pathrotation), [zipzi.values.PathSpacing](values-common.md#zipzi-values-pathspacing)
-
-<a id="zipzi-values-constraintkindik"></a>
-
-## zipzi.values.ConstraintKindIk
-
-```python
-class ConstraintKindIk(ConstraintKind)
-```
-
-Ik variant of ConstraintKind.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `scale_y` | `ScaleYMode` | Required |  |
-
-Related: [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind), [zipzi.values.ScaleYMode](values-common.md#zipzi-values-scaleymode)
-
-<a id="zipzi-values-constraintkindtransform"></a>
-
-## zipzi.values.ConstraintKindTransform
-
-```python
-class ConstraintKindTransform(ConstraintKind)
-```
-
-Transform variant of ConstraintKind.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `local_source` | `bool` | Required |  |
-| `local_target` | `bool` | Required |  |
-| `additive` | `bool` | Required |  |
-| `clamp` | `bool` | Required |  |
-| `offsets` | `tuple[float, ...]` | Required |  |
-| `mappings` | `tuple[scene.TransformMapping, ...]` | Required |  |
-
-Related: [zipzi.values.ConstraintKind](values-common.md#zipzi-values-constraintkind), [zipzi.values.TransformMapping](values-scene.md#zipzi-values-transformmapping)
 
 <a id="zipzi-values-draftsource"></a>
 
@@ -287,39 +194,6 @@ Select all descendant meshes of a Part.
 
 Related: [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget)
 
-<a id="zipzi-values-pathrotation"></a>
-
-## zipzi.values.PathRotation
-
-```python
-class PathRotation(StrEnum)
-```
-
-PathRotation choices.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `TANGENT` | `'tangent'` |  |
-| `CHAIN` | `'chain'` |  |
-| `CHAIN_SCALE` | `'chainScale'` |  |
-
-<a id="zipzi-values-pathspacing"></a>
-
-## zipzi.values.PathSpacing
-
-```python
-class PathSpacing(StrEnum)
-```
-
-PathSpacing choices.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `LENGTH` | `'length'` |  |
-| `FIXED` | `'fixed'` |  |
-| `PERCENT` | `'percent'` |  |
-| `PROPORTIONAL` | `'proportional'` |  |
-
 <a id="zipzi-values-precisevec2"></a>
 
 ## zipzi.values.PreciseVec2
@@ -380,40 +254,6 @@ Draft variant of QuerySource.
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
-<a id="zipzi-values-scaleymode"></a>
-
-## zipzi.values.ScaleYMode
-
-```python
-class ScaleYMode(StrEnum)
-```
-
-ScaleYMode choices.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `NONE` | `'none'` |  |
-| `UNIFORM` | `'uniform'` |  |
-| `VOLUME` | `'volume'` |  |
-
-<a id="zipzi-values-sequenceframe"></a>
-
-## zipzi.values.SequenceFrame
-
-```python
-class SequenceFrame(Value)
-```
-
-SequenceFrame contract value.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `asset` | `str` | Required |  |
-| `uvs` | `tuple[Vec2, ...]` | Required |  |
-| `positions` | `tuple[Vec2, ...] \| None` | `null` (`None`) |  |
-
-Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
-
 <a id="zipzi-values-vec2"></a>
 
 ## zipzi.values.Vec2
@@ -444,3 +284,17 @@ Publication identity. Restoring old content must still advance revision.
 | `session` | `str` | Required |  |
 | `generation` | `int` | Required |  |
 | `revision` | `int` | Required |  |
+
+## Earlier import paths
+
+These names are also available from this module.
+
+- <a id="zipzi-values-constraintkind"></a>[ConstraintKind](values-rig.md#zipzi-values-constraintkind)
+- <a id="zipzi-values-constraintkindik"></a>[ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik)
+- <a id="zipzi-values-constraintkindpath"></a>[ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath)
+- <a id="zipzi-values-constraintkindphysics"></a>[ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics)
+- <a id="zipzi-values-constraintkindtransform"></a>[ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform)
+- <a id="zipzi-values-pathrotation"></a>[PathRotation](values-rig.md#zipzi-values-pathrotation)
+- <a id="zipzi-values-pathspacing"></a>[PathSpacing](values-rig.md#zipzi-values-pathspacing)
+- <a id="zipzi-values-scaleymode"></a>[ScaleYMode](values-rig.md#zipzi-values-scaleymode)
+- <a id="zipzi-values-sequenceframe"></a>[SequenceFrame](values-rig.md#zipzi-values-sequenceframe)

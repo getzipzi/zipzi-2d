@@ -4,6 +4,27 @@ Only source organization belongs here. Fields, defaults, variants and codecs
 continue to come from the compiled Rust contract.
 """
 
+# Keep the old domain imports available when moving a published value family.
+# Union variants follow their base type in both domains.
+RELOCATIONS = {
+    name: (previous, current)
+    for (previous, current), names in {
+        ("scene", "rig"): (
+            "AttachmentSequence", "Bone", "BoneDisplay", "BoneLocal", "BoneRecord",
+            "ControlKind", "ControlShape", "Inherit", "Placeholder", "RigConstraint",
+            "RigEdit", "Skin", "SkinEntry", "SkinMappingTarget", "SkinRecord", "Slot",
+            "SlotMember", "TransformMapping", "TransformProperty",
+        ),
+        ("common", "rig"): (
+            "ConstraintKind", "PathRotation", "PathSpacing", "ScaleYMode", "SequenceFrame",
+        ),
+        ("motion", "rig"): ("ConstraintChannel",),
+        ("physics", "rig"): ("PhysicsConfig",),
+        ("scene", "meshes"): ("WeightedVertex",),
+    }.items()
+    for name in names
+}
+
 # Exceptions precede family prefixes: a MeshBinding belongs with bindings,
 # while a BlendMode is shared by scene and animation values.
 SPECIAL = {
@@ -22,18 +43,6 @@ SPECIAL = {
     "MeshInfluenceOffset": "motion",
     "BoneInfluence": "meshes",
     "Attachment": "scene",
-    "AttachmentSequence": "scene",
-    "ControlKind": "scene",
-    "ControlShape": "scene",
-    "Placeholder": "scene",
-    "SlotMember": "scene",
-    "RigConstraint": "scene",
-    "Skin": "scene",
-    "SkinEntry": "scene",
-    "SkinMappingTarget": "scene",
-    "SkinRecord": "scene",
-    "Slot": "scene",
-    "WeightedVertex": "scene",
     "SceneTrack": "bindings",
     "SceneReference": "scene",
     "SpaceParentId": "scene",
@@ -61,7 +70,6 @@ SPECIAL = {
     "SceneCopyScope": "scene_content",
     "OffscreenMappingPatch": "scene_content",
     "HierarchyProjection": "organization",
-    "Inherit": "scene",
     "Channel": "motion",
     "AttachmentKey": "motion",
     "AttachmentTrack": "motion",
@@ -116,8 +124,8 @@ FAMILIES = (
     ("Rotation", "scene"),
     ("Part", "scene"),
     ("Transform", "scene"),
-    ("RigEdit", "scene"),
-    ("Bone", "scene"),
+    ("RigEdit", "rig"),
+    ("Bone", "rig"),
     ("Canvas", "scene"),
     ("ExportSettings", "scene"),
     ("EditorState", "scene"),
@@ -128,6 +136,8 @@ FAMILIES = (
 
 
 def module_for(name):
+    if name in RELOCATIONS:
+        return RELOCATIONS[name][1]
     if name in SPECIAL:
         return SPECIAL[name]
     for prefix, module in FAMILIES:

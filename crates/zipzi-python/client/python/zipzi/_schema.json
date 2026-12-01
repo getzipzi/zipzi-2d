@@ -461,9 +461,10 @@
       ]
     },
     "AttachmentSequence": {
+      "doc": "Ordered image frames available to a mesh slot member.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Zero-based frame index selected in the setup pose.",
           "name": "setup",
           "rust_name": "setup",
           "shape": {
@@ -472,7 +473,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Frame data in playback order.",
           "name": "frames",
           "rust_name": "frames",
           "shape": {
@@ -1409,9 +1410,10 @@
       ]
     },
     "Bone": {
+      "doc": "Setup transform and hierarchy of one bone in a Part.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable bone ID used by children, slots, constraints and skinning influences.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -1420,7 +1422,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Display name of the bone.",
           "name": "name",
           "rust_name": "name",
           "shape": {
@@ -1430,7 +1432,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Parent bone ID in the same Part. Omit for a root bone.",
           "name": "parent_id",
           "rust_name": "parent_id",
           "shape": {
@@ -1442,7 +1444,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Setup length from the origin to the tip along local positive X, in model units.",
           "name": "length",
           "rust_name": "length",
           "shape": {
@@ -1451,7 +1453,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Selects which components of the parent transform affect the bone axes.",
           "name": "inherit",
           "rust_name": "inherit",
           "shape": {
@@ -1461,7 +1463,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Local transform before parameter bindings, motion and constraints are evaluated.",
           "name": "setup",
           "rust_name": "setup",
           "shape": {
@@ -1544,7 +1546,7 @@
         },
         {
           "default": "",
-          "doc": "",
+          "doc": "Viewport icon name. An empty name uses the standard bone display.",
           "name": "icon",
           "rust_name": "icon",
           "shape": {
@@ -1589,9 +1591,10 @@
       "tuple": false
     },
     "BoneInfluence": {
+      "doc": "One bone’s contribution to a skinned vertex.",
       "fields": [
         {
-          "doc": "",
+          "doc": "ID of the bone that transforms this bind point.",
           "name": "bone_id",
           "rust_name": "bone_id",
           "shape": {
@@ -1600,7 +1603,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Bind position of the vertex in this bone’s local coordinates, in model units.",
           "name": "local",
           "rust_name": "local",
           "shape": {
@@ -1610,7 +1613,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Finite, nonnegative multiplier applied to the transformed bind point before summing contributions.",
           "name": "weight",
           "rust_name": "weight",
           "shape": {
@@ -1669,7 +1672,7 @@
       "doc": "Translation in model units, angles in counterclockwise degrees, scales as factors.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Local X translation in model units.",
           "name": "x",
           "rust_name": "x",
           "shape": {
@@ -1678,7 +1681,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Local Y translation in model units.",
           "name": "y",
           "rust_name": "y",
           "shape": {
@@ -1687,7 +1690,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Counterclockwise rotation in degrees.",
           "name": "rotation",
           "rust_name": "rotation",
           "shape": {
@@ -1696,7 +1699,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Scale factor along the local X axis.",
           "name": "scale_x",
           "rust_name": "scale_x",
           "shape": {
@@ -1705,7 +1708,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Scale factor along the local Y axis.",
           "name": "scale_y",
           "rust_name": "scale_y",
           "shape": {
@@ -1714,7 +1717,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Angular offset of the local X axis in degrees.",
           "name": "shear_x",
           "rust_name": "shear_x",
           "shape": {
@@ -1723,7 +1726,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Angular offset of the local Y axis in degrees.",
           "name": "shear_y",
           "rust_name": "shear_y",
           "shape": {
@@ -1741,7 +1744,7 @@
       "doc": "A bone and its optional authored viewport appearance.",
       "fields": [
         {
-          "doc": "",
+          "doc": "ID of the Part that owns this bone.",
           "name": "part_id",
           "rust_name": "part_id",
           "shape": {
@@ -1752,7 +1755,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "This bone requires an active skin that lists its ID.",
           "name": "skin_required",
           "rust_name": "skin_required",
           "shape": {
@@ -1761,7 +1764,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Hierarchy and setup pose of the bone.",
           "name": "bone",
           "rust_name": "bone",
           "shape": {
@@ -1772,7 +1775,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Optional viewport styling for this bone.",
           "name": "display",
           "rust_name": "display",
           "shape": {
@@ -2548,7 +2551,7 @@
           "doc": "Add a bone to the Part's skeleton, creating it for the first root.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Part that owns the new bone and its parent, if any.",
               "name": "part_id",
               "rust_name": "part_id",
               "shape": {
@@ -2558,7 +2561,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "New bone ID, hierarchy and setup pose.",
               "name": "bone",
               "rust_name": "bone",
               "shape": {
@@ -2576,7 +2579,7 @@
           "doc": "Replace a bone's setup and optionally its viewport appearance.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Existing bone with its updated setup properties. Use a reparent command to change its parent.",
               "name": "bone",
               "rust_name": "bone",
               "shape": {
@@ -2587,7 +2590,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Replacement viewport settings. Omit to keep the current appearance.",
               "name": "display",
               "rust_name": "display",
               "shape": {
@@ -2680,10 +2683,10 @@
           "rust_name": "PutMesh"
         },
         {
-          "doc": "Replace or remove the skinning of a Mesh with any geometry parent or Slot membership.",
+          "doc": "Set per-vertex weights on a model-space mesh or remove an existing binding.\nA bound mesh has no geometry parent and belongs to the same Part as its influence bones.\nA mesh in a slot keeps its membership and skin mappings.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable mesh ID.",
               "name": "mesh",
               "rust_name": "mesh",
               "shape": {
@@ -2693,7 +2696,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Complete per-vertex binding. Omit to remove the mesh’s skinning.",
               "name": "binding",
               "rust_name": "binding",
               "shape": {
@@ -3697,7 +3700,7 @@
           "doc": "Edit one skeletal authoring record or its setup selection.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Slot, skin, control or skeletal constraint edit to apply.",
               "name": "edit",
               "rust_name": "edit",
               "shape": {
@@ -3763,7 +3766,7 @@
           "doc": "Change a bone's parent in the same Part, preserving its bind and setup world transforms.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Bone whose parent changes.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -3773,7 +3776,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "New parent bone ID in the same Part. Omit to make the bone a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
@@ -3793,7 +3796,7 @@
           "doc": "Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Root of the bone chain to copy.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -3810,7 +3813,7 @@
           "doc": "Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Root of the chain to move.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -3819,7 +3822,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Destination Part.",
               "name": "part_id",
               "rust_name": "part_id",
               "shape": {
@@ -3830,7 +3833,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "New parent in the destination Part. Omit to make the chain a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
@@ -3850,7 +3853,7 @@
           "doc": "Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Bone to remove from the hierarchy.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -3867,119 +3870,139 @@
     },
     "ConstraintChannel": {
       "content": null,
+      "doc": "Scalar property addressed by a constraint setup value or motion channel.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::ConstraintChannel",
       "tag": null,
       "variants": [
         {
+          "doc": "Blend between the unconstrained and solved pose.",
           "fields": [],
           "form": "unit",
           "name": "mix",
           "rust_name": "Mix"
         },
         {
+          "doc": "Distance over which a two-bone IK chain eases into full extension.",
           "fields": [],
           "form": "unit",
           "name": "softness",
           "rust_name": "Softness"
         },
         {
+          "doc": "Select the positive IK bend direction with a nonzero value.",
           "fields": [],
           "form": "unit",
           "name": "bendPositive",
           "rust_name": "BendPositive"
         },
         {
+          "doc": "Enable stretching to reach a distant IK target.",
           "fields": [],
           "form": "unit",
           "name": "stretch",
           "rust_name": "Stretch"
         },
         {
+          "doc": "Enable compression for a nearby IK target.",
           "fields": [],
           "form": "unit",
           "name": "compress",
           "rust_name": "Compress"
         },
         {
+          "doc": "Rotation mix.",
           "fields": [],
           "form": "unit",
           "name": "mixRotate",
           "rust_name": "MixRotate"
         },
         {
+          "doc": "X translation mix.",
           "fields": [],
           "form": "unit",
           "name": "mixX",
           "rust_name": "MixX"
         },
         {
+          "doc": "Y translation mix.",
           "fields": [],
           "form": "unit",
           "name": "mixY",
           "rust_name": "MixY"
         },
         {
+          "doc": "X scale mix.",
           "fields": [],
           "form": "unit",
           "name": "mixScaleX",
           "rust_name": "MixScaleX"
         },
         {
+          "doc": "Y scale mix.",
           "fields": [],
           "form": "unit",
           "name": "mixScaleY",
           "rust_name": "MixScaleY"
         },
         {
+          "doc": "Y shear mix.",
           "fields": [],
           "form": "unit",
           "name": "mixShearY",
           "rust_name": "MixShearY"
         },
         {
+          "doc": "Starting distance along a path, interpreted by the path position mode.",
           "fields": [],
           "form": "unit",
           "name": "position",
           "rust_name": "Position"
         },
         {
+          "doc": "Distance between successive bones, interpreted by the path spacing mode.",
           "fields": [],
           "form": "unit",
           "name": "spacing",
           "rust_name": "Spacing"
         },
         {
+          "doc": "Response to motion of the physics anchor.",
           "fields": [],
           "form": "unit",
           "name": "inertia",
           "rust_name": "Inertia"
         },
         {
+          "doc": "Restoring spring strength.",
           "fields": [],
           "form": "unit",
           "name": "strength",
           "rust_name": "Strength"
         },
         {
+          "doc": "Velocity retention during physics integration.",
           "fields": [],
           "form": "unit",
           "name": "damping",
           "rust_name": "Damping"
         },
         {
+          "doc": "Mass used to convert force into acceleration.",
           "fields": [],
           "form": "unit",
           "name": "mass",
           "rust_name": "Mass"
         },
         {
+          "doc": "Horizontal force on the simulated bone.",
           "fields": [],
           "form": "unit",
           "name": "wind",
           "rust_name": "Wind"
         },
         {
+          "doc": "Vertical force on the simulated bone.",
           "fields": [],
           "form": "unit",
           "name": "gravity",
@@ -3989,14 +4012,16 @@
     },
     "ConstraintKind": {
       "content": null,
+      "doc": "Solver and settings used by a skeletal constraint.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::ConstraintKind",
       "tag": null,
       "variants": [
         {
+          "doc": "Apply a spring response to bone motion.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Spring integration settings for this constraint.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -4011,9 +4036,10 @@
           "rust_name": "Physics"
         },
         {
+          "doc": "Place a chain along the active path in a slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Interpret position as a fraction of path length when enabled.",
               "name": "position_percent",
               "rust_name": "position_percent",
               "shape": {
@@ -4022,7 +4048,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "How to measure distance between successive bones.",
               "name": "spacing",
               "rust_name": "spacing",
               "shape": {
@@ -4032,7 +4058,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "How the bone axes follow the path.",
               "name": "rotation",
               "rust_name": "rotation",
               "shape": {
@@ -4042,7 +4068,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Rotation offset in degrees.",
               "name": "offset",
               "rust_name": "offset",
               "shape": {
@@ -4056,9 +4082,10 @@
           "rust_name": "Path"
         },
         {
+          "doc": "Aim a single bone or a parent-child pair at the target bone.",
           "fields": [
             {
-              "doc": "",
+              "doc": "How Y scale follows IK stretching or compression.",
               "name": "scale_y",
               "rust_name": "scale_y",
               "shape": {
@@ -4073,9 +4100,10 @@
           "rust_name": "Ik"
         },
         {
+          "doc": "Drive bone components from a source transform.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Read source components in local space when enabled, otherwise in world space.",
               "name": "local_source",
               "rust_name": "local_source",
               "shape": {
@@ -4084,7 +4112,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Write driven components in local space when enabled, otherwise in world space.",
               "name": "local_target",
               "rust_name": "local_target",
               "shape": {
@@ -4093,7 +4121,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Add the mapped value to the current driven component.",
               "name": "additive",
               "rust_name": "additive",
               "shape": {
@@ -4102,7 +4130,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Limit each mapped output to the interval between its offset and max.",
               "name": "clamp",
               "rust_name": "clamp",
               "shape": {
@@ -4111,7 +4139,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Source offsets in rotation, X, Y, scale X, scale Y and shear Y order.",
               "name": "offsets",
               "rust_name": "offsets",
               "shape": {
@@ -4124,7 +4152,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Component mappings applied to each driven bone in list order.",
               "name": "mappings",
               "rust_name": "mappings",
               "shape": {
@@ -4181,14 +4209,16 @@
     },
     "ControlKind": {
       "content": null,
+      "doc": "Geometry and evaluation settings for a non-drawing slot member.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::ControlKind",
       "tag": null,
       "variants": [
         {
+          "doc": "A point with an orientation in degrees.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Counterclockwise angle in the slot bone’s local space.",
               "name": "rotation",
               "rust_name": "rotation",
               "shape": {
@@ -4202,15 +4232,17 @@
           "rust_name": "Point"
         },
         {
+          "doc": "A polygon defining a boundary.",
           "fields": [],
           "form": "unit",
           "name": "BoundingBox",
           "rust_name": "BoundingBox"
         },
         {
+          "doc": "A cubic path that path constraints can follow.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Connect the end of the path to its start.",
               "name": "closed",
               "rust_name": "closed",
               "shape": {
@@ -4219,7 +4251,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Compute travel distances from the evaluated curve geometry.",
               "name": "constant_speed",
               "rust_name": "constant_speed",
               "shape": {
@@ -4228,7 +4260,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Cumulative setup lengths per curve used when constant speed is disabled.",
               "name": "lengths",
               "rust_name": "lengths",
               "shape": {
@@ -4250,7 +4282,7 @@
       "doc": "Non-drawing attachment geometry in the slot bone's local coordinates.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Setup points in the local space of the slot bone.",
           "name": "vertices",
           "rust_name": "vertices",
           "shape": {
@@ -4263,7 +4295,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "How the points are interpreted as control geometry.",
           "name": "kind",
           "rust_name": "kind",
           "shape": {
@@ -4274,7 +4306,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Optional per-vertex bone influences used to deform this shape.",
           "name": "skinning",
           "rust_name": "skinning",
           "shape": {
@@ -7739,35 +7771,41 @@
     },
     "Inherit": {
       "content": null,
+      "doc": "How a child bone composes its local axes with its parent transform.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::Inherit",
       "tag": null,
       "variants": [
         {
+          "doc": "Inherit the full parent transform.",
           "fields": [],
           "form": "unit",
           "name": "Normal",
           "rust_name": "Normal"
         },
         {
+          "doc": "Inherit the parent position while using the local axes.",
           "fields": [],
           "form": "unit",
           "name": "OnlyTranslation",
           "rust_name": "OnlyTranslation"
         },
         {
+          "doc": "Remove parent rotation and reflection from the inherited axes.",
           "fields": [],
           "form": "unit",
           "name": "NoRotationOrReflection",
           "rust_name": "NoRotationOrReflection"
         },
         {
+          "doc": "Remove parent scale while retaining reflection.",
           "fields": [],
           "form": "unit",
           "name": "NoScale",
           "rust_name": "NoScale"
         },
         {
+          "doc": "Remove both parent scale and reflection.",
           "fields": [],
           "form": "unit",
           "name": "NoScaleOrReflection",
@@ -8132,7 +8170,7 @@
         },
         {
           "default": null,
-          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.",
+          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.\nA bound mesh has no geometry parent. Each influence references a bone in its Part.",
           "name": "skinning",
           "rust_name": "skinning",
           "shape": {
@@ -8816,6 +8854,7 @@
       "tuple": false
     },
     "MeshSkinInfluence": {
+      "doc": "Identifies a bone contribution so deformation keys can address it within a vertex.",
       "fields": [
         {
           "doc": "Stable within its vertex, including for multiple influences from the same bone.",
@@ -8827,7 +8866,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Bone ID, bone-local bind position and contribution weight.",
           "name": "bind",
           "rust_name": "bind",
           "shape": {
@@ -8843,9 +8882,10 @@
       "tuple": false
     },
     "MeshSkinVertex": {
+      "doc": "Bind points for a single vertex of a mesh or control shape.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable ID of the geometry vertex.",
           "name": "vertex_id",
           "rust_name": "vertex_id",
           "shape": {
@@ -8854,7 +8894,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Ordered influences with IDs unique within this vertex. Each bound vertex needs at least one.",
           "name": "influences",
           "rust_name": "influences",
           "shape": {
@@ -8876,7 +8916,7 @@
       "doc": "One ordered set of bone influences for each vertex of a mesh or control shape.",
       "fields": [
         {
-          "doc": "",
+          "doc": "One binding per geometry vertex, matched by vertex ID.",
           "name": "vertices",
           "rust_name": "vertices",
           "shape": {
@@ -14725,23 +14765,27 @@
     },
     "PathRotation": {
       "content": null,
+      "doc": "How constrained bones orient themselves along a path.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::PathRotation",
       "tag": null,
       "variants": [
         {
+          "doc": "Follow the tangent at each sampled point.",
           "fields": [],
           "form": "unit",
           "name": "tangent",
           "rust_name": "Tangent"
         },
         {
+          "doc": "Aim each bone at the next sampled point.",
           "fields": [],
           "form": "unit",
           "name": "chain",
           "rust_name": "Chain"
         },
         {
+          "doc": "Aim at the next point and scale X to span the distance.",
           "fields": [],
           "form": "unit",
           "name": "chainScale",
@@ -14751,29 +14795,34 @@
     },
     "PathSpacing": {
       "content": null,
+      "doc": "How a path constraint converts its spacing channel into travel distances.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::PathSpacing",
       "tag": null,
       "variants": [
         {
+          "doc": "Add spacing to each bone’s setup length.",
           "fields": [],
           "form": "unit",
           "name": "length",
           "rust_name": "Length"
         },
         {
+          "doc": "Use the supplied spacing in model units, adjusted for bone scale.",
           "fields": [],
           "form": "unit",
           "name": "fixed",
           "rust_name": "Fixed"
         },
         {
+          "doc": "Use a fraction of the evaluated path length per step.",
           "fields": [],
           "form": "unit",
           "name": "percent",
           "rust_name": "Percent"
         },
         {
+          "doc": "Distribute path distance according to the relative lengths of the bones.",
           "fields": [],
           "form": "unit",
           "name": "proportional",
@@ -14965,9 +15014,10 @@
       ]
     },
     "PhysicsConfig": {
+      "doc": "Per-constraint response axes and fixed-step settings for bone physics.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Horizontal and vertical translation response multipliers.",
           "name": "translation",
           "rust_name": "translation",
           "shape": {
@@ -14980,7 +15030,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Rotation response multiplier.",
           "name": "rotate",
           "rust_name": "rotate",
           "shape": {
@@ -14989,7 +15039,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Shear response multiplier.",
           "name": "shear",
           "rust_name": "shear",
           "shape": {
@@ -14998,7 +15048,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Response multiplier for stretching the bone along X.",
           "name": "scale",
           "rust_name": "scale",
           "shape": {
@@ -15007,7 +15057,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "How Y scale responds to simulated X stretching.",
           "name": "scale_y",
           "rust_name": "scale_y",
           "shape": {
@@ -15017,7 +15067,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Maximum anchor displacement per second used to drive the simulation.",
           "name": "limit",
           "rust_name": "limit",
           "shape": {
@@ -15026,7 +15076,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Integration steps per second, greater than zero and at most 1000.",
           "name": "fps",
           "rust_name": "fps",
           "shape": {
@@ -15035,7 +15085,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Positive length scale used to convert wind and gravity into model-space forces.",
           "name": "reference_scale",
           "rust_name": "reference_scale",
           "shape": {
@@ -16835,9 +16885,10 @@
       "tuple": false
     },
     "Placeholder": {
+      "doc": "Named selection within a slot. Each skin can map it to a different member.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable ID referenced by setup selection, attachment keys and skin entries.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -16846,7 +16897,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Display name of the choice.",
           "name": "name",
           "rust_name": "name",
           "shape": {
@@ -18967,9 +19018,10 @@
       ]
     },
     "RigConstraint": {
+      "doc": "An ordered set of bones driven by one skeletal solver.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable constraint ID used by skins and motion channels.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -18978,7 +19030,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Display name of the constraint.",
           "name": "name",
           "rust_name": "name",
           "shape": {
@@ -18987,7 +19039,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Slot ID for a path constraint, or bone ID for other solvers.",
           "name": "target",
           "rust_name": "target",
           "shape": {
@@ -18996,7 +19048,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.",
           "name": "bones",
           "rust_name": "bones",
           "shape": {
@@ -19008,7 +19060,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Solver and its geometric or physical settings.",
           "name": "kind",
           "rust_name": "kind",
           "shape": {
@@ -19019,7 +19071,7 @@
         },
         {
           "default": [],
-          "doc": "",
+          "doc": "Physics channels that accept untargeted animation timelines on Spine import.",
           "name": "globals",
           "rust_name": "globals",
           "shape": {
@@ -19032,7 +19084,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Initial scalar values keyed by constraint channel name.",
           "name": "setup",
           "rust_name": "setup",
           "shape": {
@@ -19044,7 +19096,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Enable the solver only when a selected skin activates this constraint.",
           "name": "skin_required",
           "rust_name": "skin_required",
           "shape": {
@@ -19060,14 +19112,16 @@
     },
     "RigEdit": {
       "content": null,
+      "doc": "Edit slot membership, skin selection, control geometry or a skeletal constraint.",
       "kind": "serde_enum",
       "name": "zipzi_contract::authoring::RigEdit",
       "tag": "kind",
       "variants": [
         {
+          "doc": "Create a slot on a bone with one placeholder selected in setup.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID to assign to the new record.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -19076,7 +19130,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the bone that owns the new slot.",
               "name": "bone",
               "rust_name": "bone",
               "shape": {
@@ -19085,7 +19139,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for this record.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -19094,7 +19148,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "New ID for the slot’s initial placeholder.",
               "name": "placeholder",
               "rust_name": "placeholder",
               "shape": {
@@ -19108,9 +19162,10 @@
           "rust_name": "CreateSlot"
         },
         {
+          "doc": "Add a named choice to an existing slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID to assign to the new record.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -19119,7 +19174,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19128,7 +19183,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for this record.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -19142,9 +19197,10 @@
           "rust_name": "CreatePlaceholder"
         },
         {
+          "doc": "Create an empty skin that can map placeholders and activate bones and constraints.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID to assign to the new record.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -19153,7 +19209,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for this record.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -19167,9 +19223,10 @@
           "rust_name": "CreateSkin"
         },
         {
+          "doc": "Select the placeholder evaluated in the setup pose.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19179,7 +19236,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Setup placeholder ID, or absent to leave the slot empty.",
               "name": "placeholder",
               "rust_name": "placeholder",
               "shape": {
@@ -19196,9 +19253,10 @@
           "rust_name": "SetSlotPlaceholder"
         },
         {
+          "doc": "Set the tint applied by a slot in the setup pose.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19207,7 +19265,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Red, green, blue and alpha multipliers.",
               "name": "color",
               "rust_name": "color",
               "shape": {
@@ -19228,7 +19286,7 @@
           "doc": "Set the same numeric priority used by independent Meshes in this drawing group.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19237,7 +19295,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Setup draw priority in the owning Part’s drawing group.",
               "name": "value",
               "rust_name": "value",
               "shape": {
@@ -19254,7 +19312,7 @@
           "doc": "Move a Slot among the setup priorities of the other slots.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19263,7 +19321,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Zero-based position among slots ordered by setup draw priority.",
               "name": "index",
               "rust_name": "index",
               "shape": {
@@ -19280,7 +19338,7 @@
           "doc": "Remove a Slot after its attachments and action references are cleared.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19297,7 +19355,7 @@
           "doc": "Rename a Skin while retaining mappings and activations.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the skin to edit.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -19306,7 +19364,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for this record.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -19324,7 +19382,7 @@
           "fields": [
             {
               "default": null,
-              "doc": "",
+              "doc": "Fallback skin ID, or absent to clear the default.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -19344,7 +19402,7 @@
           "doc": "Remove a Skin after clearing its default and setup roles.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the skin to edit.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -19361,7 +19419,7 @@
           "doc": "Replace one Slot while preserving its members and Skin mappings.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Replacement slot with the existing ID. An empty member list preserves its members.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19379,7 +19437,7 @@
           "doc": "Set which bones and constraints a Skin activates.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the skin to edit.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -19388,7 +19446,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "IDs of bones this skin activates.",
               "name": "bones",
               "rust_name": "bones",
               "shape": {
@@ -19400,7 +19458,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "IDs of skeletal constraints this skin activates.",
               "name": "constraints",
               "rust_name": "constraints",
               "shape": {
@@ -19420,7 +19478,7 @@
           "doc": "Select the ordered Skin layers evaluated in setup.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Skin IDs in layer order. Later layers take precedence for a matching placeholder.",
               "name": "skins",
               "rust_name": "skins",
               "shape": {
@@ -19440,7 +19498,7 @@
           "doc": "Create a point, path, or bounding polygon in a Slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID to assign to the new record.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -19449,7 +19507,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for this record.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -19458,7 +19516,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19467,7 +19525,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Geometry and optional skinning of the control.",
               "name": "shape",
               "rust_name": "shape",
               "shape": {
@@ -19478,7 +19536,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Per-vertex weights to assign when the supplied shape has no skinning. Omit to use the shape as supplied.",
               "name": "weights",
               "rust_name": "weights",
               "shape": {
@@ -19502,7 +19560,7 @@
           "doc": "Replace control geometry and its optional bone weights in place.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the control member to edit.",
               "name": "control",
               "rust_name": "control",
               "shape": {
@@ -19511,7 +19569,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Geometry and optional skinning of the control.",
               "name": "shape",
               "rust_name": "shape",
               "shape": {
@@ -19522,7 +19580,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Per-vertex weights to assign when the supplied shape has no skinning. Omit to use the shape as supplied.",
               "name": "weights",
               "rust_name": "weights",
               "shape": {
@@ -19546,7 +19604,7 @@
           "doc": "Remove a control whose Skin mappings and animated references have been cleared.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the control member to edit.",
               "name": "control",
               "rust_name": "control",
               "shape": {
@@ -19560,9 +19618,10 @@
           "rust_name": "RemoveControlShape"
         },
         {
+          "doc": "Map a slot placeholder to a member in one skin, or clear that mapping.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the skin to edit.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -19571,7 +19630,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19580,7 +19639,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the placeholder in this slot.",
               "name": "placeholder",
               "rust_name": "placeholder",
               "shape": {
@@ -19590,7 +19649,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Mesh or control to select. An absent target removes the entry for this slot and placeholder.",
               "name": "target",
               "rust_name": "target",
               "shape": {
@@ -19611,7 +19670,7 @@
           "doc": "Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the drawable mesh.",
               "name": "mesh",
               "rust_name": "mesh",
               "shape": {
@@ -19628,7 +19687,7 @@
           "doc": "Replace one skeletal constraint in place, preserving its identity and solve order.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Replacement constraint with the existing ID.",
               "name": "constraint",
               "rust_name": "constraint",
               "shape": {
@@ -19646,7 +19705,7 @@
           "doc": "Add an existing Mesh as a switchable candidate, preserving its geometry space.",
           "fields": [
             {
-              "doc": "",
+              "doc": "ID of the drawable mesh.",
               "name": "mesh",
               "rust_name": "mesh",
               "shape": {
@@ -19655,7 +19714,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "ID of the slot to edit.",
               "name": "slot",
               "rust_name": "slot",
               "shape": {
@@ -19665,7 +19724,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Skin that receives the new mapping. Omit to use the default skin.",
               "name": "skin",
               "rust_name": "skin",
               "shape": {
@@ -20149,23 +20208,27 @@
     },
     "ScaleYMode": {
       "content": null,
+      "doc": "Response of the Y scale to constrained stretching along X.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::ScaleYMode",
       "tag": null,
       "variants": [
         {
+          "doc": "Keep the current Y scale.",
           "fields": [],
           "form": "unit",
           "name": "none",
           "rust_name": "None"
         },
         {
+          "doc": "Apply the X stretch factor to Y.",
           "fields": [],
           "form": "unit",
           "name": "uniform",
           "rust_name": "Uniform"
         },
         {
+          "doc": "Compensate on Y as X stretches or compresses.",
           "fields": [],
           "form": "unit",
           "name": "volume",
@@ -22919,9 +22982,10 @@
       ]
     },
     "SequenceFrame": {
+      "doc": "Image and vertex data for one frame of a slot member’s image sequence.",
       "fields": [
         {
-          "doc": "",
+          "doc": "ID of the image asset for this frame.",
           "name": "asset",
           "rust_name": "asset",
           "shape": {
@@ -22930,7 +22994,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Texture coordinates in mesh vertex order.",
           "name": "uvs",
           "rust_name": "uvs",
           "shape": {
@@ -22944,7 +23008,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Optional replacement positions in mesh vertex order.",
           "name": "positions",
           "rust_name": "positions",
           "shape": {
@@ -23502,9 +23566,10 @@
       "tuple": false
     },
     "Skin": {
+      "doc": "Maps slot placeholders to the mesh or control to select when this skin is active.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable skin ID used by default, setup and motion selections.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -23513,7 +23578,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Display name of the skin.",
           "name": "name",
           "rust_name": "name",
           "shape": {
@@ -23522,7 +23587,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Mappings keyed by slot ID and placeholder ID within this skin.",
           "name": "entries",
           "rust_name": "entries",
           "shape": {
@@ -23541,9 +23606,10 @@
       "tuple": false
     },
     "SkinEntry": {
+      "doc": "Selects one slot member for a particular placeholder in a skin.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Slot that owns the placeholder and target member.",
           "name": "slot_id",
           "rust_name": "slot_id",
           "shape": {
@@ -23552,7 +23618,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Placeholder to resolve in this slot.",
           "name": "placeholder_id",
           "rust_name": "placeholder_id",
           "shape": {
@@ -23561,7 +23627,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "ID of the mesh or control member selected by this mapping.",
           "name": "target_id",
           "rust_name": "target_id",
           "shape": {
@@ -23577,14 +23643,16 @@
     },
     "SkinMappingTarget": {
       "content": null,
+      "doc": "Selects a mesh or a non-drawing control for a skin mapping.",
       "kind": "serde_enum",
       "name": "zipzi_contract::authoring::SkinMappingTarget",
       "tag": null,
       "variants": [
         {
+          "doc": "Select a control owned by the target slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID of the control member.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -23598,9 +23666,10 @@
           "rust_name": "Control"
         },
         {
+          "doc": "Select a mesh in the same Part as the slot bone.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID of the drawable mesh.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -23619,7 +23688,7 @@
       "doc": "A Skin and the optional members it activates.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Skin identity and placeholder mappings.",
           "name": "skin",
           "rust_name": "skin",
           "shape": {
@@ -23630,7 +23699,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "IDs of bones this skin activates.",
           "name": "bones",
           "rust_name": "bones",
           "shape": {
@@ -23646,7 +23715,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "IDs of skeletal constraints this skin activates.",
           "name": "constraints",
           "rust_name": "constraints",
           "shape": {
@@ -23667,10 +23736,11 @@
       "tuple": false
     },
     "Slot": {
+      "doc": "A bone-owned drawing slot. The selected placeholder and skin determine its active member.",
       "fields": [
         {
           "default": [],
-          "doc": "",
+          "doc": "Candidate meshes and controls that skin entries can select in this slot.",
           "name": "members",
           "rust_name": "members",
           "shape": {
@@ -23683,7 +23753,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Stable slot ID used by skin entries and motion tracks.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -23712,7 +23782,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Display name of the slot.",
           "name": "name",
           "rust_name": "name",
           "shape": {
@@ -23721,7 +23791,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Bone that owns the slot and supplies its local space for controls.",
           "name": "bone_id",
           "rust_name": "bone_id",
           "shape": {
@@ -23730,7 +23800,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Named choices addressable by setup, motion and skin mappings.",
           "name": "placeholders",
           "rust_name": "placeholders",
           "shape": {
@@ -23744,7 +23814,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Placeholder selected in the setup pose. An absent ID leaves the slot empty in setup.",
           "name": "setup_placeholder_id",
           "rust_name": "setup_placeholder_id",
           "shape": {
@@ -23756,7 +23826,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Setup tint as red, green, blue and alpha multipliers.",
           "name": "color",
           "rust_name": "color",
           "shape": {
@@ -23782,9 +23852,10 @@
       "tag": null,
       "variants": [
         {
+          "doc": "An existing drawable offered as a candidate in this slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID of the referenced mesh.",
               "name": "mesh_id",
               "rust_name": "mesh_id",
               "shape": {
@@ -23793,7 +23864,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name for the slot member.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -23803,7 +23874,7 @@
             },
             {
               "default": false,
-              "doc": "",
+              "doc": "Marks a region attachment represented by mesh geometry.",
               "name": "region",
               "rust_name": "region",
               "shape": {
@@ -23813,7 +23884,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Optional image sequence with per-frame texture coordinates.",
               "name": "sequence",
               "rust_name": "sequence",
               "shape": {
@@ -23827,7 +23898,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Member ID whose deformation timeline this member shares.",
               "name": "timeline_source",
               "rust_name": "timeline_source",
               "shape": {
@@ -23844,9 +23915,10 @@
           "rust_name": "Mesh"
         },
         {
+          "doc": "Non-drawing geometry owned by this slot.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable control ID used by skin mappings.",
               "name": "id",
               "rust_name": "id",
               "shape": {
@@ -23855,7 +23927,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Display name of this control.",
               "name": "name",
               "rust_name": "name",
               "shape": {
@@ -23864,7 +23936,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Geometry of the point, bounding polygon or path.",
               "name": "shape",
               "rust_name": "shape",
               "shape": {
@@ -24410,9 +24482,10 @@
       "tuple": true
     },
     "TransformMapping": {
+      "doc": "Maps a source component to a driven component as offset + (source - origin) × scale.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Component read from the source bone.",
           "name": "from",
           "rust_name": "from",
           "shape": {
@@ -24422,7 +24495,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Component written on each constrained bone.",
           "name": "to",
           "rust_name": "to",
           "shape": {
@@ -24432,7 +24505,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Source value that maps to offset.",
           "name": "origin",
           "rust_name": "origin",
           "shape": {
@@ -24441,7 +24514,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Output value at the source origin and one endpoint of the clamp interval.",
           "name": "offset",
           "rust_name": "offset",
           "shape": {
@@ -24450,7 +24523,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Output change for a unit change in the source.",
           "name": "scale",
           "rust_name": "scale",
           "shape": {
@@ -24459,7 +24532,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Other endpoint of the output interval when clamping is enabled.",
           "name": "max",
           "rust_name": "max",
           "shape": {
@@ -24475,41 +24548,48 @@
     },
     "TransformProperty": {
       "content": null,
+      "doc": "Component read or written by a transform constraint.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::constraints::TransformProperty",
       "tag": null,
       "variants": [
         {
+          "doc": "Rotation angle in degrees.",
           "fields": [],
           "form": "unit",
           "name": "rotate",
           "rust_name": "Rotate"
         },
         {
+          "doc": "X translation in model units.",
           "fields": [],
           "form": "unit",
           "name": "x",
           "rust_name": "X"
         },
         {
+          "doc": "Y translation in model units.",
           "fields": [],
           "form": "unit",
           "name": "y",
           "rust_name": "Y"
         },
         {
+          "doc": "X scale factor.",
           "fields": [],
           "form": "unit",
           "name": "scaleX",
           "rust_name": "ScaleX"
         },
         {
+          "doc": "Y scale factor.",
           "fields": [],
           "form": "unit",
           "name": "scaleY",
           "rust_name": "ScaleY"
         },
         {
+          "doc": "Y shear angle in degrees.",
           "fields": [],
           "form": "unit",
           "name": "shearY",
@@ -25120,9 +25200,10 @@
       "tuple": false
     },
     "WeightedVertex": {
+      "doc": "Bone weights for one vertex in a control-shape edit. Influence IDs are assigned in list order.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable vertex ID within the control shape.",
           "name": "vertex_id",
           "rust_name": "vertex_id",
           "shape": {
@@ -25131,7 +25212,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Ordered bone-local bind points and their contributions.",
           "name": "influences",
           "rust_name": "influences",
           "shape": {

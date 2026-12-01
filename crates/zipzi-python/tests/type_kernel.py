@@ -5,6 +5,7 @@ import zipzi
 from zipzi import values as v
 from zipzi.values.parameters import Parameter
 from zipzi.values.meshes import MeshGeometry
+from zipzi.values.rig import Bone
 
 def workflow(runtime: zipzi.Runtime) -> None:
     session = runtime.sessions.create()
@@ -22,6 +23,9 @@ def workflow(runtime: zipzi.Runtime) -> None:
         assert_type(page.records(v.Parameter), tuple[v.Parameter, ...])
         assert_type(page.records(v.parameters.Parameter), tuple[Parameter, ...])
         assert_type(v.MeshGeometry, type[MeshGeometry])
+        assert_type(v.Bone, type[Bone])
+        assert_type(v.scene.Bone, type[Bone])
+        assert_type(v.scene.WeightedVertex, type[v.meshes.WeightedVertex])
         job.close()
     assert_type(session.save(Path('/tmp/test.zipzi')).wait()['published'], bool)
     assert_type(session.info()['dirty'], bool)

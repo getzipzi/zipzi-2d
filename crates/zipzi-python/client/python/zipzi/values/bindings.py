@@ -7,6 +7,7 @@ from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
 from . import parameters as parameters
+from . import rig as rig
 from . import scene as scene
 
 class AxisReduction(Value):
@@ -146,7 +147,7 @@ class BoneKeyform(Value):
     """
     _type = 'BoneKeyform'
     samples: tuple[str, ...]
-    local: scene.BoneLocal
+    local: rig.BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ConversionDomain(Value):

@@ -274,9 +274,9 @@ Bone-local pose at one combination of ordinary parameter samples.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `samples` | `tuple[str, ...]` | Required | Stable sample IDs in active binding-axis order. |
-| `local` | `scene.BoneLocal` | Required | Absolute local pose evaluated before motion contributions and constraints. |
+| `local` | `rig.BoneLocal` | Required | Absolute local pose evaluated before motion contributions and constraints. |
 
-Related: [zipzi.values.BoneLocal](values-scene.md#zipzi-values-bonelocal)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal)
 
 <a id="zipzi-values-conversiondomain"></a>
 

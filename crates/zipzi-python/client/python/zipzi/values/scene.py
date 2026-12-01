@@ -7,69 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
-from . import meshes as meshes
-from . import motion as motion
 from . import pose as pose
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class AttachmentSequence(Value):
-    """AttachmentSequence contract value.
-    """
-    _type = 'AttachmentSequence'
-    setup: int
-    frames: tuple[common.SequenceFrame, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class Bone(Value):
-    """Bone contract value.
-    """
-    _type = 'Bone'
-    id: str
-    name: str
-    parent_id: str | None = None
-    length: float
-    inherit: Inherit
-    setup: BoneLocal
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class BoneDisplay(Value):
-    """Editor-only display attributes from the authored skeleton.
-
-    Fields:
-    color: Packed RGBA in most-to-least significant byte order.
-    icon_size: Scale relative to the icon's size in model units.
-    icon_rotation: Counterclockwise degrees relative to the bone's world X axis.
-    hidden: Hide the modeling overlay while continuing to evaluate this bone.
-    """
-    _type = 'BoneDisplay'
-    color: int | None = None
-    icon: str = field(default_factory=lambda: _default(BoneDisplay, 'icon'))
-    icon_size: float = field(default_factory=lambda: _default(BoneDisplay, 'icon_size'))
-    icon_rotation: float = field(default_factory=lambda: _default(BoneDisplay, 'icon_rotation'))
-    hidden: bool = field(default_factory=lambda: _default(BoneDisplay, 'hidden'))
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class BoneLocal(Value):
-    """Translation in model units, angles in counterclockwise degrees, scales as factors.
-    """
-    _type = 'BoneLocal'
-    x: float
-    y: float
-    rotation: float
-    scale_x: float
-    scale_y: float
-    shear_x: float
-    shear_y: float
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class BoneRecord(Value):
-    """A bone and its optional authored viewport appearance.
-    """
-    _type = 'BoneRecord'
-    part_id: PartId
-    skin_required: bool = field(default_factory=lambda: _default(BoneRecord, 'skin_required'))
-    bone: Bone
-    display: BoneDisplay | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Canvas(Value):
@@ -90,46 +28,6 @@ class Canvas(Value):
     origin: common.Vec2
     pixels_per_unit: float
     flag: int = field(default_factory=lambda: _default(Canvas, 'flag'))
-
-class ControlKind(Value):
-    """ControlKind variants; inspect subclasses for constructors.
-    """
-    _type = 'ControlKind'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ControlKindPoint(ControlKind):
-    """Point variant of ControlKind.
-    """
-    _variant = 'Point'
-    rotation: float
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ControlKindBoundingBox(ControlKind):
-    """BoundingBox variant of ControlKind.
-    """
-    _variant = 'BoundingBox'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ControlKindPath(ControlKind):
-    """Path variant of ControlKind.
-    """
-    _variant = 'Path'
-    closed: bool
-    constant_speed: bool
-    lengths: tuple[float, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ControlShape(Value):
-    """Non-drawing attachment geometry in the slot bone's local coordinates.
-
-    Fields:
-    vertex_ids: Vertex identities in path or shape order. Omitted IDs are assigned on admission.
-    """
-    _type = 'ControlShape'
-    vertices: tuple[common.Vec2, ...]
-    kind: ControlKind
-    skinning: meshes.MeshSkinning | None = None
-    vertex_ids: tuple[int, ...] = field(default_factory=lambda: _default(ControlShape, 'vertex_ids'))
 
 class CursorPreviewAxis(StrEnum):
     """Mouse input for an interactive model preview binding.
@@ -286,15 +184,6 @@ class ExportSettings(Value):
     padding_pixels: float
     minimum_extent: float
 
-class Inherit(StrEnum):
-    """Inherit choices.
-    """
-    NORMAL = 'Normal'
-    ONLY_TRANSLATION = 'OnlyTranslation'
-    NO_ROTATION_OR_REFLECTION = 'NoRotationOrReflection'
-    NO_SCALE = 'NoScale'
-    NO_SCALE_OR_REFLECTION = 'NoScaleOrReflection'
-
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ModelSetup(Value):
     """Source-format provenance and independent output settings. Neither affects evaluation.
@@ -349,204 +238,6 @@ class PartId(Value):
     """
     _type = 'PartId'
     value: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class Placeholder(Value):
-    """Placeholder contract value.
-    """
-    _type = 'Placeholder'
-    id: str
-    name: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigConstraint(Value):
-    """RigConstraint contract value.
-    """
-    _type = 'RigConstraint'
-    id: str
-    name: str
-    target: str
-    bones: tuple[str, ...]
-    kind: common.ConstraintKind
-    globals: tuple[motion.ConstraintChannel, ...] = field(default_factory=lambda: _default(RigConstraint, 'globals'))
-    setup: Mapping[str, float]
-    skin_required: bool
-
-class RigEdit(Value):
-    """RigEdit variants; inspect subclasses for constructors.
-    """
-    _type = 'RigEdit'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditCreateSlot(RigEdit):
-    """CreateSlot variant of RigEdit.
-    """
-    _variant = 'create_slot'
-    id: str
-    bone: str
-    name: str
-    placeholder: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditCreatePlaceholder(RigEdit):
-    """CreatePlaceholder variant of RigEdit.
-    """
-    _variant = 'create_placeholder'
-    id: str
-    slot: str
-    name: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditCreateSkin(RigEdit):
-    """CreateSkin variant of RigEdit.
-    """
-    _variant = 'create_skin'
-    id: str
-    name: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSlotPlaceholder(RigEdit):
-    """SetSlotPlaceholder variant of RigEdit.
-    """
-    _variant = 'set_slot_placeholder'
-    slot: str
-    placeholder: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSlotColor(RigEdit):
-    """SetSlotColor variant of RigEdit.
-    """
-    _variant = 'set_slot_color'
-    slot: str
-    color: tuple[float, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSlotDrawOrder(RigEdit):
-    """Set the same numeric priority used by independent Meshes in this drawing group.
-    """
-    _variant = 'set_slot_draw_order'
-    slot: str
-    value: int
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSlotOrder(RigEdit):
-    """Move a Slot among the setup priorities of the other slots.
-    """
-    _variant = 'set_slot_order'
-    slot: str
-    index: int
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveSlot(RigEdit):
-    """Remove a Slot after its attachments and action references are cleared.
-    """
-    _variant = 'remove_slot'
-    slot: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRenameSkin(RigEdit):
-    """Rename a Skin while retaining mappings and activations.
-    """
-    _variant = 'rename_skin'
-    skin: str
-    name: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetDefaultSkin(RigEdit):
-    """Choose the default Skin used below active layers.
-    """
-    _variant = 'set_default_skin'
-    skin: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveSkin(RigEdit):
-    """Remove a Skin after clearing its default and setup roles.
-    """
-    _variant = 'remove_skin'
-    skin: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditPutSlot(RigEdit):
-    """Replace one Slot while preserving its members and Skin mappings.
-    """
-    _variant = 'put_slot'
-    slot: Slot
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSkinActivation(RigEdit):
-    """Set which bones and constraints a Skin activates.
-    """
-    _variant = 'set_skin_activation'
-    skin: str
-    bones: tuple[str, ...]
-    constraints: tuple[str, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSetupSkins(RigEdit):
-    """Select the ordered Skin layers evaluated in setup.
-    """
-    _variant = 'set_setup_skins'
-    skins: tuple[str, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditCreateControlShape(RigEdit):
-    """Create a point, path, or bounding polygon in a Slot.
-    """
-    _variant = 'create_control_shape'
-    id: str
-    name: str
-    slot: str
-    shape: ControlShape
-    weights: tuple[WeightedVertex, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditPutControlShape(RigEdit):
-    """Replace control geometry and its optional bone weights in place.
-    """
-    _variant = 'put_control_shape'
-    control: str
-    shape: ControlShape
-    weights: tuple[WeightedVertex, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveControlShape(RigEdit):
-    """Remove a control whose Skin mappings and animated references have been cleared.
-    """
-    _variant = 'remove_control_shape'
-    control: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditSetSkinMapping(RigEdit):
-    """SetSkinMapping variant of RigEdit.
-    """
-    _variant = 'set_skin_mapping'
-    skin: str
-    slot: str
-    placeholder: str
-    target: SkinMappingTarget | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditRemoveMeshFromSlot(RigEdit):
-    """Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.
-    """
-    _variant = 'remove_mesh_from_slot'
-    mesh: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditPutConstraint(RigEdit):
-    """Replace one skeletal constraint in place, preserving its identity and solve order.
-    """
-    _variant = 'put_constraint'
-    constraint: RigConstraint
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RigEditAddMeshToSlot(RigEdit):
-    """Add an existing Mesh as a switchable candidate, preserving its geometry space.
-    """
-    _variant = 'add_mesh_to_slot'
-    mesh: str
-    slot: str
-    skin: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
@@ -609,96 +300,6 @@ class SceneReferenceUnresolved(SceneReference):
     """
     _variant = 'unresolved'
     runtime_id: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class Skin(Value):
-    """Skin contract value.
-    """
-    _type = 'Skin'
-    id: str
-    name: str
-    entries: tuple[SkinEntry, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkinEntry(Value):
-    """SkinEntry contract value.
-    """
-    _type = 'SkinEntry'
-    slot_id: str
-    placeholder_id: str
-    target_id: str
-
-class SkinMappingTarget(Value):
-    """SkinMappingTarget variants; inspect subclasses for constructors.
-    """
-    _type = 'SkinMappingTarget'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkinMappingTargetControl(SkinMappingTarget):
-    """Control variant of SkinMappingTarget.
-    """
-    _variant = 'control'
-    value: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkinMappingTargetMesh(SkinMappingTarget):
-    """Mesh variant of SkinMappingTarget.
-    """
-    _variant = 'mesh'
-    value: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkinRecord(Value):
-    """A Skin and the optional members it activates.
-    """
-    _type = 'SkinRecord'
-    skin: Skin
-    bones: tuple[str, ...] | None = None
-    constraints: tuple[str, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class Slot(Value):
-    """Slot contract value.
-
-    Fields:
-    draw_order: Setup drawing priority within the owning Part's drawing group.
-    legacy_attachment_ties: Preserve historical group-member ties for old documents with interleaved alternatives.
-    """
-    _type = 'Slot'
-    members: tuple[SlotMember, ...] = field(default_factory=lambda: _default(Slot, 'members'))
-    id: str
-    draw_order: int = field(default_factory=lambda: _default(Slot, 'draw_order'))
-    legacy_attachment_ties: bool = field(default_factory=lambda: _default(Slot, 'legacy_attachment_ties'))
-    name: str
-    bone_id: str
-    placeholders: tuple[Placeholder, ...]
-    setup_placeholder_id: str | None = None
-    color: tuple[float, ...]
-
-class SlotMember(Value):
-    """Slot-owned candidates. Mesh members reference an existing drawable directly.
-    """
-    _type = 'SlotMember'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SlotMemberMesh(SlotMember):
-    """Mesh variant of SlotMember.
-    """
-    _variant = 'Mesh'
-    mesh_id: str
-    name: str
-    region: bool = field(default_factory=lambda: _default(SlotMemberMesh, 'region'))
-    sequence: AttachmentSequence | None = None
-    timeline_source: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SlotMemberControl(SlotMember):
-    """Control variant of SlotMember.
-    """
-    _variant = 'Control'
-    id: str
-    name: str
-    shape: ControlShape
 
 class SpaceParentId(Value):
     """The object whose local space contains a Mesh or Warp. An absent parent uses model space.
@@ -788,28 +389,6 @@ class TransformId(Value):
     """
     _type = 'TransformId'
     value: str
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class TransformMapping(Value):
-    """TransformMapping contract value.
-    """
-    _type = 'TransformMapping'
-    from_: TransformProperty
-    to: TransformProperty
-    origin: float
-    offset: float
-    scale: float
-    max: float
-
-class TransformProperty(StrEnum):
-    """TransformProperty choices.
-    """
-    ROTATE = 'rotate'
-    X = 'x'
-    Y = 'y'
-    SCALE_X = 'scaleX'
-    SCALE_Y = 'scaleY'
-    SHEAR_Y = 'shearY'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class WarpAuthoringSettings(Value):
@@ -923,36 +502,81 @@ class WarpTransform(Value):
     quad: bool
     points: tuple[common.Vec2, ...]
 
-@dataclass(frozen=True, kw_only=True, repr=False)
-class WeightedVertex(Value):
-    """WeightedVertex contract value.
-    """
-    _type = 'WeightedVertex'
-    vertex_id: int
-    influences: tuple[meshes.BoneInfluence, ...]
+from .meshes import (
+    WeightedVertex as WeightedVertex,
+)
+from .rig import (
+    AttachmentSequence as AttachmentSequence,
+    Bone as Bone,
+    BoneDisplay as BoneDisplay,
+    BoneLocal as BoneLocal,
+    BoneRecord as BoneRecord,
+    ControlKind as ControlKind,
+    ControlKindPoint as ControlKindPoint,
+    ControlKindBoundingBox as ControlKindBoundingBox,
+    ControlKindPath as ControlKindPath,
+    ControlShape as ControlShape,
+    Inherit as Inherit,
+    Placeholder as Placeholder,
+    RigConstraint as RigConstraint,
+    RigEdit as RigEdit,
+    RigEditCreateSlot as RigEditCreateSlot,
+    RigEditCreatePlaceholder as RigEditCreatePlaceholder,
+    RigEditCreateSkin as RigEditCreateSkin,
+    RigEditSetSlotPlaceholder as RigEditSetSlotPlaceholder,
+    RigEditSetSlotColor as RigEditSetSlotColor,
+    RigEditSetSlotDrawOrder as RigEditSetSlotDrawOrder,
+    RigEditSetSlotOrder as RigEditSetSlotOrder,
+    RigEditRemoveSlot as RigEditRemoveSlot,
+    RigEditRenameSkin as RigEditRenameSkin,
+    RigEditSetDefaultSkin as RigEditSetDefaultSkin,
+    RigEditRemoveSkin as RigEditRemoveSkin,
+    RigEditPutSlot as RigEditPutSlot,
+    RigEditSetSkinActivation as RigEditSetSkinActivation,
+    RigEditSetSetupSkins as RigEditSetSetupSkins,
+    RigEditCreateControlShape as RigEditCreateControlShape,
+    RigEditPutControlShape as RigEditPutControlShape,
+    RigEditRemoveControlShape as RigEditRemoveControlShape,
+    RigEditSetSkinMapping as RigEditSetSkinMapping,
+    RigEditRemoveMeshFromSlot as RigEditRemoveMeshFromSlot,
+    RigEditPutConstraint as RigEditPutConstraint,
+    RigEditAddMeshToSlot as RigEditAddMeshToSlot,
+    Skin as Skin,
+    SkinEntry as SkinEntry,
+    SkinMappingTarget as SkinMappingTarget,
+    SkinMappingTargetControl as SkinMappingTargetControl,
+    SkinMappingTargetMesh as SkinMappingTargetMesh,
+    SkinRecord as SkinRecord,
+    Slot as Slot,
+    SlotMember as SlotMember,
+    SlotMemberMesh as SlotMemberMesh,
+    SlotMemberControl as SlotMemberControl,
+    TransformMapping as TransformMapping,
+    TransformProperty as TransformProperty,
+)
 
 __all__ = [
-    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
-    'BoneRecord', 'Canvas', 'ControlKind', 'ControlKindPoint',
-    'ControlKindBoundingBox', 'ControlKindPath', 'ControlShape', 'CursorPreviewAxis',
-    'CursorPreviewBinding', 'DeformerOriginal', 'DeformerOriginalAction', 'DeformerOriginalActionUpdate',
-    'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate', 'DeformerOriginalShape', 'DeformerOriginalShapeWarp',
-    'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot', 'DeformerOriginalSource', 'EditorState',
-    'ExportSettings', 'Inherit', 'ModelSetup', 'ObjectEditorState',
-    'Part', 'PartId', 'Placeholder', 'RigConstraint',
+    'Canvas', 'CursorPreviewAxis', 'CursorPreviewBinding', 'DeformerOriginal',
+    'DeformerOriginalAction', 'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate',
+    'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot',
+    'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'ModelSetup',
+    'ObjectEditorState', 'Part', 'PartId', 'RotationPose',
+    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
+    'SceneReferenceUnresolved', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
+    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
+    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
+    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch',
+    'WarpShapeAction', 'WarpTransform', 'WeightedVertex', 'AttachmentSequence',
+    'Bone', 'BoneDisplay', 'BoneLocal', 'BoneRecord',
+    'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath',
+    'ControlShape', 'Inherit', 'Placeholder', 'RigConstraint',
     'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin',
     'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
     'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
     'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
     'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
-    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RotationPose', 'RotationTransform',
-    'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'SpaceParentId', 'SpaceParentIdTransform',
-    'SpaceParentIdBone', 'Transform', 'TransformData', 'TransformDataWarp',
-    'TransformDataRotation', 'TransformId', 'TransformMapping', 'TransformProperty',
-    'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode',
-    'WarpBezierGrid', 'WarpBezierNode', 'WarpPointPatch', 'WarpShapeAction',
-    'WarpTransform', 'WeightedVertex',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
+    'TransformMapping', 'TransformProperty',
 ]

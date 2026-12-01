@@ -6,7 +6,7 @@
 
 Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classes. Record and variant constructors are frozen and keyword-only. Required fields must be supplied. Defaults below use wire JSON; the constructor decodes them into the annotated Python type.
 
-[Shared value methods](value-codec.md)
+[Shared value methods](value-codec.md) · [Skinning and vertex weights](../skinning.md)
 
 - [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)
 - [zipzi.values.GlueVertexPair](values-meshes.md#zipzi-values-gluevertexpair)
@@ -32,6 +32,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.VertexSeedBase](values-meshes.md#zipzi-values-vertexseedbase)
 - [zipzi.values.VertexSeedInterpolate](values-meshes.md#zipzi-values-vertexseedinterpolate)
 - [zipzi.values.VertexWeight](values-meshes.md#zipzi-values-vertexweight)
+- [zipzi.values.WeightedVertex](values-meshes.md#zipzi-values-weightedvertex)
 
 <a id="zipzi-values-boneinfluence"></a>
 
@@ -41,13 +42,13 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 class BoneInfluence(Value)
 ```
 
-BoneInfluence contract value.
+One bone’s contribution to a skinned vertex.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `bone_id` | `str` | Required |  |
-| `local` | `common.Vec2` | Required |  |
-| `weight` | `float` | Required |  |
+| `bone_id` | `str` | Required | ID of the bone that transforms this bind point. |
+| `local` | `common.Vec2` | Required | Bind position of the vertex in this bone’s local coordinates, in model units. |
+| `weight` | `float` | Required | Finite, nonnegative multiplier applied to the transformed bind point before summing contributions. |
 
 Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
@@ -252,7 +253,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle triples of stable vertex IDs; preserve winding and do not substitute position-<br>array offsets. |
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
-| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection. |
+| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh has no geometry parent. Each influence references a bone in its Part. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
 | `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | Typed Transform or Bone space parent. None denotes model space. |
@@ -335,12 +336,12 @@ Related: [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconst
 class MeshSkinInfluence(Value)
 ```
 
-MeshSkinInfluence contract value.
+Identifies a bone contribution so deformation keys can address it within a vertex.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `int` | Required | Stable within its vertex, including for multiple influences from the same bone. |
-| `bind` | `BoneInfluence` | Required |  |
+| `bind` | `BoneInfluence` | Required | Bone ID, bone-local bind position and contribution weight. |
 
 Related: [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)
 
@@ -352,12 +353,12 @@ Related: [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluenc
 class MeshSkinVertex(Value)
 ```
 
-MeshSkinVertex contract value.
+Bind points for a single vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `vertex_id` | `int` | Required |  |
-| `influences` | `tuple[MeshSkinInfluence, ...]` | Required |  |
+| `vertex_id` | `int` | Required | Stable ID of the geometry vertex. |
+| `influences` | `tuple[MeshSkinInfluence, ...]` | Required | Ordered influences with IDs unique within this vertex. Each bound vertex needs at least one. |
 
 Related: [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
 
@@ -373,7 +374,7 @@ One ordered set of bone influences for each vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `vertices` | `tuple[MeshSkinVertex, ...]` | Required |  |
+| `vertices` | `tuple[MeshSkinVertex, ...]` | Required | One binding per geometry vertex, matched by vertex ID. |
 
 Related: [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
 
@@ -450,3 +451,20 @@ Source vertex and interpolation weight used to initialize dependent shapes.
 | --- | --- | --- | --- |
 | `vertex_id` | `int` | Required | Stable u32 vertex ID within the mesh, not an offset into its position array. |
 | `weight` | `float` | Required | Finite nonnegative interpolation weight. The nonempty source weights must sum to 1<br>within native tolerance. |
+
+<a id="zipzi-values-weightedvertex"></a>
+
+## zipzi.values.WeightedVertex
+
+```python
+class WeightedVertex(Value)
+```
+
+Bone weights for one vertex in a control-shape edit. Influence IDs are assigned in list order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertex_id` | `int` | Required | Stable vertex ID within the control shape. |
+| `influences` | `tuple[BoneInfluence, ...]` | Required | Ordered bone-local bind points and their contributions. |
+
+Related: [zipzi.values.BoneInfluence](values-meshes.md#zipzi-values-boneinfluence)

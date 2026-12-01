@@ -1,27 +1,60 @@
 use super::*;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
+/// Scalar property addressed by a constraint setup value or motion channel.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ConstraintChannel {
+    /// Blend between the unconstrained and solved pose.
     Mix,
+    /// Distance over which a two-bone IK chain eases into full extension.
     Softness,
+    /// Select the positive IK bend direction with a nonzero value.
     BendPositive,
+    /// Enable stretching to reach a distant IK target.
     Stretch,
+    /// Enable compression for a nearby IK target.
     Compress,
+    /// Rotation mix.
     MixRotate,
+    /// X translation mix.
     MixX,
+    /// Y translation mix.
     MixY,
+    /// X scale mix.
     MixScaleX,
+    /// Y scale mix.
     MixScaleY,
+    /// Y shear mix.
     MixShearY,
+    /// Starting distance along a path, interpreted by the path position mode.
     Position,
+    /// Distance between successive bones, interpreted by the path spacing mode.
     Spacing,
+    /// Response to motion of the physics anchor.
     Inertia,
+    /// Restoring spring strength.
     Strength,
+    /// Velocity retention during physics integration.
     Damping,
+    /// Mass used to convert force into acceleration.
     Mass,
+    /// Horizontal force on the simulated bone.
     Wind,
+    /// Vertical force on the simulated bone.
     Gravity,
 }
 // JSON serializes the channel names as keys in the constraint's setup object.
@@ -31,6 +64,7 @@ impl crate::api_shape::ApiShape for BTreeMap<ConstraintChannel, f32> {
     }
 }
 
+/// Component read or written by a transform constraint.
 #[derive(
     Clone,
     Copy,
@@ -44,13 +78,20 @@ impl crate::api_shape::ApiShape for BTreeMap<ConstraintChannel, f32> {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum TransformProperty {
+    /// Rotation angle in degrees.
     Rotate,
+    /// X translation in model units.
     X,
+    /// Y translation in model units.
     Y,
+    /// X scale factor.
     ScaleX,
+    /// Y scale factor.
     ScaleY,
+    /// Y shear angle in degrees.
     ShearY,
 }
+/// Response of the Y scale to constrained stretching along X.
 #[derive(
     Clone,
     Copy,
@@ -65,11 +106,15 @@ pub enum TransformProperty {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum ScaleYMode {
+    /// Keep the current Y scale.
     #[default]
     None,
+    /// Apply the X stretch factor to Y.
     Uniform,
+    /// Compensate on Y as X stretches or compresses.
     Volume,
 }
+/// Maps a source component to a driven component as offset + (source - origin) × scale.
 #[derive(
     Clone,
     Copy,
@@ -81,13 +126,20 @@ pub enum ScaleYMode {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct TransformMapping {
+    /// Component read from the source bone.
     pub from: TransformProperty,
+    /// Component written on each constrained bone.
     pub to: TransformProperty,
+    /// Source value that maps to offset.
     pub origin: f32,
+    /// Output value at the source origin and one endpoint of the clamp interval.
     pub offset: f32,
+    /// Output change for a unit change in the source.
     pub scale: f32,
+    /// Other endpoint of the output interval when clamping is enabled.
     pub max: f32,
 }
+/// Solver and settings used by a skeletal constraint.
 #[derive(
     Clone,
     Debug,
@@ -98,25 +150,44 @@ pub struct TransformMapping {
     zipzi_api_derive::BinaryWire,
 )]
 pub enum ConstraintKind {
-    Physics(PhysicsConfig),
+    /// Apply a spring response to bone motion.
+    Physics(
+        /// Spring integration settings for this constraint.
+        PhysicsConfig,
+    ),
+    /// Place a chain along the active path in a slot.
     Path {
+        /// Interpret position as a fraction of path length when enabled.
         position_percent: bool,
+        /// How to measure distance between successive bones.
         spacing: PathSpacing,
+        /// How the bone axes follow the path.
         rotation: PathRotation,
+        /// Rotation offset in degrees.
         offset: f32,
     },
+    /// Aim a single bone or a parent-child pair at the target bone.
     Ik {
+        /// How Y scale follows IK stretching or compression.
         scale_y: ScaleYMode,
     },
+    /// Drive bone components from a source transform.
     Transform {
+        /// Read source components in local space when enabled, otherwise in world space.
         local_source: bool,
+        /// Write driven components in local space when enabled, otherwise in world space.
         local_target: bool,
+        /// Add the mapped value to the current driven component.
         additive: bool,
+        /// Limit each mapped output to the interval between its offset and max.
         clamp: bool,
+        /// Source offsets in rotation, X, Y, scale X, scale Y and shear Y order.
         offsets: [f32; 6],
+        /// Component mappings applied to each driven bone in list order.
         mappings: Vec<TransformMapping>,
     },
 }
+/// An ordered set of bones driven by one skeletal solver.
 #[derive(
     Clone,
     Debug,
@@ -127,17 +198,26 @@ pub enum ConstraintKind {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct RigConstraint {
+    /// Stable constraint ID used by skins and motion channels.
     pub id: String,
+    /// Display name of the constraint.
     pub name: String,
+    /// Slot ID for a path constraint, or bone ID for other solvers.
     pub target: String,
+    /// Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     pub bones: Vec<String>,
+    /// Solver and its geometric or physical settings.
     pub kind: ConstraintKind,
+    /// Physics channels that accept untargeted animation timelines on Spine import.
     #[serde(default)]
     pub globals: Vec<ConstraintChannel>,
+    /// Initial scalar values keyed by constraint channel name.
     pub setup: BTreeMap<ConstraintChannel, f32>,
+    /// Enable the solver only when a selected skin activates this constraint.
     pub skin_required: bool,
 }
 
+/// How a path constraint converts its spacing channel into travel distances.
 #[derive(
     Clone,
     Copy,
@@ -151,11 +231,16 @@ pub struct RigConstraint {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum PathSpacing {
+    /// Add spacing to each bone’s setup length.
     Length,
+    /// Use the supplied spacing in model units, adjusted for bone scale.
     Fixed,
+    /// Use a fraction of the evaluated path length per step.
     Percent,
+    /// Distribute path distance according to the relative lengths of the bones.
     Proportional,
 }
+/// How constrained bones orient themselves along a path.
 #[derive(
     Clone,
     Copy,
@@ -169,11 +254,15 @@ pub enum PathSpacing {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum PathRotation {
+    /// Follow the tangent at each sampled point.
     Tangent,
+    /// Aim each bone at the next sampled point.
     Chain,
+    /// Aim at the next point and scale X to span the distance.
     ChainScale,
 }
 
+/// Per-constraint response axes and fixed-step settings for bone physics.
 #[derive(
     Clone,
     Copy,
@@ -185,12 +274,20 @@ pub enum PathRotation {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct PhysicsConfig {
+    /// Horizontal and vertical translation response multipliers.
     pub translation: [f32; 2],
+    /// Rotation response multiplier.
     pub rotate: f32,
+    /// Shear response multiplier.
     pub shear: f32,
+    /// Response multiplier for stretching the bone along X.
     pub scale: f32,
+    /// How Y scale responds to simulated X stretching.
     pub scale_y: ScaleYMode,
+    /// Maximum anchor displacement per second used to drive the simulation.
     pub limit: f32,
+    /// Integration steps per second, greater than zero and at most 1000.
     pub fps: f32,
+    /// Positive length scale used to convert wind and gravity into model-space forces.
     pub reference_scale: f32,
 }

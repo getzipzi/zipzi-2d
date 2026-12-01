@@ -22,6 +22,10 @@ SOURCES = (
     "results.py",
     "_value_codec.py",
 )
+DOMAIN_GUIDES = {
+    "rig": "[Bones, slots and skins](../rig.md)",
+    "meshes": "[Skinning and vertex weights](../skinning.md)",
+}
 
 
 def exports(tree):
@@ -63,6 +67,7 @@ def render(generated, definitions, package, sources=None):
     trees = {p: ast.parse(source) for p, source in sources.items()}
     root_exports = exports(trees["__init__.py"])
     pages = {}
+    forwarded = {}
     locations = {}
     shapes = dict(definitions)
     for type_name, shape in definitions.items():
@@ -116,15 +121,21 @@ def render(generated, definitions, package, sources=None):
         if path.startswith(PREFIX + "values/") and not path.endswith("__init__.py"):
             domain = Path(path).stem
             tree = ast.parse(source)
+            filename = "values-" + domain + ".md"
+            local = declarations(tree)
+            names = exports(tree)
+            forwarded[filename] = sorted(set(names) - local.keys())
+            guide = DOMAIN_GUIDES.get(domain)
             add_page(
-                "values-" + domain + ".md",
+                filename,
                 "Values: " + domain,
                 [
                     ("zipzi.values." + n, node)
-                    for n, node in declarations(tree).items()
-                    if n in exports(tree)
+                    for n, node in local.items()
+                    if n in names
                 ],
-                f"Import from `zipzi.values.{domain}` or `zipzi.values`; both expose the same classes. Record and variant constructors are frozen and keyword-only. Required fields must be supplied. Defaults below use wire JSON; the constructor decodes them into the annotated Python type.\n\n[Shared value methods](value-codec.md)",
+                f"Import from `zipzi.values.{domain}` or `zipzi.values`; both expose the same classes. Record and variant constructors are frozen and keyword-only. Required fields must be supplied. Defaults below use wire JSON; the constructor decodes them into the annotated Python type.\n\n[Shared value methods](value-codec.md)"
+                + (" · " + guide if guide else ""),
             )
 
     def related(node, path):
@@ -326,6 +337,13 @@ def render(generated, definitions, package, sources=None):
         lines += [f"- [{path}]({locations[path]})" for path, _ in entries] + [""]
         for path, node in entries:
             lines += entry(path, node)
+        if moved := forwarded.get(filename):
+            lines += ["## Earlier import paths", "", "These names are also available from this module.", ""]
+            for name in moved:
+                location = locations["zipzi.values." + name]
+                anchor = location.split("#")[1]
+                lines.append(f'- <a id="{anchor}"></a>[{name}]({location})')
+            lines.append("")
         output[DIRECTORY + filename] = "\n".join(lines)
     index = [
         HEADER,
@@ -336,6 +354,8 @@ def render(generated, definitions, package, sources=None):
         "[Getting started](../getting-started.md) · [Lifetimes](../lifecycle.md) · [Usage guide](../guide.md) · [Executable recipes](../recipes.py)",
         "",
         "Read installed files with `importlib.resources.files('zipzi').joinpath('docs/reference/index.md').read_text(encoding='utf-8')`. For focused interactive help, use `zipzi.describe('Session.query').format()`.",
+        "",
+        " · ".join(DOMAIN_GUIDES.values()),
         "",
         "## Pages",
         "",

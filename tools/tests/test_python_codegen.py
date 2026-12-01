@@ -94,8 +94,14 @@ class PythonCodegen(unittest.TestCase):
         for path, source in output.items():
             if path.startswith('client/python/zipzi/values/') and not path.endswith('__init__.py'):
                 page = output[directory + 'values-' + Path(path).stem + '.md']
-                for exported in gen.reference.exports(ast.parse(source)):
-                    self.assertIn('## zipzi.values.' + exported + '\n', page)
+                tree = ast.parse(source)
+                local = gen.reference.declarations(tree)
+                for exported in gen.reference.exports(tree):
+                    if exported in local:
+                        self.assertIn('## zipzi.values.' + exported + '\n', page)
+                    else:
+                        anchor = 'zipzi-values-' + exported.lower()
+                        self.assertIn(f'<a id="{anchor}"></a>[{exported}](values-', page)
         entrypoints = ast.parse((PACKAGE / 'client/python/zipzi/__init__.py').read_text())
         for exported in gen.reference.exports(entrypoints):
             self.assertIn('zipzi.' + exported, output[directory + 'index.md'])
@@ -131,6 +137,17 @@ class PythonCodegen(unittest.TestCase):
         pages = gen.reference.render(output, {}, PACKAGE, sources=sources)
         self.assertIn('timeout: float=12.5', pages[gen.reference.DIRECTORY + 'runtime.md'])
         self.assertIn('Connect to the selected Editor', pages[gen.reference.DIRECTORY + 'runtime.md'])
+
+    def test_rig_and_weight_values_explain_variants_and_fields(self):
+        output = gen.render(self.contract)
+        schema = json.loads(output['schema/authoring.json'])['definitions']
+        weights = {'BoneInfluence', 'WeightedVertex', 'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning'}
+        for name, shape in schema.items():
+            if gen.module_for(name) == 'rig' or name in weights:
+                for item in [shape, *shape.get('variants', [])]:
+                    self.assertTrue(item.get('doc'), (name, item['name']))
+                    for field in item.get('fields', []):
+                        self.assertTrue(field.get('doc'), (name, item['name'], field['name']))
 
     def test_reference_preserves_overloads_variants_and_inheritance(self):
         output = gen.render(self.contract)

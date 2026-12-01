@@ -740,6 +740,7 @@ pub struct SequenceKey {
     pub delay: f32,
 }
 
+/// Image and vertex data for one frame of a slot member’s image sequence.
 #[derive(
     Clone,
     Debug,
@@ -750,10 +751,14 @@ pub struct SequenceKey {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SequenceFrame {
+    /// ID of the image asset for this frame.
     pub asset: String,
+    /// Texture coordinates in mesh vertex order.
     pub uvs: Vec<Vec2>,
+    /// Optional replacement positions in mesh vertex order.
     pub positions: Option<Vec<Vec2>>,
 }
+/// Ordered image frames available to a mesh slot member.
 #[derive(
     Clone,
     Debug,
@@ -764,7 +769,9 @@ pub struct SequenceFrame {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct AttachmentSequence {
+    /// Zero-based frame index selected in the setup pose.
     pub setup: usize,
+    /// Frame data in playback order.
     pub frames: Vec<SequenceFrame>,
 }
 

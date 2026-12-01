@@ -8,6 +8,8 @@ Generated from the Rust authoring contract and public Python declarations. Edit 
 
 Read installed files with `importlib.resources.files('zipzi').joinpath('docs/reference/index.md').read_text(encoding='utf-8')`. For focused interactive help, use `zipzi.describe('Session.query').format()`.
 
+[Bones, slots and skins](../rig.md) · [Skinning and vertex weights](../skinning.md)
+
 ## Pages
 
 - [Runtime and offline help](runtime.md)
@@ -29,6 +31,7 @@ Read installed files with `importlib.resources.files('zipzi').joinpath('docs/ref
 - [Values: pose](values-pose.md)
 - [Values: references](values-references.md)
 - [Values: resources](values-resources.md)
+- [Values: rig](values-rig.md)
 - [Values: sampling](values-sampling.md)
 - [Values: scene](values-scene.md)
 - [Values: scene_content](values-scene_content.md)

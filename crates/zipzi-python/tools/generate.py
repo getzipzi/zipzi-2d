@@ -14,7 +14,7 @@ PACKAGE = Path(__file__).resolve().parents[1]
 ROOT = PACKAGE.parents[1]
 sys.path.insert(0, str(PACKAGE / "tools"))
 from codegen import outputs, reference
-from codegen.value_modules import module_for
+from codegen.value_modules import RELOCATIONS, module_for
 
 TARGETS = frozenset(
     {
@@ -137,6 +137,7 @@ def render(contract):
 
     modules = {}
     exports = {}
+    reexports = {}
     public = []
     for name, s in sorted(definitions.items()):
         module = owners[name]
@@ -192,6 +193,9 @@ def render(contract):
         out += [""]
         modules.setdefault(module, []).extend(out)
         exports.setdefault(module, []).extend(names)
+        if name in RELOCATIONS:
+            previous, current = RELOCATIONS[name]
+            reexports.setdefault(previous, {}).setdefault(current, []).extend(names)
 
     def all_names(names):
         lines = ["__all__ = ["]
@@ -204,6 +208,7 @@ def render(contract):
         return lines + ["]", ""]
 
     output = {}
+    moved_to = {owner for former_exports in reexports.values() for owner in former_exports}
     for module, declarations in sorted(modules.items()):
         used = {
             node.id
@@ -233,14 +238,27 @@ def render(contract):
         ]
         if codec_imports:
             header.append("from .._value_codec import " + ", ".join(codec_imports))
-        # Import modules rather than their classes: annotations can cross domain
-        # cycles without reading a partially initialized class at import time.
-        header += [
+        domain_imports = [
             f"from . import {dependency} as {dependency}"
             for dependency in sorted(dependencies)
         ]
+        # A former owner can import these classes through an annotation cycle.
+        # Define them first in any module that supplies a compatibility import.
+        footer = []
+        if module in moved_to:
+            footer.extend(domain_imports)
+        else:
+            header.extend(domain_imports)
+        names = list(exports[module])
+        for owner, moved in sorted(reexports.get(module, {}).items()):
+            footer.append(f"from .{owner} import (")
+            footer.extend(f"    {name} as {name}," for name in moved)
+            footer.append(")")
+            names.extend(moved)
+        if footer:
+            footer.append("")
         output[f"client/python/zipzi/values/{module}.py"] = "\n".join(
-            header + [""] + declarations + all_names(exports[module])
+            header + [""] + declarations + footer + all_names(names)
         )
 
     index = [
