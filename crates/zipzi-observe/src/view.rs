@@ -56,8 +56,7 @@ impl RenderRequest {
             })?;
         }
         if let Some(diag) = &self.diagnostics {
-            if diag.deformers.len() > 4096 || diag.isolate.as_ref().is_some_and(|s| s.len() > 4096)
-            {
+            if diag.isolate.as_ref().is_some_and(|s| s.len() > 4096) {
                 return Err(invalid("At most 4096 diagnostic selectors per layer"));
             }
             if let Some(pixels) = &diag.pixels {

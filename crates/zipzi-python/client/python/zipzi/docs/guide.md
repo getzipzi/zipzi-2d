@@ -326,21 +326,57 @@ order. The PNG header reports the mesh's binding, original minimum and maximum
 summed weights, positive vertex count, and visibility. A blue-to-red overlay
 uses the fixed 0–1 scale. Numeric summaries retain values outside that scale.
 
-Use `SpatialQueryBoneHits(point=…, radius=…)` for model-space picking and
-`SpatialQueryBoneBounds` for bounds. Set `ObservationView.diagnostics` to
-`ObservationDiagnostics(isolate=(v.ObjectTargetPart(value=part_id),),
-pixels=v.ObservationPixels(region=(x,y,x+1,y+1), threshold=1),
-deformers=(warp_id,))` to inspect a pixel of an isolated Part. Pixel coordinates
-start at the top left. Read `header["diagnostics"]["pixels"]` for the composited
-sample and attribution status. Supply `without_mesh=mesh_id` to measure the
-RGBA change from suppressing that color draw while preserving its mask role.
+### Observation examples
 
-The `zipzi.inspection` module provides fixed and follow views with `observe_framed`,
-registered image differences with `compare_packets`, labelled pages with `montage`,
-and mesh comparison with `geometry_samples` and `compare_geometry`. Install the
-`zipzi[inspection]` extra for image comparisons and montage. `scan_interval`
-accepts a function from a scalar time or parameter path coordinate to a single-pose
-input. Use `track_vertices` with `max_deviation` to flag a sampled midpoint that departs from linear vertex motion in model units. Use `known` to include authored key positions and `budget` to cap sampling.
+| Example | Input and result |
+| --- | --- |
+| 01 · Bone chain | `ObservationView.bones = BoneOverlay(selection=chain)` overlays the solved chain and joints. Labels, axes and visibility are options on this layer. |
+| 05 · Single-bone weights | `ObservationSkinWeights(mesh_id=mesh_id, bone_id=bone_id)` shows one bone’s influence on the evaluated mesh. |
+| 09 · Isolated artwork | `ObservationDiagnostics(isolate=(v.ObjectTargetPart(value=part_id),))` selects color draws and preserves mask and Offscreen dependencies. |
+| 26 · Whole-mesh weights | `ObservationSkinWeights(mesh_id=mesh_id)` mixes the editor’s bone colors at each vertex and interpolates across the evaluated triangles. The packet header identifies each color by bone ID. |
+| 27 · Vertex weight pies | `zipzi.inspection.vertex_weight_pies` annotates an existing whole-mesh PNG with same-source vertex samples. Install `zipzi[inspection]` for this example. |
+
+```python
+from zipzi.inspection import vertex_weight_pies
+
+surface = v.ObservationView(width=512, height=512, roi=roi,
+    skin_weights=v.ObservationSkinWeights(mesh_id=mesh_id))
+with session.observe(pose, surface, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        packet = observation_packets(read_all(blob))[0]  # example 26
+request = v.SampleRequest(input=pose, skin_weights=v.SampleSkinWeights(
+    mesh_id=mesh_id, vertex_ids=vertex_ids))
+with session.samples(request, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        samples = json.loads(read_all(blob))
+png = vertex_weight_pies(packet, samples)  # example 27 reuses the packet
+```
+
+Each pie starts at twelve o’clock. Positive binds to the same bone share one
+clockwise sector, ordered by the surface header’s `skin_weights.palette`.
+The weight range in a whole-mesh report summarizes the total weight per vertex.
+Use the same pose sequence for both jobs. Pass additional sample payloads for meshes
+with more than 4096 vertex IDs. A tighter ROI separates nearby vertex markers.
+
+Use `SpatialQueryBoneConstraints` for active constraint channels and
+`SampleSkinWeights(trace=True)` with mesh and vertex IDs for deformation stages
+and contributing parameter values. Warp points and Rotation bases are available
+in `frame["geometry"]["deformers"]`.
+
+Use `ObservationPixels(region=(x,y,x+1,y+1), threshold=1)` in the diagnostics
+options to inspect a composited pixel. Coordinates start at the top left. The
+report includes attribution status. `without_mesh=mesh_id` measures the RGBA
+change from suppressing that color draw while preserving its mask role.
+
+The client’s `observe_framed` selects a common or per-frame ROI.
+`compare_packets` reports registered change counts and bounds, including
+optional visible regions. `geometry_samples` and `compare_geometry` match
+authored vertex IDs and triangle connectivity across poses and sources.
+`scan_interval` takes a function mapping a scalar to a single pose. Use
+`known` for authored keys, `budget` to bound sampling, and `track_vertices`
+with `max_deviation` to flag a midpoint that departs from linear motion.
 
 ## Handle timeouts and lost responses
 

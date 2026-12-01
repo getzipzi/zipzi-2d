@@ -136,7 +136,6 @@ Optional diagnostic passes in the frozen frame's output coordinates.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `isolate` | `tuple[common.ObjectTarget, ...] \| None` | `null` (`None`) | Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork. |
-| `deformers` | `tuple[str, ...]` | `[]` | Draw evaluated Warp grids and Rotation bases for these deformer IDs. |
 | `pixels` | `ObservationPixels \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget), [zipzi.values.ObservationPixels](values-sampling.md#zipzi-values-observationpixels)
@@ -165,12 +164,12 @@ Inspect a half-open pixel rectangle before drawing any diagnostic overlays.
 class ObservationSkinWeights(Value)
 ```
 
-Single-bone authored weights painted over one mesh in its evaluated pose.
+Authored weights painted over one mesh in its evaluated pose.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh_id` | `str` | Required | Stable mesh object ID. |
-| `bone_id` | `str` | Required | Stable bone object ID; a valid bone with no influence has zero weight. |
+| `bone_id` | `str \| None` | `null` (`None`) | Select one bone for a blue-to-red heat map, or omit to blend all bone colors. |
 | `include_hidden` | `bool` | `false` | Paint even when the mesh is hidden, disabled or fully transparent. |
 
 <a id="zipzi-values-observationtextureplan"></a>

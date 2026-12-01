@@ -184,6 +184,80 @@ def _png(image: PillowImage) -> bytes:
     return output.getvalue()
 
 
+def vertex_weight_pies(
+    packet: Packet, samples: Mapping[str, Any], *batches: Mapping[str, Any]
+) -> bytes:
+    """Annotate a whole-mesh packet with sampled vertices from the same source and pose.
+
+    Pass decoded SampleRequest results with skin_weights enabled. Additional batches
+    may supply more vertex IDs for the same mesh and pose sequence. No host calls.
+    """
+    from struct import pack
+    from PIL import Image, ImageDraw
+
+    header, png = packet
+    surface = header.get("skin_weights")
+    if not surface or surface["bone_id"] is not None:
+        raise ValueError("Vertex pies require a whole-mesh weight surface")
+    if header.get("bones", {}).get("options", {}).get("skeleton_only"):
+        raise ValueError("Vertex pies require the mesh surface")
+    palette: dict[str, tuple[int, tuple[int, int, int]]] = {}
+    for index, entry in enumerate(surface["palette"]):
+        r, g, b = entry["rgb"]
+        palette[entry["bone_id"]] = (index, (r, g, b))
+
+    radius = max(5, min(15, round(min(header["width"], header["height"]) / 60)))
+    rim = radius + 1
+    scale = header["view"]["scale"]
+    ox, oy = header["view"]["offset"]
+    surface_parameters = {key: pack("!f", value) for key, value in header["parameters"].items()}
+    surface_time = pack("!f", header["time"]) if "time" in header else None
+    image = None
+    draw = None
+    for batch in (samples, *batches):
+        if (batch["source"], batch["content"]) != (header["source"], header["content"]):
+            raise ValueError("Surface and vertex samples belong to different sources")
+        frame = batch["frames"][header["index"]]
+        weights = frame["skin_weights"]
+        # Frame JSON and PNG headers can spell the same Rust f32 differently.
+        parameters = {p["id"]: pack("!f", p["value"]) for p in frame["geometry"]["parameters"]}
+        animation: Mapping[str, Any] | None = frame.get("animation")
+        time = animation.get("time") if animation is not None else None
+        if (
+            weights["mesh_id"] != surface["mesh_id"]
+            or (None if time is None else pack("!f", time)) != surface_time
+            or parameters != surface_parameters
+        ):
+            raise ValueError("Surface and vertex samples must select the same mesh and pose")
+        if not surface["visible"] and not surface["options"]["include_hidden"]:
+            continue
+        for vertex in weights["vertices"]:
+            point = vertex["position"]
+            x, y = round(ox + point["x"] * scale), round(oy - point["y"] * scale)
+            if not (-rim <= x < header["width"] + rim and -rim <= y < header["height"] + rim):
+                continue
+            shares: dict[str, float] = {}
+            for influence in vertex["influences"]:
+                bone, weight = influence["bone_id"], influence["weight"]
+                if weight > 0:
+                    shares[bone] = shares.get(bone, 0.0) + weight
+            if not shares:
+                continue
+            if draw is None:
+                with Image.open(BytesIO(png)) as base:
+                    image = base.convert("RGBA")
+                draw = ImageDraw.Draw(image)
+            draw.ellipse((x - rim, y - rim, x + rim, y + rim), fill=(26, 31, 40, 255))
+            bounds = (x - radius, y - radius, x + radius, y + radius)
+            total = sum(shares.values())
+            angle = -90.0
+            for bone in sorted(shares, key=lambda b: palette[b][0]):
+                end = angle + 360 * shares[bone] / total
+                draw.pieslice(bounds, angle, end, fill=(*palette[bone][1], 255))
+                angle = end
+    return png if image is None else _png(image)
+
+
 def compare_packets(
     reference: Packet,
     current: Packet,
@@ -200,15 +274,7 @@ def compare_packets(
         raise ValueError("threshold must be in 0..255")
     a, aa, am = _display(reference, background)
     b, ba, bm = _display(current, background)
-    strip = Image.new("RGB", (a.width + b.width, max(a.height, b.height)), background)
-    strip.paste(a, (0, 0))
-    strip.paste(b, (a.width, 0))
-    result = dict(
-        reference=reference[0],
-        current=current[0],
-        background=background,
-        side_by_side=_png(strip),
-    )
+    result = dict(reference=reference[0], current=current[0], background=background)
 
     def registration(header: Mapping[str, Any]) -> tuple[float, ...] | None:
         view = header.get("view")
@@ -293,44 +359,7 @@ def compare_packets(
         color=measure(rgb_delta),
         inside=measure(strength, mask),
         outside=measure(strength, ImageOps.invert(mask)),
-        onion=_png(Image.blend(a, b, 0.5)),
-        heatmap=_png(ImageOps.colorize(strength, "black", "red")),
     )
-
-
-def montage(
-    packets: Iterable[tuple[str, Packet]],
-    *,
-    columns: int = 4,
-    rows: int = 4,
-    cell: tuple[int, int] = (192, 160),
-    background: tuple[int, int, int] = (255, 255, 255),
-) -> Iterator[bytes]:
-    """Yield PNG pages in input order, including the supplied label and actual view."""
-    from PIL import Image, ImageDraw
-    from itertools import islice
-
-    w, h = cell
-    if min(columns, rows, w, h) < 1 or w * columns > 4096 or (h + 36) * rows > 4096:
-        raise ValueError("Invalid montage dimensions")
-    items = iter(packets)
-    while page := list(islice(items, columns * rows)):
-        image = Image.new(
-            "RGB", (w * columns, (h + 36) * math.ceil(len(page) / columns)), background
-        )
-        for i, (label, packet) in enumerate(page):
-            picture, _, _ = _display(packet, background)
-            picture.thumbnail((w, h))
-            x, y = i % columns * w, i // columns * (h + 36)
-            tile = Image.new("RGB", (w, h + 36), background)
-            tile.paste(picture, (0, 0))
-            text = ImageDraw.Draw(tile)
-            text.text((1, h), label, fill="black")
-            text.text(
-                (1, h + 16), str(packet[0].get("view", {}).get("roi", "")), fill="black"
-            )
-            image.paste(tile, (x, y))
-        yield _png(image)
 
 
 def scan_interval(
@@ -529,7 +558,7 @@ def geometry_samples(
             for d in frame["geometry"]["drawables"]
         }
     )
-    vertices: dict[str, tuple[int, ...]] = {}
+    authored: dict[str, tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]] = {}
     for start in range(0, len(ids), 64):
         addresses = tuple(
             v.ObjectAddress(kind=v.ObjectKind.MESH, id=m)
@@ -538,26 +567,19 @@ def geometry_samples(
         for mesh in session.query(
             v.QueryObjects(addresses=addresses), source=source
         ).records(v.Mesh):
-            vertices[mesh.id] = mesh.vertex_ids
+            authored[mesh.id] = (mesh.vertex_ids, mesh.triangles)
     frames: list[dict[str, Any]] = []
     for i, frame in enumerate(payload["frames"]):
         meshes: dict[str, Any] = {}
         for drawable in frame["geometry"]["drawables"]:
-            stable_ids = vertices[drawable["id"]]
-            indices = cast(list[int], drawable["indices"])
+            stable_ids, triangles = authored[drawable["id"]]
             meshes[drawable["id"]] = dict(
                 positions={
                     k: (p["x"], p["y"])
                     for k, p in zip(stable_ids, drawable["positions"], strict=True)
                 },
-                triangles=[
-                    (
-                        stable_ids[indices[j]],
-                        stable_ids[indices[j + 1]],
-                        stable_ids[indices[j + 2]],
-                    )
-                    for j in range(0, len(indices), 3)
-                ],
+                triangles=list(triangles),
+                visible=drawable["enabled"] and drawable["visible"] and drawable["opacity"] > 0,
             )
         frames.append(
             dict(

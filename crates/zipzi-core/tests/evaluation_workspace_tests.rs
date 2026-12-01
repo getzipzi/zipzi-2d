@@ -583,6 +583,23 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
         count, 0,
         "Warmed Warp/Rotation and constrained BlendShapes must reuse storage"
     );
+    let mesh = doc.mesh(&id(3)).unwrap();
+    for gate in [0., 0.5] {
+        let mut trace =
+            zipzi_core::evaluation::VertexTrace::new(mesh, &mesh.vertex_ids[..1]).unwrap();
+        let mut traced_frame = DrawableFrame::default();
+        let values = [(id(20), 1.), (id(21), gate)].into();
+        assert!(zipzi_core::evaluation::evaluate_observation_frame(
+            &doc,
+            &values,
+            &mut traced_frame,
+            None,
+            Some(&mut trace)
+        )
+        .is_ok());
+        assert_eq!(trace.parameters[&id(20)], 1.);
+        assert_eq!(trace.parameters[&id(21)], gate);
+    }
     let initial = frame.clone();
     // Same table/constraint shared by both meshes; a constraint edit must
     // invalidate compiled samples even when reusing the same evaluator.

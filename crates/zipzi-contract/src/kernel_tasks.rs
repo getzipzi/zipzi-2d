@@ -59,9 +59,9 @@ pub struct SampleRequest {
     pub queries: Vec<crate::spatial::SpatialQuery>,
     #[serde(default)]
     pub quality: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_weights: Option<SampleSkinWeights>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bones: Option<crate::observation::BoneSelection>,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]

@@ -61,11 +61,9 @@ class ObservationDiagnostics(Value):
 
     Fields:
     isolate: Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork.
-    deformers: Draw evaluated Warp grids and Rotation bases for these deformer IDs.
     """
     _type = 'ObservationDiagnostics'
     isolate: tuple[common.ObjectTarget, ...] | None = None
-    deformers: tuple[str, ...] = field(default_factory=lambda: _default(ObservationDiagnostics, 'deformers'))
     pixels: ObservationPixels | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -84,16 +82,16 @@ class ObservationPixels(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ObservationSkinWeights(Value):
-    """Single-bone authored weights painted over one mesh in its evaluated pose.
+    """Authored weights painted over one mesh in its evaluated pose.
 
     Fields:
     mesh_id: Stable mesh object ID.
-    bone_id: Stable bone object ID; a valid bone with no influence has zero weight.
+    bone_id: Select one bone for a blue-to-red heat map, or omit to blend all bone colors.
     include_hidden: Paint even when the mesh is hidden, disabled or fully transparent.
     """
     _type = 'ObservationSkinWeights'
     mesh_id: str
-    bone_id: str
+    bone_id: str | None = None
     include_hidden: bool = field(default_factory=lambda: _default(ObservationSkinWeights, 'include_hidden'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)

@@ -135,23 +135,21 @@ pub(super) fn evaluate(
                 order = sampled_order(order) as f32;
                 for bs in bs_list {
                     if let DeltaKeyforms::Mesh(ref forms) = bs.keyforms {
-                        let selection = state.blend_selections
-                            [layout.blend_binding_selections[&bs.id]]
-                            .as_slice();
+                        let slot = layout.blend_binding_selections[&bs.id];
+                        if let Some(t) = trace.as_deref_mut() {
+                            let input = &layout.blend_selections[slot];
+                            for index in std::iter::once(input.parameter)
+                                .chain(input.constraints.iter().map(|(index, _)| *index))
+                            {
+                                let p = &state.frame.parameters[index];
+                                t.parameters.insert(p.id.clone(), p.value);
+                            }
+                        }
+                        let selection = state.blend_selections[slot].as_slice();
                         for &(kf_idx, eff_w) in selection {
                             if kf_idx < forms.len() {
                                 let f = &forms[kf_idx];
                                 if let Some(t) = trace.as_deref_mut() {
-                                    if let Some(table) = doc.get_blend_key_table(&bs.key_table_id) {
-                                        if let Some(value) = state
-                                            .frame
-                                            .parameters
-                                            .iter()
-                                            .find(|p| p.id == table.parameter_id)
-                                        {
-                                            t.parameters.insert(value.id.clone(), value.value);
-                                        }
-                                    }
                                     if let Err(e) = t.form(
                                         "blend_shape",
                                         &bs.id,

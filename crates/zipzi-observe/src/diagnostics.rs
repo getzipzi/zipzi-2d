@@ -1,7 +1,7 @@
 //! GPU probes use the same frame, textures, mask roles and viewport as the artwork.
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::{ObservationError, ObservationInput};
+use crate::{DrawableBounds, ObservationError, ObservationInput};
 use serde_json::{json, Value};
 use zipzi_contract::{
     evaluation::RenderCommand,
@@ -51,10 +51,11 @@ pub(super) fn render(
     options: &ObservationDiagnostics,
     width: u32,
     height: u32,
+    bounds: &[DrawableBounds],
     control: &ConversionControl,
     mut draw: impl FnMut(&DrawableFrame) -> Result<Vec<u8>, ObservationError>,
 ) -> Result<(Vec<u8>, Option<Value>), ObservationError> {
-    let mut report = json!({"version": zipzi_contract::observation::DIAGNOSTICS_VERSION, "deformers": options.deformers});
+    let mut report = json!({"version": zipzi_contract::observation::DIAGNOSTICS_VERSION});
     let frame = &input.frame;
     let selected = options
         .isolate
@@ -105,7 +106,7 @@ pub(super) fn render(
     let rgba = draw(scene)?;
     if let Some(probe) = &options.pixels {
         report["pixels"] = inspect(
-            scene, probe, &rgba, width, height, &paths, control, &mut draw,
+            scene, probe, &rgba, width, height, bounds, &paths, control, &mut draw,
         )?;
     }
     Ok((rgba, Some(report)))
@@ -117,6 +118,7 @@ fn inspect(
     rgba: &[u8],
     width: u32,
     height: u32,
+    bounds: &[DrawableBounds],
     paths: &HashMap<&str, Vec<&str>>,
     control: &ConversionControl,
     draw: &mut impl FnMut(&DrawableFrame) -> Result<Vec<u8>, ObservationError>,
@@ -133,6 +135,19 @@ fn inspect(
         .filter(|(_, d)| d.visible && d.renderable && d.opacity > 0. && !d.indices.is_empty())
         .map(|(i, _)| i)
         .collect();
+    // Offscreen groups can composite their own surfaces. A mesh's rectangle is
+    // sufficient to cull its isolated draw, not to classify the scene's blend semantics.
+    let ordinary = indices.iter().all(|&i| {
+        let d = &scene.drawables[i];
+        d.blend_mode == BlendMode::Normal
+            && d.raw_blend_mode.is_none()
+            && paths.get(d.id.as_str()).is_none_or(Vec::is_empty)
+    });
+    indices.retain(|&i| {
+        bounds[i]
+            .bounds
+            .is_some_and(|(x0, y0, x1, y1)| x0 < right && left < x1 && y0 < bottom && top < y1)
+    });
     indices.sort_by_key(|&i| std::cmp::Reverse((scene.drawables[i].render_order, i)));
     let passes = indices.len() + usize::from(probe.without_mesh.is_some());
     if passes > 64 || passes as u64 * u64::from(width) * u64::from(height) > 64_000_000 {
@@ -141,12 +156,6 @@ fn inspect(
             "Pixel diagnostic render budget exceeded",
         ));
     }
-    let ordinary = indices.iter().all(|&i| {
-        let d = &scene.drawables[i];
-        d.blend_mode == BlendMode::Normal
-            && d.raw_blend_mode.is_none()
-            && paths.get(d.id.as_str()).is_none_or(Vec::is_empty)
-    });
     let mut report = json!({
         "region": probe.region,
         "threshold": probe.threshold,

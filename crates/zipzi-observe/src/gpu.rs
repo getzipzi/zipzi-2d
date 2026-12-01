@@ -471,14 +471,14 @@ impl Observer {
             .map(|o| input.selected_bones(o))
             .transpose()?;
         if let Some(records) = &bones {
-            digest.update(b"bone-overlay-v1");
+            digest.update(b"bone-overlay-v2");
             digest.update(
                 serde_json::to_vec(&(&request.bones, records))
                     .map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
             );
         }
         if let Some(selection) = &request.skin_weights {
-            digest.update(b"skin-weights-v1");
+            digest.update(b"skin-weights-v2");
             digest.update(captured.scene_digest().as_bytes());
             digest.update(
                 serde_json::to_vec(selection)
@@ -492,7 +492,7 @@ impl Observer {
         }
         self.upload_textures(resolved)?;
         let (scale, offset_x, offset_y) = (view.scale, view.offset.0, view.offset.1);
-        let drawable_bounds = input
+        let drawable_bounds: Vec<_> = input
             .frame
             .drawables
             .iter()
@@ -537,9 +537,15 @@ impl Observer {
             mask_scale: scale as f64,
         };
         let (mut rgba, diagnostics) = if let Some(diag) = &request.diagnostics {
-            crate::diagnostics::render(input, diag, width, height, control, |frame| {
-                self.render_sample(frame, viewport)
-            })?
+            crate::diagnostics::render(
+                input,
+                diag,
+                width,
+                height,
+                &drawable_bounds,
+                control,
+                |frame| self.render_sample(frame, viewport),
+            )?
         } else if bones_only {
             (vec![0; width as usize * height as usize * 4], None)
         } else {
@@ -567,9 +573,6 @@ impl Observer {
                 &quality,
                 overlay,
             )?;
-        }
-        if let Some(diag) = request.diagnostics.as_ref().filter(|_| !bones_only) {
-            crate::topology::draw_deformers(&mut rgba, &request, view, input, &diag.deformers)?;
         }
         if let (Some(records), Some(overlay)) = (&bones, &request.bones) {
             crate::topology::draw_bones(

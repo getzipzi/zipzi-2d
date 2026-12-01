@@ -252,6 +252,20 @@ class ObservationCases:
                                 )[:3],
                                 (255, 186, 55),
                             )
+                # The horizontal upper arm has a solid, outlined shaft that tapers towards its tip.
+                header, png = render(replace(view, width=400, height=240,
+                                             bones=v.BoneOverlay(selection=chain, skeleton_only=True)))
+                with Image.open(BytesIO(png)) as image:
+                    ox, oy = header["view"]["offset"]
+                    scale = header["view"]["scale"]
+                    def cross_section(x):
+                        return [image.getpixel((round(ox + x * scale), round(oy) + dy))
+                                for dy in range(-12, 13)]
+                    thick, thin = cross_section(0.25), cross_section(1.6)
+                    gold, outline = (255, 186, 55, 255), (34, 28, 38, 255)
+                    self.assertGreaterEqual(thick.count(gold), 7)
+                    self.assertGreater(thick.count(gold), thin.count(gold))
+                    self.assertIn(outline, thick)
             with session.draft("Mirrored zero-length wrist") as draft:
                 draft.apply(
                     v.CommandPutBone(
@@ -455,8 +469,8 @@ class ObservationCases:
             if "gpu_observation" in runtime.capabilities():
                 view = v.ObservationView(width=32, height=32, roi=(0, 0, 1, 1))
 
-                def render(view):
-                    with session.observe(pose, view, source=source) as job:
+                def render(view, snapshot=source):
+                    with session.observe(pose, view, source=snapshot) as job:
                         job.wait()
                         with job.blob() as blob:
                             return observation_packets(read_all(blob))[0]
@@ -498,6 +512,119 @@ class ObservationCases:
                         ),
                     )
 
+                import math
+
+                full_view = replace(view, width=128, height=128, roi=(-0.5, -0.5, 1.5, 1.5))
+                options = v.ObservationSkinWeights(mesh_id=mesh)
+                surface, mixed = render(replace(full_view, skin_weights=options))
+                meta = surface["skin_weights"]
+                self.assertEqual(meta["vertex_count"], 3)
+                self.assertEqual(meta["positive_vertices"], 3)
+                self.assertAlmostEqual(meta["min_weight"], 1.0)
+                self.assertAlmostEqual(meta["max_weight"], 1.0)
+                palette = meta["palette"]
+                colors = {entry["bone_id"]: tuple(entry["rgb"]) for entry in palette}
+                self.assertEqual(set(colors), {bone, other})
+                # At (48.5, 79.5), vertex 0 contributes 31/64. The other two are bound to 'other'.
+                with Image.open(BytesIO(mixed)) as image:
+                    vertex = [round(a * selected + b * (1 - selected))
+                              for a, b in zip(colors[bone], colors[other], strict=True)]
+                    rgb = [round((31 * a + 33 * b) / 64)
+                           for a, b in zip(vertex, colors[other], strict=True)]
+                    for value, expected, base in zip(image.getpixel((48, 79)), rgb, (255, 0, 0)):
+                        self.assertAlmostEqual(value, (expected * 224 + base * 31) / 255, delta=1)
+
+                from zipzi.inspection import vertex_weight_pies
+
+                pie_view = replace(full_view, skin_weights=options, topology=v.TopologyOverlay(vertices=True))
+                packet = render(pie_view)
+
+                def sample_vertices(vertex_ids):
+                    request = v.SampleRequest(
+                        input=pose, skin_weights=v.SampleSkinWeights(mesh_id=mesh, vertex_ids=vertex_ids)
+                    )
+                    with session.samples(request, source=source) as job:
+                        job.wait()
+                        with job.blob() as blob:
+                            return json.loads(read_all(blob))
+
+                weights_payload = sample_vertices(authored.vertex_ids)
+                pies = vertex_weight_pies(packet, weights_payload)
+                first = sample_vertices(authored.vertex_ids[:1])
+                remaining = sample_vertices(authored.vertex_ids[1:])
+                self.assertEqual(pies, vertex_weight_pies(packet, first, remaining))
+                with self.assertRaisesRegex(ValueError, "different sources"):
+                    vertex_weight_pies(packet, dict(weights_payload, content="stale"))
+                wrong_time = dict(weights_payload["frames"][0], animation={"time": 1.0})
+                with self.assertRaisesRegex(ValueError, "same mesh and pose"):
+                    vertex_weight_pies(packet, dict(weights_payload, frames=[wrong_time]))
+                with Image.open(BytesIO(pies)) as image:
+                    for deg in range(10, 360, 20):
+                        angle = math.radians(deg)
+                        fraction = selected if palette[0]["bone_id"] == bone else 1 - selected
+                        entry = palette[int(deg / 360 >= fraction)]
+                        point = (32 + round(4 * math.sin(angle)), 96 - round(4 * math.cos(angle)))
+                        self.assertEqual(image.getpixel(point), (*entry["rgb"], 255))
+                    self.assertEqual(image.getpixel((96, 96)), (*colors[other], 255))
+                    self.assertEqual(image.getpixel((32, 32)), (*colors[other], 255))
+                    self.assertEqual(image.getpixel((38, 96)), (26, 31, 40, 255))
+
+                with session.draft("Hide the weighted Slot attachment") as draft:
+                    slot, placeholder, skin = (str(uuid4()) for _ in range(3))
+                    edits = (
+                        v.RigEditCreateSlot(id=slot, bone=bone, name="Attachment", placeholder=placeholder),
+                        v.RigEditCreateSkin(id=skin, name="Default"),
+                        v.RigEditSetSkinMapping(skin=skin, slot=slot, placeholder=placeholder,
+                                                target=v.SkinMappingTargetMesh(value=mesh)),
+                        v.RigEditSetSlotPlaceholder(slot=slot, placeholder=None),
+                    )
+                    draft.apply(*(v.CommandRig(edit=edit) for edit in edits))
+                    clip = str(uuid4())
+                    attachment = v.AttachmentTrack(
+                        slot=slot,
+                        id=str(uuid4()),
+                        keys=(
+                            v.AttachmentKey(id=str(uuid4()), time=0, placeholder_id=placeholder),
+                            v.AttachmentKey(id=str(uuid4()), time=0.5, placeholder_id=None),
+                        ),
+                    )
+                    draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name="Switch attachment", registration_id=str(uuid4()),
+                        destination=v.MotionContainerRoot(),
+                    )))
+                    address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip)
+                    (motion,) = session.query(
+                        v.QueryObjects(addresses=(address,)), source=v.QuerySourceDraft(value=draft.source)
+                    ).records(v.MotionClip)
+                    skeletal = v.SkeletalMotion(
+                        binding_name=motion.name,
+                        channels=v.SkeletalChannels(scalars=(), attachments=(attachment,)),
+                    )
+                    draft.apply(v.CommandPutMotion(value=replace(
+                        motion, duration=1, looping=False, fade_in=0, fade_out=0, skeletal=skeletal
+                    )))
+                    candidate = v.QuerySourceDraft(value=draft.source)
+                    from zipzi.inspection import compare_geometry, geometry_samples, scan_interval
+
+                    replay = v.SampleInputAnimation(times=(0.2, 0.8), motions=((clip, 0),))
+                    active_frame, hidden_frame = geometry_samples(session, replay, source=candidate)
+                    self.assertTrue(active_frame["meshes"][mesh]["visible"])
+                    self.assertFalse(hidden_frame["meshes"][mesh]["visible"])
+                    scan = scan_interval(
+                        session, lambda t: replace(replay, times=(t,)), 0.2, 0.8, budget=3, source=candidate
+                    )
+                    self.assertEqual([s["position"] for s in scan["samples"]], [0.2, 0.5, 0.8])
+                    compared = compare_geometry(active_frame, hidden_frame)["meshes"][mesh]
+                    self.assertEqual(compared["status"], "matched")
+                    self.assertEqual(len(compared["triangles"]), 1)
+                    for include in (False, True):
+                        hidden, png = render(replace(full_view, skin_weights=replace(
+                            options, include_hidden=include)), candidate)
+                        self.assertFalse(hidden["skin_weights"]["visible"])
+                        with Image.open(BytesIO(png)) as image:
+                            self.assertEqual(image.getpixel((48, 79))[3], 224 if include else 0)
+                    draft.cancel()
+
                 with session.draft("Preview unbinding") as draft:
                     draft.apply(v.CommandSetMeshSkinning(mesh=mesh, binding=None))
                     candidate = v.QuerySourceDraft(value=draft.source)
@@ -507,6 +634,12 @@ class ObservationCases:
                             mesh_id=mesh, bone_id=bone
                         ),
                     )
+                    empty, empty_png = render(
+                        replace(view, skin_weights=options), candidate
+                    )
+                    self.assertEqual(empty["skin_weights"]["palette"], [])
+                    self.assertEqual(empty["skin_weights"]["positive_vertices"], 0)
+                    self.assertEqual(empty_png, picture)
                     with session.observe(pose, weights_view, source=candidate) as job:
                         draft.cancel()
                         job.wait()
@@ -639,7 +772,6 @@ class ObservationCases:
             compare_packets,
             compare_geometry,
             geometry_samples,
-            montage,
             observe_framed,
             scan_interval,
         )
@@ -691,18 +823,6 @@ class ObservationCases:
             self.assertEqual(
                 compare_packets(({}, picture[1]), picture)["status"],
                 "registration_required",
-            )
-            self.assertEqual(
-                len(
-                    list(
-                        montage(
-                            [("reference", blank), ("current", picture)],
-                            columns=1,
-                            rows=1,
-                        )
-                    )
-                ),
-                2,
             )
             for visible in [None, (0, 0, 16, 16)]:
                 ((framing, framed),) = observe_framed(
@@ -768,6 +888,14 @@ class ObservationCases:
             isolated = packet(only_fore)[0]["diagnostics"]
             self.assertEqual(isolated["isolation"]["mask_sources"], [mesh])
             self.assertAlmostEqual(isolated["pixels"]["rgba"][3], 128, delta=1)
+            # Off-ROI meshes must not consume a one-pixel probe's render passes.
+            distant = replace(geometry, positions=tuple(replace(p, x=p.x + 100) for p in points))
+            with session.draft("64 distant triangles") as draft:
+                draft.apply(*(v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                    id=str(uuid4()), name=f"Distant {i}", geometry=distant, texture_asset_id=blue,
+                )) for i in range(64)))
+            crowded = packet(replace(options, isolate=None))[0]["diagnostics"]["pixels"]
+            self.assertEqual(crowded, combined)
             with session.draft("Invert clipping mask") as draft:
                 draft.apply(v.CommandPutMesh(value=replace(masked, inverted_mask=True)))
             self.assertEqual(
@@ -994,7 +1122,7 @@ class ObservationCases:
                             (176, 176, 176, 255) if include else (0, 0, 0, 0),
                         )
 
-    def test_cages_glue_and_nested_offscreen_isolation(self):
+    def test_deformer_samples_glue_and_nested_offscreen_isolation(self):
         import json
         from zipzi.docs.recipes import create_scene, observation_packets, read_all
 
@@ -1194,26 +1322,9 @@ class ObservationCases:
                 header["diagnostics"]["pixels"]["attribution"],
                 "unsupported_compositing",
             )
-            overlay, cages = render(replace(options, deformers=(warp, rotation)))
-            self.assertNotEqual(cages, picture)
-            self.assertEqual(
-                overlay["diagnostics"]["pixels"], header["diagnostics"]["pixels"]
-            )
-            self.assertEqual(overlay["diagnostics"]["deformers"], [warp, rotation])
-            from io import BytesIO
-            from PIL import Image
-
-            deform = next(d for d in frame["geometry"]["deformers"] if d["id"] == warp)
-            warp_header, warp_png = render(replace(options, deformers=(warp,)))
-            mapping = warp_header["view"]
-            ox, oy = mapping["offset"]
-            with Image.open(BytesIO(warp_png)) as pixels:
-                for p in deform["points"]:
-                    xy = (
-                        round(ox + p["x"] * mapping["scale"]),
-                        round(oy - p["y"] * mapping["scale"]),
-                    )
-                    self.assertEqual(pixels.getpixel(xy), (0, 220, 255, 255))
+            controls = {d["id"]: d for d in frame["geometry"]["deformers"]}
+            self.assertTrue(controls[warp]["points"])
+            self.assertIsNotNone(controls[rotation]["rotation_basis"])
 
             (peer_record,) = session.query(
                 v.QueryObjects(
@@ -1503,13 +1614,12 @@ class ObservationCases:
                     )
                 )
 
-    def test_registered_rectangles_montage_order_and_replaced_vertex(self):
+    def test_registered_rectangles_and_replaced_vertex(self):
         from io import BytesIO
         from PIL import Image, ImageDraw
         from zipzi.docs.recipes import create_scene
         from zipzi.inspection import (
             compare_packets,
-            montage,
             geometry_samples,
             compare_geometry,
         )
@@ -1538,9 +1648,7 @@ class ObservationCases:
         self.assertEqual(report["outside"]["count"], 12)
         self.assertEqual(report["alpha"]["count"], 0)
         self.assertEqual(report["color"]["count"], 18)
-        with Image.open(BytesIO(report["heatmap"])) as heat:
-            self.assertEqual(heat.getpixel((3, 2)), (100, 0, 0))
-            self.assertEqual(heat.getpixel((3, 5)), (0, 0, 0))
+        self.assertTrue({"side_by_side", "heatmap", "onion"}.isdisjoint(report))
         self.assertEqual(
             compare_packets(current, current)["changed"], {"count": 0, "bounds": None}
         )
@@ -1549,23 +1657,6 @@ class ObservationCases:
             compare_packets(reference, (shifted, current[1]))["reasons"],
             ["view_mismatch"],
         )
-        shuffled = [
-            ("time=2", current),
-            ("time=0", packet(0, 0)),
-            ("time=1", reference),
-        ]
-        first, second = montage(shuffled, columns=2, rows=1, cell=(100, 16))
-        for i, item in enumerate(shuffled):
-            (one,) = montage([item], columns=1, rows=1, cell=(100, 16))
-            with (
-                Image.open(BytesIO(one)) as expected,
-                Image.open(BytesIO((first, second)[i // 2])) as page,
-            ):
-                self.assertEqual(
-                    expected.tobytes(),
-                    page.crop((i % 2 * 100, 0, (i % 2 + 1) * 100, 52)).tobytes(),
-                )
-
         with self.factory() as runtime:
             session = runtime.sessions.create()
             _, mesh, _ = create_scene(session)

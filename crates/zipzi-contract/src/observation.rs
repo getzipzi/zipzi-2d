@@ -277,7 +277,7 @@ pub struct BoneOverlay {
     pub include_inactive: bool,
 }
 
-/// Single-bone authored weights painted over one mesh in its evaluated pose.
+/// Authored weights painted over one mesh in its evaluated pose.
 #[derive(
     Debug,
     Clone,
@@ -291,8 +291,9 @@ pub struct BoneOverlay {
 pub struct ObservationSkinWeights {
     /// Stable mesh object ID.
     pub mesh_id: String,
-    /// Stable bone object ID; a valid bone with no influence has zero weight.
-    pub bone_id: String,
+    /// Select one bone for a blue-to-red heat map, or omit to blend all bone colors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bone_id: Option<String>,
     /// Paint even when the mesh is hidden, disabled or fully transparent.
     #[serde(default)]
     pub include_hidden: bool,
@@ -313,8 +314,6 @@ pub struct ObservationSkinWeights {
 pub struct ObservationDiagnostics {
     /// Isolate color draws of the selected meshes or Parts. An empty list yields transparent artwork.
     pub isolate: Option<Vec<crate::spatial::ObjectTarget>>,
-    /// Draw evaluated Warp grids and Rotation bases for these deformer IDs.
-    pub deformers: Vec<String>,
     pub pixels: Option<ObservationPixels>,
 }
 
@@ -365,11 +364,11 @@ pub struct ObservationView {
     #[serde(default)]
     pub quality: bool,
     /// Paint selected bind weights below topology. The frame header carries exact aggregate statistics.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_weights: Option<ObservationSkinWeights>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bones: Option<BoneOverlay>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<ObservationDiagnostics>,
 }
 

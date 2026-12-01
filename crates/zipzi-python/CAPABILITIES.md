@@ -19,8 +19,8 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | Projects | `session.open/import_project/save/export` | Jobs capture a source and report their actual outcome. Supported imports are PSD, Model3 and Cubism. Exports target runtime packages or Cubism. |
 | Sampling and spatial queries | `session.samples()`, `SampleInputParameters`, `SampleInputAnimation` | Modeling and playback recipes can request spatial queries and mesh quality on frozen sources. Results include source identity. |
 | Pose and vertex diagnostics | `session.samples()` | Sample evaluated bones, hits, constraints, per-vertex weights and deformation stages against a frozen source. |
-| Inspection helpers | `zipzi.inspection` | Frame fixed or moving targets, compare registered images and stable geometry, assemble labelled pages and scan replay or parameter intervals with a sample budget. |
-| GPU observation | `session.observe()`, `ObservationView` | A GPU-capable host returns PNG packets and a texture report. Views support texture policy, topology and bone overlays, skin weights, control cages, isolated targets, pixel attribution and quality metrics. |
+| Inspection helpers | `zipzi.inspection` | Frame fixed or moving targets, compare registered images and stable geometry, annotate vertices with weight pies and scan replay or parameter intervals with a sample budget. |
+| GPU observation | `session.observe()`, `ObservationView` | A GPU-capable host returns PNG packets and a texture report. Views support texture policy, topology and bone overlays, single-bone and whole-mesh weight surfaces, isolated targets, pixel attribution and quality metrics. |
 | Recovery | `zipzi.recover_call(error)`, `Job.wait()` | Recover a lost response with its original request ID. A wait timeout leaves the Job owned. |
 
 ## Shared Editor authoring

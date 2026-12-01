@@ -13948,19 +13948,6 @@
           "skip": false
         },
         {
-          "default": [],
-          "doc": "Draw evaluated Warp grids and Rotation bases for these deformer IDs.",
-          "name": "deformers",
-          "rust_name": "deformers",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
           "default": null,
           "doc": "",
           "name": "pixels",
@@ -14025,7 +14012,7 @@
       "tuple": false
     },
     "ObservationSkinWeights": {
-      "doc": "Single-bone authored weights painted over one mesh in its evaluated pose.",
+      "doc": "Authored weights painted over one mesh in its evaluated pose.",
       "fields": [
         {
           "doc": "Stable mesh object ID.",
@@ -14037,11 +14024,15 @@
           "skip": false
         },
         {
-          "doc": "Stable bone object ID; a valid bone with no influence has zero weight.",
+          "default": null,
+          "doc": "Select one bone for a blue-to-red heat map, or omit to blend all bone colors.",
           "name": "bone_id",
           "rust_name": "bone_id",
           "shape": {
-            "kind": "string"
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
           },
           "skip": false
         },

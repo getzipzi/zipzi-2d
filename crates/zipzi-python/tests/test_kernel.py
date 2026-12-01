@@ -233,6 +233,18 @@ class Values(unittest.TestCase):
         command = v.CommandRename(target=v.ObjectAddress(kind=v.ObjectKind.PARAMETER, id=identity), name='Angle')
         self.assertIn(identity, repr(command))
 
+    def test_disabled_diagnostics_are_omitted_for_older_v4_hosts(self):
+        pose = v.SampleInputParameters(values=({},))
+        request = v.SampleRequest(input=pose)
+        view = v.ObservationView(width=16, height=16, roi=(0, 0, 1, 1))
+        self.assertEqual(set(request.to_wire()), {"input", "queries", "quality"})
+        self.assertEqual(set(view.to_wire()), {"width", "height", "roi", "padding_model",
+                                               "texture_policy", "topology", "quality"})
+        self.assertEqual(v.SampleRequest.from_wire(request.to_wire()), request)
+        self.assertEqual(v.ObservationView.from_wire(view.to_wire()), view)
+        self.assertIn("bones", replace(request, bones=v.BoneSelection()).to_wire())
+        self.assertIn("diagnostics", replace(view, diagnostics=v.ObservationDiagnostics()).to_wire())
+
     def test_skeletal_timed_track_id_defaults_roundtrip(self):
         track = v.SkeletalKeyTrackPhysicsResetKey(keys=(v.PhysicsResetKey(time=0.25),))
         channels = v.SkeletalChannels(scalars=(), attachments=(), physics_resets={'spring': track})

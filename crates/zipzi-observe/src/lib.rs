@@ -34,7 +34,7 @@ mod quality;
 #[cfg(feature = "gpu")]
 mod topology;
 #[cfg(feature = "gpu")]
-pub use topology::SkinWeightReport;
+pub use topology::{SkinWeightReport, WeightBone};
 mod view;
 #[cfg(feature = "gpu")]
 pub use gpu::{DrawableBounds, ObservedFrame, ObservedTexture, Observer, ObserverConfig};

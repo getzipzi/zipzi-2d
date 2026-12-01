@@ -112,7 +112,12 @@ pub fn mesh_quality(
         .iter()
         .map(|d| {
             let r = references.get(d.id.as_str()).ok_or_else(fail)?;
-            if d.indices != r.indices
+            // A Slot suppresses render indices on the inactive attachment. Both poses
+            // still carry the same authored vertex slots and hidden-inclusive positions.
+            let omitted = |mesh: &zipzi_core::Drawable| {
+                !mesh.enabled && !mesh.visible && mesh.indices.is_empty()
+            };
+            if (d.indices != r.indices && !omitted(d) && !omitted(r))
                 || d.positions.len() != r.positions.len()
                 || d.indices.len() % 3 != 0
             {
@@ -318,6 +323,23 @@ mod tests {
         assert_eq!(q[0].triangles[0].edge_stretch, None);
         serde_json::to_string(&q).unwrap();
     }
+    #[test]
+    fn inactive_slot_indices_can_disappear_in_either_pose() {
+        let active = frame([[0., 0.], [1., 0.], [0., 1.]]);
+        let mut inactive = active.clone();
+        let mesh = &mut inactive.drawables[0];
+        mesh.indices = Default::default();
+        mesh.enabled = false;
+        mesh.visible = false;
+        let control = ConversionControl::default();
+        let current = mesh_quality(&active, &inactive, &control).unwrap();
+        assert_eq!(current[0].triangles[0].relative_area, Some(1.));
+        let hidden = mesh_quality(&inactive, &active, &control).unwrap();
+        assert!(!hidden[0].visible && hidden[0].triangles.is_empty());
+        inactive.drawables[0].enabled = true;
+        assert!(mesh_quality(&active, &inactive, &control).is_err());
+    }
+
     #[test]
     fn rejects_other_topology_and_honors_cancellation() {
         let base = frame([[0., 0.], [1., 0.], [0., 1.]]);

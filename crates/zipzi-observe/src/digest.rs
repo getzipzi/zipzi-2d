@@ -161,10 +161,10 @@ impl ResolvedObservation {
             request["diagnostics_v1"] = serde_json::json!(diag);
         }
         if let Some(bones) = bone_overlay {
-            request["bones_v1"] = bones;
+            request["bones_v2"] = bones;
         }
         if let Some(selection) = skin_weights {
-            request["skin_weights_v1"] = serde_json::json!(selection);
+            request["skin_weights_v2"] = serde_json::json!(selection);
         }
         request["texture_sampling"] = "linear_mipmap_linear_material_or_repeat".into();
         request["mipmap_generation"] = "area_box_v2".into();

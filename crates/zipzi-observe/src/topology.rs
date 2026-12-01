@@ -58,6 +58,7 @@ impl LabelLayout {
         h: i32,
         width: i32,
         height: i32,
+        anchor_gap: i32,
         gap: i32,
         max_labels: usize,
     ) -> Option<Rect> {
@@ -66,14 +67,14 @@ impl LabelLayout {
         }
         let (x, y) = p;
         for (x, y) in [
-            (x + 4, y - h / 2),
-            (x - w - 4, y - h / 2),
-            (x - w / 2, y - h - 4),
-            (x - w / 2, y + 4),
-            (x + 8, y - h - 8),
-            (x + 8, y + 8),
-            (x - w - 8, y - h - 8),
-            (x - w - 8, y + 8),
+            (x + anchor_gap, y - h / 2),
+            (x - w - anchor_gap, y - h / 2),
+            (x - w / 2, y - h - anchor_gap),
+            (x - w / 2, y + anchor_gap),
+            (x + anchor_gap * 2, y - h - anchor_gap * 2),
+            (x + anchor_gap * 2, y + anchor_gap * 2),
+            (x - w - anchor_gap * 2, y - h - anchor_gap * 2),
+            (x - w - anchor_gap * 2, y + anchor_gap * 2),
         ] {
             let rect = Rect { x, y, w, h };
             if x < 0 || y < 0 || x + w > width || y + h > height {
@@ -158,6 +159,34 @@ impl Canvas<'_> {
         }
         self.rgba[offset + 3] =
             (alpha + (self.rgba[offset + 3] as u32 * (255 - alpha) + 127) / 255) as u8;
+    }
+    /// Visit only the clipped footprint of a screen-space circular marker.
+    fn disc(
+        &mut self,
+        center: Point,
+        radius: f64,
+        shade: impl Fn(f64, f64, f64) -> [u8; 4],
+    ) -> Result<(), ObservationError> {
+        let (cx, cy) = (center.0.round(), center.1.round());
+        let bounds = |c: f64, limit: i32| {
+            (
+                (c - radius).ceil().clamp(0., limit as f64) as i32,
+                (c + radius + 1.).floor().clamp(0., limit as f64) as i32,
+            )
+        };
+        let (x0, x1) = bounds(cx, self.width);
+        let (y0, y1) = bounds(cy, self.height);
+        self.spend(((x1 - x0) * (y1 - y0)) as usize)?;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+                let d = dx.hypot(dy);
+                if d <= radius {
+                    self.pixel(x, y, shade(dx, dy, d));
+                }
+            }
+        }
+        Ok(())
     }
     fn line(&mut self, a: Point, b: Point, color: [u8; 4]) -> Result<(), ObservationError> {
         self.stroke(a, b, color, false)
@@ -317,6 +346,7 @@ impl Canvas<'_> {
                 5 * scale + 2,
                 self.width,
                 self.height,
+                4,
                 overlay.label_spacing as i32,
                 overlay.max_labels,
             ) else {
@@ -363,7 +393,7 @@ mod bones;
 pub(crate) use bones::{draw_bones, BoneFonts};
 mod skin_weights;
 pub(crate) use skin_weights::draw_weights;
-pub use skin_weights::SkinWeightReport;
+pub use skin_weights::{SkinWeightReport, WeightBone};
 
 pub(crate) fn draw(
     rgba: &mut [u8],
@@ -599,7 +629,7 @@ mod tests {
         let layout = || {
             let mut labels = LabelLayout::default();
             (0..50)
-                .filter_map(|_| labels.place((100, 100), 26, 12, 200, 200, 3, 256))
+                .filter_map(|_| labels.place((100, 100), 26, 12, 200, 200, 4, 3, 256))
                 .collect::<Vec<_>>()
         };
         let placed = layout();
@@ -618,9 +648,13 @@ mod tests {
             }
         }
         let mut labels = LabelLayout::default();
-        assert!(labels.place((20, 20), 26, 12, 200, 200, 3, 1).is_some());
-        assert!(labels.place((100, 100), 26, 12, 200, 200, 3, 1).is_none());
-        assert!(labels.place((-1000, 0), 26, 12, 200, 200, 3, 256).is_none());
+        assert!(labels.place((20, 20), 26, 12, 200, 200, 4, 3, 1).is_some());
+        assert!(labels
+            .place((100, 100), 26, 12, 200, 200, 4, 3, 1)
+            .is_none());
+        assert!(labels
+            .place((-1000, 0), 26, 12, 200, 200, 4, 3, 256)
+            .is_none());
     }
 
     #[test]
@@ -808,83 +842,4 @@ mod tests {
         .unwrap();
         assert_eq!(untouched, original);
     }
-}
-
-pub(crate) fn draw_deformers(
-    rgba: &mut [u8],
-    request: &RenderRequest,
-    view: ViewMapping,
-    input: &crate::ObservationInput,
-    ids: &[String],
-) -> Result<(), ObservationError> {
-    use zipzi_contract::model::TransformData;
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let mut canvas = Canvas {
-        rgba,
-        width: request.width as i32,
-        height: request.height as i32,
-        remaining: 64_000_000,
-        labels: Default::default(),
-    };
-    let project = |p: zipzi_core::Vec2| {
-        (
-            f64::from(p.x) * f64::from(view.scale) + f64::from(view.offset.0),
-            -f64::from(p.y) * f64::from(view.scale) + f64::from(view.offset.1),
-        )
-    };
-    let mut selected: HashSet<&str> = ids.iter().map(String::as_str).collect();
-    for d in &input.frame.deformers {
-        if !selected.remove(d.id.as_str()) || !d.enabled {
-            continue;
-        }
-        let transform = input
-            .document
-            .transform(&d.id)
-            .ok_or_else(|| ObservationError {
-                code: "MISSING_TRANSFORM".into(),
-                message: d.id.clone(),
-                asset_id: None,
-            })?;
-        match &transform.data {
-            TransformData::Warp(warp) => {
-                let stride = warp.columns as usize + 1;
-                for (i, p) in d.points.iter().enumerate() {
-                    if i % stride > 0 {
-                        canvas.line(project(d.points[i - 1]), project(*p), CYAN)?;
-                    }
-                    if i >= stride {
-                        canvas.line(project(d.points[i - stride]), project(*p), CYAN)?;
-                    }
-                }
-            }
-            TransformData::Rotation(_) => {
-                if let (Some(p), Some(basis)) = (d.points.first(), d.rotation_basis) {
-                    let origin = project(*p);
-                    for (axis, color) in basis.into_iter().zip([MAGENTA, GREEN]) {
-                        canvas.line(
-                            origin,
-                            (
-                                origin.0 + f64::from(axis.x) * f64::from(view.scale),
-                                origin.1 - f64::from(axis.y) * f64::from(view.scale),
-                            ),
-                            color,
-                        )?;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(id) = ids
-        .iter()
-        .find(|id| selected.contains(id.as_str()) && input.document.transform(id).is_none())
-    {
-        return Err(ObservationError {
-            code: "MISSING_TRANSFORM".into(),
-            message: id.clone(),
-            asset_id: None,
-        });
-    }
-    Ok(())
 }
