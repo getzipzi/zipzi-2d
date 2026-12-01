@@ -88,6 +88,21 @@ fn local_mao_exports_linked_editable_cubism_projects() {
             poses.push(pose);
         }
     }
+    let mut setup_frame = zipzi_core::DrawableFrame::default();
+    assert!(zipzi_core::evaluation::evaluate_frame_including_hidden(
+        document,
+        &Default::default(),
+        &mut setup_frame
+    )
+    .is_ok());
+    let canvas = zipzi_core::geometry::finite_export_canvas(
+        document.setup().export,
+        setup_frame
+            .drawables
+            .iter()
+            .flat_map(|d| d.positions.iter().copied()),
+    )
+    .unwrap();
     let mut geometry = Vec::new();
     for pose in poses {
         let mut frame = zipzi_core::DrawableFrame::default();
@@ -96,7 +111,6 @@ fn local_mao_exports_linked_editable_cubism_projects() {
         )
         .is_ok());
         assert_eq!(frame.drawables.len(), 260);
-        let canvas = document.setup().source_canvas.unwrap();
         let positions: BTreeMap<_, Vec<[f32; 2]>> = frame
             .drawables
             .iter()

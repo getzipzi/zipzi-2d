@@ -110,7 +110,7 @@ impl Exporter<'_> {
                             add_attr(&mut form, "angle", self.rotation_sign() * angle);
                         }
                         if let Some(scale) = delta.scale {
-                            add_attr(&mut form, "scale", scale / transform.rotation_scale_unit());
+                            add_attr(&mut form, "scale", scale / self.local_scale_units[target]);
                         }
                         add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
                     }

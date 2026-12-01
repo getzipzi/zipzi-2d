@@ -186,6 +186,7 @@ struct Exporter<'a> {
     root_part: String,
     rest: HashMap<String, Vec<Vec2>>,
     rotation_units: HashMap<String, f64>,
+    local_scale_units: HashMap<String, f32>,
 }
 impl<'a> Exporter<'a> {
     fn uuid(&mut self) -> String {
@@ -604,10 +605,22 @@ fn fit_texture(uvs: &[Vec2], positions: &[Vec2], w: u32, h: u32) -> [f64; 6] {
         matrix[2][4],
     ];
     let determinant = placement[0] * placement[4] - placement[1] * placement[3];
-    if !determinant.is_finite() || determinant.abs() < 1e-12 {
+    // Texture-input initialization in Cubism inverts this affine in float
+    // precision. A thin fitted shape can magnify subpixel rounding into a
+    // visibly different sample. Use a translated image-sized original there.
+    let inverse_norm =
+        (placement[0].abs() + placement[1].abs() + placement[3].abs() + placement[4].abs())
+            / determinant.abs();
+    let extent = positions
+        .iter()
+        .fold(1.0_f64, |v, p| v.max(f64::from(p.x.abs().max(p.y.abs()))));
+    if !determinant.is_finite()
+        || determinant.abs() < 1e-12
+        || extent * f64::from(f32::EPSILON) * inverse_norm > 0.01
+    {
         // Even a collapsed pose needs an invertible original-image placement
         // for Cubism's UV initialization. Posed forms are stored separately.
-        [1., 0., 0., 0., 1., 0.]
+        [1., 0., placement[2], 0., 1., placement[5]]
     } else {
         placement
     }
@@ -690,6 +703,14 @@ pub(crate) fn encode_with_animation(
             )
         })
         .collect();
+    // Cubism computes a child rotation axis by subtracting two transformed
+    // points. Tiny MOC units lose that direction at pixel-sized canvas origins.
+    // Preserve the imported unit where an additive scale uses its clamp bounds.
+    let scale_morphs: BTreeSet<_> = doc.blend_binding_order().iter().filter_map(|id| {
+        let binding = doc.blend_binding(id)?;
+        matches!(&binding.keyforms, DeltaKeyforms::Rotation(forms) if forms.iter().any(|f| f.scale.is_some_and(|v| v != 0.))).then_some(binding.target_id.as_str())
+    }).collect();
+    let mut local_scale_units = HashMap::new();
     let mut rotation_units = HashMap::new();
     for id in doc.sorted_transforms() {
         let transform = doc.transform(&id).unwrap();
@@ -697,7 +718,13 @@ pub(crate) fn encode_with_animation(
             .get(transform.parent())
             .copied()
             .unwrap_or(1.);
-        rotation_units.insert(id, inherited * f64::from(transform.rotation_scale_unit()));
+        let unit = if transform.rotation_scale_unit() > 1. && !scale_morphs.contains(id.as_str()) {
+            0.125
+        } else {
+            transform.rotation_scale_unit()
+        };
+        local_scale_units.insert(id.clone(), unit);
+        rotation_units.insert(id, inherited * f64::from(unit));
     }
     let mut exporter = Exporter {
         doc,
@@ -708,6 +735,7 @@ pub(crate) fn encode_with_animation(
         serial: 0,
         root_part: String::new(),
         rest,
+        local_scale_units,
         rotation_units,
     };
     let root_part = exporter.uuid();
