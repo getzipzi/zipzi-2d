@@ -139,6 +139,14 @@ pub enum CommandId {
     CommitProperty,
     #[serde(rename = "property.cancel")]
     CancelProperty,
+    #[serde(rename = "draw-order.increase")]
+    IncreaseDrawOrder,
+    #[serde(rename = "draw-order.decrease")]
+    DecreaseDrawOrder,
+    #[serde(rename = "draw-order.increase-large")]
+    IncreaseDrawOrderLarge,
+    #[serde(rename = "draw-order.decrease-large")]
+    DecreaseDrawOrderLarge,
     #[serde(rename = "view.zoom-in")]
     ZoomIn,
     #[serde(rename = "view.zoom-out")]
@@ -570,6 +578,34 @@ specs![
         true,
         ["secondary-=", "secondary-+"]
     ),
+    (
+        IncreaseDrawOrder,
+        "menu.increase_draw_order",
+        Objects,
+        true,
+        ["="]
+    ),
+    (
+        DecreaseDrawOrder,
+        "menu.decrease_draw_order",
+        Objects,
+        true,
+        ["-"]
+    ),
+    (
+        IncreaseDrawOrderLarge,
+        "menu.increase_draw_order_large",
+        Objects,
+        true,
+        ["shift-="]
+    ),
+    (
+        DecreaseDrawOrderLarge,
+        "menu.decrease_draw_order_large",
+        Objects,
+        true,
+        ["shift--"]
+    ),
     (ZoomOut, "menu.zoom_out", Viewport, true, ["secondary--"]),
     (
         ResetView,
@@ -732,6 +768,15 @@ specs![
     (ShowShortcuts, "menu.shortcuts", Window, false, []),
 ];
 impl CommandId {
+    pub fn draw_order_step(self) -> Option<i32> {
+        Some(match self {
+            Self::IncreaseDrawOrder => 10,
+            Self::DecreaseDrawOrder => -10,
+            Self::IncreaseDrawOrderLarge => 100,
+            Self::DecreaseDrawOrderLarge => -100,
+            _ => return None,
+        })
+    }
     pub fn scene_creation_type(self) -> Option<crate::SceneObjectType> {
         use crate::SceneObjectType as T;
         Some(match self {

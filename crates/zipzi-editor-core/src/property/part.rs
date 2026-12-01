@@ -29,7 +29,8 @@ pub const DRAW_ORDER: PropertySpec = PropertySpec::new(
     "draw_order",
     PropertyType::Float,
 )
-.range(-(f32::MAX as f64), f32::MAX as f64, 1.)
+.range(-32768., 32767., 1.)
+.keyframed()
 .scalar_preview(PropertyEffect::DrawOrder, Panels(&[DrawOrder]));
 
 const fn offscreen_field(name: &'static str, path: &'static str, ty: PropertyType) -> PropertySpec {
@@ -129,7 +130,11 @@ fn slot(
     let binding = model
         .binding_for_scene(id)
         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
-    if let PropertyScope::OffscreenKeyform {
+    if let PropertyScope::DeformerKeyform {
+        binding: binding_id,
+        samples,
+    }
+    | PropertyScope::OffscreenKeyform {
         binding: binding_id,
         samples,
     } = scope
@@ -146,6 +151,25 @@ fn slot(
         return Ok((slot, Some(binding.track.len())));
     }
     Ok((0, binding.map(|b| b.track.len())))
+}
+
+pub(crate) fn order_keyform<'a>(
+    model: &'a zipzi_core::state::DocumentState,
+    id: &str,
+    scope: &PropertyScope,
+) -> Result<Option<(&'a str, &'a zipzi_core::PartKeyform)>> {
+    if !matches!(
+        scope,
+        PropertyScope::DeformerKeyform { .. } | PropertyScope::OffscreenKeyform { .. }
+    ) {
+        return Ok(None);
+    }
+    let (index, _) = slot(model, id, scope)?;
+    let b = model.binding_for_scene(id).unwrap();
+    let zipzi_core::SceneTrack::Part { keyforms, .. } = &b.track else {
+        anyhow::bail!("Expected Part track")
+    };
+    Ok(Some((&b.id, &keyforms[index])))
 }
 
 pub(crate) fn payload(
@@ -199,6 +223,9 @@ pub(crate) fn values(
         .filter(|s| !driven || s.key != DRAW_ORDER.key)
         .map(|s| Ok((s.key, s.read(&payload)?)))
         .collect::<Result<_>>()?;
+    if let Some((_, form)) = order_keyform(model, id, scope)? {
+        values.insert(DRAW_ORDER.key, super::PropertyValue::Float(form.draw_order));
+    }
     // One inspector control represents the Part and its optional composite.
     // Keep the payload's raw Part flag intact so unrelated edits do not copy
     // a disabled composite's projected value into the Part itself.

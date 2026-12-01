@@ -366,12 +366,33 @@ fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> a
             assert!(d.execute_ordinary_binding(&plan).is_err());
             d.set_preview_parameter(&parameter, 0.)?;
             d.execute_ordinary_binding(&plan)?;
-            assert!(
-                !d.property_values(&target)?
-                    .contains_key(&zipzi_editor_core::property::part::DRAW_ORDER.key)
+            let key = zipzi_editor_core::property::part::DRAW_ORDER.key;
+            assert_eq!(d.property_values(&target)?[&key].number(), Some(12.));
+            let base = d.skeletal_document().part(&target.id).unwrap().draw_order;
+            d.select_object(target.clone())?;
+            let mut editor = support::editor_from_document(d);
+            let mut nudge = editor
+                .begin_draw_order_nudge(10)?
+                .expect("editable Part keyform");
+            nudge.advance(&mut editor, 100)?;
+            editor.finish_property_edit(&nudge.token)?;
+            let doc = editor.document().unwrap();
+            assert_eq!(doc.ordinary_part_draw_order(&b)?, 122.);
+            assert_eq!(
+                doc.skeletal_document().part(&target.id).unwrap().draw_order,
+                base
             );
-            d.undo()?;
-            d.redo()?;
+            editor.execute(zipzi_editor_core::EditorCommand::Undo)?;
+            assert_eq!(
+                editor.document().unwrap().ordinary_part_draw_order(&b)?,
+                12.
+            );
+            editor.execute(zipzi_editor_core::EditorCommand::Redo)?;
+            assert_eq!(
+                editor.document().unwrap().ordinary_part_draw_order(&b)?,
+                122.
+            );
+            return Ok(());
         }
     }
     Ok(())

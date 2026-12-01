@@ -590,3 +590,46 @@ fn unused_blend_key_table_does_not_claim_bound_keyforms() -> anyhow::Result<()> 
     assert!(doc.parameter_visuals()[&parameter_id].keys.is_empty());
     Ok(())
 }
+
+#[test]
+fn draw_order_nudge_respects_selection_locks_bounds_and_document_switch() -> anyhow::Result<()> {
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+    let (mut doc, _assets) = support::sample_document_with_two_layers()?;
+    let meshes: Vec<_> = doc
+        .skeletal_document()
+        .mesh_order()
+        .iter()
+        .map(|id| ObjectRef::new(ObjectKind::Mesh, id))
+        .collect();
+    let target = meshes[0].clone();
+    doc.set_object_property(&target, "draw_order", 32756.into())?;
+    doc.select_objects(meshes)?;
+    let mut editor = support::editor_from_document(doc);
+    assert!(editor.begin_draw_order_nudge(10)?.is_none());
+    editor.execute(zipzi_editor_core::EditorCommand::SelectObject(
+        target.clone(),
+    ))?;
+    let origin = editor.active_id().unwrap();
+    let mut held = editor.begin_draw_order_nudge(10)?.unwrap();
+    assert!(!held.advance(&mut editor, 10)?);
+    editor.finish_property_edit(&held.token)?;
+    let history = editor.document().unwrap().history_lengths();
+    assert!(editor.begin_draw_order_nudge(10)?.is_none());
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    let held = editor.begin_draw_order_nudge(-10)?.unwrap();
+    editor.new_document()?;
+    editor.activate(origin)?;
+    assert!(!editor.property_edit_owned(&held.token));
+    let doc = editor.document().unwrap();
+    assert_eq!(
+        doc.skeletal_document().mesh(&target.id).unwrap().draw_order,
+        Some(32766.)
+    );
+    assert_eq!(doc.history_lengths(), history);
+    editor.execute(zipzi_editor_core::EditorCommand::SetObjectsLocked {
+        objects: vec![target],
+        locked: true,
+    })?;
+    assert!(editor.begin_draw_order_nudge(-10)?.is_none());
+    Ok(())
+}

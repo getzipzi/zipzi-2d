@@ -625,7 +625,14 @@ impl PropertyPatch {
             return None;
         }
         Some(
-            if write == PropertyWrite::BoneKeyformPose
+            if self.changes.contains_key(&part::DRAW_ORDER.key)
+                && matches!(
+                    self.scope,
+                    PropertyScope::DeformerKeyform { .. } | PropertyScope::OffscreenKeyform { .. }
+                )
+            {
+                PropertyWrite::FromBaseline
+            } else if write == PropertyWrite::BoneKeyformPose
                 && !matches!(self.scope, PropertyScope::BoneKeyform { .. })
             {
                 PropertyWrite::FromBaseline

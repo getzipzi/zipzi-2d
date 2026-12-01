@@ -1,4 +1,5 @@
 //! Window input orchestration: collect facts, decide without mutation, then execute.
+mod drawing;
 mod facts;
 mod pointer;
 mod policy;
@@ -21,6 +22,7 @@ pub(crate) struct InputRouter {
     pub menu_target: Rc<Cell<Option<LocalTarget>>>,
     pub brush_size_key: Cell<Option<zipzi_editor_core::ViewportBinding>>,
     brush_size_trigger: RefCell<Option<String>>,
+    pub(crate) draw_order: Option<drawing::HeldDrawOrder>,
 }
 impl InputRouter {
     pub fn deactivate(&self) {
@@ -45,6 +47,11 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if event.keystroke.key == "escape" && self.input_router.draw_order.is_some() {
+            self.end_draw_order_key(false, cx);
+            cx.stop_propagation();
+            return;
+        }
         let snapshot = self.collect_key_facts(event, window, cx);
         // Canvas nudges must not consume text caret movement, tree navigation,
         // timeline stepping, modal input or an active pointer capture.
@@ -101,19 +108,33 @@ impl EditorView {
                 }
             }
         }
+        let draw_key = drawing::priority_keystroke(&event.keystroke, window.modifiers().shift);
         let decision = decide(
             &snapshot.facts,
             &cx.global::<settings::Settings>().bindings,
             |binding| {
-                event
-                    .keystroke
-                    .should_match(&KeybindingKeystroke::new_with_mapper(
-                        Keystroke::parse(&binding.key).expect("validated binding"),
-                        false,
-                        cx.keyboard_mapper().as_ref(),
-                    ))
+                let key = KeybindingKeystroke::new_with_mapper(
+                    Keystroke::parse(&binding.key).expect("validated binding"),
+                    false,
+                    cx.keyboard_mapper().as_ref(),
+                );
+                if binding.command.draw_order_step().is_some() {
+                    let shifted =
+                        key.modifiers().shift || matches!(key.inner().key.as_str(), "+" | "_");
+                    let bound = drawing::priority_keystroke(key.inner(), shifted);
+                    draw_key.should_match(&KeybindingKeystroke::from_keystroke(bound))
+                } else {
+                    event.keystroke.should_match(&key)
+                }
             },
         );
+        if let KeyDecision::Invoke { id, .. } = &decision
+            && let Some(step) = id.draw_order_step()
+        {
+            self.press_draw_order_key(event, step, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Holding the configured unmodified brush shortcut arms brush sizing.
         if !event.keystroke.modifiers.modified()
             && let KeyDecision::Invoke {
@@ -177,6 +198,7 @@ impl EditorView {
         }
     }
     pub(crate) fn cancel_input_captures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_draw_order_key(false, cx);
         // Include hidden instances during lifecycle cleanup; their core bindings
         // may already be invalid, but their local pointer state still needs release.
         let regions = self.all_input_regions(cx);

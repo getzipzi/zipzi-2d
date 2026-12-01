@@ -122,6 +122,22 @@ pub(super) fn decide(
         bindings
             .iter()
             .find(|binding| {
+                if binding.command.draw_order_step().is_some() {
+                    return !text
+                        && facts.capture.is_none()
+                        && object_target.is_some_and(|t| match t.local {
+                            LocalTarget::Viewport(v) => {
+                                v.kind == zipzi_editor_core::ViewportKind::Modeling
+                            }
+                            LocalTarget::Panel(
+                                zipzi_editor_core::PanelKind::PartsTree
+                                | zipzi_editor_core::PanelKind::BoneTree
+                                | zipzi_editor_core::PanelKind::DrawOrder,
+                            ) => true,
+                            _ => false,
+                        })
+                        && matches(binding);
+                }
                 let applicable = match binding.command.spec().scope {
                     CommandScope::Window => true,
                     CommandScope::Document => !text,

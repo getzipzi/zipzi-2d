@@ -193,7 +193,8 @@ impl Render for EditorView {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.route_key(event, window, cx)
             }))
-            .capture_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| {
+            .capture_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
+                this.release_draw_order_key(&event.keystroke.key, window, cx);
                 this.input_router
                     .release_brush_size_key(&event.keystroke.key);
             }))

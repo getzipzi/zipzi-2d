@@ -1112,4 +1112,212 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
     .unwrap();
     cx.run_until_parked();
     check(-100, cx);
+    select(&h, mesh.clone(), cx);
+    // Both panels resolve the selected attachment to the same slot.
+    use gpui_kit::{Focusable, Modifiers, ModifiersChangedEvent};
+    use zipzi_editor_core::PanelKind;
+    for (kind, key, shifted, expected) in [
+        (PanelKind::DrawOrder, "+", false, -90),
+        (PanelKind::PartsTree, "-", false, -100),
+        (PanelKind::PartsTree, "_", true, -200),
+    ] {
+        cx.update_window(h.window, |_, w, cx| {
+            h.view
+                .update(cx, |v, cx| v.dock.as_ref().unwrap().show(kind, None, w, cx));
+            let dock = h.view.read(cx).dock.as_ref().unwrap();
+            let handle = if kind == PanelKind::PartsTree {
+                dock.part_tree.read(cx).focus_handle(cx)
+            } else {
+                dock.document_panels[&kind].read(cx).focus_handle(cx)
+            };
+            w.focus(&handle, cx);
+            w.render_frame(cx);
+            if shifted {
+                w.dispatch_event(
+                    ModifiersChangedEvent {
+                        modifiers: Modifiers::shift(),
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            }
+            w.press(key, cx);
+            w.dispatch_event(ModifiersChangedEvent::default().to_platform_input(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        check(expected, cx);
+    }
+    let history = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
+    cx.update_window(h.window, |_, w, cx| {
+        w.dispatch_event(
+            KeyDownEvent {
+                keystroke: Keystroke::parse("=").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .slot(&slot)
+                .unwrap()
+                .draw_order,
+            -190
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("parts-tree-search", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("parts-tree-search").focused(), Some(true));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    check(-200, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.press("=", cx);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            history
+        );
+    })
+    .unwrap();
+    check(-200, cx);
+}
+
+#[gpui_kit::test]
+fn bone_tree_draw_order_uses_the_shared_slot_across_skins_and_the_mesh_after_merge(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_editor_core::PanelKind;
+    use zipzi_project::{ProjectImporter, ProjectIo};
+
+    let assets = tempfile::tempdir().unwrap();
+    let source = assets.path().join("character.json");
+    std::fs::write(
+        assets.path().join("tile.png"),
+        include_bytes!("../../../fixtures/spine_compat/dating/tile.png"),
+    )
+    .unwrap();
+    std::fs::write(&source, r#"{
+        "skeleton":{"spine":"4.3.26","images":"."},
+        "bones":[{"name":"root"}],
+        "slots":[{"name":"eye","bone":"root","attachment":"tile"},{"name":"hair","bone":"root","attachment":"tile"}],
+        "skins":[
+            {"name":"default","attachments":{"eye":{"tile":{"width":2,"height":2}},"hair":{"tile":{"width":2,"height":2}}}},
+            {"name":"alternate","attachments":{"eye":{"tile":{"width":4,"height":2}}}}
+        ]
+    }"#).unwrap();
+    let importer = ProjectImporter::default();
+    let imported = importer.import_spine_with_options(&source, true).unwrap();
+    let model = &imported.document;
+    let rig = model.rig().unwrap();
+    let [slot] = &rig.slots[..] else {
+        panic!("only the two-candidate eye slot should survive merging")
+    };
+    let alternate = rig.skins.iter().find(|s| s.name == "alternate").unwrap();
+    let eye = |skin: &zipzi_core::skeleton::Skin| {
+        skin.entries
+            .iter()
+            .find(|entry| entry.slot_id == slot.id)
+            .unwrap()
+            .target_id
+            .clone()
+    };
+    let default_eye = eye(rig.skins.iter().find(|s| s.name == "default").unwrap());
+    let alternate_eye = eye(alternate);
+    let hair = model
+        .mesh_order()
+        .iter()
+        .find(|id| model.slot_for_mesh(id).is_none())
+        .unwrap();
+    let project = assets.path().join("character.zipzi");
+    ProjectIo::new(assets.path(), importer.resources)
+        .save(model, &imported.resources, &project, None, || true)
+        .unwrap();
+    let h = setup_with_document(cx, Document::open(&project).unwrap(), assets);
+
+    let check = |active_eye: &str, eye_order: i32, hair_order: i32, cx: &TestAppContext| {
+        h.view.read_with(cx, |v, _| {
+            let state = v.editor.document().unwrap().skeletal_document();
+            assert_eq!(state.slot(&slot.id).unwrap().draw_order, eye_order);
+            for id in [&default_eye, &alternate_eye] {
+                assert_eq!(
+                    state.mesh(id).unwrap().draw_order,
+                    model.mesh(id).unwrap().draw_order
+                );
+            }
+            assert_eq!(
+                state.mesh(hair).unwrap().draw_order,
+                Some(hair_order as f32)
+            );
+            let mut frame = zipzi_core::DrawableFrame::default();
+            assert!(zipzi_core::evaluate_frame(&state, &Default::default(), &mut frame).is_ok());
+            let draw = |id: &str| frame.drawables.iter().find(|d| d.id == id).unwrap();
+            assert!(!draw(active_eye).indices.is_empty());
+            let hidden_eye = if active_eye == default_eye {
+                &alternate_eye
+            } else {
+                &default_eye
+            };
+            assert!(draw(hidden_eye).indices.is_empty());
+            assert_eq!(draw(active_eye).draw_order, eye_order);
+            if eye_order != hair_order {
+                assert_eq!(
+                    draw(active_eye).render_order > draw(hair).render_order,
+                    eye_order > hair_order
+                );
+            }
+        });
+    };
+    check(&default_eye, 0, 1, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, w, cx)
+        });
+        w.render_frame(cx);
+        w.click(format!("bone-label-{alternate_eye}"), cx);
+        w.press("=", cx);
+    })
+    .unwrap();
+    check(&default_eye, 10, 1, cx);
+    assert_eq!(inspected(&h, cx), ObjectRef::new(K::Mesh, &alternate_eye));
+    h.view.update(cx, |v, cx| {
+        let expected_revision = v.editor.document().unwrap().model_generation();
+        let result = v.editor.execute(EditorCommand::SetSetupSkins {
+            skins: vec![alternate.id.clone()],
+            expected_revision,
+        });
+        v.complete_edit(result, cx);
+    });
+    check(&alternate_eye, 10, 1, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click(format!("bone-label-{}", slot.id), cx);
+        w.press("-", cx);
+    })
+    .unwrap();
+    check(&alternate_eye, 0, 1, cx);
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    check(&alternate_eye, 10, 1, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("bone-label-{hair}"), cx);
+        w.press("-", cx);
+    })
+    .unwrap();
+    check(&alternate_eye, 10, -9, cx);
 }

@@ -1619,3 +1619,176 @@ fn transient_feedback_only_notifies_the_status_bar(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(notifications.get(), 0, "feedback notified the editor owner");
 }
+
+#[gpui_kit::test]
+fn draw_order_keyboard_preview_crosses_neighbor_and_commits_or_cancels(cx: &mut TestAppContext) {
+    use gpui_kit::{Focusable, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
+    let (mut doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let ids = doc.skeletal_document().mesh_order().to_vec();
+    let selected = ObjectRef::new(ObjectKind::Mesh, &ids[0]);
+    for (id, value) in ids.iter().zip([0, 100]) {
+        doc.set_object_property(
+            &ObjectRef::new(ObjectKind::Mesh, id),
+            "draw_order",
+            value.into(),
+        )
+        .unwrap();
+    }
+    doc.select_object(selected.clone()).unwrap();
+    let history = doc.history_lengths();
+    let h = setup_with_document(cx, doc, assets);
+    let panel = h.view.update(cx, |v, cx| {
+        v._frames = None;
+        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.sync_viewport_notice(cx);
+        v.dock.as_ref().unwrap().properties.clone()
+    });
+    super::properties::show(&h, "property-input-draw_order", cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let view = h.view.read(cx);
+        let surface = view.viewport_surface(view.viewport_slots[0], cx).unwrap();
+        w.focus(&surface.read(cx).focus_handle(cx), cx);
+        w.activate_window();
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
+    let counts = panel.read_with(cx, |p, _| p.work_counts());
+    cx.update_window(h.window, |_, w, cx| {
+        w.dispatch_event(
+            gpui_kit::ModifiersChangedEvent {
+                modifiers: gpui_kit::Modifiers::shift(),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    for (key, held, expected) in [("+", false, 100), ("+", true, 200), ("+", true, 300)] {
+        cx.update_window(h.window, |_, w, cx| {
+            w.dispatch_event(
+                KeyDownEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                    is_held: held,
+                    prefer_character_input: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| {
+                let doc = v.editor.document().unwrap();
+                assert_eq!(
+                    doc.skeletal_document().mesh(&ids[0]).unwrap().draw_order,
+                    Some(expected as f32)
+                );
+                assert_eq!(doc.context().selection.as_ref(), Some(&selected));
+                assert_eq!(doc.history_lengths(), history);
+                let request = v.requests.as_ref().unwrap().take_pending().unwrap();
+                v.receive_viewport_frame_in(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: (0, 0, 0),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    Some(w),
+                    cx,
+                );
+                let frame = &v
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .source
+                    .viewport_frame;
+                let order = |id: &str| frame.drawables.iter().find(|d| d.id == id).unwrap();
+                assert_eq!(order(&ids[0]).draw_order, expected);
+                if expected > 100 {
+                    assert!(order(&ids[0]).render_order > order(&ids[1]).render_order);
+                }
+                assert_eq!(
+                    panel
+                        .read(cx)
+                        .field_input(schema::mesh::DRAW_ORDER.key)
+                        .read(cx)
+                        .value()
+                        .parse::<i32>()
+                        .unwrap(),
+                    expected
+                );
+            });
+        })
+        .unwrap();
+    }
+    let after = panel.read_with(cx, |p, _| p.work_counts());
+    assert_eq!((counts.0, counts.1), (after.0, after.1));
+    assert_eq!(notifications.get(), 0);
+    cx.update_window(h.window, |_, w, cx| {
+        w.dispatch_event(
+            gpui_kit::ModifiersChangedEvent::default().to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            KeyUpEvent {
+                keystroke: Keystroke::parse("=").unwrap(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths()
+                .0,
+            history.0 + 1
+        );
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        w.dispatch_event(
+            KeyDownEvent {
+                keystroke: Keystroke::parse("=").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh(&ids[0])
+                .unwrap()
+                .draw_order,
+            Some(10.)
+        );
+        w.press("escape", cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(
+            doc.skeletal_document().mesh(&ids[0]).unwrap().draw_order,
+            Some(0.)
+        );
+        assert_eq!(doc.history_lengths().0, history.0);
+    })
+    .unwrap();
+}

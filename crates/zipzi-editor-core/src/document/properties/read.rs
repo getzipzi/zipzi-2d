@@ -1,7 +1,7 @@
 use super::*;
 
 impl Document {
-    fn property_parameter_values(
+    pub(crate) fn property_parameter_values(
         &self,
         model: &zipzi_core::state::DocumentState,
     ) -> zipzi_core::PreviewValues {
@@ -156,6 +156,7 @@ impl Document {
                     scope => scope,
                 };
             }
+            return self.scene_property_scope(&model, &object.id, &object.id);
         }
         if object.kind == ObjectKind::Bone {
             return match self.scene_property_scope(&self.session.document(), &object.id, &object.id)
@@ -264,6 +265,14 @@ impl Document {
     }
 
     pub fn draw_order_owner(&self, object: &ObjectRef) -> ObjectRef {
+        if object.kind == ObjectKind::DrawOrderGroup {
+            return ObjectRef::new(ObjectKind::Part, &object.id);
+        }
+        if object.kind == ObjectKind::Offscreen
+            && let Some(os) = self.session.document().offscreen(&object.id)
+        {
+            return ObjectRef::new(ObjectKind::Part, &os.part_id);
+        }
         if object.kind == ObjectKind::Mesh
             && let Some(attachment) = self.session.document().slot_for_mesh(&object.id)
         {

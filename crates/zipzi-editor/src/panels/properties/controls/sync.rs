@@ -81,10 +81,9 @@ impl PropertiesPanel {
             target: target.clone(),
             model_generation: doc.model_generation(),
             sample_time: target.sample_time(&state.editor),
-            modeling_pose: state
-                .editor
-                .canvas_modeling_pose_preview()
-                .then(|| doc.properties_revision()),
+            modeling_pose: (state.editor.canvas_modeling_pose_preview()
+                || state.input_router.draw_order.is_some())
+            .then(|| doc.properties_revision()),
             animation_pose: state.editor.canvas_pose_candidate(),
         });
         if snapshot == self.snapshot {
@@ -135,7 +134,17 @@ impl PropertiesPanel {
         self.definition = definition;
         let state = owner.read(cx);
         let values = target.values(&state.editor).ok();
-        if let Some(values) = values {
+        if let Some(mut values) = values {
+            if let Some(held) = state.input_router.draw_order.as_ref()
+                && let Some(doc) = state.editor.document()
+                && doc.draw_order_owner(&target.object) == held.nudge.token.object
+            {
+                let (mut key, value) = held.nudge.displayed_value();
+                if target.object != held.nudge.token.object {
+                    key = key.for_entity(&held.nudge.token.object.id);
+                }
+                values.insert(key, value);
+            }
             self.form = owner.update(cx, |state, _| {
                 state
                     .property_forms

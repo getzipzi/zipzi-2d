@@ -288,7 +288,7 @@ impl Document {
         if let PropertyPayload::Physics(patch) = payload {
             return Ok(edit.patch_physics(&patch)?);
         }
-        let payload = match payload {
+        let mut payload = match payload {
             PropertyPayload::Unchanged => return Ok(()),
             PropertyPayload::DeformationParent(plan) => {
                 let _ = plan;
@@ -376,6 +376,24 @@ impl Document {
                 .contains_key(&crate::property::glue::INTENSITY.key)
         {
             return crate::property::glue::apply_intensity(edit, object, patch, &payload);
+        }
+        if let Some(crate::PropertyValue::Float(value)) =
+            patch.changes.get(&crate::property::part::DRAW_ORDER.key)
+            && let Some((binding, form)) = crate::property::part::order_keyform(
+                &edit.read_document()?,
+                &object.id,
+                &patch.scope,
+            )?
+        {
+            let mut form = form.clone();
+            form.draw_order = *value;
+            edit.set_scene_keyform(binding, zipzi_core::SceneKeyform::Part(form))?;
+            if patch.changes.len() == 1 {
+                return Ok(());
+            }
+            // Other Part fields in this patch are applied to the base record.
+            payload["draw_order"] =
+                serde_json::json!(edit.read_document()?.part(&object.id).unwrap().draw_order);
         }
         if patch.uses_scalar_patch(object.kind) {
             let scalar = Self::scalar_patch(&edit.read_document()?, object, patch, &payload)?;

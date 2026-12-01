@@ -560,6 +560,14 @@ impl Editor {
                     && !self.gesture_active()
                     && self.document().is_some_and(|d| d.has_pending_edit())
             }
+            id if let Some(step) = id.draw_order_step() => {
+                modeling
+                    && target
+                    && self
+                        .selected_drawing_priority()
+                        .and_then(|p| p.next(step))
+                        .is_some()
+            }
             ZoomIn => target && !self.is_busy() && !self.gesture_active() && view.zoom < MAX_ZOOM,
             ZoomOut => target && !self.is_busy() && !self.gesture_active() && view.zoom > MIN_ZOOM,
             ResetView => target && !self.is_busy() && !self.gesture_active(),
@@ -645,6 +653,11 @@ impl Editor {
             }
             CancelProperty => {
                 self.execute_for(command.document().unwrap(), EditorCommand::CancelEdit)?
+            }
+            id if let Some(step) = id.draw_order_step() => {
+                if let Some(nudge) = self.begin_draw_order_nudge(step)? {
+                    self.finish_property_edit(&nudge.token)?;
+                }
             }
             ZoomIn => self.zoom_viewport(viewport.unwrap(), 0.25, None)?,
             ZoomOut => self.zoom_viewport(viewport.unwrap(), -0.25, None)?,

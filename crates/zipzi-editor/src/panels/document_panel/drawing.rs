@@ -52,14 +52,7 @@ impl DocumentPanel {
             self.collapsed_draw_groups.clear();
             self.drawing_document = Some(document);
         }
-        let owner_of = |object: &ObjectRef| match object.kind {
-            ObjectKind::DrawOrderGroup => ObjectRef::new(ObjectKind::Part, &object.id),
-            ObjectKind::Offscreen => model
-                .offscreen(&object.id)
-                .map(|o| ObjectRef::new(ObjectKind::Part, &o.part_id))
-                .unwrap_or_else(|| object.clone()),
-            _ => doc.draw_order_owner(object),
-        };
+        let owner_of = |object: &ObjectRef| doc.draw_order_owner(object);
         let selected = selected.map(owner_of);
         if let Some((id, object)) = &mut self.location
             && *id == document
@@ -159,9 +152,10 @@ impl DocumentPanel {
             let edit = object.clone();
             let editable = !disabled
                 && !states.is_locked(&object)
-                && (object.kind != ObjectKind::Mesh
-                    || model.binding_for_mesh(&object.id).is_none()
-                    || doc.property_scope(&object).shape_editable());
+                && ((model.binding_for_mesh(&object.id).is_none()
+                    && model.binding_for_scene(&object.id).is_none()
+                    && model.blend_bindings_for_target(&object.id).next().is_none())
+                    || doc.drawing_priority(&object).is_some());
             let mut row = group_header::item_style(
                 div().id(SharedString::from(key.clone())),
                 active,
@@ -312,27 +306,17 @@ fn apply_draw_order(
     object: ObjectRef,
     value: i32,
 ) -> anyhow::Result<()> {
-    let doc = view.editor.document().unwrap();
-    if object.kind == ObjectKind::Part
-        && let Some(binding) = doc.skeletal_document().binding_for_scene(&object.id)
-        && binding.axes.iter().any(|a| !a.parameter_id.is_empty())
-    {
-        let action = zipzi_editor_core::OrdinaryBindingAction::PartDrawOrder {
-            binding: ObjectRef::new(ObjectKind::SceneBinding, &binding.id),
-            value: value as f32,
-        };
-        let plan = doc.plan_ordinary_binding(&action)?;
-        return view
-            .editor
-            .execute_ordinary_binding(document, &plan)
-            .map(|_| ());
-    }
+    let target = view
+        .editor
+        .document()
+        .and_then(|doc| doc.drawing_priority(&object))
+        .ok_or_else(|| anyhow::anyhow!("Drawing priority is unavailable at this pose"))?;
+    let patch = target.patch(f64::from(value))?;
     view.editor.execute_for(
         document,
-        EditorCommand::SetObjectProperty {
-            object,
-            field: "draw_order".into(),
-            value: value.into(),
+        EditorCommand::SetObjectProperties {
+            object: target.object,
+            patch,
         },
     )
 }

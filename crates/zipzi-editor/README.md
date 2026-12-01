@@ -474,6 +474,22 @@ cubic curves; a baked Warp lattice without a stored controller can be restored.
 Original records survive native save/reopen, copying and undo; CMO3 reports their
 loss. These actions restore a shape rather than rolling back the document.
 
+## Drawing order
+
+In Modeling, select a mesh, slot or drawing group in the viewport, Parts tree,
+Bone tree or Draw Order panel. Press `=` or `-` to change its drawing priority by
+10. Hold Shift to change it by 100. Keypad plus and minus use the same steps.
+Steps are relative to the current priority, so increasing 13 gives 23. For
+example, to move an object from 300 in front of a neighbor at 400, press
+`Shift+=` and then `=` to reach 410. A step that would exceed the editable
+range is skipped.
+
+Selecting a slot or any of its candidate meshes edits the shared slot priority
+across skins. An independent mesh, including one created by merging a slot,
+has its own priority. A drawing group moves as a unit within its parent.
+Holding a key previews each change and releasing it creates one undo step.
+Escape cancels the preview.
+
 ## Object deletion
 
 In Modeling, **Delete Object** is shared by the Edit menu, the Part and Deformer
