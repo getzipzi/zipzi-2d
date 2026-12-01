@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { loadRuntime } from "./spine_runtime.mjs";
 
-const [source, exported, scratch] = process.argv.slice(2);
+const [source, exported, scratch, mode] = process.argv.slice(2);
 const api = await loadRuntime(scratch);
 function load(stem) {
     const atlas = new api.TextureAtlas(fs.readFileSync(stem + ".atlas", "utf8"));
@@ -52,24 +52,53 @@ function compare(a,b,label) {
         for (const k of Object.keys(a)) compare(a[k],b[k],label + "/" + k);
     } else assert.equal(b,a,label);
 }
-const actors = [load(source),load(exported)];
-for (const actor of actors) actor.skeleton.updateWorldTransform(api.Physics.pose);
-compare(sample(actors[0]),sample(actors[1]),"setup");
-assert.equal(actors[0].data.animations[0].duration,actors[1].data.animations[0].duration);
-for (const actor of actors) actor.state.setAnimation(0, "move", false);
-for (let frame = 0; frame <= 60; frame++) {
-    for (const {skeleton,state} of actors) {
-        if (frame === 20 || frame === 40) {
-            skeleton.setSkin(frame === 20 ? "alternate" : "default");
-            skeleton.setupPoseSlots();
+function compareSpineSources() {
+    const actors = [load(source),load(exported)];
+    for (const actor of actors) actor.skeleton.updateWorldTransform(api.Physics.pose);
+    compare(sample(actors[0]),sample(actors[1]),"setup");
+    assert.equal(actors[0].data.animations[0].duration,actors[1].data.animations[0].duration);
+    for (const actor of actors) actor.state.setAnimation(0, "move", false);
+    for (let frame = 0; frame <= 60; frame++) {
+        for (const {skeleton,state} of actors) {
+            if (frame === 20 || frame === 40) {
+                skeleton.setSkin(frame === 20 ? "alternate" : "default");
+                skeleton.setupPoseSlots();
+            }
+            const dt = frame ? 1/60 : 0;
+            skeleton.update(dt);
+            state.update(dt);
+            state.apply(skeleton);
+            skeleton.updateWorldTransform(api.Physics.update);
         }
-        const dt = frame ? 1/60 : 0;
-        skeleton.update(dt);
-        state.update(dt);
-        state.apply(skeleton);
-        skeleton.updateWorldTransform(api.Physics.update);
+        compare(sample(actors[0]),sample(actors[1]),"frame " + frame);
     }
-    compare(sample(actors[0]),sample(actors[1]),"frame " + frame);
+
+    assert.equal(actors[0].events.length,2);
 }
 
-assert.equal(actors[0].events.length,2);
+function compareNativeFrames() {
+    const reference = JSON.parse(fs.readFileSync(source, "utf8"));
+    const actor = load(exported);
+    const {skeleton, state, data} = actor;
+    assert.equal(data.findAnimation(reference.clip).duration, reference.duration);
+    let elapsed = 0;
+    for (const frame of reference.frames) {
+        if (frame.time === null) {
+            skeleton.updateWorldTransform(api.Physics.pose);
+        } else {
+            if (frame.time === 0) state.setAnimation(0, reference.clip, false);
+            const dt = frame.time - elapsed;
+            skeleton.update(dt);
+            state.update(dt);
+            state.apply(skeleton);
+            skeleton.updateWorldTransform(api.Physics.update);
+            elapsed = frame.time;
+        }
+        const slots = sample(actor).slots.filter(slot => slot.attachment !== undefined)
+            .map(({attachment, vertices}) => ({attachment, vertices}));
+        compare(frame.slots, slots, frame.time === null ? "setup" : `t=${frame.time}`);
+    }
+}
+
+if (mode === "--native-frames") compareNativeFrames();
+else compareSpineSources();

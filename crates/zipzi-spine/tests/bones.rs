@@ -547,15 +547,20 @@ fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
     }
 }
 
-#[test]
-fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
+struct NativeElbow {
+    base: zipzi_core::state::DocumentBuilder,
+    document: DocumentState,
+    asset: String,
+    motion: String,
+}
+
+fn native_elbow() -> NativeElbow {
     use std::collections::BTreeMap;
-    use zipzi_animation::skeletal::SkeletalClip;
     use zipzi_core::{
         document::{MotionClip, MotionPoint},
         skeleton::*,
         state::{AssetContent, AssetRecord, ResourceKey},
-        DrawableFrame, FrameEvaluator, Mesh, SpaceParentId, Vec2,
+        Mesh, SpaceParentId, Vec2,
     };
     let id = || uuid::Uuid::new_v4().to_string();
     let mut base = document().builder();
@@ -758,7 +763,47 @@ fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
         }),
     })
     .unwrap();
-    let original = edit.freeze().unwrap().state;
+    NativeElbow {
+        base,
+        document: edit.freeze().unwrap().state,
+        asset,
+        motion,
+    }
+}
+
+const ELBOW_TIMES: [f32; 9] = [0., 0.249, 0.25, 0.251, 0.5, 0.749, 0.75, 0.751, 1.];
+
+fn elbow_frame(
+    doc: &DocumentState,
+    clip: &zipzi_animation::skeletal::SkeletalClip,
+    time: Option<f32>,
+) -> zipzi_core::DrawableFrame {
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let values = Default::default();
+    let status = match time {
+        None => evaluator.evaluate(doc, &values, &mut frame),
+        Some(time) => {
+            let sample = clip.sample(time).unwrap();
+            evaluator.evaluate_rig(doc, &values, sample.pose(None), &mut frame)
+        }
+    };
+    assert!(status.is_ok(), "{status:?}");
+    frame
+}
+
+#[test]
+fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
+    use std::collections::BTreeMap;
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::Vec2;
+
+    let NativeElbow {
+        mut base,
+        document: original,
+        asset,
+        motion,
+    } = native_elbow();
     let package = zipzi_spine::export::build(&original).unwrap();
     let result: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
     assert_eq!(result["bones"].as_array().unwrap().len(), 3);
@@ -803,16 +848,7 @@ fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
     assert_eq!(five.influences[4].bind.weight, 0.);
     let native = SkeletalClip::bind_motion(&original, &motion).unwrap();
     let capture = |doc: &DocumentState, clip: &SkeletalClip, t| {
-        let mut frame = DrawableFrame::default();
-        let pose = clip.sample(t).unwrap();
-        let status = FrameEvaluator::default().evaluate_rig(
-            doc,
-            &Default::default(),
-            pose.pose(None),
-            &mut frame,
-        );
-        assert!(status.is_ok(), "{status:?}");
-        frame
+        elbow_frame(doc, clip, Some(t))
             .drawables
             .iter()
             .map(|d| {
@@ -830,7 +866,7 @@ fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
             })
             .collect::<BTreeMap<_, _>>()
     };
-    for t in [0., 0.249, 0.25, 0.251, 0.5, 0.749, 0.75, 0.751, 1.] {
+    for t in ELBOW_TIMES {
         let src = capture(&original, &native, t);
         let dst = capture(&read, &imported["bend"], t);
         assert!(
@@ -853,4 +889,53 @@ fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires the official Spine 4.3 runtime and Node 24+"]
+fn native_elbow_frames_match_official_export_playback() {
+    use serde_json::json;
+    use std::{fs, path::Path, process::Command};
+    use zipzi_animation::skeletal::SkeletalClip;
+
+    let elbow = native_elbow();
+    let clip = SkeletalClip::bind_motion(&elbow.document, &elbow.motion).unwrap();
+    let package = zipzi_spine::export::build(&elbow.document).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let stem = scratch.path().join("skeleton");
+    fs::write(stem.with_extension("json"), package.skeleton).unwrap();
+    fs::write(stem.with_extension("atlas"), package.atlas).unwrap();
+
+    let mut frames = Vec::new();
+    for time in std::iter::once(None).chain(ELBOW_TIMES.map(Some)) {
+        let mut frame = elbow_frame(&elbow.document, &clip, time);
+        frame.drawables.sort_by_key(|d| d.render_order);
+        let slots: Vec<_> = frame.drawables.iter().filter(|d| d.visible).map(|d| {
+            let mut vertices: Vec<_> = d.uvs.iter().zip(&d.positions)
+                .map(|(uv, p)| [uv.x, 1. - uv.y, p.x, p.y]).collect();
+            vertices.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
+            json!({"attachment": elbow.document.mesh(&d.id).unwrap().name, "vertices": vertices})
+        }).collect();
+        frames.push(json!({"time": time, "slots": slots}));
+    }
+    let reference = scratch.path().join("native.json");
+    fs::write(
+        &reference,
+        json!({"clip": "bend", "duration": clip.duration(), "frames": frames}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new("node")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+        .arg(reference)
+        .arg(stem)
+        .arg(scratch.path())
+        .arg("--native-frames")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

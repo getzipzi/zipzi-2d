@@ -10,7 +10,7 @@ Editor 的「文件 → 导出 → Spine 4.3」和 SDK 的 Spine 导出作业都
 
 | 场景 | 已验证的结果 |
 | --- | --- |
-| 原生建模、导入保留 Slot、导入合并 Slot | 从零创建两骨、刚性手掌、双骨加权袖口和静止背景。在换序、重置键前后及键间比较重导模型的顶点、UV、可见性和顺序。保留或合并 Slot 的另外两份弯肘样例分别验证原始骨局部绑定点。 |
+| 原生建模、导入保留 Slot、导入合并 Slot | 从零创建两骨、刚性手掌、双骨加权袖口和静止背景。在换序、重置键前后及键间比较重导模型的顶点、UV、可见性和顺序。同一原生样例还直接与官方 4.3 运行时比较设置姿势和 9 个动作时刻，覆盖动作时长、当前附件、绘制顺序与按 UV 配对的世界顶点。保留或合并 Slot 的另外两份弯肘样例分别验证原始骨局部绑定点。 |
 | 原生编辑与保存 | 保存并重开修改过骨名、蒙皮权重及影响项偏移的样例。导入的附件 deform 与新增键共同进入产物。保护源路径、拒绝覆盖非托管文件及重复发布的回归通过。 |
 | 官方运行时 | 对照独立参考和实际导出文件的设置姿势及 61 个连续播放帧。覆盖骨世界矩阵、双骨 IK、Transform、换皮后的加权路径、Physics reset、刚性及加权附件、槽颜色、附件切换、事件、换序与越界 UV。数值误差门槛为 0.0002。 |
 | 兼容性诊断 | 检查所有皮肤和动作。有效的 Cubism 参数绑定、变形器、蒙版或合成依赖会阻断。空参数可以导出。序列帧、链接附件时间线及改变回退的初始皮肤叠层给出定位。默认附件与命名皮肤在同一 Slot 占用同名占位符时，Spine Editor 会拒绝导入，预检同时给出两端引用。 |
@@ -20,6 +20,7 @@ Editor 的「文件 → 导出 → Spine 4.3」和 SDK 的 Spine 导出作业都
 
 ```sh
 cargo test --locked -p zipzi-spine --test bones
+cargo test --locked -p zipzi-spine --test bones native_elbow_frames_match_official -- --ignored
 cargo test --locked -p zipzi-project --test spine_workflows
 ZIPZI_SPINE_EDITOR_FIXTURE="$PWD/target/spine-editor-acceptance" \
   cargo test --locked -p zipzi-project --test spine_workflows published_spine -- --ignored
