@@ -358,6 +358,13 @@ def scan_interval(
     positions: dict[float, list[tuple[float, float]]] = {}
     samples: dict[float, dict[str, Any]] = {}
 
+    stopped = False
+
+    def is_cancelled() -> bool:
+        nonlocal stopped
+        stopped = stopped or cancelled()
+        return stopped
+
     def sample(t: float) -> None:
         pose = at(t)
         if not isinstance(pose, (v.SampleInputAnimation, v.SampleInputParameters)):
@@ -391,7 +398,7 @@ def scan_interval(
             "collapsed": metrics["collapsed"],
             "stretch": metrics["stretch"] / max_stretch,
         }
-        if image_metric is not None:
+        if image_metric is not None and not is_cancelled():
             score = float(image_metric(session, pose, source))
             if not math.isfinite(score):
                 raise ValueError("Image score must be finite")
@@ -403,53 +410,88 @@ def scan_interval(
             score=max(scores.values()),
             triggers=[k for k, v in scores.items() if v >= 1],
         )
+        if image_metric is not None and stopped:
+            samples[t]["image_metric_pending"] = True
+
+    def record_deviation(lo: float, mid: float, hi: float) -> None:
+        if track_vertices is None:
+            return
+        residual = max(
+            (
+                math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2)
+                for a, m, b in zip(
+                    positions[lo], positions[mid], positions[hi], strict=True
+                )
+            ),
+            default=0.0,
+        )
+        samples[mid]["metrics"]["midpoint_deviation"] = residual
+        score = residual / max_deviation
+        samples[mid]["score"] = max(samples[mid]["score"], score)
+        if score >= 1:
+            samples[mid]["triggers"].append("midpoint_deviation")
 
     for t in dict.fromkeys([start, end, *points]):
-        if cancelled() or len(samples) >= budget:
+        if len(samples) >= budget or is_cancelled():
             break
         sample(t)
+
+    anchors = points
+    center = start + (end - start) / 2
+    if len(points) > 2 and start < center < end and end - start > min_step:
+        if center not in samples and len(samples) < budget and not is_cancelled():
+            sample(center)
+        if center in samples and start in samples and end in samples:
+            record_deviation(start, center, end)
+            anchors = sorted({*points, center})
+
     heap: list[tuple[float, float, float, float]] = []
-    for lo, hi in zip(points, points[1:]):
-        heappush(heap, (-1.0, -(hi - lo), lo, hi))
-    while heap and len(samples) < budget and not cancelled():
-        _, _, lo, hi = heappop(heap)
+    finished: list[tuple[float, float, str]] = []
+
+    def schedule(lo: float, hi: float, priority: float) -> None:
         mid = lo + (hi - lo) / 2
-        if hi - lo <= min_step or mid in (lo, hi):
-            continue
+        if lo in samples and hi in samples and (hi - lo <= min_step or mid in (lo, hi)):
+            finished.append((lo, hi, "min_step"))
+        else:
+            heappush(heap, (-priority, -(hi - lo), lo, hi))
+
+    for lo, hi in zip(anchors, anchors[1:]):
+        # Sample every seeded span once before spending the rest on severe spans.
+        schedule(lo, hi, math.inf)
+    while heap and len(samples) < budget and not is_cancelled():
+        item = heappop(heap)
+        _, _, lo, hi = item
+        mid = lo + (hi - lo) / 2
         sample(mid)
-        if track_vertices is not None:
-            residual = max(
-                (
-                    math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2)
-                    for a, m, b in zip(
-                        positions[lo], positions[mid], positions[hi], strict=True
-                    )
-                ),
-                default=0.0,
-            )
-            samples[mid]["metrics"]["midpoint_deviation"] = residual
-            score = residual / max_deviation
-            samples[mid]["score"] = max(samples[mid]["score"], score)
-            if score >= 1:
-                samples[mid]["triggers"].append("midpoint_deviation")
+        if stopped:
+            heappush(heap, item)
+            break
+        record_deviation(lo, mid, hi)
         severity = max(samples[t]["score"] for t in (lo, mid, hi))
-        if severity >= 1:
-            for a, b in ((lo, mid), (mid, hi)):
-                heappush(heap, (-severity, -(b - a), a, b))
-    reason = (
-        "cancelled"
-        if cancelled()
-        else "budget"
-        if heap or any(t not in samples for t in points)
-        else "criteria"
-    )
+        for a, b in ((lo, mid), (mid, hi)):
+            if severity >= 1:
+                schedule(a, b, severity)
+            else:
+                finished.append((a, b, "criteria"))
+    unvisited = [t for t in points if t not in samples]
+    if stopped:
+        reason = "cancelled"
+    elif heap or unvisited:
+        reason = "budget"
+    elif any(why == "min_step" for _, _, why in finished):
+        reason = "min_step"
+    else:
+        reason = "criteria"
+    unresolved = sorted((a, b) for _, _, a, b in heap)
+    intervals = sorted([*finished, *((a, b, reason) for a, b in unresolved)])
     ordered = [samples[t] for t in sorted(samples)]
     return dict(
         source=source.to_wire(),
         samples=ordered,
         worst=max(ordered, key=lambda s: s["score"], default=None),
-        unresolved=sorted((a, b) for _, _, a, b in heap),
-        unvisited_known=[t for t in points if t not in samples],
+        intervals=[dict(start=a, end=b, stop_reason=why) for a, b, why in intervals],
+        unresolved=unresolved,
+        unvisited_known=unvisited,
         stop_reason=reason,
     )
 

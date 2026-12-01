@@ -1388,3 +1388,164 @@ class ObservationCases:
                 (delta["removed_triangles"], delta["added_triangles"]),
                 ([(0, 1, 2)], [(0, 1, 9)]),
             )
+
+    def test_motion_interval_finds_the_flip_and_reports_unchecked_spans(self):
+        from zipzi.docs.recipes import create_scene, observation_packets, read_all
+        from zipzi.inspection import (
+            scan_interval,
+            compare_packets,
+            geometry_samples,
+            compare_geometry,
+        )
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            _, mesh, _ = create_scene(session)
+            clip, track = str(uuid4()), str(uuid4())
+            with session.draft("Fold the triangle at half a second") as draft:
+                draft.apply(
+                    v.CommandMotion(
+                        edit=v.MotionEditCreate(
+                            id=clip,
+                            name="Fold",
+                            registration_id=str(uuid4()),
+                            destination=v.MotionContainerRoot(),
+                        )
+                    )
+                )
+                for t, y in ((0, 0), (0.5, -2), (1, 0)):
+                    draft.apply(
+                        v.CommandMotionCurve(
+                            clip=clip,
+                            edit=v.MotionCurveEditWriteMeshDeformKey(
+                                mesh=mesh,
+                                vertex_id=2,
+                                track_id=track,
+                                key_id=str(uuid4()),
+                                time=t,
+                                offset=v.Vec2(x=0, y=y),
+                            ),
+                        )
+                    )
+            (motion,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),)
+                )
+            ).records(v.MotionClip)
+            with session.draft("Play once without fades") as draft:
+                draft.apply(
+                    v.CommandPutMotion(
+                        value=replace(
+                            motion, duration=1.1, fade_in=0, fade_out=0, looping=False
+                        )
+                    )
+                )
+            # The clip activates at the first 60 Hz update.
+            start = 1 / 60
+            end = start + 1
+            middle = start + 0.5
+            source = session.source
+
+            def at(t):
+                return v.SampleInputAnimation(times=(t,), motions=((clip, 0),))
+
+            report = scan_interval(
+                session,
+                at,
+                start,
+                end,
+                budget=3,
+                track_vertices=v.SampleSkinWeights(mesh_id=mesh, vertex_ids=(2,)),
+            )
+            self.assertEqual(report["stop_reason"], "budget")
+            self.assertAlmostEqual(report["worst"]["position"], middle)
+            self.assertEqual(
+                [s["metrics"]["flipped"] for s in report["samples"]], [0, 1, 0]
+            )
+            self.assertAlmostEqual(
+                report["worst"]["metrics"]["midpoint_deviation"], 2, places=4
+            )
+            mid = report["worst"]["position"]
+            self.assertEqual(report["unresolved"], [(start, mid), (mid, end)])
+            self.assertTrue(
+                all(r["stop_reason"] == "budget" for r in report["intervals"])
+            )
+            ref, cur = geometry_samples(session, replace(at(mid), times=(start, mid)))
+            compared = compare_geometry(ref, cur)
+            self.assertAlmostEqual(compared["current"]["time"], mid)
+            self.assertTrue(compared["meshes"][mesh]["triangles"][0]["flipped"])
+
+            known = start + 0.25
+            seeded = scan_interval(session, at, start, end, known=(known,), budget=7)
+            midpoints = [
+                (a + b) / 2 for a, b in ((start, known), (known, mid), (mid, end))
+            ]
+            actual = [s["position"] for s in seeded["samples"]]
+            for point in (known, mid, *midpoints):
+                self.assertTrue(any(abs(p - point) < 1e-7 for p in actual))
+            coverage = seeded["intervals"]
+            self.assertEqual((coverage[0]["start"], coverage[-1]["end"]), (start, end))
+            self.assertTrue(
+                all(a["end"] == b["start"] for a, b in zip(coverage, coverage[1:]))
+            )
+            short = scan_interval(session, at, start, end, known=(known,), budget=2)
+            self.assertEqual(short["unvisited_known"], [known])
+            self.assertEqual(short["unresolved"], [(start, known), (known, end)])
+
+            coarse = scan_interval(session, at, start, end, min_step=2)
+            self.assertEqual(coarse["stop_reason"], "min_step")
+            self.assertEqual(
+                coarse["intervals"],
+                [dict(start=start, end=end, stop_reason="min_step")],
+            )
+            interrupted = False
+
+            def interrupt_after_pose(t):
+                nonlocal interrupted
+                interrupted = True
+                return at(t)
+
+            partial = scan_interval(
+                session,
+                interrupt_after_pose,
+                start,
+                end,
+                cancelled=lambda: interrupted,
+                image_metric=lambda *_: self.fail("Unexpected render"),
+            )
+            self.assertEqual(partial["stop_reason"], "cancelled")
+            self.assertEqual(partial["unresolved"], [(start, end)])
+            self.assertTrue(partial["samples"][0]["image_metric_pending"])
+            if "gpu_observation" not in runtime.capabilities():
+                self.skipTest("CPU-only host")
+            view = v.ObservationView(width=24, height=24, roi=(-1, -1, 2, 2))
+
+            def render(host, pose, frozen):
+                with host.observe(pose, view, source=frozen) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return observation_packets(read_all(blob))[0]
+
+            baseline = render(session, at(start), source)
+            observed = []
+
+            def metric(host, pose, frozen):
+                packet = render(host, pose, frozen)
+                observed.append(packet[0]["time"])
+                self.assertAlmostEqual(observed[-1], pose.times[0])
+                self.assertEqual(packet[0]["source"], source.to_wire())
+                return compare_packets(baseline, packet)["changed"]["count"] / 10
+
+            image_scan = scan_interval(
+                session,
+                at,
+                start,
+                end,
+                budget=8,
+                image_metric=metric,
+                cancelled=lambda: len(observed) >= 3,
+            )
+            self.assertEqual(image_scan["stop_reason"], "cancelled")
+            self.assertIn("image", image_scan["worst"]["triggers"])
+            self.assertEqual(len(observed), 3)
+            self.assertEqual(image_scan["unresolved"], [(start, mid), (mid, end)])

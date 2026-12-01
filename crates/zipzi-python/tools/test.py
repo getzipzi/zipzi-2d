@@ -103,6 +103,7 @@ def main() -> None:
                                       'test_target_pixels_framing_and_reference_comparison',
                                       'test_framing_tracks_a_masked_part_through_missing_frames',
                                       'test_trace_and_scan_a_midpoint_flip',
+                                      'test_motion_interval_finds_the_flip_and_reports_unchecked_spans',
                                       'test_cages_glue_and_nested_offscreen_isolation',
                                       'test_registered_rectangles_montage_order_and_replaced_vertex',
                                       'test_path_members_and_physics_follow_replay',
