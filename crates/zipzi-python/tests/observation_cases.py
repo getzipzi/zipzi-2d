@@ -84,9 +84,9 @@ class ObservationCases:
             session = runtime.sessions.create()
             pose = v.SampleInputParameters(values=({},))
 
-            def sample(selection, queries=()):
+            def sample(selection, queries=(), source=None):
                 with session.samples(
-                    v.SampleRequest(input=pose, bones=selection, queries=queries)
+                    v.SampleRequest(input=pose, bones=selection, queries=queries), source=source
                 ) as job:
                     job.wait()
                     with job.blob() as blob:
@@ -170,12 +170,14 @@ class ObservationCases:
                 from PIL import Image
                 from io import BytesIO
 
-                for width, height in [(80, 48), (64, 96)]:
+                self.assertEqual(render(view), (clean, blank))
+                for width, height, roi in [(80, 48, view.roi), (64, 96, (1, -1, 3, 2))]:
                     projection, diagram = render(
                         replace(
                             view,
                             width=width,
                             height=height,
+                            roi=roi,
                             bones=v.BoneOverlay(selection=chain),
                         )
                     )
@@ -207,6 +209,11 @@ class ObservationCases:
                     )
                 )
                 frozen = v.QuerySourceDraft(value=draft.source)
+                hit_query = v.SpatialQueryBoneHits(selection=chain, point=(2, 0), radius=0)
+                for _ in range(2):
+                    hits = sample(None, (hit_query,), frozen)["spatial"][0]["value"]
+                    self.assertEqual([hit["bone_id"] for hit in hits], [upper, fore])
+                    self.assertTrue(all(hit["closest"] == [2, 0] for hit in hits))
                 with session.samples(
                     v.SampleRequest(input=pose, bones=chain), source=frozen
                 ) as job:
@@ -237,7 +244,7 @@ class ObservationCases:
 
         with self.factory() as runtime:
             session = runtime.sessions.create()
-            _, mesh, _ = create_scene(session)
+            parameter, mesh, _ = create_scene(session)
             part, bone, other = (str(uuid4()) for _ in range(3))
             local = v.BoneLocal(
                 x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0
@@ -267,7 +274,11 @@ class ObservationCases:
                         influences=tuple(
                             v.MeshSkinInfluence(
                                 id=j + 11,
-                                bind=v.BoneInfluence(bone_id=b, weight=w, local=point),
+                                bind=v.BoneInfluence(
+                                    bone_id=b, weight=w,
+                                    local=replace(point, x=(0.25, -0.15)[j])
+                                    if i == 0 and j < 2 else point,
+                                ),
                             )
                             for j, (b, w) in enumerate(binds)
                         ),
@@ -370,6 +381,72 @@ class ObservationCases:
                             255,
                         ),
                     )
+
+                with session.draft("Preview unbinding") as draft:
+                    draft.apply(v.CommandSetMeshSkinning(mesh=mesh, binding=None))
+                    candidate = v.QuerySourceDraft(value=draft.source)
+                    weights_view = replace(view, skin_weights=v.ObservationSkinWeights(mesh_id=mesh, bone_id=bone))
+                    with session.observe(pose, weights_view, source=candidate) as job:
+                        draft.cancel()
+                        job.wait()
+                        with job.blob() as blob:
+                            ((frozen, unbound),) = observation_packets(read_all(blob))
+                self.assertEqual(frozen["source"], candidate.to_wire())
+                self.assertEqual(frozen["skin_weights"]["binding"], "unweighted")
+                self.assertIsNone(frozen["skin_weights"]["max_weight"])
+                self.assertEqual(unbound, picture)
+                self.assertEqual(render(weights_view)[1], heat)
+
+            self.assertEqual(influences[0]["bind_local"]["x"], 0.25)
+            self.assertAlmostEqual(influences[1]["bind_local"]["x"], -0.15)
+            first, last, lift, reach = (str(uuid4()) for _ in range(4))
+            with session.draft("Drive the weighted sleeve") as draft:
+                draft.apply(v.CommandCreateSceneBinding(value=v.SceneBinding(
+                    id=str(uuid4()),
+                    axes=(v.BindingAxis(id=str(uuid4()), parameter_id=parameter, samples=(
+                        v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1),
+                    )),),
+                    track=v.SceneTrackBone(target_id=bone, keyforms=(
+                        v.BoneKeyform(samples=(first,), local=local),
+                        v.BoneKeyform(samples=(last,), local=replace(local, x=2)),
+                    )),
+                )))
+                for clip, joint, channel in ((lift, bone, v.BoneChannel.Y),
+                                             (reach, other, v.BoneChannel.X)):
+                    track = str(uuid4())
+                    draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name=clip, registration_id=str(uuid4()),
+                        destination=v.MotionContainerRoot(),
+                    )))
+                    for t, value in ((0, 0), (1, 4)):
+                        draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteBoneKey(
+                            bone=joint, channel=channel, track_id=track,
+                            key_id=str(uuid4()), time=t, value=value,
+                        )))
+            for poses in (v.SampleInputParameters(values=({parameter: 0.5},)),
+                          v.SampleInputAnimation(times=(0.25, 0.5, 0.75), motions=((lift, 0), (reach, 0.3)))):
+                with session.samples(replace(request, input=poses, bones=v.BoneSelection())) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        frames = json.loads(read_all(blob))["frames"]
+                for observed in frames:
+                    worlds = {row["bone_id"]: row["world"] for row in observed["bones"]}
+                    vertex = observed["skin_weights"]["vertices"][1]
+                    for axis, key in enumerate(("x", "y")):
+                        expected = 0
+                        for influence in vertex["influences"]:
+                            world = worlds[influence["bone_id"]]
+                            point = influence["bind_local"]
+                            expected += influence["weight"] * (
+                                world["origin"][axis] + point["x"] * world["x_axis"][axis]
+                                + point["y"] * world["y_axis"][axis]
+                            )
+                        self.assertAlmostEqual(vertex["position"][key], expected, places=5)
+                if isinstance(poses, v.SampleInputParameters):
+                    self.assertAlmostEqual(worlds[bone]["origin"][0], 1)
+                else:
+                    self.assertGreater(frames[0]["skin_weights"]["vertices"][1]["position"]["y"], 0)
+                    self.assertGreater(worlds[other]["origin"][0], 0)
 
             with session.draft("Rigid bone parent") as draft:
                 draft.apply(
