@@ -1,8 +1,31 @@
-# Spine 导出设计草案
+# Spine 4.3 导出
 
 首版面向在 Zipzi 里建骨、绑权重、做动作，然后把角色交给 Spine 或游戏运行时的人。建议导出 **Spine 4.3 骨骼 JSON、同名 atlas 和独立 PNG**。动画师应能在 Spine 中通过「Import Data」打开角色、继续编辑并另存为 `.spine` 工程。游戏引擎则能用对应版本的官方运行时加载同一套文件。[Spine 数据导入](https://esotericsoftware.com/spine-import) · [独立图片与图集](https://esotericsoftware.com/blog/Importing-skeleton-data)
 
 选 4.3 作为第一个目标，是因为 Zipzi 已把 3.5–3.8、4.0–4.3 的导入数据统一到 4.3 语义，仓库也有 4.3 官方运行时的对照工具。导出始终读取当前原生文档，包括导入后改过的权重、增删的骨骼和新建的动作。如果交付对象需要 4.2，应按 4.2 的格式单独编码和验收。Spine 要求导出数据与运行时的主、次版本匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
+
+## 2026-12-02 实施与验收
+
+Editor 的「文件 → 导出 → Spine 4.3」和 SDK 的 Spine 导出作业都从冻结文档生成同一套文件。`skeleton.json`、`skeleton.atlas` 和 `images/*.png` 可交付给 Spine 4.3。`export-report.json` 记录托管文件指纹及动作的循环、淡入淡出设置。重复发布使用暂存目录和来源路径保护。此前成功导出的文件在预检失败时保留。
+
+| 场景 | 已验证的结果 |
+| --- | --- |
+| 原生建模、导入保留 Slot、导入合并 Slot | 从零创建两骨、刚性手掌、双骨加权袖口和静止背景。在换序、重置键前后及键间比较重导模型的顶点、UV、可见性和顺序。保留或合并 Slot 的另外两份弯肘样例分别验证原始骨局部绑定点。 |
+| 原生编辑与保存 | 保存并重开修改过骨名、蒙皮权重及影响项偏移的样例。导入的附件 deform 与新增键共同进入产物。保护源路径、拒绝覆盖非托管文件及重复发布的回归通过。 |
+| 官方运行时 | 对照独立参考和实际导出文件的设置姿势及 61 个连续播放帧。覆盖骨世界矩阵、双骨 IK、Transform、换皮后的加权路径、Physics reset、刚性及加权附件、槽颜色、附件切换、事件、换序与越界 UV。数值误差门槛为 0.0002。 |
+| 兼容性诊断 | 检查所有皮肤和动作。有效的 Cubism 参数绑定、变形器、蒙版或合成依赖会阻断。空参数可以导出。序列帧、链接附件时间线及改变回退的初始皮肤叠层给出定位。默认附件与命名皮肤在同一 Slot 占用同名占位符时，Spine Editor 会拒绝导入，预检同时给出两端引用。 |
+| Spine 编辑器 | 本机 Spine 4.3.26 Trial 通过「Import Data」载入发布的 JSON，识别外部图片、网格、动作及四类约束。编辑加权路径后长度由 12 变为 12.41。移动 IK 目标后双骨链随之转动。权重面板列出两根影响骨，时间轴可移动附件 deform 键。授权版的「另存为 .spine → 重开」仍待验收。试用版禁用工程保存。[Spine 官方试用版说明](https://us.esotericsoftware.com/spine-download) |
+
+以下命令从仓库根目录运行。官方对照需要本地 `third_party/spine-runtimes` 的 4.3 源代码和 Node 24 或更高版本。设置 `ZIPZI_SPINE_EDITOR_FIXTURE` 可以保留发布目录，供编辑器直接打开。
+
+```sh
+cargo test --locked -p zipzi-spine --test bones
+cargo test --locked -p zipzi-project --test spine_workflows
+ZIPZI_SPINE_EDITOR_FIXTURE="$PWD/target/spine-editor-acceptance" \
+  cargo test --locked -p zipzi-project --test spine_workflows published_spine -- --ignored
+cargo test --locked -p zipzi-runtime --test runtime spine_export_job
+./tools/test-editor.sh ui headless_tests::transfer
+```
 
 ## 什么样的模型可以导出
 
