@@ -86,7 +86,8 @@ class ObservationCases:
 
             def sample(selection, queries=(), source=None):
                 with session.samples(
-                    v.SampleRequest(input=pose, bones=selection, queries=queries), source=source
+                    v.SampleRequest(input=pose, bones=selection, queries=queries),
+                    source=source,
                 ) as job:
                     job.wait()
                     with job.blob() as blob:
@@ -209,7 +210,9 @@ class ObservationCases:
                     )
                 )
                 frozen = v.QuerySourceDraft(value=draft.source)
-                hit_query = v.SpatialQueryBoneHits(selection=chain, point=(2, 0), radius=0)
+                hit_query = v.SpatialQueryBoneHits(
+                    selection=chain, point=(2, 0), radius=0
+                )
                 for _ in range(2):
                     hits = sample(None, (hit_query,), frozen)["spatial"][0]["value"]
                     self.assertEqual([hit["bone_id"] for hit in hits], [upper, fore])
@@ -275,9 +278,11 @@ class ObservationCases:
                             v.MeshSkinInfluence(
                                 id=j + 11,
                                 bind=v.BoneInfluence(
-                                    bone_id=b, weight=w,
+                                    bone_id=b,
+                                    weight=w,
                                     local=replace(point, x=(0.25, -0.15)[j])
-                                    if i == 0 and j < 2 else point,
+                                    if i == 0 and j < 2
+                                    else point,
                                 ),
                             )
                             for j, (b, w) in enumerate(binds)
@@ -385,7 +390,12 @@ class ObservationCases:
                 with session.draft("Preview unbinding") as draft:
                     draft.apply(v.CommandSetMeshSkinning(mesh=mesh, binding=None))
                     candidate = v.QuerySourceDraft(value=draft.source)
-                    weights_view = replace(view, skin_weights=v.ObservationSkinWeights(mesh_id=mesh, bone_id=bone))
+                    weights_view = replace(
+                        view,
+                        skin_weights=v.ObservationSkinWeights(
+                            mesh_id=mesh, bone_id=bone
+                        ),
+                    )
                     with session.observe(pose, weights_view, source=candidate) as job:
                         draft.cancel()
                         job.wait()
@@ -401,31 +411,70 @@ class ObservationCases:
             self.assertAlmostEqual(influences[1]["bind_local"]["x"], -0.15)
             first, last, lift, reach = (str(uuid4()) for _ in range(4))
             with session.draft("Drive the weighted sleeve") as draft:
-                draft.apply(v.CommandCreateSceneBinding(value=v.SceneBinding(
-                    id=str(uuid4()),
-                    axes=(v.BindingAxis(id=str(uuid4()), parameter_id=parameter, samples=(
-                        v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1),
-                    )),),
-                    track=v.SceneTrackBone(target_id=bone, keyforms=(
-                        v.BoneKeyform(samples=(first,), local=local),
-                        v.BoneKeyform(samples=(last,), local=replace(local, x=2)),
-                    )),
-                )))
-                for clip, joint, channel in ((lift, bone, v.BoneChannel.Y),
-                                             (reach, other, v.BoneChannel.X)):
+                draft.apply(
+                    v.CommandCreateSceneBinding(
+                        value=v.SceneBinding(
+                            id=str(uuid4()),
+                            axes=(
+                                v.BindingAxis(
+                                    id=str(uuid4()),
+                                    parameter_id=parameter,
+                                    samples=(
+                                        v.BindingSample(id=first, value=0),
+                                        v.BindingSample(id=last, value=1),
+                                    ),
+                                ),
+                            ),
+                            track=v.SceneTrackBone(
+                                target_id=bone,
+                                keyforms=(
+                                    v.BoneKeyform(samples=(first,), local=local),
+                                    v.BoneKeyform(
+                                        samples=(last,), local=replace(local, x=2)
+                                    ),
+                                ),
+                            ),
+                        )
+                    )
+                )
+                for clip, joint, channel in (
+                    (lift, bone, v.BoneChannel.Y),
+                    (reach, other, v.BoneChannel.X),
+                ):
                     track = str(uuid4())
-                    draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
-                        id=clip, name=clip, registration_id=str(uuid4()),
-                        destination=v.MotionContainerRoot(),
-                    )))
+                    draft.apply(
+                        v.CommandMotion(
+                            edit=v.MotionEditCreate(
+                                id=clip,
+                                name=clip,
+                                registration_id=str(uuid4()),
+                                destination=v.MotionContainerRoot(),
+                            )
+                        )
+                    )
                     for t, value in ((0, 0), (1, 4)):
-                        draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteBoneKey(
-                            bone=joint, channel=channel, track_id=track,
-                            key_id=str(uuid4()), time=t, value=value,
-                        )))
-            for poses in (v.SampleInputParameters(values=({parameter: 0.5},)),
-                          v.SampleInputAnimation(times=(0.25, 0.5, 0.75), motions=((lift, 0), (reach, 0.3)))):
-                with session.samples(replace(request, input=poses, bones=v.BoneSelection())) as job:
+                        draft.apply(
+                            v.CommandMotionCurve(
+                                clip=clip,
+                                edit=v.MotionCurveEditWriteBoneKey(
+                                    bone=joint,
+                                    channel=channel,
+                                    track_id=track,
+                                    key_id=str(uuid4()),
+                                    time=t,
+                                    value=value,
+                                ),
+                            )
+                        )
+            for poses in (
+                v.SampleInputParameters(values=({parameter: 0.5},)),
+                v.SampleInputAnimation(
+                    times=(0.25, 0.5, 0.75), motions=((lift, 0), (reach, 0.3))
+                ),
+            ):
+                with session.samples(
+                    replace(request, input=poses, bones=v.BoneSelection())
+                ) as job:
                     job.wait()
                     with job.blob() as blob:
                         frames = json.loads(read_all(blob))["frames"]
@@ -438,14 +487,19 @@ class ObservationCases:
                             world = worlds[influence["bone_id"]]
                             point = influence["bind_local"]
                             expected += influence["weight"] * (
-                                world["origin"][axis] + point["x"] * world["x_axis"][axis]
+                                world["origin"][axis]
+                                + point["x"] * world["x_axis"][axis]
                                 + point["y"] * world["y_axis"][axis]
                             )
-                        self.assertAlmostEqual(vertex["position"][key], expected, places=5)
+                        self.assertAlmostEqual(
+                            vertex["position"][key], expected, places=5
+                        )
                 if isinstance(poses, v.SampleInputParameters):
                     self.assertAlmostEqual(worlds[bone]["origin"][0], 1)
                 else:
-                    self.assertGreater(frames[0]["skin_weights"]["vertices"][1]["position"]["y"], 0)
+                    self.assertGreater(
+                        frames[0]["skin_weights"]["vertices"][1]["position"]["y"], 0
+                    )
                     self.assertGreater(worlds[other]["origin"][0], 0)
 
             with session.draft("Rigid bone parent") as draft:
@@ -608,21 +662,76 @@ class ObservationCases:
             self.assertEqual(
                 packet(only_fore)[0]["diagnostics"]["pixels"]["rgba"], [0, 0, 0, 0]
             )
-            with session.draft("Additive foreground") as draft:
-                draft.apply(
-                    v.CommandPutMesh(
-                        value=replace(masked, blend_mode=v.BlendMode.ADDITIVE)
+            for blend in (v.BlendMode.ADDITIVE, v.BlendMode.MULTIPLICATIVE):
+                with session.draft("Blend foreground") as draft:
+                    draft.apply(
+                        v.CommandPutMesh(value=replace(masked, blend_mode=blend))
                     )
+                complex_result = packet(
+                    replace(
+                        options,
+                        isolate=None,
+                        pixels=replace(options.pixels, without_mesh=foreground),
+                    )
+                )[0]["diagnostics"]["pixels"]
+                self.assertEqual(
+                    complex_result["attribution"], "unsupported_compositing"
                 )
-            complex_result = packet(
-                replace(
-                    options,
-                    isolate=None,
-                    pixels=replace(options.pixels, without_mesh=foreground),
+                self.assertEqual(complex_result["without_mesh"]["changed_pixels"], 1)
+                self.assertGreater(complex_result["without_mesh"]["max_rgba_delta"], 0)
+            with session.draft("Cut a transparent hole in the foreground") as draft:
+                draft.apply(
+                    v.CommandPutMesh(value=masked),
+                    v.CommandReplaceImage(
+                        id=blue,
+                        input=v.ImageInputRgba(
+                            width=16,
+                            height=16,
+                            bytes=tuple(
+                                c
+                                for y in range(16)
+                                for x in range(16)
+                                for c in (
+                                    0,
+                                    0,
+                                    255,
+                                    0 if 1 <= x <= 5 and 1 <= y <= 14 else 255,
+                                )
+                            ),
+                        ),
+                    ),
                 )
-            )[0]["diagnostics"]["pixels"]
-            self.assertEqual(complex_result["attribution"], "unsupported_compositing")
-            self.assertEqual(complex_result["without_mesh"]["changed_pixels"], 1)
+
+            def probe(region):
+                return packet(
+                    v.ObservationDiagnostics(
+                        pixels=v.ObservationPixels(region=region, threshold=1),
+                    )
+                )[0]["diagnostics"]["pixels"]
+
+            for x, front, expected in (
+                (3, mesh, [255, 0, 0, 255]),
+                (9, foreground, [0, 0, 255, 255]),
+            ):
+                point = probe((x, 13, x + 1, 14))
+                self.assertEqual(point["front_mesh_id"], front)
+                self.assertEqual(point["rgba"], expected)
+                self.assertEqual(
+                    [
+                        row["mesh_id"]
+                        for row in point["layers"]
+                        if row["visible_pixels"]
+                    ],
+                    [front],
+                )
+            area = probe((2, 12, 5, 14))
+            self.assertEqual(area["total_pixels"], 6)
+            front, back = area["layers"]
+            self.assertEqual((front["visible_pixels"], front["visible_runs"]), (0, []))
+            self.assertEqual(
+                (back["visible_pixels"], back["bounds"]), (6, [2, 12, 5, 14])
+            )
+            self.assertEqual(back["visible_runs"], [[12, 2, 5], [13, 2, 5]])
 
     def test_path_members_and_physics_follow_replay(self):
         import json
@@ -964,3 +1073,158 @@ class ObservationCases:
             self.assertEqual(
                 frame["skin_weights"]["vertices"][0]["position"], {"x": 0, "y": 0}
             )
+
+    def test_framing_tracks_a_masked_part_through_missing_frames(self):
+        from io import BytesIO
+        from PIL import Image
+        from zipzi.docs.recipes import create_scene
+        from zipzi.inspection import observe_framed
+
+        with self.factory() as runtime:
+            if "gpu_observation" not in runtime.capabilities():
+                self.skipTest("CPU-only host")
+            session = runtime.sessions.create()
+            param, sleeve, asset = create_scene(session)
+            _, neighbor, _ = create_scene(session)
+            part, mask = str(uuid4()), str(uuid4())
+            (mesh,) = session.query(
+                v.QueryObjects(
+                    addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=sleeve),)
+                )
+            ).records(v.Mesh)
+            strip = tuple(
+                v.Vec2(x=x, y=y) for x, y in ((0, 0), (3, 0), (3, 0.5), (0, 0.5))
+            )
+            with session.draft("Mask and move the sleeve") as draft:
+                draft.apply(
+                    v.CommandCreatePart(
+                        value=v.Part(
+                            id=part,
+                            runtime_id=part,
+                            name="Sleeve",
+                            parent_id="",
+                            enabled=True,
+                            draw_order=0,
+                        )
+                    ),
+                    v.CommandCreateMesh(
+                        spec=v.MeshCreateSpec(
+                            id=mask,
+                            name="Clip",
+                            texture_asset_id=asset,
+                            geometry=v.MeshGeometry(
+                                vertex_ids=(0, 1, 2, 3),
+                                positions=strip,
+                                uvs=strip,
+                                triangles=((0, 1, 2), (0, 2, 3)),
+                            ),
+                        )
+                    ),
+                    v.CommandPutMesh(value=replace(mesh, part_id=part, masks=(mask,))),
+                    v.CommandCreateBinding(
+                        spec=v.MeshBindingCreateSpec(
+                            id=str(uuid4()),
+                            mesh_id=sleeve,
+                            axes=(
+                                v.MeshBindingAxisSpec(
+                                    parameter_id=param, keys=(-1, 0, 1)
+                                ),
+                            ),
+                            keyforms=tuple(
+                                v.MeshKeyformSpec(
+                                    keys=(key,),
+                                    opacity=opacity,
+                                    positions=tuple(
+                                        replace(p, x=p.x + shift)
+                                        for p in mesh.base_positions
+                                    ),
+                                )
+                                for key, opacity, shift in (
+                                    (-1, 0, 0),
+                                    (0, 1, 0),
+                                    (1, 1, 2),
+                                )
+                            ),
+                        )
+                    ),
+                )
+            selection = (v.ObjectTargetPart(value=part),)
+            query = v.SpatialQueryBounds(targets=selection)
+            view = v.ObservationView(
+                width=96,
+                height=32,
+                roi=(0, 0, 3, 1),
+                diagnostics=v.ObservationDiagnostics(isolate=selection),
+            )
+            pose = v.SampleInputParameters(
+                values=tuple({param: x} for x in (-1, -1, 0, 1, -1))
+            )
+            for visible in (None, (0, 0, 96, 32)):
+                fixed = list(
+                    observe_framed(session, pose, view, query, visible_region=visible)
+                )
+                mappings = [packet[0]["view"] for _, packet in fixed]
+                self.assertTrue(all(m == mappings[0] for m in mappings))
+                for i in (2, 3):
+                    header, png = fixed[i][1]
+                    deps = header["diagnostics"]["isolation"]
+                    self.assertEqual(deps["mesh_ids"], [sleeve])
+                    self.assertEqual(deps["mask_sources"], [mask])
+                    self.assertNotIn(neighbor, deps["mesh_ids"])
+                    ox, oy = header["view"]["offset"]
+                    scale = header["view"]["scale"]
+                    with Image.open(BytesIO(png)) as image:
+
+                        def alpha(x, y):
+                            return image.getpixel(
+                                (int(ox + scale * x), int(oy - scale * y))
+                            )[3]
+
+                        shift = (i - 2) * 2
+                        self.assertEqual(alpha(shift + 0.1, 0.25), 255)
+                        self.assertEqual(alpha(2.1 - shift, 0.25), 0)
+                        if visible is None:
+                            self.assertEqual(alpha(shift + 0.1, 0.75), 0)
+                follow = list(
+                    observe_framed(
+                        session,
+                        pose,
+                        view,
+                        query,
+                        follow=True,
+                        fallback=view.roi,
+                        visible_region=visible,
+                    )
+                )
+                self.assertEqual(
+                    [s["status"] for s, _ in follow],
+                    ["fallback", "fallback", "follow", "follow", "previous"],
+                )
+                self.assertEqual(follow[0][1][0]["view"], follow[1][1][0]["view"])
+                self.assertEqual(follow[3][1][0]["view"], follow[4][1][0]["view"])
+                self.assertNotEqual(follow[2][1][0]["view"], follow[3][1][0]["view"])
+                for i in (2, 3):
+                    bounds = follow[i][0]["bounds"]
+                    self.assertAlmostEqual(bounds[0], (i - 2) * 2, delta=1 / 32)
+                    self.assertAlmostEqual(
+                        bounds[3], 0.5 if visible else 1.0, delta=1 / 32
+                    )
+                frames = list(
+                    observe_framed(
+                        session,
+                        replace(pose, values=pose.values[:2]),
+                        view,
+                        query,
+                        follow=True,
+                        visible_region=visible,
+                    )
+                )
+                reason = "no_visible_pixels_in_region" if visible else "filtered_out"
+                self.assertTrue(
+                    all(
+                        s["empty_reason"] == reason
+                        and s["status"] == "empty"
+                        and packet is None
+                        for s, packet in frames
+                    )
+                )

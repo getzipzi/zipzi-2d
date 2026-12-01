@@ -134,7 +134,8 @@ def observe_framed(
             r + 0.5 if l == r else r,
             b + 0.5 if t == b else b,
         )
-        previous = roi
+        if box is not None:
+            previous = roi
         (packet,) = observation_packets(
             _payload(
                 session.observe(

@@ -101,6 +101,7 @@ def main() -> None:
                                       'test_bone_chain_pose_picking_and_png',
                                       'test_imported_ik_constraint_roundtrips_typed_query_and_edit',
                                       'test_target_pixels_framing_and_reference_comparison',
+                                      'test_framing_tracks_a_masked_part_through_missing_frames',
                                       'test_trace_and_scan_a_midpoint_flip',
                                       'test_cages_glue_and_nested_offscreen_isolation',
                                       'test_path_members_and_physics_follow_replay',
