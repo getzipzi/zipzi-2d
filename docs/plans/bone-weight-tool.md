@@ -38,7 +38,7 @@
 现有工具入口见 [ToolController](../../crates/zipzi-editor-core/src/tools.rs)，手势事务可参考 [Glue 权重编辑](../../crates/zipzi-editor-core/src/document/glue.rs)。骨骼权重应使用独立工具状态和 Mesh 蒙皮命令。保留既有 Glue 工作流及笔刷选择语义。
 
 - 修改一个顶点的活动骨权重时，让其余正权重按原比例分配剩余份额，总和为 1。两骨时另一骨直接取补数。已存在同骨多个影响项时，显示按骨汇总，写回保留项的比例、ID、顺序与骨局部绑定点。单纯查看或空笔画不归一化原数据。
-- 给顶点首次添加某骨的影响时，用设置姿势将该顶点的绑定位置反变换到目标骨局部空间。矩阵不可逆时说明原因并取消整笔。减到零保留原影响项，以保护按 ID 或旧布局记录的 deform。新增影响项触及旧 packed deform 布局时，须先证明所有依赖可重映射，否则拒绝整笔并定位依赖。不得截为四影响。
+- 已有蒙皮的稀疏顶点若缺少活动骨的局部绑定坐标，第一次刷入该骨时从骨局部原点累加影响。已有的零权重项保留自己的坐标。层级树首次引入整张 Mesh 尚未绑定的骨骼时，以设置姿势为所有顶点记录该骨的局部绑定点。矩阵不可逆时说明原因并取消整笔。减到零保留原影响项，以保护按 ID 或旧布局记录的 deform。新增影响项触及旧 packed deform 布局时，须先证明所有依赖可重映射，否则拒绝整笔并定位依赖。不得截为四影响。
 - 以现有 [MeshSkinning 求值](../../crates/zipzi-core/src/skeleton/skinning.rs) 与 [SetMeshSkinning 提交](../../crates/zipzi-sdk/src/authoring/commands/records.rs) 为起点。面板、临时姿势、笔刷与选区都属于编辑会话。提交前复核当前 Mesh、编辑权限和顶点身份。
 
 ## Brush 与 Glue 的复用评估

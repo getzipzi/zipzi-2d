@@ -29,7 +29,8 @@ impl BrushSelectionBar {
             return div().into_any_element();
         };
         let editor = &owner.read(cx).editor;
-        let picking = editor.picking_weight_bones();
+        let binding_count = editor.weight_binding_count();
+        let picking = binding_count.is_some();
         let can_bind = editor.can_bind_selected_mesh();
         let mut row = div()
             .flex()
@@ -52,15 +53,18 @@ impl BrushSelectionBar {
                 })
                 .accessibility_label(label.clone())
                 .tooltip(label)
-                .disabled(disabled)
+                .disabled(disabled || binding_count == Some(0))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.weight_command(EditorCommand::ToggleWeightBinding, cx)
                 }));
             row = row.child(secondary_icon_button(bind, cx));
-            if picking {
-                return row
-                    .child(t!("editor.weight_pick_bones").into_owned())
-                    .into_any_element();
+            if let Some(count) = binding_count {
+                let hint = if count == 0 {
+                    t!("editor.weight_pick_bones").into_owned()
+                } else {
+                    t!("editor.weight_picked_bones", count = count).into_owned()
+                };
+                return row.child(hint).into_any_element();
             }
         }
         if let Some(controls) = editor.bone_weight_controls() {

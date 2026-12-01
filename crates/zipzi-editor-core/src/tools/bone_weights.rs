@@ -1,4 +1,4 @@
-//! Weight edits use displayed positions for picking and the setup bones for new bind points.
+//! Weight edits retain authored bind points and pick vertices in the displayed pose.
 use super::{
     gesture::{Gesture, Press},
     region::SelectionRegion,
@@ -70,12 +70,51 @@ fn bone_weight(vertex: &MeshSkinVertex, bone: &str) -> f32 {
         .sum()
 }
 
-fn assign_weight(
-    vertex: &mut MeshSkinVertex,
+fn add_influence(vertex: &mut MeshSkinVertex, bone: &str, local: zipzi_core::Vec2) -> Result<()> {
+    let highest = vertex.influences.iter().map(|i| i.id).max().unwrap_or(0);
+    let id = match highest.checked_add(1) {
+        Some(id) => id,
+        None => {
+            let used: HashSet<_> = vertex.influences.iter().map(|i| i.id).collect();
+            (0..=u32::MAX)
+                .find(|id| !used.contains(id))
+                .ok_or_else(|| anyhow!("No free influence ID"))?
+        }
+    };
+    vertex.influences.push(MeshSkinInfluence {
+        id,
+        bind: BoneInfluence {
+            bone_id: bone.to_owned(),
+            local,
+            weight: 0.,
+        },
+    });
+    Ok(())
+}
+
+// Picking a previously unbound bone in the hierarchy binds it on the first
+// stroke. Give every vertex a bind point so later strokes use the same pose.
+fn bind_unbound_bone(
+    skin: &mut MeshSkinning,
     bone: &str,
-    target: f32,
     worlds: &HashMap<String, BoneWorld>,
 ) -> Result<()> {
+    for vertex in skin.vertices.iter_mut() {
+        let point = zipzi_core::skeleton::skin_vertex(
+            vertex
+                .influences
+                .iter()
+                .map(|i| (&worlds[&i.bind.bone_id], i.bind.local, i.bind.weight)),
+        );
+        let [x, y] = worlds[bone]
+            .inverse_point([point.x.into(), point.y.into()])
+            .ok_or_else(|| anyhow!("Cannot bind to a singular bone transform"))?;
+        add_influence(vertex, bone, zipzi_core::Vec2::new(x as f32, y as f32))?;
+    }
+    Ok(())
+}
+
+fn assign_weight(vertex: &mut MeshSkinVertex, bone: &str, target: f32) -> Result<()> {
     let old = bone_weight(vertex, bone);
     let other: f32 = vertex
         .influences
@@ -96,33 +135,9 @@ fn assign_weight(
         .iter()
         .position(|i| i.bind.bone_id == bone);
     if first.is_none() && target > 0. {
-        let point = zipzi_core::skeleton::skin_vertex(
-            vertex
-                .influences
-                .iter()
-                .map(|i| (&worlds[&i.bind.bone_id], i.bind.local, i.bind.weight)),
-        );
-        let [x, y] = worlds[bone]
-            .inverse_point([point.x.into(), point.y.into()])
-            .ok_or_else(|| anyhow!("Cannot bind to a singular bone transform"))?;
-        let highest = vertex.influences.iter().map(|i| i.id).max().unwrap_or(0);
-        let id = match highest.checked_add(1) {
-            Some(id) => id,
-            None => {
-                let used: HashSet<_> = vertex.influences.iter().map(|i| i.id).collect();
-                (0..=u32::MAX)
-                    .find(|id| !used.contains(id))
-                    .ok_or_else(|| anyhow!("No free influence ID"))?
-            }
-        };
-        vertex.influences.push(MeshSkinInfluence {
-            id,
-            bind: BoneInfluence {
-                bone_id: bone.to_owned(),
-                local: zipzi_core::Vec2::new(x as f32, y as f32),
-                weight: 0.,
-            },
-        });
+        // A sparse mesh can reference this bone without storing a local
+        // position at this vertex. Its first positive weight uses the bone origin.
+        add_influence(vertex, bone, zipzi_core::Vec2::default())?;
     }
     let first = first.unwrap_or(vertex.influences.len() - 1);
     for (index, i) in vertex.influences.iter_mut().enumerate() {
@@ -384,12 +399,19 @@ impl ToolController {
             .iter()
             .map(|v| ids.is_empty() || ids.contains(&v.vertex_id))
             .collect();
-        let worlds = model
-            .bone_order()
-            .iter()
-            .cloned()
-            .zip(model.prepared_rig().ok()??.bind_worlds().iter().copied())
-            .collect();
+        let new_bone_worlds = if !marquee && !skin.references_bone(&controls.active) {
+            let rig = model.prepared_rig().ok()??;
+            Some(
+                model
+                    .bone_order()
+                    .iter()
+                    .cloned()
+                    .zip(rig.bind_worlds().iter().copied())
+                    .collect(),
+            )
+        } else {
+            None
+        };
         Some(Gesture::BoneWeights(WeightGesture {
             mesh: object,
             previous: press.point,
@@ -403,7 +425,7 @@ impl ToolController {
             peak: vec![0.; points.len()],
             points,
             eligible,
-            worlds,
+            new_bone_worlds,
             candidate: (*skin).clone(),
             baseline: skin,
             marquee,
@@ -424,7 +446,7 @@ pub(super) struct WeightGesture {
     points: Vec<ViewportPoint>,
     eligible: Vec<bool>,
     peak: Vec<f32>,
-    worlds: HashMap<String, BoneWorld>,
+    new_bone_worlds: Option<HashMap<String, BoneWorld>>,
     baseline: Arc<MeshSkinning>,
     candidate: MeshSkinning,
     previous: ViewportPoint,
@@ -483,6 +505,13 @@ impl WeightGesture {
             self.baseline = Arc::new(self.candidate.clone());
             self.peak.fill(0.);
         }
+        if mode == BoneWeightMode::Direct && !self.press.dragged {
+            return Ok(false);
+        }
+        if let Some(worlds) = self.new_bone_worlds.take() {
+            bind_unbound_bone(&mut self.candidate, &self.active, &worlds)?;
+            self.baseline = Arc::new(self.candidate.clone());
+        }
         let mut changed = false;
         for (i, &p) in self.points.iter().enumerate() {
             if !self.eligible[i] {
@@ -491,9 +520,6 @@ impl WeightGesture {
             let source = &self.baseline.vertices[i];
             let old = bone_weight(source, &self.active);
             let target = if mode == BoneWeightMode::Direct {
-                if !self.press.dragged {
-                    return Ok(false);
-                }
                 old + (self.press.point.y - current.y) / 100.
             } else {
                 let mut brush = self.settings;
@@ -511,7 +537,7 @@ impl WeightGesture {
                 }
             };
             let mut next = source.clone();
-            assign_weight(&mut next, &self.active, target, &self.worlds)?;
+            assign_weight(&mut next, &self.active, target)?;
             if self.candidate.vertices[i] != next {
                 self.candidate.vertices[i] = next;
                 changed = true;
@@ -738,15 +764,33 @@ mod tests {
         {
             i.bind.weight = weight;
         }
-        assign_weight(&mut vertex, "a", 0.25, &HashMap::new()).unwrap();
+        assign_weight(&mut vertex, "a", 0.25).unwrap();
         assert_eq!(vertex, expected);
-        assign_weight(&mut vertex, "a", 1., &HashMap::new()).unwrap();
+        assign_weight(&mut vertex, "a", 1.).unwrap();
         assert_eq!(vertex.influences.len(), 5);
         assert_eq!(bone_weight(&vertex, "a"), 1.);
         assert_eq!(bone_weight(&vertex, "d"), 0.);
         let sole = vertex.clone();
-        assign_weight(&mut vertex, "a", 0., &HashMap::new()).unwrap();
+        assign_weight(&mut vertex, "a", 0.).unwrap();
         assert_eq!(vertex, sole);
+    }
+
+    #[test]
+    fn absent_bind_point_and_explicit_zero_weight_bind_point_are_distinct() {
+        let mut sparse = MeshSkinVertex {
+            vertex_id: 37,
+            influences: vec![influence(4, "sleeve", 80., 1.)],
+        };
+        let mut bound = sparse.clone();
+        bound.influences.push(influence(9, "shoulder", 42., 0.));
+        assign_weight(&mut sparse, "shoulder", 0.25).unwrap();
+        assign_weight(&mut bound, "shoulder", 0.25).unwrap();
+        assert_eq!(sparse.influences[1].bind.local, Vec2::default());
+        assert_eq!(bound.influences[1], influence(9, "shoulder", 42., 0.25));
+        for v in [sparse, bound] {
+            assert_eq!(bone_weight(&v, "sleeve"), 0.75);
+            assert_eq!(bone_weight(&v, "shoulder"), 0.25);
+        }
     }
 
     #[test]
@@ -766,16 +810,22 @@ mod tests {
             vertex_id: 3,
             influences: vec![influence(u32::MAX, "a", 3., 1.)],
         };
-        let mut vertex = original.clone();
-        assign_weight(&mut vertex, "b", 0.25, &worlds).unwrap();
+        let mut skin = MeshSkinning {
+            vertices: vec![original.clone()].into(),
+        };
+        bind_unbound_bone(&mut skin, "b", &worlds).unwrap();
+        let vertex = &mut skin.vertices[0];
+        assign_weight(vertex, "b", 0.25).unwrap();
         assert_eq!(vertex.influences[0].id, u32::MAX);
         assert_eq!(vertex.influences[0].bind.weight, 0.75);
         assert_eq!(vertex.influences[1], influence(0, "b", 2., 0.25));
-        assign_weight(&mut vertex, "b", 0., &worlds).unwrap();
+        assign_weight(vertex, "b", 0.).unwrap();
         assert_eq!(vertex.influences[1].id, 0);
         worlds.get_mut("b").unwrap().x_axis = [0., 0.];
-        let mut unchanged = original.clone();
-        assert!(assign_weight(&mut unchanged, "b", 0.25, &worlds).is_err());
-        assert_eq!(unchanged, original);
+        let mut unchanged = MeshSkinning {
+            vertices: vec![original.clone()].into(),
+        };
+        assert!(bind_unbound_bone(&mut unchanged, "b", &worlds).is_err());
+        assert_eq!(unchanged.vertices[0], original);
     }
 }

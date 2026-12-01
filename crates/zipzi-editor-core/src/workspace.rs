@@ -473,8 +473,15 @@ impl Editor {
             .map_or_else(Default::default, |s| s.modeling.tools.brushes.bone)
     }
     pub fn picking_weight_bones(&self) -> bool {
-        self.active_session()
-            .is_some_and(|s| s.modeling.tools.binding_bones.is_some())
+        self.weight_binding_count().is_some()
+    }
+    pub fn weight_binding_count(&self) -> Option<usize> {
+        self.active_session()?
+            .modeling
+            .tools
+            .binding_bones
+            .as_ref()
+            .map(|pick| pick.chosen.len())
     }
     pub fn can_bind_selected_mesh(&self) -> bool {
         let Some(s) = self.active_session() else {

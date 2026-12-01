@@ -832,6 +832,19 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
                 .count(),
             1
         );
+        let at =
+            w.find("canvas-body").bounds().origin + point(px(parent_origin.x), px(parent_origin.y));
+        press(w, at, cx);
+        release(w, at, cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.weight_binding_count(), Some(0));
+        w.click("weight-bind", cx);
+        assert_eq!(h.view.read(cx).editor.weight_binding_count(), Some(0));
+        press(w, at, cx);
+        release(w, at, cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.weight_binding_count(), Some(1));
+        assert_ne!(w.find("weight-bind").disabled(), Some(true));
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -1028,5 +1041,149 @@ fn update_bindings_holds_the_pose_while_reweighting_selected_vertices(cx: &mut T
         } else {
             assert_eq!(a, b);
         }
+    }
+}
+
+#[gpui_kit::test]
+fn imported_shoulder_add_moves_sparse_vertex_until_update(cx: &mut TestAppContext) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/local/char000202/char000202.skel");
+    if !path.is_file() {
+        return;
+    }
+    let (mut doc, _) = zipzi_editor_core::Document::import_spine(&path).unwrap();
+    let state = doc.skeletal_document();
+    let mesh = state
+        .mesh_order()
+        .iter()
+        .filter_map(|id| state.mesh(id))
+        .find(|m| m.name == "Upper_ Body")
+        .unwrap();
+    let bone = state
+        .bone_order()
+        .iter()
+        .filter_map(|id| state.bone_record(id))
+        .find(|b| b.bone.name == "Pelvis2")
+        .unwrap();
+    let id = mesh.id.clone();
+    let bone_id = bone.bone.id.clone();
+    let bone_index = state
+        .bone_order()
+        .iter()
+        .position(|id| id == &bone_id)
+        .unwrap();
+    let origin = state.prepared_rig().unwrap().unwrap().setup_worlds()[bone_index].origin;
+    let vertex_id = 107;
+    let skin = mesh.skinning.as_ref().unwrap();
+    let slot = skin
+        .vertices
+        .iter()
+        .position(|v| v.vertex_id == vertex_id)
+        .unwrap();
+    assert!(
+        !skin.vertices[slot]
+            .influences
+            .iter()
+            .any(|i| i.bind.bone_id == bone_id)
+    );
+    doc.navigate(ObjectRef::new(ObjectKind::Mesh, &id)).unwrap();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        w.click("tool_bone_weights", cx);
+        w.click("weight-add", cx);
+        h.view.update(cx, |v, cx| {
+            let editor = &mut v.editor;
+            editor
+                .execute(EditorCommand::SetWeightBone(bone_id.clone()))
+                .unwrap();
+            let mut settings = editor.bone_brush_settings();
+            settings.weight = 0.25;
+            settings.diameter = 12.;
+            settings.hardness = 1.;
+            let result = editor.execute(EditorCommand::SetBoneBrushSettings(settings));
+            v.complete_edit(result, cx);
+        });
+    })
+    .unwrap();
+    let position = |cx: &TestAppContext| {
+        h.view.read_with(cx, |v, _| {
+            let frame = &v.modeling_frame().unwrap().canvas;
+            frame
+                .geometry
+                .mesh(&id)
+                .unwrap()
+                .vertices
+                .iter()
+                .find(|(k, _)| *k == vertex_id)
+                .unwrap()
+                .1
+        })
+    };
+    let before = position(cx);
+    h.view.update(cx, |v, _| {
+        let editor = &mut v.editor;
+        let binding = editor.primary_viewport_binding().unwrap();
+        editor.set_viewport_zoom(binding, 3.4, None).unwrap();
+        let pan = editor.view().pan;
+        editor
+            .pan_viewport(
+                binding,
+                zipzi_editor_core::ViewportPoint {
+                    x: -before.x * 3.4 - pan.x,
+                    y: before.y * 3.4 - pan.y,
+                },
+            )
+            .unwrap();
+    });
+    present_canvas(&h, cx);
+    for updated in [false, true] {
+        if updated {
+            cx.update_window(h.window, |_, w, cx| w.click("weight-update", cx))
+                .unwrap();
+            present_canvas(&h, cx);
+        }
+        cx.update_window(h.window, |_, w, cx| {
+            let p = h.view.read(cx).editor.overlay().weight_pies[slot].position;
+            let at = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+            press(w, at, cx);
+            release(w, at, cx);
+            assert!(
+                h.view.read(cx).edit_error.is_none(),
+                "{:?}",
+                h.view.read(cx).edit_error
+            );
+        })
+        .unwrap();
+        present_canvas(&h, cx);
+        let after = position(cx);
+        let amount = if updated { 0. } else { 0.25 };
+        assert!(
+            (f64::from(after.x) - ((1. - amount) * f64::from(before.x) + amount * origin[0])).abs()
+                < 0.02,
+            "{after:?} {before:?} {origin:?}"
+        );
+        assert!(
+            (f64::from(after.y) - ((1. - amount) * f64::from(before.y) + amount * origin[1])).abs()
+                < 0.02
+        );
+        h.view.update(cx, |v, _| {
+            let model = v.editor.document().unwrap().skeletal_document();
+            let local = &model.mesh(&id).unwrap().skinning.as_ref().unwrap().vertices[slot]
+                .influences
+                .iter()
+                .find(|i| i.bind.bone_id == bone_id)
+                .unwrap()
+                .bind;
+            assert!((local.weight - 0.25).abs() < 1e-5);
+            if !updated {
+                assert_eq!(local.local, zipzi_core::Vec2::default());
+            }
+            v.editor.execute(EditorCommand::Undo).unwrap();
+        });
+        present_canvas(&h, cx);
+        let restored = position(cx);
+        assert!((restored.x - before.x).abs() < 0.02 && (restored.y - before.y).abs() < 0.02);
     }
 }
