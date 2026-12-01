@@ -11,22 +11,25 @@ pub(super) fn validate_preflight(
     doc: &DocumentState,
     target_version: Moc3ExportVersion,
 ) -> Result<(u8, DrawableFrame), Status> {
-    if let Some(id) = doc.bone_driven_geometry().next() {
+    let issues = zipzi_core::cubism::model_blockers(doc);
+    if !issues.is_empty() {
         return Err(Status::error(
             "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            format!("Cubism MOC3 cannot represent the bone-driven geometry of {id}"),
+            issues
+                .iter()
+                .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
+                .collect::<Vec<_>>()
+                .join("\n"),
         ));
     }
-    if let Some((slot, mesh)) = doc.rig().and_then(|rig| {
-        rig.slot_members()
-            .find_map(|(slot, m)| Some((slot, m.mesh_id()?)))
-    }) {
+    if let Some(id) = doc
+        .mesh_order()
+        .iter()
+        .find(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
+    {
         return Err(Status::error(
-            "SKELETAL_MODEL_NOT_REPRESENTABLE",
-            format!(
-                "Cubism MOC3 cannot select mesh {} through slot {}",
-                mesh, slot.id
-            ),
+            "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
+            format!("MOC3 cannot store the texture addressing override on mesh {id}"),
         ));
     }
     if let Some(omission) = doc.scene_export_omissions().first() {

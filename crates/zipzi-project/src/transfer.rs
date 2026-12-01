@@ -33,7 +33,7 @@ fn codec(e: zipzi_cmo3::Cmo3Error) -> Status {
             zipzi_cmo3::Cmo3Error::Unsupported(report) => report
                 .diagnostics
                 .iter()
-                .filter(|d| matches!(d.severity, zipzi_cmo3::DiagnosticSeverity::Loss))
+                .filter(|d| d.severity != zipzi_cmo3::DiagnosticSeverity::Info)
                 .map(|d| format!("{}: {} ({})", d.code, d.message, d.object_id))
                 .collect::<Vec<_>>()
                 .join("\n"),

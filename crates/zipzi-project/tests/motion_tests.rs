@@ -383,3 +383,76 @@ fn model3_motion_package_preserves_shared_file_registrations_and_atomic_import()
 
 #[path = "motion_tests/curve_authoring.rs"]
 mod curve_authoring;
+
+#[test]
+fn motion3_groups_targets_without_reordering_curves_within_a_target() {
+    let source = include_str!("../../../fixtures/animation_cpu/minimal.motion3.json");
+    let mut wire: Value = serde_json::from_str(source).unwrap();
+    wire["Curves"].as_array_mut().unwrap().reverse();
+    let state = import_motion3(&document(), MOTION, "order", &wire.to_string())
+        .unwrap()
+        .candidate;
+    let result: Value = serde_json::from_str(&export_motion3(&state, MOTION).unwrap()).unwrap();
+    let ids: Vec<_> = result["Curves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["Id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["Opacity", "ParamX", "Part1", "Part0"]);
+    wire["VendorMetadata"] = serde_json::json!({"index":0});
+    let state = import_motion3(&document(), MOTION, "opaque", &wire.to_string())
+        .unwrap()
+        .candidate;
+    assert_eq!(
+        export_motion3(&state, MOTION).unwrap_err().code,
+        "OPAQUE_CURVE_ORDER_CONFLICT"
+    );
+}
+
+#[test]
+fn event_only_motion_reports_native_payload_before_asset_resolution() {
+    use zipzi_core::skeleton::SkeletalEventPayload;
+    let state = import_motion3(
+        &document(),
+        MOTION,
+        "events",
+        include_str!("../../../fixtures/animation_cpu/typed.motion3.json"),
+    )
+    .unwrap()
+    .candidate;
+    let mut clip = state.motion(MOTION).unwrap().clone();
+    clip.tracks.clear();
+    clip.track_order.clear();
+    clip.events[0].skeletal = Some(SkeletalEventPayload {
+        int: 1,
+        float: 0.,
+        string: String::new(),
+        audio: None,
+        volume: None,
+        balance: None,
+        legacy_order: None,
+        legacy_direct_only: false,
+    });
+    let event = clip.events[0].id.clone();
+    let state = prepare(&state, |builder| builder.replace_authored_motion(clip));
+    let err = export_motion3(&state, MOTION).unwrap_err();
+    assert_eq!(err.code, "EVENT_PAYLOAD_NOT_REPRESENTABLE");
+    assert!(err.path.contains(&event));
+    let mut options = zipzi_cmo3::CubismOptions::default();
+    options.model.loss_policy = zipzi_cmo3::LossPolicy::Allow;
+    let err = zipzi_cmo3::encode_cubism(
+        &state,
+        &|_: &zipzi_core::state::AssetRecord| panic!("read asset"),
+        &options,
+    )
+    .unwrap_err();
+    let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
+        panic!("{err}")
+    };
+    assert!(report.has_blocker());
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains(&event)));
+}

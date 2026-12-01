@@ -58,6 +58,7 @@ impl Default for Cmo3Options {
 pub enum DiagnosticSeverity {
     Info,
     Loss,
+    Blocker,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,10 +73,15 @@ pub struct Cmo3Report {
     pub diagnostics: Vec<Cmo3Diagnostic>,
 }
 impl Cmo3Report {
+    pub fn has_blocker(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == DiagnosticSeverity::Blocker)
+    }
     pub fn has_loss(&self) -> bool {
         self.diagnostics
             .iter()
-            .any(|d| d.severity == DiagnosticSeverity::Loss)
+            .any(|d| d.severity != DiagnosticSeverity::Info)
     }
 }
 

@@ -192,7 +192,7 @@ pub fn encode_cubism(
     })
 }
 fn reject(report: &Cmo3Report, policy: LossPolicy) -> Result<(), Cmo3Error> {
-    if policy == LossPolicy::Reject && report.has_loss() {
+    if report.has_blocker() || (policy == LossPolicy::Reject && report.has_loss()) {
         return Err(Cmo3Error::Unsupported(report.clone()));
     }
     Ok(())
@@ -519,20 +519,16 @@ fn prepare(
         BTreeMap::new()
     };
     for clip in clips {
-        if let Some(skeletal) = &clip.skeletal {
-            for (kind, track, target) in skeletal.channels.pose_track_targets() {
-                loss(
-                    &mut report,
-                    &clip.id,
-                    "SKELETAL_MOTION_NOT_REPRESENTABLE",
-                    &format!(
-                        "Motion '{}': Cubism cannot store {kind} track {track} on {}",
-                        clip.name,
-                        target.unwrap_or(&clip.id)
-                    ),
-                );
-            }
-        }
+        report.diagnostics.extend(
+            zipzi_core::cubism::motion_blockers(clip)
+                .into_iter()
+                .map(|b| Cmo3Diagnostic {
+                    severity: DiagnosticSeverity::Blocker,
+                    code: b.code.into(),
+                    object_id: clip.id.clone(),
+                    message: format!("CAN3: {}", b.detail),
+                }),
+        );
         let inferred = grids.contains_key(&clip.fps.to_bits());
         let fps = grids.get(&clip.fps.to_bits()).copied().unwrap_or(clip.fps);
         let frame_steps = frame_step::native_schedule(clip, fps);

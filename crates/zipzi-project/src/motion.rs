@@ -544,24 +544,25 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
-    if let Some(channels) = clip.skeletal.as_ref().map(|s| &s.channels) {
-        let mut tracks = channels.pose_track_targets().peekable();
-        if let Some(&(_, first, _)) = tracks.peek() {
-            let details = tracks
-                .map(|(kind, track, target)| {
-                    format!("{kind} track {track} on {}", target.unwrap_or(&clip.id))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(error(
-                "SKELETAL_MOTION_NOT_REPRESENTABLE",
-                format!("motion/{}/track/{first}", clip.id),
-                format!(
-                    "Cubism motion3 cannot represent the following tracks in '{}' ({}): {details}",
-                    clip.name, clip.id
-                ),
-            ));
-        }
+    let blockers = zipzi_core::cubism::motion_blockers(clip);
+    if let Some(first) = blockers.first() {
+        let kind = if first.code == "EVENT_PAYLOAD_NOT_REPRESENTABLE" {
+            "event"
+        } else {
+            "track"
+        };
+        return Err(error(
+            first.code,
+            format!("motion/{}/{kind}/{}", clip.id, first.object),
+            format!(
+                "motion3: {}",
+                blockers
+                    .iter()
+                    .map(|b| b.detail.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
     }
     let mut estimate = bake::estimate(clip, limits)?;
     for track in &clip.tracks {
@@ -633,7 +634,7 @@ fn export_clip_motion3(
         ));
     }
     let mut estimate = export_estimate(document, clip, limits)?;
-    let curves = clip
+    let mut curves = clip
         .tracks
         .iter()
         .enumerate()
@@ -691,6 +692,30 @@ fn export_clip_motion3(
             })
         })
         .collect::<Result<Vec<_>, MotionProjectError>>()?;
+    // Cubism Framework consumes one contiguous span per target. Preserve the
+    // execution order of curves within a span, including duplicate targets.
+    let group = |curve: &Motion3Curve| match curve.target {
+        MotionTarget::Model => 0,
+        MotionTarget::Parameter => 1,
+        MotionTarget::PartOpacity => 2,
+    };
+    if let Some(index) = curves
+        .windows(2)
+        .position(|pair| group(&pair[0]) > group(&pair[1]))
+    {
+        if clip.has_extensions() {
+            return Err(error(
+                "OPAQUE_CURVE_ORDER_CONFLICT",
+                format!("$.Curves[{}]", index + 1),
+                format!(
+                    "Runtime grouping of tracks {} and {} could invalidate opaque fields",
+                    clip.tracks[index].id,
+                    clip.tracks[index + 1].id
+                ),
+            ));
+        }
+        curves.sort_by_key(group);
+    }
     let events = clip
         .preview_events()
         .map(|event| Motion3Event {
