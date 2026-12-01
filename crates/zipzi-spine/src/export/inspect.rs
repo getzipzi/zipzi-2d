@@ -1,33 +1,153 @@
 use super::*;
-pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
+use std::collections::BTreeSet;
+pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
     let mut issues = Vec::new();
-    let mut add = |id: &str, reason: String| issues.push(format!("{id}: {reason}"));
-    for (ids, reason) in [
-        (doc.glue_order(), "Cubism Glue"),
-        (doc.offscreen_order(), "Offscreen composition"),
-        (doc.binding_order(), "Parameterized mesh keyforms"),
-        (doc.blend_binding_order(), "BlendShape binding"),
-    ] {
-        for id in ids {
-            add(id, reason.into());
+    let mut add = |id: &str, code, reason: String, suggestion| {
+        issues.push(SpineIssue {
+            code,
+            object_id: id.to_owned(),
+            message: reason,
+            suggestion,
+        })
+    };
+    let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
+    let rename = "Give each object in this namespace a unique, nonempty name.";
+    let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
+    for id in doc.mesh_order() {
+        let mesh = doc.mesh(id).unwrap();
+        dependencies.insert(id);
+        let mut parent = mesh.parent();
+        while let Some(t) = doc.transform(parent) {
+            if !dependencies.insert(&t.id) {
+                break;
+            }
+            parent = t.parent();
+        }
+        let mut parent = mesh.part_id.as_str();
+        while let Some(p) = doc.part(parent) {
+            if !dependencies.insert(&p.id) {
+                break;
+            }
+            parent = &p.parent_id;
+        }
+    }
+    let mut consumers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for id in doc.glue_order() {
+        let g = doc.glue(id).unwrap();
+        for axis in g.binding.iter().flat_map(|b| &b.axes) {
+            consumers.entry(&axis.parameter_id).or_default().insert(id);
+        }
+        add(
+            id,
+            "SPINE_GLUE",
+            format!(
+                "Glue '{}' joins {} and {}",
+                g.name,
+                g.mesh_a_id.as_str(),
+                g.mesh_b_id.as_str()
+            ),
+            author,
+        );
+    }
+    for id in doc.offscreen_order() {
+        let o = doc.offscreen(id).unwrap();
+        if dependencies.contains(o.part_id.as_str()) {
+            add(
+                id,
+                "SPINE_OFFSCREEN",
+                format!("Offscreen '{}' composites part {}", o.name, o.part_id),
+                author,
+            );
+        }
+    }
+    for id in doc.binding_order() {
+        let b = doc.binding(id).unwrap();
+        for axis in &b.axes {
+            consumers.entry(&axis.parameter_id).or_default().insert(id);
+        }
+        add(
+            id,
+            "SPINE_MESH_KEYFORMS",
+            format!("Parameter keyforms drive mesh {}", b.mesh_id),
+            author,
+        );
+    }
+    for id in doc.blend_binding_order() {
+        let b = doc.blend_binding(id).unwrap();
+        if dependencies.contains(b.target_id.as_str()) {
+            if let Some(table) = doc.blend_key_table(&b.key_table_id) {
+                consumers.entry(&table.parameter_id).or_default().insert(id);
+            }
+            add(
+                id,
+                "SPINE_BLEND_SHAPE",
+                format!("BlendShape drives {}", b.target_id),
+                author,
+            );
         }
     }
     for id in doc.scene_binding_order() {
         let b = doc.scene_binding(id).unwrap();
-        add(
-            id,
-            format!("Parameter binding drives {}", b.track.target_id()),
-        );
+        if dependencies.contains(b.track.target_id()) {
+            for axis in &b.axes {
+                consumers.entry(&axis.parameter_id).or_default().insert(id);
+            }
+            let parameters: Vec<_> = b.axes.iter().map(|axis| &axis.parameter_id).collect();
+            add(
+                id,
+                "SPINE_PARAMETER_BINDING",
+                format!("Parameters {parameters:?} drive {}", b.track.target_id()),
+                author,
+            );
+        }
+    }
+    for id in doc.expression_order() {
+        for entry in &doc.expression(id).unwrap().entries {
+            if let zipzi_core::document::ExpressionTarget::Resolved { parameter_id } = &entry.target
+            {
+                if let Some(targets) = consumers.get(parameter_id.as_str()) {
+                    add(
+                        &entry.id,
+                        "SPINE_EXPRESSION_DRIVER",
+                        format!("Expression {id} drives {parameter_id} → {targets:?}"),
+                        author,
+                    );
+                }
+            }
+        }
+    }
+    if let Some(physics) = doc.physics() {
+        for rig in physics.data.enabled_settings() {
+            for output in &rig.outputs {
+                if let Some((parameter, targets)) = output
+                    .destination
+                    .parameter_id()
+                    .and_then(|p| consumers.get(p).map(|t| (p, t)))
+                {
+                    add(
+                        &output.id,
+                        "SPINE_PHYSICS_DRIVER",
+                        format!("Physics {} drives {parameter} → {targets:?}", rig.id),
+                        author,
+                    );
+                }
+            }
+        }
     }
     for id in doc.mesh_order() {
         let m = doc.mesh(id).unwrap();
         if let Some(t) = doc.transform(m.parent()) {
             add(
                 id,
+                "SPINE_DEFORMER_PARENT",
                 format!(
-                    "Mesh '{}' depends on deformer '{}' ({})",
-                    m.name, t.name, t.id
+                    "Mesh '{}' depends on {:?} deformer '{}' ({})",
+                    m.name,
+                    t.kind(),
+                    t.name,
+                    t.id
                 ),
+                author,
             );
         }
         if !m.masks.is_empty()
@@ -35,27 +155,44 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
             || m.raw_blend_mode.is_some()
             || m.appearance.screen != [0.; 3]
         {
-            add(id, "Mask, screen color or extended blend mode".into());
+            add(
+                id,
+                "SPINE_APPEARANCE",
+                "Mask, screen color or extended blend mode".into(),
+                author,
+            );
         }
         if !m
             .texture_asset_id
             .resolved_id()
             .is_some_and(|id| doc.has_image_content(id))
         {
-            add(id, "Missing texture image".into());
+            add(
+                id,
+                "SPINE_MISSING_IMAGE",
+                "Missing texture image".into(),
+                "Assign a resolved image to this mesh.",
+            );
         }
         if let Some((s, memb)) = doc.slot_member(id) {
             if memb.sequence().is_some() || memb.timeline_source().is_some() {
-                add(id, "Sequence or linked timeline".into());
+                add(
+                    id,
+                    "SPINE_ATTACHMENT_TIMELINE",
+                    "Sequence or linked timeline".into(),
+                    "Use independent attachments with editable timelines.",
+                );
             }
             if m.skinning.is_none() && m.parent() != s.bone_id {
                 add(
                     id,
+                    "SPINE_RIGID_SLOT_PARENT",
                     format!(
                         "Rigid geometry parent '{}' differs from slot bone {}",
                         m.parent(),
                         s.bone_id
                     ),
+                    "Place the rigid mesh on the same bone as its slot.",
                 );
             }
         }
@@ -63,7 +200,12 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
             let mut p = Some(part);
             while let Some(part) = p {
                 if !part.enabled {
-                    add(id, format!("Disabled parent part {}", part.id));
+                    add(
+                        id,
+                        "SPINE_DISABLED_PART",
+                        format!("Disabled parent part {}", part.id),
+                        "Enable the part or set static opacity on its meshes.",
+                    );
                     break;
                 }
                 p = doc.part(&part.parent_id);
@@ -74,7 +216,12 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
     for id in doc.slot_order() {
         let s = doc.slot(id).unwrap();
         if let Some(other) = names.insert(s.name.clone(), id) {
-            add(id, format!("Duplicate slot name with {other}"));
+            add(
+                id,
+                "SPINE_NAME_COLLISION",
+                format!("Duplicate slot name with {other}"),
+                rename,
+            );
         }
         let mut modes = s
             .members
@@ -83,11 +230,21 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
             .map(|m| m.blend_mode);
         if let Some(mode) = modes.next() {
             if modes.any(|m| mode != m) {
-                add(id, "Slot members require different blend modes".into());
+                add(
+                    id,
+                    "SPINE_SLOT_BLEND",
+                    "Slot members require different blend modes".into(),
+                    "Use a shared blend mode or separate slots.",
+                );
             }
         }
         if s.legacy_attachment_ties && s.members.len() > 1 {
-            add(id, "Attachment selection can change draw order ties".into());
+            add(
+                id,
+                "SPINE_SLOT_ORDER_TIE",
+                "Attachment selection can change draw order ties".into(),
+                "Give the slot a distinct drawing priority.",
+            );
         }
     }
     for id in doc
@@ -102,7 +259,12 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
             m.name.clone()
         };
         if let Some(other) = names.insert(name, id) {
-            add(id, format!("Duplicate generated slot name with {other}"));
+            add(
+                id,
+                "SPINE_NAME_COLLISION",
+                format!("Duplicate generated slot name with {other}"),
+                rename,
+            );
         }
     }
     if let Some(rig) = doc.rig() {
@@ -111,11 +273,21 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
             .iter()
             .any(|s| Some(s) != rig.default_skin_id.as_ref())
         {
-            add(doc.id(), "Setup skin stack changes default fallback".into());
+            add(
+                doc.id(),
+                "SPINE_SETUP_SKINS",
+                "Setup skin stack changes default fallback".into(),
+                "Choose the default skin as the only setup skin.",
+            );
         }
         for skin in &rig.skins {
             if skin.name == "default" && rig.default_skin_id.as_ref() != Some(&skin.id) {
-                add(&skin.id, "Named skin collides with the default skin".into());
+                add(
+                    &skin.id,
+                    "SPINE_NAME_COLLISION",
+                    "Named skin collides with the default skin".into(),
+                    rename,
+                );
             }
         }
     }
@@ -124,21 +296,94 @@ pub(super) fn check(doc: &DocumentState) -> Result<(), Status> {
         for t in &clip.tracks {
             add(
                 &t.id,
+                "SPINE_MOTION_CURVE",
                 format!(
                     "Motion '{}' ({id}) has a Cubism curve {:?}",
                     clip.name, t.target
                 ),
+                author,
             );
         }
     }
     if let Some(p) = doc.pose() {
-        if !p.groups.is_empty() {
-            add(&p.id, "Cubism part Pose requires runtime evaluation".into());
+        use zipzi_core::document::PosePartRef;
+        for entry in p.groups.iter().flat_map(|g| &g.entries) {
+            for target in std::iter::once(&entry.part).chain(
+                entry
+                    .links
+                    .iter()
+                    .flat_map(|links| links.iter().map(|l| &l.target)),
+            ) {
+                if let PosePartRef::Resolved { part_id } = target {
+                    if dependencies.contains(part_id.as_str()) {
+                        add(
+                            &entry.id,
+                            "SPINE_PART_POSE",
+                            format!("Pose {} controls exported part {part_id}", p.id),
+                            author,
+                        );
+                    }
+                }
+            }
         }
     }
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(Status::error("SPINE_NOT_REPRESENTABLE", issues.join("\n")))
+    let mut check_names = |objects: Vec<(&str, &str)>, kind: &str| {
+        let mut names = HashMap::new();
+        for (id, name) in objects {
+            if name.trim().is_empty() {
+                add(id, "SPINE_EMPTY_NAME", format!("Unnamed {kind}"), rename);
+            }
+            if let Some(other) = names.insert(name, id) {
+                add(
+                    id,
+                    "SPINE_NAME_COLLISION",
+                    format!("{kind} '{name}' shares its name with {other}"),
+                    rename,
+                );
+            }
+        }
+    };
+    if let Some(rig) = doc.rig() {
+        check_names(
+            rig.bones
+                .iter()
+                .map(|b| (b.id.as_str(), b.name.as_str()))
+                .collect(),
+            "Bone",
+        );
+        check_names(
+            rig.skins
+                .iter()
+                .map(|b| (b.id.as_str(), b.name.as_str()))
+                .collect(),
+            "Skin",
+        );
+        for s in &rig.slots {
+            check_names(
+                s.placeholders
+                    .iter()
+                    .map(|p| (p.id.as_str(), p.name.as_str()))
+                    .collect(),
+                "Slot placeholder",
+            );
+        }
+        for kind in ["ik", "transform", "path", "physics"] {
+            check_names(
+                rig.constraints
+                    .iter()
+                    .filter(|c| constraints::kind(&c.kind) == kind)
+                    .map(|c| (c.id.as_str(), c.name.as_str()))
+                    .collect(),
+                kind,
+            );
+        }
     }
+    check_names(
+        doc.motion_order()
+            .iter()
+            .map(|id| (id.as_str(), doc.motion(id).unwrap().name.as_str()))
+            .collect(),
+        "Motion",
+    );
+    issues
 }

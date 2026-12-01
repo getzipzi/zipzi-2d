@@ -1133,6 +1133,7 @@ merge_spine_slots = "合并只有一个网格的 Spine 插槽"
 merge_spine_hint = "下次导入 Spine 时，如果移除插槽能保留外观和动画，就将它唯一的网格直接放到骨骼下。"
 
 [transfer]
+spine_issues = "Spine 导出需要修改"
 psd_hint = "按默认参数姿态导出，每个 ArtMesh 为一个栅格图层。不包含绑定与动画；不支持的效果会在导出后提示。"
 settings = "导出设置"
 continue = "继续"

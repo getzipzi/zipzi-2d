@@ -13,6 +13,31 @@ use zipzi_core::{
     BlendMode, DrawableFrame, Status,
 };
 
+#[derive(Clone, Debug)]
+pub struct SpineIssue {
+    pub code: &'static str,
+    pub object_id: String,
+    pub message: String,
+    pub suggestion: &'static str,
+}
+impl SpineIssue {
+    pub fn status(issues: &[Self]) -> Status {
+        Status::error(
+            "SPINE_NOT_REPRESENTABLE",
+            issues
+                .iter()
+                .map(|issue| {
+                    format!(
+                        "{} · {} ({}). {}",
+                        issue.code, issue.message, issue.object_id, issue.suggestion
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+}
+
 pub struct SpineExport {
     pub skeleton: String,
     pub atlas: String,
@@ -97,7 +122,34 @@ impl Mapping<'_> {
 }
 
 pub fn build(doc: &DocumentState) -> Result<SpineExport, Status> {
-    inspect::check(doc)?;
+    plan(doc).map_err(|issues| SpineIssue::status(&issues))
+}
+
+/// Validate every native dependency before resolving pixels or publishing.
+pub fn plan(doc: &DocumentState) -> Result<SpineExport, Vec<SpineIssue>> {
+    let issues = inspect::collect(doc);
+    if !issues.is_empty() {
+        return Err(issues);
+    }
+    encode(doc).map_err(|e| vec![SpineIssue::encoding(doc.id(), e)])
+}
+
+impl SpineIssue {
+    fn encoding(fallback: &str, status: Status) -> Self {
+        let (id, detail) = status
+            .message
+            .split_once(": ")
+            .unwrap_or((fallback, &status.message));
+        Self {
+            code: "SPINE_ENCODING",
+            object_id: id.into(),
+            message: detail.into(),
+            suggestion: "Adjust the indicated geometry or timeline and export again.",
+        }
+    }
+}
+
+fn encode(doc: &DocumentState) -> Result<SpineExport, Status> {
     let empty = Skeleton::default();
     let rig = doc.rig().unwrap_or(&empty);
     let roots: Vec<_> = rig.bones.iter().filter(|b| b.parent_id.is_none()).collect();

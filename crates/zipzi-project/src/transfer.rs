@@ -26,7 +26,9 @@ pub struct TransferSnapshot {
     document: DocumentState,
     resources: crate::ResourceView,
     protected_paths: Vec<PathBuf>,
-    spine: std::sync::OnceLock<Result<zipzi_spine::export::SpineExport, Status>>,
+    spine: std::sync::OnceLock<
+        Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>>,
+    >,
 }
 fn codec(e: zipzi_cmo3::Cmo3Error) -> Status {
     Status::error(
@@ -124,10 +126,18 @@ impl TransferSnapshot {
         &self.document
     }
     fn spine(&self) -> Result<&zipzi_spine::export::SpineExport, Status> {
-        self.spine
-            .get_or_init(|| zipzi_spine::export::build(&self.document))
+        self.spine_plan()
             .as_ref()
-            .map_err(Clone::clone)
+            .map_err(|issues| zipzi_spine::export::SpineIssue::status(issues))
+    }
+    fn spine_plan(
+        &self,
+    ) -> &Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>> {
+        self.spine
+            .get_or_init(|| zipzi_spine::export::plan(&self.document))
+    }
+    pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
+        self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
     }
     pub fn inspect_cubism(&self) -> Result<zipzi_cmo3::Cmo3Report, Status> {
         let doc = &self.document;

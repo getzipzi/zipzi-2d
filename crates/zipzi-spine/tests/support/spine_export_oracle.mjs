@@ -48,6 +48,10 @@ assert.equal(actors[0].data.animations[0].duration,actors[1].data.animations[0].
 for (const actor of actors) actor.state.setAnimation(0, "move", false);
 for (let frame = 0; frame <= 60; frame++) {
     for (const {skeleton,state} of actors) {
+        if (frame === 20 || frame === 40) {
+            skeleton.setSkin(frame === 20 ? "alternate" : "default");
+            skeleton.setupPoseSlots();
+        }
         const dt = frame ? 1/60 : 0;
         skeleton.update(dt);
         state.update(dt);

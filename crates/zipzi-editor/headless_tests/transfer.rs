@@ -284,3 +284,40 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
         reopened.bone_order()[0]
     );
 }
+
+#[gpui_kit::test]
+fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppContext) {
+    let (document, assets) = super::document_fixture::sample_document_with_binding(true).unwrap();
+    let snapshot = document.transfer_snapshot().unwrap();
+    let row = snapshot
+        .spine_issues()
+        .iter()
+        .position(|d| d.code == "SPINE_MESH_KEYFORMS")
+        .unwrap();
+    let target = snapshot.spine_issues()[row].object_id.clone();
+    let harness = super::setup_with_document(cx, document, assets);
+    open(&harness, CommandId::ExportSpine, cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("spine-export-issues").visible());
+        window.click(
+            gpui_kit::SharedString::from(format!("spine-export-issue-{row}")),
+            cx,
+        );
+    })
+    .unwrap();
+    settle(cx);
+    harness.view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.editor
+                .document()
+                .unwrap()
+                .context()
+                .inspected
+                .as_ref()
+                .unwrap()
+                .id,
+            target
+        );
+    });
+}

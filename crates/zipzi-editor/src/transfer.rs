@@ -1,5 +1,6 @@
 //! Per-format settings followed by the native save panel.
 use super::*;
+use gpui_kit::component::WindowExt;
 use std::path::PathBuf;
 use zipzi_editor_core::{
     Command, CommandId, DocumentId, TransferFormat, TransferPublishOptions, TransferSnapshot,
@@ -24,25 +25,9 @@ impl EditorView {
         }
         self.animation_anchor = None;
         if command.id == CommandId::ExportSpine {
-            let result = self
-                .editor
-                .document()
-                .unwrap()
-                .transfer_snapshot()
-                .and_then(|snapshot| {
-                    snapshot.check_export(TransferFormat::Spine, false)?;
-                    Ok(snapshot)
-                });
-            match result {
-                Ok(snapshot) => self.pick_export(
-                    id,
-                    TransferFormat::Spine,
-                    snapshot,
-                    Default::default(),
-                    window,
-                    cx,
-                ),
-                Err(e) => self.set_edit_error(e.to_string(), cx),
+            match self.editor.document().unwrap().transfer_snapshot() {
+                Ok(snapshot) => self.review_spine_export(id, snapshot, window, cx),
+                Err(error) => self.set_edit_error(error.to_string(), cx),
             }
             return;
         }
@@ -62,6 +47,104 @@ impl EditorView {
             }
         });
     }
+    fn review_spine_export(
+        &mut self,
+        document: DocumentId,
+        snapshot: TransferSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if snapshot.spine_issues().is_empty() {
+            self.pick_export(
+                document,
+                TransferFormat::Spine,
+                snapshot,
+                Default::default(),
+                window,
+                cx,
+            );
+            return;
+        }
+        let index = self.editor.document().unwrap().object_index();
+        let issues: Vec<_> = snapshot
+            .spine_issues()
+            .iter()
+            .map(|issue| {
+                let object = index
+                    .objects
+                    .iter()
+                    .find(|o| o.reference.id == issue.object_id)
+                    .map(|o| o.reference.clone());
+                (
+                    object,
+                    format!("{} · {} ({})", issue.code, issue.message, issue.object_id),
+                    issue.suggestion,
+                )
+            })
+            .collect();
+        let owner = cx.weak_entity();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let mut list = div()
+                .id("spine-export-issues")
+                .test_support()
+                .overflow_y_scroll()
+                .max_h(crate::ui::compact::scaled(420., cx))
+                .flex()
+                .flex_col()
+                .gap_3();
+            for (i, (object, message, suggestion)) in issues.iter().enumerate() {
+                let row = div()
+                    .id(gpui_kit::SharedString::from(format!(
+                        "spine-export-issue-{i}"
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .child(message.clone())
+                    .child(*suggestion);
+                if let Some(object) = object {
+                    let object = object.clone();
+                    let owner = owner.clone();
+                    list = list.child(row.cursor_pointer().on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        if let Some(owner) = owner.upgrade() {
+                            owner.update(cx, |view, cx| {
+                                if view.editor.active_id() != Some(document) {
+                                    return;
+                                }
+                                let result = view.inspect_authoring_object(
+                                    document,
+                                    object.clone(),
+                                    false,
+                                    window,
+                                    cx,
+                                );
+                                if result.is_ok() {
+                                    view.defer_authoring_location(
+                                        document,
+                                        object.clone(),
+                                        None,
+                                        false,
+                                        true,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                view.complete_edit(result, cx);
+                            });
+                        }
+                    }));
+                } else {
+                    list = list.child(row);
+                }
+            }
+            dialog
+                .title(t!("transfer.spine_issues"))
+                .width(crate::ui::compact::scaled(620., cx))
+                .child(list)
+        });
+    }
+
     pub(crate) fn pick_export(
         &mut self,
         id: DocumentId,

@@ -1,4 +1,5 @@
 use std::{fs, path::Path};
+use zipzi_core::BindingAxisEditing;
 
 use serde_json::{json, Value};
 use zipzi_animation::{MotionEditingPreview, MotionPreview};
@@ -824,6 +825,57 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     assert_eq!(before.name, after.name);
     assert_eq!(before.duration, after.duration);
     assert_eq!(before.events[0].skeletal, after.events[0].skeletal);
+    let uid = || uuid::Uuid::new_v4().to_string();
+    let mut edit = saved.document.builder();
+    let parameter = uid();
+    edit.create_parameter(zipzi_core::Parameter {
+        id: parameter.clone(),
+        name: "Draft".into(),
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let draft = edit.freeze().unwrap().state;
+    let checked =
+        |document| TransferSnapshot::new(document, saved.resources.clone(), vec![]).unwrap();
+    assert!(checked(draft.clone()).spine_issues().is_empty());
+    let bone = &draft.rig().unwrap().bones[0];
+    let axis = zipzi_core::BindingAxis::new(&parameter, vec![0., 1.]);
+    let binding = uid();
+    let mut edit = draft.builder();
+    let keyforms = axis
+        .samples
+        .iter()
+        .map(|s| zipzi_core::BoneKeyform {
+            samples: vec![s.id.clone()],
+            local: bone.setup,
+            ..Default::default()
+        })
+        .collect();
+    edit.create_scene_binding(zipzi_core::SceneBinding {
+        id: binding.clone(),
+        axes: vec![axis],
+        track: zipzi_core::SceneTrack::Bone {
+            target_id: bone.id.clone(),
+            keyforms,
+        },
+    })
+    .unwrap();
+    let blocked = checked(edit.freeze().unwrap().state);
+    assert!(blocked
+        .spine_issues()
+        .iter()
+        .any(|d| d.code == "SPINE_PARAMETER_BINDING"
+            && d.object_id == binding
+            && d.message.contains(&bone.id)));
+    assert_eq!(
+        blocked
+            .publish(TransferFormat::Spine, &output)
+            .unwrap_err()
+            .code,
+        "SPINE_NOT_REPRESENTABLE"
+    );
+    assert_eq!(read("skeleton.json"), original);
     fs::write(output.join("notes.txt"), "keep").unwrap();
     assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
     assert_eq!(original, read("skeleton.json"));
@@ -863,7 +915,24 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
     let sprite = &mut actor["skins"][0]["attachments"]["sprite"]["tile"];
     *sprite = json!({"type":"mesh","path":"tile","uvs":[0,0,1.5,0,0,1],"triangles":[0,1,2],"hull":3,
         "vertices":[2,0,14,4,0.25,4,2,4,0.75,1,4,3,4,1,1,4,2,5,1]});
+    actor["bones"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"forearm","parent":"aim","x":5,"length":3}));
+    actor["constraints"][2]["bones"] = json!(["aim", "forearm"]);
+    let mut alternate = actor["skins"][0]["attachments"]["guide"]["line"].clone();
+    alternate["vertices"][3] = json!(4.);
+    alternate["vertices"][8] = json!(4.);
+    actor["skins"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"alternate","attachments":{"guide":{"line":alternate}}}));
     let motion = &mut actor["animations"]["move"];
+    motion["ik"] = json!({"point":[{"mix":0.2,"softness":0.2},{"time":1,"mix":0.9,"softness":0.8,"bendPositive":false}]});
+    motion["transform"] =
+        json!({"copytip":[{"mixX":0.5,"mixY":0.3},{"time":1,"mixX":0.8,"mixY":0.9}]});
+    motion["path"] = json!({"follow":{"position":[{"value":0.2},{"time":1,"value":0.8}]}});
+    motion["physics"]["lag"]["wind"] = json!([{"value":0.1},{"time":1,"value":0.7}]);
     motion["attachments"] =
         json!({"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[0,2,1,3]}]}}}});
     motion["slots"] = json!({"sprite":{"rgba":[{"color":"ff0000ff"},{"time":1,"color":"00ff00ff"}],"attachment":[{"name":"tile"},{"time":0.25},{"time":0.5,"name":"tile"}]}});
