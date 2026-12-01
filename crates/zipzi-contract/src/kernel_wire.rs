@@ -61,6 +61,11 @@ pub enum Query {
     MeshPlacement {
         mesh: String,
     },
+    /// Read the ordered sibling IDs for a row in the selected hierarchy.
+    HierarchySiblings {
+        projection: crate::document::HierarchyProjection,
+        id: String,
+    },
     /// Plan referenced texture dimensions and RGBA storage against the current host limit without rendering.
     ObservationTextures {
         #[serde(default)]

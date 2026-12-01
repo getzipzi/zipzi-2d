@@ -58,16 +58,20 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39 and 41 through 43. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 39 and 41 through 44. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v43. New Spine imports store the two Bézier controls for each curved
+Save As atomically write document v44. New Spine imports store the two Bézier controls for each curved
 channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 Mesh fields formerly inside `properties`
 and document fields formerly inside `animation_assets` now sit directly on their
 owning records. Each BlendShape binding stores a `keyforms` array whose element
 type is selected by `target_kind`. Opening v22–v38 reads the grouped layouts.
+
+Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
+Part and Deformer order can include Bones interleaved with scene objects.
+Bone Tree order is stored in `hierarchy_order.skeleton` and leaves Slot draw priorities intact.
 
 Document v43 stores all motion tracks in one `tracks` array. Each record has a
 `kind` and a stable `id`. Target-keyed records carry the target ID directly.

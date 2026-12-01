@@ -91,6 +91,7 @@ impl Model<'_> {
                         .chain(self.transform_order())
                         .chain(self.mesh_order())
                         .chain(self.offscreen_order())
+                        .filter(|id| self.scene_organization_owner(id).is_some())
                         .filter(|id| seen.insert(id.as_str()));
                     for id in ranked {
                         let owner = self

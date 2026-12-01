@@ -1144,6 +1144,8 @@ stabilize = "チェーンを安定させる"
 rename_group = "グループ名を変更"
 
 [authoring]
+duplicate_bone_chain = "ボーンチェーンを複製"
+dissolve_bone = "ボーンを削除して子を繰り上げ"
 bone_parent = "ボーンの親を変更"
 bone_parent_preview = "%{old} → %{new}"
 bone_parent_pose_notice = "セットアップ姿勢を維持します。パラメータやモーションの姿勢は変わる場合があります。"

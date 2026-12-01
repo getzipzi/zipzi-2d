@@ -53,6 +53,17 @@ impl DocumentBuilder {
         self.content.expressions.insert(asset.id.clone(), asset);
     }
     pub(super) fn clear_owned_editor_objects(&mut self, removed: &[String]) {
+        if !removed.is_empty()
+            && self
+                .hierarchy_order()
+                .skeleton
+                .iter()
+                .any(|id| removed.contains(id))
+        {
+            self.hierarchy_order_mut()
+                .skeleton
+                .retain(|id| !removed.contains(id));
+        }
         if removed
             .iter()
             .any(|id| self.editor_state().objects.contains_key(id))

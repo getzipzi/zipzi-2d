@@ -31,6 +31,32 @@ impl Commands<'_> {
                     this.create_bone(part_id, bone)?;
                     Some(id)
                 }
+                Command::ReorderSiblings {
+                    projection,
+                    ids,
+                    anchor,
+                    after,
+                } => {
+                    this.reorder_siblings(projection, &ids, &anchor, after)?;
+                    None
+                }
+                Command::DuplicateBoneSubtree { id } => Some(this.duplicate_bone_subtree(&id)?),
+                Command::MoveBoneSubtree {
+                    id,
+                    part_id,
+                    parent,
+                } => {
+                    this.move_bone_subtree(&id, part_id, parent)?;
+                    None
+                }
+                Command::DissolveBone { id } => {
+                    this.dissolve_bone(&id, limits, control)?;
+                    None
+                }
+                Command::ReparentBone { id, parent } => {
+                    this.reparent_bone(&id, parent)?;
+                    None
+                }
                 Command::PutBone { bone, display } => {
                     this.set_bone_properties(bone, display)?;
                     None

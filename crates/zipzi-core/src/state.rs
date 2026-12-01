@@ -34,7 +34,10 @@ pub use crate::model_validation::conversion::{
 mod cost;
 pub(crate) use cost::{expression_entries_bytes, scene_payload};
 mod attachments;
+mod bone_subtrees;
 mod bones;
+mod hierarchy;
+pub use hierarchy::HierarchyLayout;
 mod domains;
 mod expressions;
 mod frame_payload;

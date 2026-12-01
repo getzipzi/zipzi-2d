@@ -455,6 +455,32 @@ pub enum Command {
     Rig {
         edit: crate::authoring::RigEdit,
     },
+    /// Move siblings before or after an anchor in one palette. Same-kind moves keep other kinds in their slots.
+    ReorderSiblings {
+        projection: crate::document::HierarchyProjection,
+        ids: Vec<String>,
+        anchor: String,
+        after: bool,
+    },
+    /// Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    ReparentBone {
+        id: String,
+        parent: Option<String>,
+    },
+    /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+    DuplicateBoneSubtree {
+        id: String,
+    },
+    /// Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    MoveBoneSubtree {
+        id: String,
+        part_id: PartId,
+        parent: Option<String>,
+    },
+    /// Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.
+    DissolveBone {
+        id: String,
+    },
 }
 
 /// Allocated identity returned by creation; all writes remain in the same Draft.

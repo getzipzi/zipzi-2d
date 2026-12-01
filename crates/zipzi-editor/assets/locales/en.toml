@@ -1226,6 +1226,8 @@ stabilize = "Settle chain"
 rename_group = "Rename group"
 
 [authoring]
+duplicate_bone_chain = "Duplicate bone chain"
+dissolve_bone = "Delete bone and promote children"
 bone_parent = "Change Bone Parent"
 bone_parent_preview = "%{old} → %{new}"
 bone_parent_pose_notice = "The setup pose is preserved. Parameter and motion poses may change."

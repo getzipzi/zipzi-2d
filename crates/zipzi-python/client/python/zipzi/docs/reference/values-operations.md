@@ -73,6 +73,7 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
+- [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings)
 - [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures)
 - [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata)
 - [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects)
@@ -1050,7 +1051,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1095,6 +1096,23 @@ Read a Mesh's Part, typed space parent and optional Slot without its geometry.
 | `mesh` | `str` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryhierarchysiblings"></a>
+
+## zipzi.values.QueryHierarchySiblings
+
+```python
+class QueryHierarchySiblings(Query)
+```
+
+Read the ordered sibling IDs for a row in the selected hierarchy.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `projection` | `organization.HierarchyProjection` | Required |  |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.HierarchyProjection](values-organization.md#zipzi-values-hierarchyprojection), [zipzi.values.Query](values-operations.md#zipzi-values-query)
 
 <a id="zipzi-values-queryobservationtextures"></a>
 

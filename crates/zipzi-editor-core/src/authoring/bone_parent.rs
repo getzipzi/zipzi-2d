@@ -160,3 +160,57 @@ impl crate::Editor {
             .execute_authoring(|document| document.execute_bone_reparent(plan))
     }
 }
+
+impl crate::Editor {
+    pub fn duplicate_bone_subtree(
+        &mut self,
+        document: crate::DocumentId,
+        id: &str,
+    ) -> Result<OperationResult> {
+        self.edit_bone_subtree(document, "Duplicate bone chain", |commands| {
+            commands.duplicate_bone_subtree(id).map(Some)
+        })
+    }
+
+    pub fn dissolve_bone(
+        &mut self,
+        document: crate::DocumentId,
+        id: &str,
+    ) -> Result<OperationResult> {
+        self.edit_bone_subtree(document, "Dissolve bone", |commands| {
+            commands.dissolve_bone(id, Default::default(), &Default::default())?;
+            Ok(None)
+        })
+    }
+
+    fn edit_bone_subtree(
+        &mut self,
+        document: crate::DocumentId,
+        label: &str,
+        apply: impl FnOnce(
+            &mut zipzi_sdk::Commands<'_>,
+        ) -> std::result::Result<Option<String>, zipzi_core::Status>,
+    ) -> Result<OperationResult> {
+        self.ensure_authoring_target(document, label)?;
+        ensure!(
+            self.editing_context() == Some(crate::EditingContext::Modeling),
+            "Modeling context changed"
+        );
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|document| {
+                document.ensure_authoring_idle()?;
+                let plan = EditPreview::prepare(&document.session, label, None, apply)?;
+                let receipt = plan.publish(&mut document.session)?;
+                document.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+                document.context.reconcile(&document.object_index());
+                let mut result = document.authoring_result(receipt);
+                if let Some(id) = &plan.outcome {
+                    result
+                        .suggested_selection
+                        .push(ObjectRef::new(ObjectKind::Bone, id));
+                }
+                Ok(result)
+            })
+    }
+}

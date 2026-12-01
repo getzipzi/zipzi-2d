@@ -509,6 +509,60 @@ class Lifecycle:
                 self.assertEqual(len(value['frames']), 2)
                 self.assertIsNotNone(value['frames'][1]['animation'])
 
+    def test_hierarchy_siblings_and_bone_parent(self):
+        part, root, first, second = (str(uuid4()) for _ in range(4))
+        setup = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
+        def bone(id, name, parent=None):
+            return v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                id=id, name=name, length=1, parent_id=parent, inherit=v.Inherit.NORMAL, setup=setup))
+        query = v.QueryHierarchySiblings(projection=v.HierarchyProjection.BONE, id=first)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft("Bone tree") as draft:
+                draft.apply(v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name="Actor",
+                            parent_id="", enabled=True, draw_order=0)), bone(root, "Root"),
+                            bone(second, "Finger10", root), bone(first, "Finger2", root))
+                self.assertEqual(draft.query(query).value, (first, second))
+                draft.apply(v.CommandReorderSiblings(projection=query.projection, ids=(second,),
+                                                     anchor=first, after=False))
+            self.assertEqual(session.query(query).value, (second, first))
+            with session.draft("Change parent") as draft:
+                draft.apply(v.CommandReparentBone(id=second, parent=None))
+            self.assertEqual(session.query(query).value, (first,))
+            session.undo()
+            self.assertEqual(session.query(query).value, (second, first))
+
+    def test_bone_subtree_commands(self):
+        source, target, root, middle, tip = (str(uuid4()) for _ in range(5))
+        setup = v.BoneLocal(x=2, y=3, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
+        def part(id):
+            return v.CommandCreatePart(value=v.Part(id=id, runtime_id=id, name=id,
+                                                    parent_id="", enabled=True, draw_order=0))
+        def bone(id, parent):
+            return v.CommandCreateBone(part_id=v.PartId(value=source), bone=v.Bone(
+                id=id, name=id, length=1, parent_id=parent, inherit=v.Inherit.NORMAL, setup=setup))
+        def siblings(id, projection=v.HierarchyProjection.BONE):
+            return v.QueryHierarchySiblings(projection=projection, id=id)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft("Two parts and a chain") as draft:
+                draft.apply(part(source), part(target), bone(root, None), bone(middle, root), bone(tip, middle))
+            with session.draft("Duplicate branch") as draft:
+                copy = draft.apply(v.CommandDuplicateBoneSubtree(id=middle))[0]["created"]
+                self.assertEqual(set(draft.query(siblings(middle)).value), {middle, copy})
+                added = set(draft.query(siblings(root, v.HierarchyProjection.PART)).value) - {root, middle, tip, copy}
+                self.assertEqual(len(added), 1)
+                copied_tip, = added
+            with session.draft("Move copied chain") as draft:
+                draft.apply(v.CommandMoveBoneSubtree(id=copy, part_id=v.PartId(value=target)))
+                self.assertEqual(set(draft.query(siblings(copy, v.HierarchyProjection.PART)).value), {copy, copied_tip})
+            with session.draft("Promote child") as draft:
+                draft.apply(v.CommandDissolveBone(id=middle))
+                self.assertEqual(draft.query(siblings(tip)).value, (tip,))
+                self.assertEqual(set(draft.query(siblings(root, v.HierarchyProjection.PART)).value), {root, tip})
+            session.undo()
+            self.assertEqual(set(session.query(siblings(root, v.HierarchyProjection.PART)).value), {root, middle, tip})
+
     def test_mesh_creation_targets_and_slot_membership(self):
         import json
         from zipzi.docs.recipes import create_mesh_under

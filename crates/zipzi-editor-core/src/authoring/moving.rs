@@ -18,6 +18,18 @@ pub enum PaletteProjection {
     Skeleton,
 }
 
+impl PaletteProjection {
+    pub(crate) fn hierarchy(self) -> Option<zipzi_contract::document::HierarchyProjection> {
+        use zipzi_contract::document::HierarchyProjection as H;
+        match self {
+            Self::Organization => Some(H::Part),
+            Self::Deformation => Some(H::Deformer),
+            Self::Skeleton => Some(H::Bone),
+            Self::Parameters => None,
+        }
+    }
+}
+
 /// Lightweight destination metadata; a host plans only the chosen destination.
 /// `None` denotes the projection root and has an empty, host-localized path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,14 +64,16 @@ pub(super) enum MovePlan {
         plan: crate::EditPreview<zipzi_core::state::SceneOutcome>,
         preview_revision: u64,
     },
-    Steps(super::stepping::PaletteStepsPlan),
+    BoneParent(crate::BoneReparentPlan),
+    PaletteEdit(crate::EditPreview<()>),
 }
 impl PaletteMovePlan {
     pub(crate) fn source_version(&self) -> zipzi_sdk::Version {
         match &self.0 {
             MovePlan::Scene(plan) | MovePlan::Reparent { plan, .. } => plan.version(),
             MovePlan::Organization(plan) => plan.version(),
-            MovePlan::Steps(plan) => plan.version(),
+            MovePlan::BoneParent(plan) => plan.version(),
+            MovePlan::PaletteEdit(plan) => plan.version(),
         }
     }
     pub fn is_noop(&self) -> bool {
@@ -67,7 +81,8 @@ impl PaletteMovePlan {
             MovePlan::Organization(plan) => plan.is_noop(),
             MovePlan::Scene(plan) => plan.is_noop(),
             MovePlan::Reparent { plan, .. } => plan.is_noop(),
-            MovePlan::Steps(plan) => plan.is_noop(),
+            MovePlan::BoneParent(plan) => plan.is_noop(),
+            MovePlan::PaletteEdit(plan) => plan.is_noop(),
         }
     }
 }
@@ -100,10 +115,37 @@ impl Document {
             _ => false,
         }
     }
+    fn sibling_projection(
+        &self,
+        request: &PaletteMove,
+    ) -> Option<zipzi_contract::document::HierarchyProjection> {
+        if request.position == PalettePosition::Inside {
+            return None;
+        }
+        let projection = request.projection.hierarchy()?;
+        let anchor = request.target.as_ref()?;
+        if !request
+            .sources
+            .iter()
+            .chain(std::iter::once(anchor))
+            .all(|object| object.kind != ObjectKind::DrawOrderGroup)
+        {
+            // A drawing-group role can share its Part's persistent ID.
+            return None;
+        }
+        let model = self.model();
+        let layout = model.hierarchy_layout(projection);
+        request
+            .sources
+            .iter()
+            .all(|s| layout.are_siblings(&s.id, &anchor.id))
+            .then_some(projection)
+    }
+
     fn validate_move_objects(&self, request: &PaletteMove) -> Result<()> {
         ensure!(
             request.projection != PaletteProjection::Skeleton,
-            "Bone Tree sorting is unavailable"
+            "Choose siblings under the same Bone Tree parent"
         );
         for source in &request.sources {
             self.organization_authoring_capabilities(source)?;
@@ -146,6 +188,11 @@ impl Document {
         &self,
         request: &PaletteMove,
     ) -> Result<Option<zipzi_core::document::ReparentSupport>> {
+        if request.projection != PaletteProjection::Deformation
+            || self.sibling_projection(request).is_some()
+        {
+            return Ok(None);
+        }
         let Some(edit) = self.palette_deformation_reparent(request)? else {
             return Ok(None);
         };
@@ -274,6 +321,65 @@ impl Document {
             .sources
             .first()
             .ok_or_else(|| anyhow!("Select an object first"))?;
+        if let Some(projection) = self.sibling_projection(&request) {
+            let anchor = request.target.as_ref().unwrap();
+            let index = self.object_index();
+            ensure!(
+                index.get(anchor).is_some()
+                    && request.sources.iter().all(|s| index.get(s).is_some()),
+                "Source identity changed"
+            );
+            let ids: Vec<_> = request.sources.iter().map(|s| s.id.clone()).collect();
+            let anchor = anchor.id.clone();
+            let preview =
+                EditPreview::prepare(&self.session, "Reorder siblings", None, |commands| {
+                    commands.reorder_siblings(
+                        projection,
+                        &ids,
+                        &anchor,
+                        request.position == PalettePosition::After,
+                    )
+                })?;
+            return Ok(PaletteMovePlan(MovePlan::PaletteEdit(preview)));
+        }
+        if request.position == PalettePosition::Inside
+            && request.projection.hierarchy().is_some()
+            && matches!(request.sources.as_slice(), [bone] if bone.kind == ObjectKind::Bone)
+        {
+            let model = self.model();
+            let current = model
+                .bone_record(&first.id)
+                .ok_or_else(|| anyhow!("Missing bone"))?;
+            let (part, target) = match (&request.target, request.projection) {
+                (Some(part), PaletteProjection::Organization) if part.kind == ObjectKind::Part => {
+                    (part.id.as_str(), None)
+                }
+                (Some(bone), _) if bone.kind == ObjectKind::Bone => {
+                    let target = model
+                        .bone_record(&bone.id)
+                        .ok_or_else(|| anyhow!("Missing bone"))?;
+                    (target.part_id.as_str(), Some(bone.clone()))
+                }
+                (None, PaletteProjection::Skeleton | PaletteProjection::Deformation) => {
+                    (current.part_id.as_str(), None)
+                }
+                _ => anyhow::bail!("Choose a Part, bone or the model root"),
+            };
+            if current.part_id.as_str() != part {
+                let preview =
+                    EditPreview::prepare(&self.session, "Move bone subtree", None, |commands| {
+                        commands.move_bone_subtree(
+                            &first.id,
+                            part.to_owned().into(),
+                            target.map(|o| o.id),
+                        )
+                    })?;
+                return Ok(PaletteMovePlan(MovePlan::PaletteEdit(preview)));
+            }
+            return Ok(PaletteMovePlan(MovePlan::BoneParent(
+                self.plan_bone_reparent(first.clone(), target)?,
+            )));
+        }
         self.validate_move_objects(&request)?;
         let ids: Vec<_> = request
             .sources
@@ -426,7 +532,8 @@ impl Document {
                 );
                 self.execute_scene_authoring(plan)
             }
-            MovePlan::Steps(plan) => self.execute_palette_steps(plan),
+            MovePlan::BoneParent(plan) => self.execute_bone_reparent(plan),
+            MovePlan::PaletteEdit(plan) => self.execute_palette_edit(plan),
         }
     }
 

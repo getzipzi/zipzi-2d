@@ -8,6 +8,7 @@ Import from `zipzi.values.organization` or `zipzi.values`; both expose the same 
 
 [Shared value methods](value-codec.md)
 
+- [zipzi.values.HierarchyProjection](values-organization.md#zipzi-values-hierarchyprojection)
 - [zipzi.values.OrganizationCollection](values-organization.md#zipzi-values-organizationcollection)
 - [zipzi.values.OrganizationCollectionParameters](values-organization.md#zipzi-values-organizationcollectionparameters)
 - [zipzi.values.OrganizationCollectionParameterGroups](values-organization.md#zipzi-values-organizationcollectionparametergroups)
@@ -25,6 +26,22 @@ Import from `zipzi.values.organization` or `zipzi.values`; both expose the same 
 - [zipzi.values.ReparentEdit](values-organization.md#zipzi-values-reparentedit)
 - [zipzi.values.ReparentPlacement](values-organization.md#zipzi-values-reparentplacement)
 - [zipzi.values.ReparentStrategy](values-organization.md#zipzi-values-reparentstrategy)
+
+<a id="zipzi-values-hierarchyprojection"></a>
+
+## zipzi.values.HierarchyProjection
+
+```python
+class HierarchyProjection(StrEnum)
+```
+
+Hierarchy whose sibling display order is edited independently of drawing and evaluation.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `PART` | `'part'` |  |
+| `DEFORMER` | `'deformer'` |  |
+| `BONE` | `'bone'` |  |
 
 <a id="zipzi-values-organizationcollection"></a>
 

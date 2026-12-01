@@ -7,8 +7,6 @@ use anyhow::{Result, anyhow};
 use std::collections::{HashMap, HashSet};
 use zipzi_contract::document::OrganizationCollection as Collection;
 use zipzi_contract::document::OrganizationEdit;
-use zipzi_contract::document::SceneCollection;
-use zipzi_contract::document::SceneEdit;
 
 #[derive(Debug)]
 pub struct PaletteMovePlanningError(pub(super) zipzi_core::Status);
@@ -27,109 +25,10 @@ fn failure(status: zipzi_core::Status) -> anyhow::Error {
     PaletteMovePlanningError(status).into()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum StepCollection {
-    Organization {
-        owner: Option<String>,
-        root_parts: bool,
-    },
-    Parameters(Option<String>),
-    Folders(Option<String>),
-    Deformation {
-        parent: Option<String>,
-        root_deformers: bool,
-    },
-}
-impl StepCollection {
-    fn organization(&self) -> Collection {
-        match self {
-            Self::Organization { owner, .. } => Collection::PartMembers {
-                part_id: owner.clone(),
-            },
-            Self::Parameters(owner) => Collection::Parameters {
-                group_id: owner.clone(),
-            },
-            Self::Folders(owner) => Collection::ParameterGroups {
-                parent_id: owner.clone(),
-            },
-            Self::Deformation { .. } => unreachable!(),
-        }
-    }
-    fn scene(&self) -> SceneCollection {
-        match self {
-            Self::Deformation { parent, .. } => SceneCollection::Deformation {
-                parent_id: parent.clone(),
-            },
-            _ => unreachable!(),
-        }
-    }
-    fn members(&self, model: &zipzi_core::state::DocumentState) -> Result<Vec<String>> {
-        Ok(match self {
-            Self::Deformation {
-                parent,
-                root_deformers,
-            } => model
-                .scene_collection(&self.scene())
-                .map_err(failure)?
-                .into_iter()
-                .filter(|id| parent.is_some() || model.transform(id).is_some() == *root_deformers)
-                .collect(),
-            Self::Organization { owner, root_parts } => model
-                .organization_collection(&self.organization())
-                .map_err(failure)?
-                .into_iter()
-                .filter(|id| owner.is_some() || model.part(id).is_some() == *root_parts)
-                .collect(),
-            _ => model
-                .organization_collection(&self.organization())
-                .map_err(failure)?,
-        })
-    }
-    fn intent(&self, ids: Vec<String>, before: Option<String>) -> StepEdit {
-        if matches!(self, Self::Deformation { .. }) {
-            StepEdit::Scene(SceneEdit::Move {
-                ids,
-                destination: self.scene(),
-                before,
-            })
-        } else {
-            StepEdit::Organization(OrganizationEdit::Move {
-                ids,
-                destination: self.organization(),
-                before,
-            })
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-enum StepEdit {
-    Organization(OrganizationEdit),
-    Scene(SceneEdit),
-}
-impl StepEdit {
-    fn apply(&self, candidate: &mut crate::runtime_host::HostedDraft) -> Result<()> {
-        candidate.batch(|commands| match self {
-            Self::Organization(intent) => commands.edit_organization(intent.clone()).map(|_| ()),
-            Self::Scene(intent) => commands
-                .edit_scene(intent.clone(), Default::default(), &Default::default())
-                .map(|_| ()),
-        })?;
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct PaletteStepsPlan {
-    preview: crate::EditPreview<()>,
-}
-impl PaletteStepsPlan {
-    pub(super) fn version(&self) -> zipzi_sdk::Version {
-        self.preview.version()
-    }
-    pub(super) fn is_noop(&self) -> bool {
-        self.preview.is_noop()
-    }
+struct StepGroup {
+    members: Vec<String>,
+    selected: Vec<String>,
+    parameter_collection: Option<Collection>,
 }
 
 impl Document {
@@ -143,109 +42,108 @@ impl Document {
         let first = objects
             .first()
             .ok_or_else(|| anyhow!("Select an object first"))?;
-        for object in objects {
-            self.organization_authoring_capabilities(object)?;
-        }
-        anyhow::ensure!(
-            objects.iter().all(|object| match projection {
-                PaletteProjection::Skeleton => false,
-                PaletteProjection::Organization => matches!(
-                    object.kind,
-                    ObjectKind::Part
-                        | ObjectKind::Mesh
-                        | ObjectKind::Deformer
-                        | ObjectKind::Offscreen
-                ),
-                PaletteProjection::Parameters => matches!(
-                    object.kind,
-                    ObjectKind::Parameter | ObjectKind::ParameterGroup
-                ),
-                PaletteProjection::Deformation =>
-                    matches!(object.kind, ObjectKind::Mesh | ObjectKind::Deformer),
-            }),
-            "Objects do not belong to this palette projection"
-        );
-        let ids: Vec<_> = objects.iter().map(|object| object.id.clone()).collect();
         let source = self.session.capture_authoring();
         let model = source.captured.snapshot.document();
-        let roots = if projection == PaletteProjection::Deformation {
-            let parent = model
-                .scene_deformer_parent(&first.id)
-                .ok_or_else(|| anyhow!("Object has no deformation collection"))?;
-            if objects
-                .iter()
-                .any(|object| model.scene_deformer_parent(&object.id) != Some(parent))
-            {
+        let ids: Vec<_> = objects.iter().map(|o| o.id.clone()).collect();
+        let hierarchy = projection.hierarchy();
+        let layout = hierarchy.map(|h| model.hierarchy_layout(h));
+        let index = self.object_index();
+        let mut groups = Vec::<StepGroup>::new();
+        let mut slots = HashMap::new();
+        let selected: HashSet<_> = ids.iter().map(String::as_str).collect();
+        if selected.len() != objects.len() {
+            return Err(failure(zipzi_core::Status::error(
+                "INVALID_SELECTION",
+                "Select distinct objects",
+            )));
+        }
+        if projection == PaletteProjection::Parameters {
+            model.organization_subtree_unlocked(&ids).map_err(failure)?;
+        }
+        for object in objects {
+            anyhow::ensure!(
+                index.get(object).is_some() && object.kind != ObjectKind::DrawOrderGroup,
+                "Source identity changed"
+            );
+            if self.object_state(object).locked() {
                 return Err(failure(zipzi_core::Status::error(
-                    "PALETTE_DEFORMATION_SIBLINGS",
-                    "Choose deformation siblings",
+                    "OBJECT_LOCKED",
+                    &object.id,
                 )));
             }
-            // Validate every member, including blocks already at a boundary.
-            // This native plan is never applied to the live document.
-            model
-                .validate_scene_edit(&SceneEdit::Move {
-                    ids: ids.clone(),
-                    destination: SceneCollection::Deformation {
-                        parent_id: (!parent.is_empty()).then(|| parent.to_owned()),
-                    },
-                    before: None,
-                })
-                .map_err(failure)?;
-            ids
-        } else {
-            let closure = model.organization_subtree(&ids).map_err(failure)?;
-            model.organization_subtree_unlocked(&ids).map_err(failure)?;
-            let members: HashSet<_> = closure.iter().map(String::as_str).collect();
-            // Native closure already absorbs selected descendants. Its entries
-            // without an owner in that closure are the normalized roots.
-            closure
-                .iter()
-                .filter(|id| {
+            let (key, members, collection) = if let Some(layout) = &layout {
+                if projection == PaletteProjection::Deformation
+                    && (layout.parent(&first.id).is_some() || layout.parent(&object.id).is_some())
+                    && !layout.are_siblings(&first.id, &object.id)
+                {
+                    return Err(failure(zipzi_core::Status::error(
+                        "PALETTE_DEFORMATION_SIBLINGS",
+                        "Choose deformation siblings",
+                    )));
+                }
+                if projection == PaletteProjection::Organization && object.kind == ObjectKind::Part
+                {
                     model
-                        .organization_owner(id)
-                        .is_none_or(|owner| !members.contains(owner))
-                })
-                .cloned()
-                .collect()
-        };
-        let mut groups: Vec<(StepCollection, Vec<String>)> = Vec::new();
-        let mut slots = HashMap::new();
-        for id in roots {
-            let owner = model.organization_owner(&id).map(str::to_owned);
-            let collection = match projection {
-                PaletteProjection::Skeleton => unreachable!(),
-                PaletteProjection::Organization => StepCollection::Organization {
-                    root_parts: owner.is_none() && model.part(&id).is_some(),
-                    owner,
-                },
-                PaletteProjection::Parameters if model.parameter(&id).is_some() => {
-                    StepCollection::Parameters(owner)
+                        .organization_subtree_unlocked(std::slice::from_ref(&object.id))
+                        .map_err(failure)?;
                 }
-                PaletteProjection::Parameters if model.parameter_group(&id).is_some() => {
-                    StepCollection::Folders(owner)
+                if layout.has_selected_ancestor(&object.id, &selected) {
+                    continue;
                 }
-                PaletteProjection::Parameters => {
-                    return Err(anyhow!("Expected a parameter or folder"));
-                }
-                PaletteProjection::Deformation => {
-                    let parent = model.scene_deformer_parent(&id).unwrap();
-                    StepCollection::Deformation {
-                        parent: (!parent.is_empty()).then(|| parent.to_owned()),
-                        root_deformers: parent.is_empty() && model.transform(&id).is_some(),
+                let members = layout
+                    .siblings(&object.id)
+                    .ok_or_else(|| anyhow!("Object is outside this hierarchy"))?;
+                ((None, members.first().copied()), Some(members), None)
+            } else {
+                self.organization_authoring_capabilities(object)?;
+                let parent = model.organization_owner(&object.id);
+                let owner = parent.map(str::to_owned);
+                let mut ancestor = owner.as_deref();
+                while let Some(id) = ancestor {
+                    if selected.contains(id) {
+                        break;
                     }
+                    ancestor = model.organization_owner(id);
+                }
+                if ancestor.is_some() {
+                    continue;
+                }
+                let collection = match object.kind {
+                    ObjectKind::Parameter => Collection::Parameters { group_id: owner },
+                    ObjectKind::ParameterGroup => Collection::ParameterGroups { parent_id: owner },
+                    _ => anyhow::bail!("Choose parameters or folders"),
+                };
+                ((Some(object.kind), parent), None, Some(collection))
+            };
+            let slot = match slots.entry(key) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let members = if let Some(members) = members {
+                        members.iter().map(|id| id.to_string()).collect()
+                    } else {
+                        model
+                            .organization_collection(collection.as_ref().unwrap())
+                            .map_err(failure)?
+                    };
+                    let slot = groups.len();
+                    groups.push(StepGroup {
+                        members,
+                        selected: Vec::new(),
+                        parameter_collection: collection,
+                    });
+                    entry.insert(slot);
+                    slot
                 }
             };
-            let next = groups.len();
-            let slot = *slots.entry(collection.clone()).or_insert_with(|| {
-                groups.push((collection, Vec::new()));
-                next
-            });
-            groups[slot].1.push(id);
+            groups[slot].selected.push(object.id.clone());
         }
         let mut candidate = source.begin_draft("Move palette selection")?;
-        for (collection, sources) in groups {
-            let members = collection.members(&model)?;
+        for StepGroup {
+            members,
+            selected: sources,
+            parameter_collection: collection,
+        } in groups
+        {
             let selected: HashSet<_> = sources.iter().map(String::as_str).collect();
             let mut blocks = Vec::new();
             let mut start = 0;
@@ -273,38 +171,50 @@ impl Document {
                 let Some(neighbor) = neighbor else {
                     continue;
                 };
-                let before = if down {
-                    let current = collection.members(&candidate.candidate_document())?;
-                    let i = current
-                        .iter()
-                        .position(|id| id == neighbor)
-                        .ok_or_else(|| anyhow!("Step anchor no longer exists"))?;
-                    current.get(i + 1).cloned()
+                let block = &members[start..end];
+                if let Some(projection) = hierarchy {
+                    candidate.batch(|commands| {
+                        commands.reorder_siblings(projection, block, neighbor, down)
+                    })?;
                 } else {
-                    Some(neighbor.clone())
-                };
-                let edit = collection.intent(members[start..end].to_vec(), before);
-                edit.apply(&mut candidate)?;
+                    let collection = collection.as_ref().unwrap();
+                    let before = if down {
+                        let model = candidate.candidate_document();
+                        let current = model.organization_collection(collection).map_err(failure)?;
+                        let i = current
+                            .iter()
+                            .position(|id| id == neighbor)
+                            .ok_or_else(|| anyhow!("Step anchor no longer exists"))?;
+                        current.get(i + 1).cloned()
+                    } else {
+                        Some(neighbor.clone())
+                    };
+                    candidate.batch(|commands| {
+                        commands
+                            .edit_organization(OrganizationEdit::Move {
+                                ids: block.to_vec(),
+                                destination: collection.clone(),
+                                before,
+                            })
+                            .map(|_| ())
+                    })?;
+                }
             }
         }
-        Ok(PaletteMovePlan(MovePlan::Steps(PaletteStepsPlan {
-            preview: crate::EditPreview::from_candidate(
-                candidate,
-                source.captured.snapshot.clone(),
-                (),
-            )?,
-        })))
+        Ok(PaletteMovePlan(MovePlan::PaletteEdit(
+            crate::EditPreview::from_candidate(candidate, source.captured.snapshot.clone(), ())?,
+        )))
     }
 
-    pub(super) fn execute_palette_steps(
+    pub(super) fn execute_palette_edit(
         &mut self,
-        plan: &PaletteStepsPlan,
+        plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
-        let receipt = plan.preview.publish(&mut self.session)?;
+        let receipt = plan.publish(&mut self.session)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
             self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, None);
+            self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
             self.reconcile_parameter_preview()?;
             self.context.reconcile(&self.object_index());
         }

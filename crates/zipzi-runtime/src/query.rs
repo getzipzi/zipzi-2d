@@ -352,6 +352,13 @@ pub(crate) fn read(
                 .map_err(|e| error(&e.code, &e.message))?;
             bounded(&sources, &mut remaining)?
         }
+        Query::HierarchySiblings { projection, id } => {
+            let layout = s.hierarchy_layout(projection);
+            let siblings = layout
+                .siblings(&id)
+                .ok_or_else(|| error("MISSING_HIERARCHY_ROW", &id))?;
+            bounded(&siblings, &mut remaining)?
+        }
         Query::MeshPlacement { mesh } => {
             let value = s.mesh(&mesh).ok_or_else(|| error("MISSING_MESH", &mesh))?;
             let slot = s.slot_for_mesh(&mesh).map(|s| &s.id);
