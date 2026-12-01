@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Collect the two tested Python builds into one validated publication set."""
+"""Collect the tested Python builds into one validated publication set."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 
 from release import metadata
@@ -12,15 +13,20 @@ from release import metadata
 def collect(builds, output, revision, root):
     version = metadata(root)['python_version']
     selected = []
-    for platform, suffix in (('macos', 'macosx_'), ('windows', 'win_amd64')):
+    platform_tags = {
+        'macos': r'macosx_\d+_\d+_arm64',
+        'windows': r'win_amd64',
+        'linux': r'manylinux(?:_\d+_\d+|2014)_x86_64',
+    }
+    for platform, tag in platform_tags.items():
         build = builds / platform
         report = json.loads((build / 'results.json').read_text(encoding='utf-8'))
         if report['status'] != 'passed' or report['base_commit'] != revision:
             raise ValueError(f'{platform} acceptance report is not for this commit')
         hashes = {Path(item['path'].replace('\\', '/')).name: item['sha256'] for item in report['artifacts']}
         wheels = list((build / 'wheels').glob(f'zipzi_native-{version}-*.whl'))
-        if (len(wheels) != 1 or suffix not in wheels[0].name or 'cp314' not in wheels[0].name
-                or (platform == 'macos' and 'arm64' not in wheels[0].name)):
+        filename = rf'zipzi_native-{re.escape(version)}-cp314-cp314-{tag}(?:\.{tag})*\.whl'
+        if len(wheels) != 1 or not re.fullmatch(filename, wheels[0].name):
             raise ValueError(f'{platform} native wheel is missing or has an unexpected tag')
         selected.extend(wheels)
         if platform == 'macos':

@@ -19,7 +19,7 @@ python -m pip install --pre zipzi-native
 ```
 
 The native package installs its matching client and has wheels prepared for
-macOS arm64 and Windows x86-64. PyPI installation requires the corresponding
+macOS arm64, Windows x86-64 and manylinux x86-64. PyPI installation requires the corresponding
 release to have been published. The Editor is available from
 [GitHub Releases](https://github.com/getzipzi/zipzi-2d/releases).
 

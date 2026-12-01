@@ -40,8 +40,8 @@ them merely to bump a release version.
 ## Alpha publication
 
 The **Alpha release** workflow (`.github/workflows/release-alpha.yml`) builds
-four jobs in parallel: the Apple Silicon macOS app and source archive, the
-Windows x86-64 portable app, and Python packages on macOS and Windows. Standard
+five jobs in parallel: the Apple Silicon macOS app and source archive, the
+Windows x86-64 portable app, and Python packages on macOS, Windows and Linux. Standard
 GitHub-hosted runners use all available CPU cores. App and Python builds cache
 dependencies separately in `target/alpha-app-cargo` and `target/alpha-python-cargo`.
 Relevant pushes to `main` automatically prebuild and warm default-branch caches;
@@ -50,7 +50,7 @@ together from the extracted archive with one feature resolution. Generation
 checks use that compiled export, and wheels use the same release profile and a
 stable base interpreter for PyO3. Python
 builds rebuild wheels from their source archives and run isolated installed
-Local/Connected acceptance. A collection job checks both acceptance reports,
+Local/Connected acceptance. A collection job checks all three acceptance reports,
 commit identity, wheel tags and file hashes. It selects the macOS copies of the
 source archives and pure wheel and one native wheel per platform, then checks
 the distribution metadata. A build manifest binds all release files to the
@@ -59,7 +59,7 @@ to GitHub and PyPI.
 
 When that exact commit already has a successful default-branch build with all
 required artifacts and the same update configuration available, the tag run
-skips all four native builds. It
+skips all five native builds. It
 downloads the validated release, verifies the manifest's commit and version,
 every asset hash, and the Python publication bytes, then publishes. It never
 selects PR builds, other commits or incomplete builds. If no eligible build is
@@ -134,7 +134,7 @@ Prebuild/manual Actions artifacts expire after one day; tag-run artifacts after
 seven days. GitHub Release assets persist. Tag within the prebuild retention
 window to reuse it; expiry only disables the shortcut and does not permit
 publishing an unverified build.
-Python targets CPython 3.14; native wheels cover macOS arm64 and Windows x86-64.
+Python targets CPython 3.14; native wheels cover macOS arm64, Windows x86-64 and manylinux x86-64.
 Other platforms can use the pure client; native source builds are not covered by
 this matrix. No Rust crates are published by this workflow.
 

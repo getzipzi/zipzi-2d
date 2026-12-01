@@ -18,11 +18,11 @@ class PythonReleaseCollection(unittest.TestCase):
     def fixture(self, root):
         (root / 'Cargo.toml').write_text('[workspace.package]\nversion="0.1.0-alpha.2"\n')
         builds = root / 'builds'
-        for platform in ('macos', 'windows'):
+        for platform, suffix in (('macos', 'macosx_11_0_arm64'), ('windows', 'win_amd64'),
+                                 ('linux', 'manylinux_2_39_x86_64')):
             build = builds / platform
             (build / 'wheels').mkdir(parents=True)
             (build / 'sdists').mkdir()
-            suffix = 'macosx_11_0_arm64' if platform == 'macos' else 'win_amd64'
             names = [f'wheels/zipzi_native-0.1.0a2-cp314-cp314-{suffix}.whl']
             if platform == 'macos':
                 names += ['wheels/zipzi-0.1.0a2-py3-none-any.whl',
@@ -40,7 +40,16 @@ class PythonReleaseCollection(unittest.TestCase):
             root = Path(tmp)
             builds = self.fixture(root)
             collect_python.collect(builds, root / 'dist', 'abc', root)
-            self.assertEqual(len(list((root / 'dist').iterdir())), 5)
+            self.assertEqual(len(list((root / 'dist').iterdir())), 6)
+
+    def test_rejects_nonportable_linux_wheel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            builds = self.fixture(root)
+            wheel, = (builds / 'linux/wheels').iterdir()
+            wheel.rename(wheel.with_name(wheel.name.replace('manylinux_2_39', 'linux')))
+            with self.assertRaisesRegex(ValueError, 'unexpected tag'):
+                collect_python.collect(builds, root / 'dist', 'abc', root)
 
     def test_rejects_wrong_commit_and_modified_artifact(self):
         for wrong_commit in (True, False):

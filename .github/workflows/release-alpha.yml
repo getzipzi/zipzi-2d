@@ -296,6 +296,8 @@ jobs:
             platform: macos
           - os: windows-2022
             platform: windows
+          - os: ubuntu-24.04
+            platform: linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
@@ -378,6 +380,11 @@ jobs:
         with:
           name: alpha-python-windows
           path: inputs/python/windows
+      - uses: actions/download-artifact@v8
+        if: needs.prepare.outputs.reuse-run-id == ''
+        with:
+          name: alpha-python-linux
+          path: inputs/python/linux
       - name: Verify and collect tested Python distributions
         if: needs.prepare.outputs.reuse-run-id == ''
         run: python tools/packaging/collect_python.py --builds inputs/python --output dist --revision "$GITHUB_SHA"

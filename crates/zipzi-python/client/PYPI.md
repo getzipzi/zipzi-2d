@@ -17,7 +17,7 @@ python -m pip install --pre zipzi-native
 ```
 
 `zipzi-native` installs its matching client as a dependency. Native wheels cover
-macOS arm64 and Windows x86-64. The desktop Editor is available from
+macOS arm64, Windows x86-64 and manylinux x86-64. The desktop Editor is available from
 [GitHub Releases](https://github.com/getzipzi/zipzi-2d/releases).
 
 ## Read the installed documentation offline

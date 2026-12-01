@@ -132,7 +132,7 @@ checks presentation scheduling. These jobs and the manual SDK/Editor workflows
 cache Rust dependencies in `target/ci-cargo`. SDK CI and Editor CI remain manual.
 
 **Alpha release** prebuilds on relevant `main` pushes and manual dispatches without
-publishing. Mac app, Windows app and Python on each platform build in four
+publishing. Mac app, Windows app and Python for macOS, Windows and Linux build in five
 parallel jobs using the standard GitHub-hosted runners and all available CPU
 cores. App and Python dependency caches use `target/alpha-app-cargo` and
 `target/alpha-python-cargo`, independently per OS. Successful default-branch
