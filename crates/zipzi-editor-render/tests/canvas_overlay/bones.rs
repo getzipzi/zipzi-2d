@@ -74,9 +74,11 @@ fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()
     assert!((100..=130).contains(&a));
     let red = [0, 0, 255, 255];
     for (x, y) in [(0., 1.), (1., 0.), (0., -1.), (-1., 0.)] {
-        assert_eq!(sample(x * 7., y * 7.), red);
-        assert_eq!(sample(x * 1.6, y * 1.6), red);
-        assert_eq!(sample(x * 3. - y * 1.6, y * 3. + x * 1.6), face);
+        assert_eq!(sample(x * 3., y * 3.), face);
+        assert_eq!(sample(x * 4., y * 4.), red);
+        assert_eq!(sample(x * 7.75, y * 7.75), red);
+        assert_eq!(sample(x * 8.5, y * 8.5), [0; 4]);
+        assert_eq!(sample(x * 4.5 - y * 1.6, y * 4.5 + x * 1.6), face);
     }
     assert_eq!(sample(3.65, 3.65), face);
     assert_eq!(sample(4.5, 4.5), red);
