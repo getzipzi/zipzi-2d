@@ -63,7 +63,7 @@ fn manual_mesh_stages_preview_apply_and_reject_stale_options() -> anyhow::Result
     let edge_vertex_count = edge.geometry().vertex_ids.len();
     let edge_meshing = edge.geometry().meshing.clone().unwrap();
     let staged_fill = source
-        .with_geometry(edge.geometry().clone())
+        .with_generated_contour(edge.geometry().clone())
         .generate(MeshGenerationOptions::ManualInterior(options))?;
     assert!(
         staged_fill
@@ -107,7 +107,7 @@ fn manual_mesh_stages_preview_apply_and_reject_stale_options() -> anyhow::Result
     for id in &edge.geometry().vertex_ids {
         assert!(fill.geometry().vertex_ids.contains(id));
     }
-    assert!(fill.geometry().vertex_ids.contains(&inserted_id));
+    assert!(!fill.geometry().vertex_ids.contains(&inserted_id));
     doc.apply_mesh_generation(&fill)?;
     assert_eq!(doc.history_lengths(), (3, 0));
     let target = doc.manual_mesh_target()?;
@@ -2350,12 +2350,11 @@ fn manual_mesh_mixed_generation_preserves_glue_and_rejects_rebuild() -> anyhow::
         .document()
         .clone();
     let preview = source.generate(MeshGenerationOptions::ManualInterior(settings))?;
-    assert!(
-        preview
-            .geometry()
-            .vertex_ids
-            .starts_with(&original.mesh(&id(2)).unwrap().vertex_ids)
-    );
+    // The fixture has four boundary vertices (including two Glue endpoints)
+    // and one ordinary interior vertex on its non-affine bound mesh.
+    let geometry = preview.geometry();
+    assert!(geometry.vertex_ids.starts_with(&[10, 30, 70, 90]));
+    assert!(!geometry.vertex_ids.contains(&120));
     doc.preview_mesh_generation(&preview)?;
     doc.finish_edit()?; // saving/settling must not apply a generation preview
     assert_eq!(doc.history_lengths(), (0, 0));

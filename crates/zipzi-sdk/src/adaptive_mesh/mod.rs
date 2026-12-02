@@ -9,7 +9,7 @@ mod geometry;
 mod ribbon;
 mod structured;
 mod triangulate;
-pub use existing::fill_existing_geometry;
+pub use existing::{fill_existing_geometry, remesh_interior};
 use geometry::*;
 use std::collections::{BTreeMap, BTreeSet};
 use zipzi_contract::authoring::MeshGeometry;

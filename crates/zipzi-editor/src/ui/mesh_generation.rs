@@ -44,7 +44,7 @@ enum Stage {
     Edges,
     Interior,
 }
-const FIELDS: [(&str, &str, f64, f64); 11] = [
+const FIELDS: [(&str, &str, f64, f64); 10] = [
     (
         "mesh-generation-edge-spacing",
         "mesh_generation.edge_spacing",
@@ -95,12 +95,6 @@ const FIELDS: [(&str, &str, f64, f64); 11] = [
         0.,
         90.,
     ),
-    (
-        "mesh-generation-max-rows",
-        "mesh_generation.max_rows",
-        0.,
-        24.,
-    ),
 ];
 pub(crate) struct MeshGenerationPanel {
     owner: WeakEntity<EditorView>,
@@ -115,10 +109,10 @@ pub(crate) struct MeshGenerationPanel {
     fill: Entity<SelectState<Vec<Choice>>>,
     active_fill: MeshFillAlgorithm,
     parameters: MeshFillParameters,
-    steps: [f64; 11],
+    steps: [f64; 10],
     suppress_diagonals: bool,
-    inputs: [Entity<InputState>; 11],
-    numbers: [Entity<SlideNumberInput>; 11],
+    inputs: [Entity<InputState>; 10],
+    numbers: [Entity<SlideNumberInput>; 10],
     request: Arc<AtomicU64>,
     task: Option<Task<()>>,
     plan: Option<Arc<MeshGenerationPreview>>,
@@ -188,10 +182,7 @@ impl MeshGenerationPanel {
             let fill = make(
                 vec![
                     choice("poisson", t!("mesh_generation.fill_poisson").into()),
-                    choice("simple", t!("mesh_generation.fill_simple").into()),
-                    choice("quadtree", t!("mesh_generation.fill_quadtree").into()),
                     choice("fractal", t!("mesh_generation.fill_fractal").into()),
-                    choice("paving", t!("mesh_generation.fill_paving").into()),
                 ],
                 window,
                 cx,
@@ -213,15 +204,11 @@ impl MeshGenerationPanel {
                     )
                     .xsmall()
                     .snap_to_step();
-                    if matches!(i, 5 | 10) {
-                        n.truncate_to_integer()
-                    } else {
-                        n
-                    }
+                    if i == 5 { n.truncate_to_integer() } else { n }
                 })
             });
             let mut subscriptions = vec![];
-            for i in 0..11 {
+            for i in 0..FIELDS.len() {
                 subscriptions.push(cx.subscribe_in(
                     &numbers[i],
                     window,
@@ -263,15 +250,9 @@ impl MeshGenerationPanel {
                     }
                     this.active_fill = this.fill_kind(cx);
                     let p = this.parameters.get(this.active_fill);
-                    for (i, value) in [
-                        p.edge_ratio,
-                        p.gradation,
-                        p.jitter,
-                        p.angle,
-                        p.max_rows as f64,
-                    ]
-                    .into_iter()
-                    .enumerate()
+                    for (i, value) in [p.edge_ratio, p.gradation, p.jitter, p.angle]
+                        .into_iter()
+                        .enumerate()
                     {
                         this.inputs[i + 6].update(cx, |input, cx| {
                             input.set_value(parameter_text(i + 6, value), window, cx)
@@ -366,10 +347,7 @@ impl MeshGenerationPanel {
     }
     fn fill_kind(&self, cx: &App) -> MeshFillAlgorithm {
         match self.fill.read(cx).selected_value().copied() {
-            Some("simple") => MeshFillAlgorithm::SimpleTriangles,
-            Some("quadtree") => MeshFillAlgorithm::AdaptiveQuadtree,
             Some("fractal") => MeshFillAlgorithm::TriangleFractal,
-            Some("paving") => MeshFillAlgorithm::ContourPaving,
             _ => MeshFillAlgorithm::GradedPoisson,
         }
     }
@@ -384,17 +362,12 @@ impl MeshGenerationPanel {
             .ok_or_else(|| anyhow::anyhow!(t!("mesh_generation.invalid_alpha")))
     }
     fn read_parameters(&self, cx: &App) -> anyhow::Result<FillParameters> {
-        let rows = self.number(10, cx)?;
-        anyhow::ensure!(
-            rows.fract() == 0. && (0. ..=24.).contains(&rows),
-            t!("mesh_generation.invalid_alpha")
-        );
         Ok(FillParameters {
             edge_ratio: self.number(6, cx)?,
             gradation: self.number(7, cx)?,
             jitter: self.number(8, cx)?,
             angle: self.number(9, cx)?,
-            max_rows: rows as usize,
+            ..self.parameters.get(self.active_fill)
         })
     }
     fn settings(&self, cx: &App) -> anyhow::Result<MeshSettings> {
@@ -419,9 +392,7 @@ impl MeshGenerationPanel {
             s.fill_algorithm = self.fill_kind(cx);
             s.suppress_boundary_diagonals = self.suppress_diagonals;
             s.fill_parameters = self.parameters;
-            if s.fill_algorithm != MeshFillAlgorithm::SimpleTriangles {
-                *s.fill_parameters.get_mut(s.fill_algorithm) = self.read_parameters(cx)?;
-            }
+            *s.fill_parameters.get_mut(s.fill_algorithm) = self.read_parameters(cx)?;
         }
         s.validate()?;
         Ok(s)
@@ -457,7 +428,7 @@ impl MeshGenerationPanel {
         let source = if self.stage == Stage::Interior {
             self.contour
                 .as_ref()
-                .map(|g| self.source.with_geometry(g.clone()))
+                .map(|g| self.source.with_generated_contour(g.clone()))
                 .unwrap_or_else(|| (*self.source).clone())
         } else {
             (*self.source).clone()
@@ -564,7 +535,7 @@ impl MeshGenerationPanel {
     }
 }
 fn parameter_text(i: usize, value: f64) -> String {
-    if !matches!(i, 5 | 10) && value.fract() == 0. {
+    if i != 5 && value.fract() == 0. {
         format!("{value:.1}")
     } else {
         value.to_string()
@@ -690,16 +661,9 @@ impl Render for MeshGenerationPanel {
                     || (i == 2 && self.edge_kind(cx) == MeshEdgeMode::Single)
                     || (i == 3 && self.edge_kind(cx) != MeshEdgeMode::Single)
             } else {
-                i == 1
-                    || (matches!(i, 6 | 7) && kind != MeshFillAlgorithm::SimpleTriangles)
+                matches!(i, 1 | 6 | 7)
                     || (i == 8 && kind == MeshFillAlgorithm::GradedPoisson)
-                    || (i == 9
-                        && matches!(
-                            kind,
-                            MeshFillAlgorithm::AdaptiveQuadtree
-                                | MeshFillAlgorithm::TriangleFractal
-                        ))
-                    || (i == 10 && kind == MeshFillAlgorithm::ContourPaving)
+                    || (i == 9 && kind == MeshFillAlgorithm::TriangleFractal)
             };
             if !visible {
                 continue;

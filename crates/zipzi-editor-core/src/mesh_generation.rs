@@ -33,6 +33,7 @@ pub struct MeshGenerationSource {
     target: ObjectRef,
     revision: u64,
     geometry: MeshGeometry,
+    generated_contour: bool,
     square: bool,
     alpha_transform: Option<TextureTransform>,
     alpha_error: Option<String>,
@@ -105,9 +106,10 @@ impl MeshGenerationSource {
     }
 
     /// Rebase the interior stage on an accepted contour preview, not on alpha.
-    pub fn with_geometry(&self, geometry: MeshGeometry) -> Self {
+    pub fn with_generated_contour(&self, geometry: MeshGeometry) -> Self {
         Self {
             geometry,
+            generated_contour: true,
             ..self.clone()
         }
     }
@@ -152,11 +154,23 @@ impl MeshGenerationSource {
                 // alpha tuning values shared by all phases.
                 let mut geometry = match phase {
                     MeshGenerationOptions::ManualInterior(_) => {
-                        crate::adaptive_mesh::fill_existing_geometry(
+                        // A fresh contour may include double/triple edge rows. They belong
+                        // to the edge stage, while ordinary sites in a saved mesh are replaceable.
+                        let anchors = if self.generated_contour {
+                            &self.geometry.vertex_ids
+                        } else {
+                            &self
+                                .transfer
+                                .as_ref()
+                                .context("No valid UV transfer source")?
+                                .referenced_vertices
+                        };
+                        crate::adaptive_mesh::remesh_interior(
                             &self.geometry,
                             texture.width,
                             texture.height,
                             &alpha_options,
+                            anchors,
                         )?
                     }
                     MeshGenerationOptions::ManualEdge(_)
@@ -458,6 +472,7 @@ impl Document {
             target: target.object.clone(),
             revision: self.mesh_generation_revision(),
             geometry: geometry.clone(),
+            generated_contour: false,
             square: false,
             alpha_transform: Some(TextureTransform::from_geometry(&geometry)?),
             alpha_error: None,
@@ -509,6 +524,7 @@ impl Document {
             allocator,
             target: object.clone(),
             revision: self.mesh_generation_revision(),
+            generated_contour: false,
             square: self.mesh_grid_requires_square(object),
             texture,
             alpha_transform: self.alpha_transform(object).ok(),

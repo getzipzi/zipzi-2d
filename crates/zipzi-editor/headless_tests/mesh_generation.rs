@@ -153,6 +153,41 @@ fn interior_can_use_original_boundary_without_accumulating_preview_points(cx: &m
     click(&h, "mesh-generation-cancel", cx);
 }
 #[gpui_kit::test]
+fn remeshing_an_applied_fill_can_reduce_density_on_the_same_boundary(cx: &mut TestAppContext) {
+    let (doc, assets) = document_fixture::alpha_document().unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    open(&h, cx);
+    click(&h, "mesh-generation-stage-interior", cx);
+    click(&h, "mesh-generation-use-original", cx);
+    fill(&h, "mesh-generation-interior-spacing", "12", cx);
+    click(&h, "mesh-generation-submit", cx);
+    let dense = h.view.read_with(cx, |v, _| v.editor.layers()[0].vertices);
+    assert!(dense > 4);
+
+    open(&h, cx);
+    click(&h, "mesh-generation-stage-interior", cx);
+    click(&h, "mesh-generation-use-original", cx);
+    fill(&h, "mesh-generation-interior-spacing", "4096", cx);
+    h.view.read_with(cx, |v, _| {
+        assert_eq!(v.editor.layers()[0].vertices, 4);
+        assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
+    });
+    click(&h, "mesh-generation-submit", cx);
+    h.view.read_with(cx, |v, _| {
+        assert_eq!(v.editor.layers()[0].vertices, 4);
+        assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        h.view
+            .update(cx, |v, cx| v.run_command(CommandId::Undo, w, cx))
+    })
+    .unwrap();
+    settle(cx);
+    h.view
+        .read_with(cx, |v, _| assert_eq!(v.editor.layers()[0].vertices, dense));
+}
+
+#[gpui_kit::test]
 fn fill_controls_retain_parameters_and_small_viewport_keeps_actions_visible(
     cx: &mut TestAppContext,
 ) {
@@ -163,22 +198,30 @@ fn fill_controls_retain_parameters_and_small_viewport_keeps_actions_visible(
     fill(&h, "mesh-generation-edge-ratio", "1.59", cx);
     cx.update_window(h.window, |_, w, cx| {
         w.click("mesh-generation-fill-algorithm", cx);
-        w.press("down", cx);
+        assert!(w.find("mesh-generation-jitter").visible());
         w.press("down", cx);
         w.press("enter", cx);
     })
     .unwrap();
     settle(cx);
+    cx.update_window(h.window, |_, w, _| {
+        assert!(w.find("mesh-generation-angle").visible());
+        assert!(w.try_find("mesh-generation-jitter").is_none());
+        assert!(w.find("mesh-generation-counts").visible());
+    })
+    .unwrap();
     fill(&h, "mesh-generation-edge-ratio", "3", cx);
     cx.update_window(h.window, |_, w, cx| {
         w.click("mesh-generation-fill-algorithm", cx);
         w.press("up", cx);
-        w.press("up", cx);
         w.press("enter", cx);
     })
     .unwrap();
     settle(cx);
     cx.update_window(h.window, |_, w, cx| {
+        assert!(w.find("mesh-generation-jitter").visible());
+        assert!(w.try_find("mesh-generation-angle").is_none());
+        assert!(w.find("mesh-generation-counts").visible());
         w.click("mesh-generation-edge-ratio", cx);
         assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "1.59");
         w.blur(cx);

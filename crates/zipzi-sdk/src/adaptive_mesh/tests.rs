@@ -715,6 +715,60 @@ fn filling_a_coarse_authored_rectangle_does_not_crowd_its_fixed_sides() {
 }
 
 #[test]
+fn remeshing_replaces_interior_sites_except_constraint_and_referenced_vertices() {
+    let alpha = mask(192, 160, |x, y| (x - 96.).hypot(y - 80.) < 64.);
+    let source = generate_mesh(192, 160, &alpha, &settings(), MeshGenerationStage::Full)
+        .unwrap()
+        .geometry;
+    let meshing = source.meshing.as_ref().unwrap();
+    let boundary: BTreeSet<_> = meshing.boundary.iter().copied().collect();
+    let [a, b] = source
+        .triangles
+        .iter()
+        .flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]])
+        .find(|e| e.iter().all(|id| !boundary.contains(id)))
+        .unwrap();
+    let referenced = source
+        .vertex_ids
+        .iter()
+        .copied()
+        .find(|id| !boundary.contains(id) && *id != a && *id != b)
+        .unwrap();
+    let source =
+        crate::edit_manual_mesh(&source, crate::ManualMeshOperation::ConstrainEdge { a, b })
+            .unwrap()
+            .geometry;
+    let mut retained = boundary;
+    retained.extend([a, b, referenced]);
+    assert!(source.vertex_ids.len() > retained.len());
+    for fill_algorithm in [
+        MeshFillAlgorithm::GradedPoisson,
+        MeshFillAlgorithm::TriangleFractal,
+    ] {
+        let settings = MeshSettings {
+            fill_algorithm,
+            interior_spacing: 10000.,
+            ..settings()
+        };
+        let rebuilt = remesh_interior(&source, 192, 160, &settings, &[referenced]).unwrap();
+        let surviving: BTreeSet<_> = rebuilt
+            .vertex_ids
+            .iter()
+            .copied()
+            .filter(|id| source.vertex_ids.contains(id))
+            .collect();
+        assert_eq!(surviving, retained);
+        assert_eq!(rebuilt.meshing, source.meshing);
+        for id in &retained {
+            let before = source.vertex_ids.iter().position(|v| v == id).unwrap();
+            let after = rebuilt.vertex_ids.iter().position(|v| v == id).unwrap();
+            assert_eq!(rebuilt.uvs[after], source.uvs[before]);
+            assert_eq!(rebuilt.positions[after], source.positions[before]);
+        }
+    }
+}
+
+#[test]
 fn filling_authored_islands_preserves_holes_and_winding() {
     let alpha = mask(192, 128, |x, y| {
         let r = (x - 54.).hypot(y - 64.);

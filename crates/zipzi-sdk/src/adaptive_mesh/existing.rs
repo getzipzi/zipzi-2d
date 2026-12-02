@@ -9,11 +9,23 @@ pub fn fill_existing_geometry(
     height: u32,
     settings: &MeshSettings,
 ) -> Result<MeshGeometry, MeshError> {
+    remesh_interior(source, width, height, settings, &source.vertex_ids)
+}
+
+/// Regenerate ordinary interior sites while retaining the boundary loops, constraint
+/// endpoints and caller-supplied identities (for example Glue endpoints).
+pub fn remesh_interior(
+    source: &MeshGeometry,
+    width: u32,
+    height: u32,
+    settings: &MeshSettings,
+    retained_vertices: &[u32],
+) -> Result<MeshGeometry, MeshError> {
     settings.validate()?;
     if width == 0 || height == 0 {
         return Err(MeshError::Input);
     }
-    if source.vertex_ids.len() > settings.max_vertices {
+    if retained_vertices.len() > settings.max_vertices {
         return Err(MeshError::Limit);
     }
     let map = AffineUvMap::from_geometry(source)
@@ -62,8 +74,40 @@ pub fn fill_existing_geometry(
         .iter()
         .map(|r| r.iter().map(|&i| points[i as usize]).collect())
         .collect();
-    let mut result = source.clone();
-    result.triangles.clear();
+    let retained: BTreeSet<_> = retained_vertices
+        .iter()
+        .copied()
+        .chain(
+            boundaries
+                .iter()
+                .flatten()
+                .map(|&slot| source.vertex_ids[slot as usize]),
+        )
+        .chain(
+            source
+                .meshing
+                .iter()
+                .flat_map(|m| &m.constraints)
+                .flat_map(|c| c.endpoints),
+        )
+        .collect();
+    if retained.len() > settings.max_vertices {
+        return Err(MeshError::Limit);
+    }
+    let mut result = MeshGeometry {
+        meshing: source.meshing.clone(),
+        ..Default::default()
+    };
+    for (slot, &id) in source.vertex_ids.iter().enumerate() {
+        if retained.contains(&id) {
+            result.vertex_ids.push(id);
+            result.positions.push(source.positions[slot]);
+            result.uvs.push(source.uvs[slot]);
+        }
+    }
+    if result.vertex_ids.len() != retained.len() {
+        return Err(MeshError::Geometry("unknown retained vertex"));
+    }
     let mut allocator = crate::ManualVertexIdAllocator::new(source);
     let spacing = settings.interior_spacing;
     let mut assigned = BTreeSet::new();
@@ -107,7 +151,8 @@ pub fn fill_existing_geometry(
             .collect();
         assigned.extend(original.iter().copied());
         for (slot, &p) in points.iter().enumerate() {
-            if local_slots.contains_key(&source.vertex_ids[slot]) || !in_domain(p, &domain) {
+            let id = source.vertex_ids[slot];
+            if !retained.contains(&id) || local_slots.contains_key(&id) || !in_domain(p, &domain) {
                 continue;
             }
             let i = if let Some(i) = layout.points.iter().position(|&q| distance(p, q) < 1e-5) {
@@ -180,10 +225,10 @@ pub fn fill_existing_geometry(
             t.map(|i| ids[i].unwrap())
         }));
     }
-    if assigned.len() != source.vertex_ids.len() || result.triangles.is_empty() {
+    if assigned.len() != retained.len() || result.triangles.is_empty() {
         return Err(MeshError::Geometry("unassigned source vertices"));
     }
-    if result.vertex_ids.len() == source.vertex_ids.len() {
+    if result.vertex_ids == source.vertex_ids {
         return Ok(source.clone());
     }
     if result.meshing.is_some() {

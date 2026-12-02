@@ -48,8 +48,9 @@ constraint are freed before constrained triangulation.
 The Editor replaces the secondary toolbar with a centered, top-attached
 generation toolbar. Its fixed-width controls pack horizontally and wrap as needed.
 Edges and interior fill are separate stages, sharing an accepted contour snapshot.
-The interior stage can also use the original mesh boundary to fill an existing
-or manually edited mesh without replacing its contour.
+The interior stage keeps the edge rows of a fresh contour preview. When using
+the original mesh boundary, it replaces ordinary interior vertices and preserves
+boundary vertices, structural constraint endpoints and Glue endpoints by ID.
 Parameter changes replace a disposable Runtime candidate used by the normal
 viewport scene and topology overlays. Apply publishes one history entry; cancel,
 Save/FinishEdit, and editing-context changes discard the draft. Generation never
