@@ -138,7 +138,15 @@ mod tests {
         };
         let textures = textures();
         let mut sources = MaskSources::new(&frame, &textures, canvas(), 4, 4);
-        let layer = raster::rasterize(&target, &textures["texture"], canvas(), 4, 4).unwrap();
+        let layer = raster::rasterize(
+            &target,
+            &target.indices,
+            &textures["texture"],
+            canvas(),
+            4,
+            4,
+        )
+        .unwrap();
         assert_eq!(
             sources.for_layer(&target, &layer).unwrap().unwrap(),
             vec![192; 16]
@@ -166,7 +174,15 @@ mod tests {
         };
         let textures = textures();
         let mut sources = MaskSources::new(&frame, &textures, canvas(), 4, 4);
-        let layer = raster::rasterize(&target, &textures["texture"], canvas(), 4, 4).unwrap();
+        let layer = raster::rasterize(
+            &target,
+            &target.indices,
+            &textures["texture"],
+            canvas(),
+            4,
+            4,
+        )
+        .unwrap();
         assert_eq!(
             sources.for_layer(&target, &layer).unwrap().unwrap(),
             vec![0, 128, 128, 0, 128, 128, 0, 0, 0]
@@ -194,7 +210,15 @@ mod tests {
     fn psd_keeps_editable_mask_and_original_pixels_and_masks_merged_preview() {
         let textures = textures();
         let target = quad("target", 1., 2.);
-        let mut layer = raster::rasterize(&target, &textures["texture"], canvas(), 4, 4).unwrap();
+        let mut layer = raster::rasterize(
+            &target,
+            &target.indices,
+            &textures["texture"],
+            canvas(),
+            4,
+            4,
+        )
+        .unwrap();
         layer.mask = Some(vec![0, 128, 255, 64]);
         let bytes = crate::psd::encode(4, 4, vec![layer]).unwrap();
         let parsed = read_psd(

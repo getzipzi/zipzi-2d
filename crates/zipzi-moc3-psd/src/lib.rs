@@ -12,7 +12,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use zipzi_core::evaluation::{evaluate_frame_including_hidden, DrawableFrame, PreviewValues};
+use zipzi_core::evaluation::{
+    evaluate_frame_including_hidden, DrawableFrame, EvaluationModel, PreviewValues,
+};
 use zipzi_core::image::{decode_png, DecodedImage};
 use zipzi_moc3::{import_from_bare_moc3_file, import_from_model3_file, ImportResult};
 
@@ -167,17 +169,8 @@ pub fn from_document(
     )
     .map_err(|s| Error::InvalidInput(s.message))?;
     let mut textures = HashMap::new();
-    for mesh in document
-        .mesh_order()
-        .iter()
-        .filter_map(|id| document.mesh(id))
-    {
-        let asset_id = mesh.texture_asset_id.resolved_id().ok_or_else(|| {
-            Error::Model(format!(
-                "missing texture reference {:?}",
-                mesh.texture_asset_id
-            ))
-        })?;
+    for drawable in &frame.drawables {
+        let asset_id = drawable.texture_asset_id.as_str();
         if textures.contains_key(asset_id) {
             continue;
         }
@@ -236,11 +229,24 @@ fn encode_document(
     }
     let mut masks = bitmap_mask::MaskSources::new(&frame, textures, canvas, width, height);
     let mut layers = Vec::new();
+    let mut attachment_indices = Vec::new();
     for drawable in drawables {
         let texture = textures.get(&drawable.texture_asset_id).ok_or_else(|| {
             Error::Model(format!("missing texture {}", drawable.texture_asset_id))
         })?;
-        if let Some(mut layer) = raster::rasterize(drawable, texture, canvas, width, height) {
+        // The rig suppresses unselected attachments by clearing their frame indices.
+        // Use authored topology for their color layers. Mask sources use the frame as-is.
+        let indices = if !drawable.enabled && drawable.indices.is_empty() {
+            document
+                .render_indices_into(&drawable.id, &mut attachment_indices)
+                .map_err(|e| Error::Model(e.message))?;
+            &attachment_indices[..]
+        } else {
+            &drawable.indices
+        };
+        if let Some(mut layer) =
+            raster::rasterize(drawable, indices, texture, canvas, width, height)
+        {
             if let Some(mesh) = document.mesh(&drawable.id) {
                 layer.name = hierarchy::display_name(&mesh.name, &mesh.runtime_id, &mesh.id);
             }

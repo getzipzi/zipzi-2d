@@ -81,6 +81,70 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
 }
 
 #[test]
+fn psd_export_keeps_unselected_attachment_pixels_without_activating_its_mask() {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    for (name, color) in [("open", [255, 0, 0, 255]), ("closed", [0, 0, 255, 255])] {
+        let png = importer
+            .resources
+            .prepare_rgba(4, 4, color.repeat(16).into())
+            .unwrap()
+            .read_asset()
+            .unwrap();
+        fs::write(dir.path().join(format!("{name}.png")), png.bytes).unwrap();
+    }
+    let source = json!({
+        "skeleton":{"spine":"4.3.0","images":"./"}, "bones":[{"name":"root"}],
+        "slots":[{"name":"eyes","bone":"root","attachment":"open"}],
+        "skins":[{"name":"default","attachments":{"eyes":{
+            "open":{"width":4,"height":4}, "closed":{"width":4,"height":4}
+        }}}]
+    });
+    let path = dir.path().join("eyes.json");
+    fs::write(&path, source.to_string()).unwrap();
+    let actor = importer.import_spine(&path).unwrap();
+    let rig = actor.document.rig().unwrap();
+    let member = |name| {
+        rig.members()
+            .find(|m| m.name() == name)
+            .unwrap()
+            .mesh_id()
+            .unwrap()
+    };
+    let mut open = actor.document.mesh(member("open")).unwrap().clone();
+    open.masks = vec![member("closed").to_owned()];
+    open.inverted_mask = true;
+    let mut builder = actor.document.builder();
+    builder.replace_mesh(open).unwrap();
+    let path = dir.path().join("eyes.psd");
+    TransferSnapshot::new(builder.freeze().unwrap().state, actor.resources, vec![])
+        .unwrap()
+        .publish(TransferFormat::Psd, &path)
+        .unwrap();
+    let (artwork, report) = importer.import_psd(&path).unwrap();
+    assert_eq!(report.raster_layers, 2);
+    for (name, visible, color) in [
+        ("open", true, [255, 0, 0, 255]),
+        ("closed", false, [0, 0, 255, 255]),
+    ] {
+        let mesh = artwork
+            .document
+            .mesh_order()
+            .iter()
+            .map(|id| artwork.document.mesh(id).unwrap())
+            .find(|mesh| mesh.name == name)
+            .unwrap();
+        assert_eq!(mesh.enabled, visible);
+        let asset = artwork
+            .document
+            .asset(mesh.texture_asset_id.as_str())
+            .unwrap();
+        let image = artwork.resources.read_texture(asset).unwrap();
+        assert!(image.rgba.chunks_exact(4).all(|p| p == color), "{name}");
+    }
+}
+
+#[test]
 fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
     let dir = tempfile::tempdir().unwrap();
     let importer = ProjectImporter::default();

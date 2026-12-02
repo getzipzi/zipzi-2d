@@ -20,12 +20,13 @@ pub struct Layer {
 
 pub fn rasterize(
     d: &Drawable,
+    indices: &[u32],
     texture: &DecodedImage,
     canvas: Canvas,
     width: u32,
     height: u32,
 ) -> Option<Layer> {
-    rasterize_impl(d, texture, canvas, width, height, false)
+    rasterize_impl(d, indices, texture, canvas, width, height, false)
 }
 
 /// Raw clipping sources ignore appearance, visibility and their own masks.
@@ -36,18 +37,19 @@ pub(crate) fn rasterize_mask(
     width: u32,
     height: u32,
 ) -> Option<Layer> {
-    rasterize_impl(d, texture, canvas, width, height, true)
+    rasterize_impl(d, &d.indices, texture, canvas, width, height, true)
 }
 
 fn rasterize_impl(
     d: &Drawable,
+    indices: &[u32],
     texture: &DecodedImage,
     canvas: Canvas,
     width: u32,
     height: u32,
     raw_mask: bool,
 ) -> Option<Layer> {
-    if d.positions.len() != d.uvs.len() || d.indices.len() < 3 {
+    if d.positions.len() != d.uvs.len() || indices.len() < 3 {
         return None;
     }
     let points: Vec<(f32, f32)> = d
@@ -87,7 +89,7 @@ fn rasterize_impl(
     } else {
         d.opacity.clamp(0.0, 1.0)
     };
-    for triangle in d.indices.as_chunks::<3>().0 {
+    for triangle in indices.as_chunks::<3>().0 {
         let [a, b, c] = [
             triangle[0] as usize,
             triangle[1] as usize,
@@ -280,7 +282,7 @@ mod tests {
             ..Default::default()
         };
         let canvas = Canvas::new(4., 1., Vec2::new(0., 0.), 1.);
-        let layer = rasterize(&drawable, &texture, canvas, 4, 1).unwrap();
+        let layer = rasterize(&drawable, &drawable.indices, &texture, canvas, 4, 1).unwrap();
         assert_eq!(
             layer.rgba,
             vec![255, 0, 0, 255, 255, 0, 0, 191, 255, 0, 0, 64, 0, 0, 0, 0]
@@ -309,6 +311,7 @@ mod tests {
         };
         let layer = rasterize(
             &drawable,
+            &drawable.indices,
             &texture,
             Canvas::new(2., 2., Vec2::new(0., 0.), 1.),
             2,
@@ -340,6 +343,7 @@ mod tests {
         };
         let layer = rasterize(
             &drawable,
+            &drawable.indices,
             &texture,
             Canvas::new(2.0, 2.0, Vec2::new(0.0, 0.0), 1.0),
             2,
