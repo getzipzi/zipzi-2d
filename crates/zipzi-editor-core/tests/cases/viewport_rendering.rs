@@ -676,6 +676,7 @@ fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::R
             {"name":"rotation","parent":"root","x":-60,"y":-10,"rotation":20,"icon":"arrowUpDown"}
         ],
         "constraints":[
+            {"type":"physics","name":"spring","bone":"translation","rotate":1},
             {"type":"transform","name":"position","source":"source","bones":["translation"],
                 "mixRotate":0,"mixX":-1,"mixScaleX":0,"mixShearY":0,
                 "properties":{"rotate":{"to":{"rotate":{}}},"x":{"to":{"x":{}}}}},
@@ -701,6 +702,10 @@ fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::R
         let overlay = editor.overlay_for_viewport(view);
         let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
         assert!(shown.constrained);
+        let access = &overlay.bone_handle_restrictions;
+        assert_eq!(access.rotate.is_none(), can_rotate);
+        assert_eq!(access.translate.is_some(), can_rotate);
+        assert!(access.scale_x.is_none() && access.scale_y.is_none());
         let origin = shown.origin;
         let press = ViewportPoint {
             x: origin.x + 24.,

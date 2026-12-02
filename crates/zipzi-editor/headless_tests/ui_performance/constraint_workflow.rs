@@ -674,6 +674,57 @@ fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAp
         assert_eq!(c.bones, [bones[0].clone()]);
         assert_eq!(doc.history_lengths(), (1, 0));
         assert!(w.find("constraint-bone-0").visible());
+    })
+    .unwrap();
+    show(&h, PanelKind::BoneTree, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("bone-label-{}", bones[0]), cx)
+    })
+    .unwrap();
+    for cancel in [true, false] {
+        present_canvas(&h, cx);
+        cx.update_window(h.window, |_, w, cx| {
+            let root = h.view.read(cx).editor.overlay().bone_ring.unwrap().origin;
+            let origin = w.find("canvas-body").bounds().origin + point(px(root.x), px(root.y));
+            let rotation = |cx: &gpui_kit::App| {
+                h.view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .bone(&bones[0])
+                    .unwrap()
+                    .setup
+                    .rotation
+            };
+            press(w, origin + point(px(22.), px(0.)), cx);
+            for (dx, dy, expected) in [(16., -16., 45.), (0., -22., 90.)] {
+                slide(w, origin + point(px(dx), px(dy)), false, cx);
+                assert!((rotation(cx) - expected).abs() < 0.01);
+            }
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, origin + point(px(0.), px(-22.)), cx);
+            if !cancel {
+                assert_eq!(
+                    h.view
+                        .read(cx)
+                        .editor
+                        .document()
+                        .unwrap()
+                        .history_lengths()
+                        .0,
+                    2
+                );
+                w.press("secondary-z", cx);
+            }
+            assert_eq!(rotation(cx), 0.);
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, w, cx| {
         w.press("secondary-z", cx);
         assert!(
             h.view

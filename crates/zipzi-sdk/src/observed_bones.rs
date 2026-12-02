@@ -72,7 +72,7 @@ pub fn sample<'a>(
     if pose.worlds.len() != bones.len()
         || pose.active.len() != bones.len()
         || pose.locals.len() != bones.len()
-        || pose.constrained.len() != bones.len()
+        || pose.constraint_effects.len() != bones.len()
     {
         return Err(Status::error(
             "INVALID_RIG_POSE",
@@ -91,7 +91,7 @@ pub fn sample<'a>(
             world: pose.worlds[i],
             tip: pose.worlds[i].point([f64::from(b.length), 0.]),
             active: pose.active[i],
-            directly_constrained: pose.constrained[i],
+            directly_constrained: pose.constraint_effects[i].active,
             hidden: rig
                 .and_then(|r| r.bone_display.get(&b.id))
                 .is_some_and(|d| d.hidden),

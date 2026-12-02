@@ -80,7 +80,7 @@ impl BoneWorld {
 #[derive(Clone, Copy, Debug)]
 pub struct BoneRotationBasis {
     basis: BoneWorld,
-    undo_shear: f64,
+    pointer_rotation: f64,
 }
 
 impl BoneRotationBasis {
@@ -90,13 +90,13 @@ impl BoneRotationBasis {
         inherit: Inherit,
         displayed: BoneWorld,
     ) -> Option<Self> {
-        let mut undo_shear = 0.;
+        let mut pointer_rotation = 0.;
         let mut basis = match (parent, inherit) {
             (Some(parent), Inherit::NoScale | Inherit::NoScaleOrReflection) => {
                 let reflected = inherit == Inherit::NoScale
                     && parent.x_axis[0] * parent.y_axis[1] < parent.x_axis[1] * parent.y_axis[0];
                 let sign = if reflected { -1. } else { 1. };
-                undo_shear = -sign * f64::from(local.shear_x).to_radians();
+                pointer_rotation = -sign * f64::from(local.shear_x).to_radians();
                 parent
             }
             _ => world(BoneLocal::default(), parent, inherit),
@@ -112,15 +112,19 @@ impl BoneRotationBasis {
         } else {
             (expected.x_axis, displayed.x_axis)
         };
-        let axis_error = (axis[0] - shown[0]).hypot(axis[1] - shown[1]);
-        if axis_error > 1e-6 * axis[0].hypot(axis[1]) {
-            return None;
+        // Remove the displayed angular offset before inverting the parent basis.
+        // Drag deltas then edit the authored angle even under nonuniform parent scale.
+        if axis != [0.; 2] && shown != [0.; 2] {
+            pointer_rotation += axis[1].atan2(axis[0]) - shown[1].atan2(shown[0]);
         }
-        Some(Self { basis, undo_shear })
+        Some(Self {
+            basis,
+            pointer_rotation,
+        })
     }
 
     pub fn angle(self, [x, y]: [f64; 2]) -> Option<f64> {
-        let (sin, cos) = self.undo_shear.sin_cos();
+        let (sin, cos) = self.pointer_rotation.sin_cos();
         let [a, b] = self
             .basis
             .inverse_vector([cos * x - sin * y, sin * x + cos * y])?;
@@ -160,26 +164,37 @@ mod tests {
                     ..Default::default()
                 };
                 let displayed = world(local, Some(parent), inherit);
-                let basis =
-                    BoneRotationBasis::new(local, Some(parent), inherit, displayed).unwrap();
-                for length in [-23., 0., 23.] {
-                    // A zero-length bone uses its axis and a fixed-size ring.
-                    let grip = if length == 0. { 1. } else { length };
-                    let start = basis.angle(displayed.x_axis.map(|v| v * grip)).unwrap();
-                    let target = world(
-                        BoneLocal {
-                            rotation: 208.,
-                            ..local
-                        },
-                        Some(parent),
-                        inherit,
-                    );
-                    let end = basis.angle(target.x_axis.map(|v| v * grip)).unwrap();
-                    let delta = (end - start).rem_euclid(360.);
-                    assert!(
-                        (delta - 35.).abs() < 1e-6,
-                        "{inherit:?} {parent_scale_x} {length}: {delta}"
-                    );
+                for offset in [0_f64, 38.] {
+                    let (sin, cos) = offset.to_radians().sin_cos();
+                    let rotate = |[x, y]: [f64; 2]| [x * cos - y * sin, x * sin + y * cos];
+                    let deflected = BoneWorld {
+                        x_axis: rotate(displayed.x_axis),
+                        y_axis: rotate(displayed.y_axis),
+                        ..displayed
+                    };
+                    let basis =
+                        BoneRotationBasis::new(local, Some(parent), inherit, deflected).unwrap();
+                    for length in [-23., 0., 23.] {
+                        // A zero-length bone uses its axis and a fixed-size ring.
+                        let grip = if length == 0. { 1. } else { length };
+                        let start = basis.angle(deflected.x_axis.map(|v| v * grip)).unwrap();
+                        let target = world(
+                            BoneLocal {
+                                rotation: 208.,
+                                ..local
+                            },
+                            Some(parent),
+                            inherit,
+                        );
+                        let end = basis
+                            .angle(rotate(target.x_axis).map(|v| v * grip))
+                            .unwrap();
+                        let delta = (end - start).rem_euclid(360.);
+                        assert!(
+                            (delta - 35.).abs() < 1e-6,
+                            "{inherit:?} {parent_scale_x} {length}: {delta}"
+                        );
+                    }
                 }
                 let moved = displayed.setup_under(None, inherit, local).unwrap();
                 assert_eq!(moved.rotation, local.rotation);

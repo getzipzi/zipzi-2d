@@ -4,6 +4,12 @@ pub struct SkeletalPhysics {
     pub(super) history: HashMap<String, Spring>,
 }
 impl SkeletalPhysics {
+    pub(super) fn skip_constraint(&mut self, id: &str) {
+        if let Some(state) = self.history.get_mut(id) {
+            state.skipped = true;
+        }
+    }
+
     pub fn heap_bytes(&self) -> usize {
         self.history.capacity() * std::mem::size_of::<(String, Spring)>()
             + self.history.keys().map(String::capacity).sum::<usize>()
@@ -15,11 +21,44 @@ impl SkeletalPhysics {
 pub(in crate::skeleton) struct PhysicsStep<'a> {
     pub state: &'a mut SkeletalPhysics,
     pub time: f64,
-    pub output: &'a mut HashMap<String, BoneWorld>,
+    pub output: &'a mut HashMap<String, BonePhysicsOffset>,
 }
+/// Interpolated spring displacement before applying the constraint's axis weights and mix.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BonePhysicsOffset {
+    translation: V,
+    angle: f64,
+    strain: f64,
+}
+
+impl BonePhysicsOffset {
+    fn origin(self, origin: V, c: &PhysicsConfig, mix: f64) -> V {
+        std::array::from_fn(|i| origin[i] + self.translation[i] * mix * f64::from(c.translation[i]))
+    }
+
+    pub(super) fn apply(self, bone: &mut BoneWorld, c: &PhysicsConfig, mix: f64) {
+        bone.origin = self.origin(bone.origin, c, mix);
+        let rotation = (self.angle * mix).to_degrees();
+        bone.x_axis = turn(bone.x_axis, rotation * f64::from(c.rotate + c.shear));
+        bone.y_axis = turn(bone.y_axis, rotation * f64::from(c.rotate));
+        if c.scale > 0. {
+            let factor = 1. + self.strain * mix * f64::from(c.scale);
+            bone.x_axis = scaled(bone.x_axis, factor);
+            let y = match c.scale_y {
+                ScaleYMode::None => 1.,
+                ScaleYMode::Uniform => factor,
+                ScaleYMode::Volume if factor.abs() < 0.7 => 4. - 3.67347 * factor.abs(),
+                ScaleYMode::Volume => 1. / factor.abs(),
+            };
+            bone.y_axis = scaled(bone.y_axis, y);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Spring {
     time: Option<f64>,
+    skipped: bool,
     remainder: f64,
     anchor: V,
     center: V,
@@ -37,18 +76,22 @@ impl Spring {
         c: &PhysicsConfig,
         v: &Values<'_>,
         time: f64,
-    ) -> Result<(), Status> {
+    ) -> Result<BonePhysicsOffset, Status> {
         use ConstraintChannel as C;
         let mix = v.get(C::Mix, 1.);
-        if mix == 0. {
-            return Ok(());
+        let mut offset = BonePhysicsOffset::default();
+        // Keep inertia through a muted interval. Re-anchor after a gap longer than
+        // the solver can integrate in one step, including a skin being inactive.
+        if self.skipped && self.time.is_some_and(|previous| time - previous > 1.) {
+            *self = Self::default();
         }
+        self.skipped = false;
         let Some(previous) = self.time else {
             self.time = Some(time);
             self.center = bone.origin;
             self.anchor = bone.origin;
             self.tip = scaled(bone.x_axis, length);
-            return Ok(());
+            return Ok(offset);
         };
         let dt = time - previous;
         let h = 1. / f64::from(c.fps);
@@ -104,13 +147,13 @@ impl Spring {
             if steps > 0 {
                 self.lag[j] = self.offset[j] - base;
             }
-            bone.origin[j] +=
-                (self.offset[j] - self.lag[j] * fraction) * mix * f64::from(c.translation[j]);
+            offset.translation[j] = self.offset[j] - self.lag[j] * fraction;
         }
         let rotational = c.rotate > 0. || c.shear > 0.;
         let scale = c.scale > 0.;
-        let dx = sub(self.center, bone.origin).map(|v| v.clamp(-limit, limit));
-        self.center = bone.origin;
+        let origin = offset.origin(bone.origin, c, mix);
+        let dx = sub(self.center, origin).map(|v| v.clamp(-limit, limit));
+        self.center = origin;
         let base_angle = angle(bone.x_axis).to_radians();
         let weight = f64::from(c.rotate + c.shear) * mix;
         let mut direction = base_angle;
@@ -159,21 +202,10 @@ impl Spring {
                 self.lag[j] = self.offset[j] - start[j];
             }
         }
-        let rotation = ((self.offset[2] - self.lag[2] * fraction) * mix).to_degrees();
-        bone.x_axis = turn(bone.x_axis, rotation * f64::from(c.rotate + c.shear));
-        bone.y_axis = turn(bone.y_axis, rotation * f64::from(c.rotate));
-        if scale {
-            let factor = 1. + (self.offset[3] - self.lag[3] * fraction) * mix * f64::from(c.scale);
-            bone.x_axis = scaled(bone.x_axis, factor);
-            let f = match c.scale_y {
-                ScaleYMode::None => 1.,
-                ScaleYMode::Uniform => factor,
-                ScaleYMode::Volume if factor.abs() < 0.7 => 4. - 3.67347 * factor.abs(),
-                ScaleYMode::Volume => 1. / factor.abs(),
-            };
-            bone.y_axis = scaled(bone.y_axis, f);
-        }
+        offset.angle = self.offset[2] - self.lag[2] * fraction;
+        offset.strain = self.offset[3] - self.lag[3] * fraction;
+        offset.apply(bone, c, mix);
         self.tip = scaled(bone.x_axis, length);
-        Ok(())
+        Ok(offset)
     }
 }

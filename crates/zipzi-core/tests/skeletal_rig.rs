@@ -1694,3 +1694,97 @@ fn negative_integer_priorities_match_for_mesh_slot_and_group() {
     assert!(rows.contains(&(DrawingMember::Mesh(2), -1)));
     assert!(rows.contains(&(DrawingMember::Slot(0), -1)));
 }
+
+#[test]
+fn cached_spring_offsets_compose_with_an_edited_pose() {
+    use zipzi_core::skeleton::{
+        ConstraintChannel as C, ConstraintKind, PhysicsConfig, RigConstraint, RigPoseChannels,
+        ScaleYMode, SkeletalPhysics,
+    };
+    let mut input = setup();
+    let skeleton = input.rig.as_mut().unwrap();
+    skeleton.constraints.push(RigConstraint {
+        id: id(80),
+        name: "Spring".into(),
+        target: id(5),
+        bones: vec![id(5)],
+        kind: ConstraintKind::Physics(PhysicsConfig {
+            translation: [1., 1.],
+            rotate: 1.,
+            shear: 0.4,
+            scale: 1.,
+            scale_y: ScaleYMode::Uniform,
+            fps: 60.,
+            limit: 5000.,
+            reference_scale: 100.,
+        }),
+        setup: [(C::Gravity, 3.), (C::Wind, 2.)].into(),
+        skin_required: false,
+        legacy_spine_42: false,
+        globals: vec![],
+    });
+    let doc = DocumentState::from_owned(input).unwrap();
+    let rig = doc.prepared_rig().unwrap().unwrap();
+    let root = doc.bone_order().iter().position(|b| *b == id(5)).unwrap();
+    let mut history = SkeletalPhysics::default();
+    let mut channels = RigPoseChannels::default();
+    for tick in 0..=12 {
+        channels.physics = rig
+            .advance_physics(Default::default(), f64::from(tick) / 60., &mut history)
+            .unwrap();
+    }
+    let mut pose = RigPoseInput {
+        channels: Some(&channels),
+        ..Default::default()
+    };
+    let before = rig.pose_worlds(pose).unwrap()[root];
+    let setup = rig.setup_worlds()[root];
+    assert_ne!(before.origin, setup.origin);
+    assert_ne!(before.x_axis, setup.x_axis);
+
+    let mut locals = rig.bone_tree().setup().to_vec();
+    locals[root].x += 12.;
+    locals[root].y -= 5.;
+    locals[root].rotation = 90.;
+    locals[root].scale_x = 2.;
+    locals[root].scale_y = -0.5;
+    pose.locals = Some(&locals);
+    let worlds = rig.pose_worlds(pose).unwrap();
+    let after = worlds[root];
+    let near = |p: [f64; 2], q: [f64; 2]| assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 1e-6);
+    near(
+        after.origin,
+        [before.origin[0] + 12., before.origin[1] - 5.],
+    );
+    near(
+        after.x_axis,
+        [-2. * before.x_axis[1], 2. * before.x_axis[0]],
+    );
+    near(
+        after.y_axis,
+        [0.5 * before.y_axis[1], -0.5 * before.y_axis[0]],
+    );
+    let child = doc.bone_order().iter().position(|b| *b == id(6)).unwrap();
+    near(worlds[child].origin, after.point([2., 0.]));
+
+    channels.constraints.insert(id(80), [(C::Mix, 0.)].into());
+    let disabled = RigPoseInput {
+        channels: Some(&channels),
+        locals: Some(&locals),
+        ..Default::default()
+    };
+    let fk = RigPoseInput {
+        locals: Some(&locals),
+        ..Default::default()
+    };
+    assert_eq!(
+        rig.pose_worlds(disabled).unwrap(),
+        rig.pose_worlds(fk).unwrap()
+    );
+    rig.advance_physics(disabled, 0.25, &mut history).unwrap();
+    let mut short_pause = history.clone();
+    let resumed = rig.advance_physics(fk, 0.3, &mut short_pause).unwrap();
+    assert_ne!(resumed[&id(80)], Default::default());
+    let resumed = rig.advance_physics(fk, 2., &mut history).unwrap();
+    assert_eq!(resumed[&id(80)], Default::default());
+}

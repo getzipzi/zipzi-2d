@@ -650,11 +650,18 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     );
     assert_eq!(after.sample(0.875)?.channels.sequences[attachment], 0);
     let constraint = recorded.physics_resets.first_key_value().unwrap().0;
-    assert_eq!(switched.channels.physics[constraint].origin[0], 7.5);
-    assert!(
-        after.sample(0.5)?.channels.physics[constraint].origin[0]
-            < before.sample(0.5)?.channels.physics[constraint].origin[0]
-    );
+    let target = &snapshot.skeletal_constraint(constraint).unwrap().target;
+    let bone = snapshot
+        .bone_order()
+        .iter()
+        .position(|id| id == target)
+        .unwrap();
+    let rig = snapshot.prepared_rig().unwrap().unwrap();
+    let spring_x = |sample: &zipzi_animation::skeletal::SkeletalSample<'_>| -> anyhow::Result<f64> {
+        Ok(rig.pose_worlds(sample.pose(None))?[bone].origin[0])
+    };
+    assert_eq!(spring_x(&switched)?, 7.5);
+    assert!(spring_x(&after.sample(0.5)?)? < spring_x(&before.sample(0.5)?)?);
 
     let mut locked = original_state.builder();
     let mut state = original_state.editor_state().clone();

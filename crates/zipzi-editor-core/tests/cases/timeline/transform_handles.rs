@@ -585,3 +585,150 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
     }
     Ok(())
 }
+
+#[test]
+fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Result<()> {
+    use zipzi_contract::authoring::RigEdit;
+    use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, PhysicsConfig, RigConstraint};
+
+    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let host = editor.runtime_host();
+        let client = host.write().register_client()?;
+        let session = editor.document().unwrap().runtime_session_id();
+        crate::support::publish_host(&host, client, session, "Spring", |cmd| {
+            cmd.edit_rig(RigEdit::CreateConstraint {
+                constraint: RigConstraint {
+                    id: id(7),
+                    name: "Spring".into(),
+                    target: id(3),
+                    bones: vec![id(3)],
+                    kind: ConstraintKind::Physics(PhysicsConfig {
+                        translation: [1., 1.],
+                        rotate: 1.,
+                        scale: 1.,
+                        shear: 0.,
+                        scale_y: Default::default(),
+                        fps: 60.,
+                        limit: 5000.,
+                        reference_scale: 100.,
+                    }),
+                    setup: [(ConstraintChannel::Gravity, 10.)].into(),
+                    globals: vec![],
+                    skin_required: false,
+                    legacy_spine_42: false,
+                },
+            })?;
+            cmd.edit_motion_curve(
+                &id(5),
+                zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+                    bone: id(3),
+                    channel: BoneChannel::Rotation,
+                    track_id: id(8),
+                    key_id: id(9),
+                    time: 0.5,
+                    value: Some(0.),
+                },
+            )
+        })?;
+        editor.sync_runtime()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        if workspace == WorkspaceKind::Animation {
+            editor.seek_timeline(binding.document, 0.5)?;
+        }
+        for channel in [
+            BoneChannel::Rotation,
+            BoneChannel::X,
+            BoneChannel::ScaleX,
+            BoneChannel::ScaleY,
+        ] {
+            let overlay = present(&mut editor, binding, &mut eval)?;
+            let bone = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+            assert!(bone.constrained);
+            let ring = overlay.bone_ring.unwrap();
+            let root = ring.origin;
+            let [x, y] = ring.direction;
+            let point = |p: ViewportPoint, dx, dy| ViewportPoint {
+                x: p.x + dx,
+                y: p.y + dy,
+            };
+            let (press, release, expected) = match channel {
+                BoneChannel::Rotation => {
+                    if workspace == WorkspaceKind::Animation {
+                        assert!(y.abs() > 0.01, "gravity must visibly deflect the bone");
+                    }
+                    (
+                        point(root, x * ring.radius, y * ring.radius),
+                        point(root, y * ring.radius, -x * ring.radius),
+                        90.,
+                    )
+                }
+                BoneChannel::X => (root, point(root, 13., -7.), 13.),
+                _ => {
+                    let scale_x = channel == BoneChannel::ScaleX;
+                    let (a, b) = overlay.bone_scale_edges.unwrap()[usize::from(!scale_x)];
+                    let mid = point(a, (b.x - a.x) * 0.5, (b.y - a.y) * 0.5);
+                    let length = (bone.tip.x - root.x).hypot(bone.tip.y - root.y).max(24.);
+                    let end = if scale_x {
+                        point(mid, x * length * 0.5, y * length * 0.5)
+                    } else {
+                        point(mid, y * 7., -x * 7.)
+                    };
+                    (mid, end, 1.5)
+                }
+            };
+            let token = editor
+                .begin_canvas_gesture(binding, press, false, false, false)?
+                .capture
+                .unwrap();
+            editor.update_canvas_gesture(
+                token,
+                CanvasInput::Move {
+                    point: release,
+                    left_down: true,
+                },
+            )?;
+            let candidate = present(&mut editor, binding, &mut eval)?;
+            let shown = candidate.bones.iter().find(|b| b.selected).unwrap();
+            match channel {
+                BoneChannel::Rotation => assert!((shown.icon_angle - bone.icon_angle).abs() > 0.1),
+                BoneChannel::X => assert_ne!(shown.origin, root),
+                BoneChannel::ScaleX => assert_ne!(shown.tip, bone.tip),
+                BoneChannel::ScaleY => assert!((shown.scale_y - expected).abs() < 0.001),
+                _ => unreachable!(),
+            }
+            editor.update_canvas_gesture(token, CanvasInput::Up { point: release })?;
+            let state = editor.document().unwrap().skeletal_document();
+            let local = if workspace == WorkspaceKind::Animation {
+                assert_eq!(state.bone(&id(3)).unwrap().setup, BoneLocal::default());
+                zipzi_animation::skeletal::SkeletalClip::bind_motion(&state, &id(5))?
+                    .sample(0.5)?
+                    .locals[0]
+            } else {
+                state.bone(&id(3)).unwrap().setup
+            };
+            let value = match channel {
+                BoneChannel::X => {
+                    assert!((local.y - 7.).abs() < 0.001);
+                    local.x
+                }
+                BoneChannel::Rotation => local.rotation,
+                BoneChannel::ScaleX => local.scale_x,
+                BoneChannel::ScaleY => local.scale_y,
+                _ => unreachable!(),
+            };
+            assert!(
+                (value - expected).abs() < 0.001,
+                "{workspace:?} {channel:?}: {value}"
+            );
+        }
+        editor.execute(EditorCommand::Undo)?;
+        let overlay = present(&mut editor, binding, &mut eval)?;
+        assert_eq!(
+            overlay.bones.iter().find(|b| b.selected).unwrap().scale_y,
+            1.
+        );
+    }
+    Ok(())
+}

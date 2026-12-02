@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::{BoneConstraintEffect, BoneLocal, BoneTree, BoneWorld, Skeleton};
+use super::{BoneConstraintEffect, BoneLocal, BonePhysicsOffset, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
@@ -37,7 +37,8 @@ pub struct DisplayedRigPose<'a> {
 pub struct RigPoseChannels {
     /// Skin layers in increasing priority, applied above the default and single skin.
     pub skins: Vec<String>,
-    pub physics: HashMap<String, BoneWorld>,
+    /// Sampled spring offsets, applied to the current world transform in solver order.
+    pub physics: HashMap<String, BonePhysicsOffset>,
     pub sequences: HashMap<String, usize>,
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub colors: HashMap<String, [f32; 4]>,
@@ -762,7 +763,7 @@ impl PreparedRig {
         Ok(self
             .bone_constraint_effects(pose)?
             .into_iter()
-            .map(|effect| effect != BoneConstraintEffect::None)
+            .map(|effect| effect.active)
             .collect())
     }
 
@@ -771,7 +772,7 @@ impl PreparedRig {
         &self,
         pose: RigPoseInput<'_>,
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
-        let mut effects = vec![BoneConstraintEffect::None; self.lengths.len()];
+        let mut effects = vec![BoneConstraintEffect::default(); self.lengths.len()];
         if !self.layout.solvers.is_empty() {
             let selected = self.pose_members(pose)?;
             let active = self.active_bones(pose)?;
@@ -1030,7 +1031,7 @@ impl PreparedRig {
         input: RigPoseInput<'_>,
         time: f64,
         state: &mut super::SkeletalPhysics,
-    ) -> Result<HashMap<String, BoneWorld>, Status> {
+    ) -> Result<HashMap<String, BonePhysicsOffset>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
                 "INVALID_PHYSICS_STEP",

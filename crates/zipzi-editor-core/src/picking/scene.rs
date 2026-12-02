@@ -29,8 +29,7 @@ pub(crate) struct CanvasBone {
     pub icon_angle: f32,
     pub icon_order: usize,
     pub body_order: usize,
-    pub constrained: bool,
-    pub rotation_constrained: bool,
+    pub constraint_effect: BoneConstraintEffect,
     pub foreground: bool,
 }
 
@@ -94,7 +93,7 @@ impl CanvasSkeleton {
             locals
                 .as_deref()
                 .unwrap_or_else(|| prepared.bone_tree().setup()),
-            |i| effects[i],
+            &effects,
             &displayed.slot_members,
             displayed.paths,
         )
@@ -112,13 +111,7 @@ impl CanvasSkeleton {
             prepared,
             &pose.worlds,
             &pose.locals,
-            |i| {
-                if pose.constrained[i] {
-                    BoneConstraintEffect::Pose
-                } else {
-                    BoneConstraintEffect::None
-                }
-            },
+            &pose.constraint_effects,
             &pose.slot_members,
             pose.paths.unwrap_or_default(),
         )
@@ -129,7 +122,7 @@ impl CanvasSkeleton {
         prepared: &zipzi_core::skeleton::PreparedRig,
         worlds: &[zipzi_core::skeleton::BoneWorld],
         locals: &[zipzi_core::skeleton::BoneLocal],
-        constraint_effect: impl Fn(usize) -> BoneConstraintEffect,
+        effects: &[BoneConstraintEffect],
         selected: &[Option<usize>],
         posed_paths: Vec<zipzi_core::skeleton::PosedControlPath>,
     ) -> Self {
@@ -177,7 +170,6 @@ impl CanvasSkeleton {
                             )
                             .x_axis
                     };
-                let effect = constraint_effect(body_order);
                 Some(CanvasBone {
                     parent_id: bone.parent_id.clone(),
                     object: ObjectRef::new(K::Bone, &bone.id),
@@ -188,8 +180,7 @@ impl CanvasSkeleton {
                     icon_angle: (-y).atan2(x) as f32 - display.icon_rotation.to_radians(),
                     icon_order: icon_order[body_order],
                     body_order,
-                    constrained: effect != BoneConstraintEffect::None,
-                    rotation_constrained: effect == BoneConstraintEffect::Pose,
+                    constraint_effect: effects[body_order],
                     foreground: ik_targets.contains(bone.id.as_str()) || display.icon == "ik",
                     display,
                 })

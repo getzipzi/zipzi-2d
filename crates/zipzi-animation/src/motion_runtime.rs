@@ -42,7 +42,8 @@ struct Playing {
 #[derive(Clone)]
 pub(crate) struct MotionRuntime {
     pub(crate) springs: zipzi_core::skeleton::SkeletalPhysics,
-    pub(crate) spring_pose: std::collections::HashMap<String, zipzi_core::skeleton::BoneWorld>,
+    pub(crate) spring_pose:
+        std::collections::HashMap<String, zipzi_core::skeleton::BonePhysicsOffset>,
     pub(crate) spring_clock: f64,
     pub(crate) pose_weights: Vec<f32>,
     motion_parameters: BTreeMap<String, f32>,
@@ -102,7 +103,7 @@ impl MotionRuntime {
         use crate::seek_cache::{map_bytes, vec_bytes};
         self.springs.heap_bytes()
             + self.spring_pose.capacity()
-                * std::mem::size_of::<(String, zipzi_core::skeleton::BoneWorld)>()
+                * std::mem::size_of::<(String, zipzi_core::skeleton::BonePhysicsOffset)>()
             + self.spring_pose.keys().map(String::capacity).sum::<usize>()
             + vec_bytes(&self.pose_weights)
             + map_bytes(&self.motion_parameters)

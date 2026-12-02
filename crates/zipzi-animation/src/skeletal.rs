@@ -588,7 +588,7 @@ pub struct SkeletalPlayer<'a> {
     clock: f64,
     skin: Option<String>,
     history: zipzi_core::skeleton::SkeletalPhysics,
-    output: std::collections::HashMap<String, zipzi_core::skeleton::BoneWorld>,
+    output: std::collections::HashMap<String, zipzi_core::skeleton::BonePhysicsOffset>,
 }
 impl SkeletalClip {
     pub fn player(&self) -> SkeletalPlayer<'_> {

@@ -102,7 +102,7 @@ impl super::CanvasSkeleton {
                             len,
                             width,
                             along,
-                            canvas_style::bone_profile(len, width, bone.constrained),
+                            canvas_style::bone_profile(len, width, bone.constraint_effect.active),
                             clip_radius > 0.,
                         );
                         let across = shaft.sqrt();

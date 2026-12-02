@@ -48,7 +48,7 @@ pub struct FrameEvaluator {
 pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
-    pub constrained: Vec<bool>,
+    pub constraint_effects: Vec<crate::skeleton::BoneConstraintEffect>,
     /// Set to Some to capture the geometry consumed by each path solver.
     pub paths: Option<Vec<crate::skeleton::PosedControlPath>>,
     /// Set to Some before evaluation to capture the executed constraint sequence.
@@ -511,8 +511,8 @@ fn evaluate_into(
     record_stage!(render);
     if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {
-            let constrained = match rig.constrained_bones(pose) {
-                Ok(constrained) => constrained,
+            let constraint_effects = match rig.bone_constraint_effects(pose) {
+                Ok(effects) => effects,
                 Err(error) => return error,
             };
             if let Some(paths) = &mut paths {
@@ -536,7 +536,7 @@ fn evaluate_into(
                     .locals
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
-                constrained,
+                constraint_effects,
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
             }

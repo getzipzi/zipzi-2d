@@ -267,7 +267,7 @@ impl CanvasBone {
             icon_size: self.display.icon_size,
             scale_y: self.local.scale_y,
             icon_order: self.icon_order,
-            constrained: self.constrained,
+            constrained: self.constraint_effect.active,
             zoom: transform.scale,
             foreground: self.foreground,
             color: self.display.color,
@@ -291,10 +291,14 @@ pub(super) enum BoneHandle {
 
 impl BoneHandle {
     fn check_constraint(self, bone: &CanvasBone, name: &str) -> Result<()> {
-        let constrained = if self == Self::Rotation {
-            bone.rotation_constrained
-        } else {
-            bone.constrained
+        use zipzi_core::skeleton::TransformProperty as P;
+        let effect = bone.constraint_effect;
+        let constrained = match self {
+            Self::Rotation => effect.drives(P::Rotate),
+            Self::Joint => effect.drives(P::X) || effect.drives(P::Y),
+            Self::ScaleX => effect.drives(P::ScaleX),
+            Self::ScaleY(_) => effect.drives(P::ScaleY),
+            Self::Length => false,
         };
         ensure!(
             !constrained,
