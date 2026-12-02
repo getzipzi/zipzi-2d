@@ -148,7 +148,8 @@ fn publish_plan_with_filesystem(
         .map(|(path, file)| (path, file.sha256()))
         .collect::<std::collections::BTreeMap<_, _>>());
     report["runtime_validation"] = validation.runtime.report_value().into();
-    if report["format"] != "spine-4.3" {
+    let spine = crate::spine::is_spine_report(&report);
+    if !spine {
         report["framework_model3_loader_validation"] =
             validation.model3_loader.report_value().into();
         report["framework_animation_validation"] = validation.animation.report_value().into();
@@ -160,7 +161,7 @@ fn publish_plan_with_filesystem(
             .map(String::as_str)
             .chain(["export-report.json"]),
     )?;
-    if report["format"] == "spine-4.3" {
+    if spine {
         directories.remove("textures");
     }
     fs::create_dir_all(parent).map_err(io::io_error)?;

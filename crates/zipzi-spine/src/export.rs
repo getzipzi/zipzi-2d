@@ -43,6 +43,7 @@ impl SpineIssue {
 
 #[derive(Debug)]
 pub struct SpineExport {
+    pub format: &'static str,
     pub skeleton: String,
     pub atlas: String,
     /// Image filenames relative to the output directory and their source asset IDs.
@@ -354,10 +355,16 @@ fn encode(
         .collect::<Vec<_>>();
     let default = skins.remove("default");
     let skins: Vec<_> = default.into_iter().chain(skins.into_values()).collect();
-    let mut data = json!({"skeleton":{"spine":"4.3.26","images":"images/"},"bones":bones,"slots":slots,"skins":skins});
+    let legacy = rig.constraints.iter().any(|c| c.legacy_spine_42);
+    let (version, format) = if legacy {
+        ("4.2.43", "spine-4.2")
+    } else {
+        ("4.3.26", "spine-4.3")
+    };
+    let mut data = json!({"skeleton":{"spine":version,"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
     let playback = animation::encode(&map, &mut data, issues);
-    let skeleton = if rig.constraints.iter().any(|c| c.legacy_spine_42) {
+    let skeleton = if legacy {
         constraints::encode_legacy_42(rig, data)?
     } else {
         crate::properties::encode(data, properties)?
@@ -377,6 +384,7 @@ fn encode(
         images.insert(filename, id.to_owned());
     }
     Ok(SpineExport {
+        format,
         skeleton,
         atlas,
         images,

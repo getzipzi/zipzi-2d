@@ -202,10 +202,11 @@ fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization
         .unwrap()
         .clone();
     clip.looping = true;
-    clip.fps = 30.;
+    clip.fps = 24.;
     clip.fade_in = Some(0.25);
     clip.fade_out = Some(0.5);
-    let period = clip.duration + 1. / clip.fps;
+    let duration = clip.duration;
+    let period = duration + 1. / clip.fps;
     edit.replace_motion(clip).unwrap();
     actor.document = edit.freeze().unwrap().state;
     let importer = ProjectImporter::default();
@@ -226,6 +227,39 @@ fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization
             keys.last().unwrap()["time"].as_f64().unwrap() as f32,
             period
         );
+        let report_path = out.join("export-report.json");
+        let bytes = fs::read(&report_path).unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(report["format"], "spine-4.3");
+        assert!(report.get("framework_animation_validation").is_none());
+        assert!(!out.join("textures").exists());
+        if generation == 1 {
+            let mut legacy = report.clone();
+            let entry = legacy["playback"][0].as_object_mut().unwrap();
+            entry.remove("duration");
+            entry.remove("fps");
+            fs::write(&report_path, legacy.to_string()).unwrap();
+            let old = importer.import_spine(&path).unwrap();
+            let motion = old
+                .document
+                .motion(&old.document.motion_order()[0])
+                .unwrap();
+            assert!(motion.looping);
+            assert_eq!((motion.fade_in, motion.fade_out), (Some(0.25), Some(0.5)));
+            assert_eq!(motion.duration + 1. / motion.fps, period);
+
+            legacy["managed_files"]["skeleton.json"] = json!("stale");
+            fs::write(&report_path, legacy.to_string()).unwrap();
+            let stale = importer.import_spine(&path).unwrap();
+            let motion = stale
+                .document
+                .motion(&stale.document.motion_order()[0])
+                .unwrap();
+            assert!(!motion.looping);
+            assert_eq!(motion.duration, period);
+            assert_eq!((motion.fade_in, motion.fade_out), (Some(0.), Some(0.)));
+            fs::write(&report_path, &bytes).unwrap();
+        }
         actor = importer.import_spine(&path).unwrap();
         let mesh = actor
             .document
@@ -240,13 +274,60 @@ fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization
             .document
             .motion(&actor.document.motion_order()[0])
             .unwrap();
-        let imported_period = if clip.looping {
-            clip.duration + 1. / clip.fps
-        } else {
-            clip.duration
-        };
-        assert_eq!(imported_period, period, "generation {generation}");
+        assert!(clip.looping, "generation {generation}");
+        assert_eq!((clip.fade_in, clip.fade_out), (Some(0.25), Some(0.5)));
+        assert_eq!((clip.duration, clip.fps), (duration, 24.));
     }
+}
+
+#[test]
+fn published_legacy_spine_uses_42_report_and_restores_its_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actor.json");
+    let source = json!({
+        "skeleton":{"spine":"4.2.43","images":"."},
+        "bones":[{"name":"root"},{"name":"arm","parent":"root","inherit":"noScale"},
+                 {"name":"target","parent":"root"},{"name":"hand","parent":"root"}],
+        "transform":[{"name":"world","bones":["arm"],"target":"target","order":0},
+                     {"name":"local","bones":["hand"],"target":"arm","local":true,"order":1}],
+        "animations":{"turn":{"bones":{"root":{"rotate":[{"value":0},{"time":1,"value":45}]}}}}
+    });
+    fs::write(&path, source.to_string()).unwrap();
+    let importer = ProjectImporter::default();
+    let model = importer.import_spine(&path).unwrap();
+    let mut motion = model
+        .document
+        .motion(&model.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    motion.looping = true;
+    motion.fps = 60.;
+    let mut draft = model.document.builder();
+    draft.replace_motion(motion).unwrap();
+    let out = dir.path().join("out");
+    TransferSnapshot::new(
+        draft.freeze().unwrap().state,
+        model.resources,
+        model.protected_paths,
+    )
+    .unwrap()
+    .publish(TransferFormat::Spine, &out)
+    .unwrap();
+    let report: Value =
+        serde_json::from_slice(&fs::read(out.join("export-report.json")).unwrap()).unwrap();
+    assert_eq!(report["format"], "spine-4.2");
+    assert!(report.get("framework_animation_validation").is_none());
+    assert!(!out.join("textures").exists());
+    let exported = out.join("skeleton.json");
+    let skeleton: Value = serde_json::from_slice(&fs::read(&exported).unwrap()).unwrap();
+    assert_eq!(skeleton["skeleton"]["spine"], "4.2.43");
+    let model = importer.import_spine(&exported).unwrap();
+    let motion = model
+        .document
+        .motion(&model.document.motion_order()[0])
+        .unwrap();
+    assert!(motion.looping);
+    assert_eq!((motion.duration, motion.fps), (1., 60.));
 }
 
 #[test]

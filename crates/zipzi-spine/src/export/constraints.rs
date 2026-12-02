@@ -171,7 +171,6 @@ pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String
             _ => None,
         })
         .expect("encoded constraints");
-    root["skeleton"]["spine"] = json!("4.2.43");
     use TransformProperty::*;
     let legacy_order = [Rotate, X, Y, ScaleX, ScaleY, ShearY];
     for (order, (constraint, mut json)) in rig.constraints.iter().zip(list).enumerate() {

@@ -2,13 +2,114 @@
 use crate::{ImportedProject, ProjectImporter, ResourceView};
 use std::{
     collections::{HashMap, HashSet},
+    fs,
     path::{Path, PathBuf},
 };
 use zipzi_core::{
-    state::{AssetContent, AssetRecord, DocumentState, OwnedDocument},
+    state::{AssetContent, AssetRecord, DocumentBuilder, DocumentState, OwnedDocument},
     Part, Status,
 };
 pub use zipzi_spine::*;
+
+pub(crate) fn is_spine_report(report: &serde_json::Value) -> bool {
+    matches!(report["format"].as_str(), Some("spine-4.2" | "spine-4.3"))
+}
+
+#[derive(serde::Deserialize)]
+struct Playback {
+    animation: String,
+    #[serde(rename = "loop")]
+    looping: bool,
+    fade_in: Option<f32>,
+    fade_out: Option<f32>,
+    fps: Option<f32>,
+    duration: Option<f32>,
+}
+
+fn restore_playback(
+    draft: &mut DocumentBuilder,
+    skeleton: &Path,
+    data: &[u8],
+) -> Result<Option<PathBuf>, Status> {
+    if skeleton
+        .file_name()
+        .is_none_or(|name| name != "skeleton.json")
+    {
+        return Ok(None);
+    }
+    let path = skeleton.with_file_name("export-report.json");
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Ok(None);
+    }
+    let bytes = fs::read(&path).map_err(crate::filesystem::io_error)?;
+    let Ok(mut report) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Ok(None);
+    };
+    if !is_spine_report(&report)
+        || report["managed_files"]["skeleton.json"].as_str() != Some(&crate::content_sha256(data))
+    {
+        return Ok(None);
+    }
+    let invalid = |reason: String| Status::error("INVALID_SPINE_PLAYBACK", reason);
+    let records: Vec<Playback> =
+        serde_json::from_value(report["playback"].take()).map_err(|e| invalid(e.to_string()))?;
+    let mut motions: HashMap<_, _> = draft
+        .motion_order()
+        .iter()
+        .map(|id| (draft.motion(id).unwrap().name.clone(), id.clone()))
+        .collect();
+    for record in records {
+        let id = motions
+            .remove(&record.animation)
+            .ok_or_else(|| invalid(record.animation.clone()))?;
+        let source = draft.motion(&id).unwrap();
+        let mut clip = source.clone();
+        clip.looping = record.looping;
+        clip.fade_in = record.fade_in;
+        clip.fade_out = record.fade_out;
+        match (record.fps, record.duration) {
+            (Some(fps), Some(duration)) => {
+                clip.fps = fps;
+                clip.duration = duration;
+            }
+            // Older reports stored only the loop flag. The final Spine key
+            // includes the extra frame, so recover a duration inside that period.
+            (None, None) if clip.looping => {
+                let period = clip.duration;
+                let last_event = clip.events.iter().map(|e| e.time).fold(0., f32::max);
+                let duration = period - 1. / clip.fps;
+                if duration > 0. && duration >= last_event && duration + 1. / clip.fps == period {
+                    clip.duration = duration;
+                } else {
+                    clip.duration = (period * 0.5).max(last_event);
+                    clip.fps = if clip.duration == period {
+                        f32::MAX
+                    } else {
+                        1. / (period - clip.duration)
+                    };
+                }
+            }
+            (None, None) => {}
+            _ => return Err(invalid(record.animation)),
+        }
+        if (
+            source.looping,
+            source.fade_in,
+            source.fade_out,
+            source.fps,
+            source.duration,
+        ) != (
+            clip.looping,
+            clip.fade_in,
+            clip.fade_out,
+            clip.fps,
+            clip.duration,
+        ) {
+            draft.replace_motion(clip)?;
+        }
+    }
+    Ok(Some(path))
+}
 
 impl ProjectImporter {
     /// Import a skeleton and retain its image resources with the frozen document.
@@ -36,7 +137,7 @@ impl ProjectImporter {
             ..Default::default()
         };
         let mut images = Vec::new();
-        let mut paths: Vec<PathBuf> = vec![source.skeleton_path];
+        let mut paths = Vec::new();
         let mut pages = HashMap::new();
         for (name, path) in source.pages {
             let image = self.resources.import_image(&path)?;
@@ -82,6 +183,12 @@ impl ProjectImporter {
                 }
             },
         )?;
+        paths.extend(restore_playback(
+            &mut draft,
+            &source.skeleton_path,
+            &source.data,
+        )?);
+        paths.insert(0, source.skeleton_path);
         let document = draft.freeze()?.state;
         let resources = ResourceView::default().with_images(images);
         let (document, resources) = if packed.is_empty() {

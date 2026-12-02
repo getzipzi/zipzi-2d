@@ -699,6 +699,20 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
                     ..Default::default()
                 },
             ]),
+        })?;
+        builder.create_blend_binding(BlendShapeBinding {
+            id: "00000000-0000-4000-8000-000000000027".into(),
+            target_id: part.into(),
+            target_kind: BlendShapeTargetKind::Part,
+            key_table_id: table.into(),
+            constraint_ids: vec![],
+            keyforms: DeltaKeyforms::Part(vec![
+                DeltaPartKeyform::default(),
+                DeltaPartKeyform {
+                    draw_order: 50.,
+                    ..Default::default()
+                },
+            ]),
         })
     });
     let artifact = encode(&d, &png, 1);
@@ -760,10 +774,20 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
     assert_eq!(offscreen.masks, [other]);
     assert_eq!(offscreen.keyforms[0].opacity, 0.6);
     assert_eq!(offscreen.keyforms[0].multiply, Some([0.5, 0.75, 1.]));
-    assert_eq!(reopened.blend_binding_order().len(), 1);
-    let morph = reopened
-        .blend_binding(&reopened.blend_binding_order()[0])
-        .unwrap();
+    assert_eq!(reopened.blend_binding_order().len(), 2);
+    let find = |target: &str| {
+        reopened
+            .blend_binding_order()
+            .iter()
+            .map(|id| reopened.blend_binding(id).unwrap())
+            .find(|binding| binding.target_id == target)
+            .unwrap()
+    };
+    let DeltaKeyforms::Part(order) = &find(part).keyforms else {
+        panic!("Expected Part morph")
+    };
+    assert_eq!(order[1].draw_order, 50.);
+    let morph = find(&offscreen.id);
     assert_eq!(morph.target_id, offscreen.id);
     let DeltaKeyforms::Offscreen(forms) = &morph.keyforms else {
         panic!("Expected editable Offscreen morph");
@@ -771,6 +795,45 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
     assert_eq!(forms[1].opacity, -0.25);
     assert_eq!(forms[1].multiply, Some([0.75, 1., 1.]));
     assert_eq!(forms[1].screen, Some([0., 0.25, 0.]));
+
+    // Different weight functions cannot share one CPartForm.
+    let mut part_binding = d
+        .blend_binding("00000000-0000-4000-8000-000000000027")
+        .unwrap()
+        .clone();
+    let mut offscreen_binding = d
+        .blend_binding("00000000-0000-4000-8000-000000000026")
+        .unwrap()
+        .clone();
+    let constraint = "00000000-0000-4000-8000-000000000028";
+    part_binding.constraint_ids.push(constraint.into());
+    let incompatible = prepare(&d, |builder| {
+        builder.create_blend_constraint(BlendShapeConstraint {
+            id: constraint.into(),
+            parameter_id: PARAM.into(),
+            keys: vec![-1., 1.],
+            weights: vec![0., 1.],
+            samples: Default::default(),
+        })?;
+        builder.replace_blend_binding(part_binding)
+    });
+    assert!(inspect_export(&incompatible)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .any(|issue| issue.code == "DUPLICATE_BLEND_DRIVER"));
+    offscreen_binding.constraint_ids.push(constraint.into());
+    let compatible = prepare(&incompatible, |builder| {
+        builder.replace_blend_binding(offscreen_binding)
+    });
+    let encoded = encode(&compatible, &png, 1);
+    let weighted = zipzi_cmo3::import_model(&encoded.bytes).unwrap().document;
+    assert_eq!(weighted.blend_constraint_order().len(), 1);
+    assert!(weighted.blend_binding_order().iter().all(|id| weighted
+        .blend_binding(id)
+        .unwrap()
+        .constraint_ids
+        == weighted.blend_constraint_order()));
 }
 
 #[test]

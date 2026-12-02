@@ -214,7 +214,7 @@ impl ExportPlan {
         }
         Ok(Self {
             files,
-            report: serde_json::json!({"format":"spine-4.3","playback":export.playback}),
+            report: serde_json::json!({"format":export.format,"playback":export.playback}),
             source_paths: protected_paths.to_vec(),
             references,
             source: doc.content_id(),

@@ -2,7 +2,7 @@
 
 首版面向在 Zipzi 里建骨、绑权重、做动作，然后把角色交给 Spine 或游戏运行时的人。建议导出 **Spine 4.3 骨骼 JSON、同名 atlas 和独立 PNG**。动画师应能在 Spine 中通过「Import Data」打开角色、继续编辑并另存为 `.spine` 工程。游戏引擎则能用对应版本的官方运行时加载同一套文件。[Spine 数据导入](https://esotericsoftware.com/spine-import) · [独立图片与图集](https://esotericsoftware.com/blog/Importing-skeleton-data)
 
-默认输出 Spine 4.3.26。对于无缩放继承的子骨依赖 Spine 4.2 约束重算语义的原始 4.2 模型，输出 Spine 4.2.43。两个版本均从当前原生文档生成可编辑骨架、约束与动画，包括后来修改的权重、骨骼和动作。Spine 要求导出数据的主、次版本与目标运行时匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
+默认输出 Spine 4.3.26。对于无缩放继承的子骨依赖 Spine 4.2 的祖先重算或后续约束读取局部姿态语义的原始 4.2 模型，输出 Spine 4.2.43。两个版本均从当前原生文档生成可编辑骨架、约束与动画，包括后来修改的权重、骨骼和动作。Spine 要求导出数据的主、次版本与目标运行时匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
 
 Spine 裁剪与 Cubism 蒙版的语义差异、渲染复用方案和待验证问题见[裁剪与蒙版记录](spine-cubism-clipping.md)。
 
@@ -51,7 +51,7 @@ cargo test --locked -p zipzi-runtime --test runtime spine_export_job
 1. **骨骼与坐标。** 按父骨在前的顺序建立稳定 ID 到导出索引的映射。优先保留已有单根骨。多条独立骨链、无骨骼的静态图层，或与运动根骨并存的模型空间背景，需要一个恒等根骨承载模型空间。这样角色移动时背景仍在原位。设置姿势取自文档，长度和局部坐标沿用原模型单位。
 2. **独立 Mesh。** 每个独立 Mesh 生成一个 Slot 和默认皮肤条目，覆盖直接创作和导入时合并过 Slot 的模型。刚性 Mesh 使用几何父骨和骨局部顶点。加权 Mesh 按原顺序写每项影响的骨索引、骨局部绑定点和权重，包括零权重、超过四项的影响和同骨的多项绑定。树归属骨可用于放置 Slot，前提是换皮后的激活行为一致。已有 Slot 的刚性成员若另挂一根几何父骨，首版报告两根骨的冲突。临时生成的根骨、Slot 和附件名按文档 ID 确定，保留作者可供引擎查找的名字，同一命名范围内重名时定位到两个对象。[单 Mesh Slot 的实际合并规则](../../crates/zipzi-spine/src/merge_slots.rs) · [原生 Slot 与皮肤记录](../../crates/zipzi-contract/src/skeleton.rs)
 3. **网格与皮肤。** 同一张映射表把稳定顶点 ID 编成连续索引，重排 UV、三角形和权重。写可编辑网格时将单一外轮廓排在顶点表前部，保留可用的手工边。缺少显式轮廓时从三角拓扑恢复，无法得到合适外轮廓时报告该 Mesh。按 `皮肤 + Slot + 占位符` 写条目，保留默认皮肤回退和空附件。导入的 Region 已经变成四点网格，能够重建矩形变换与 UV 时可写 region，编辑过的形状写 mesh。带时间线继承的链接附件及会改变默认回退的初始皮肤叠层，须先验证相应映射。[现有附件导入差异](spine-attachment-import.md) · [Spine 网格格式](https://esotericsoftware.com/spine-json-format#Attachments)
-4. **动作。** 输出骨骼 FK 曲线、附件切换、绘制顺序、约束动画和附件 deform。骨骼的平移、旋转和剪切使用相对设置姿势的增量，缩放使用倍率。线性、阶梯和存有原始控制点的 Bézier 各按原插值写出。旧采样段和长于末键的动作需要检查整段曲线与时长，无法保留时定位到该动作。循环开关和跨动作混合由 Spine 宿主在播放时指定，报告列出原播放设置，供引擎接入时配置。[原生骨骼曲线](../../crates/zipzi-contract/src/skeleton/animation.rs) · [Spine 播放与混合](https://esotericsoftware.com/spine-applying-animations)
+4. **动作。** 输出骨骼 FK 曲线、附件切换、绘制顺序、约束动画和附件 deform。骨骼的平移、旋转和剪切使用相对设置姿势的增量，缩放使用倍率。线性、阶梯和存有原始控制点的 Bézier 各按原插值写出。旧采样段和长于末键的动作需要检查整段曲线与时长，无法保留时定位到该动作。循环开关和跨动作混合由 Spine 宿主在播放时指定，发布报告记录循环、淡入淡出、帧率和原生时长，供引擎使用。Zipzi 重导时校验骨架文件指纹后恢复这些设置。旧报告缺少帧率和原生时长时，通过末键恢复循环周期。[原生骨骼曲线](../../crates/zipzi-contract/src/skeleton/animation.rs) · [Spine 播放与混合](https://esotericsoftware.com/spine-applying-animations)
 5. **绘制顺序与外观。** 复用 Core 的绘制组和同优先级规则，把 Slot 优先级及独立 Mesh 优先级一起求成完整槽序，再编码相对设置顺序的偏移。空换序键恢复设置顺序。若换皮本身会改变并列次序，或同一 Slot 的不同附件需要不同混合模式，阻止导出并指出相关 Slot。[绘制次序求值](../../crates/zipzi-core/src/evaluation/drawing.rs)
 6. **贴图。** 建议第一版让每张独立纹理占一个 atlas 页。例如 `skeleton.images` 指向 `images/`，附件路径为 `sleeve`，atlas 的同名区域占满 `images/sleeve.png`。编辑器与运行时由此可以共用同一份图片。使用文档捕获的非预乘 alpha 像素，atlas 声明 `pma: false`，整页 UV 只做一次 V 轴方向转换。检查实际采样方式、重复寻址和受引用的缺失图片。此方案会增加纹理切换，后续可将多张图紧凑打包，复用相同的附件名称和几何映射。[工程 Spine 贴图导入](../../crates/zipzi-project/src/spine.rs) · [Spine atlas 格式](https://esotericsoftware.com/spine-atlas-format)
 

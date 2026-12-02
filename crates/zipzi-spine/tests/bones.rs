@@ -1010,28 +1010,30 @@ fn native_elbow_frames_match_official_export_playback() {
 }
 
 #[test]
-fn spine_42_recovers_applied_no_scale_rotation_before_ancestor_constraint() {
-    let source = r#"{
+fn spine_42_preserves_recovered_no_scale_rotation_for_later_constraints() {
+    use serde_json::json;
+    let source = json!({
         "skeleton":{"spine":"4.2.43"},
         "bones":[{"name":"root"},{"name":"holder","parent":"root","rotation":30},
                  {"name":"blade","parent":"holder","rotation":60,"inherit":"noScale"},
-                 {"name":"target","parent":"root","rotation":110}],
+                 {"name":"target","parent":"root","rotation":110},
+                 {"name":"follower","parent":"root"}],
         "transform":[
             {"name":"tip","order":0,"bones":["blade"],"target":"target","mixRotate":0.5,
              "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0},
             {"name":"parent","order":1,"bones":["holder"],"target":"target",
              "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0}
         ]
-    }"#;
-    let check_pose = |doc: &DocumentState| {
+    });
+    let check_pose = |doc: &DocumentState, bone: &str, expected: f64| {
         let rig = doc.rig().unwrap();
         assert!(rig.constraints[0].legacy_spine_42);
         assert!(!rig.constraints[1].legacy_spine_42);
-        let index = rig.bones.iter().position(|b| b.name == "blade").unwrap();
+        let index = rig.bones.iter().position(|b| b.name == bone).unwrap();
         let prepared = doc.prepared_rig().unwrap().unwrap();
         let pose = &prepared.setup_worlds()[index];
         let angle = pose.x_axis[1].atan2(pose.x_axis[0]).to_degrees();
-        assert!((angle - 120.).abs() < 1e-5, "{angle}");
+        assert!((angle - expected).abs() < 1e-5, "{angle}");
     };
     let import = |text: &str| {
         let mut builder = document().builder();
@@ -1039,13 +1041,20 @@ fn spine_42_recovers_applied_no_scale_rotation_before_ancestor_constraint() {
             .unwrap();
         builder.freeze().unwrap().state
     };
-    let mut doc = import(source);
-    for _ in 0..3 {
-        check_pose(&doc);
-        let exported = zipzi_spine::export::build(&doc).unwrap();
-        let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
-        assert_eq!(json["skeleton"]["spine"], "4.2.43");
-        assert_eq!(json["transform"][0]["target"], "target");
-        doc = import(&exported.skeleton);
+    let mut local = source.clone();
+    local["transform"][1]["local"] = json!(true);
+    local["transform"][1]["target"] = json!("blade");
+    local["transform"][1]["bones"] = json!(["follower"]);
+    for (source, bone, expected) in [(source, "blade", 120.), (local, "follower", 10.)] {
+        let mut doc = import(&source.to_string());
+        for _ in 0..3 {
+            check_pose(&doc, bone, expected);
+            let exported = zipzi_spine::export::build(&doc).unwrap();
+            let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+            assert_eq!(exported.format, "spine-4.2");
+            assert_eq!(json["skeleton"]["spine"], "4.2.43");
+            assert_eq!(json["transform"][0]["target"], "target");
+            doc = import(&exported.skeleton);
+        }
     }
 }

@@ -63,7 +63,13 @@ pub(crate) fn inspect_with_animation(
             &format!("{:?}; {:?}", omitted.reason, omitted.chain),
         );
     }
-    let mut targets = BTreeSet::new();
+    for id in super::morph::morph_drivers(doc).1 {
+        loss(
+            id,
+            "DUPLICATE_BLEND_DRIVER",
+            "Multiple blend curves on the same target and parameter require baking; later curves are omitted",
+        );
+    }
     for omitted in doc.binding_export_omissions() {
         loss(
             &omitted.object_id,
@@ -82,18 +88,6 @@ pub(crate) fn inspect_with_animation(
                 id,
                 "NONZERO_BLEND_NEUTRAL",
                 "CMO3 morph targets require a neutral key at zero; this binding is omitted",
-            );
-        }
-        let target = if binding.target_kind == BlendShapeTargetKind::Offscreen {
-            self::offscreen_owner(doc, &binding.target_id)
-        } else {
-            binding.target_id.as_str()
-        };
-        if !targets.insert((target.to_string(), table.parameter_id.clone())) {
-            loss(
-                id,
-                "DUPLICATE_BLEND_DRIVER",
-                "Multiple blend curves on the same target and parameter require baking; later curves are omitted",
             );
         }
         let fractional = match &binding.keyforms {

@@ -249,6 +249,7 @@ def compare_core_setup(reference, candidate, drift):
     distances = []
     worst = None
     worst_color = {"error": 0.0}
+    worst_hidden_tint = {"error": 0.0}
     for original in left:
         name = original["runtime_id"]
         exported = by_id.get(name)
@@ -258,10 +259,14 @@ def compare_core_setup(reference, candidate, drift):
             if original[key] != exported[key]:
                 changes[key] += 1
         # Framework shaders consume RGB tint and the drawable's separate opacity.
+        visible = any(item["visible"] and item["opacity"] > 0 for item in (original, exported))
         for key in ("multiply_color", "screen_color", "opacity"):
             a, b = original[key], exported[key]
             error = abs(a - b) if key == "opacity" else max(abs(x - y) for x, y in zip(a[:3], b[:3]))
-            if error > worst_color["error"]:
+            if key != "opacity" and not visible:
+                if error > worst_hidden_tint["error"]:
+                    worst_hidden_tint = {"drawable": name, "field": key, "error": error}
+            elif error > worst_color["error"]:
                 worst_color = {"drawable": name, "field": key, "error": error}
         if len(original["positions"]) != len(exported["positions"]):
             changes["vertex_count"] += 1
@@ -278,7 +283,8 @@ def compare_core_setup(reference, candidate, drift):
         "ok": bool(worst and not changes and worst["px"] <= max_limit
                    and p99 <= p99_limit and worst_color["error"] <= color_limit),
         "compared_vertices": len(distances), "p99_px": p99, "worst": worst,
-        "worst_color_or_opacity": worst_color, "discrete_changes": dict(changes),
+        "worst_color_or_opacity": worst_color, "worst_hidden_tint": worst_hidden_tint,
+        "discrete_changes": dict(changes),
     }
 
 
@@ -289,14 +295,23 @@ def measure_core(args, case, entries):
         try:
             frames.append(core_setup(args.cubism_core, moc, args.timeout))
         except (OSError, KeyError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
-            return {"ok": False, "generation": index, "error": str(error), "comparisons": comparisons}
+            return {"status": "load_failed", "ok": False, "generation": index,
+                    "error": str(error), "comparisons": comparisons}
         if index:
             comparisons[f"0->{index}"] = compare_core_setup(frames[0], frames[index], False)
         if index > 1:
             comparisons[f"{index - 1}->{index}"] = compare_core_setup(frames[index - 1], frames[index], True)
         if index > 2:
             comparisons[f"1->{index}"] = compare_core_setup(frames[1], frames[index], True)
-    return {"ok": len(entries) == args.rounds and all(test["ok"] for test in comparisons.values()),
+    if not comparisons:
+        status = "not_compared"
+    elif not all(test["ok"] for test in comparisons.values()):
+        status = "comparison_failed"
+    elif len(entries) < args.rounds:
+        status = "incomplete"
+    else:
+        status = "ok"
+    return {"ok": status == "ok", "status": status,
             "core_version": frames[0][0], "comparisons": comparisons}
 
 
@@ -368,6 +383,11 @@ def run(args):
         "cubism_core_sha256": digest(args.cubism_core) if args.cubism_core else None,
     })
     tallies = defaultdict(Counter)
+    for kind in {case["kind"] for case in cases}:
+        tallies[kind].update({"completed": 0, "end_to_end_ok": 0})
+    if args.cubism_core and any(case["kind"] == "cubism" for case in cases):
+        for status in ("ok", "not_compared", "load_failed", "comparison_failed", "incomplete"):
+            tallies["cubism"][f"core_setup_{status}"] = 0
     with (args.output / "cases.jsonl").open("x", encoding="utf-8") as report:
         with ThreadPoolExecutor(max_workers=args.jobs) as executor:
             pending = {executor.submit(exercise, args, case): case for case in cases}
@@ -385,7 +405,9 @@ def run(args):
                 if "input_error" in result:
                     tally["input_errors"] += 1
                 if "core_setup" in result:
-                    tally["core_setup_ok" if result["core_setup"]["ok"] else "core_setup_failed"] += 1
+                    tally[f"core_setup_{result['core_setup']['status']}"] += 1
+                elif args.cubism_core and case["kind"] == "cubism":
+                    tally["core_setup_not_compared"] += 1
                 for index, events in enumerate(result["cycles"], start=1):
                     for event in events:
                         if "ok" in event:
@@ -394,10 +416,11 @@ def run(args):
                     event.get("ok") is not False for event in result["cycles"][-1]
                 ):
                     tally["completed"] += 1
+                    if "core_setup" not in result or result["core_setup"]["ok"]:
+                        tally["end_to_end_ok"] += 1
     write_json(args.output / "summary.json", tallies)
     print(json.dumps(tallies, indent=2), flush=True)
-    return int(sum(tally["completed"] for tally in tallies.values()) != len(cases)
-               or any(tally["core_setup_failed"] for tally in tallies.values()))
+    return int(sum(tally["end_to_end_ok"] for tally in tallies.values()) != len(cases))
 
 
 def main():

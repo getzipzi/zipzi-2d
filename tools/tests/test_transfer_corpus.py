@@ -4,7 +4,9 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from validation import transfer_corpus as corpus
 
@@ -48,3 +50,24 @@ class CorpusTests(unittest.TestCase):
         color = corpus.compare_core_setup(reference, output, drift=False)
         self.assertFalse(color["ok"])
         self.assertEqual(color["worst_color_or_opacity"]["field"], "screen_color")
+
+        mesh["opacity"] = exported["opacity"] = 0
+        hidden = corpus.compare_core_setup(reference, output, drift=False)
+        self.assertTrue(hidden["ok"])
+        self.assertEqual(hidden["worst_hidden_tint"]["error"], 0.1)
+        exported["opacity"] = 1
+        self.assertFalse(corpus.compare_core_setup(reference, output, drift=False)["ok"])
+
+    def test_core_separates_missing_outputs_load_errors_and_numeric_failures(self):
+        args = SimpleNamespace(cubism_core=None, timeout=5, rounds=2)
+        case = {"payload": "source.moc3"}
+        entry = Path("published/model.model3.json")
+        with patch.object(corpus, "core_setup", return_value=(1, 0, [])) as probe, \
+             patch.object(corpus, "compare_core_setup", return_value={"ok": True}) as compare:
+            self.assertEqual(corpus.measure_core(args, case, [])["status"], "not_compared")
+            self.assertEqual(corpus.measure_core(args, case, [entry])["status"], "incomplete")
+            self.assertEqual(corpus.measure_core(args, case, [entry, entry])["status"], "ok")
+            compare.return_value = {"ok": False}
+            self.assertEqual(corpus.measure_core(args, case, [entry])["status"], "comparison_failed")
+            probe.side_effect = ValueError("Core failed")
+            self.assertEqual(corpus.measure_core(args, case, [])["status"], "load_failed")

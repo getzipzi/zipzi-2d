@@ -608,7 +608,10 @@ pub(super) fn encode(
             Ok(encoded) => {
                 needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
                 data["animations"][&c.name] = encoded;
-                playback.push(json!({"animation":c.name,"loop":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out}));
+                playback.push(json!({
+                    "animation": c.name, "loop": c.looping, "fps": c.fps,
+                    "duration": c.duration, "fade_in": c.fade_in, "fade_out": c.fade_out
+                }));
             }
             Err(status) => {
                 let mut issue = SpineIssue::encoding(id, status);
