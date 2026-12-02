@@ -1385,6 +1385,12 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
     let projection = editor.timeline_projection().unwrap();
     let track = &projection.tracks[&projection.channel(&channel).unwrap().tracks[0]];
     assert_eq!(track.keys.len(), 2);
+    assert!(
+        projection
+            .curve_settings([&track.keys[0].reference], false)
+            .disabled
+            .is_none()
+    );
     assert!((projection.raw_value(&channel, None, 0.25)? - 0.5).abs() < 1e-5);
     let reset = TimelineChannelId::PhysicsReset(constraint.clone());
     let insert = || TimelineCommand::InsertKey {
@@ -1438,6 +1444,15 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
             .skeletal_document()
             .skeletal_constraint(&constraint),
         Some(&setup)
+    );
+    let dir = tempfile::tempdir()?;
+    let dest = dir.path().join("constraint-keys.zipzi");
+    let mut saved = editor.prepare_save(document, &dest, false)?.run();
+    editor.finish_save(&mut saved)?;
+    let reopened = Document::open(&dest)?.skeletal_document();
+    assert_eq!(
+        reopened.motion(&clip),
+        editor.document().unwrap().skeletal_document().motion(&clip)
     );
     Ok(())
 }

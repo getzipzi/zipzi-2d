@@ -86,12 +86,9 @@ impl TimelineProjection {
             .filter_map(|key| self.key(key))
             .filter(|key| key.outgoing.is_some() || key.outgoing_sampled)
             .collect();
-        let includes_bone = intervals.iter().any(|key| {
-            matches!(
-                self.tracks[&key.reference.track_id].channel,
-                TimelineChannelId::Bone { .. }
-            )
-        });
+        let includes_bone = intervals
+            .iter()
+            .any(|key| self.tracks[&key.reference.track_id].bone_curve().is_some());
         let sampled = !intervals.is_empty() && intervals.iter().all(|key| key.outgoing_sampled);
         let disabled = if events_selected {
             Some(TimelineCurveDisabled::EventsSelected)
@@ -101,7 +98,7 @@ impl TimelineProjection {
             Some(TimelineCurveDisabled::MissingKey)
         } else if selected.iter().any(|key| {
             let track = &self.tracks[&key.track_id];
-            track.curve.is_none() && !matches!(track.channel, TimelineChannelId::Bone { .. })
+            track.curve.is_none() && track.bone_curve().is_none()
         }) {
             Some(TimelineCurveDisabled::ReadOnly)
         } else if intervals.is_empty() {

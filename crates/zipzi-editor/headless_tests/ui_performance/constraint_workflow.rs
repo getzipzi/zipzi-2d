@@ -660,3 +660,67 @@ fn constraint_workflow_from_empty_selection_picks_ordered_bones_and_references(
         .unwrap();
     }
 }
+
+#[gpui_kit::test]
+fn constraint_workflow_adds_timeline_channel_from_toolbar_and_locates_modeling(
+    cx: &mut TestAppContext,
+) {
+    let (h, _, _) = arm(cx, true);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, w, cx);
+            let doc = v.editor.active_id().unwrap();
+            v.editor
+                .set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)
+                .unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+    })
+    .unwrap();
+    show(&h, PanelKind::AnimationTimeline, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("timeline-add-constraint-channel", cx);
+        w.within("popup-menu").hover(0usize, cx);
+        w.within("submenu").within("popup-menu").click(0usize, cx);
+        assert!(
+            h.view
+                .read(cx)
+                .editor
+                .timeline_projection()
+                .unwrap()
+                .tracks
+                .values()
+                .any(|t| matches!(
+                    t.channel,
+                    zipzi_editor_core::TimelineChannelId::Constraint {
+                        channel: zipzi_core::skeleton::ConstraintChannel::Mix,
+                        ..
+                    }
+                ))
+        );
+    })
+    .unwrap();
+    show(&h, PanelKind::Properties, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("timeline-locate-constraint", cx);
+        let v = h.view.read(cx);
+        assert_eq!(
+            v.editor.workspace(),
+            zipzi_editor_core::WorkspaceKind::Modeling
+        );
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .context()
+                .inspected
+                .as_ref()
+                .unwrap()
+                .kind,
+            ObjectKind::RigConstraint
+        );
+    })
+    .unwrap();
+}

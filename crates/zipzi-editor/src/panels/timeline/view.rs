@@ -164,7 +164,7 @@ impl crate::docking::header::PanelHeader for Timeline {
                         .into_iter()
                         .map(|(channel, _)| {
                             (
-                                format!("{channel:?}"),
+                                crate::properties::constraint::channel_label(channel).to_string(),
                                 TimelineChannelId::Constraint {
                                     id: c.id.clone(),
                                     channel,

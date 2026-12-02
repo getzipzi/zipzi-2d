@@ -3,7 +3,7 @@ use zipzi_core::skeleton::RigConstraint;
 use zipzi_editor_core::property::constraint as schema;
 
 pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
-    let fields = schema::visible(record)
+    let mut fields: Vec<_> = schema::visible(record)
         .into_iter()
         .map(|spec| {
             let name = spec.key.name();
@@ -81,6 +81,10 @@ pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
                     | "additive"
                     | "clamp"
                     | "offset"
+                    | "origin"
+                    | "mapped_offset"
+                    | "factor"
+                    | "maximum"
                     | "fps"
                     | "limit"
                     | "reference_scale"
@@ -94,10 +98,17 @@ pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
             field
         })
         .collect();
+    fields.sort_by_key(|f| f.section.is_some());
     FormDefinition {
         fields,
         ..Default::default()
     }
+}
+
+pub(crate) fn channel_label(channel: zipzi_core::skeleton::ConstraintChannel) -> SharedString {
+    let key = schema::channel_spec(channel).key.name();
+    let label = format!("constraint_fields.{key}");
+    t!(label.as_str()).into_owned().into()
 }
 
 pub(super) fn choices(key: PropertyKey) -> Option<Vec<Choice>> {
@@ -133,7 +144,12 @@ pub(super) fn choices(key: PropertyKey) -> Option<Vec<Choice>> {
             .iter()
             .map(|&(value, label)| Choice {
                 value: value.into(),
-                label: label.into(),
+                label: if matches!(key.name(), "from" | "to") {
+                    label.into()
+                } else {
+                    let key = format!("constraint_options.{value}");
+                    t!(key.as_str()).into_owned().into()
+                },
             })
             .collect(),
     )

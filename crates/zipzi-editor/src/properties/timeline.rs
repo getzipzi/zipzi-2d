@@ -270,10 +270,10 @@ impl TimelineTarget {
                     time.readonly = !key.time_editable;
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
                     let track = &projection.tracks[&key.reference.track_id];
-                    let bone = matches!(track.channel, TimelineChannelId::Bone { .. });
-                    if track.curve.is_some() || bone {
+                    let skeletal = track.bone_curve().is_some();
+                    if track.curve.is_some() || skeletal {
                         let mut value = VALUE;
-                        value.readonly = !track.editable || (bone && !key.time_editable);
+                        value.readonly = !track.editable || (skeletal && !key.time_editable);
                         if let Some((min, max)) = projection
                             .channel(&track.channel)
                             .and_then(|channel| channel.range)

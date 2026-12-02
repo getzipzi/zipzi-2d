@@ -431,10 +431,9 @@ fn build_scene(
             };
             let position = |time: f64, value: f32| point(x(time), y(value));
             let (start, end) = state.time_range;
-            if let (Some(curve), TimelineChannelId::Bone { channel, .. }) =
-                (track.bone_curve(), &track.channel)
-            {
-                let points = bone_curve_points(curve, channel.neutral(), start, end)
+            if let Some(curve) = track.bone_curve() {
+                let neutral = curve_default(projection.channel(&track.channel).unwrap());
+                let points = bone_curve_points(curve, neutral, start, end)
                     .into_iter()
                     .map(|p| position(f64::from(p.time), p.value))
                     .collect();
