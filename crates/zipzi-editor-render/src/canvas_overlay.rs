@@ -604,11 +604,12 @@ impl Builder {
                 return;
             }
             let face = alpha(fill, ICON_FACE_OPACITY);
+            let circle_face_radius = 5.7 * scale;
             if shape.bone.icon == "circle" {
                 // The ring and its notch share one analytic primitive at any zoom.
                 self.push(CanvasPrimitive {
                     geometry: [o[0], o[1], shape.seat_radius, shape.seat_radius],
-                    parameters: [9., dir_x, dir_y, 5.7 * scale],
+                    parameters: [9., dir_x, dir_y, circle_face_radius],
                     color: fill,
                     border: face,
                 });
@@ -619,8 +620,14 @@ impl Builder {
             };
             if shape.bone.icon == "ik" {
                 // The four ticks and the rim sit over a translucent target face.
-                let radius = 4.6 * scale;
-                self.marker(o, [radius; 2], radius, 0., face, [0.; 4]);
+                self.marker(
+                    o,
+                    [circle_face_radius; 2],
+                    circle_face_radius,
+                    0.,
+                    face,
+                    [0.; 4],
+                );
             }
             let outline = [0., 0., 0., fill[3] * BONE_OUTLINE_OPACITY];
             for &[a, b, c] in &mesh.outline {

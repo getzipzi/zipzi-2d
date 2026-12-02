@@ -78,7 +78,7 @@ mod tests {
         cx.read(|cx| {
             let renderer = cx.svg_renderer();
             let scale = 14. / ARTWORK_SIZE;
-            for name in ["bone", "star", "circle"] {
+            for name in ["bone", "star", "circle", "ik"] {
                 let mesh = get(name).unwrap().mesh(scale).unwrap();
                 let masks = mesh.svg_masks();
                 for device_scale in [1., 2.] {
