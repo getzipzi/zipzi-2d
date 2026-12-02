@@ -175,11 +175,7 @@ impl EditorView {
         self.redraw(cx);
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn receive_viewport_frame(
-        &mut self,
-        frame: preview::Frame,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn receive_viewport_frame(&mut self, frame: preview::Frame, cx: &mut Context<Self>) {
         self.receive_viewport_frame_in(frame, None, cx);
     }
 
@@ -292,11 +288,7 @@ impl EditorView {
         }
     }
 
-    fn notify_modeling_pose_panels(
-        &mut self,
-        window: Option<&mut Window>,
-        cx: &mut Context<Self>,
-    ) {
+    fn notify_modeling_pose_panels(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         use zipzi_editor_core::PanelKind;
         if let Some(dock) = &self.dock {
             let keyform = self
@@ -400,7 +392,8 @@ impl EditorView {
         {
             let trace_id = frame_trace::next_id();
             frame_trace::emit(trace_id, "scene_begin", &[("input", input)]);
-            let preview = self.editor.preview_for_if_needed(binding);
+            let artwork = self.constraint_artwork();
+            let preview = self.editor.preview_modeling_artwork(binding, artwork);
             frame_trace::emit(trace_id, "scene_end", &[]);
             match preview {
                 Ok(Some(preview)) => {

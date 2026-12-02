@@ -2,6 +2,7 @@
 pub use zipzi_sdk::adaptive_mesh;
 mod animation;
 pub mod canvas_style;
+pub mod constraint_audition;
 pub mod constraint_paths;
 mod physics;
 pub use physics::*;

@@ -63,10 +63,7 @@ impl ViewportSurface {
                 return menu;
             };
             let draft_id = draft.id().to_owned();
-            let candidates = owner
-                .read(cx)
-                .editor
-                .constraint_pick_objects(point, frame.version);
+            let candidates = draft.canvas_picks(&owner.read(cx).editor, &frame, point);
             for object in candidates {
                 let owner = menu_owner.clone();
                 let draft_id = draft_id.clone();

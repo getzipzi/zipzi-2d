@@ -37,6 +37,7 @@ impl ViewportIsolation {
         let scope = self.scope.as_ref()?;
         if let Some((base, scene, canvas)) = &self.cache
             && Arc::ptr_eq(base, geometry)
+            && Arc::ptr_eq(&scene.runtime_frame, &source.runtime_frame)
         {
             return Some((scene.clone(), canvas.clone()));
         }

@@ -205,6 +205,13 @@ impl Editor {
         &mut self,
         binding: ViewportBinding,
     ) -> Result<Option<EditorPreview>> {
+        self.preview_modeling_artwork(binding, None)
+    }
+    pub fn preview_modeling_artwork(
+        &mut self,
+        binding: ViewportBinding,
+        artwork: Option<Arc<zipzi_core::DrawableFrame>>,
+    ) -> Result<Option<EditorPreview>> {
         if !self.viewport_binding_valid(binding) || binding.kind != ViewportKind::Modeling {
             return Ok(None);
         }
@@ -217,15 +224,16 @@ impl Editor {
             session.scene_revision,
             session.view_state(binding.viewport).revision,
         );
-        if self
-            .viewport_presentation(binding.viewport)
-            .unwrap()
-            .requested_modeling
-            == Some(versions)
-        {
+        let presentation = self.viewport_presentation(binding.viewport).unwrap();
+        let unchanged = match (&presentation.requested_artwork, &artwork) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if unchanged && presentation.requested_modeling == Some(versions) {
             return Ok(None);
         }
-        self.preview_for(binding).map(Some)
+        self.preview_for_artwork(binding, artwork).map(Some)
     }
     pub fn preview(&mut self) -> Result<EditorPreview> {
         let binding = self
@@ -234,6 +242,13 @@ impl Editor {
         self.preview_for(binding)
     }
     pub fn preview_for(&mut self, binding: ViewportBinding) -> Result<EditorPreview> {
+        self.preview_for_artwork(binding, None)
+    }
+    fn preview_for_artwork(
+        &mut self,
+        binding: ViewportBinding,
+        artwork: Option<Arc<zipzi_core::DrawableFrame>>,
+    ) -> Result<EditorPreview> {
         ensure!(
             self.viewport_binding_valid(binding) && binding.kind == ViewportKind::Modeling,
             "Modeling viewport binding changed"
@@ -241,12 +256,20 @@ impl Editor {
         let metrics = self.viewport_metrics(binding.viewport).unwrap();
         let session = self.active_session_mut().unwrap();
         session.fit_default_view(binding.viewport, metrics)?;
-        let (scene, geometry) = session.scene()?;
+        let (mut scene, geometry) = session.scene()?;
+        if let Some(frame) = &artwork {
+            scene.viewport_frame = session.document().viewport_frame(frame);
+            scene.runtime_frame = frame.clone();
+        }
         let view_state = session.view_state(binding.viewport);
         let scene_revision = session.scene_revision;
         let (scene, geometry) = self.project_modeling_scene(binding, scene, geometry)?;
         let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
         let revision = presentation.next();
+        if presentation.requested_artwork.is_some() != artwork.is_some() {
+            presentation.floor = revision;
+        }
+        presentation.requested_artwork = artwork;
         presentation.requested_modeling = Some((scene_revision, view_state.revision));
         let canvas =
             crate::ViewportTransform::new(metrics, view_state.view).map(|transform| CanvasFrame {

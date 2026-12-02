@@ -119,6 +119,16 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
             name(target_kind, &constraint.target),
         ),
     ];
+    if matches!(constraint.kind, ConstraintKind::Path { .. }) {
+        let current = model
+            .setup_path_member(&constraint.target)
+            .map(|m| m.name().to_owned());
+        rows.push(DetailRow::property(
+            "constraint-active-path",
+            t!("skeletal.active_path"),
+            current.unwrap_or_else(|| t!("skeletal.slot_without_path").into_owned()),
+        ));
+    }
     if constraint.skin_required
         && !model.skin_settings().setup_skins.iter().any(|id| {
             model

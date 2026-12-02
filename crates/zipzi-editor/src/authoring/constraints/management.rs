@@ -52,7 +52,7 @@ pub(crate) fn order_row<E: StatefulInteractiveElement + Styled>(
                         .is_some_and(|o| o.context == drag.context && o.id == drag.id)
                     {
                         view.constraint_order = None;
-                        view.notify_canvas(cx);
+                        view.refresh_constraint_canvas(cx);
                     }
                 });
             })
@@ -139,7 +139,7 @@ impl EditorView {
             })
             .map_err(|e| self.set_edit_error(e.to_string(), cx))
             .ok();
-        self.notify_canvas(cx);
+        self.refresh_constraint_canvas(cx);
     }
 
     fn publish_constraint_change(

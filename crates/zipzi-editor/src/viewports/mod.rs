@@ -341,7 +341,9 @@ impl Render for ViewportSurface {
         // before deriving both the image and its overlay from the displayed pose.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let Some(frame) = owner.read(cx).take_ready_preview(self.viewport) {
-            owner.update(cx, |owner, cx| owner.latch_ready_preview(frame, Some(window), cx));
+            owner.update(cx, |owner, cx| {
+                owner.latch_ready_preview(frame, Some(window), cx)
+            });
         }
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
@@ -418,7 +420,9 @@ impl Render for ViewportSurface {
         if modal {
             self.cancel_pointer();
         }
-        let capture = self.navigation.pan.is_some() || self.interaction.is_some();
+        let capture = self.navigation.pan.is_some()
+            || self.interaction.is_some()
+            || overlay.constraint_captured;
         let palette = crate::canvas_overlay::Palette::new(cx.theme().is_dark());
         let muted = cx.theme().muted_foreground;
         let menu_owner = owner.downgrade();
@@ -428,6 +432,8 @@ impl Render for ViewportSurface {
             .clone()
             .or_else(|| overlay.hovered_object_label.clone());
         let pose_handle_label = overlay.pose_handle_label.clone();
+        let constraint_hint = overlay.constraint_hint.clone();
+        let constraint_labels = overlay.constraint_labels.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
         let body = div()
@@ -489,6 +495,28 @@ impl Render for ViewportSurface {
             })
             .children(error.map(|e| div().absolute().p_4().child(e)))
             .child(self.overlay_element(overlay, palette, capture, cx))
+            .children(constraint_hint.map(|s| {
+                div()
+                    .absolute()
+                    .top_2()
+                    .left_2()
+                    .rounded_sm()
+                    .px_2()
+                    .bg(cx.theme().background)
+                    .text_xs()
+                    .child(s)
+            }))
+            .children(constraint_labels.into_iter().map(|(at, label)| {
+                div()
+                    .absolute()
+                    .left(px(at.x + 5.))
+                    .top(px(at.y + 5.))
+                    .px_1()
+                    .rounded_sm()
+                    .bg(cx.theme().background)
+                    .text_xs()
+                    .child(label)
+            }))
             .children(pose_handle_label.map(|(position, label)| {
                 div()
                     .id("pose-handle-label")

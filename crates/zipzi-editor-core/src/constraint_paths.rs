@@ -74,7 +74,7 @@ impl CanvasPath {
                 .map(|p| (viewport(t, p[0].0), viewport(t, p[1].0))),
         );
     }
-    pub fn nearest(&self, p: [f64; 2], percent: bool) -> (f64, f32) {
+    pub fn nearest(&self, p: [f64; 2]) -> (f64, f64) {
         let mut best = (f64::INFINITY, 0.);
         for pair in self.samples().windows(2) {
             let [(a, s), (b, e)] = [pair[0], pair[1]];
@@ -87,14 +87,32 @@ impl CanvasPath {
                 best = (d, s + (e - s) * ratio);
             }
         }
-        (
-            best.0,
-            if percent {
-                best.1 / self.samples().last().map_or(1., |p| p.1.max(1e-20))
-            } else {
-                best.1
-            } as f32,
-        )
+        best
+    }
+    /// Dragging uses the same open end tangents and closed repetitions as the solver.
+    pub fn drag_position(&self, p: [f64; 2], percent: bool, current: f32) -> f32 {
+        let Some(curve) = self.curve() else {
+            return current;
+        };
+        let mut best = self.nearest(p);
+        let length = curve.length();
+        let unit = if percent { length } else { 1. };
+        if self.closed {
+            let laps = ((f64::from(current) * unit - best.1) / length).round();
+            return ((best.1 + laps * length) / unit) as f32;
+        }
+        for (end, direction) in [(0., -1.), (length, 1.)] {
+            let (origin, angle) = curve.sample(end);
+            let (dy, dx) = angle.to_radians().sin_cos();
+            let along = (p[0] - origin[0]) * dx + (p[1] - origin[1]) * dy;
+            if along * direction > 0. {
+                let error = distance(p, [origin[0] + along * dx, origin[1] + along * dy]);
+                if error < best.0 {
+                    best = (error, end + along);
+                }
+            }
+        }
+        (best.1 / unit) as f32
     }
     pub fn handle(&self, value: f32, percent: bool) -> [f64; 2] {
         let Some(curve) = self.curve() else {

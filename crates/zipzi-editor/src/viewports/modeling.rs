@@ -61,7 +61,11 @@ impl ModelingViewport {
             );
         }
         let overlay = benchmark::parameter_overlay::capture(1, || {
-            if let Some(draft) = owner.constraint_draft()
+            if let Some(a) = owner.audition_active()
+                && let Some(frame) = frame
+            {
+                a.overlay(owner.editor.document().unwrap(), &frame.canvas)
+            } else if let Some(draft) = owner.constraint_draft()
                 && let Some(frame) =
                     frame.filter(|f| owner.editor.has_presented_frame(Some(f.canvas.version)))
             {
@@ -71,7 +75,17 @@ impl ModelingViewport {
                 && let Some(doc) = owner.editor.document()
                 && let Some((record, plan)) = owner.inspected_constraint_overlay(doc)
             {
-                doc.constraint_overlay(&frame.canvas, plan, &record.bones, &record.target)
+                let mut overlay = doc.constraint_overlay(&frame.canvas, plan, &record, None);
+                overlay.constraint_captured = owner
+                    .path_position
+                    .as_ref()
+                    .is_some_and(|d| d.captured(&frame.canvas));
+                crate::authoring::constraints::path::position_handle(
+                    &record,
+                    &frame.canvas,
+                    &mut overlay,
+                );
+                overlay
             } else {
                 owner
                     .editor
@@ -249,7 +263,18 @@ impl ViewportSurface {
             else {
                 return;
             };
-            if matches!(input, CanvasInput::Up { .. }) && self.interaction.is_none() {
+            if matches!(input, CanvasInput::Up { .. })
+                && self.interaction.is_none()
+                && owner.constraint_draft().is_none()
+                && owner.audition_active().is_none()
+                && owner.path_position.is_none()
+            {
+                return;
+            }
+            if owner.path_position.is_some()
+                && let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned()
+                && owner.path_position_input(input, &frame, cx)
+            {
                 return;
             }
             if !owner.editor.has_presented_frame(
@@ -272,14 +297,41 @@ impl ViewportSurface {
                 }
                 return;
             }
-            if owner.constraint_draft().is_some() {
-                if let CanvasInput::Down { point, .. } = input
-                    && let Some(frame) = owner.editor.displayed_modeling_frame(binding)
+            if let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned() {
+                if owner.audition_input(input, &frame, cx)
+                    || owner.path_position_input(input, &frame, cx)
                 {
-                    let at = frame.transform.to_model(point);
-                    let candidates = owner.editor.constraint_pick_objects(point, frame.version);
-                    let object = candidates.first();
-                    owner.pick_constraint_object(object, Some([at.x.into(), at.y.into()]), cx);
+                    return;
+                }
+            }
+            if let Some(d) = owner.constraint_draft() {
+                let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned() else {
+                    return;
+                };
+                if d.sketching() {
+                    owner.path_sketch_input(input, &frame, window, cx);
+                    return;
+                }
+                match input {
+                    CanvasInput::Down { point, .. } => {
+                        let at = frame.transform.to_model(point);
+                        let items = d.canvas_picks(&owner.editor, &frame, point);
+                        owner.pick_constraint_object(
+                            items.first(),
+                            Some([at.x.into(), at.y.into()]),
+                            cx,
+                        );
+                    }
+                    CanvasInput::Move {
+                        point,
+                        left_down: false,
+                        ..
+                    } => {
+                        let items = d.canvas_picks(&owner.editor, &frame, point);
+                        owner.hover_constraint(items.into_iter().next(), cx);
+                    }
+                    CanvasInput::Leave => owner.hover_constraint(None, cx),
+                    _ => {}
                 }
                 return;
             }

@@ -236,6 +236,9 @@ pub(crate) fn patch(record: &RigConstraint, patch: &PropertyPatch) -> Result<Val
     let mut payload = serde_json::to_value(record)?;
     let channels = record.setup_channels();
     for (&key, value) in &patch.changes {
+        if patch.expected.get(&key) == Some(value) {
+            continue;
+        }
         if let Some((channel, _)) = channels.iter().find(|(c, _)| channel_spec(*c).key == key) {
             let channel = serde_json::to_value(channel)?;
             let number = match value {

@@ -13,6 +13,7 @@ pub enum IkControlPosition {
 
 #[derive(Clone)]
 pub struct SkeletalConstraintPlan {
+    pub artwork: std::sync::Arc<zipzi_core::DrawableFrame>,
     pub active_path_name: Option<String>,
     pose_revision: u64,
     edit: EditPreview<ObjectRef>,
@@ -41,12 +42,26 @@ impl Document {
         &self,
         frame: &crate::CanvasFrame,
         plan: Option<&SkeletalConstraintPlan>,
-        bones: &[String],
-        target: &str,
+        record: &RigConstraint,
+        hover: Option<&ObjectRef>,
     ) -> crate::OverlaySnapshot {
         let skeleton = plan.map_or(&*frame.geometry.skeleton, |p| &*p.skeleton);
+        self.constraint_pose_overlay(frame, skeleton, record, hover)
+    }
+
+    pub(crate) fn constraint_pose_overlay(
+        &self,
+        frame: &crate::CanvasFrame,
+        skeleton: &crate::picking::CanvasSkeleton,
+        record: &RigConstraint,
+        hover: Option<&ObjectRef>,
+    ) -> crate::OverlaySnapshot {
+        let target = record.target.as_str();
         let states = self.object_state_index();
         let mut overlay = crate::OverlaySnapshot::default();
+        if let Some(path) = skeleton.paths.iter().find(|p| p.slot == target) {
+            path.draw(frame.transform, &mut overlay);
+        }
         let source_id = skeleton
             .slots
             .get(target)
@@ -63,7 +78,16 @@ impl Document {
             {
                 continue;
             }
-            let driven = bones.contains(&bone.object.id);
+            let index = record.bones.iter().position(|id| id == &bone.object.id);
+            let driven = index.is_some();
+            if let Some(i) = index
+                && matches!(record.kind, ConstraintKind::Path { .. })
+            {
+                overlay.constraint_labels.push((
+                    frame.transform.to_viewport(bone.origin),
+                    (i + 1).to_string(),
+                ));
+            }
             let selected = driven || bone.object.id == source_id;
             if driven
                 && bone.object.id != source_id
@@ -73,9 +97,11 @@ impl Document {
                     .reference_lines
                     .push((source, frame.transform.to_viewport(bone.origin)));
             }
-            overlay
-                .bones
-                .push(bone.overlay(frame.transform, selected, false));
+            overlay.bones.push(bone.overlay(
+                frame.transform,
+                selected,
+                hover == Some(&bone.object),
+            ));
         }
         overlay
     }
@@ -84,6 +110,7 @@ impl Document {
         mut constraint: RigConstraint,
         new_control: Option<IkControlPosition>,
         creating: bool,
+        related: Vec<RigEdit>,
     ) -> Result<SkeletalConstraintPlan> {
         self.ensure_authoring_idle()?;
         let model = self.skeletal_document();
@@ -163,6 +190,9 @@ impl Document {
                     &Default::default(),
                 )?;
             }
+            for edit in related {
+                commands.edit_rig(edit)?;
+            }
             commands.edit_rig(if creating {
                 RigEdit::CreateConstraint { constraint }
             } else {
@@ -196,29 +226,26 @@ impl Document {
     ) -> Result<SkeletalConstraintPlan> {
         let values = self.preservation_context().parameter_values;
         let candidate = edit.snapshot().snapshot.document();
-        let skeleton =
-            crate::picking::CanvasSkeleton::for_parameters(candidate, |id| values.get(id).copied());
+        let mut frame = zipzi_core::DrawableFrame::default();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let status = zipzi_core::evaluation::FrameEvaluator::default().evaluate_rig_with_pose(
+            candidate,
+            &values,
+            Default::default(),
+            &mut frame,
+            &mut pose,
+        );
+        ensure!(status.is_ok(), "{}", status.message);
+        let skeleton = crate::picking::CanvasSkeleton::from_evaluated(candidate, &pose);
         let active_path_name = candidate
             .skeletal_constraint(&edit.outcome.id)
             .filter(|c| matches!(c.kind, ConstraintKind::Path { .. }))
             .and_then(|c| {
-                let i = candidate
-                    .slot_order()
-                    .iter()
-                    .position(|id| *id == c.target)?;
-                let active = candidate
-                    .prepared_rig()
-                    .ok()??
-                    .pose_members(Default::default())
-                    .ok()?;
-                let member = candidate.slot(&c.target)?.members.get(active[i]?)?;
-                matches!(
-                    member.control()?.kind,
-                    zipzi_core::skeleton::ControlKind::Path { .. }
-                )
-                .then(|| member.name().to_owned())
+                let path = skeleton.paths.iter().find(|p| p.slot == c.target)?;
+                Some(candidate.slot_member(&path.member)?.1.name().to_owned())
             });
         Ok(SkeletalConstraintPlan {
+            artwork: std::sync::Arc::new(frame),
             edit,
             skeleton: std::sync::Arc::new(skeleton),
             active_path_name,
@@ -251,7 +278,7 @@ impl crate::Editor {
             doc.context.reconcile(&doc.object_index());
             let mut result = doc.authoring_result(receipt);
             if doc.object_index().get(&plan.outcome).is_some() {
-                result.suggested_selection.push(plan.outcome.clone());
+                result.suggested_selection = vec![plan.outcome.clone()];
             }
             Ok(result)
         })

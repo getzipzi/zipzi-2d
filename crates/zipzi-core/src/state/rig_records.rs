@@ -44,6 +44,17 @@ impl DocumentState {
     pub fn slot(&self, id: &str) -> Option<&Slot> {
         self.content.slots.get(id)
     }
+    /// Currently displayed path attachment in the setup pose, including skin resolution.
+    pub fn setup_path_member(&self, slot: &str) -> Option<&SlotMember> {
+        let i = self.slot_order().iter().position(|id| id == slot)?;
+        let selected = self
+            .prepared_rig()
+            .ok()??
+            .pose_members(Default::default())
+            .ok()?;
+        let member = self.slot(slot)?.members.get(selected[i]?)?;
+        matches!(member.control()?.kind, ControlKind::Path { .. }).then_some(member)
+    }
     pub fn slot_order(&self) -> &[String] {
         self.content.slots.order()
     }

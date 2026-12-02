@@ -168,6 +168,7 @@ impl PropertiesPanel {
                     properties::bone::DISPLAY_SECTION.into(),
                     "physics-normalization".into(),
                     "physics-global".into(),
+                    "skeletal.advanced".into(),
                 ]
                 .into(),
                 focus: cx.focus_handle(),
@@ -841,9 +842,30 @@ impl Render for PropertiesPanel {
                 context,
                 &object.id,
             ));
-            let mut root = root;
-            if let Some(c) = doc.skeletal_document().skeletal_constraint(&object.id) {
+            let mut root = root.child(crate::authoring::constraints::audition::buttons(
+                owner.clone(),
+                doc,
+                context,
+                &object.id,
+                state.audition_active(),
+            ));
+            let model = doc.skeletal_document();
+            if let Some(c) = model.skeletal_constraint(&object.id) {
                 let path = matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Path { .. });
+                if path && model.setup_path_member(&c.target).is_some() {
+                    let w = owner.clone();
+                    let object = object.clone();
+                    root = root.child(
+                        Button::new("constraint-edit-active-path")
+                            .small()
+                            .label(t!("skeletal.edit_path"))
+                            .on_click(move |_, window, cx| {
+                                _ = w.update(cx, |v, cx| {
+                                    v.edit_path_shape(context, &object, window, cx)
+                                });
+                            }),
+                    );
+                }
                 let mut links = div().flex().flex_wrap().gap_1();
                 let bone = zipzi_editor_core::ObjectKind::Bone;
                 for (i, reference) in c

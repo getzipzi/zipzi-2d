@@ -7,6 +7,7 @@ mod region;
 mod target;
 
 use crate::*;
+use gpui_kit::component::WindowExt;
 use policy::{KeyDecision, decide};
 pub(crate) use region::{CaptureCancelKey, CapturedInput, CoreCleanup, InputRegion};
 use std::{
@@ -49,6 +50,15 @@ impl EditorView {
     ) {
         if event.keystroke.key == "escape" && self.input_router.draw_order.is_some() {
             self.end_draw_order_key(false, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if event.keystroke.key == "escape"
+            && !window.has_active_dialog(cx)
+            && (self.audition_active().is_some() || self.path_position.is_some())
+        {
+            self.stop_audition(cx);
+            self.finish_path_position(false, cx);
             cx.stop_propagation();
             return;
         }

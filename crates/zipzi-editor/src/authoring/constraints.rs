@@ -1,7 +1,9 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
+pub(crate) mod audition;
 mod form;
 pub(crate) mod management;
 mod mapping;
+pub(crate) mod path;
 use super::*;
 pub(crate) use form::draft_form;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -107,6 +109,10 @@ pub(crate) struct ConstraintDraft {
     creating: bool,
     step: Step,
     control: Option<IkControlPosition>,
+    new_slot: Option<(String, String, String)>,
+    path_edits: Vec<zipzi_sdk::RigEdit>,
+    sketch: Option<path::Sketch>,
+    hover: Option<ObjectRef>,
     prior_bones: Option<Vec<String>>,
     preview: Option<SkeletalConstraintPlan>,
     error: Option<String>,
@@ -118,12 +124,79 @@ impl ConstraintDraft {
         doc: &zipzi_editor_core::Document,
         frame: &zipzi_editor_core::CanvasFrame,
     ) -> zipzi_editor_core::OverlaySnapshot {
-        doc.constraint_overlay(
+        let mut overlay = doc.constraint_overlay(
             frame,
             self.preview.as_ref(),
-            &self.record.bones,
-            &self.record.target,
-        )
+            &self.record,
+            self.hover.as_ref(),
+        );
+        if matches!(self.record.kind, ConstraintKind::Path { .. }) {
+            let t = frame.transform;
+            for p in frame.constraint_paths().filter(|p| {
+                self.step == Step::Target
+                    || (self.preview.is_none() && p.slot == self.record.target)
+            }) {
+                p.draw(t, &mut overlay);
+            }
+        }
+        overlay.constraint_hint = Some(
+            t!(if self.sketch.is_some() {
+                "skeletal.draw_path_hint"
+            } else {
+                match self.step {
+                    Step::Bones => "skeletal.pick_bones",
+                    Step::Target => match self.record.kind {
+                        ConstraintKind::Path { .. } => "skeletal.pick_slot",
+                        ConstraintKind::Transform { .. } => "skeletal.pick_source",
+                        _ => "skeletal.pick_ik",
+                    },
+                    Step::Review => "skeletal.apply_constraint",
+                }
+            })
+            .into_owned(),
+        );
+        if let Some(sketch) = &self.sketch {
+            sketch.overlay(frame, &mut overlay);
+        }
+        if let Some(object) = &self.hover {
+            if let Some(path) = frame.constraint_paths().find(|p| p.member == object.id) {
+                let mut highlight = zipzi_editor_core::OverlaySnapshot::default();
+                path.draw(frame.transform, &mut highlight);
+                overlay.hover_lines.extend(highlight.accent_lines);
+            }
+            overlay.hovered_object_label = Some(doc.object_index().name(object).to_owned());
+        }
+        overlay
+    }
+    pub(crate) fn sketching(&self) -> bool {
+        self.sketch.is_some()
+    }
+    pub(crate) fn canvas_picks(
+        &self,
+        editor: &zipzi_editor_core::Editor,
+        frame: &zipzi_editor_core::CanvasFrame,
+        point: zipzi_editor_core::ViewportPoint,
+    ) -> Vec<ObjectRef> {
+        if self.step == Step::Target && matches!(self.record.kind, ConstraintKind::Path { .. }) {
+            let p = frame.transform.to_model(point);
+            let doc = editor.document().unwrap();
+            let states = doc.object_state_index();
+            let mut hits: Vec<_> = frame
+                .constraint_paths()
+                .filter_map(|path| {
+                    let object = ObjectRef::new(ObjectKind::ControlShape, &path.member);
+                    let distance =
+                        path.nearest([p.x.into(), p.y.into()]).0 * f64::from(frame.transform.scale);
+                    (states.state(&object).visible()
+                        && !states.is_locked(&object)
+                        && distance <= 8.)
+                        .then_some((distance, object))
+                })
+                .collect();
+            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            return hits.into_iter().map(|(_, o)| o).collect();
+        }
+        editor.constraint_pick_objects(point, frame.version)
     }
     pub(crate) fn id(&self) -> &str {
         &self.record.id
@@ -201,8 +274,24 @@ impl ConstraintDraft {
                 id = model.bone(candidate).and_then(|b| b.parent_id.as_deref());
             }
         }
-        let plan =
-            doc.plan_skeletal_constraint(self.record.clone(), self.control, self.creating)?;
+        let mut changes = Vec::new();
+        if let Some((id, bone, placeholder)) = &self.new_slot
+            && id == &self.record.target
+        {
+            changes.push(zipzi_sdk::RigEdit::CreateSlot {
+                id: id.clone(),
+                bone: bone.clone(),
+                name: format!("{} slot", self.record.name),
+                placeholder: placeholder.clone(),
+            });
+        }
+        changes.extend(self.path_edits.iter().cloned());
+        let plan = doc.plan_skeletal_constraint(
+            self.record.clone(),
+            self.control,
+            self.creating,
+            changes,
+        )?;
         self.preview = Some(plan);
         self.step = Step::Review;
         Ok(())
@@ -221,14 +310,52 @@ impl EditorView {
         })
     }
 
+    pub(crate) fn constraint_artwork(&self) -> Option<std::sync::Arc<zipzi_core::DrawableFrame>> {
+        if let Some(a) = self.audition_active() {
+            return Some(a.pose.artwork.clone());
+        }
+        if let Some(d) = self.constraint_draft() {
+            return d.preview.as_ref().map(|p| p.artwork.clone());
+        }
+        self.constraint_order
+            .as_ref()
+            .filter(|p| AuthoringContext::capture(&self.editor) == Some(p.context))
+            .map(|p| p.plan.artwork.clone())
+    }
+    pub(super) fn refresh_constraint_canvas(&mut self, cx: &mut Context<Self>) {
+        if self.requests.is_some() {
+            self.request_preview_for_input(gpui_kit::frame_trace::current_input());
+        }
+        self.notify_canvas(cx);
+    }
     fn notify_constraint_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(dock) = &self.dock {
             App::notify(cx, dock.properties.entity_id());
             App::notify(cx, dock.bone_tree.entity_id());
         }
-        self.notify_canvas(cx);
+        self.refresh_constraint_canvas(cx);
     }
 
+    pub(crate) fn hover_constraint(&mut self, object: Option<ObjectRef>, cx: &mut Context<Self>) {
+        let object = object.filter(|o| {
+            self.constraint_draft().is_some_and(|d| {
+                d.step != Step::Review
+                    && (o.kind == ObjectKind::Bone
+                        || (d.step == Step::Target
+                            && matches!(d.record.kind, ConstraintKind::Path { .. })
+                            && o.kind == ObjectKind::ControlShape))
+            }) && self
+                .editor
+                .document()
+                .is_some_and(|d| !d.object_state_index().is_locked(o))
+        });
+        if let Some(d) = &mut self.constraint_draft
+            && d.hover != object
+        {
+            d.hover = object;
+            self.notify_canvas(cx);
+        }
+    }
     fn open_constraint(
         &mut self,
         mut draft: ConstraintDraft,
@@ -338,6 +465,10 @@ impl EditorView {
                 creating: true,
                 step: Step::Bones,
                 prior_bones: None,
+                new_slot: None,
+                path_edits: vec![],
+                sketch: None,
+                hover: None,
                 control: None,
                 preview: None,
                 error: None,
@@ -380,6 +511,10 @@ impl EditorView {
                 creating: false,
                 step: Step::Review,
                 prior_bones: None,
+                new_slot: None,
+                path_edits: vec![],
+                sketch: None,
+                hover: None,
                 control: None,
                 preview: None,
                 error: None,
@@ -470,8 +605,12 @@ impl EditorView {
                     .clone()
             };
             let old_id = std::mem::replace(&mut d.record.target, id);
+            let old_edits = (old_id != d.record.target).then(|| std::mem::take(&mut d.path_edits));
             let old_control = std::mem::replace(&mut d.control, control);
             if let Err(err) = d.prepare(doc) {
+                if let Some(edits) = old_edits {
+                    d.path_edits = edits;
+                }
                 d.record.target = old_id;
                 d.control = old_control;
                 return Err(err);
@@ -484,6 +623,15 @@ impl EditorView {
         let Some(d) = self.constraint_draft() else {
             return;
         };
+        if d.sketch.is_some() {
+            self.update_constraint(cx, |d, doc| {
+                d.path_edits = d.sketch.as_ref().unwrap().edits()?;
+                d.prepare(doc)?;
+                d.sketch = None;
+                Ok(())
+            });
+            return;
+        }
         if d.step == Step::Review {
             let Some(preview) = d.preview.clone() else {
                 return;
@@ -525,7 +673,15 @@ impl EditorView {
         let Some(d) = self.constraint_draft.as_mut() else {
             return;
         };
-        if let Some(old) = d.prior_bones.take() {
+        if d.sketch.as_ref().is_some_and(|s| s.direct) {
+            self.constraint_draft = None;
+        } else if let Some(sketch) = d.sketch.take() {
+            d.path_edits = sketch.previous;
+            d.error = d
+                .prepare(self.editor.document().unwrap())
+                .err()
+                .map(|e| e.to_string());
+        } else if let Some(old) = d.prior_bones.take() {
             d.record.bones = old;
             d.error = d
                 .prepare(self.editor.document().unwrap())

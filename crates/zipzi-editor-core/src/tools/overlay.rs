@@ -123,6 +123,9 @@ pub struct OverlaySnapshot {
     /// Selected mesh and group boundaries.
     pub accent_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub hover_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    pub constraint_labels: Vec<(ViewportPoint, String)>,
+    pub constraint_captured: bool,
+    pub constraint_hint: Option<String>,
     pub reference_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Source image extent, distinct from editable mesh topology.
     pub image_bounds: Vec<(ViewportPoint, ViewportPoint)>,
@@ -479,11 +482,8 @@ impl ToolController {
                     && scene.in_isolation_scope(object)
                     && states.state(object).visible()
                 {
-                    let mut shape = bone.overlay(
-                        t,
-                        selected,
-                        hovered_bone.as_ref() == Some(object),
-                    );
+                    let mut shape =
+                        bone.overlay(t, selected, hovered_bone.as_ref() == Some(object));
                     if let Some(controls) = &weight_controls
                         && let Some(&rgb) = controls.colors.get(&object.id)
                     {

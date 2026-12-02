@@ -68,6 +68,8 @@ struct EditorView {
     welcome: Option<Entity<ui::welcome::WelcomePanel>>,
     welcome_pending: bool,
     constraint_draft: Option<authoring::constraints::ConstraintDraft>,
+    path_position: Option<authoring::constraints::path::PositionDrag>,
+    constraint_audition: Option<authoring::constraints::audition::Audition>,
     constraint_order: Option<authoring::constraints::management::OrderPreview>,
     dialog_property_preview: Option<zipzi_editor_core::PropertyEditToken>,
     exit_on_window_close: bool,
@@ -154,6 +156,8 @@ impl EditorView {
             dialog_property_preview: None,
             constraint_draft: None,
             constraint_order: None,
+            constraint_audition: None,
+            path_position: None,
             exit_on_window_close: false,
             focused_viewport: None,
             frozen_frames: Default::default(),
@@ -358,6 +362,9 @@ impl EditorView {
     }
 
     fn redraw_for_input(&mut self, input: u64, cx: &mut Context<Self>) {
+        if self.constraint_audition.is_some() && self.audition_active().is_none() {
+            self.constraint_audition = None;
+        }
         if self.constraint_draft.is_some() && self.constraint_draft().is_none() {
             self.constraint_draft = None;
             if let Some(dock) = &self.dock {

@@ -50,6 +50,11 @@ fn update(
             return Ok(());
         };
         run(mappings);
+        if mappings.is_empty() {
+            d.preview = None;
+            d.step = Step::Review;
+            return Ok(());
+        }
         d.prepare(doc)
     });
 }
@@ -70,6 +75,7 @@ pub(super) fn editor(
             t!("skeletal.follow_position"),
             vec![TransformProperty::X, TransformProperty::Y],
         ),
+        (2, t!("skeletal.custom_mapping"), vec![]),
     ] {
         let owner = owner.clone();
         form = form.child(

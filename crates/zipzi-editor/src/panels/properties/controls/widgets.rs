@@ -465,7 +465,7 @@ impl PropertiesPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(field) = self.form.fields.get(&id).cloned() else {
+        let Some(mut field) = self.form.fields.get(&id).cloned() else {
             return div().into_any_element();
         };
         let spec = self.field_spec(id);
@@ -544,7 +544,17 @@ impl PropertiesPanel {
             self.render_bone_inheritance(id, &field.raw, disabled, cx)
         } else {
             self.ensure_control(id, window, cx);
-            let options = self.number_options(id);
+            let mut options = self.number_options(id);
+            if id == zipzi_editor_core::property::constraint::POSITION.key
+                && let Some(owner) = self.owner.upgrade()
+                && let Some(drag) = &owner.read(cx).path_position
+                && let Some(target) = &self.target
+                && let Some(value) = drag.value_for(&target.object)
+            {
+                options.value = f64::from(value);
+                field.raw = value.to_string();
+                field.parsed = Ok(PropertyValue::Float(value));
+            }
             let control = self.controls.get_mut(&id).unwrap();
             let input = control.input.clone();
             if control.displayed != field.raw || control.settled != field.revision {
@@ -611,6 +621,15 @@ impl PropertiesPanel {
             body.into_any_element()
         };
         let label = t!(spec.label).into_owned();
+        let label = match (id.object_kind(), id.index()) {
+            (zipzi_editor_core::ObjectKind::RigConstraint, Some(i)) if id.name() == "offset" => {
+                format!("{label} · {}", ["R", "X", "Y", "SX", "SY", "Shear Y"][i])
+            }
+            (zipzi_editor_core::ObjectKind::RigConstraint, Some(i)) => {
+                format!("{} {} · {label}", t!("skeletal.mapping_row"), i + 1)
+            }
+            _ => label,
+        };
         let row = match layout {
             FieldLayout::Row => compact::property_row(label, body, cx),
             FieldLayout::Inline => compact::inline_property_row(label, body, cx),

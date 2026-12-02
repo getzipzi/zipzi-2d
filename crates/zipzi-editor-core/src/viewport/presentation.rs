@@ -16,6 +16,7 @@ pub(crate) struct ViewportPresentation {
     pub isolation: super::isolation::ViewportIsolation,
     pub sequence: u64,
     pub floor: u64,
+    pub requested_artwork: Option<Arc<zipzi_core::DrawableFrame>>,
     pub requested_modeling: Option<(u64, u64)>,
     pub modeling: Option<CanvasFrame>,
     pub requested_animation: Option<(AnimationIdentity, u64)>,
@@ -33,6 +34,7 @@ pub(crate) struct ViewportPresentation {
 impl ViewportPresentation {
     pub fn invalidate(&mut self) {
         self.floor = self.sequence + 1;
+        self.requested_artwork = None;
         self.requested_modeling = None;
         self.modeling = None;
         self.requested_animation = None;
