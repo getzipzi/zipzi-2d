@@ -46,6 +46,16 @@ impl<'a> MotionKeyView<'a> {
 }
 
 impl<'a> MotionTrackView<'a> {
+    pub fn targets_constraint(self, id: &str) -> bool {
+        match self {
+            Self::Scalar(t) => {
+                matches!(t.channel, crate::skeleton::Channel::Constraint(_)) && t.target == id
+            }
+            Self::PhysicsReset(target, _) => target == id,
+            _ => false,
+        }
+    }
+
     pub fn id(self) -> &'a str {
         match self {
             Self::Curve(t) => &t.id,

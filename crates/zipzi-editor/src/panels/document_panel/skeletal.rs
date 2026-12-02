@@ -84,7 +84,10 @@ impl DocumentPanel {
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         if self.kind == PanelKind::Constraints {
-            for id in model.skeletal_constraint_order() {
+            let context = self.owner.upgrade().and_then(|owner| {
+                crate::authoring::AuthoringContext::capture(&owner.read(cx).editor)
+            });
+            for (order, id) in model.skeletal_constraint_order().iter().enumerate() {
                 let Some(constraint) = model.skeletal_constraint(id) else {
                     continue;
                 };
@@ -116,6 +119,31 @@ impl DocumentPanel {
                             .text_color(cx.theme().muted_foreground)
                             .child(crate::properties::constraint_kind_label(&constraint.kind)),
                     )
+                    .when_some(context.filter(|_| !disabled), |row, context| {
+                        let owner = self.owner.clone();
+                        let key = id.clone();
+                        let row = crate::authoring::constraints::management::order_row(
+                            row,
+                            self.owner.clone(),
+                            context,
+                            id,
+                            &constraint.name,
+                            order,
+                        );
+                        row.child(
+                            Button::new(SharedString::from(format!("delete-constraint-{id}")))
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Trash)
+                                .tooltip(t!("skeletal.delete_constraint"))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    _ = owner.update(cx, |view, cx| {
+                                        view.delete_constraint(context, &key, window, cx)
+                                    });
+                                }),
+                        )
+                    })
                     .when(!disabled, |row| {
                         row.on_click(cx.listener(move |this, _, window, cx| {
                             this.run(

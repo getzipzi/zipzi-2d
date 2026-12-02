@@ -116,6 +116,10 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
             name(target_kind, &constraint.target),
         ),
     ];
+    if constraint.skin_required && !model.skin_settings().setup_skins.iter().any(|id|
+        model.skin_record(id).is_some_and(|s| s.constraints.iter().flatten().any(|c| c == &constraint.id))) {
+        rows.push(DetailRow::Hint(t!("skeletal.inactive_skin").into()));
+    }
     if let Some(order) = model
         .skeletal_constraint_order()
         .iter()

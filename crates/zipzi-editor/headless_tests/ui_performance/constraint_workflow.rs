@@ -52,6 +52,174 @@ fn arm(cx: &mut TestAppContext, imported_ik: bool) -> (Harness, Vec<String>, Str
     (setup_with_document(cx, doc, dir), bones, slot)
 }
 
+#[gpui_kit::test]
+fn constraint_workflow_skin_and_referenced_delete_are_undoable(cx: &mut TestAppContext) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path).unwrap();
+    let model = doc.skeletal_document();
+    let id = model.skeletal_constraint_order()[0].clone();
+    let skin = model.skin_order()[0].clone();
+    let motion = model.motion_order()[0].clone();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    show(&h, PanelKind::Constraints, cx);
+    let model = cx
+        .update_window(h.window, |_, w, cx| {
+            w.click(format!("Constraints-{id}"), cx);
+            w.click("constraint-skins", cx);
+            w.within("popup-menu").click(1usize, cx);
+            let model = h
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document();
+            assert!(model.skeletal_constraint(&id).unwrap().skin_required);
+            assert!(
+                model
+                    .skin_record(&skin)
+                    .unwrap()
+                    .constraints
+                    .as_ref()
+                    .unwrap()
+                    .contains(&id)
+            );
+            w.click(format!("delete-constraint-{id}"), cx);
+            w.press("escape", cx);
+            assert_eq!(
+                h.view.read(cx).editor.document().unwrap().history_lengths(),
+                (1, 0)
+            );
+            w.click(format!("delete-constraint-{id}"), cx);
+            w.click("ok", cx);
+            model
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        let edited = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .skeletal_document();
+        assert!(edited.skeletal_constraint(&id).is_none());
+        assert!(
+            !edited
+                .motion(&motion)
+                .unwrap()
+                .all_tracks()
+                .any(|t| t.targets_constraint(&id))
+        );
+        assert!(
+            !edited
+                .skin_record(&skin)
+                .unwrap()
+                .constraints
+                .iter()
+                .flatten()
+                .any(|c| c == &id)
+        );
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (2, 0)
+        );
+        h.view.update(cx, |view, cx| {
+            view.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
+        });
+        let restored = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .skeletal_document();
+        assert_eq!(restored.motion(&motion), model.motion(&motion));
+        assert_eq!(restored.skin_record(&skin), model.skin_record(&skin));
+        assert_eq!(
+            restored.skeletal_constraint(&id),
+            model.skeletal_constraint(&id)
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppContext) {
+    let (h, _, _) = arm(cx, true);
+    let ids = h.view.update(cx, |view, cx| {
+        let doc = view.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let first = model.skeletal_constraint_order()[0].clone();
+        let mut record = model.skeletal_constraint(&first).unwrap().clone();
+        let mut ids = vec![first];
+        for name in ["B", "C"] {
+            record.name = name.into();
+            record.id = uuid::Uuid::new_v4().to_string();
+            ids.push(record.id.clone());
+            view.editor
+                .execute(EditorCommand::EditRig {
+                    expected_revision: view.editor.document().unwrap().model_generation(),
+                    edit: zipzi_sdk::RigEdit::CreateConstraint {
+                        constraint: record.clone(),
+                    },
+                })
+                .unwrap();
+        }
+        view.redraw(cx);
+        ids
+    });
+    show(&h, PanelKind::Constraints, cx);
+    for cancel in [true, false] {
+        cx.update_window(h.window, |_, w, cx| {
+            let pos = |w: &gpui_kit::Window, i: usize| {
+                w.find(format!("Constraints-{}", ids[i])).bounds().center()
+            };
+            let start = pos(w, 0);
+            press(w, start, cx);
+            slide(w, start + point(px(6.), px(0.)), false, cx);
+            for i in [1, 2] {
+                slide(w, pos(w, i), false, cx);
+                w.render_frame(cx);
+                let view = h.view.read(cx);
+                let draft = view
+                    .constraint_order
+                    .as_ref()
+                    .expect("hover previews the new solve order");
+                assert_eq!(draft.plan.solve_order()[i], ids[0]);
+                assert_eq!(
+                    view.editor
+                        .document()
+                        .unwrap()
+                        .skeletal_document()
+                        .skeletal_constraint_order(),
+                    ids
+                );
+                assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
+            }
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, pos(w, 2), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        h.view.read_with(cx, |view, _| {
+            assert!(view.constraint_order.is_none());
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (if cancel { 2 } else { 3 }, 0));
+            if !cancel {
+                assert_eq!(
+                    doc.skeletal_document().skeletal_constraint_order()[2],
+                    ids[0]
+                );
+            }
+        });
+    }
+}
+
 fn show(h: &Harness, panel: PanelKind, cx: &mut TestAppContext) {
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {

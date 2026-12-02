@@ -19,6 +19,15 @@ pub struct SkeletalConstraintPlan {
     skeleton: std::sync::Arc<crate::picking::CanvasSkeleton>,
 }
 
+impl SkeletalConstraintPlan {
+    pub fn solve_order(&self) -> &[String] {
+        self.edit
+            .snapshot()
+            .snapshot
+            .document()
+            .skeletal_constraint_order()
+    }
+}
 impl Document {
     /// Project the candidate skeleton over the currently presented Modeling image.
     pub fn constraint_overlay(
@@ -31,13 +40,32 @@ impl Document {
         let skeleton = plan.map_or(&*frame.geometry.skeleton, |p| &*p.skeleton);
         let states = self.object_state_index();
         let mut overlay = crate::OverlaySnapshot::default();
+        let source_id = skeleton
+            .slots
+            .get(target)
+            .map_or(target, |(bone, _)| bone.id.as_str());
+        let source = skeleton.worlds.get(source_id).map(|w| {
+            frame.transform.to_viewport(crate::ModelPoint {
+                x: w.origin[0] as f32,
+                y: w.origin[1] as f32,
+            })
+        });
         for bone in &skeleton.bones {
             if !states.state(&bone.object).visible()
                 || !frame.geometry.in_isolation_scope(&bone.object)
             {
                 continue;
             }
-            let selected = bones.contains(&bone.object.id) || bone.object.id == target;
+            let driven = bones.contains(&bone.object.id);
+            let selected = driven || bone.object.id == source_id;
+            if driven
+                && bone.object.id != source_id
+                && let Some(source) = source
+            {
+                overlay
+                    .reference_lines
+                    .push((source, frame.transform.to_viewport(bone.origin)));
+            }
             overlay
                 .bones
                 .push(bone.overlay(frame.transform, selected, false));
@@ -101,7 +129,7 @@ impl Document {
             );
         }
         let part = root.part_id.clone();
-        let values = context.parameter_values.clone();
+
         let control = point.map(|p| BoneSegmentSpec {
             id: constraint.target.clone(),
             name: format!("{} target", constraint.name),
@@ -132,6 +160,31 @@ impl Document {
             })?;
             Ok(object)
         })?;
+        self.constraint_plan_from_edit(edit)
+    }
+
+    pub fn plan_constraint_changes(
+        &self,
+        id: &str,
+        label: &str,
+        changes: Vec<RigEdit>,
+    ) -> Result<SkeletalConstraintPlan> {
+        self.ensure_authoring_idle()?;
+        let object = ObjectRef::new(ObjectKind::RigConstraint, id);
+        let edit = EditPreview::prepare(&self.session, label, None, |commands| {
+            for change in changes {
+                commands.edit_rig(change)?;
+            }
+            Ok(object)
+        })?;
+        self.constraint_plan_from_edit(edit)
+    }
+
+    fn constraint_plan_from_edit(
+        &self,
+        edit: EditPreview<ObjectRef>,
+    ) -> Result<SkeletalConstraintPlan> {
+        let values = self.preservation_context().parameter_values;
         let candidate = edit.snapshot().snapshot.document();
         let skeleton =
             crate::picking::CanvasSkeleton::for_parameters(candidate, |id| values.get(id).copied());
@@ -187,7 +240,9 @@ impl crate::Editor {
             doc.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
             doc.context.reconcile(&doc.object_index());
             let mut result = doc.authoring_result(receipt);
-            result.suggested_selection.push(plan.outcome.clone());
+            if doc.object_index().get(&plan.outcome).is_some() {
+                result.suggested_selection.push(plan.outcome.clone());
+            }
             Ok(result)
         })
     }

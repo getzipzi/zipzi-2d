@@ -22236,6 +22236,58 @@
           "form": "record",
           "name": "create_constraint",
           "rust_name": "CreateConstraint"
+        },
+        {
+          "doc": "Move an existing constraint to its final zero-based solve index.",
+          "fields": [
+            {
+              "doc": "Stable constraint ID.",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Destination index in the complete constraint list.",
+              "name": "index",
+              "rust_name": "index",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_constraint",
+          "rust_name": "MoveConstraint"
+        },
+        {
+          "doc": "Remove a constraint and optionally its skin memberships and motion tracks.",
+          "fields": [
+            {
+              "doc": "Stable constraint ID.",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Allow removal of references. False rejects a referenced constraint.",
+              "name": "remove_references",
+              "rust_name": "remove_references",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_constraint",
+          "rust_name": "RemoveConstraint"
         }
       ]
     },

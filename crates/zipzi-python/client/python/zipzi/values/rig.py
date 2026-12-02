@@ -635,6 +635,30 @@ class RigEditCreateConstraint(RigEdit):
     _variant = 'create_constraint'
     constraint: RigConstraint
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditMoveConstraint(RigEdit):
+    """Move an existing constraint to its final zero-based solve index.
+
+    Fields:
+    id: Stable constraint ID.
+    index: Destination index in the complete constraint list.
+    """
+    _variant = 'move_constraint'
+    id: str
+    index: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditRemoveConstraint(RigEdit):
+    """Remove a constraint and optionally its skin memberships and motion tracks.
+
+    Fields:
+    id: Stable constraint ID.
+    remove_references: Allow removal of references. False rejects a referenced constraint.
+    """
+    _variant = 'remove_constraint'
+    id: str
+    remove_references: bool
+
 class ScaleYMode(StrEnum):
     """Response of the Y scale to constrained stretching along X.
     """
@@ -834,8 +858,8 @@ __all__ = [
     'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
     'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
     'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
-    'ScaleYMode', 'SequenceFrame', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
-    'TransformMapping', 'TransformProperty',
+    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

@@ -181,4 +181,18 @@ pub enum RigEdit {
         /// Complete setup and new stable identity of the constraint.
         constraint: crate::skeleton::RigConstraint,
     },
+    /// Move an existing constraint to its final zero-based solve index.
+    MoveConstraint {
+        /// Stable constraint ID.
+        id: String,
+        /// Destination index in the complete constraint list.
+        index: u32,
+    },
+    /// Remove a constraint and optionally its skin memberships and motion tracks.
+    RemoveConstraint {
+        /// Stable constraint ID.
+        id: String,
+        /// Allow removal of references. False rejects a referenced constraint.
+        remove_references: bool,
+    },
 }

@@ -835,6 +835,12 @@ impl Render for PropertiesPanel {
         {
             let object = target.object.clone();
             let owner = owner.downgrade();
+            let root = root.child(crate::authoring::constraints::management::skin_menu(
+                owner.clone(),
+                doc,
+                context,
+                &object.id,
+            ));
             root.child(
                 Button::new("edit-constraint-references")
                     .small()

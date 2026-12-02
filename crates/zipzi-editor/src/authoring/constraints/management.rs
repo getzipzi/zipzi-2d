@@ -1,0 +1,413 @@
+use super::*;
+use gpui_kit::component::{
+    ActiveTheme, Sizable,
+    button::{Button, ButtonVariants},
+    menu::DropdownMenu,
+};
+use zipzi_sdk::RigEdit;
+
+pub(crate) struct OrderPreview {
+    pub context: AuthoringContext,
+    pub id: String,
+    index: usize,
+    pub plan: SkeletalConstraintPlan,
+}
+
+#[derive(Clone)]
+struct OrderDrag {
+    context: AuthoringContext,
+    id: String,
+    label: String,
+}
+
+impl Render for OrderDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().p_1().bg(cx.theme().popover).child(self.label.clone())
+    }
+}
+
+pub(crate) fn order_row<E: StatefulInteractiveElement + Styled>(
+    row: E,
+    owner: WeakEntity<EditorView>,
+    context: AuthoringContext,
+    id: &str,
+    label: &str,
+    index: usize,
+) -> E {
+    let drag = OrderDrag {
+        context,
+        id: id.into(),
+        label: label.into(),
+    };
+    let cleanup = owner.clone();
+    let moving = owner.clone();
+    row.on_drag(drag, move |drag, _, _, cx| {
+        cx.new(|cx| {
+            let cleanup = cleanup.clone();
+            cx.on_release(move |drag: &mut OrderDrag, cx| {
+                _ = cleanup.update(cx, |view, cx| {
+                    if view
+                        .constraint_order
+                        .as_ref()
+                        .is_some_and(|o| o.context == drag.context && o.id == drag.id)
+                    {
+                        view.constraint_order = None;
+                        view.notify_canvas(cx);
+                    }
+                });
+            })
+            .detach();
+            drag.clone()
+        })
+    })
+    .on_drag_move(move |event: &DragMoveEvent<OrderDrag>, _, cx| {
+        if event.bounds.contains(&event.event.position) {
+            let drag = event.drag(cx).clone();
+            if drag.context == context {
+                _ = moving.update(cx, |view, cx| {
+                    view.preview_constraint_order(&drag, index, cx)
+                });
+            }
+        }
+    })
+    .drag_over::<OrderDrag>(|s, _, _, cx| s.border_1().border_color(cx.theme().primary))
+    .on_drop(move |drag: &OrderDrag, window, cx| {
+        if drag.context != context {
+            return;
+        }
+        _ = owner.update(cx, |view, cx| {
+            view.preview_constraint_order(drag, index, cx);
+            if let Some(p) = view
+                .constraint_order
+                .take()
+                .filter(|p| p.id == drag.id && p.context == context && p.index == index)
+            {
+                view.publish_constraint_change(context, &p.plan, window, cx);
+            }
+        });
+    })
+}
+
+impl EditorView {
+    pub(crate) fn inspected_constraint_overlay<'a>(
+        &'a self,
+        doc: &zipzi_editor_core::Document,
+    ) -> Option<(RigConstraint, Option<&'a SkeletalConstraintPlan>)> {
+        let order = self
+            .constraint_order
+            .as_ref()
+            .filter(|p| AuthoringContext::capture(&self.editor) == Some(p.context));
+        let id = match order {
+            Some(p) => &p.id,
+            None => {
+                &doc.context()
+                    .inspected
+                    .as_ref()
+                    .filter(|o| o.kind == ObjectKind::RigConstraint)?
+                    .id
+            }
+        };
+        Some((
+            doc.skeletal_document().skeletal_constraint(id)?.clone(),
+            order.map(|p| &p.plan),
+        ))
+    }
+
+    fn preview_constraint_order(&mut self, drag: &OrderDrag, index: usize, cx: &mut Context<Self>) {
+        if AuthoringContext::capture(&self.editor) != Some(drag.context)
+            || self
+                .constraint_order
+                .as_ref()
+                .is_some_and(|p| p.context == drag.context && p.id == drag.id && p.index == index)
+        {
+            return;
+        }
+        let result = self.editor.document().unwrap().plan_constraint_changes(
+            &drag.id,
+            "Change constraint solve order",
+            vec![RigEdit::MoveConstraint {
+                id: drag.id.clone(),
+                index: index as u32,
+            }],
+        );
+        self.constraint_order = result
+            .map(|plan| OrderPreview {
+                context: drag.context,
+                id: drag.id.clone(),
+                index,
+                plan,
+            })
+            .map_err(|e| self.set_edit_error(e.to_string(), cx))
+            .ok();
+        self.notify_canvas(cx);
+    }
+
+    fn publish_constraint_change(
+        &mut self,
+        context: AuthoringContext,
+        plan: &SkeletalConstraintPlan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = self.execute_authoring(context, window, cx, |editor, doc| {
+            editor.publish_skeletal_constraint(doc, plan)
+        });
+        self.complete_edit(result.map(|_| ()), cx);
+    }
+
+    pub(crate) fn delete_constraint(
+        &mut self,
+        context: AuthoringContext,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.authoring_menu_feedback(context, None, window, cx) {
+            return;
+        }
+        let doc = self.editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let Some(record) = model.skeletal_constraint(id) else {
+            return;
+        };
+        let mut refs = Vec::new();
+        for skin in model
+            .skin_order()
+            .iter()
+            .filter_map(|s| model.skin_record(s))
+        {
+            if skin.constraints.iter().flatten().any(|c| c == id) {
+                refs.push(format!("{} · {}", t!("skeletal.skin"), skin.skin.name));
+            }
+        }
+        for clip in model.motion_order().iter().filter_map(|m| model.motion(m)) {
+            for track in clip.all_tracks().filter(|t| t.targets_constraint(id)) {
+                let label = match track {
+                    zipzi_core::document::MotionTrackView::Scalar(t) => format!("{:?}", t.channel),
+                    _ => t!("skeletal.reset_keys").into_owned(),
+                };
+                refs.push(format!(
+                    "{} · {} ({})",
+                    clip.name,
+                    label,
+                    track.keys().len()
+                ));
+            }
+        }
+        let plan = doc.plan_constraint_changes(
+            id,
+            "Delete skeletal constraint",
+            vec![RigEdit::RemoveConstraint {
+                id: id.into(),
+                remove_references: !refs.is_empty(),
+            }],
+        );
+        let plan = match plan {
+            Ok(p) => p,
+            Err(e) => {
+                self.set_edit_error(e.to_string(), cx);
+                return;
+            }
+        };
+        if refs.is_empty() {
+            self.publish_constraint_change(context, &plan, window, cx);
+            return;
+        }
+        let title = format!("{} · {}", t!("skeletal.delete_constraint"), record.name);
+        let owner = cx.weak_entity();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let plan = plan.clone();
+            dialog
+                .confirm()
+                .title(title.clone())
+                .child(refs.join("\n"))
+                .ok_text(t!("skeletal.remove_listed"))
+                .on_ok(move |_, window, cx| {
+                    let owner = owner.clone();
+                    let plan = plan.clone();
+                    window.defer(cx, move |window, cx| {
+                        _ = owner.update(cx, |view, cx| {
+                            view.publish_constraint_change(context, &plan, window, cx)
+                        });
+                    });
+                    true
+                })
+        });
+    }
+}
+
+pub(crate) fn bone_links(
+    owner: &Entity<EditorView>,
+    object: &ObjectRef,
+    cx: &App,
+) -> Option<AnyElement> {
+    let view = owner.read(cx);
+    let doc = view.editor.document()?;
+    let context = AuthoringContext::capture(&view.editor)?;
+    let model = doc.skeletal_document();
+    let mut seen = std::collections::HashSet::new();
+    let links: Vec<_> = doc
+        .object_index()
+        .incoming(object)
+        .filter(|r| r.source.kind == ObjectKind::RigConstraint && seen.insert(r.source.clone()))
+        .filter_map(|r| {
+            let c = model.skeletal_constraint(&r.source.id)?;
+            let role = if c.bones.contains(&object.id) {
+                "skeletal.driven_by"
+            } else if matches!(c.kind, ConstraintKind::Transform { .. }) {
+                "skeletal.source_for"
+            } else {
+                "skeletal.ik_target_for"
+            };
+            Some((r.source.clone(), format!("{} · {}", t!(role), c.name)))
+        })
+        .collect();
+    if links.is_empty() {
+        return None;
+    }
+    let owner = owner.downgrade();
+    let button = Button::new(SharedString::from(format!(
+        "bone-constraints-{}",
+        object.id
+    )))
+    .ghost()
+    .xsmall()
+    .icon(gpui_kit::assets::IconName::Link)
+    .accessibility_label(t!("skeletal.constraints"))
+    .tooltip(
+        links
+            .iter()
+            .map(|(_, n)| n.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    let open = move |object: &ObjectRef, window: &mut Window, cx: &mut App| {
+        cx.stop_propagation();
+        _ = owner.update(cx, |view, cx| {
+            if view.authoring_menu_feedback(context, None, window, cx) {
+                return;
+            }
+            let result = view.inspect_authoring_object(
+                context.editing.document,
+                object.clone(),
+                false,
+                window,
+                cx,
+            );
+            view.complete_edit(result, cx);
+        });
+    };
+    Some(if let [(object, _)] = links.as_slice() {
+        let object = object.clone();
+        button
+            .on_click(move |_, w, c| open(&object, w, c))
+            .into_any_element()
+    } else {
+        button
+            .dropdown_menu(move |menu, _, _| {
+                links.iter().fold(menu, |m, (object, label)| {
+                    let object = object.clone();
+                    let open = open.clone();
+                    m.item(
+                        PopupMenuItem::new(label.clone())
+                            .on_click(move |_, w, c| open(&object, w, c)),
+                    )
+                })
+            })
+            .into_any_element()
+    })
+}
+
+pub(crate) fn skin_menu(
+    owner: WeakEntity<EditorView>,
+    doc: &zipzi_editor_core::Document,
+    context: AuthoringContext,
+    id: &str,
+) -> impl IntoElement {
+    let model = doc.skeletal_document();
+    let id = id.to_owned();
+    let required = model
+        .skeletal_constraint(&id)
+        .is_some_and(|c| c.skin_required);
+    let skins: Vec<_> = model
+        .skin_order()
+        .iter()
+        .filter_map(|k| model.skin_record(k))
+        .map(|s| {
+            (
+                s.skin.id.clone(),
+                s.skin.name.clone(),
+                s.constraints.iter().flatten().any(|c| c == &id),
+            )
+        })
+        .collect();
+    Button::new("constraint-skins")
+        .small()
+        .label(t!(if required {
+            "skeletal.specific_skins"
+        } else {
+            "skeletal.all_skins"
+        }))
+        .dropdown_menu(move |mut menu, _, _| {
+            let options = std::iter::once((None, t!("skeletal.all_skins").into_owned(), !required))
+                .chain(skins.iter().map(|(key, label, member)| {
+                    (Some(key.clone()), label.clone(), required && *member)
+                }));
+            for (key, label, checked) in options {
+                let owner = owner.clone();
+                let id = id.clone();
+                menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(
+                    move |_, window, cx| {
+                        _ = owner.update(cx, |view, cx| {
+                            if view.authoring_menu_feedback(context, None, window, cx) {
+                                return;
+                            }
+                            let doc = view.editor.document().unwrap();
+                            let model = doc.skeletal_document();
+                            let Some(mut record) = model.skeletal_constraint(&id).cloned() else {
+                                return;
+                            };
+                            let was_required = record.skin_required;
+                            record.skin_required = key.is_some();
+                            let mut edits = vec![RigEdit::PutConstraint { constraint: record }];
+                            for s in model
+                                .skin_order()
+                                .iter()
+                                .filter_map(|s| model.skin_record(s))
+                            {
+                                let mut members = s.constraints.clone().unwrap_or_default();
+                                let member = members.contains(&id);
+                                let want = match key.as_ref() {
+                                    None => false,
+                                    Some(key) if key == &s.skin.id => !was_required || !member,
+                                    Some(_) => was_required && member,
+                                };
+                                if want != member {
+                                    if want {
+                                        members.push(id.clone());
+                                    } else {
+                                        members.retain(|c| c != &id);
+                                    }
+                                    edits.push(RigEdit::SetSkinActivation {
+                                        skin: s.skin.id.clone(),
+                                        bones: s.bones.clone().unwrap_or_default(),
+                                        constraints: members,
+                                    });
+                                }
+                            }
+                            match doc.plan_constraint_changes(
+                                &id,
+                                "Edit constraint skin activation",
+                                edits,
+                            ) {
+                                Ok(p) => view.publish_constraint_change(context, &p, window, cx),
+                                Err(e) => view.set_edit_error(e.to_string(), cx),
+                            }
+                        });
+                    },
+                ));
+            }
+            menu
+        })
+}

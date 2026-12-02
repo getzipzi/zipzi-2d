@@ -291,6 +291,21 @@ impl TreeRows {
                         }),
                 )
             })
+            .when(
+                hierarchy == HierarchyKind::Bone
+                    && reference
+                        .as_ref()
+                        .is_some_and(|o| o.kind == zipzi_editor_core::ObjectKind::Bone),
+                |element| {
+                    element.children(this.owner.upgrade().and_then(|owner| {
+                        crate::authoring::constraints::management::bone_links(
+                            &owner,
+                            reference.as_ref().unwrap(),
+                            cx,
+                        )
+                    }))
+                },
+            )
             .when_some(reveal_badge, |element, (id, label)| {
                 element.child(
                     div()

@@ -149,6 +149,105 @@ impl DocumentBuilder {
         })
     }
 
+    pub fn move_skeletal_constraint(&mut self, id: &str, index: usize) -> Result<(), Status> {
+        self.write(|this| {
+            let mut order = this.content.skeletal_constraints.order().to_vec();
+            let old = order
+                .iter()
+                .position(|key| key == id)
+                .ok_or_else(|| Status::error("MISSING_RIG_CONSTRAINT", id))?;
+            if index >= order.len() {
+                return Err(Status::error("INVALID_CONSTRAINT_ORDER", id));
+            }
+            this.authoring_unlocked(id)?;
+            if old != index {
+                let moved = order.remove(old);
+                order.insert(index, moved);
+                this.reorder(RecordDomain::SkeletalConstraint, order)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn remove_skeletal_constraint(
+        &mut self,
+        id: &str,
+        remove_references: bool,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            let record = this
+                .content
+                .skeletal_constraints
+                .get(id)
+                .ok_or_else(|| Status::error("MISSING_RIG_CONSTRAINT", id))?;
+            for object in record.bones.iter().chain([&record.target, &record.id]) {
+                this.authoring_unlocked(object)?;
+            }
+            let memberships: Vec<_> = this
+                .content
+                .skins
+                .ordered()
+                .filter(|skin| skin.constraints.iter().flatten().any(|c| c == id))
+                .map(|s| s.skin.id.clone())
+                .collect();
+            let motions: Vec<_> = this
+                .motion_order()
+                .iter()
+                .filter(|m| {
+                    this.motion(m)
+                        .is_some_and(|clip| clip.all_tracks().any(|t| t.targets_constraint(id)))
+                })
+                .cloned()
+                .collect();
+            if !remove_references && (!memberships.is_empty() || !motions.is_empty()) {
+                return Err(Status::error("CONSTRAINT_IN_USE", id));
+            }
+            for key in memberships {
+                let skin = this.content.skins.get(&key).unwrap();
+                let constraints = skin
+                    .constraints
+                    .iter()
+                    .flatten()
+                    .filter(|c| *c != id)
+                    .cloned()
+                    .collect();
+                this.set_skin_activation(
+                    &key,
+                    skin.bones.clone().unwrap_or_default(),
+                    constraints,
+                )?;
+            }
+            for key in motions {
+                let mut clip = this.motion(&key).unwrap().clone();
+                this.authoring_unlocked(&key)?;
+                let mut removed = HashSet::new();
+                for track in clip
+                    .all_tracks()
+                    .filter(|track| track.targets_constraint(id))
+                {
+                    this.authoring_unlocked(track.id())?;
+                    for key in track.keys() {
+                        this.authoring_unlocked(key.id)?;
+                    }
+                    removed.insert(track.id().to_owned());
+                }
+                clip.track_order.retain(|track| !removed.contains(track));
+                let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+                channels.scalars.retain(|t| !removed.contains(&t.id));
+                channels.physics_resets.remove(id);
+                this.replace_authored_motion(clip)?;
+            }
+            this.content.skeletal_constraints.remove(id);
+            this.touched
+                .entry(RecordDomain::SkeletalConstraint)
+                .or_default()
+                .insert(id.into());
+            this.clear_owned_editor_objects(&[id.into()]);
+            this.content.invalidate_rig_projection();
+            Ok(())
+        })
+    }
+
     pub fn replace_skeletal_constraint(&mut self, constraint: RigConstraint) -> Result<(), Status> {
         self.write(|this| {
             let previous = this

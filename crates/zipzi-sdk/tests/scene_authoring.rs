@@ -864,6 +864,37 @@ fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
     );
     sdk.redo(sdk.version()).unwrap();
     assert_eq!(sdk.snapshot().document().rig(), reopened.document().rig());
+    let (_, change) = crate::support::prepared(&sdk, |c| {
+        c.edit_rig(RigEdit::MoveConstraint {
+            id: id(41),
+            index: 0,
+        })
+    })
+    .unwrap();
+    sdk.publish(change).unwrap();
+    assert_eq!(
+        crate::support::roundtrip(sdk.snapshot())
+            .document()
+            .skeletal_constraint_order(),
+        [id(41), id(40)]
+    );
+    let (_, change) = crate::support::prepared(&sdk, |c| {
+        c.edit_rig(RigEdit::RemoveConstraint {
+            id: id(41),
+            remove_references: false,
+        })
+    })
+    .unwrap();
+    sdk.publish(change).unwrap();
+    assert_eq!(
+        sdk.snapshot().document().skeletal_constraint_order(),
+        [id(40)]
+    );
+    sdk.undo(sdk.version()).unwrap();
+    assert_eq!(
+        sdk.snapshot().document().skeletal_constraint_order(),
+        [id(41), id(40)]
+    );
 }
 
 #[test]

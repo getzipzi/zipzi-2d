@@ -124,6 +124,15 @@ impl Commands<'_> {
                 constraint.name = rig_name(&constraint.name)?;
                 this.builder.create_skeletal_constraint(constraint)
             }
+            RigEdit::MoveConstraint { id, index } => {
+                this.builder.move_skeletal_constraint(&id, index as usize)
+            }
+            RigEdit::RemoveConstraint {
+                id,
+                remove_references,
+            } => this
+                .builder
+                .remove_skeletal_constraint(&id, remove_references),
             RigEdit::PutConstraint { constraint } => {
                 this.builder.replace_skeletal_constraint(constraint)
             }

@@ -66,6 +66,12 @@ impl ModelingViewport {
                     frame.filter(|f| owner.editor.has_presented_frame(Some(f.canvas.version)))
             {
                 draft.overlay(owner.editor.document().unwrap(), &frame.canvas)
+            } else if let Some(frame) =
+                frame.filter(|f| owner.editor.has_presented_frame(Some(f.canvas.version)))
+                && let Some(doc) = owner.editor.document()
+                && let Some((record, plan)) = owner.inspected_constraint_overlay(doc)
+            {
+                doc.constraint_overlay(&frame.canvas, plan, &record.bones, &record.target)
             } else {
                 owner
                     .editor
