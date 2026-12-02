@@ -23,8 +23,8 @@ impl Solver {
             ),
             Self::Transform => (
                 include_bytes!("../../../assets/icons/constraint-transform.svg"),
-                0xace54a,
-                0x52820d,
+                0x80d9e7,
+                0x187b90,
             ),
             Self::Path => (
                 include_bytes!("../../../assets/icons/constraint-path.svg"),
