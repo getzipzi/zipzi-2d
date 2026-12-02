@@ -117,7 +117,7 @@ impl DocumentPanel {
                             .flex_shrink_0()
                             .child(
                                 crate::authoring::constraints::Solver::from(&constraint.kind)
-                                    .icon(cx),
+                                    .icon(),
                             ),
                     )
                     .child(

@@ -372,7 +372,7 @@ pub(crate) fn tree_links(
                 "tree-constraint-{}-{}",
                 object.id, link.constraint.id
             ))
-            .child(link.solver.tree_icon(link.target, cx))
+            .child(link.solver.tree_icon(link.target))
             .tooltip(link.label.clone())
             .accessibility_label(link.label)
             .on_click(move |_, window, cx| open(&link.constraint, window, cx)),
@@ -386,13 +386,13 @@ pub(crate) fn tree_links(
                 .icon(gpui_kit::assets::IconName::Ellipsis)
                 .tooltip(label.clone())
                 .accessibility_label(label)
-                .dropdown_menu(move |menu, _, cx| {
+                .dropdown_menu(move |menu, _, _| {
                     rest.iter().fold(menu, |menu, link| {
                         let open = open.clone();
                         let constraint = link.constraint.clone();
                         menu.item(
                             PopupMenuItem::new(link.label.clone())
-                                .icon(link.solver.icon(cx))
+                                .icon(link.solver.icon())
                                 .on_click(move |_, window, cx| open(&constraint, window, cx)),
                         )
                     })
