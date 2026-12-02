@@ -1,4 +1,4 @@
-//! Constraint references use the same compact rows in the creation draft and inspector.
+//! Inline constraint reference and mapping fields for Properties.
 use super::*;
 use crate::{properties::Choice, ui::compact};
 use gpui_kit::{
@@ -10,7 +10,7 @@ use gpui_kit::{
         select::{SearchableVec, Select, SelectEvent, SelectState},
     },
 };
-use zipzi_editor_core::Document;
+use zipzi_editor_core::{Document, PanelKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reference {
@@ -60,6 +60,7 @@ enum Change {
     Add(String),
     Remove(usize),
     Move(usize, usize),
+    Preset(&'static [TransformProperty]),
     AddMapping,
     RemoveMapping(usize),
 }
@@ -67,17 +68,7 @@ enum Change {
 impl Change {
     fn apply(self, d: &mut ConstraintDraft, doc: &Document) -> anyhow::Result<()> {
         match self {
-            Self::Set(Reference::Target, id) => {
-                if id != d.record.target {
-                    d.path_edits.clear();
-                    d.new_slot = None;
-                }
-                d.control = None;
-                d.record.target = id;
-            }
-            Self::Set(Reference::Bone(i), id) if i == d.record.bones.len() => {
-                d.record.bones.push(id)
-            }
+            Self::Set(Reference::Target, id) => d.record.target = id,
             Self::Set(Reference::Bone(i), id) => d.record.bones[i] = id,
             Self::Add(id) => d.record.bones.push(id),
             Self::Remove(i) => {
@@ -87,9 +78,14 @@ impl Change {
                 let b = d.record.bones.remove(from);
                 d.record.bones.insert(to, b);
             }
+            Self::Preset(keys) => {
+                if let ConstraintKind::Transform { mappings, .. } = &mut d.record.kind {
+                    *mappings = keys.iter().map(|k| mapping(*k, *k)).collect();
+                }
+            }
             Self::AddMapping => {
                 if let ConstraintKind::Transform { mappings, .. } = &mut d.record.kind {
-                    mappings.push(super::mapping::mapping(
+                    mappings.push(mapping(
                         TransformProperty::Rotate,
                         TransformProperty::Rotate,
                     ));
@@ -101,11 +97,6 @@ impl Change {
                 }
             }
         }
-        if d.record.bones.is_empty() {
-            d.preview = None;
-            d.step = Step::Bones;
-            return Ok(());
-        }
         d.prepare(doc)
     }
 }
@@ -115,14 +106,12 @@ impl Change {
 pub(crate) struct FieldTarget {
     context: AuthoringContext,
     record: RigConstraint,
-    draft: bool,
 }
 impl FieldTarget {
-    pub(crate) fn new(context: AuthoringContext, record: &RigConstraint, draft: bool) -> Self {
+    pub(crate) fn new(context: AuthoringContext, record: &RigConstraint) -> Self {
         Self {
             context,
             record: record.clone(),
-            draft,
         }
     }
     fn change(
@@ -135,28 +124,7 @@ impl FieldTarget {
         if AuthoringContext::capture(&view.editor) != Some(self.context) || view.editor.is_busy() {
             return;
         }
-        if self.draft {
-            if view.constraint_draft().is_some_and(|d| {
-                d.record.id == self.record.id
-                    && d.record.bones == self.record.bones
-                    && d.record.target == self.record.target
-            }) {
-                let keep_picking = view.constraint_draft().unwrap().step == Step::Bones
-                    && !matches!(change, Change::Set(Reference::Target, _));
-                view.update_constraint(cx, |d, doc| {
-                    change.apply(d, doc)?;
-                    if keep_picking {
-                        d.step = Step::Bones;
-                        d.preview = None;
-                    }
-                    Ok(())
-                });
-            }
-            return;
-        }
-        if view.constraint_draft().is_some()
-            || !view.prepare_property_inputs(self.context.editing.document, w, cx)
-        {
+        if !view.prepare_property_inputs(self.context.editing.document, w, cx) {
             return;
         }
         let doc = view.editor.document().unwrap();
@@ -252,7 +220,6 @@ pub(crate) fn reference_row(
     target: &FieldTarget,
     doc: &Document,
     owner: WeakEntity<EditorView>,
-    provisional: Option<String>,
     disabled: bool,
     window: &mut Window,
     cx: &mut App,
@@ -265,24 +232,17 @@ pub(crate) fn reference_row(
     let w = owner.clone();
     // Virtual rows keep the searchable list through repaints. Recreate it when its choices or owner change.
     let identity = SharedString::from(format!(
-        "{}-{:?}-{}-{:?}-{}-{}-{}-{}-{value}",
+        "{}-{:?}-{}-{:?}-{}-{}-{}-{value}",
         c.id,
         target.context.editing,
         target.context.revision,
         c.bones,
         c.target,
-        target.draft,
         &*rust_i18n::locale(),
         key
     ));
     let state = window.use_keyed_state(identity, cx, |window, cx| {
-        let mut choices = target.choices(doc, field);
-        if let Some(text) = &provisional {
-            choices.push(Choice {
-                value: value.into(),
-                label: text.clone().into(),
-            });
-        }
+        let choices = target.choices(doc, field);
         let selected = choices
             .iter()
             .position(|v| v.value == value)
@@ -326,7 +286,7 @@ pub(crate) fn reference_row(
         .gap(compact::rem(compact::GAP))
         .child(div().flex_1().min_w_0().child(select));
     let object = ObjectRef::new(field.kind(c), value);
-    if !value.is_empty() && provisional.is_none() {
+    if !value.is_empty() {
         let context = target.context;
         let w = owner.clone();
         body = body.child(
@@ -361,38 +321,6 @@ pub(crate) fn reference_row(
                     }
                 });
             }),
-        );
-    }
-    if target.draft
-        && !c.bones.is_empty()
-        && (field == Reference::Target || field == Reference::Bone(0))
-    {
-        let id = c.id.clone();
-        let w = owner.clone();
-        let tip = t!(if field == Reference::Target {
-            "skeletal.change_target"
-        } else {
-            "skeletal.change_bones"
-        });
-        body = body.child(
-            icon(format!("{key}-pick"), IconName::MousePointer, tip.into()).on_click(
-                move |_, _, cx| {
-                    _ = w.update(cx, |v, cx| {
-                        if v.constraint_draft().is_some_and(|d| d.id() == id) {
-                            v.update_constraint(cx, |d, _| {
-                                if field == Reference::Target {
-                                    d.step = Step::Target;
-                                } else {
-                                    d.prior_bones = Some(d.record.bones.clone());
-                                    d.step = Step::Bones;
-                                }
-                                d.preview = None;
-                                Ok(())
-                            });
-                        }
-                    });
-                },
-            ),
         );
     }
     if let Reference::Bone(i) = field {
@@ -493,6 +421,16 @@ impl Render for BoneRow {
     }
 }
 
+pub(super) fn mapping(from: TransformProperty, to: TransformProperty) -> TransformMapping {
+    TransformMapping {
+        from,
+        to,
+        origin: 0.,
+        offset: 0.,
+        scale: 1.,
+        max: 100.,
+    }
+}
 pub(crate) fn mapping_actions(
     target: FieldTarget,
     owner: WeakEntity<EditorView>,
@@ -502,9 +440,43 @@ pub(crate) fn mapping_actions(
     let ConstraintKind::Transform { mappings, .. } = &target.record.kind else {
         return div().into_any_element();
     };
+    let presets = [
+        ("skeletal.follow_rotation", &[TransformProperty::Rotate][..]),
+        (
+            "skeletal.follow_position",
+            &[TransformProperty::X, TransformProperty::Y][..],
+        ),
+    ];
+    let label = presets
+        .iter()
+        .find(|(_, keys)| {
+            mappings.len() == keys.len()
+                && mappings
+                    .iter()
+                    .zip(keys.iter())
+                    .all(|(m, k)| m == &mapping(*k, *k))
+        })
+        .map_or("skeletal.custom_mapping", |(key, _)| *key);
+    let preset_target = target.clone();
+    let preset_owner = owner.clone();
+    let preset = compact::button(Button::new("constraint-mapping-preset"))
+        .label(t!(label))
+        .disabled(disabled)
+        .dropdown_menu(move |mut menu, _, _| {
+            for (key, keys) in presets {
+                let t = preset_target.clone();
+                let w = preset_owner.clone();
+                menu = menu.item(PopupMenuItem::new(t!(key)).checked(label == key).on_click(
+                    move |_, win, cx| {
+                        _ = w.update(cx, |v, cx| t.change(v, Change::Preset(keys), win, cx));
+                    },
+                ));
+            }
+            menu
+        });
     let add = target.clone();
     let w = owner.clone();
-    let mut buttons = div().flex().items_center().child(
+    let mut buttons = div().flex().items_center().child(preset).child(
         icon(
             "constraint-mapping-add".into(),
             IconName::Plus,

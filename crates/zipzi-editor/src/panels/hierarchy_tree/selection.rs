@@ -70,7 +70,7 @@ impl HierarchyTreePanel {
         }
         if self.kind == HierarchyKind::Bone && state.constraint_draft().is_some() {
             owner.update(cx, |view, cx| {
-                view.pick_constraint_object(reference.as_ref(), None, cx)
+                view.pick_constraint_object(reference.as_ref(), None, modifiers.shift, window, cx)
             });
             window.focus(&self.focus, cx);
             return;

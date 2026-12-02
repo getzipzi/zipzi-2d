@@ -433,6 +433,29 @@ impl Render for ViewportSurface {
             .or_else(|| overlay.hovered_object_label.clone());
         let pose_handle_label = overlay.pose_handle_label.clone();
         let constraint_hint = overlay.constraint_hint.clone();
+        let path_action = state.constraint_draft().and_then(|draft| {
+            use gpui_kit::component::button::Button;
+            let owner = owner.downgrade();
+            if draft.drawing_path() {
+                Some(
+                    crate::ui::compact::button(Button::new("constraint-finish-path"))
+                        .label(t!("skeletal.finish_path"))
+                        .on_click(move |_, w, cx| {
+                            _ = owner.update(cx, |v, cx| v.finish_constraint_path(w, cx));
+                        }),
+                )
+            } else if draft.needs_path_slot(state.editor.document()?) {
+                Some(
+                    crate::ui::compact::button(Button::new("constraint-new-slot"))
+                        .label(t!("skeletal.new_path_slot"))
+                        .on_click(move |_, _, cx| {
+                            _ = owner.update(cx, |v, cx| v.draw_constraint_path_slot(cx));
+                        }),
+                )
+            } else {
+                None
+            }
+        });
         let constraint_labels = overlay.constraint_labels.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
@@ -500,11 +523,25 @@ impl Render for ViewportSurface {
                     .absolute()
                     .top_2()
                     .left_2()
-                    .rounded_sm()
-                    .px_2()
-                    .bg(cx.theme().background)
-                    .text_xs()
-                    .child(s)
+                    .right_2()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        div()
+                            .max_w_full()
+                            .rounded_sm()
+                            .px_2()
+                            .bg(cx.theme().background)
+                            .text_xs()
+                            .child(s),
+                    )
+                    .children(path_action.map(|button| {
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(button)
+                    }))
             }))
             .children(constraint_labels.into_iter().map(|(at, label)| {
                 div()

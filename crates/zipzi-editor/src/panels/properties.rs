@@ -821,18 +821,6 @@ impl Render for PropertiesPanel {
         let Some(document) = state.editor.active_id() else {
             return root.into_any_element();
         };
-        if state.constraint_draft().is_some() {
-            let form = owner.update(cx, |view, cx| {
-                crate::authoring::constraints::draft_form(
-                    view.constraint_draft().unwrap(),
-                    view.editor.document().unwrap(),
-                    cx.weak_entity(),
-                    window,
-                    cx,
-                )
-            });
-            return root.child(form).into_any_element();
-        }
         let root = if let Some(projection) = state.editor.timeline_projection()
             && let Some(t) = self.target.as_ref().and_then(|t| t.timeline.as_ref())
             && let Some(id) = crate::properties::timeline::selected_constraint(t, &projection)

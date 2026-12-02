@@ -63,19 +63,25 @@ impl ViewportSurface {
                 return menu;
             };
             let draft_id = draft.id().to_owned();
-            let candidates = draft.canvas_picks(&owner.read(cx).editor, &frame, point);
+            let candidates = draft.canvas_picks(&owner.read(cx).editor, &frame, point, false);
             for object in candidates {
                 let owner = menu_owner.clone();
                 let draft_id = draft_id.clone();
                 menu = menu.item(
                     PopupMenuItem::new(frame.geometry.index.name(&object).to_owned()).on_click(
-                        move |_, _, cx| {
+                        move |_, window, cx| {
                             _ = owner.update(cx, |view, cx| {
                                 if crate::authoring::AuthoringContext::capture(&view.editor)
                                     == Some(context)
                                     && view.constraint_draft().is_some_and(|d| d.id() == draft_id)
                                 {
-                                    view.pick_constraint_object(Some(&object), None, cx);
+                                    view.pick_constraint_object(
+                                        Some(&object),
+                                        None,
+                                        false,
+                                        window,
+                                        cx,
+                                    );
                                 }
                             });
                         },

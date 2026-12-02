@@ -311,12 +311,14 @@ impl ViewportSurface {
                     return;
                 }
                 match input {
-                    CanvasInput::Down { point, .. } => {
+                    CanvasInput::Down { point, shift, .. } => {
                         let at = frame.transform.to_model(point);
-                        let items = d.canvas_picks(&owner.editor, &frame, point);
+                        let items = d.canvas_picks(&owner.editor, &frame, point, shift);
                         owner.pick_constraint_object(
                             items.first(),
                             Some([at.x.into(), at.y.into()]),
+                            shift,
+                            window,
                             cx,
                         );
                     }
@@ -325,7 +327,7 @@ impl ViewportSurface {
                         left_down: false,
                         ..
                     } => {
-                        let items = d.canvas_picks(&owner.editor, &frame, point);
+                        let items = d.canvas_picks(&owner.editor, &frame, point, modifiers.shift);
                         owner.hover_constraint(items.into_iter().next(), cx);
                     }
                     CanvasInput::Leave => owner.hover_constraint(None, cx),

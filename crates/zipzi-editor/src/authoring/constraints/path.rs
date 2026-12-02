@@ -18,8 +18,6 @@ pub(super) struct Sketch {
     new: Option<NewPath>,
     points: Vec<[f64; 2]>,
     original: Vec<[f64; 2]>,
-    pub(super) previous: Vec<RigEdit>,
-    pub(super) direct: bool,
     dragging: Option<usize>,
     grab: ([f64; 2], [f64; 2]),
     viewport: Option<zipzi_editor_core::ViewportBinding>,
@@ -39,6 +37,9 @@ fn local(world: BoneWorld, p: [f64; 2]) -> anyhow::Result<Vec2> {
         .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.singular_path")))
 }
 impl Sketch {
+    pub(super) fn drawing(&self) -> bool {
+        self.new.is_some()
+    }
     pub(super) fn edits(&self) -> anyhow::Result<Vec<RigEdit>> {
         if let Some(new) = &self.new {
             anyhow::ensure!(self.points.len() >= 2, "{}", t!("skeletal.draw_path_hint"));
@@ -189,6 +190,26 @@ impl Sketch {
     }
 }
 impl EditorView {
+    pub(crate) fn draw_constraint_path_slot(&mut self, cx: &mut Context<Self>) {
+        if !self
+            .constraint_draft()
+            .is_some_and(|d| d.needs_path_slot(self.editor.document().unwrap()))
+        {
+            return;
+        }
+        self.update_constraint(cx, |d, doc| {
+            let model = doc.skeletal_document();
+            let first = model.bone(&d.record.bones[0]).unwrap();
+            let bone = first.parent_id.clone().unwrap_or_else(|| first.id.clone());
+            let id = uuid::Uuid::new_v4().to_string();
+            d.new_slot = Some((id.clone(), bone, uuid::Uuid::new_v4().to_string()));
+            d.record.target = id;
+            d.prepare(doc)
+        });
+        if self.constraint_draft().is_some_and(|d| d.error.is_none()) {
+            self.start_path_sketch(true, cx);
+        }
+    }
     pub(super) fn start_path_sketch(&mut self, new: bool, cx: &mut Context<Self>) {
         self.update_constraint(cx, |d, doc| {
             let pose = d
@@ -218,8 +239,6 @@ impl EditorView {
                 new: None,
                 points: vec![],
                 original: vec![],
-                previous: d.path_edits.clone(),
-                direct: false,
                 dragging: None,
                 grab: Default::default(),
                 viewport: None,
@@ -259,6 +278,20 @@ impl EditorView {
             d.sketch = Some(sketch);
             Ok(())
         });
+        if let Some(d) = self.constraint_draft.as_mut()
+            && let Some(error) = &d.error
+        {
+            if d.creating {
+                d.record.target.clear();
+                d.new_slot = None;
+                d.preview = None;
+                d.step = Step::Target;
+            } else {
+                let error = error.clone();
+                self.cancel_constraint(cx);
+                self.set_edit_error(error, cx);
+            }
+        }
     }
 
     pub(crate) fn edit_path_shape(
@@ -275,13 +308,6 @@ impl EditorView {
             .is_some_and(|d| d.record.id == object.id)
         {
             self.start_path_sketch(new, cx);
-            if let Some(s) = self
-                .constraint_draft
-                .as_mut()
-                .and_then(|d| d.sketch.as_mut())
-            {
-                s.direct = true;
-            }
         }
     }
     pub(crate) fn path_sketch_input(
@@ -354,8 +380,7 @@ impl EditorView {
                 }
             }
         }
-        let publish = sketch.direct
-            && sketch.new.is_none()
+        let publish = sketch.new.is_none()
             && matches!(input, CanvasInput::Up { .. })
             && sketch.original != sketch.points;
         if sketch.new.is_none() || sketch.points.len() >= 2 {
@@ -371,9 +396,9 @@ impl EditorView {
             // Publishing reconciles the input regions after the viewport releases its pointer handler.
             cx.defer_in(window, move |view, window, cx| {
                 if view.constraint_draft().is_some_and(|draft| {
-                    draft.record.id == id && draft.sketch.is_none() && draft.step == Step::Review
+                    draft.record.id == id && draft.sketch.is_none() && draft.step == Step::Ready
                 }) {
-                    view.constraint_next(window, cx);
+                    view.publish_ready_constraint(window, cx);
                 }
             });
         } else if matches!(input, CanvasInput::Down { .. } | CanvasInput::Up { .. }) {

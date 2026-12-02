@@ -70,11 +70,11 @@ impl PropertiesPanel {
                 return div().into_any_element();
             };
             let disabled = self.disabled || window.has_active_dialog(cx);
-            let field = FieldTarget::new(context, record, false);
+            let field = FieldTarget::new(context, record);
             let owner = owner.downgrade();
             let controls = match row {
                 ConstraintRow::Reference(r) => {
-                    fields::reference_row(r, &field, doc, owner, None, disabled, window, cx)
+                    fields::reference_row(r, &field, doc, owner, disabled, window, cx)
                 }
                 ConstraintRow::Mappings => fields::mapping_actions(field, owner, disabled, cx),
                 ConstraintRow::Skin => compact::property_row(

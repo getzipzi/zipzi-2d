@@ -1,15 +1,12 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
 pub(crate) mod audition;
 pub(crate) mod fields;
-mod form;
 pub(crate) mod management;
-mod mapping;
 pub(crate) mod path;
 use super::*;
-pub(crate) use form::draft_form;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use zipzi_core::skeleton::*;
-use zipzi_editor_core::{EditingContext, IkControlPosition, PanelKind, SkeletalConstraintPlan};
+use zipzi_editor_core::{EditingContext, IkControlPosition, SkeletalConstraintPlan};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Solver {
@@ -47,14 +44,10 @@ impl Solver {
                 additive: false,
                 clamp: false,
                 offsets: [0.; 6],
-                mappings: vec![TransformMapping {
-                    from: TransformProperty::Rotate,
-                    to: TransformProperty::Rotate,
-                    origin: 0.,
-                    offset: 0.,
-                    scale: 1.,
-                    max: 100.,
-                }],
+                mappings: vec![fields::mapping(
+                    TransformProperty::Rotate,
+                    TransformProperty::Rotate,
+                )],
             },
         }
     }
@@ -100,7 +93,7 @@ pub(crate) fn add_constraint_submenu(
 enum Step {
     Bones,
     Target,
-    Review,
+    Ready,
 }
 
 pub(crate) struct ConstraintDraft {
@@ -114,7 +107,6 @@ pub(crate) struct ConstraintDraft {
     path_edits: Vec<zipzi_sdk::RigEdit>,
     sketch: Option<path::Sketch>,
     hover: Option<ObjectRef>,
-    prior_bones: Option<Vec<String>>,
     preview: Option<SkeletalConstraintPlan>,
     error: Option<String>,
 }
@@ -126,8 +118,7 @@ impl ConstraintDraft {
             record,
             pose_revision,
             creating: false,
-            step: Step::Review,
-            prior_bones: None,
+            step: Step::Ready,
             new_slot: None,
             path_edits: vec![],
             sketch: None,
@@ -157,22 +148,22 @@ impl ConstraintDraft {
                 p.draw(t, &mut overlay);
             }
         }
-        overlay.constraint_hint = Some(
-            t!(if self.sketch.is_some() {
-                "skeletal.draw_path_hint"
-            } else {
-                match self.step {
-                    Step::Bones => "skeletal.pick_bones",
-                    Step::Target => match self.record.kind {
-                        ConstraintKind::Path { .. } => "skeletal.pick_slot",
-                        ConstraintKind::Transform { .. } => "skeletal.pick_source",
-                        _ => "skeletal.pick_ik",
-                    },
-                    Step::Review => "skeletal.apply_constraint",
-                }
-            })
-            .into_owned(),
-        );
+        let instruction = match (&self.sketch, self.step) {
+            (Some(s), _) if s.drawing() => "skeletal.draw_path_hint",
+            (Some(_), _) => "skeletal.edit_path_hint",
+            (_, Step::Bones) => "skeletal.pick_bones",
+            (_, Step::Target) => match self.record.kind {
+                ConstraintKind::Path { .. } => "skeletal.pick_slot",
+                ConstraintKind::Transform { .. } => "skeletal.pick_source",
+                _ => "skeletal.pick_ik",
+            },
+            (_, Step::Ready) => return overlay,
+        };
+        let hint = t!(instruction);
+        overlay.constraint_hint = Some(match &self.error {
+            Some(error) if error != hint.as_ref() => format!("{error} · {hint}"),
+            _ => hint.into_owned(),
+        });
         if let Some(sketch) = &self.sketch {
             sketch.overlay(frame, &mut overlay);
         }
@@ -189,13 +180,25 @@ impl ConstraintDraft {
     pub(crate) fn sketching(&self) -> bool {
         self.sketch.is_some()
     }
+    pub(crate) fn needs_path_slot(&self, doc: &zipzi_editor_core::Document) -> bool {
+        self.step == Step::Target
+            && matches!(self.record.kind, ConstraintKind::Path { .. })
+            && doc.skeletal_document().slot_order().is_empty()
+    }
+    pub(crate) fn drawing_path(&self) -> bool {
+        self.sketch.as_ref().is_some_and(|s| s.drawing())
+    }
     pub(crate) fn canvas_picks(
         &self,
         editor: &zipzi_editor_core::Editor,
         frame: &zipzi_editor_core::CanvasFrame,
         point: zipzi_editor_core::ViewportPoint,
+        extend: bool,
     ) -> Vec<ObjectRef> {
-        if self.step == Step::Target && matches!(self.record.kind, ConstraintKind::Path { .. }) {
+        if !extend
+            && self.step == Step::Target
+            && matches!(self.record.kind, ConstraintKind::Path { .. })
+        {
             let p = frame.transform.to_model(point);
             let doc = editor.document().unwrap();
             let states = doc.object_state_index();
@@ -311,7 +314,7 @@ impl ConstraintDraft {
             changes,
         )?;
         self.preview = Some(plan);
-        self.step = Step::Review;
+        self.step = Step::Ready;
         Ok(())
     }
 }
@@ -357,7 +360,7 @@ impl EditorView {
     pub(crate) fn hover_constraint(&mut self, object: Option<ObjectRef>, cx: &mut Context<Self>) {
         let object = object.filter(|o| {
             self.constraint_draft().is_some_and(|d| {
-                d.step != Step::Review
+                d.step != Step::Ready
                     && (o.kind == ObjectKind::Bone
                         || (d.step == Step::Target
                             && matches!(d.record.kind, ConstraintKind::Path { .. })
@@ -381,12 +384,24 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let doc = self.editor.document().unwrap();
-        if !draft.record.bones.is_empty() {
-            draft.error = draft.prepare(doc).err().map(|e| e.to_string());
+        if !draft.record.bones.is_empty()
+            && let Err(error) = draft.prepare(doc)
+        {
+            if !draft.creating {
+                self.set_edit_error(error.to_string(), cx);
+                return;
+            }
+            draft.error = Some(error.to_string());
+            draft.record.bones.clear();
+            draft.step = Step::Bones;
         }
         self.constraint_draft = Some(draft);
-        if let Some(dock) = &self.dock {
-            dock.show(PanelKind::Properties, None, window, cx);
+        if self
+            .constraint_draft()
+            .is_some_and(|d| d.creating && d.preview.is_some())
+        {
+            self.publish_ready_constraint(window, cx);
+            return;
         }
         self.notify_constraint_draft(cx);
     }
@@ -482,7 +497,6 @@ impl EditorView {
                 pose_revision: doc.preview_revision(),
                 creating: true,
                 step: Step::Bones,
-                prior_bones: None,
                 new_slot: None,
                 path_edits: vec![],
                 sketch: None,
@@ -551,14 +565,25 @@ impl EditorView {
         &mut self,
         object: Option<&ObjectRef>,
         point: Option<[f64; 2]>,
+        extend: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(draft) = self
+            .constraint_draft()
+            .filter(|d| d.step != Step::Ready && !d.sketching())
+        else {
+            return;
+        };
+        let id = draft.record.id.clone();
+        let draw = matches!(draft.record.kind, ConstraintKind::Path { .. })
+            && extend
+            && object.is_some_and(|o| o.kind == ObjectKind::Slot);
         self.update_constraint(cx, |d, doc| {
-            if d.step == Step::Review {
-                return Ok(());
-            }
+            let picking_bone = d.step == Step::Bones
+                || (extend && object.is_some_and(|o| o.kind == ObjectKind::Bone));
             if let Some(object) =
-                object.filter(|o| d.step != Step::Bones || !d.record.bones.contains(&o.id))
+                object.filter(|o| !picking_bone || !d.record.bones.contains(&o.id))
             {
                 anyhow::ensure!(
                     !doc.object_state_index().is_locked(object),
@@ -566,14 +591,23 @@ impl EditorView {
                     t!("skeletal.locked_pick")
                 );
             }
-            if d.step == Step::Bones {
+            if picking_bone {
                 let object = object
                     .filter(|o| o.kind == ObjectKind::Bone)
                     .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.pick_bones")))?;
+                let previous = d.record.bones.clone();
                 if let Some(i) = d.record.bones.iter().position(|id| id == &object.id) {
                     d.record.bones.remove(i);
                 } else {
                     d.record.bones.push(object.id.clone());
+                }
+                if d.record.bones.is_empty() {
+                    d.step = Step::Bones;
+                    return Ok(());
+                }
+                if let Err(error) = d.prepare(doc) {
+                    d.record.bones = previous;
+                    return Err(error);
                 }
                 return Ok(());
             }
@@ -625,83 +659,74 @@ impl EditorView {
             }
             Ok(())
         });
+        if self
+            .constraint_draft()
+            .is_some_and(|d| d.step == Step::Ready && !d.sketching() && d.error.is_none())
+        {
+            if draw {
+                self.start_path_sketch(true, cx);
+            } else {
+                // The tree or viewport still owns its pointer handler during this callback.
+                cx.defer_in(window, move |v, w, cx| {
+                    if v.constraint_draft().is_some_and(|d| d.id() == id) {
+                        v.publish_ready_constraint(w, cx);
+                    }
+                });
+            }
+        }
     }
 
-    pub(crate) fn constraint_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.constraint_draft() else {
+    pub(crate) fn finish_constraint_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.constraint_draft().is_some_and(|d| d.sketching()) {
+            return;
+        }
+        self.update_constraint(cx, |d, doc| {
+            d.path_edits = d.sketch.as_ref().unwrap().edits()?;
+            d.prepare(doc)?;
+            d.sketch = None;
+            Ok(())
+        });
+        self.publish_ready_constraint(window, cx);
+    }
+
+    fn publish_ready_constraint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self
+            .constraint_draft()
+            .filter(|d| d.step == Step::Ready && !d.sketching() && d.error.is_none())
+        else {
             return;
         };
-        if let Some(sketch) = &d.sketch {
-            let direct = sketch.direct;
-            self.update_constraint(cx, |d, doc| {
-                d.path_edits = d.sketch.as_ref().unwrap().edits()?;
-                d.prepare(doc)?;
-                d.sketch = None;
-                Ok(())
-            });
-            if direct && self.constraint_draft().is_some_and(|d| d.sketch.is_none()) {
-                self.constraint_next(window, cx);
-            }
+        let Some(preview) = d.preview.clone() else {
             return;
-        }
-        if d.step == Step::Review {
-            let Some(preview) = d.preview.clone() else {
-                return;
-            };
-            let context = d.context;
-            let result = self.execute_authoring(context, window, cx, |editor, doc| {
-                editor.publish_skeletal_constraint(doc, &preview)
-            });
-            match result {
-                Ok(result) => {
-                    self.constraint_draft = None;
-                    if let Some(object) = result.suggested_selection.first() {
-                        let result = self.inspect_authoring_object(
-                            context.editing.document,
-                            object.clone(),
-                            false,
-                            window,
-                            cx,
-                        );
-                        self.complete_edit(result, cx);
-                    }
+        };
+        let context = d.context;
+        let result = self.execute_authoring(context, window, cx, |editor, doc| {
+            editor.publish_skeletal_constraint(doc, &preview)
+        });
+        match result {
+            Ok(result) => {
+                self.constraint_draft = None;
+                if let Some(object) = result.suggested_selection.first() {
+                    let result = self.inspect_authoring_object(
+                        context.editing.document,
+                        object.clone(),
+                        false,
+                        window,
+                        cx,
+                    );
+                    self.complete_edit(result, cx);
                 }
-                Err(e) => self.set_edit_error(e.to_string(), cx),
             }
-            self.notify_constraint_draft(cx);
-        } else if d.step == Step::Bones {
-            self.update_constraint(cx, |d, doc| {
-                d.prepare(doc)?;
-                d.prior_bones = None;
-                Ok(())
-            });
+            Err(e) => {
+                self.constraint_draft = None;
+                self.set_edit_error(e.to_string(), cx);
+            }
         }
+        self.notify_constraint_draft(cx);
     }
 
     pub(crate) fn cancel_constraint(&mut self, cx: &mut Context<Self>) {
-        if self.constraint_draft().is_none() {
-            return;
-        }
-        let Some(d) = self.constraint_draft.as_mut() else {
-            return;
-        };
-        if d.sketch.as_ref().is_some_and(|s| s.direct) {
-            self.constraint_draft = None;
-        } else if let Some(sketch) = d.sketch.take() {
-            d.path_edits = sketch.previous;
-            d.error = d
-                .prepare(self.editor.document().unwrap())
-                .err()
-                .map(|e| e.to_string());
-        } else if let Some(old) = d.prior_bones.take() {
-            d.record.bones = old;
-            d.error = d
-                .prepare(self.editor.document().unwrap())
-                .err()
-                .map(|e| e.to_string());
-        } else {
-            self.constraint_draft = None;
-        }
+        self.constraint_draft = None;
         self.notify_constraint_draft(cx);
     }
 }

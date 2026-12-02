@@ -74,8 +74,8 @@ impl EditorView {
                     cx.stop_propagation();
                     return;
                 }
-                "enter" => {
-                    self.constraint_next(window, cx);
+                "enter" if self.constraint_draft().is_some_and(|d| d.drawing_path()) => {
+                    self.finish_constraint_path(window, cx);
                     cx.stop_propagation();
                     return;
                 }
