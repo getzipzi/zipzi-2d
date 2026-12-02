@@ -615,7 +615,10 @@ fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAp
             let row = w.find(format!("Constraints-{id}"));
             assert_eq!(row.selected(), Some(true));
             assert!(row.visible());
-            assert!(w.find(format!("constraint-type-{id}")).visible());
+            let icon = w.find(format!("constraint-type-{id}"));
+            assert!(icon.visible());
+            let side = crate::ui::compact::rem(12.).to_pixels(w.rem_size());
+            assert_eq!(icon.bounds().size, gpui_kit::size(side, side));
             assert_eq!(doc.history_lengths(), (0, 0));
         })
         .unwrap();
