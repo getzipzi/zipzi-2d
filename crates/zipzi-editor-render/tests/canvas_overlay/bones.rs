@@ -83,6 +83,27 @@ fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()
     assert_eq!(sample(3.65, 3.65), face);
     assert_eq!(sample(4.5, 4.5), red);
     assert_eq!(sample(5.5, 5.5), [0; 4]);
+    // On a transparent surface, pure red has the same premultiplied red and alpha.
+    // A black outline would increase alpha at the inner rim or alongside the ticks.
+    let mut outer_outline = false;
+    for (i, pixel) in bytes.chunks_exact(4).enumerate() {
+        let dx = (i % 96) as f32 + 0.5 - center.x;
+        let dy = (i / 96) as f32 + 0.5 - center.y;
+        let radius = dx.hypot(dy) / unit;
+        if radius < 6.4 {
+            assert!(
+                pixel[3].abs_diff(pixel[2]) <= 1,
+                "inner outline at ({dx}, {dy})"
+            );
+            assert!(
+                pixel[3] >= face[3].saturating_sub(1),
+                "gap in dial face at ({dx}, {dy})"
+            );
+        } else if radius >= 7. && pixel[3].saturating_sub(pixel[2]) > 16 {
+            outer_outline = true;
+        }
+    }
+    assert!(outer_outline, "missing exterior outline");
     Ok(())
 }
 

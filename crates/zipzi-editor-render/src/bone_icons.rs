@@ -22,7 +22,8 @@ use std::{
 pub(crate) type IconTriangle = [[f32; 2]; 3];
 pub const ARTWORK_SIZE: f32 = 16.;
 pub const MASK_SIZE: f32 = 20.;
-type Contours = Vec<Vec<[f64; 2]>>;
+type Contour = Vec<[f64; 2]>;
+type Contours = Vec<Contour>;
 type Shapes = Vec<Contours>;
 
 pub struct BoneIcon {
@@ -46,6 +47,7 @@ enum IconCommand {
 
 pub struct IconMesh {
     pub(crate) fill: Vec<IconTriangle>,
+    pub(crate) face: Vec<IconTriangle>,
     pub(crate) outline: Vec<IconTriangle>,
     masks: OnceCell<IconMasks>,
 }
@@ -154,23 +156,28 @@ impl BoneIcon {
                 silhouette.overlay(&shape, OverlayRule::Union, FillRule::NonZero)
             };
         }
-        let square = [[-6.5, -6.5], [6.5, -6.5], [6.5, 6.5], [-6.5, 6.5]];
-        // The square dial fills its interior with a translucent face at draw time.
-        let square_face;
-        let outline_base = if ICONS[self.index].0 == "square" {
-            square_face = vec![vec![square.to_vec()]];
-            &square_face
+        let fill = triangulate(silhouette.iter().flatten())?;
+        // The IK face and rim share vertices so fractional coverage meets at the inner edge.
+        let face = if ICONS[self.index].0 == "ik" {
+            triangulate(silhouette.iter().flat_map(|shape| shape.iter().skip(1)))?
         } else {
-            &silhouette
+            Vec::new()
         };
+        if matches!(ICONS[self.index].0, "ik" | "circle" | "square") {
+            // The holes are the translucent dial face. Only the exterior casts an outline.
+            for shape in &mut silhouette {
+                shape.truncate(1);
+            }
+        }
         let width = f64::from(crate::canvas_overlay::BONE_OUTLINE_WIDTH) / scale;
         let style =
             OutlineStyle::new(width).line_join(LineJoin::Round(std::f64::consts::FRAC_PI_4));
-        let grown = outline_base.outline(&style);
-        let outline = grown.overlay(outline_base, OverlayRule::Difference, FillRule::NonZero);
+        let grown = silhouette.outline(&style);
+        let outline = grown.overlay(&silhouette, OverlayRule::Difference, FillRule::NonZero);
         Ok(IconMesh {
-            fill: triangulate(&silhouette)?,
-            outline: triangulate(&outline)?,
+            fill,
+            face,
+            outline: triangulate(outline.iter().flatten())?,
             masks: OnceCell::new(),
         })
     }
@@ -212,11 +219,11 @@ impl IconPath {
     }
 }
 
-fn triangulate(
-    shapes: &Shapes,
+fn triangulate<'a>(
+    contours: impl Iterator<Item = &'a Contour>,
 ) -> Result<Vec<IconTriangle>, lyon::tessellation::TessellationError> {
     let mut path = Path::builder();
-    for contour in shapes.iter().flatten() {
+    for contour in contours {
         if let Some((&[x, y], rest)) = contour.split_first() {
             path.begin(point(x as f32, y as f32));
             for &[x, y] in rest {
