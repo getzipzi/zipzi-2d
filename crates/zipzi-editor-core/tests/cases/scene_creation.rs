@@ -258,6 +258,50 @@ fn targeted_mesh_creation_selects_one_mesh_and_preserves_slot_setup_through_hist
 }
 
 #[test]
+fn mesh_attachment_property_switches_between_slots_bones_and_deformers_atomically()
+-> anyhow::Result<()> {
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let hand = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&hand))?;
+    let second = create(&mut doc, T::Slot, std::slice::from_ref(&hand))?;
+    let warp = create(&mut doc, T::Warp, std::slice::from_ref(&part))?;
+    let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&part))?;
+    let field = zipzi_editor_core::property::mesh::ATTACHED_TO;
+    for (target, geometry, member) in [
+        (&*slot.id, &*hand.id, Some(&slot.id)),
+        (&*second.id, &*hand.id, Some(&second.id)),
+        (&*hand.id, &*hand.id, None),
+        (&*warp.id, &*warp.id, None),
+        (&*slot.id, &*warp.id, Some(&slot.id)),
+        ("", "", None),
+    ] {
+        let before = doc.bone_tree();
+        let previous = doc.property_values(&mesh)?[&field.key].clone();
+        let history = doc.history_lengths().0;
+        doc.set_object_property(&mesh, field.path, serde_json::json!(target))?;
+        let model = doc.skeletal_document();
+        assert_eq!(doc.property_values(&mesh)?[&field.key].text(), target);
+        assert_eq!(model.slot_for_mesh(&mesh.id).map(|s| &s.id), member);
+        assert_eq!(model.mesh(&mesh.id).unwrap().parent(), geometry);
+        assert_eq!(doc.history_lengths().0, history + 1);
+        doc.undo()?;
+        assert_eq!(doc.bone_tree(), before);
+        assert_eq!(doc.property_values(&mesh)?[&field.key], previous);
+        doc.redo()?;
+    }
+    doc.set_object_property(&mesh, field.path, serde_json::json!(slot.id))?;
+    let before = doc.skeletal_document();
+    let history = doc.history_lengths();
+    assert!(doc.set_object_property(&mesh, field.path, serde_json::json!(part.id)).is_err());
+    let after = doc.skeletal_document();
+    assert_eq!(after.slot(&slot.id), before.slot(&slot.id));
+    assert_eq!(after.rig().unwrap().skins, before.rig().unwrap().skins);
+    assert_eq!(doc.history_lengths(), history);
+    Ok(())
+}
+
+#[test]
 fn all_scene_defaults_roundtrip_with_one_creation_history_entry_each() -> anyhow::Result<()> {
     let mut d = Document::new_blank()?;
     let part = create(&mut d, T::Part, &[])?;

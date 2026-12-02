@@ -1,6 +1,10 @@
 use super::*;
 use crate::ui::color_picker::{ColorField, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use crate::{authoring::AuthoringContext, properties::Choice, ui::object_reference};
+use gpui_kit::component::{
+    IndexPath,
+    select::{SearchableVec, Select, SelectEvent, SelectState},
+};
 use zipzi_core::skeleton::Skeleton;
 use zipzi_core::state::DocumentState;
 use zipzi_editor_core::{EditorCommand, ObjectKind};
@@ -70,94 +74,46 @@ impl RigRow {
             } => format!("skin-map-{skin}-{placeholder}"),
         }
     }
-    fn labels(&self, rig: &Skeleton) -> Option<(String, String)> {
-        match self {
-            Self::Mapping {
-                skin,
-                slot,
-                placeholder,
-            } => {
-                let slot = rig.slots.iter().find(|s| s.id == *slot)?;
-                let p = slot.placeholders.iter().find(|p| p.id == *placeholder)?;
-                let skin = rig.skins.iter().find(|s| s.id == *skin)?;
-                let name = skin
-                    .entries
-                    .iter()
-                    .find(|e| e.placeholder_id == p.id)
-                    .and_then(|e| slot.members.iter().find(|m| m.target_id() == e.target_id))
-                    .map(|m| m.name().to_owned())
-                    .unwrap_or_else(|| mapping_default(rig, &skin.id));
-                Some((format!("{} / {}", slot.name, p.name), name))
+    fn mapping_choices(
+        model: &DocumentState,
+        rig: &Skeleton,
+        slot: &str,
+        skin: &str,
+    ) -> Vec<Choice> {
+        let mut choices = vec![Choice {
+            label: mapping_default(rig, skin).into(),
+            value: String::new(),
+        }];
+        let mut owned = std::collections::HashSet::new();
+        for (owner, member) in rig.slot_members() {
+            if owner.id == slot {
+                owned.extend(member.mesh_id());
+                choices.push(Choice {
+                    label: member.name().to_owned().into(),
+                    value: member.target_id().into(),
+                });
+            } else if !rig.can_transfer_member(
+                member,
+                zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                    model, member,
+                ),
+            ) {
+                owned.extend(member.mesh_id());
             }
-            Self::Activation(_) | Self::Color(_) => None,
         }
-    }
-
-    fn choices(&self, model: &DocumentState) -> Vec<(String, bool, RigEdit)> {
-        let Some(rig) = model.rig() else {
-            return vec![];
-        };
-        match self {
-            Self::Mapping {
-                skin,
-                slot,
-                placeholder,
-            } => {
-                let current = rig
-                    .skins
-                    .iter()
-                    .find(|s| s.id == *skin)
-                    .and_then(|s| s.entries.iter().find(|e| e.placeholder_id == *placeholder))
-                    .map(|e| &e.target_id);
-                let edit = |target| RigEdit::SetSkinMapping {
-                    skin: skin.clone(),
-                    slot: slot.clone(),
-                    placeholder: placeholder.clone(),
-                    target,
-                };
-                let mut choices = vec![(mapping_default(rig, skin), current.is_none(), edit(None))];
-                let mut owned = std::collections::HashSet::new();
-                for (owner, a) in rig.slot_members() {
-                    if owner.id == *slot
-                        || !rig.can_transfer_member(
-                            a,
-                            zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
-                                model, a,
-                            ),
-                        )
-                    {
-                        owned.extend(a.mesh_id());
-                    }
-                    if owner.id == *slot {
-                        choices.push((
-                            a.name().to_owned(),
-                            current.map(String::as_str) == Some(a.target_id()),
-                            edit(Some(if a.control().is_some() {
-                                SkinMappingTarget::Control(a.target_id().to_owned())
-                            } else {
-                                SkinMappingTarget::Mesh(a.target_id().to_owned())
-                            })),
-                        ));
-                    }
-                }
-                for id in model
-                    .mesh_order()
-                    .iter()
-                    .filter(|id| !owned.contains(id.as_str()))
-                {
-                    let m = model.mesh(id).unwrap();
-                    if Some(m.part_id.as_str()) == rig.slot_part(slot) {
-                        choices.push((
-                            m.name.clone(),
-                            false,
-                            edit(Some(SkinMappingTarget::Mesh(m.id.clone()))),
-                        ));
-                    }
-                }
-                choices
-            }
-            Self::Activation(_) | Self::Color(_) => vec![],
-        }
+        choices.extend(
+            model
+                .mesh_order()
+                .iter()
+                .filter(|id| !owned.contains(id.as_str()))
+                .filter_map(|id| model.mesh(id))
+                .filter(|m| Some(m.part_id.as_str()) == rig.slot_part(slot))
+                .map(|m| Choice {
+                    label: m.name.clone().into(),
+                    value: m.id.clone(),
+                }),
+        );
+        choices
     }
 }
 
@@ -352,38 +308,136 @@ impl PropertiesPanel {
             )
             .into_any_element();
         }
-        let Some((label, value)) = row.labels(rig) else {
-            return div().into_any_element();
+        let RigRow::Mapping {
+            skin,
+            slot,
+            placeholder,
+        } = row
+        else {
+            unreachable!()
         };
-        let button = compact::button(button)
-            .w_full()
-            .min_w_0()
-            .justify_start()
-            .dropdown_caret(true)
-            .tooltip(value.clone())
-            .label(value);
-        let row = row.clone();
-        let menu = button.dropdown_menu(move |menu, _, _| {
-            let mut menu = compact::menu(menu);
-            for (name, checked, edit) in row.choices(&snapshot) {
-                let owner = owner.clone();
-                menu = menu.item(PopupMenuItem::new(name).checked(checked).on_click(
-                    move |_, window, cx| {
+        let Some(record) = snapshot.slot(slot) else {
+            return Empty.into_any_element();
+        };
+        let Some(p) = record.placeholders.iter().find(|p| p.id == *placeholder) else {
+            return Empty.into_any_element();
+        };
+        let label = format!("{} / {}", record.name, p.name);
+        let context = AuthoringContext::capture(&view.editor).unwrap();
+        let current = snapshot
+            .skin(skin)
+            .and_then(|s| s.entries.iter().find(|e| e.placeholder_id == *placeholder))
+            .map(|e| e.target_id.clone())
+            .unwrap_or_default();
+        let object = snapshot.slot_member(&current).map(|(_, m)| {
+            ObjectRef::new(
+                if m.mesh_id().is_some() {
+                    ObjectKind::Mesh
+                } else {
+                    ObjectKind::ControlShape
+                },
+                &current,
+            )
+        });
+        let key = row.id();
+        let state_key = format!("{key}-{id:?}-{revision}-{}", &*rust_i18n::locale());
+        let state = window.use_keyed_state(SharedString::from(state_key), cx, |window, cx| {
+            let choices = RigRow::mapping_choices(&snapshot, rig, slot, skin);
+            let slot = slot.clone();
+            let skin = skin.clone();
+            let placeholder = placeholder.clone();
+            let controls: std::collections::HashSet<_> = record
+                .members
+                .iter()
+                .filter(|m| m.control().is_some())
+                .map(|m| m.target_id().to_owned())
+                .collect();
+            let selected = choices
+                .iter()
+                .position(|c| c.value == current)
+                .map(IndexPath::new);
+            let state = cx.new(|cx| {
+                SelectState::new(SearchableVec::new(choices), selected, window, cx).searchable(true)
+            });
+            let owner = owner.clone();
+            let sub = cx.subscribe_in(
+                &state,
+                window,
+                move |_, _, event: &SelectEvent<SearchableVec<Choice>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(value)) = event {
+                        let target = (!value.is_empty()).then(|| {
+                            if controls.contains(value) {
+                                SkinMappingTarget::Control(value.clone())
+                            } else {
+                                SkinMappingTarget::Mesh(value.clone())
+                            }
+                        });
+                        let edit = RigEdit::SetSkinMapping {
+                            skin: skin.clone(),
+                            slot: slot.clone(),
+                            placeholder: placeholder.clone(),
+                            target,
+                        };
                         apply(
                             &owner,
                             id,
                             EditorCommand::EditRig {
-                                edit: edit.clone(),
+                                edit,
                                 expected_revision: revision,
                             },
                             window,
                             cx,
                         );
-                    },
-                ));
-            }
-            menu
+                    }
+                },
+            );
+            (state, sub)
         });
-        compact::inline_property_row(label, menu, cx).into_any_element()
+        let clear = RigEdit::SetSkinMapping {
+            skin: skin.clone(),
+            slot: slot.clone(),
+            placeholder: placeholder.clone(),
+            target: None,
+        };
+        let state = state.read(cx).0.clone();
+        if state.read(cx).selected_value() != Some(&current) {
+            state.update(cx, |s, cx| s.set_selected_value(&current, window, cx));
+        }
+        let select = Select::new(&state)
+            .id(SharedString::from(key.clone()))
+            .accessibility_label(label.clone())
+            .disabled(disabled)
+            .when_some(object, |select, object| {
+                let kind = object.kind;
+                select
+                    .prefix(move || object_reference::prefix(kind))
+                    .suffix(move || {
+                        let locate = object_reference::locate_button(
+                            &key,
+                            owner.clone(),
+                            context,
+                            object.clone(),
+                        );
+                        let w = owner.clone();
+                        let edit = clear.clone();
+                        let remove = object_reference::clear_button(&key, disabled).on_click(
+                            move |_, win, cx| {
+                                cx.stop_propagation();
+                                apply(
+                                    &w,
+                                    id,
+                                    EditorCommand::EditRig {
+                                        edit: edit.clone(),
+                                        expected_revision: revision,
+                                    },
+                                    win,
+                                    cx,
+                                );
+                            },
+                        );
+                        object_reference::suffix(Some(locate), Some(remove))
+                    })
+            });
+        compact::inline_property_row(label, compact::property_select(select), cx).into_any_element()
     }
 }

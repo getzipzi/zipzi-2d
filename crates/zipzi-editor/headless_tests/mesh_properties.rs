@@ -439,20 +439,37 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     doc.navigate(object.clone()).unwrap();
     let history = doc.history_lengths();
-    let original = doc.property_values(&object).unwrap()[&mesh::DEFORMER.key].clone();
+    let original = doc.property_values(&object).unwrap()[&mesh::ATTACHED_TO.key].clone();
     let warp = document_fixture::object(ObjectKind::Deformer, 502);
     let h = setup_with_document(cx, doc, assets);
-    choose(&h, "property-select-deformer_id", "Warp", cx);
+    let reset = "property-color-multiply-reset";
+    show(&h, reset, cx);
+    let color_button_size = cx
+        .update_window(h.window, |_, window, _| window.find(reset).bounds().size)
+        .unwrap();
+    choose(&h, "property-select-attached_to", "Warp", cx);
     cx.update_window(h.window, |_, window, cx| {
         assert!(!window.has_active_dialog(cx));
         assert_eq!(
-            window.find("property-select-deformer_id").value(),
-            Some("Rotation / Warp")
+            window.find("property-select-attached_to").value(),
+            Some("Warp")
         );
+        let field = window
+            .within("property-select-attached_to")
+            .find("input")
+            .bounds();
+        let locate = window.find("property-select-attached_to-locate").bounds();
+        let clear = window.find("property-select-attached_to-remove").bounds();
+        assert!(locate.left() >= field.center().x && clear.left() >= locate.right());
+        for button in [locate, clear] {
+            assert_eq!(button.size, color_button_size);
+            assert!(button.top() > field.top() && button.bottom() < field.bottom());
+            assert!(button.right() < field.right());
+        }
         let view = h.view.read(cx);
         let doc = view.editor.document().unwrap();
         assert_eq!(
-            doc.property_values(&object).unwrap()[&mesh::DEFORMER.key],
+            doc.property_values(&object).unwrap()[&mesh::ATTACHED_TO.key],
             PropertyValue::Text(warp.id.clone())
         );
         assert_eq!(doc.context().inspected.as_ref(), Some(&object));
@@ -467,27 +484,26 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
                 .document()
                 .unwrap()
                 .property_values(&object)
-                .unwrap()[&mesh::DEFORMER.key],
+                .unwrap()[&mesh::ATTACHED_TO.key],
             original
         );
     });
     command(&h, EditorCommand::Redo, cx);
-    choose(
-        &h,
-        "property-select-deformer_id",
-        crate::t!("properties.model_space").as_ref(),
-        cx,
-    );
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("property-select-attached_to-remove", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
-            doc.property_values(&object).unwrap()[&mesh::DEFORMER.key],
+            doc.property_values(&object).unwrap()[&mesh::ATTACHED_TO.key],
             PropertyValue::Text(String::new())
         );
         assert_eq!(doc.history_lengths(), (history.0 + 2, 0));
     });
     command(&h, EditorCommand::Undo, cx);
-    choose(&h, "property-select-deformer_id", "Warp", cx);
+    choose(&h, "property-select-attached_to", "Warp", cx);
     // Re-selecting the current parent keeps redo available.
     h.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -507,11 +523,11 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    choose(&h, "property-select-deformer_id", "Warp", cx);
+    choose(&h, "property-select-attached_to", "Warp", cx);
     h.view.read_with(cx, |view, cx| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
-            doc.property_values(&object).unwrap()[&mesh::DEFORMER.key],
+            doc.property_values(&object).unwrap()[&mesh::ATTACHED_TO.key],
             PropertyValue::Text(String::new())
         );
         assert_eq!(doc.history_lengths(), history);
@@ -519,13 +535,13 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
         let panel = view.dock.as_ref().unwrap().properties.read(cx);
         assert!(
             panel
-                .choice_labels(mesh::DEFORMER.key)
+                .choice_labels(mesh::ATTACHED_TO.key)
                 .iter()
-                .all(|label| label != "Rotation / Warp")
+                .all(|label| label != "Warp")
         );
         assert_eq!(
             panel
-                .field_select(mesh::DEFORMER.key)
+                .field_select(mesh::ATTACHED_TO.key)
                 .read(cx)
                 .selected_value(),
             Some(&String::new())

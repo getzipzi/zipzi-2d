@@ -9,6 +9,92 @@ use zipzi_core::skeleton::{Placeholder, Skin, SkinEntry, Slot};
 pub use zipzi_contract::authoring::{RigEdit, SkinMappingTarget};
 
 impl Commands<'_> {
+    /// Change the inspector attachment as one edit, including Skin mappings of the old Slot.
+    pub fn set_mesh_attachment(
+        &mut self,
+        mesh: &str,
+        target: &str,
+        context: ReparentContext,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            let model = this.read_document()?;
+            let geometry = model
+                .mesh(mesh)
+                .ok_or_else(|| error("MISSING_MESH", mesh))?;
+            let old_slot = model.slot_for_mesh(mesh);
+            let old_owner = model.hierarchy_order().mesh_bone_owners.get(mesh);
+            if model.mesh_attachment(mesh) == Some(target) {
+                return Ok(());
+            }
+            model.check_mesh_detachment(mesh)?;
+            if !target.is_empty() {
+                this.unlocked(target)?;
+            }
+            if let Some(slot) = old_slot {
+                for skin in model.skin_order().iter().filter_map(|id| model.skin(id)) {
+                    for entry in skin
+                        .entries
+                        .iter()
+                        .filter(|e| e.slot_id == slot.id && e.target_id == mesh)
+                    {
+                        this.edit_rig(RigEdit::SetSkinMapping {
+                            skin: skin.id.clone(),
+                            slot: slot.id.clone(),
+                            placeholder: entry.placeholder_id.clone(),
+                            target: None,
+                        })?;
+                    }
+                }
+                if model.slot(target).is_none() {
+                    this.edit_rig(RigEdit::RemoveMeshFromSlot { mesh: mesh.into() })?;
+                }
+            }
+            let weighted_owner = geometry.skinning.is_some() && model.bone(target).is_some();
+            if old_owner.is_some() || weighted_owner {
+                let mut order = this.builder.hierarchy_order().clone();
+                order.mesh_bone_owners.remove(mesh);
+                if weighted_owner {
+                    if model.bone_record(target).unwrap().part_id.as_str() != geometry.part_id {
+                        return Err(error("ATTACHMENT_PART_MISMATCH", target));
+                    }
+                    order.mesh_bone_owners.insert(mesh.into(), target.into());
+                }
+                this.builder.set_hierarchy_order(order)?;
+            }
+            let slot = model.slot(target);
+            let parent = if weighted_owner {
+                ""
+            } else if let Some(slot) = slot {
+                if geometry.skinning.is_some() || model.transform(geometry.parent()).is_some() {
+                    geometry.parent()
+                } else {
+                    &slot.bone_id
+                }
+            } else {
+                target
+            };
+            if geometry.parent() != parent {
+                let tolerance = DeletionTolerance::default();
+                let edit = ReparentEdit {
+                    context: Some(context),
+                    strategy: ReparentStrategy::PreserveParameterDomain,
+                    tolerance: tolerance.absolute,
+                    relative_tolerance: tolerance.relative,
+                    ..ReparentEdit::keep_local(vec![mesh.into()], parent.into())
+                };
+                this.edit_scene(
+                    SceneEdit::Reparent { edit },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+            }
+            if slot.is_some() {
+                this.add_mesh_to_slot(mesh, target, None, true)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn edit_rig(&mut self, edit: RigEdit) -> Result<(), Status> {
         self.run(|this| match edit {
             RigEdit::CreateSlot {
@@ -118,7 +204,7 @@ impl Commands<'_> {
             RigEdit::RemoveControlShape { control } => this.builder.remove_control_shape(&control),
             RigEdit::RemoveMeshFromSlot { mesh } => this.builder.release_mesh_from_slot(&mesh),
             RigEdit::AddMeshToSlot { mesh, slot, skin } => {
-                this.add_mesh_to_slot(&mesh, &slot, skin.as_deref())
+                this.add_mesh_to_slot(&mesh, &slot, skin.as_deref(), false)
             }
             RigEdit::CreateConstraint { mut constraint } => {
                 constraint.name = rig_name(&constraint.name)?;
@@ -196,6 +282,7 @@ impl Commands<'_> {
         mesh: &str,
         slot: &str,
         skin: Option<&str>,
+        transfer: bool,
     ) -> Result<(), Status> {
         let model = self.read_document()?;
         let slot_record = model
@@ -207,7 +294,7 @@ impl Commands<'_> {
             .ok_or_else(|| error("MISSING_MESH", mesh))?;
         self.unlocked(mesh)?;
         if let Some(owner) = model.slot_for_mesh(mesh) {
-            if owner.id != slot {
+            if owner.id != slot && !transfer {
                 return Err(error("MESH_ALREADY_OWNED_BY_SLOT", mesh));
             }
             if skin

@@ -77,9 +77,13 @@ where
 
 // MARK: SelectOptions (builder only — applied to SearchableListState during render)
 
+type SelectAdornment = Box<dyn Fn() -> AnyElement>;
+
 struct SelectOptions {
     style: StyleRefinement,
     size: Size,
+    prefix: Option<SelectAdornment>,
+    suffix: Option<SelectAdornment>,
     icon: Option<Icon>,
     cleanable: bool,
     placeholder: Option<SharedString>,
@@ -98,6 +102,8 @@ impl Default for SelectOptions {
         Self {
             style: StyleRefinement::default(),
             size: Size::default(),
+            prefix: None,
+            suffix: None,
             icon: None,
             cleanable: false,
             placeholder: None,
@@ -126,6 +132,8 @@ where
 
     // Select-specific fields
     searchable: bool,
+    prefix: Option<SelectAdornment>,
+    suffix: Option<SelectAdornment>,
     icon: Option<Icon>,
     title_prefix: Option<SharedString>,
     focus_ring_enabled: bool,
@@ -291,6 +299,8 @@ where
         Self {
             state,
             searchable: false,
+            prefix: None,
+            suffix: None,
             icon: None,
             title_prefix: None,
             focus_ring_enabled: true,
@@ -576,6 +586,7 @@ where
                                 .items_center()
                                 .justify_between()
                                 .gap_1()
+                                .when_some(self.prefix.as_ref(), |row, prefix| row.child(prefix()))
                                 .child(
                                     div()
                                         .id("title")
@@ -586,6 +597,7 @@ where
                                         .truncate()
                                         .child(self.display_title(window, cx)),
                                 )
+                                .when_some(self.suffix.as_ref(), |row, suffix| row.child(suffix()))
                                 .when(show_clean, |this| {
                                     this.child(clear_button(cx).map(|this| {
                                         if self.state.disabled {
@@ -690,6 +702,18 @@ where
     /// because they describe the current value rather than the control itself.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.options.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Render leading content before the selected value or placeholder.
+    pub fn prefix(mut self, render: impl Fn() -> AnyElement + 'static) -> Self {
+        self.options.prefix = Some(Box::new(render));
+        self
+    }
+
+    /// Render trailing content between the selected value and the clear button or caret.
+    pub fn suffix(mut self, render: impl Fn() -> AnyElement + 'static) -> Self {
+        self.options.suffix = Some(Box::new(render));
         self
     }
 
@@ -830,6 +854,8 @@ where
             this.state.disabled = opts.disabled;
             this.state.appearance = opts.appearance;
             this.focus_ring_enabled = opts.focus_ring_enabled;
+            this.prefix = opts.prefix;
+            this.suffix = opts.suffix;
             this.icon = opts.icon;
             this.title_prefix = opts.title_prefix;
 

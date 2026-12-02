@@ -20,7 +20,7 @@ pub(super) fn fields(slot: Option<(ObjectRef, bool)>) -> FormDefinition {
         name: NAME,
         runtime_id: RUNTIME_ID,
         part: PART,
-        deformer: DEFORMER,
+        deformer: ATTACHED_TO,
         opacity: OPACITY,
         multiply: MULTIPLY,
         screen: SCREEN,

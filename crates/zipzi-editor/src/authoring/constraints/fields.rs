@@ -1,5 +1,6 @@
 //! Inline constraint reference and mapping fields for Properties.
 use super::*;
+use crate::ui::object_reference;
 use crate::{properties::Choice, ui::compact};
 use gpui_kit::{
     assets::IconName,
@@ -10,7 +11,7 @@ use gpui_kit::{
         select::{SearchableVec, Select, SelectEvent, SelectState},
     },
 };
-use zipzi_editor_core::{Document, PanelKind};
+use zipzi_editor_core::Document;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reference {
@@ -271,9 +272,40 @@ pub(crate) fn reference_row(
             s.set_selected_value(&value.to_string(), window, cx)
         });
     }
+    let ref_owner = owner.clone();
+    let ref_target = target.clone();
+    let ref_key = key.clone();
+    let kind = field.kind(c);
+    let object = ObjectRef::new(kind, value);
     let select = compact::property_select(
         Select::new(&state)
             .id(SharedString::from(key.clone()))
+            .prefix(move || object_reference::prefix(kind))
+            .when(!value.is_empty(), |select| {
+                select.suffix(move || {
+                    let locate = object_reference::locate_button(
+                        &ref_key,
+                        ref_owner.clone(),
+                        ref_target.context,
+                        object.clone(),
+                    );
+                    let clear = if let Reference::Bone(i) = field
+                        && ref_target.record.bones.len() > 1
+                    {
+                        let w = ref_owner.clone();
+                        let t = ref_target.clone();
+                        Some(object_reference::clear_button(&ref_key, disabled).on_click(
+                            move |_, win, cx| {
+                                cx.stop_propagation();
+                                _ = w.update(cx, |v, cx| t.change(v, Change::Remove(i), win, cx));
+                            },
+                        ))
+                    } else {
+                        None
+                    };
+                    object_reference::suffix(Some(locate), clear)
+                })
+            })
             .placeholder(t!("skeletal.choose_reference"))
             .accessibility_label(label.clone())
             .disabled(disabled),
@@ -285,44 +317,6 @@ pub(crate) fn reference_row(
         .min_w_0()
         .gap(compact::rem(compact::GAP))
         .child(div().flex_1().min_w_0().child(select));
-    let object = ObjectRef::new(field.kind(c), value);
-    if !value.is_empty() {
-        let context = target.context;
-        let w = owner.clone();
-        body = body.child(
-            icon(
-                format!("{key}-locate"),
-                IconName::Focus,
-                t!("skeletal.locate_reference").into(),
-            )
-            .on_click(move |_, window, cx| {
-                _ = w.update(cx, |v, cx| {
-                    if AuthoringContext::capture(&v.editor) == Some(context) {
-                        let Some(dock) = &v.dock else { return };
-                        let tree = dock.bone_tree.clone();
-                        let object = object.clone();
-                        let owner = cx.weak_entity();
-                        dock.show(PanelKind::BoneTree, None, window, cx);
-                        window.defer(cx, move |window, cx| {
-                            if owner.upgrade().is_some_and(|v| {
-                                AuthoringContext::capture(&v.read(cx).editor) == Some(context)
-                            }) {
-                                tree.update(cx, |p, cx| {
-                                    p.locate_object(
-                                        context.editing.document,
-                                        object,
-                                        crate::panels::RevealKind::Located,
-                                        window,
-                                        cx,
-                                    )
-                                });
-                            }
-                        });
-                    }
-                });
-            }),
-        );
-    }
     if let Reference::Bone(i) = field {
         let count = c.bones.len();
         let many = matches!(
@@ -335,47 +329,33 @@ pub(crate) fn reference_row(
         {
             let t = target.clone();
             let w = owner.clone();
+            let label = t!("skeletal.add_driven");
             body = body.child(
-                icon(
-                    format!("{key}-add"),
-                    IconName::Plus,
-                    t!("skeletal.add_driven").into(),
-                )
-                .disabled(disabled)
-                .dropdown_menu(move |mut menu, _, cx| {
-                    let Some(view) = w.upgrade() else { return menu };
-                    let view = view.read(cx);
-                    let Some(doc) = view.editor.document() else {
-                        return menu;
-                    };
-                    for choice in t.choices(doc, Reference::Bone(count)) {
-                        let t = t.clone();
-                        let w = w.clone();
-                        menu = menu.item(PopupMenuItem::new(choice.label).on_click(
-                            move |_, window, cx| {
-                                _ = w.update(cx, |v, cx| {
-                                    t.change(v, Change::Add(choice.value.clone()), window, cx)
-                                });
-                            },
-                        ));
-                    }
-                    menu
-                }),
-            );
-        }
-        if count > 1 {
-            let t = target.clone();
-            let w = owner.clone();
-            body = body.child(
-                icon(
-                    format!("{key}-remove"),
-                    IconName::X,
-                    t!("skeletal.remove_driven").into(),
-                )
-                .disabled(disabled)
-                .on_click(move |_, win, cx| {
-                    _ = w.update(cx, |v, cx| t.change(v, Change::Remove(i), win, cx));
-                }),
+                compact::field_action(Button::new(SharedString::from(format!("{key}-add"))))
+                    .icon(IconName::Plus)
+                    .tooltip(label.clone())
+                    .accessibility_label(label)
+                    .disabled(disabled)
+                    .dropdown_menu(move |menu, _, cx| {
+                        let mut menu = compact::menu(menu);
+                        let Some(view) = w.upgrade() else { return menu };
+                        let view = view.read(cx);
+                        let Some(doc) = view.editor.document() else {
+                            return menu;
+                        };
+                        for choice in t.choices(doc, Reference::Bone(count)) {
+                            let t = t.clone();
+                            let w = w.clone();
+                            menu = menu.item(PopupMenuItem::new(choice.label).on_click(
+                                move |_, window, cx| {
+                                    _ = w.update(cx, |v, cx| {
+                                        t.change(v, Change::Add(choice.value.clone()), window, cx)
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    }),
             );
         }
         if many && count > 1 {

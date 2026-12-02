@@ -647,6 +647,19 @@ impl Document {
         object: &ObjectRef,
         patch: &PropertyPatch,
     ) -> Result<Option<PreparedProperties>> {
+        if let Some(parent) = patch.changes.get(&crate::property::mesh::ATTACHED_TO.key) {
+            self.validate_property_baseline(object, patch)?;
+            ensure!(
+                patch.changes.len() == 1,
+                "Attachment changes must be independent"
+            );
+            let mut draft = self.session.begin_draft("Change mesh attachment", None)?;
+            let context = self.preservation_context();
+            draft.apply(|edit| {
+                Ok(edit.set_mesh_attachment(&object.id, &parent.text(), context)?)
+            })?;
+            return Ok(Some(PreparedProperties::Draft(draft)));
+        }
         if let Some(parent) = patch.changes.get(&crate::property::bone::PARENT.key) {
             self.validate_property_baseline(object, patch)?;
             ensure!(

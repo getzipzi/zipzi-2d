@@ -103,7 +103,7 @@ pub(super) fn parent_choices(
 ) -> Option<Vec<Choice>> {
     if !(object.kind == ObjectKind::Deformer && key == PARENT.key
         || object.kind == ObjectKind::Mesh
-            && key == zipzi_editor_core::property::mesh::DEFORMER.key)
+            && key == zipzi_editor_core::property::mesh::ATTACHED_TO.key)
     {
         return None;
     }
@@ -123,6 +123,25 @@ pub(super) fn parent_choices(
             edge.kind == zipzi_editor_core::RelationKind::RigParent
                 && edge.target.kind == ObjectKind::Slot
         });
+    let model = document.skeletal_document();
+    let mesh = model.mesh(&object.id);
+    if mesh.is_some() && model.check_mesh_detachment(&object.id).is_err() {
+        let id = model.mesh_attachment(&object.id).unwrap_or_default();
+        let object = [ObjectKind::Slot, ObjectKind::Bone, ObjectKind::Deformer]
+            .into_iter()
+            .map(|kind| ObjectRef::new(kind, id))
+            .find(|r| index.get(r).is_some());
+        return Some(vec![Choice {
+            value: id.into(),
+            label: object
+                .map_or_else(
+                    || t!("workspace.none").into_owned(),
+                    |r| index.name(&r).to_owned(),
+                )
+                .into(),
+        }]);
+    }
+    let weighted = mesh.is_some_and(|m| m.skinning.is_some());
     let choices: Vec<_> = document
         .palette_move_destinations(PaletteProjection::Deformation)
         .unwrap_or_default()
@@ -132,7 +151,16 @@ pub(super) fn parent_choices(
                 .object
                 .as_ref()
                 .filter(|o| o.kind == ObjectKind::Bone)
-                && (!allow_bones || (requires_same_part && part_owner(bone) != source_part))
+                && ((!allow_bones && !weighted)
+                    || ((requires_same_part || weighted) && part_owner(bone) != source_part))
+            {
+                return None;
+            }
+            if weighted
+                && destination
+                    .object
+                    .as_ref()
+                    .is_some_and(|o| o.kind == ObjectKind::Deformer)
             {
                 return None;
             }
@@ -157,22 +185,38 @@ pub(super) fn parent_choices(
             // Full support checks walk the source subtree and parameter domain.
             // Validate the chosen move at commit, not every potential parent
             // while selecting an object and building its inspector.
-            let label = if destination.path.is_empty() {
-                t!("properties.model_space").into_owned()
-            } else if destination
-                .object
-                .as_ref()
-                .is_some_and(|o| o.kind == ObjectKind::Bone)
-            {
-                format!("{} · {}", t!("skeletal.bone"), destination.path)
-            } else {
-                destination.path
-            };
+            let label = destination.object.as_ref().map_or_else(
+                || {
+                    t!(if mesh.is_some() {
+                        "workspace.none"
+                    } else {
+                        "properties.model_space"
+                    })
+                    .into_owned()
+                },
+                |o| index.name(o).to_owned(),
+            );
             Some(Choice {
                 label: label.into(),
                 value: destination.object.map_or_else(String::new, |o| o.id),
             })
         })
+        .chain(model.slot_order().iter().filter_map(|id| {
+            let mesh = mesh?;
+            let slot = model.slot(id)?;
+            if model.bone_record(&slot.bone_id)?.part_id.as_str() != mesh.part_id
+                || model.slot_candidate_mapping(slot, None).is_err()
+                || document
+                    .object_state(&ObjectRef::new(ObjectKind::Bone, &slot.bone_id))
+                    .locked()
+            {
+                return None;
+            }
+            Some(Choice {
+                value: id.clone(),
+                label: slot.name.clone().into(),
+            })
+        }))
         .collect();
     if let Some(started) = started {
         gpui_kit::frame_trace::emit(
@@ -309,7 +353,7 @@ mod tests {
                     "name",
                     "runtime_id",
                     "part_id",
-                    "deformer_id",
+                    "attached_to",
                     "opacity",
                     "multiply",
                     "screen",
@@ -319,7 +363,9 @@ mod tests {
             })) {
                 assert_eq!(deformer.binding.key.object_kind(), ObjectKind::Deformer);
                 assert_eq!(deformer.editor, mesh.editor);
-                assert_eq!(deformer.label, mesh.label);
+                if mesh.binding.key.name() != "attached_to" {
+                    assert_eq!(deformer.label, mesh.label);
+                }
                 assert_eq!(deformer.scale, mesh.scale);
                 assert_eq!(deformer.searchable, mesh.searchable);
                 assert_eq!(deformer.reset_color, mesh.reset_color);
@@ -362,10 +408,14 @@ mod tests {
             (&warp, PARENT.key, true),
             (&other_warp, PARENT.key, false),
             (&rotation, PARENT.key, false),
-            (&mesh, zipzi_editor_core::property::mesh::DEFORMER.key, true),
+            (
+                &mesh,
+                zipzi_editor_core::property::mesh::ATTACHED_TO.key,
+                true,
+            ),
             (
                 &other,
-                zipzi_editor_core::property::mesh::DEFORMER.key,
+                zipzi_editor_core::property::mesh::ATTACHED_TO.key,
                 true,
             ),
         ] {

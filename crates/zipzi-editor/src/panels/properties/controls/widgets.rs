@@ -238,6 +238,7 @@ impl PropertiesPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let spec = self.field_spec(id);
+        let kinds = crate::ui::object_reference::target_kinds(id);
         let references = spec.editor == FieldEditor::References;
         let draft = &self.form.fields[&id];
         let selected = match &draft.parsed {
@@ -307,8 +308,20 @@ impl PropertiesPanel {
                 choices.retain(|choice| !selected.contains(&choice.value));
             }
             if !references && !choices.iter().any(|choice| choice.value == value) {
+                let label = self
+                    .owner
+                    .upgrade()
+                    .and_then(|owner| {
+                        let index = owner.read(cx).editor.document()?.object_index();
+                        kinds.iter().find_map(|kind| {
+                            index
+                                .get(&ObjectRef::new(*kind, &value))
+                                .map(|info| info.name.clone())
+                        })
+                    })
+                    .unwrap_or_else(|| value.clone());
                 choices.push(Choice {
-                    label: value.clone().into(),
+                    label: label.into(),
                     value: value.clone(),
                 });
             }
@@ -319,7 +332,7 @@ impl PropertiesPanel {
                     .map(IndexPath::new);
                 let state = cx.new(|cx| {
                     SelectState::new(SearchableVec::new(choices.clone()), selected, window, cx)
-                        .searchable(spec.searchable)
+                        .searchable(spec.searchable || !kinds.is_empty())
                 });
                 let epoch = self.epoch;
                 let event = cx.subscribe_in(
@@ -387,8 +400,76 @@ impl PropertiesPanel {
                 .state
                 .update(cx, |state, cx| state.set_selected_value(&value, window, cx));
         }
+        use crate::ui::object_reference as reference;
+
+        let resolved = self.owner.upgrade().and_then(|owner| {
+            if kinds.is_empty() || value.is_empty() {
+                return None;
+            }
+            let view = owner.read(cx);
+            let index = view.editor.document()?.object_index();
+            kinds
+                .iter()
+                .map(|kind| ObjectRef::new(*kind, &value))
+                .find(|r| index.get(r).is_some())
+        });
+        let owner = self.owner.clone();
+        let context = owner
+            .upgrade()
+            .and_then(|v| crate::authoring::AuthoringContext::capture(&v.read(cx).editor));
+        let panel = cx.weak_entity();
+        let epoch = self.epoch;
+        let can_clear =
+            !value.is_empty() && control.choices.iter().any(|choice| choice.value.is_empty());
+        let action_key = format!("property-select-{}", id.identity());
         property_select(
             Select::new(&control.state)
+                .when(references, |select| {
+                    select.prefix(move || {
+                        let kind =
+                            if zipzi_editor_core::property::document::is_motion_effect_field(id) {
+                                zipzi_editor_core::ObjectKind::Parameter
+                            } else {
+                                zipzi_editor_core::ObjectKind::Mesh
+                            };
+                        reference::object_icon(kind).xsmall().into_any_element()
+                    })
+                })
+                .when_some(
+                    resolved
+                        .as_ref()
+                        .map(|r| r.kind)
+                        .or_else(|| (kinds.len() == 1).then(|| kinds[0])),
+                    |select, kind| select.prefix(move || reference::prefix(kind)),
+                )
+                .when(
+                    can_clear || (resolved.is_some() && context.is_some()),
+                    |select| {
+                        select.suffix(move || {
+                            let locate = resolved.clone().zip(context).map(|(r, c)| {
+                                reference::locate_button(&action_key, owner.clone(), c, r)
+                            });
+                            let clear = can_clear.then(|| {
+                                let panel = panel.clone();
+                                reference::clear_button(&action_key, disabled).on_click(
+                                    move |_, win, cx| {
+                                        cx.stop_propagation();
+                                        _ = panel.update(cx, |p, cx| {
+                                            if p.allowed(epoch, win, cx) {
+                                                p.set_value(
+                                                    id,
+                                                    PropertyValue::Text(String::new()),
+                                                    cx,
+                                                );
+                                            }
+                                        });
+                                    },
+                                )
+                            });
+                            reference::suffix(locate, clear)
+                        })
+                    },
+                )
                 .id(SharedString::from(format!(
                     "property-select-{}",
                     id.identity()

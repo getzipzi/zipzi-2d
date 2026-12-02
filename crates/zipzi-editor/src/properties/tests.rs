@@ -33,6 +33,8 @@ fn definitions_cover_domain_fields_once_without_submission_overrides() {
             // a generic property form field. Its domain descriptor remains valid.
             if kind == Mesh {
                 assert!(expected.remove(&schema::mesh::TEXTURE.key));
+                // The inspector presents the combined attachment instead of a second geometry parent selector.
+                assert!(expected.remove(&schema::mesh::DEFORMER.key));
             }
             if kind == Part {
                 assert!(expected.remove(&schema::part::OFFSCREEN_ID.key));

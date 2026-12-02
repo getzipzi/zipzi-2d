@@ -219,6 +219,13 @@ impl PropertiesPanel {
                 controls::property_select(
                     Select::new(&picker.add)
                         .id("cursor-mapping-add")
+                        .prefix(|| {
+                            crate::ui::object_reference::object_icon(
+                                zipzi_editor_core::ObjectKind::Parameter,
+                            )
+                            .xsmall()
+                            .into_any_element()
+                        })
                         .accessibility_label(t!("physics.cursor_add"))
                         .placeholder(t!("properties.add_effect_parameter"))
                         .disabled(disabled || picker.choices.is_empty()),
@@ -265,13 +272,26 @@ impl PropertiesPanel {
         let row = table::row(format!("cursor-mapping-row-{parameter}"), cx)
             .test_support()
             .aria_label(label.clone());
+        let locate = self
+            .owner
+            .upgrade()
+            .and_then(|v| crate::authoring::AuthoringContext::capture(&v.read(cx).editor))
+            .map(|context| {
+                crate::ui::object_reference::locate_button(
+                    &format!("cursor-{parameter}"),
+                    self.owner.clone(),
+                    context,
+                    ObjectRef::new(zipzi_editor_core::ObjectKind::Parameter, &parameter),
+                )
+            });
         let name = div()
             .id("cursor-mapping-parameter")
+            .flex_1()
+            .min_w_0()
             .truncate()
             .child(label.clone())
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
-        let remove = compact::button(Button::new(format!("cursor-remove-{parameter}")))
-            .ghost()
+        let remove = compact::field_action(Button::new(format!("cursor-remove-{parameter}")))
             .icon(IconName::X)
             .tooltip(t!("physics.cursor_remove"))
             .accessibility_label(t!("physics.cursor_remove"))
@@ -284,7 +304,13 @@ impl PropertiesPanel {
             }));
         let reversed = self.render_field_control(reversed, window, cx);
         let cells = [
-            name.into_any_element(),
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .child(name)
+                .when_some(locate, |row, b| row.child(b))
+                .into_any_element(),
             self.render_field_control(axis, window, cx),
             self.render_field_control(influence, window, cx),
             reversed,

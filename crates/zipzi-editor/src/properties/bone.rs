@@ -18,13 +18,14 @@ fn parent_choices(
     key: PropertyKey,
 ) -> Option<Vec<Choice>> {
     (key == PARENT.key).then(|| {
+        let index = document.object_index();
         document
             .bone_parent_destinations(object)
             .unwrap_or_default()
             .into_iter()
             .map(|destination| match destination.object {
                 Some(parent) => Choice {
-                    label: format!("{} · {}", destination.path, parent.id).into(),
+                    label: index.name(&parent).to_owned().into(),
                     value: parent.id,
                 },
                 None => Choice {

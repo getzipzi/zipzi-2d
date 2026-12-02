@@ -911,8 +911,14 @@ fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut 
         assert!(w.try_find("edit-constraint-references").is_none());
         let name = w.find("property-input-name").bounds();
         let driven = w.find("constraint-bone-0").bounds();
+        assert!(w.try_find("constraint-target-remove").is_none());
+        assert!(w.try_find("constraint-bone-0-remove").is_none());
         assert!(name.top() < driven.top());
         assert!((name.left() - driven.left()).abs() < px(3.));
+        assert_eq!(
+            w.find("constraint-bone-0-add").bounds().size,
+            w.find("constraint-bone-0-locate").bounds().size
+        );
         w.click("constraint-bone-0-add", cx);
         // Root, forearm, control are available. Upper is already a member.
         w.within("popup-menu").click(1usize, cx);

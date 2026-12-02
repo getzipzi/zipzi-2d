@@ -55,6 +55,13 @@ pub const DEFORMER: PropertySpec = PropertySpec::new(
     PropertyType::Text,
 )
 .allow_empty();
+pub const ATTACHED_TO: PropertySpec = PropertySpec::new(
+    ObjectKind::Mesh,
+    "attached_to",
+    "attached_to",
+    PropertyType::Text,
+)
+.allow_empty();
 pub const MASKS: PropertySpec =
     PropertySpec::new(ObjectKind::Mesh, "masks", "masks", PropertyType::References);
 pub const INVERTED_MASK: PropertySpec = PropertySpec::new(
@@ -102,6 +109,7 @@ pub const FIELDS: &[PropertySpec] = &[
     PART,
     TEXTURE,
     DEFORMER,
+    ATTACHED_TO,
     MASKS,
     INVERTED_MASK,
     DRAW_ORDER,
@@ -211,6 +219,7 @@ pub(crate) fn inspector_payload(
     let mut payload = json!({
         "name": mesh.name, "runtime_id": mesh.runtime_id,
         "part_id": mesh.part_id, "deformer_id": mesh.parent(),
+        "attached_to": model.mesh_attachment(id),
         "masks": mesh.masks, "inverted_mask": mesh.inverted_mask,
         "appearance": mesh.appearance, "draw_order": mesh.draw_order,
         "enabled": mesh.enabled,

@@ -119,6 +119,10 @@ impl PropertiesPanel {
             .w_full()
             .min_w_0()
             .gap(compact::rem(compact::GAP));
+        let owner = self.owner.clone();
+        let context = owner
+            .upgrade()
+            .and_then(|v| crate::authoring::AuthoringContext::capture(&v.read(cx).editor));
         let epoch = self.epoch;
         if !ids.is_empty() {
             let panel = cx.entity();
@@ -153,15 +157,26 @@ impl PropertiesPanel {
                                     .min_w_0()
                                     .gap(compact::rem(compact::GAP))
                                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                                    .when_some(
+                                        context.filter(|_| {
+                                            index.as_ref().is_some_and(|i| i.get(&object).is_some())
+                                        }),
+                                        |row, c| {
+                                            row.child(crate::ui::object_reference::locate_button(
+                                                &format!("property-{}-{slot}", id.name()),
+                                                owner.clone(),
+                                                c,
+                                                object,
+                                            ))
+                                        },
+                                    )
                                     .child(
-                                        compact::button(Button::new(SharedString::from(format!(
-                                            "property-remove-{}-{slot}",
-                                            id.name()
-                                        ))))
-                                        .ghost()
+                                        compact::field_action(Button::new(SharedString::from(
+                                            format!("property-remove-{}-{slot}", id.name()),
+                                        )))
                                         .icon(gpui_kit::assets::IconName::X)
                                         .disabled(disabled)
-                                        .accessibility_label(t!(remove_label, name = label))
+                                        .accessibility_label(t!(remove_label, name = label.clone()))
                                         .on_click(
                                             cx.listener(move |this, _, window, cx| {
                                                 if this.allowed(epoch, window, cx) {

@@ -79,6 +79,17 @@ pub fn button(button: Button) -> Button {
         })
 }
 
+/// Square hit target for a suffix action inside an 18-unit property control.
+pub const FIELD_ACTION: f32 = 14.;
+
+pub fn field_action(button: Button) -> Button {
+    self::button(button)
+        .ghost()
+        .size(rem(FIELD_ACTION))
+        .min_w(rem(FIELD_ACTION))
+        .p_0()
+}
+
 /// Kit keeps toggle accessibility and selected styling as separate states.
 pub fn toggle(button: Button, selected: bool) -> Button {
     self::button(button.selected(selected).toggled(selected))

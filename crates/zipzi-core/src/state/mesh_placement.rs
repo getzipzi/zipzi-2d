@@ -1,6 +1,6 @@
 use super::DocumentState;
-use crate::skeleton::Slot;
 use crate::Status;
+use crate::skeleton::Slot;
 use zipzi_contract::{authoring::ObjectKind, kernel_commands::ObjectAddress};
 
 impl DocumentState {
@@ -8,6 +8,54 @@ impl DocumentState {
         self.slot_member(mesh)
             .filter(|(_, m)| m.mesh_id().is_some())
             .map(|(slot, _)| slot)
+    }
+
+    /// Primary attachment displayed in Properties. A Slot can also have a separate geometry driver.
+    pub fn mesh_attachment(&self, mesh: &str) -> Option<&str> {
+        let geometry = self.mesh(mesh)?;
+        Some(
+            self.slot_for_mesh(mesh)
+                .map(|slot| slot.id.as_str())
+                .or_else(|| {
+                    self.hierarchy_order()
+                        .mesh_bone_owners
+                        .get(mesh)
+                        .map(String::as_str)
+                })
+                .unwrap_or_else(|| geometry.parent()),
+        )
+    }
+
+    /// Check the dependencies that must be editable to leave the current attachment.
+    pub fn check_mesh_detachment(&self, mesh: &str) -> Result<(), Status> {
+        use crate::evaluation::EvaluationModel;
+        let model = self.content.model();
+        model.authoring_unlocked(mesh)?;
+        if let Some(bone) = self.hierarchy_order().mesh_bone_owners.get(mesh) {
+            model.authoring_unlocked(bone)?;
+        }
+        let Some((slot, member)) = self.slot_member(mesh) else {
+            return Ok(());
+        };
+        model.authoring_unlocked(&slot.id)?;
+        let rig = self.rig().expect("slot belongs to skeleton");
+        if member.sequence().is_some()
+            || member.timeline_source().is_some()
+            || rig.members().any(|m| m.timeline_source() == Some(mesh))
+            || self.skeletal_motions().any(|m| {
+                m.channels.source_deforms.contains_key(mesh)
+                    || m.channels.sequences.contains_key(mesh)
+            })
+        {
+            return Err(Status::error("MESH_ATTACHMENT_IN_USE", mesh));
+        }
+        for skin in &rig.skins {
+            for entry in skin.entries.iter().filter(|e| e.target_id == mesh) {
+                model.authoring_unlocked(&skin.id)?;
+                model.authoring_unlocked(&entry.placeholder_id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Resolve both parents on the same snapshot used for creation or menu availability.

@@ -93,6 +93,56 @@ fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjecti
     }
 }
 impl EditorView {
+    pub(crate) fn locate_property_reference(
+        &mut self,
+        expected: AuthoringContext,
+        object: ObjectRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if AuthoringContext::capture(&self.editor) != Some(expected) {
+            return;
+        }
+        use zipzi_editor_core::WorkspaceKind;
+        let projection =
+            (object.kind == ObjectKind::Deformer).then_some(PaletteProjection::Deformation);
+        let mut workspace = self.editor.workspace();
+        let mut kind = panel(&object, workspace == WorkspaceKind::Animation, projection);
+        if kind == PanelKind::Properties {
+            workspace = if workspace == WorkspaceKind::Animation {
+                WorkspaceKind::Modeling
+            } else {
+                WorkspaceKind::Animation
+            };
+            kind = panel(&object, workspace == WorkspaceKind::Animation, projection);
+            self.switch_workspace(workspace, window, cx);
+            if self.editor.workspace() != workspace {
+                return;
+            }
+        }
+        let Some(expected) = AuthoringContext::capture(&self.editor) else {
+            return;
+        };
+        let Some(dock) = &self.dock else { return };
+        dock.show(kind, None, window, cx);
+        let owner = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            if let Some(owner) = owner.upgrade()
+                && AuthoringContext::capture(&owner.read(cx).editor) == Some(expected)
+            {
+                locate(
+                    &owner,
+                    expected.editing.document,
+                    object,
+                    projection,
+                    RevealKind::Located,
+                    window,
+                    cx,
+                );
+            }
+        });
+    }
+
     pub(crate) fn present_authoring_result(
         &mut self,
         document: DocumentId,

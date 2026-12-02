@@ -44,7 +44,7 @@ fn choices(document: &Document, object: &ObjectRef, key: PropertyKey) -> Option<
             .filter(|o| o.reference.kind == ObjectKind::Part)
             .map(|o| Choice {
                 value: o.reference.id.clone(),
-                label: format!("{} · {}", o.name, o.reference.id).into(),
+                label: o.name.clone().into(),
             }),
     );
     if let Ok(values) = document.property_values(object) {

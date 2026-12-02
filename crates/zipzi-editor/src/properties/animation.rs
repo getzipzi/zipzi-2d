@@ -339,7 +339,7 @@ fn choices(document: &Document, _: &ObjectRef, key: PropertyKey) -> Option<Vec<C
                     .animation_catalog()
                     .parameters
                     .iter()
-                    .map(|p| choice(&p.id, format!("{} · {}", p.name, p.runtime_id).into())),
+                    .map(|p| choice(&p.id, p.name.clone().into())),
             );
             Some(choices)
         }

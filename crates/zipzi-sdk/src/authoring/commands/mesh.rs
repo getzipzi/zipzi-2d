@@ -290,7 +290,7 @@ impl Commands<'_> {
             mesh.meshing = spec.geometry.meshing;
             this.builder.replace_mesh(mesh)?;
             if under.kind == zipzi_contract::authoring::ObjectKind::Slot {
-                this.add_mesh_to_slot(&id, &under.id, skin)?;
+                this.add_mesh_to_slot(&id, &under.id, skin, false)?;
             }
             Ok(id)
         })

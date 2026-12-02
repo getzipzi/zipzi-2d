@@ -648,6 +648,16 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
     cx.update(|cx| cx.set_reduce_motion(true));
     let field = "property-select-parent_id";
     let root = crate::t!("properties.model_space");
+    let parent_name = h.view.read_with(cx, |view, _| {
+        view.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&parent)
+            .unwrap()
+            .name
+            .clone()
+    });
     let assert_selected = |id: &str, cx: &mut TestAppContext| {
         cx.update_window(h.window, |_, window, cx| {
             window.render_frame(cx);
@@ -655,7 +665,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         })
         .unwrap();
     };
-    assert_selected(&parent, cx);
+    assert_selected(&parent_name, cx);
     super::super::properties::choose_reference(&h, field, &root, cx);
     assert_selected(&root, cx);
     h.view.read_with(cx, |view, _| {
@@ -678,8 +688,8 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-5);
         }
     });
-    super::super::properties::choose_reference(&h, field, &parent, cx);
-    assert_selected(&parent, cx);
+    super::super::properties::choose_reference(&h, field, &parent_name, cx);
+    assert_selected(&parent_name, cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(

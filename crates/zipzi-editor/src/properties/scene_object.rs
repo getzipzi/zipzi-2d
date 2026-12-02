@@ -19,8 +19,16 @@ impl Bindings {
             FieldSpec::new(self.name, "properties.name", Text),
             FieldSpec::new(self.runtime_id, "properties.runtime_id", Text),
             FieldSpec::new(self.part, "properties.part", Select).choices(true, mesh::parts),
-            FieldSpec::new(self.deformer, "properties.space_parent", Select)
-                .choices(true, mesh::deformers),
+            FieldSpec::new(
+                self.deformer,
+                if self.deformer.key.object_kind() == ObjectKind::Mesh {
+                    "properties.attached_to"
+                } else {
+                    "properties.space_parent"
+                },
+                Select,
+            )
+            .choices(true, mesh::deformers),
         ]
     }
 

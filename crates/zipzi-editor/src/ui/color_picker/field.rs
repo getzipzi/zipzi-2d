@@ -3,7 +3,7 @@ use crate::ui::compact;
 use gpui_kit::IntoElement;
 use gpui_kit::component::{
     ActiveTheme, Disableable,
-    button::{Button, ButtonVariants},
+    button::Button,
     input::Input,
     popover::Popover,
 };
@@ -151,15 +151,10 @@ impl RenderOnce for ColorField {
                                 input.suffix(
                                     div()
                                         .relative()
-                                        .size(compact::rem(14.))
+                                        .size(compact::rem(compact::FIELD_ACTION))
                                         .child(
-                                            compact::button(Button::new(reset_id))
-                                                .ghost()
+                                            compact::field_action(Button::new(reset_id))
                                                 .icon(gpui_kit::assets::IconName::RotateCcw)
-                                                .h(compact::rem(14.))
-                                                .w(compact::rem(14.))
-                                                .min_w(compact::rem(14.))
-                                                .p_0()
                                                 .disabled(disabled)
                                                 .accessibility_label(label.clone())
                                                 .tooltip(label)
