@@ -337,7 +337,7 @@ pub(crate) fn reference_row(
                     .accessibility_label(label)
                     .disabled(disabled)
                     .dropdown_menu(move |menu, _, cx| {
-                        let mut menu = compact::menu(menu);
+                        let mut menu = compact::menu(menu).scrollable(true);
                         let Some(view) = w.upgrade() else { return menu };
                         let view = view.read(cx);
                         let Some(doc) = view.editor.document() else {

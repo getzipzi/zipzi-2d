@@ -931,6 +931,49 @@ fn constraint_workflow_retarget_imported_ik_and_undo_keeps_setup_and_identity(
 }
 
 #[gpui_kit::test]
+fn driven_bone_menu_scrolls_to_the_last_candidate(cx: &mut TestAppContext) {
+    let (h, _, _) = arm_with(cx, |json| {
+        json["bones"].as_array_mut().unwrap().extend(
+            (0..40).map(|i| serde_json::json!({"name": format!("extra-{i}"), "parent": "root"})),
+        );
+        json["constraints"] = serde_json::json!([{"type":"transform","name":"Hair","source":"control","bones":["upper"],
+            "properties":{"rotate":{"to":{"rotate":{}}}}}]);
+    });
+    let (id, last, index) = h.view.read_with(cx, |v, _| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        let order = model.bone_order();
+        (
+            model.skeletal_constraint_order()[0].clone(),
+            order.last().unwrap().clone(),
+            order.len() - 2,
+        )
+    });
+    show(&h, PanelKind::Constraints, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("Constraints-{id}"), cx);
+        w.click("constraint-bone-0-add", cx);
+        let menu = w.find("popup-menu").bounds();
+        assert!(menu.size.height < w.viewport_size().height);
+        w.scroll(
+            "popup-menu",
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-2000.))),
+            cx,
+        );
+        w.render_frame(cx);
+        assert!(menu.contains(&w.within("popup-menu").find(index).bounds().center()));
+        w.within("popup-menu").click(index, cx);
+    })
+    .unwrap();
+    h.view.read_with(cx, |v, _| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(
+            model.skeletal_constraint(&id).unwrap().bones.last(),
+            Some(&last)
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut TestAppContext) {
     let (h, bones, _) = arm_with(cx, |json| {
         json["constraints"] = serde_json::json!([{"type":"transform","name":"Hair","source":"control","bones":["upper"],
