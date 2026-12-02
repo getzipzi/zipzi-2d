@@ -819,6 +819,36 @@ impl PreparedRig {
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
         self.layout.slots[slot].bone
     }
+    /// World-space control vertices of the selected path, including its bone weights.
+    pub fn displayed_path_points(
+        &self,
+        slot: usize,
+        selected: &[Option<usize>],
+        worlds: &[BoneWorld],
+    ) -> Result<Option<Vec<[f64; 2]>>, Status> {
+        if worlds.len() != self.lengths.len() || selected.len() != self.layout.slots.len() {
+            return Err(Status::error(
+                "INVALID_PATH_POSE",
+                "Mismatched skeleton pose",
+            ));
+        }
+        let Some(member) = selected.get(slot).copied().flatten() else {
+            return Ok(None);
+        };
+        let Some(shape) = self.layout.slots[slot]
+            .members
+            .get(member)
+            .and_then(|m| m.control.as_ref())
+        else {
+            return Ok(None);
+        };
+        if !matches!(shape.kind, super::ControlKind::Path { .. }) {
+            return Ok(None);
+        }
+        Ok(self
+            .control_points(slot, selected, worlds, None)?
+            .map(|(points, ..)| points))
+    }
     pub(super) fn control_points(
         &self,
         target: usize,

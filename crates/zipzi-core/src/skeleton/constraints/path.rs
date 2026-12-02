@@ -1,6 +1,7 @@
 //! Sample cubic paths by arc length in model coordinates.
 use super::*;
 
+#[derive(Clone, Debug)]
 struct Cubic([V; 4]);
 impl Cubic {
     fn at(&self, t: f64) -> (V, f64) {
@@ -34,6 +35,80 @@ fn interval(distance: f64, ends: &[f64]) -> (usize, f64) {
         },
     )
 }
+/// Cubic geometry with the same distance mapping used by path constraints.
+#[derive(Clone, Debug)]
+pub struct EvaluatedPath {
+    curves: Vec<Cubic>,
+    ends: Vec<f64>,
+    closed: bool,
+    speed: bool,
+}
+impl EvaluatedPath {
+    pub fn new(points: &[[f64; 2]], closed: bool, speed: bool, lengths: &[f32]) -> Option<Self> {
+        let count = (points.len() / 3).saturating_sub(usize::from(!closed));
+        if count == 0 || points.len() % 3 != 0 || (!speed && lengths.len() < count) {
+            return None;
+        }
+        let curves: Vec<_> = (0..count)
+            .map(|i| {
+                Cubic(std::array::from_fn(|k| {
+                    points[(3 * i + 1 + k) % points.len()]
+                }))
+            })
+            .collect();
+        let mut total = 0.;
+        let ends: Vec<_> = curves
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                total = if speed {
+                    total + c.distances::<4>()[3]
+                } else {
+                    f64::from(lengths[i])
+                };
+                total
+            })
+            .collect();
+        if total < 1e-9 {
+            return None;
+        }
+        Some(Self {
+            curves,
+            ends,
+            closed,
+            speed,
+        })
+    }
+    pub fn curve_ends(&self) -> &[f64] {
+        &self.ends
+    }
+    pub fn length(&self) -> f64 {
+        *self.ends.last().unwrap()
+    }
+    pub fn sample(&self, mut d: f64) -> ([f64; 2], f64) {
+        let total = self.length();
+        if self.closed {
+            d = d.rem_euclid(total);
+        }
+        if d < 0. || d > total {
+            let (p, r) = if d < 0. {
+                self.curves[0].at(0.)
+            } else {
+                self.curves[self.curves.len() - 1].at(1.)
+            };
+            let delta = scaled(unit(r), if d < 0. { d } else { d - total });
+            return ([p[0] + delta[0], p[1] + delta[1]], r);
+        }
+        let (i, mut t) = interval(d, &self.ends);
+        let c = &self.curves[i];
+        if self.speed {
+            let fine = c.distances::<10>();
+            let (j, f) = interval(t * fine[9], &fine);
+            t = (j as f64 + f) / 10.;
+        }
+        c.at(t)
+    }
+}
 pub(super) fn apply(
     s: &mut Pose<'_>,
     bones: &[usize],
@@ -55,52 +130,11 @@ pub(super) fn apply(
     if mr == 0. && mx == 0. && my == 0. {
         return false;
     }
-    let count = points.len() / 3 - usize::from(!closed);
-    let curves: Vec<_> = (0..count)
-        .map(|i| {
-            Cubic(std::array::from_fn(|k| {
-                points[(3 * i + 1 + k) % points.len()]
-            }))
-        })
-        .collect();
-    let mut total = 0.;
-    let ends: Vec<_> = curves
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            total = if speed {
-                total + c.distances::<4>()[3]
-            } else {
-                f64::from(lengths[i])
-            };
-            total
-        })
-        .collect();
-    if total < 1e-9 {
+    let Some(path) = EvaluatedPath::new(points, closed, speed, lengths) else {
         return false;
-    }
-    let at = |mut d: f64| {
-        if closed {
-            d = d.rem_euclid(total);
-        }
-        if d < 0. || d > total {
-            let (p, r) = if d < 0. {
-                curves[0].at(0.)
-            } else {
-                curves[count - 1].at(1.)
-            };
-            let delta = scaled(unit(r), if d < 0. { d } else { d - total });
-            return ([p[0] + delta[0], p[1] + delta[1]], r);
-        }
-        let (i, mut t) = interval(d, &ends);
-        let c = &curves[i];
-        if speed {
-            let fine = c.distances::<10>();
-            let (j, f) = interval(t * fine[9], &fine);
-            t = (j as f64 + f) / 10.;
-        }
-        c.at(t)
     };
+    let total = path.length();
+    let at = |d| path.sample(d);
     let space = v.get(C::Spacing, 0.);
     let mut d = v.get(C::Position, 0.) * if percent { total } else { 1. };
     let n = bones.len() + usize::from(rotation != PathRotation::Tangent);
@@ -168,4 +202,21 @@ pub(super) fn apply(
         s.descendants(b);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn evaluated_path_uses_authored_distance_and_open_end_tangents() {
+        let points = [[0., 0.], [0., 0.], [1., 0.], [2., 0.], [3., 0.], [3., 0.]];
+        let path = EvaluatedPath::new(&points, false, false, &[12.]).unwrap();
+        assert_eq!(path.length(), 12.);
+        assert_eq!(path.sample(6.).0, [1.5, 0.]);
+        assert_eq!(path.sample(-2.).0, [-2., 0.]);
+        assert_eq!(path.sample(14.).0, [5., 0.]);
+        let closed = EvaluatedPath::new(&points, true, true, &[]).unwrap();
+        assert_eq!(closed.sample(closed.length()), closed.sample(0.));
+        assert!(EvaluatedPath::new(&points, false, false, &[]).is_none());
+    }
 }

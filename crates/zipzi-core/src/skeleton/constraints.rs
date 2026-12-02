@@ -805,6 +805,7 @@ fn ik_two(
 }
 
 mod path;
+pub use path::EvaluatedPath;
 
 mod physics;
 pub(super) use physics::PhysicsStep;

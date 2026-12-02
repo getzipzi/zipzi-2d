@@ -10,6 +10,7 @@ use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
 
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
+    pub(crate) paths: Vec<crate::constraint_paths::CanvasPath>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
     /// Setup selection resolved by the same rig evaluator as the artwork.
@@ -179,6 +180,31 @@ impl CanvasSkeleton {
                 })
             })
             .collect();
+        let paths = rig
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| {
+                let member = slot.members.get(selected.get(i).copied().flatten()?)?;
+                let zipzi_core::skeleton::ControlKind::Path {
+                    closed,
+                    constant_speed,
+                    lengths,
+                } = &member.control()?.kind
+                else {
+                    return None;
+                };
+                let points = prepared.displayed_path_points(i, selected, worlds).ok()??;
+                Some(crate::constraint_paths::CanvasPath::new(
+                    slot.id.clone(),
+                    member.target_id().into(),
+                    points,
+                    *closed,
+                    *constant_speed,
+                    lengths,
+                ))
+            })
+            .collect();
         let slots = rig
             .slots
             .iter()
@@ -200,6 +226,7 @@ impl CanvasSkeleton {
             .zip(worlds.iter().copied())
             .collect();
         Self {
+            paths,
             bones,
             slots,
             worlds,
