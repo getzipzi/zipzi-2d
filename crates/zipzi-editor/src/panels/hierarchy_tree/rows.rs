@@ -291,17 +291,19 @@ impl TreeRows {
                         }),
                 )
             })
-            .when(
-                hierarchy == HierarchyKind::Bone
-                    && reference
-                        .as_ref()
-                        .is_some_and(|o| o.kind == zipzi_editor_core::ObjectKind::Bone),
-                |element| {
+            .when_some(
+                reference.as_ref().filter(|r| {
+                    hierarchy == HierarchyKind::Bone
+                        && matches!(
+                            r.kind,
+                            zipzi_editor_core::ObjectKind::Bone
+                                | zipzi_editor_core::ObjectKind::Slot
+                        )
+                }),
+                |element, reference| {
                     element.children(this.owner.upgrade().and_then(|owner| {
-                        crate::authoring::constraints::management::bone_links(
-                            &owner,
-                            reference.as_ref().unwrap(),
-                            cx,
+                        crate::authoring::constraints::management::tree_links(
+                            &owner, reference, disabled, cx,
                         )
                     }))
                 },

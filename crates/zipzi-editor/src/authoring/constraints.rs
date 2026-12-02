@@ -1,6 +1,7 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
 pub(crate) mod audition;
 pub(crate) mod fields;
+mod icons;
 pub(crate) mod management;
 pub(crate) mod path;
 use super::*;

@@ -407,6 +407,95 @@ fn menu(h: &Harness, solver: usize, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAppContext) {
+    let (h, bones, slot) = arm_with(cx, |json| {
+        let mut constraints = vec![
+            serde_json::json!({"type":"ik","name":"Aim","bones":["upper"],"target":"control","mix":0}),
+            serde_json::json!({"type":"transform","name":"Follow","bones":["upper"],"source":"control",
+                "properties":{"rotate":{"to":{"rotate":{}}}}}),
+            serde_json::json!({"type":"path","name":"Guide","bones":["upper"],"slot":"track"}),
+            serde_json::json!({"type":"physics","name":"Swing","bone":"upper"}),
+        ];
+        for i in 0..24 {
+            constraints.push(
+                serde_json::json!({"type":"physics","name":format!("Other {i}"),"bone":"forearm"}),
+            );
+        }
+        constraints.push(serde_json::json!({"type":"ik","name":"Second aim","bones":["upper"],"target":"control"}));
+        json["constraints"] = constraints.into();
+    });
+    let ids = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()
+            .to_vec()
+    });
+    menu(&h, 0, cx);
+    assert!(h.view.read_with(cx, |v, _| v.constraint_draft().is_some()));
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            let dock = v.dock.as_ref().unwrap();
+            if dock.contains(PanelKind::Constraints, cx) {
+                dock.toggle(PanelKind::Constraints, w, cx);
+            }
+        });
+    })
+    .unwrap();
+    let verify = |id: &str, cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            let view = h.view.read(cx);
+            assert!(view.constraint_draft().is_none());
+            assert!(
+                view.dock
+                    .as_ref()
+                    .unwrap()
+                    .displayed(PanelKind::Constraints, cx)
+            );
+            let doc = view.editor.document().unwrap();
+            assert_eq!(
+                doc.context().inspected,
+                Some(ObjectRef::new(ObjectKind::RigConstraint, id))
+            );
+            let row = w.find(format!("Constraints-{id}"));
+            assert_eq!(row.selected(), Some(true));
+            assert!(row.visible());
+            assert!(w.find(format!("constraint-type-{id}")).visible());
+            assert_eq!(doc.history_lengths(), (0, 0));
+        })
+        .unwrap();
+    };
+    for (object, i) in [
+        (&bones[0], 0),
+        (&bones[0], 1),
+        (&bones[0], 2),
+        (&bones[0], 3),
+        (&bones[2], 0),
+        (&bones[2], 1),
+        (&slot, 2),
+    ] {
+        show(&h, PanelKind::BoneTree, cx);
+        cx.update_window(h.window, |_, w, cx| {
+            let id = format!("tree-constraint-{object}-{}", ids[i]);
+            w.click(id, cx);
+            assert!(w.try_find("popup-menu").is_none());
+        })
+        .unwrap();
+        verify(&ids[i], cx);
+    }
+    show(&h, PanelKind::BoneTree, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("tree-constraints-more-{}", bones[0]), cx);
+        w.within("popup-menu").click(0usize, cx);
+    })
+    .unwrap();
+    verify(ids.last().unwrap(), cx);
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAppContext) {
     let (h, bones, _) = arm(cx, false);
     show(&h, PanelKind::BoneTree, cx);

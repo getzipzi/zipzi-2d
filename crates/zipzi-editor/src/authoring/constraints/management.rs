@@ -237,86 +237,144 @@ impl EditorView {
     }
 }
 
-pub(crate) fn bone_links(
+pub(crate) fn tree_links(
     owner: &Entity<EditorView>,
     object: &ObjectRef,
+    disabled: bool,
     cx: &App,
 ) -> Option<AnyElement> {
+    use crate::ui::compact;
+    struct Link {
+        constraint: ObjectRef,
+        solver: Solver,
+        target: bool,
+        label: SharedString,
+    }
     let view = owner.read(cx);
     let doc = view.editor.document()?;
     let context = AuthoringContext::capture(&view.editor)?;
+    let index = doc.object_index();
     let model = doc.skeletal_document();
     let mut seen = std::collections::HashSet::new();
-    let links: Vec<_> = doc
-        .object_index()
+    let links: Vec<_> = index
         .incoming(object)
-        .filter(|r| r.source.kind == ObjectKind::RigConstraint && seen.insert(r.source.clone()))
+        .filter(|r| r.source.kind == ObjectKind::RigConstraint && seen.insert(&r.source))
         .filter_map(|r| {
             let c = model.skeletal_constraint(&r.source.id)?;
-            let role = if c.bones.contains(&object.id) {
-                "skeletal.driven_by"
-            } else if matches!(c.kind, ConstraintKind::Transform { .. }) {
-                "skeletal.source_for"
+            let solver = Solver::from(&c.kind);
+            let (role, target) = if object.kind == ObjectKind::Bone && c.bones.contains(&object.id)
+            {
+                ("skeletal.driven_by", false)
+            } else if c.target == object.id {
+                (
+                    match solver {
+                        Solver::Transform => "skeletal.source_for",
+                        Solver::Ik => "skeletal.ik_target_for",
+                        Solver::Path => "skeletal.path_target_for",
+                        Solver::Physics => return None,
+                    },
+                    true,
+                )
             } else {
-                "skeletal.ik_target_for"
+                return None;
             };
-            Some((r.source.clone(), format!("{} · {}", t!(role), c.name)))
+            Some(Link {
+                constraint: r.source.clone(),
+                solver,
+                target,
+                label: format!(
+                    "{} · {} ({})",
+                    t!(role),
+                    c.name,
+                    crate::properties::constraint_kind_label(&c.kind)
+                )
+                .into(),
+            })
         })
         .collect();
     if links.is_empty() {
         return None;
     }
+
     let owner = owner.downgrade();
-    let button = Button::new(SharedString::from(format!(
-        "bone-constraints-{}",
-        object.id
-    )))
-    .ghost()
-    .xsmall()
-    .icon(gpui_kit::assets::IconName::Link)
-    .accessibility_label(t!("skeletal.constraints"))
-    .tooltip(
-        links
-            .iter()
-            .map(|(_, n)| n.as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-    );
-    let open = move |object: &ObjectRef, window: &mut Window, cx: &mut App| {
+    let open = move |constraint: &ObjectRef, window: &mut Window, cx: &mut App| {
         cx.stop_propagation();
         _ = owner.update(cx, |view, cx| {
-            if view.authoring_menu_feedback(context, None, window, cx) {
+            let document = context.editing.document;
+            if view.authoring_menu_feedback(context, None, window, cx)
+                || view.editor.is_busy()
+                || !view.prepare_property_inputs(document, window, cx)
+            {
                 return;
             }
-            let result = view.inspect_authoring_object(
-                context.editing.document,
-                object.clone(),
-                false,
-                window,
-                cx,
-            );
+            let result =
+                view.inspect_authoring_object(document, constraint.clone(), false, window, cx);
+            if result.is_ok() {
+                if view.constraint_draft().is_some() {
+                    view.cancel_constraint(cx);
+                }
+                if let Some(dock) = &view.dock {
+                    dock.show(zipzi_editor_core::PanelKind::Constraints, None, window, cx);
+                }
+                view.defer_authoring_location(
+                    document,
+                    constraint.clone(),
+                    None,
+                    false,
+                    true,
+                    window,
+                    cx,
+                );
+            }
             view.complete_edit(result, cx);
         });
     };
-    Some(if let [(object, _)] = links.as_slice() {
-        let object = object.clone();
-        button
-            .on_click(move |_, w, c| open(&object, w, c))
-            .into_any_element()
-    } else {
-        button
-            .dropdown_menu(move |menu, _, _| {
-                links.iter().fold(menu, |m, (object, label)| {
-                    let object = object.clone();
-                    let open = open.clone();
-                    m.item(
-                        PopupMenuItem::new(label.clone())
-                            .on_click(move |_, w, c| open(&object, w, c)),
-                    )
-                })
-            })
-            .into_any_element()
-    })
+    let button = |id: String| {
+        Button::new(SharedString::from(id))
+            .ghost()
+            .xsmall()
+            .size(compact::rem(19.))
+            .p_0()
+            .flex_shrink_0()
+            .disabled(disabled)
+    };
+    let mut group = div().flex().items_center().flex_shrink_0();
+    let mut links = links.into_iter();
+    for link in links.by_ref().take(4) {
+        let open = open.clone();
+        group = group.child(
+            button(format!(
+                "tree-constraint-{}-{}",
+                object.id, link.constraint.id
+            ))
+            .child(link.solver.tree_icon(link.target, cx))
+            .tooltip(link.label.clone())
+            .accessibility_label(link.label)
+            .on_click(move |_, window, cx| open(&link.constraint, window, cx)),
+        );
+    }
+    let rest: Vec<_> = links.collect();
+    if !rest.is_empty() {
+        let label = format!("{} ({})", t!("skeletal.more_constraints"), rest.len());
+        group = group.child(
+            button(format!("tree-constraints-more-{}", object.id))
+                .icon(gpui_kit::assets::IconName::Ellipsis)
+                .tooltip(label.clone())
+                .accessibility_label(label)
+                .dropdown_menu(move |menu, _, cx| {
+                    rest.iter().fold(menu, |menu, link| {
+                        let open = open.clone();
+                        let constraint = link.constraint.clone();
+                        menu.item(
+                            PopupMenuItem::new(link.label.clone())
+                                .icon(link.solver.icon(cx))
+                                .on_click(move |_, window, cx| open(&constraint, window, cx)),
+                        )
+                    })
+                }),
+        );
+    }
+    Some(group.into_any_element())
 }
 
 pub(crate) fn skin_menu(

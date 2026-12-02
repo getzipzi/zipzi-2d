@@ -94,6 +94,7 @@ impl DocumentPanel {
                 let object = ObjectRef::new(ObjectKind::RigConstraint, id);
                 self.track_object_row(document, &object);
                 let selected = inspected == Some(&object);
+                let kind_label = crate::properties::constraint_kind_label(&constraint.kind);
                 rows.push(
                     group_header::item_style(
                         div().id(SharedString::from(format!("Constraints-{id}"))),
@@ -108,6 +109,19 @@ impl DocumentPanel {
                     .flex_shrink_0()
                     .child(
                         div()
+                            .id(SharedString::from(format!("constraint-type-{id}")))
+                            .test_support()
+                            .aria_label(kind_label.clone())
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .child(
+                                crate::authoring::constraints::Solver::from(&constraint.kind)
+                                    .icon(cx),
+                            ),
+                    )
+                    .child(
+                        div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
@@ -117,7 +131,7 @@ impl DocumentPanel {
                         div()
                             .flex_shrink_0()
                             .text_color(cx.theme().muted_foreground)
-                            .child(crate::properties::constraint_kind_label(&constraint.kind)),
+                            .child(kind_label),
                     )
                     .when_some(context.filter(|_| !disabled), |row, context| {
                         let owner = self.owner.clone();
