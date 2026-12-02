@@ -2,8 +2,8 @@
 use zipzi_editor_core::adaptive_mesh::{FillParameters, MeshFillParameters};
 
 pub(super) struct Controls {
-    pub defaults: [f64; 10],
-    pub steps: [f64; 10],
+    pub defaults: [f64; 11],
+    pub steps: [f64; 11],
     pub fill: MeshFillParameters,
 }
 
@@ -22,6 +22,7 @@ impl Controls {
             0.1,
             0.1,
             5.,
+            1.,
         ];
         let base = FillParameters {
             edge_ratio: 1.5,
@@ -45,6 +46,7 @@ impl Controls {
                 base.gradation,
                 base.jitter,
                 base.angle,
+                base.max_rows as f64,
             ],
             steps,
             fill: MeshFillParameters {
@@ -85,11 +87,11 @@ mod tests {
         let standard = Controls::for_texture(2048, 1024);
         assert_eq!(
             standard.defaults,
-            [500., 130., 6., 16., 0., 8., 1.5, 1., 0.3, 0.]
+            [500., 130., 6., 16., 0., 8., 1.5, 1., 0.3, 0., 8.]
         );
         assert_eq!(
             standard.steps,
-            [20., 5., 0.5, 1., 1., 1., 0.1, 0.1, 0.1, 5.]
+            [20., 5., 0.5, 1., 1., 1., 0.1, 0.1, 0.1, 5., 1.]
         );
         let large = Controls::for_texture(4096, 2048);
         assert_eq!(large.defaults[0], 1000.);

@@ -1131,6 +1131,7 @@ hint_lasso_select = "Lasso Select"
 hint_box_select = "Box Select"
 
 [settings]
+all_mesh_fills = "Show all interior fill algorithms"
 title = "Preferences"
 import = "Import Settings"
 merge_spine_slots = "Merge single-mesh Spine slots"

@@ -437,3 +437,64 @@ fn generation_preserves_camera_navigation_and_discards_on_document_switch(cx: &m
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
     });
 }
+
+#[gpui_kit::test]
+fn optional_fill_preferences_update_the_open_generator_and_survive_reload(cx: &mut TestAppContext) {
+    use crate::settings::Settings;
+    let (doc, assets) = document_fixture::alpha_document().unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    open(&h, cx);
+    click(&h, "mesh-generation-stage-interior", cx);
+    for enabled in [true, false] {
+        click(&h, "mesh-generation-settings", cx);
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.find("settings-all-mesh-fills").checked(), Some(!enabled));
+            w.click("settings-all-mesh-fills", cx);
+            let restored = Settings::from_store(
+                cx.global::<Settings>().store.clone(),
+                cx.keyboard_mapper().as_ref(),
+            );
+            assert_eq!(restored.mesh.show_all_fills, enabled);
+        })
+        .unwrap();
+        settle(cx);
+        cx.update_window(h.window, |_, w, cx| {
+            assert_eq!(w.find("settings-all-mesh-fills").checked(), Some(enabled));
+            w.press("escape", cx);
+        })
+        .unwrap();
+        settle(cx);
+        if enabled {
+            for index in 1..=4 {
+                cx.update_window(h.window, |_, w, cx| {
+                    w.click("mesh-generation-fill-algorithm", cx);
+                    w.press("down", cx);
+                    w.press("enter", cx);
+                })
+                .unwrap();
+                settle(cx);
+                cx.update_window(h.window, |_, w, _| {
+                    assert!(w.find("mesh-generation-counts").visible());
+                    assert_eq!(
+                        w.try_find("mesh-generation-angle").is_some(),
+                        matches!(index, 1 | 3)
+                    );
+                    assert_eq!(
+                        w.try_find("mesh-generation-edge-ratio").is_some(),
+                        index != 2
+                    );
+                    assert_eq!(w.try_find("mesh-generation-max-rows").is_some(), index == 4);
+                })
+                .unwrap();
+            }
+        } else {
+            cx.update_window(h.window, |_, w, _| {
+                assert!(w.find("mesh-generation-counts").visible());
+                assert!(w.find("mesh-generation-jitter").visible());
+            })
+            .unwrap();
+        }
+    }
+}

@@ -1130,6 +1130,7 @@ hint_lasso_select = "套索选择"
 hint_box_select = "框选"
 
 [settings]
+all_mesh_fills = "显示全部内部填充算法"
 title = "偏好设置"
 import = "导入设置"
 merge_spine_slots = "合并只有一个网格的 Spine 插槽"

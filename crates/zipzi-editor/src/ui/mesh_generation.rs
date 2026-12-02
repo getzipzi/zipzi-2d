@@ -2,14 +2,17 @@
 #[path = "mesh_generation_controls.rs"]
 mod controls;
 use super::slide_number_input::{SlideNumberChange, SlideNumberInput, SlideNumberOptions};
+use crate::settings::Settings;
 use crate::{EditorView, t, ui::compact};
 use controls::Controls;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::{
     ActiveTheme, Disableable, IndexPath, Sizable,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{InputEvent, InputState},
+    popover::Popover,
     select::{Select, SelectEvent, SelectItem, SelectState},
 };
 use gpui_kit::{prelude::*, *};
@@ -30,6 +33,21 @@ struct Choice {
     id: &'static str,
     label: SharedString,
 }
+fn fill_choices(show_all: bool) -> Vec<Choice> {
+    let choice = |id, label| Choice { id, label };
+    let mut choices = vec![
+        choice("poisson", t!("mesh_generation.fill_poisson").into()),
+        choice("fractal", t!("mesh_generation.fill_fractal").into()),
+    ];
+    if show_all {
+        choices.extend([
+            choice("simple", t!("mesh_generation.fill_simple").into()),
+            choice("quadtree", t!("mesh_generation.fill_quadtree").into()),
+            choice("paving", t!("mesh_generation.fill_paving").into()),
+        ]);
+    }
+    choices
+}
 impl SelectItem for Choice {
     type Value = &'static str;
     fn title(&self) -> SharedString {
@@ -44,7 +62,7 @@ enum Stage {
     Edges,
     Interior,
 }
-const FIELDS: [(&str, &str, f64, f64); 10] = [
+const FIELDS: [(&str, &str, f64, f64); 11] = [
     (
         "mesh-generation-edge-spacing",
         "mesh_generation.edge_spacing",
@@ -95,6 +113,12 @@ const FIELDS: [(&str, &str, f64, f64); 10] = [
         0.,
         90.,
     ),
+    (
+        "mesh-generation-max-rows",
+        "mesh_generation.max_rows",
+        0.,
+        24.,
+    ),
 ];
 pub(crate) struct MeshGenerationPanel {
     owner: WeakEntity<EditorView>,
@@ -109,10 +133,10 @@ pub(crate) struct MeshGenerationPanel {
     fill: Entity<SelectState<Vec<Choice>>>,
     active_fill: MeshFillAlgorithm,
     parameters: MeshFillParameters,
-    steps: [f64; 10],
+    steps: [f64; 11],
     suppress_diagonals: bool,
-    inputs: [Entity<InputState>; 10],
-    numbers: [Entity<SlideNumberInput>; 10],
+    inputs: [Entity<InputState>; 11],
+    numbers: [Entity<SlideNumberInput>; 11],
     request: Arc<AtomicU64>,
     task: Option<Task<()>>,
     plan: Option<Arc<MeshGenerationPreview>>,
@@ -179,14 +203,8 @@ impl MeshGenerationPanel {
                 window,
                 cx,
             );
-            let fill = make(
-                vec![
-                    choice("poisson", t!("mesh_generation.fill_poisson").into()),
-                    choice("fractal", t!("mesh_generation.fill_fractal").into()),
-                ],
-                window,
-                cx,
-            );
+            let mut show_all = cx.global::<Settings>().mesh.show_all_fills;
+            let fill = make(fill_choices(show_all), window, cx);
             let defaults = controls.defaults;
             let inputs = std::array::from_fn(|i| {
                 cx.new(|cx| {
@@ -204,11 +222,15 @@ impl MeshGenerationPanel {
                     )
                     .xsmall()
                     .snap_to_step();
-                    if i == 5 { n.truncate_to_integer() } else { n }
+                    if matches!(i, 5 | 10) {
+                        n.truncate_to_integer()
+                    } else {
+                        n
+                    }
                 })
             });
             let mut subscriptions = vec![];
-            for i in 0..FIELDS.len() {
+            for i in 0..11 {
                 subscriptions.push(cx.subscribe_in(
                     &numbers[i],
                     window,
@@ -245,20 +267,31 @@ impl MeshGenerationPanel {
                 &fill,
                 window,
                 |this: &mut Self, _, _: &SelectEvent<Vec<Choice>>, window, cx| {
-                    if let Ok(p) = this.read_parameters(cx) {
-                        *this.parameters.get_mut(this.active_fill) = p;
+                    this.switch_fill(window, cx);
+                },
+            ));
+            subscriptions.push(cx.observe_global_in::<Settings>(
+                window,
+                move |this, window, cx| {
+                    let enabled = cx.global::<Settings>().mesh.show_all_fills;
+                    if this.closed || enabled == show_all {
+                        return;
                     }
-                    this.active_fill = this.fill_kind(cx);
-                    let p = this.parameters.get(this.active_fill);
-                    for (i, value) in [p.edge_ratio, p.gradation, p.jitter, p.angle]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        this.inputs[i + 6].update(cx, |input, cx| {
-                            input.set_value(parameter_text(i + 6, value), window, cx)
-                        });
+                    show_all = enabled;
+                    let choices = fill_choices(show_all);
+                    this.fill.update(cx, |select, cx| {
+                        let selected = select
+                            .selected_value()
+                            .copied()
+                            .filter(|id| choices.iter().any(|choice| choice.id == *id))
+                            .unwrap_or("poisson");
+                        select.set_items(choices, window, cx);
+                        select.set_selected_value(&selected, window, cx);
+                    });
+                    if this.fill_kind(cx) != this.active_fill {
+                        this.switch_fill(window, cx);
                     }
-                    this.refresh(cx);
+                    cx.notify();
                 },
             ));
             subscriptions.push(cx.observe(&entity, |this: &mut Self, owner, cx| {
@@ -345,9 +378,36 @@ impl MeshGenerationPanel {
             _ => MeshEdgeMode::Single,
         }
     }
+    fn switch_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_fill != MeshFillAlgorithm::SimpleTriangles
+            && let Ok(p) = self.read_parameters(cx)
+        {
+            *self.parameters.get_mut(self.active_fill) = p;
+        }
+        self.active_fill = self.fill_kind(cx);
+        let p = self.parameters.get(self.active_fill);
+        for (i, value) in [
+            p.edge_ratio,
+            p.gradation,
+            p.jitter,
+            p.angle,
+            p.max_rows as f64,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.inputs[i + 6].update(cx, |input, cx| {
+                input.set_value(parameter_text(i + 6, value), window, cx)
+            });
+        }
+        self.refresh(cx);
+    }
     fn fill_kind(&self, cx: &App) -> MeshFillAlgorithm {
         match self.fill.read(cx).selected_value().copied() {
             Some("fractal") => MeshFillAlgorithm::TriangleFractal,
+            Some("simple") => MeshFillAlgorithm::SimpleTriangles,
+            Some("quadtree") => MeshFillAlgorithm::AdaptiveQuadtree,
+            Some("paving") => MeshFillAlgorithm::ContourPaving,
             _ => MeshFillAlgorithm::GradedPoisson,
         }
     }
@@ -362,12 +422,17 @@ impl MeshGenerationPanel {
             .ok_or_else(|| anyhow::anyhow!(t!("mesh_generation.invalid_alpha")))
     }
     fn read_parameters(&self, cx: &App) -> anyhow::Result<FillParameters> {
+        let rows = self.number(10, cx)?;
+        anyhow::ensure!(
+            rows.fract() == 0. && (0. ..=24.).contains(&rows),
+            t!("mesh_generation.invalid_alpha")
+        );
         Ok(FillParameters {
             edge_ratio: self.number(6, cx)?,
             gradation: self.number(7, cx)?,
             jitter: self.number(8, cx)?,
             angle: self.number(9, cx)?,
-            ..self.parameters.get(self.active_fill)
+            max_rows: rows as usize,
         })
     }
     fn settings(&self, cx: &App) -> anyhow::Result<MeshSettings> {
@@ -392,7 +457,9 @@ impl MeshGenerationPanel {
             s.fill_algorithm = self.fill_kind(cx);
             s.suppress_boundary_diagonals = self.suppress_diagonals;
             s.fill_parameters = self.parameters;
-            *s.fill_parameters.get_mut(s.fill_algorithm) = self.read_parameters(cx)?;
+            if s.fill_algorithm != MeshFillAlgorithm::SimpleTriangles {
+                *s.fill_parameters.get_mut(s.fill_algorithm) = self.read_parameters(cx)?;
+            }
         }
         s.validate()?;
         Ok(s)
@@ -535,7 +602,7 @@ impl MeshGenerationPanel {
     }
 }
 fn parameter_text(i: usize, value: f64) -> String {
-    if i != 5 && value.fract() == 0. {
+    if !matches!(i, 5 | 10) && value.fract() == 0. {
         format!("{value:.1}")
     } else {
         value.to_string()
@@ -661,9 +728,16 @@ impl Render for MeshGenerationPanel {
                     || (i == 2 && self.edge_kind(cx) == MeshEdgeMode::Single)
                     || (i == 3 && self.edge_kind(cx) != MeshEdgeMode::Single)
             } else {
-                matches!(i, 1 | 6 | 7)
+                i == 1
+                    || (matches!(i, 6 | 7) && kind != MeshFillAlgorithm::SimpleTriangles)
                     || (i == 8 && kind == MeshFillAlgorithm::GradedPoisson)
-                    || (i == 9 && kind == MeshFillAlgorithm::TriangleFractal)
+                    || (i == 9
+                        && matches!(
+                            kind,
+                            MeshFillAlgorithm::AdaptiveQuadtree
+                                | MeshFillAlgorithm::TriangleFractal
+                        ))
+                    || (i == 10 && kind == MeshFillAlgorithm::ContourPaving)
             };
             if !visible {
                 continue;
@@ -765,6 +839,33 @@ impl Render for MeshGenerationPanel {
             .flex_shrink_0()
             .items_center()
             .gap(compact::rem(2.))
+            .when(!edges, |actions| {
+                actions.child(
+                    Popover::new("mesh-fill-preferences")
+                        .p_2()
+                        .trigger(
+                            panel_button(Button::new("mesh-generation-settings"))
+                                .ghost()
+                                .icon(IconName::Settings)
+                                .tooltip(t!("settings.all_mesh_fills"))
+                                .accessibility_label(t!("settings.all_mesh_fills")),
+                        )
+                        .child(
+                            Checkbox::new("settings-all-mesh-fills")
+                                .label(t!("settings.all_mesh_fills").into_owned())
+                                .checked(cx.global::<Settings>().mesh.show_all_fills)
+                                .on_click(cx.listener(|this, enabled: &bool, _, cx| {
+                                    if let Err(error) = cx
+                                        .global_mut::<Settings>()
+                                        .set_show_all_mesh_fills(*enabled)
+                                    {
+                                        this.error = Some(error.to_string());
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+            })
             .child(
                 panel_button(Button::new("mesh-generation-cancel"))
                     .ghost()

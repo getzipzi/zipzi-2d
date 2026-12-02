@@ -48,6 +48,12 @@ struct AppearancePreference {
     color_theme: crate::theme::ColorTheme,
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MeshPreferences {
+    pub show_all_fills: bool,
+}
+
 #[derive(Clone)]
 pub struct Settings {
     pub store: ConfigStore,
@@ -57,6 +63,7 @@ pub struct Settings {
     pub workspace: WorkspaceKind,
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
+    pub mesh: MeshPreferences,
     pub import: zipzi_editor_core::ImportSettings,
     pub notices: Vec<String>,
 }
@@ -141,7 +148,15 @@ impl Settings {
                 Default::default()
             }
         };
+        let mesh = match store.read::<MeshPreferences>("mesh.json") {
+            Ok(fills) => fills.unwrap_or_default(),
+            Err(error) => {
+                notices.push(error.to_string());
+                MeshPreferences::default()
+            }
+        };
         Self {
+            mesh,
             import,
             store,
             bindings,
@@ -152,6 +167,15 @@ impl Settings {
             color_theme: appearance.color_theme,
             notices,
         }
+    }
+
+    pub fn set_show_all_mesh_fills(&mut self, enabled: bool) -> anyhow::Result<()> {
+        let mesh = MeshPreferences {
+            show_all_fills: enabled,
+        };
+        self.store.write("mesh.json", &mesh)?;
+        self.mesh = mesh;
+        Ok(())
     }
 
     pub fn set_import(&mut self, import: zipzi_editor_core::ImportSettings) -> anyhow::Result<()> {

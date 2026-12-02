@@ -1527,6 +1527,7 @@ zoom_out = "縮小"
 fit = "画面に合わせる"
 
 [settings]
+all_mesh_fills = "すべての内部充填アルゴリズムを表示"
 title = "環境設定"
 import = "インポート設定"
 merge_spine_slots = "メッシュが1つの Spine スロットを統合"
