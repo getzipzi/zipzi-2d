@@ -1,0 +1,171 @@
+{
+  "skeleton": {
+    "spine": "4.3.26",
+    "referenceScale": 100
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "curve",
+      "parent": "root"
+    },
+    {
+      "name": "tip",
+      "parent": "root",
+      "length": 2
+    },
+    {
+      "name": "copy",
+      "parent": "root"
+    },
+    {
+      "name": "spring",
+      "parent": "copy"
+    },
+    {
+      "name": "aim",
+      "parent": "root",
+      "length": 5
+    }
+  ],
+  "slots": [
+    {
+      "name": "guide",
+      "bone": "root",
+      "attachment": "line"
+    },
+    {
+      "name": "sprite",
+      "bone": "spring",
+      "attachment": "tile"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "guide": {
+          "line": {
+            "type": "path",
+            "vertexCount": 6,
+            "constantSpeed": false,
+            "lengths": [
+              12,
+              12
+            ],
+            "vertices": [
+              1,
+              1,
+              -4,
+              0,
+              1,
+              1,
+              1,
+              0,
+              0,
+              1,
+              1,
+              1,
+              4,
+              0,
+              1,
+              1,
+              1,
+              8,
+              0,
+              1,
+              1,
+              1,
+              12,
+              0,
+              1,
+              1,
+              1,
+              16,
+              0,
+              1
+            ]
+          }
+        },
+        "sprite": {
+          "tile": {
+            "width": 2,
+            "height": 2
+          }
+        }
+      }
+    }
+  ],
+  "constraints": [
+    {
+      "type": "path",
+      "name": "follow",
+      "slot": "guide",
+      "bones": [
+        "tip"
+      ],
+      "position": 0.5
+    },
+    {
+      "type": "transform",
+      "name": "copytip",
+      "source": "tip",
+      "bones": [
+        "copy"
+      ],
+      "properties": {
+        "x": {
+          "to": {
+            "x": {}
+          }
+        },
+        "y": {
+          "to": {
+            "y": {}
+          }
+        }
+      }
+    },
+    {
+      "type": "ik",
+      "name": "point",
+      "target": "copy",
+      "bones": [
+        "aim"
+      ]
+    },
+    {
+      "type": "physics",
+      "name": "lag",
+      "bone": "spring",
+      "x": 1,
+      "y": 1
+    }
+  ],
+  "animations": {
+    "move": {
+      "bones": {
+        "curve": {
+          "translatey": [
+            {},
+            {
+              "time": 1,
+              "value": 10
+            }
+          ]
+        }
+      },
+      "physics": {
+        "lag": {
+          "reset": [
+            {
+              "time": 0.75
+            }
+          ]
+        }
+      }
+    }
+  }
+}

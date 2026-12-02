@@ -15,8 +15,8 @@ mod can3;
 mod canvas;
 mod expression_semantics;
 pub use can3::{
-    encode_can3, encode_cubism, inspect_can3, inspect_cubism, Can3Artifact, Can3Options,
-    CubismArtifact, CubismOptions,
+    encode_can3, encode_cubism, inspect_can3, inspect_cubism, inspect_cubism_with_options,
+    Can3Artifact, Can3Options, CubismArtifact, CubismOptions,
 };
 mod export;
 mod schema;
@@ -58,6 +58,7 @@ impl Default for Cmo3Options {
 pub enum DiagnosticSeverity {
     Info,
     Loss,
+    Blocker,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,10 +73,20 @@ pub struct Cmo3Report {
     pub diagnostics: Vec<Cmo3Diagnostic>,
 }
 impl Cmo3Report {
+    pub fn conversion_issues(&self) -> impl Iterator<Item = &Cmo3Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.severity != DiagnosticSeverity::Info)
+    }
+    pub fn has_blocker(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == DiagnosticSeverity::Blocker)
+    }
     pub fn has_loss(&self) -> bool {
         self.diagnostics
             .iter()
-            .any(|d| d.severity == DiagnosticSeverity::Loss)
+            .any(|d| d.severity != DiagnosticSeverity::Info)
     }
 }
 

@@ -14,7 +14,7 @@ use zipzi_core::{
     },
     state::DocumentState,
 };
-fn id() -> String {
+pub(super) fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 fn xml(bytes: &[u8], workspace: usize) -> Result<String> {
@@ -85,6 +85,7 @@ pub fn read_with_budget(
     let mut clips = Vec::new();
     let mut step_budget = (workspace / 512).min(10_000_000);
     for scene in g.list(root, "_scenes")? {
+        let scene_id = g.guid(scene, "guid")?;
         let info = g.req(scene, "movieInfo")?;
         let fps: f32 = g.number(info, "fps")?;
         if !fps.is_finite() || fps <= 0. {
@@ -94,7 +95,10 @@ pub fn read_with_budget(
         let mut tracks = Vec::new();
         let mut events = Vec::new();
         let mut other_animation = false;
+        let mut expression_scene = false;
+        let mut expression_version_3 = false;
         let mut has_model = false;
+        let mut skeletal = None;
         let mut expression_operations = BTreeMap::new();
         for source in g.list(g.req(scene, "trackSourceSet")?, "_sources")? {
             if source.has_tag_name("CMvTrack_Group_Source") {
@@ -120,13 +124,20 @@ pub fn read_with_budget(
                 ));
             }
             if let Some(forms) = g.field(source, "formAnimationSet")? {
-                if !g.list(forms, "formMapOnGlobal")?.is_empty()
-                    || !g.list(forms, "formMapOnLocal")?.is_empty()
-                {
-                    return Err(invalid("CAN3 form animation is not supported"));
-                }
+                skeletal = super::form_animation::read(&g, forms, document, fps)?.map(|channels| {
+                    zipzi_core::skeleton::SkeletalMotion {
+                        binding_name: scene_id.clone(),
+                        channels: channels.into(),
+                    }
+                });
+                other_animation |= skeletal.is_some();
             }
             let step_settings = super::frame_step::Settings::read(&g, source)?;
+            if skeletal.is_some() && step_settings.active() {
+                return Err(invalid(
+                    "Model Frame Step with CAN3 Form Animation is not supported",
+                ));
+            }
             other_animation |= step_settings.active();
             let first_track = tracks.len();
             // Inspect all channels, including preview transforms not mapped to
@@ -248,6 +259,13 @@ pub fn read_with_budget(
             if let Some(effect) = g.field(source, "visualEffect")? {
                 for attr in g.list(effect, "attrList")? {
                     if g.runtime(attr)? == "opacity" {
+                        if let Some(options) = g.field(attr, "optionParam")? {
+                            expression_scene =
+                                g.optional(options, crate::expression_semantics::SCENE_KEY, false)?;
+                            expression_version_3 = g
+                                .field(options, crate::expression_semantics::EXP3_VERSION_KEY)?
+                                .is_some_and(|node| node.text() == Some("3"));
+                        }
                         let sequence = g.req(attr, "valueData")?;
                         if g.list(sequence, "points")?.is_empty()
                             && g.number::<f32>(sequence, "baseValue")? == 1.
@@ -295,7 +313,7 @@ pub fn read_with_budget(
         clips.push((
             MotionClip {
                 track_order: Vec::new(),
-                id: g.guid(scene, "guid")?,
+                id: scene_id,
                 name: g.text(scene, "sceneName")?,
                 duration: duration_frames / fps,
                 fps,
@@ -309,19 +327,28 @@ pub fn read_with_budget(
                 meta_extensions: Default::default(),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
-                skeletal: None,
+                skeletal,
             },
             other_animation,
+            expression_scene,
+            expression_version_3,
             expression_operations,
         ));
     }
     // The final freeze validates motions and the source scenes retained in expressions.
     let mut candidate = document.builder();
-    for (mut clip, other_animation, expression_operations) in clips {
+    for (
+        mut clip,
+        other_animation,
+        expression_scene,
+        expression_version_3,
+        expression_operations,
+    ) in clips
+    {
         clip.preserve_source_key_range();
         let edit = if !registered.contains(clip.id.as_str())
             && !other_animation
-            && is_expression_scene(&clip)
+            && is_expression_scene(&clip, expression_scene)
         {
             let mut expression = ExpressionAsset {
                 id: clip.id.clone(),
@@ -356,6 +383,11 @@ pub fn read_with_budget(
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
             };
+            if expression_version_3 {
+                expression
+                    .extensions
+                    .insert("Version".into(), serde_json::json!(3));
+            }
             expression.preserve_source_scene(&clip);
             candidate.create_expression(expression)
         } else {
@@ -431,12 +463,13 @@ fn motion_groups(g: &Graph<'_>, root: Node<'_>) -> Result<Vec<MotionGroup>> {
 // Duration and names do not classify scenes. One initial key is a static pose;
 // even an identical second key is authored animation and remains a motion.
 // Initial part visibility is scene setup, retained in source-scene metadata.
-fn is_expression_scene(clip: &MotionClip) -> bool {
+fn is_expression_scene(clip: &MotionClip, explicitly_marked: bool) -> bool {
     clip.events.is_empty()
-        && clip
-            .tracks
-            .iter()
-            .any(|track| matches!(track.target, MotionTrackTarget::Parameter { .. }))
+        && (explicitly_marked
+            || clip
+                .tracks
+                .iter()
+                .any(|track| matches!(track.target, MotionTrackTarget::Parameter { .. })))
         && clip
             .tracks
             .iter()

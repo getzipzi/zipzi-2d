@@ -181,7 +181,7 @@ pub fn export_expression3(
     document: &DocumentState,
     id: &str,
 ) -> Result<String, ExpressionProjectError> {
-    export_expression_entries(document, id, false)
+    export_expression_entries(document, id, ExpressionExport::Strict)
 }
 
 /// Explicitly export the same executable subset used by preview. Callers should
@@ -190,7 +190,7 @@ pub fn export_available_expression3(
     document: &DocumentState,
     id: &str,
 ) -> Result<String, ExpressionProjectError> {
-    export_expression_entries(document, id, true)
+    export_expression_entries(document, id, ExpressionExport::Available)
 }
 pub(crate) fn opaque_export_problems(
     document: &DocumentState,
@@ -212,10 +212,17 @@ pub(crate) fn opaque_export_problems(
     problems
 }
 
-fn export_expression_entries(
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ExpressionExport {
+    Strict,
+    Available,
+    RuntimePackage,
+}
+
+pub(crate) fn export_expression_entries(
     document: &DocumentState,
     id: &str,
-    available_only: bool,
+    mode: ExpressionExport,
 ) -> Result<String, ExpressionProjectError> {
     let asset = document
         .expression(id)
@@ -230,7 +237,10 @@ fn export_expression_entries(
     let projection = document
         .expression_projection(id)
         .map_err(|s| error(s.code, "$", s.message))?;
-    if available_only && !projection.disabled.is_empty() && asset.has_extensions() {
+    if mode == ExpressionExport::Available
+        && !projection.disabled.is_empty()
+        && asset.has_extensions()
+    {
         return Err(error(
             "OPAQUE_CONTENT_CHANGED",
             "$",
@@ -239,7 +249,8 @@ fn export_expression_entries(
     }
     let mut parameters = Vec::with_capacity(asset.entries.len());
     for (index, entry) in asset.entries.iter().enumerate() {
-        if available_only && projection.native_to_runtime[&entry.id].is_none() {
+        if mode == ExpressionExport::Available && projection.native_to_runtime[&entry.id].is_none()
+        {
             continue;
         }
         let runtime_id = match &entry.target {
@@ -260,6 +271,13 @@ fn export_expression_entries(
                     format!("$.Parameters[{index}].Id"),
                     format!("Entry {} has no parameter", entry.id),
                 ))
+            }
+            // Framework expressions can address virtual parameters by runtime ID.
+            ExpressionTarget::Unresolved { runtime_id }
+                if mode == ExpressionExport::RuntimePackage
+                    && document.parameter_by_runtime_id(runtime_id).is_none() =>
+            {
+                runtime_id.clone()
             }
             ExpressionTarget::Unresolved { runtime_id } => {
                 return Err(error(

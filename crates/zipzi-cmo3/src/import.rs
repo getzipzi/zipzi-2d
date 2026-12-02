@@ -2,6 +2,7 @@
 //! dependence on an adjacent runtime export is used to reconstruct the rig.
 mod animation;
 mod archive;
+mod form_animation;
 mod frame_step;
 mod graph;
 mod metadata;

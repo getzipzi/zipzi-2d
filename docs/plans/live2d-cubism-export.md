@@ -1,8 +1,39 @@
 # Live2D 运行时与 Cubism 工程导出
 
-2026-12-01 在 `codex/spine`、HEAD `7b4fa6be` 的工作树上核对。建议先修普通 Motion 的运行时播放顺序，为两种整包导出建立一致的骨骼阻断规则，同时单独修复已在 Cubism Editor 5.3 复现的模型几何偏差。独立 Mesh 的排序、顶点动画可随后按目标格式扩展。
+## 2026-12-02 实施与验收
 
-## 已复现的问题
+| 交付范围 | 结果 |
+| --- | --- |
+| motion3 | 按解析后的 Model、Parameter、PartOpacity 稳定分组。同组保留创建顺序。官方 Framework 对真实和虚拟 Part 参数、Pose 消费的对照通过。会改变不透明扩展语义的重排返回来源冲突。 |
+| 预检和发布 | Core 枚举模型依赖、全部动作轨和事件。单文件按所选对象检查，整包检查所有将发布的场景。原生骨架、不可表达的事件或混合轨会阻断发布。Editor 展示损失、默认严格，用户修改画布后按新设置复查。显式纹理寻址在 MOC3 中阻断，在 CMO3 中报告损失。 |
+| Mao 可编辑模型 | 修复 Rotation 子坐标单位和纹理输入变换。Cubism Editor 5.3 比较 15 个姿态、90,180 个顶点，最大误差 **0.011493 画布像素**，各姿态的绘制顺序全部一致。独立重建 6,012 个 UV，最大误差 **0.000720 纹理像素**。 |
+| Mao 运行时模型 | 官方 Core 在默认参数下比较原始和导出的 MOC3，6,012 个顶点的最大误差为 **0.031431 模型像素**，位于 `ArtMesh176` 第 0 号顶点。 |
+| CAN3 独立 Mesh | 支持根坐标空间内、落在场景帧上的阶梯排序及重置，以及按稳定顶点 ID 编址的线性局部偏移。偏移可与已有普通参数关键形叠加。混用同一 Mesh 的排序与变形、参数驱动排序、蒙皮、Glue 等未经验证的组合仍有预检阻断。Cubism 5.3 原生求值和另存后重开各检查了 62 个样本，排序和形状偏移均匹配。 |
+| MOC3 与 motion3 独立 Mesh | 保留硬阻断。官方 Framework 对两条 Motion 做交叉淡化时，候选隐藏参数在 0.75 秒到达 0.5，两个动画端点的顶点偏移均为零，输出仍偏出 **12 像素**。排序也在原生切换阈值前改变。 |
+
+复测 Mao 时，先构建官方探针，再让项目测试生成同一快照的模型和参考。CAN3 的原生另存测试使用新的输出路径。
+
+```sh
+cmake -S tools/validation/probes -B target/export-validation/framework \
+  -DCMAKE_BUILD_TYPE=Release -DZIPZI_CUBISM_ROOT="$PWD/third_party/CubismSdkForNative-5-r.5"
+cmake --build target/export-validation/framework --target zipzi_document_official_probe zipzi_framework_animation_cpu_probe
+ZIPZI_OFFICIAL_CORE_PROBE="$PWD/target/export-validation/framework/zipzi_document_official_probe" \
+  cargo test --locked -p zipzi-project --test mao_cubism -- --nocapture
+uv run --locked python tools/validation/check_cmo3.py --editor '/Applications/Live2D Cubism 5.3' \
+  --check-textures --expected-geometry target/mao-cubism-integration/expected-geometry.json target/mao-cubism-integration/editable/mao.cmo3
+ZIPZI_FRAMEWORK_ANIMATION_PROBE="$PWD/target/export-validation/framework/zipzi_framework_animation_cpu_probe" \
+  cargo test --locked -p zipzi-project --test motion_tests -- --ignored --nocapture
+cargo test --locked -p zipzi-cmo3 --test can3 independent_artmesh
+uv run --locked python tools/validation/check_cmo3.py --editor '/Applications/Live2D Cubism 5.3' \
+  --expected-animation target/cmo3-acceptance/forms/expected.json --resave-animation target/cmo3-acceptance/forms/saved.can3 \
+  target/cmo3-acceptance/forms/model.can3
+ZIPZI_FORM_ANIMATION_RESAVE="$PWD/target/cmo3-acceptance/forms/saved.can3" \
+  cargo test --locked -p zipzi-cmo3 --test can3 independent_artmesh
+```
+
+下方的基线取自 2026-12-01，在 `codex/spine`、HEAD `7b4fa6be` 的工作树上核对。建议先修普通 Motion 的运行时播放顺序，为两种整包导出建立一致的骨骼阻断规则，同时单独修复已在 Cubism Editor 5.3 复现的模型几何偏差。独立 Mesh 的排序、顶点动画可随后按目标格式扩展。
+
+## 实施前的复现记录
 
 | 用例 | 当前导出结果 | 用户可见的影响 |
 | --- | --- | --- |

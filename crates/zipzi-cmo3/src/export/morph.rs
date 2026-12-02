@@ -2,28 +2,65 @@
 //! Zipzi stores additive deltas. Keep that conversion independent of packaging.
 use super::*;
 
+pub(super) struct MorphDriver<'a> {
+    target: &'a str,
+    first: &'a BlendShapeBinding,
+    companion: Option<&'a BlendShapeBinding>,
+}
+
+/// A native Part morph has a single key grid and weight function, with draw
+/// order and offscreen appearance stored in the same CPartForm.
+pub(super) fn morph_drivers(doc: &DocumentState) -> (Vec<MorphDriver<'_>>, Vec<&str>) {
+    let mut drivers: Vec<MorphDriver<'_>> = Vec::new();
+    let mut indices: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut duplicates = Vec::new();
+    for id in doc.blend_binding_order() {
+        let binding = doc.blend_binding(id).unwrap();
+        let table = doc.blend_key_table(&binding.key_table_id).unwrap();
+        if !doc.blend_binding_active(binding) || table.keys[table.base_key_idx] != 0. {
+            continue;
+        }
+        let target = if binding.target_kind == BlendShapeTargetKind::Offscreen {
+            offscreen_owner(doc, &binding.target_id)
+        } else {
+            &binding.target_id
+        };
+        let index = indices
+            .entry((target, &table.parameter_id))
+            .or_insert(drivers.len());
+        if let Some(driver) = drivers.get_mut(*index) {
+            let first = driver.first;
+            use BlendShapeTargetKind::{Offscreen, Part};
+            if driver.companion.is_none()
+                && matches!(
+                    (first.target_kind, binding.target_kind),
+                    (Part, Offscreen) | (Offscreen, Part)
+                )
+                && first.constraint_ids == binding.constraint_ids
+                && doc.blend_key_table(&first.key_table_id).unwrap().keys == table.keys
+            {
+                driver.companion = Some(binding);
+            } else {
+                duplicates.push(id.as_str());
+            }
+        } else {
+            drivers.push(MorphDriver {
+                target,
+                first: binding,
+                companion: None,
+            });
+        }
+    }
+    (drivers, duplicates)
+}
+
 impl Exporter<'_> {
     pub(super) fn apply_morphs(&mut self) {
         let mut sets: HashMap<String, (Vec<N>, Vec<N>)> = HashMap::new();
-        let mut drivers = BTreeSet::new();
-        for id in self.doc.blend_binding_order() {
-            let binding = self.doc.blend_binding(id).unwrap();
+        for driver in morph_drivers(self.doc).0 {
+            let target = driver.target;
+            let binding = driver.first;
             let table = self.doc.blend_key_table(&binding.key_table_id).unwrap();
-            if table.keys[table.base_key_idx] != 0. {
-                continue;
-            }
-            let target = if binding.target_kind == BlendShapeTargetKind::Offscreen {
-                self.doc
-                    .offscreen(&binding.target_id)
-                    .unwrap()
-                    .part_id
-                    .as_str()
-            } else {
-                &binding.target_id
-            };
-            if !drivers.insert((target.to_string(), table.parameter_id.clone())) {
-                continue;
-            }
             let owner = self.source(target);
             let source = self.graph.get(&owner).clone();
             let pool = source.field_value("keyforms").unwrap();
@@ -63,71 +100,82 @@ impl Exporter<'_> {
                 form.attrs.remove("xs.id");
                 form.attrs.remove("xs.idx");
                 form.attrs.remove("xs.n");
-                match &binding.keyforms {
-                    DeltaKeyforms::Mesh(values) => {
-                        let delta = &values[slot];
-                        add_positions(
-                            &mut form,
-                            &delta
-                                .positions
-                                .iter()
-                                .map(|&p| {
-                                    self.source_delta(self.doc.mesh(target).unwrap().parent(), p)
-                                })
-                                .collect::<Vec<_>>(),
-                        );
-                        add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
-                        if let Some(order) = delta.draw_order {
-                            add_scalar(&mut form, "drawOrder", order);
+                for binding in std::iter::once(binding).chain(driver.companion) {
+                    match &binding.keyforms {
+                        DeltaKeyforms::Mesh(values) => {
+                            let delta = &values[slot];
+                            add_positions(
+                                &mut form,
+                                &delta
+                                    .positions
+                                    .iter()
+                                    .map(|&p| {
+                                        self.source_delta(
+                                            self.doc.mesh(target).unwrap().parent(),
+                                            p,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                            add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
+                            if let Some(order) = delta.draw_order {
+                                add_scalar(&mut form, "drawOrder", order);
+                            }
                         }
-                    }
-                    DeltaKeyforms::Warp(values) => {
-                        let delta = &values[slot];
-                        add_positions(
-                            &mut form,
-                            &delta
-                                .points
-                                .iter()
-                                .map(|&p| {
-                                    self.source_delta(
-                                        self.doc.transform(target).unwrap().parent(),
-                                        p,
-                                    )
-                                })
-                                .collect::<Vec<_>>(),
-                        );
-                        add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
-                    }
-                    DeltaKeyforms::Rotation(values) => {
-                        let delta = &values[slot];
-                        let transform = self.doc.transform(target).unwrap();
-                        if let Some(origin) = delta.origin {
-                            let origin = self.source_delta(transform.parent(), origin);
-                            add_attr(&mut form, "originX", origin.x);
-                            add_attr(&mut form, "originY", origin.y);
+                        DeltaKeyforms::Warp(values) => {
+                            let delta = &values[slot];
+                            add_positions(
+                                &mut form,
+                                &delta
+                                    .points
+                                    .iter()
+                                    .map(|&p| {
+                                        self.source_delta(
+                                            self.doc.transform(target).unwrap().parent(),
+                                            p,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                            add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
                         }
-                        if let Some(angle) = delta.angle {
-                            add_attr(&mut form, "angle", self.rotation_sign() * angle);
+                        DeltaKeyforms::Rotation(values) => {
+                            let delta = &values[slot];
+                            let transform = self.doc.transform(target).unwrap();
+                            if let Some(origin) = delta.origin {
+                                let origin = self.source_delta(transform.parent(), origin);
+                                add_attr(&mut form, "originX", origin.x);
+                                add_attr(&mut form, "originY", origin.y);
+                            }
+                            if let Some(angle) = delta.angle {
+                                add_attr(&mut form, "angle", self.rotation_sign() * angle);
+                            }
+                            if let Some(scale) = delta.scale {
+                                add_attr(
+                                    &mut form,
+                                    "scale",
+                                    scale / self.local_scale_units[target],
+                                );
+                            }
+                            add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
                         }
-                        if let Some(scale) = delta.scale {
-                            add_attr(&mut form, "scale", scale / transform.rotation_scale_unit());
+                        DeltaKeyforms::Part(values) => {
+                            add_scalar(&mut form, "drawOrder", values[slot].draw_order)
                         }
-                        add_appearance(&mut form, delta.opacity, delta.multiply, delta.screen);
-                    }
-                    DeltaKeyforms::Part(values) => {
-                        add_scalar(&mut form, "drawOrder", values[slot].draw_order)
-                    }
-                    DeltaKeyforms::Glue(values) => {
-                        add_scalar(&mut form, "intensity", values[slot].intensity)
-                    }
-                    DeltaKeyforms::Offscreen(values) => {
-                        let delta = &values[slot];
-                        add_appearance(
-                            &mut form,
-                            Some(delta.opacity),
-                            delta.multiply,
-                            delta.screen,
-                        );
+                        DeltaKeyforms::Glue(values) => {
+                            add_scalar(&mut form, "intensity", values[slot].intensity)
+                        }
+                        DeltaKeyforms::Offscreen(values) => {
+                            let delta = &values[slot];
+                            add_appearance(
+                                &mut form,
+                                Some(delta.opacity),
+                                delta
+                                    .multiply
+                                    .map(|channels| channels.map(|value| value - 1.)),
+                                delta.screen,
+                            );
+                        }
                     }
                 }
                 new_forms.push(self.graph.add(form));

@@ -135,8 +135,10 @@ impl Model<'_> {
                         e.sound = reference.clone();
                     }
                 }
-                if changed(&c.settings.user_data) {
-                    c.settings.user_data = reference;
+                for r in [&mut c.settings.user_data, &mut c.settings.motion_sync] {
+                    if changed(r) {
+                        *r = reference.clone();
+                    }
                 }
                 c.attachments.retain(|a| a.id != id);
             }

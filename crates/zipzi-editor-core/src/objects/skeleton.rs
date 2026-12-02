@@ -1,6 +1,6 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use zipzi_core::skeleton::{Bone, BoneWorld, PreparedRig, Skeleton};
 use zipzi_core::state::DocumentState;
 
@@ -211,6 +211,7 @@ mod tests {
             globals: vec![],
             setup: Default::default(),
             skin_required: false,
+            legacy_spine_42: false,
         });
         let source = DocumentState::from_owned(OwnedDocument {
             id: id(1),

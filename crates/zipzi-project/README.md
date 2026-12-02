@@ -21,6 +21,13 @@ a layered raster snapshot of the default parameter pose from captured resources,
 using the document export bounds and atomic file replacement. Project no longer contains
 DocumentSession or DocumentStore; the caller decides when to publish an import.
 
+Model3 import keeps diagnostics for sidecar IDs absent from the MOC. A loaded
+sidecar with a virtual parameter or Part ID counts as a complete resource.
+Runtime packages preserve those IDs in expression and motion tracks and in CDI
+Part labels. Physics outputs imported with an empty destination stay editable
+in native projects. Runtime export lists their native IDs in
+`unassigned_physics_outputs` in the report and emits the assigned channels.
+
 Focused checks:
 
 ```sh
@@ -58,10 +65,10 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39 and 41 through 44. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 39 and 41 through 46. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v44. New Spine imports store the two Bézier controls for each curved
+Save As atomically write document v46. MotionSync references and captured settings files survive native save and runtime package publication. New Spine imports store the two Bézier controls for each curved
 channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 Mesh fields formerly inside `properties`

@@ -21,6 +21,35 @@ fn key(n: u32, time: f32, value: f32) -> MotionKey {
 mod frame_step;
 
 #[test]
+fn empty_expression_reopens_alongside_a_motion_with_the_same_name() {
+    let (base, _) = fixture();
+    let clip = make_clip();
+    let expression_id = uuid(300);
+    let document = prepare(&base, |draft| {
+        draft.create_authored_motion(clip.clone())?;
+        draft.create_expression(ExpressionAsset {
+            id: expression_id.clone(),
+            name: clip.name.clone(),
+            file_type: Some("Live2D Expression".into()),
+            fade_in: None,
+            fade_out: None,
+            entries: Vec::new(),
+            extensions: [("Version".into(), serde_json::json!(3))].into(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })
+    });
+    let artifact = encode_can3(&document, &Can3Options::default()).unwrap();
+    let result = import_animation(&artifact.bytes, &base).unwrap();
+    assert_eq!(result.motion_order(), [clip.id]);
+    assert_eq!(result.expression_order(), [expression_id.clone()]);
+    let expression = result.expression(&expression_id).unwrap();
+    assert!(expression.entries.is_empty());
+    assert!(expression.has_exp3_version_marker());
+    assert!(!expression.has_extensions());
+}
+
+#[test]
 fn automatic_time_grid_preserves_millisecond_rounded_beziers_at_sixty_fps() {
     let (mut doc, _) = fixture();
     let mut clip = make_clip();
@@ -1167,4 +1196,171 @@ fn baking_keeps_exact_curves_and_still_rejects_unsupported_targets() {
         ),
         Err(Cmo3Error::Unsupported(_))
     ));
+}
+
+#[test]
+fn independent_artmesh_order_reset_and_vertex_offsets_roundtrip_as_editable_forms() {
+    use zipzi_core::skeleton::*;
+    let (doc, png) = fixture();
+    let copy_id = uuid(250);
+    let mut copy = doc.mesh(MESH).unwrap().clone();
+    copy.id = copy_id.clone();
+    copy.runtime_id = "Overlay".into();
+    copy.name = "Overlay".into();
+    copy.draw_order = Some(7.);
+    let base = prepare(&doc, |b| b.create_mesh(copy));
+    let mut clip = make_clip();
+    let orders = [(0.5, Some(40)), (0.8, None)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (time, order))| DrawOrderKey {
+            id: uuid(260 + i as u32),
+            time,
+            values: Default::default(),
+            mesh_values: order.map(|v| (copy_id.clone(), v)).into_iter().collect(),
+        })
+        .collect::<Vec<_>>();
+    let deform = [(0., 0.), (1., 12.)]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (time, x))| DeformKey {
+            id: uuid(270 + n as u32),
+            time,
+            offset: 0,
+            values: Default::default(),
+            interpolation: None,
+            influence_offsets: None,
+            vertex_offsets: Some(
+                vec![MeshVertexOffset {
+                    vertex_id: 7,
+                    offset: Vec2::new(x, 0.),
+                }]
+                .into(),
+            ),
+        })
+        .collect::<Vec<_>>();
+    clip.skeletal = Some(SkeletalMotion {
+        binding_name: clip.name.clone(),
+        channels: SkeletalChannels {
+            draw_order: SkeletalKeyTrack {
+                id: uuid(255),
+                keys: orders.into(),
+            },
+            deforms: [(
+                MESH.into(),
+                SkeletalKeyTrack {
+                    id: uuid(256),
+                    keys: deform.into(),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        }
+        .into(),
+    });
+    let animated = prepare(&base, |b| b.create_motion(clip.clone()));
+    let options = CubismOptions::default();
+    let pair = encode_cubism(&animated, &|_: &AssetRecord| Ok(png.clone()), &options).unwrap();
+    let verify = |bytes: &[u8]| {
+        let returned = import_animation(bytes, &base).unwrap();
+        let channels = &returned
+            .motion(&clip.id)
+            .unwrap()
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels;
+        assert_eq!(channels.draw_order.keys[1].mesh_values[&copy_id], 40);
+        assert!(channels.draw_order.keys[2].mesh_values.is_empty());
+        let last = &channels.deforms[MESH].keys[1];
+        assert_eq!(last.vertex_offsets.as_ref().unwrap()[0].vertex_id, 7);
+        assert_eq!(
+            last.vertex_offsets.as_ref().unwrap()[0].offset,
+            Vec2::new(12., 0.)
+        );
+    };
+    verify(&pair.can3.bytes);
+    let target =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/cmo3-acceptance/forms");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join(&pair.model_file_name), pair.cmo3.bytes).unwrap();
+    std::fs::write(target.join(&pair.animation_file_name), pair.can3.bytes).unwrap();
+    let samples = |order: bool| {
+        (0..=30)
+            .map(|frame| {
+                serde_json::json!({
+                    "frame":frame, "order": if order && (15..24).contains(&frame) {33} else {0},
+                    "positions":[0.,0.,if order {0.} else {12.*f64::from(frame)/30.},0.,0.,0.]
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = serde_json::json!([{"name":clip.name, "fps":30,"tracks":[],"forms":[
+        {"attribute":"live2DFormEdit_Overlay","samples":samples(true)},
+        {"attribute":"live2DFormEdit_ArtMesh","samples":samples(false)}
+    ]}]);
+    std::fs::write(target.join("expected.json"), expected.to_string()).unwrap();
+    if let Some(path) = std::env::var_os("ZIPZI_FORM_ANIMATION_RESAVE") {
+        verify(&std::fs::read(path).unwrap());
+    }
+}
+
+#[test]
+fn two_scenes_with_animated_forms_keep_independent_bindings() {
+    use zipzi_core::skeleton::*;
+    let (base, _) = fixture();
+    let mut builder = base.builder();
+    for n in [300, 400] {
+        let mut clip = make_clip();
+        clip.id = uuid(n);
+        clip.name = format!("Scene {n}");
+        clip.events.clear();
+        clip.skeletal = Some(SkeletalMotion {
+            binding_name: clip.name.clone(),
+            channels: SkeletalChannels {
+                deforms: [(
+                    MESH.into(),
+                    SkeletalKeyTrack {
+                        id: uuid(n + 1),
+                        keys: vec![DeformKey {
+                            id: uuid(n + 2),
+                            time: 0.,
+                            offset: 0,
+                            values: Default::default(),
+                            interpolation: None,
+                            influence_offsets: None,
+                            vertex_offsets: Some(
+                                vec![MeshVertexOffset {
+                                    vertex_id: 7,
+                                    offset: Vec2::new(n as f32, 0.),
+                                }]
+                                .into(),
+                            ),
+                        }]
+                        .into(),
+                    },
+                )]
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+        });
+        builder.create_motion(clip).unwrap();
+    }
+    let encoded = encode_can3(&builder.freeze().unwrap().state, &Default::default()).unwrap();
+    let reopened = import_animation(&encoded.bytes, &base).unwrap();
+    for n in [300, 400] {
+        let clip = reopened.motion(&uuid(n)).unwrap();
+        let motion = clip.skeletal.as_ref().unwrap();
+        assert_eq!(motion.binding_name, clip.id);
+        assert_eq!(
+            motion.channels.deforms[MESH].keys[0]
+                .vertex_offsets
+                .as_ref()
+                .unwrap()[0]
+                .offset
+                .x,
+            n as f32
+        );
+    }
 }

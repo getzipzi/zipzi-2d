@@ -215,6 +215,9 @@ pub struct RigConstraint {
     pub setup: BTreeMap<ConstraintChannel, f32>,
     /// Enable the solver only when a selected skin activates this constraint.
     pub skin_required: bool,
+    /// Preserve Spine 4.2 applied-local recovery for a world transform constraint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_spine_42: bool,
 }
 
 /// How a path constraint converts its spacing channel into travel distances.

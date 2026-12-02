@@ -1,20 +1,10 @@
 // Local acceptance oracle. Run through the ignored spine_skinning tests with Node 24+.
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { stripTypeScriptTypes } from "node:module";
+import { loadRuntime } from "./spine_runtime.mjs";
 
 const [sourceFile, atlasFile, clip, timesJSON, outputDir] = process.argv.slice(2);
-const runtime = path.resolve("third_party/spine-runtimes/spine-ts/spine-core/src");
-const compiled = path.join(outputDir, "spine-ts");
-fs.mkdirSync(compiled);
-fs.writeFileSync(path.join(compiled, "package.json"), '{"type":"module"}');
-for (const file of fs.readdirSync(runtime, { recursive: true }).filter(f => f.endsWith(".ts"))) {
-    const output = path.join(compiled, file.replace(/\.ts$/, ".js"));
-    fs.mkdirSync(path.dirname(output), { recursive: true });
-    fs.writeFileSync(output, stripTypeScriptTypes(fs.readFileSync(path.join(runtime, file), "utf8"), { mode: "transform" }));
-}
-const api = await import(pathToFileURL(path.join(compiled, "index.js")));
+const api = await loadRuntime(outputDir);
 const atlas = new api.TextureAtlas(fs.readFileSync(atlasFile, "utf8"));
 const data = new api.SkeletonJson(new api.AtlasAttachmentLoader(atlas)).readSkeletonData(JSON.parse(fs.readFileSync(sourceFile, "utf8")));
 const skeleton = new api.Skeleton(data);

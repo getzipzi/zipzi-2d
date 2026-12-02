@@ -4,8 +4,8 @@ use crate::geometry::validate_positions;
 use crate::types::{Status, Vec2};
 
 pub use zipzi_contract::evaluation::{
-    Drawable, DrawableFrame, EvaluatedDeformer, EvaluatedParameter, OffscreenFrame, PreviewValues,
-    RenderCommand,
+    Drawable, DrawableFrame, EvaluatedDeformer, EvaluatedParameter, OffscreenFrame, PolygonClip,
+    PreviewValues, RenderCommand,
 };
 
 pub trait DrawableFrameBounds {

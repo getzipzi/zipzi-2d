@@ -5,7 +5,7 @@ use zipzi_live2d::exp3::{
 
 #[test]
 fn expression_wire_preserves_defaults_and_extensions() {
-    let input = r#"{"Type":"Live2D Expression","Parameters":[{"Id":"ParamX","Value":0.75},{"Id":"ParamY","Value":-1,"Blend":"Overwrite","Note":"眉"}],"Future":{"Enabled":true}}"#;
+    let input = r#"{"Type":"Live2D Expression","Version":3,"Parameters":[{"Id":"ParamX","Value":0.75},{"Id":"ParamY","Value":-1,"Blend":"Overwrite","Note":"眉"}],"Future":{"Enabled":true}}"#;
     let decoded = decode_exp3(input).unwrap();
     assert_eq!(decoded.fade_in, None);
     assert_eq!(decoded.parameters.as_ref().unwrap()[0].blend, None);
@@ -41,6 +41,8 @@ fn expression_writer_expands_exponents_and_rejects_unsupported_extensions() {
     assert_eq!(encode_exp3(&expression).unwrap_err().path, "$.Future.Gain");
     let imported = decode_exp3(r#"{"Future":{"Gain":0.5}}"#).unwrap();
     assert_eq!(imported.extensions["Future"]["Gain"], 0.5);
+    let future = decode_exp3(r#"{"Version":4}"#).unwrap();
+    assert_eq!(encode_exp3(&future).unwrap_err().path, "$.Version");
 }
 
 #[test]

@@ -1,10 +1,7 @@
 //! Immutable, inspectable package bytes and references, prepared before publication.
 use super::{validate_package_paths, RuntimeValidation};
 
-use crate::{
-    export_cdi3, export_expression3, export_motion3_with_summary, export_physics3, export_pose3,
-    MotionExportLimits,
-};
+use crate::{export_cdi3, export_motion3_with_summary, export_pose3, MotionExportLimits};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -167,6 +164,59 @@ pub struct ExportPlan {
     source: zipzi_core::state::ContentId,
 }
 impl ExportPlan {
+    pub(crate) fn from_spine(
+        doc: &DocumentState,
+        resources: &crate::ResourceView,
+        protected_paths: &[PathBuf],
+        export: &zipzi_spine::export::SpineExport,
+    ) -> Result<Self, Status> {
+        let mut files = BTreeMap::new();
+        let mut add = |name: &str, kind, bytes: Vec<u8>| {
+            let sha256 = crate::content_sha256(&bytes);
+            files.insert(
+                name.to_owned(),
+                ExportFile {
+                    kind,
+                    bytes,
+                    sha256,
+                },
+            );
+        };
+        add(
+            "skeleton.json",
+            ExportFileKind::Model,
+            export.skeleton.as_bytes().to_vec(),
+        );
+        add(
+            "skeleton.atlas",
+            ExportFileKind::Attachment,
+            export.atlas.as_bytes().to_vec(),
+        );
+        let mut references = Vec::new();
+        for (filename, id) in &export.images {
+            let asset = doc.asset(id).expect("export planned a frozen image");
+            let (png, sha256) = resources.asset_image(asset)?.encoded_png()?;
+            files.insert(
+                filename.clone(),
+                ExportFile {
+                    kind: ExportFileKind::Texture,
+                    bytes: png.to_vec(),
+                    sha256,
+                },
+            );
+            references.push(PackageReference {
+                from: "skeleton.atlas".into(),
+                to: filename.clone(),
+            });
+        }
+        Ok(Self {
+            files,
+            report: serde_json::json!({"format":export.format,"playback":export.playback}),
+            source_paths: protected_paths.to_vec(),
+            references,
+            source: doc.content_id(),
+        })
+    }
     pub fn report(&self) -> &Value {
         &self.report
     }
@@ -188,14 +238,18 @@ pub fn build_export_plan(
     build_export_plan_with(doc, &[], &|asset| resources.read_asset(asset))
 }
 
-pub fn build_export_plan_with(
-    doc: &DocumentState,
-    protected_paths: &[PathBuf],
-    read: &dyn Fn(&zipzi_core::state::AssetRecord) -> Result<crate::AssetData, Status>,
-) -> Result<ExportPlan, Status> {
-    let motion_limits = MotionExportLimits::default();
-    crate::preflight_motion_exports(doc, &motion_limits)
-        .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)))?;
+pub(crate) fn check_runtime_export(doc: &DocumentState) -> Result<usize, Status> {
+    let clips = crate::preflight_motion_exports(doc, &MotionExportLimits::default())
+        .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)));
+    let model = zipzi_moc3::check_native_model(doc);
+    let estimate = match (clips, model) {
+        (Ok(estimate), Ok(())) => Ok(estimate.estimated_workspace_bytes),
+        (Err(mut e), Err(m)) => {
+            e.message.push_str(&format!("\n{} · {}", m.code, m.message));
+            Err(e)
+        }
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    }?;
     if !doc.missing_attachments().is_empty() {
         return Err(Status::error(
             "MISSING_PACKAGE_ATTACHMENT",
@@ -213,7 +267,11 @@ pub fn build_export_plan_with(
     for reference in doc
         .motion_registrations()
         .filter_map(|e| e.sound.as_ref())
-        .chain(doc.model3_settings().user_data.iter())
+        .chain(
+            doc.model3_settings()
+                .runtime_attachment_refs()
+                .map(|(_, reference)| reference),
+        )
     {
         if !doc.attachment_available(reference) {
             return Err(Status::error(
@@ -223,6 +281,15 @@ pub fn build_export_plan_with(
             ));
         }
     }
+    Ok(estimate)
+}
+
+pub fn build_export_plan_with(
+    doc: &DocumentState,
+    protected_paths: &[PathBuf],
+    read: &dyn Fn(&zipzi_core::state::AssetRecord) -> Result<crate::AssetData, Status>,
+) -> Result<ExportPlan, Status> {
+    check_runtime_export(doc)?;
     let artifact = encode_moc3(doc)?;
     let cdi_json = export_cdi3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
@@ -234,9 +301,12 @@ pub fn build_export_plan_with(
     let mut expressions = Vec::new();
     for id in doc.expression_order() {
         let asset = doc.expression(id).expect("ordered expression exists");
-        let content = export_expression3(doc, id).map_err(|error| {
-            Status::error(error.code, format!("{}: {}", error.path, error.message))
-        })?;
+        let content = crate::expression::export_expression_entries(
+            doc,
+            id,
+            crate::expression::ExpressionExport::RuntimePackage,
+        )
+        .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
         expressions.push((
             asset_filename("expressions", &asset.name, id, "exp3.json", &mut used_paths),
             asset.name.clone(),
@@ -249,9 +319,10 @@ pub fn build_export_plan_with(
     let mut motion_total = crate::MotionExportSummary::default();
     for id in doc.motion_order() {
         let clip = doc.motion(id).expect("ordered motion exists");
-        let exported = export_motion3_with_summary(doc, id, &motion_limits).map_err(|error| {
-            Status::error(error.code, format!("{}: {}", error.path, error.message))
-        })?;
+        let exported = export_motion3_with_summary(doc, id, &MotionExportLimits::default())
+            .map_err(|error| {
+                Status::error(error.code, format!("{}: {}", error.path, error.message))
+            })?;
         motion_total.auto_smooth_segments += exported.summary.auto_smooth_segments;
         motion_total.frame_step_intervals += exported.summary.frame_step_intervals;
         motion_total.output_segments += exported.summary.output_segments;
@@ -268,7 +339,7 @@ pub fn build_export_plan_with(
         .collect();
     let pose = export_pose3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
-    let physics = export_physics3(doc)
+    let (physics, unassigned_physics_outputs) = crate::physics::export_physics_with_omissions(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
     let mut model3: Value = serde_json::from_str(&artifact.model3_json)
         .map_err(|error| Status::error("INVALID_MODEL3_JSON", error.to_string()))?;
@@ -345,13 +416,13 @@ pub fn build_export_plan_with(
     for (key, value) in crate::model3::export_settings(doc)? {
         model3[key] = value;
     }
-    if let Some(path) = &doc.model3_settings().user_data {
-        model3["FileReferences"]["UserData"] =
-            Value::String(doc.attachment_path(path).unwrap().to_string());
-    }
     let mut referenced = std::collections::HashSet::new();
-    if let Some(path) = &doc.model3_settings().user_data {
-        referenced.insert(doc.attachment_path(path).unwrap());
+    for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
+        let path = doc
+            .attachment_path(reference)
+            .expect("checked attachment reference");
+        model3["FileReferences"][kind] = Value::String(path.to_owned());
+        referenced.insert(path);
     }
     for group in doc.motion_groups() {
         for entry in &group.entries {
@@ -394,23 +465,19 @@ pub fn build_export_plan_with(
         if !zipzi_core::document::valid_attachment_path(path) || reserved.contains(*path) {
             return Err(Status::error("ATTACHMENT_PATH_COLLISION", *path));
         }
-        let attachment = managed
+    }
+    for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
+        let path = doc
+            .attachment_path(reference)
+            .expect("checked attachment reference");
+        let bytes = managed
             .get(path)
-            .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", *path))?;
-        if doc
-            .model3_settings()
-            .user_data
-            .as_ref()
-            .and_then(|r| doc.attachment_path(r))
-            == Some(*path)
-        {
-            crate::model3::validate_user_data(
-                doc,
-                attachment
-                    .bytes
-                    .as_ref()
-                    .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", *path))?,
-            )?;
+            .and_then(|attachment| attachment.bytes.as_deref())
+            .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", path))?;
+        match kind {
+            "UserData" => crate::model3::validate_user_data(doc, bytes)?,
+            "MotionSync" => crate::model3::validate_motion_sync(bytes, path)?,
+            _ => unreachable!("known model3 attachment"),
         }
     }
     let model3_json = serde_json::to_string_pretty(&model3)
@@ -446,6 +513,7 @@ pub fn build_export_plan_with(
         "motions": motions.iter().map(|(path, name, _)| serde_json::json!({"path": path, "name": name})).collect::<Vec<_>>(),
         "motion_baking": motion_summaries,
         "motion_baking_notices": motion_notices,
+        "unassigned_physics_outputs": unassigned_physics_outputs,
         "moc_version": moc_version,
 
         "package_reference_validation": "passed",
@@ -549,7 +617,14 @@ pub fn build_export_plan_with(
 fn model_references(model: &Value) -> Result<Vec<PackageReference>, Status> {
     let refs = &model["FileReferences"];
     let mut targets = Vec::new();
-    for key in ["Moc", "DisplayInfo", "Physics", "Pose", "UserData"] {
+    for key in [
+        "Moc",
+        "DisplayInfo",
+        "Physics",
+        "Pose",
+        "UserData",
+        "MotionSync",
+    ] {
         if let Some(value) = refs.get(key) {
             targets.push(value);
         }

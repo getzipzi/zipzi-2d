@@ -209,6 +209,7 @@ class Model3Settings(Value):
     fields.
     source_runtime_ids: Provenance is needed only for opaque metadata and unmanaged IDs inside UserData.
     source_content: Preserved opaque imported model3 source metadata; None means none was retained.
+    motion_sync: Optional model3 MotionSync settings attachment.
     """
     _type = 'Model3Settings'
     groups: tuple[ModelParameterGroup, ...] | None = None
@@ -218,6 +219,7 @@ class Model3Settings(Value):
     extensions: Mapping[str, object]
     source_runtime_ids: Mapping[str, str] | None = None
     source_content: str | None = None
+    motion_sync: resources.AttachmentRef | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ModelHitArea(Value):

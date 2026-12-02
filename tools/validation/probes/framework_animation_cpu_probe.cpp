@@ -263,7 +263,8 @@ int main(int argc, char** argv) {
             std::cout << "]}\n";
             return 0;
         }
-        if (argc == 4 && std::string(argv[1]) == "--motion-curve") {
+        const bool overlay = argc == 5 && std::string(argv[1]) == "--motion-overlay";
+        if (overlay || (argc == 4 && std::string(argv[1]) == "--motion-curve")) {
             auto mocBytes = read_file(argv[2]);
             auto motionBytes = read_file(argv[3]);
             Allocator allocator;
@@ -276,6 +277,12 @@ int main(int argc, char** argv) {
                 Csm::CubismMotion::Create(motionBytes.data(), motionBytes.size(), nullptr, nullptr, true),
                 &Csm::ACubismMotion::Delete);
             if (!model || !motion) throw std::runtime_error("Framework rejected curve motion");
+            std::unique_ptr<Csm::CubismMotion, void(*)(Csm::ACubismMotion*)> incoming(nullptr, &Csm::ACubismMotion::Delete);
+            if (overlay) {
+                auto bytes = read_file(argv[4]);
+                incoming.reset(Csm::CubismMotion::Create(bytes.data(), bytes.size(), nullptr, nullptr, true));
+                if (!incoming) throw std::runtime_error("Framework rejected incoming motion");
+            }
             Csm::CubismMotionManager manager;
             manager.StartMotionPriority(motion.get(), false, 1);
             std::cout << std::setprecision(9) << "{\"samples\":[";
@@ -283,6 +290,7 @@ int main(int argc, char** argv) {
             for (int index = 0; index <= 8; ++index) {
                 float dt = index == 0 ? 0.0f : 0.125f;
                 time += dt;
+                if (overlay && index == 4) manager.StartMotionPriority(incoming.get(), false, 2);
                 model->SetParameterValue(0, 0.0f);
                 manager.UpdateMotion(model.get(), dt);
                 if (index > 0) std::cout << ',';
@@ -290,6 +298,13 @@ int main(int argc, char** argv) {
                 value(time);
                 std::cout << ",\"param_x\":";
                 value(model->GetParameterValue(0));
+                if (overlay) {
+                    model->Update();
+                    if (model->GetDrawableCount() < 2) throw std::runtime_error("Expected two drawables");
+                    std::cout << ",\"vertex_x\":";
+                    value(model->GetDrawableVertices(0)[0] * model->GetPixelsPerUnit());
+                    std::cout << ",\"order\":[" << model->GetRenderOrders()[0] << "," << model->GetRenderOrders()[1] << "]";
+                }
                 std::cout << '}';
             }
             std::cout << "]}\n";

@@ -1,7 +1,7 @@
 use super::*;
 use crate::skeleton::{
-    AttachmentSequence, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord, SkinSettings,
-    Slot, SlotMember,
+    AttachmentSequence, ControlKind, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord,
+    SkinSettings, Slot, SlotMember,
 };
 use std::collections::HashSet;
 
@@ -310,6 +310,9 @@ impl DocumentBuilder {
                         constraint.kind,
                         crate::skeleton::ConstraintKind::Path { .. }
                     ) && constraint.target == id
+                })
+                || rig.members().filter_map(|member| member.control()).any(|shape| {
+                    matches!(&shape.kind, ControlKind::Clipping { end_slot: Some(end), .. } if end == id)
                 })
                 || model.skeletal_motions().any(|motion| {
                     motion
@@ -786,7 +789,7 @@ fn validate_control_shape(id: &str, shape: &ControlShape) -> Result<(), Status> 
     use crate::skeleton::ControlKind;
     let valid = match shape.kind {
         ControlKind::Point { rotation } => shape.vertices.len() == 1 && rotation.is_finite(),
-        ControlKind::BoundingBox => shape.vertices.len() >= 3,
+        ControlKind::BoundingBox | ControlKind::Clipping { .. } => shape.vertices.len() >= 3,
         ControlKind::Path { .. } => true, // Path segments are validated by the constraint compiler.
     };
     if valid {

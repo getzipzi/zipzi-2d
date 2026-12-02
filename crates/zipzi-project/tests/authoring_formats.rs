@@ -59,6 +59,32 @@ fn captured(input: &ImportedProject) {
 }
 
 #[test]
+fn runtime_preflight_and_publication_report_the_same_missing_mesh_texture() {
+    let (state, resources) = model();
+    let mut mesh = state.mesh(&id(3)).unwrap().clone();
+    mesh.texture_asset_id = SceneReference::Unresolved {
+        runtime_id: "missing".into(),
+    };
+    let mut edit = state.builder();
+    edit.replace_mesh(mesh).unwrap();
+    let state = edit.freeze().unwrap().state;
+    let snapshot = TransferSnapshot::new(state, resources, vec![]).unwrap();
+    let err = snapshot
+        .check_export(TransferFormat::Runtime, false)
+        .unwrap_err();
+    assert_eq!(err.code, "SCENE_NEEDS_CONFIGURATION");
+    assert!(err.message.contains(&id(3)));
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("runtime");
+    let publish = snapshot
+        .publish(TransferFormat::Runtime, &target)
+        .unwrap_err();
+    assert_eq!(publish.code, err.code);
+    assert_eq!(publish.message, err.message);
+    assert!(!target.exists());
+}
+
+#[test]
 fn curve_baking_is_reported_without_changing_authoring_and_limits_precede_publication() {
     use zipzi_core::document::{MotionCurve, MotionFrameStep};
     let (state, resources) = model();

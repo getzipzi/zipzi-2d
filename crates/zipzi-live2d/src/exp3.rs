@@ -132,6 +132,11 @@ fn check_extensions(
         if writer {
             check_text(key, &field)?;
         }
+        // Cubism-generated exp3 files can include this top-level version marker.
+        // It stays in extensions so documents imported before this change keep it.
+        if path == "$" && key == "Version" && value.as_u64() == Some(3) {
+            continue;
+        }
         check_extension_value(value, &field, writer)?;
     }
     Ok(())

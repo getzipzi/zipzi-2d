@@ -17,6 +17,9 @@ struct Resource {
 }
 
 impl ImageResource {
+    pub(crate) fn png_size_bound(&self) -> usize {
+        self.0.image.png_size_bound()
+    }
     pub(crate) fn encoded_png(&self) -> Result<(Arc<[u8]>, String), Status> {
         self.0.image.encoded_png()
     }
@@ -170,7 +173,7 @@ impl ResourceView {
         Ok(self.asset_image(asset)?.texture())
     }
 
-    fn asset_image(
+    pub(crate) fn asset_image(
         &self,
         asset: &zipzi_core::state::AssetRecord,
     ) -> Result<&ImageResource, Status> {

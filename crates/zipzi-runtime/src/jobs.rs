@@ -299,6 +299,9 @@ impl Work {
                         zipzi_contract::kernel_tasks::ExportFormat::Runtime => {
                             zipzi_project::TransferFormat::Runtime
                         }
+                        zipzi_contract::kernel_tasks::ExportFormat::Spine => {
+                            zipzi_project::TransferFormat::Spine
+                        }
                         zipzi_contract::kernel_tasks::ExportFormat::Cubism => {
                             zipzi_project::TransferFormat::Cubism
                         }

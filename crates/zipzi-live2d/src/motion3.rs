@@ -407,28 +407,8 @@ fn validate(motion: &Motion3, writer: bool) -> Result<(), Motion3Error> {
                 "curve endpoint exceeds duration",
             ));
         }
-        if motion.meta.restricted_beziers {
-            let mut previous = curve.initial.time;
-            for segment in &curve.segments {
-                let end = segment.end().time;
-                if let MotionSegment::Bezier {
-                    control1, control2, ..
-                } = segment
-                {
-                    if !(previous <= control1.time
-                        && control1.time <= control2.time
-                        && control2.time <= end)
-                    {
-                        return Err(error(
-                            "INVALID_RESTRICTED_BEZIER",
-                            format!("$.Curves[{index}].Segments"),
-                            "restricted Bezier control times must be ordered within the segment",
-                        ));
-                    }
-                }
-                previous = end;
-            }
-        }
+        // Restricted Béziers derive playback time from the segment endpoints.
+        // decode_curve validates finite handles and strictly increasing endpoints.
     }
     if let Some(events) = &motion.user_data {
         for (index, event) in events.iter().enumerate() {

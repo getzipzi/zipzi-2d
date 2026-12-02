@@ -189,6 +189,8 @@ pub enum DeletionField {
     CdiCombinedParameter,
     /// Mapping removed from a retained skin at its frozen entry index.
     SkinMapping { entry: usize },
+    /// Model3 MotionSync settings attachment reference.
+    AttachmentMotionSync,
 }
 #[derive(
     Debug,

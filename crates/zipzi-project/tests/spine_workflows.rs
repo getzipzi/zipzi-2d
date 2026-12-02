@@ -1,4 +1,5 @@
 use std::{fs, path::Path};
+use zipzi_core::BindingAxisEditing;
 
 use serde_json::{json, Value};
 use zipzi_animation::{MotionEditingPreview, MotionPreview};
@@ -25,7 +26,7 @@ fn import_actor(dir: &Path) -> ImportedProject {
     }
     fs::write(
         dir.join("actor.atlas"),
-        "pma.png\npma: true\ntile\nbounds: 0,0,1,1\n\nstraight.png\ntile2\nbounds: 0,0,1,1",
+        "\u{feff}pma.png\npma: true\ntile\nbounds: 0,0,1,1\n\nstraight.png\ntile2\nbounds: 0,0,1,1",
     )
     .unwrap();
     let actor = json!({
@@ -164,17 +165,19 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
     }
     fs::write(
         dir.path().join("actor.atlas"),
-        "shared.png\nsize: 16,16\ntile\nbounds: 4,4,2,2\nsprite01\nbounds: 9,6,2,4\noffsets: 1,2,5,7\nrotate: 90\n\nframe.png\nsize: 16,16\nsprite02\nbounds: 4,4,4,2",
+        "shared.png\nsize: 16,16\ntile\nbounds: 4,4,2,2\nsprite01\nbounds: 9,6,2,4\noffsets: 1,2,5,7\nrotate: 90\nsprite03\nbounds: 0,0,16,16\n\nframe.png\nsize: 16,16\nsprite02\nbounds: 4,4,4,2\nunused\nbounds: 0,0,16,16",
     )
     .unwrap();
     let source = json!({
         "skeleton":{"spine":"4.3.0"}, "bones":[{"name":"root"}],
         "slots":[{"name":"body","bone":"root","attachment":"tile"},
-                 {"name":"effect","bone":"root","attachment":"sprite"}],
+                 {"name":"effect","bone":"root","attachment":"sprite"},
+                 {"name":"page","bone":"root","attachment":"sprite03"}],
         "skins":[{"name":"default","attachments":{
             "body":{"tile":{"width":2,"height":2}},
+            "page":{"sprite03":{"width":16,"height":16}},
             "effect":{"sprite":{"width":5,"height":7,
-                                 "sequence":{"count":2,"start":1,"digits":2}}}
+                                 "sequence":{"count":3,"start":1,"digits":2}}}
         }}]
     });
     let path = dir.path().join("actor.json");
@@ -199,9 +202,14 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             .texture_asset_id
             .as_str();
         let sprite_mesh = doc.mesh(sprite.mesh_id().unwrap()).unwrap();
+        let issues = zipzi_spine::export::plan(doc).unwrap_err();
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"
+                && issue.object_id == sprite_mesh.id));
         let sequence = sprite.sequence().unwrap();
-        let [setup, alternate] = sequence.frames.as_slice() else {
-            panic!("expected two sequence frames");
+        let [setup, alternate, whole] = sequence.frames.as_slice() else {
+            panic!("expected three sequence frames");
         };
         assert_eq!(sequence.setup, 0);
         assert_eq!(setup.asset, sprite_mesh.texture_asset_id.as_str());
@@ -211,7 +219,18 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             Some(sprite_mesh.base_positions.as_slice())
         );
         assert_ne!(setup.positions, alternate.positions);
-        assert_eq!(doc.asset_order().len(), 3);
+        let page = rig.members().find(|a| a.name() == "sprite03").unwrap();
+        assert_eq!(
+            doc.mesh(page.target_id())
+                .unwrap()
+                .texture_asset_id
+                .as_str(),
+            whole.asset
+        );
+        let original = doc.asset(&whole.asset).unwrap();
+        assert_eq!(original.name, "shared.png");
+        assert_eq!(resources.read_texture(original).unwrap().width, 16);
+        assert_eq!(doc.asset_order().len(), 4);
         assert_ne!(tile_asset, setup.asset);
         assert_ne!(setup.asset, alternate.asset);
         for (id, width, color) in [
@@ -227,6 +246,224 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             assert_eq!(&texture.rgba[offset..offset + 4], &color);
         }
     }
+}
+
+#[test]
+fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization() {
+    let root = tempfile::tempdir().unwrap();
+    let mut actor = import_actor(root.path());
+    let mut edit = actor.document.builder();
+    let mut mesh = actor
+        .document
+        .mesh(&actor.document.mesh_order()[0])
+        .unwrap()
+        .clone();
+    mesh.appearance.multiply[0] = 0.5;
+    edit.replace_mesh(mesh).unwrap();
+    let mut clip = actor
+        .document
+        .motion(&actor.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    clip.looping = true;
+    clip.fps = 24.;
+    clip.fade_in = Some(0.25);
+    clip.fade_out = Some(0.5);
+    let duration = clip.duration;
+    let period = duration + 1. / clip.fps;
+    edit.replace_motion(clip).unwrap();
+    actor.document = edit.freeze().unwrap().state;
+    let importer = ProjectImporter::default();
+
+    for generation in 1..=10 {
+        let out = root.path().join(format!("round-{generation}"));
+        TransferSnapshot::new(actor.document, actor.resources, actor.protected_paths)
+            .unwrap()
+            .publish(TransferFormat::Spine, &out)
+            .unwrap();
+        let path = out.join("skeleton.json");
+        let skeleton: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let keys = skeleton["animations"]["move"]["bones"]["root"]["translatex"]
+            .as_array()
+            .unwrap();
+        assert_eq!(keys.len(), 3, "generation {generation}");
+        assert_eq!(
+            keys.last().unwrap()["time"].as_f64().unwrap() as f32,
+            period
+        );
+        let report_path = out.join("export-report.json");
+        let bytes = fs::read(&report_path).unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(report["format"], "spine-4.3");
+        assert!(report.get("framework_animation_validation").is_none());
+        assert!(!out.join("textures").exists());
+        if generation == 1 {
+            let mut legacy = report.clone();
+            let entry = legacy["playback"][0].as_object_mut().unwrap();
+            entry.remove("duration");
+            entry.remove("fps");
+            fs::write(&report_path, legacy.to_string()).unwrap();
+            let old = importer.import_spine(&path).unwrap();
+            let motion = old
+                .document
+                .motion(&old.document.motion_order()[0])
+                .unwrap();
+            assert!(motion.looping);
+            assert_eq!((motion.fade_in, motion.fade_out), (Some(0.25), Some(0.5)));
+            assert_eq!(motion.duration + 1. / motion.fps, period);
+
+            legacy["managed_files"]["skeleton.json"] = json!("stale");
+            fs::write(&report_path, legacy.to_string()).unwrap();
+            let stale = importer.import_spine(&path).unwrap();
+            let motion = stale
+                .document
+                .motion(&stale.document.motion_order()[0])
+                .unwrap();
+            assert!(!motion.looping);
+            assert_eq!(motion.duration, period);
+            assert_eq!((motion.fade_in, motion.fade_out), (Some(0.), Some(0.)));
+            fs::write(&report_path, &bytes).unwrap();
+        }
+        actor = importer.import_spine(&path).unwrap();
+        let mesh = actor
+            .document
+            .mesh(&actor.document.mesh_order()[0])
+            .unwrap();
+        assert_eq!(
+            mesh.appearance.multiply[0],
+            128. / 255.,
+            "generation {generation}"
+        );
+        let clip = actor
+            .document
+            .motion(&actor.document.motion_order()[0])
+            .unwrap();
+        assert!(clip.looping, "generation {generation}");
+        assert_eq!((clip.fade_in, clip.fade_out), (Some(0.25), Some(0.5)));
+        assert_eq!((clip.duration, clip.fps), (duration, 24.));
+    }
+}
+
+#[test]
+fn published_legacy_spine_uses_42_report_and_restores_its_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actor.json");
+    let source = json!({
+        "skeleton":{"spine":"4.2.43","images":"."},
+        "bones":[{"name":"root"},{"name":"arm","parent":"root","inherit":"noScale"},
+                 {"name":"target","parent":"root"},{"name":"hand","parent":"root"}],
+        "transform":[{"name":"world","bones":["arm"],"target":"target","order":0},
+                     {"name":"local","bones":["hand"],"target":"arm","local":true,"order":1}],
+        "animations":{"turn":{"bones":{"root":{"rotate":[{"value":0},{"time":1,"value":45}]}}}}
+    });
+    fs::write(&path, source.to_string()).unwrap();
+    let importer = ProjectImporter::default();
+    let model = importer.import_spine(&path).unwrap();
+    let mut motion = model
+        .document
+        .motion(&model.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    motion.looping = true;
+    motion.fps = 60.;
+    let mut draft = model.document.builder();
+    draft.replace_motion(motion).unwrap();
+    let out = dir.path().join("out");
+    TransferSnapshot::new(
+        draft.freeze().unwrap().state,
+        model.resources,
+        model.protected_paths,
+    )
+    .unwrap()
+    .publish(TransferFormat::Spine, &out)
+    .unwrap();
+    let report: Value =
+        serde_json::from_slice(&fs::read(out.join("export-report.json")).unwrap()).unwrap();
+    assert_eq!(report["format"], "spine-4.2");
+    assert!(report.get("framework_animation_validation").is_none());
+    assert!(!out.join("textures").exists());
+    let exported = out.join("skeleton.json");
+    let skeleton: Value = serde_json::from_slice(&fs::read(&exported).unwrap()).unwrap();
+    assert_eq!(skeleton["skeleton"]["spine"], "4.2.43");
+    let model = importer.import_spine(&exported).unwrap();
+    let motion = model
+        .document
+        .motion(&model.document.motion_order()[0])
+        .unwrap();
+    assert!(motion.looping);
+    assert_eq!((motion.duration, motion.fps), (1., 60.));
+}
+
+#[test]
+fn spine_preserves_loop_period_and_held_tails_without_repeating_events() {
+    use zipzi_core::skeleton::{AttachmentTrack, SkeletalKeyTrack};
+
+    let dir = tempfile::tempdir().unwrap();
+    import_actor(dir.path());
+    let path = dir.path().join("actor.json");
+    let mut actor: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    actor["skins"][0]["attachments"]["sprite"]["tile"] = json!({"type":"mesh","path":"tile",
+        "uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1]});
+    actor["animations"] = json!({
+        "alpha":{"slots":{"sprite":{"alpha":[{"value":0.2},{"time":1,"value":0.8}]}}},
+        "deform":{"attachments":{"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[2,4]}]}}}}},
+        "events":{"events":[{"time":0.5,"name":"first"}]},
+        "loop":{"bones":{"root":{"translatex":[{},{"time":1,"value":20}]}}}
+    });
+    fs::write(&path, actor.to_string()).unwrap();
+    let imported = ProjectImporter::default().import_spine(&path).unwrap();
+    let doc = &imported.document;
+    let mut edit = doc.builder();
+    for id in doc.motion_order() {
+        let mut clip = doc.motion(id).unwrap().clone();
+        clip.looping = clip.name == "loop";
+        clip.duration = if clip.looping { 1. } else { 1.5 };
+        clip.fps = 30.;
+        if clip.looping {
+            let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+            channels.attachments.push(AttachmentTrack {
+                id: uuid::Uuid::new_v4().to_string(),
+                slot: doc.slot_order()[0].clone(),
+                keys: vec![],
+            });
+            channels.physics_resets.insert(
+                doc.rig().unwrap().constraints[0].id.clone(),
+                SkeletalKeyTrack {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    keys: Default::default(),
+                },
+            );
+        }
+        edit.replace_motion(clip).unwrap();
+    }
+    let export = zipzi_spine::export::build(&edit.freeze().unwrap().state).unwrap();
+    let data: Value = serde_json::from_str(&export.skeleton).unwrap();
+    let animations = &data["animations"];
+    let looping = &animations["loop"];
+    assert!(looping.get("slots").is_none() && looping.get("physics").is_none());
+    let keys = looping["bones"]["root"]["translatex"].as_array().unwrap();
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[1]["value"], keys[2]["value"]);
+    assert!((keys[2]["time"].as_f64().unwrap() - (1. + 1. / 30.)).abs() < 1e-6);
+    for keys in [
+        &animations["alpha"]["slots"]["sprite"]["alpha"],
+        &animations["deform"]["attachments"]["default"]["sprite"]["tile"]["deform"],
+    ] {
+        let keys = keys.as_array().unwrap();
+        assert_eq!(keys.len(), 3);
+        let mut held = keys[1].clone();
+        held["time"] = json!(1.5);
+        assert_eq!(held, keys[2]);
+    }
+    let events = &animations["events"];
+    assert_eq!(events["events"].as_array().unwrap().len(), 1);
+    let timing = data["bones"].as_array().unwrap().last().unwrap()["name"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        events["bones"][timing]["translatex"],
+        json!([{"time":1.5,"value":0}])
+    );
 }
 
 #[test]
@@ -837,4 +1074,497 @@ fn char000202_merged_draw_order_matches_original() {
     }
     assert!(remapped > 0);
     eprintln!("{remapped} mesh key entries");
+}
+
+#[test]
+fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = import_actor(dir.path());
+    let mut child = source.document.rig().unwrap().bones[1].clone();
+    child.name = "Edited elbow".into();
+    let mut edit = source.document.builder();
+    edit.replace_bone(child, None).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let path = dir.path().join("saved.zipzi");
+    io.save(&doc, &source.resources, &path, None, || true)
+        .unwrap();
+    let saved = io.load(&path, || true).unwrap();
+    let snapshot = || {
+        TransferSnapshot::new(
+            saved.document.clone(),
+            saved.resources.clone(),
+            vec![path.clone()],
+        )
+        .unwrap()
+    };
+    let output = dir.path().join("export");
+    let export = || snapshot().publish(TransferFormat::Spine, &output);
+    snapshot()
+        .check_export(TransferFormat::Spine, false)
+        .unwrap();
+    export().unwrap();
+    let read = |file: &str| fs::read(output.join(file)).unwrap();
+    let original = read("skeleton.json");
+    let report = read("export-report.json");
+    export().unwrap();
+    assert_eq!(original, read("skeleton.json"));
+    assert_eq!(report, read("export-report.json"));
+    let imported = ProjectImporter::default()
+        .import_spine(&output.join("skeleton.json"))
+        .unwrap();
+    assert_eq!(
+        imported.document.rig().unwrap().bones[1].name,
+        "Edited elbow"
+    );
+    let find_motion = |doc: &DocumentState| doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let (before, after) = (
+        find_motion(&saved.document),
+        find_motion(&imported.document),
+    );
+    assert_eq!(before.name, after.name);
+    assert_eq!(before.duration, after.duration);
+    assert_eq!(before.events[0].skeletal, after.events[0].skeletal);
+    let uid = || uuid::Uuid::new_v4().to_string();
+    let mut edit = saved.document.builder();
+    let parameter = uid();
+    edit.create_parameter(zipzi_core::Parameter {
+        id: parameter.clone(),
+        name: "Draft".into(),
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let draft = edit.freeze().unwrap().state;
+    let checked =
+        |document| TransferSnapshot::new(document, saved.resources.clone(), vec![]).unwrap();
+    assert!(checked(draft.clone()).spine_issues().is_empty());
+    let bone = &draft.rig().unwrap().bones[0];
+    let axis = zipzi_core::BindingAxis::new(&parameter, vec![0., 1.]);
+    let binding = uid();
+    let mut edit = draft.builder();
+    let keyforms = axis
+        .samples
+        .iter()
+        .map(|s| zipzi_core::BoneKeyform {
+            samples: vec![s.id.clone()],
+            local: bone.setup,
+            ..Default::default()
+        })
+        .collect();
+    edit.create_scene_binding(zipzi_core::SceneBinding {
+        id: binding.clone(),
+        axes: vec![axis],
+        track: zipzi_core::SceneTrack::Bone {
+            target_id: bone.id.clone(),
+            keyforms,
+        },
+    })
+    .unwrap();
+    let blocked = checked(edit.freeze().unwrap().state);
+    assert!(blocked
+        .spine_issues()
+        .iter()
+        .any(|d| d.code == "SPINE_PARAMETER_BINDING"
+            && d.object_id == binding
+            && d.message.contains(&bone.id)));
+    assert_eq!(
+        blocked
+            .publish(TransferFormat::Spine, &output)
+            .unwrap_err()
+            .code,
+        "SPINE_NOT_REPRESENTABLE"
+    );
+    assert_eq!(read("skeleton.json"), original);
+    fs::write(output.join("notes.txt"), "keep").unwrap();
+    assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+    assert_eq!(original, read("skeleton.json"));
+    assert_eq!(report, read("export-report.json"));
+    assert_eq!(read("notes.txt"), b"keep");
+}
+
+#[test]
+#[ignore = "requires the local official Spine 4.3 TypeScript runtime and Node 24+"]
+fn published_spine_constraints_deform_appearance_and_order_match_official_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(
+            2,
+            2,
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ]
+            .into(),
+        )
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(dir.path().join("tile.png"), &png).unwrap();
+    fs::write(
+        dir.path().join("actor.atlas"),
+        "tile.png\nsize: 2,2\nrepeat: xy\ntile\nbounds: 0,0,2,2\n",
+    )
+    .unwrap();
+    let mut actor: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/spine_compat/export/ordered-constraints.json"
+    ))
+    .unwrap();
+    for (name, attachment) in [
+        (
+            "marker",
+            json!({"type":"point","x":3.0,"y":2.0,"rotation":35.0}),
+        ),
+        (
+            "hitbox",
+            json!({"type":"boundingbox","vertexCount":3,"vertices":[0,0,3,0,2,5]}),
+        ),
+    ] {
+        actor["slots"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":name,"bone":"spring","attachment":name}));
+        actor["skins"][0]["attachments"][name][name] = attachment;
+    }
+    // Leave the IK target independently editable in setup while retaining the transform solver.
+    actor["constraints"][1]["mixX"] = json!(0.5);
+    actor["constraints"][1]["mixY"] = json!(0.5);
+    let sprite = &mut actor["skins"][0]["attachments"]["sprite"]["tile"];
+    *sprite = json!({"type":"mesh","path":"tile","uvs":[0,0,1.5,0,0,1],"triangles":[0,1,2],"hull":3,
+        "vertices":[2,0,14,4,0.25,4,2,4,0.75,1,4,3,4,1,1,4,2,5,1]});
+    actor["bones"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"forearm","parent":"aim","x":5,"length":3}));
+    actor["constraints"][2]["bones"] = json!(["aim", "forearm"]);
+    let mut alternate = actor["skins"][0]["attachments"]["guide"]["line"].clone();
+    alternate["name"] = json!("alternate-line");
+    alternate["vertices"][3] = json!(4.);
+    alternate["vertices"][8] = json!(4.);
+    actor["skins"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"alternate","attachments":{"guide":{"line":alternate}}}));
+    actor["events"] = json!({"beat":{"int":2,"float":0.5,"string":"default"}});
+    // A standalone default attachment and a named-skin placeholder are two
+    // distinct editor tree entries. The official runtime also accepts a name
+    // collision here, but the 4.3 Editor rejects it during Import Data.
+    let file = dir.path().join("actor.json");
+    fs::write(&file, actor.to_string()).unwrap();
+    let collision = importer.import_spine(&file).unwrap();
+    assert!(zipzi_spine::export::plan(&collision.document)
+        .unwrap_err()
+        .iter()
+        .any(|e| e.code == "SPINE_DEFAULT_PLACEHOLDER_COLLISION"));
+    let guide = actor["skins"][0]["attachments"]["guide"]
+        .as_object_mut()
+        .unwrap();
+    let base = guide.remove("line").unwrap();
+    guide.insert("base".into(), base);
+    actor["slots"][0]["attachment"] = json!("base");
+    let motion = &mut actor["animations"]["move"];
+    motion["events"] = json!([{"time":0.25,"name":"beat","int":4,"string":"incoming"},{"time":0.75,"name":"beat"}]);
+    motion["ik"] = json!({"point":[{"mix":0.2,"softness":0.2},{"time":1,"mix":0.9,"softness":0.8,"bendPositive":false}]});
+    motion["transform"] =
+        json!({"copytip":[{"mixX":0.5,"mixY":0.3},{"time":1,"mixX":0.8,"mixY":0.9}]});
+    motion["path"] = json!({"follow":{"position":[{"value":0.2},{"time":1,"value":0.8}]}});
+    motion["physics"]["lag"]["wind"] = json!([{"value":0.1},{"time":1,"value":0.7}]);
+    motion["attachments"] =
+        json!({"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[0,2,1,3]}]}}}});
+    motion["slots"] = json!({"sprite":{"rgba":[{"color":"ff0000ff"},{"time":1,"color":"00ff00ff"}],"attachment":[{"name":"tile"},{"time":0.25},{"time":0.5,"name":"tile"}]}});
+    motion["slots"]["guide"]["attachment"] =
+        json!([{"name":"base"},{"time":0.35,"name":"line"},{"time":0.65,"name":"base"}]);
+    motion["drawOrder"] =
+        json!([{"time":0.25,"offsets":[{"slot":"guide","offset":1}]},{"time":0.5}]);
+    fs::write(&file, actor.to_string()).unwrap();
+    let imported = importer.import_spine(&file).unwrap();
+    // Edit the frozen native weights and add an authored influence track on top
+    // of the imported attachment deform. Build the official reference separately.
+    use std::sync::Arc;
+    use zipzi_core::skeleton::{DeformKey, MeshInfluenceOffset, SkeletalKeyTrack};
+    let mut edit = imported.document.builder();
+    let mesh_id = imported.document.mesh_order()[0].clone();
+    let mut mesh = imported.document.mesh(&mesh_id).unwrap().clone();
+    let vertex = &mut Arc::make_mut(mesh.skinning.as_mut().unwrap()).vertices[0];
+    vertex.influences[0].bind.weight = 0.4;
+    vertex.influences[1].bind.weight = 0.6;
+    let (vertex_id, influence_id) = (vertex.vertex_id, vertex.influences[1].id);
+    edit.replace_mesh(mesh).unwrap();
+    let mut clip = imported
+        .document
+        .motion(&imported.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    let channels = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    // Older documents retain sampled interpolation in the packed source track.
+    use zipzi_core::{
+        document::MotionPoint,
+        skeleton::{ScalarCurve, ScalarSegment},
+    };
+    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(ScalarCurve {
+        initial: MotionPoint {
+            time: 0.,
+            value: 0.,
+        },
+        segments: vec![ScalarSegment {
+            key_id: String::new(),
+            end: MotionPoint {
+                time: 1.,
+                value: 1.,
+            },
+            stepped: false,
+            spine_bezier: None,
+            interior: vec![MotionPoint {
+                time: 0.5,
+                value: 0.25,
+            }],
+        }]
+        .into(),
+    });
+    channels.deforms.insert(
+        mesh_id,
+        SkeletalKeyTrack::from(
+            [0., 1.]
+                .into_iter()
+                .map(|time| DeformKey {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    time,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: Some(
+                        vec![MeshInfluenceOffset {
+                            vertex_id,
+                            influence_id,
+                            offset: zipzi_core::Vec2::new(2. * time, 4. * time),
+                        }]
+                        .into(),
+                    ),
+                })
+                .collect::<Vec<_>>(),
+        ),
+    );
+    edit.replace_motion(clip).unwrap();
+    let native = edit.freeze().unwrap().state;
+    let native_path = dir.path().join("edited.zipzi");
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    io.save(&native, &imported.resources, &native_path, None, || true)
+        .unwrap();
+    let saved = io.load(&native_path, || true).unwrap();
+    let out = std::env::var_os("ZIPZI_SPINE_EDITOR_FIXTURE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| dir.path().join("export"));
+    TransferSnapshot::new(saved.document, saved.resources, imported.protected_paths)
+        .unwrap()
+        .publish(TransferFormat::Spine, &out)
+        .unwrap();
+    let mesh_values = &mut actor["skins"][0]["attachments"]["sprite"]["tile"]["vertices"];
+    mesh_values[4] = json!(0.4);
+    mesh_values[8] = json!(0.6);
+    actor["animations"]["move"]["attachments"]["default"]["sprite"]["tile"]["deform"] =
+        json!([{}, {"time":0.5,"vertices":[0,0.5,1.25,2.75]}, {"time":1,"vertices":[0,2,3,7]}]);
+    fs::write(&file, actor.to_string()).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let compare = |reference: &Path, result: &Path, scratch: &Path| {
+        let run = std::process::Command::new("node")
+            .current_dir(&root)
+            .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+            .arg(reference)
+            .arg(result)
+            .arg(scratch)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    };
+    // Feed each published skeleton and atlas back through the project importer.
+    // Compare every generation with the same independent reference.
+    let reference = dir.path().join("actor");
+    let original_pixels = zipzi_core::image::decode_png(&png).unwrap();
+    let mut current = out.clone();
+    for generation in 1..=10 {
+        let scratch = tempfile::tempdir_in(dir.path()).unwrap();
+        compare(&reference, &current.join("skeleton"), scratch.path());
+        let project = importer
+            .import_spine(&current.join("skeleton.json"))
+            .unwrap();
+        assert_eq!(
+            project.document.asset_order().len(),
+            1,
+            "generation {generation}"
+        );
+        let asset = project
+            .document
+            .asset(&project.document.asset_order()[0])
+            .unwrap();
+        let texture = project.resources.read_texture(asset).unwrap();
+        assert_eq!(
+            (texture.width, texture.height),
+            (original_pixels.width, original_pixels.height)
+        );
+        assert_eq!(
+            texture.rgba.as_ref(),
+            &original_pixels.rgba[..],
+            "generation {generation}"
+        );
+        if generation < 10 {
+            current = dir.path().join(format!("generation-{}", generation + 1));
+            TransferSnapshot::new(project.document, project.resources, project.protected_paths)
+                .unwrap()
+                .publish(TransferFormat::Spine, &current)
+                .unwrap();
+        }
+    }
+    if let Some(editor) = std::env::var_os("ZIPZI_SPINE_EDITOR") {
+        // Trial opens its interactive welcome screen for batch import arguments.
+        let help = std::process::Command::new(&editor)
+            .arg("--help")
+            .output()
+            .unwrap();
+        let banner = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&help.stdout),
+            String::from_utf8_lossy(&help.stderr)
+        );
+        assert!(
+            help.status.success()
+                && !banner
+                    .lines()
+                    .any(|s| s.starts_with("Spine Launcher") && s.contains("Trial")),
+            "ZIPZI_SPINE_EDITOR must name an activated editor with project saving enabled"
+        );
+
+        let work = dir.path().join("editor");
+        let reopened = work.join("reopened");
+        fs::create_dir_all(&reopened).unwrap();
+        let project = work.join("actor.spine");
+        let run = |input: &Path, output: &Path, action: &str, arg: &str| {
+            let process = std::process::Command::new(&editor)
+                .current_dir(&work)
+                .args(["--update", "4.3.26", "-i"])
+                .arg(input)
+                .arg("-o")
+                .arg(output)
+                .args([action, arg])
+                .output()
+                .unwrap();
+            assert!(
+                process.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&process.stdout),
+                String::from_utf8_lossy(&process.stderr)
+            );
+        };
+        run(
+            &out.join("skeleton.json").canonicalize().unwrap(),
+            &project,
+            "--import",
+            "skeleton",
+        );
+        assert!(fs::metadata(&project).unwrap().len() > 0);
+        // A second editor process opens the saved project and exports its current data.
+        run(&project, &reopened, "--export", "json");
+        fs::copy(out.join("skeleton.atlas"), reopened.join("skeleton.atlas")).unwrap();
+        compare(&out.join("skeleton"), &reopened.join("skeleton"), &work);
+    }
+}
+
+#[test]
+fn spine_clipping_survives_native_save_and_spine_export() {
+    use zipzi_core::{DrawableFrame, FrameEvaluator, Vec2};
+
+    let directory = tempfile::tempdir().unwrap();
+    let dir = directory.path();
+    let importer = ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(2, 2, [255u8; 16].to_vec().into())
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(dir.join("clip.png"), png).unwrap();
+    fs::write(
+        dir.join("actor.atlas"),
+        "clip.png\nsize: 2,2\ntile\nbounds: 0,0,2,2\n",
+    )
+    .unwrap();
+    let source = json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root","x":3},{"name":"move","parent":"root","y":2}],
+        "slots":[
+            {"name":"mask","bone":"move","attachment":"cut"},
+            {"name":"masked","bone":"root","attachment":"tile"},
+            {"name":"empty-end","bone":"root"},
+            {"name":"free","bone":"root","attachment":"tile"}
+        ],
+        "skins":[{"name":"default","attachments":{
+            "mask":{"cut":{"type":"clipping","end":"empty-end","inverse":true,"convex":true,
+                "vertexCount":3,"vertices":[1,1,0,0,1, 1,1,2,0,1, 1,1,0,2,1]}},
+            "masked":{"tile":{"type":"region","width":8,"height":8}},
+            "free":{"tile":{"type":"region","width":8,"height":8}}
+        }}],
+        "animations":{"hide":{"slots":{"mask":{"attachment":[{"name":null}]}}}}
+    });
+    let path = dir.join("actor.json");
+    fs::write(&path, source.to_string()).unwrap();
+    let mut actor = importer.import_spine(&path).unwrap();
+    let native = dir.join("actor.zipzi");
+    let io = ProjectIo::new(dir, ResourceStore::default());
+    io.save(&actor.document, &actor.resources, &native, None, || true)
+        .unwrap();
+    let reopened = io.load(&native, || true).unwrap();
+    actor.document = reopened.document;
+    actor.resources = reopened.resources;
+    for round in 0..3 {
+        let mut frame = DrawableFrame::default();
+        assert!(FrameEvaluator::default()
+            .evaluate(&actor.document, &Default::default(), &mut frame)
+            .is_ok());
+        let [clip] = frame.polygon_clips.as_slice() else {
+            panic!("expected an active clip")
+        };
+        assert_eq!(
+            clip.vertices,
+            [Vec2::new(3., 2.), Vec2::new(5., 2.), Vec2::new(3., 4.)]
+        );
+        assert!(clip.inverse && clip.convex);
+        let rig = actor.document.rig().unwrap();
+        let masked = rig.slots.iter().find(|s| s.name == "masked").unwrap();
+        assert_eq!(clip.drawables.len(), 1);
+        assert_eq!(
+            frame.drawables[clip.drawables[0]].id,
+            masked.members[0].target_id()
+        );
+
+        let mut motion = preview(&actor.document);
+        motion.advance(0.).unwrap();
+        assert!(motion
+            .evaluate_drawables()
+            .unwrap()
+            .polygon_clips
+            .is_empty());
+        let out = dir.join(format!("clip-round-{round}"));
+        TransferSnapshot::new(actor.document, actor.resources, actor.protected_paths)
+            .unwrap()
+            .publish(TransferFormat::Spine, &out)
+            .unwrap();
+        let entry = out.join("skeleton.json");
+        let exported: Value = serde_json::from_str(&fs::read_to_string(&entry).unwrap()).unwrap();
+        assert_eq!(
+            exported["skins"][0]["attachments"]["mask"]["cut"]["end"],
+            "empty-end"
+        );
+        assert_eq!(
+            exported["animations"]["hide"]["slots"]["mask"]["attachment"][0]["time"].as_f64(),
+            Some(0.)
+        );
+        actor = importer.import_spine(&entry).unwrap();
+    }
 }

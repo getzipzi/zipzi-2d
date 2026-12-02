@@ -14,6 +14,7 @@ mod parameters;
 mod parts;
 mod transforms;
 mod validation;
+pub use validation::check_native_model;
 
 use context::Moc3EncoderContext;
 

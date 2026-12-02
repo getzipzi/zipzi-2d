@@ -24,61 +24,28 @@ pub(crate) fn inspect_with_animation(
         ));
     }
     let mut report = Cmo3Report::default();
+    report.diagnostics.extend(
+        zipzi_core::cubism::model_blockers(doc)
+            .into_iter()
+            .map(|b| Cmo3Diagnostic {
+                severity: DiagnosticSeverity::Blocker,
+                object_id: b.object.into(),
+                code: b.code.into(),
+                message: format!("CMO3: {}", b.detail),
+            }),
+    );
     let mut loss = |id: &str, code: &str, message: &str| {
         report.diagnostics.push(Cmo3Diagnostic {
-            severity: DiagnosticSeverity::Loss,
+            severity: if code == "SCENE_NEEDS_CONFIGURATION" {
+                DiagnosticSeverity::Blocker
+            } else {
+                DiagnosticSeverity::Loss
+            },
             code: code.into(),
             object_id: id.into(),
             message: message.into(),
         })
     };
-    if let Some(rig) = doc.rig() {
-        for bone in &rig.bones {
-            loss(
-                &bone.id,
-                "SKELETAL_MODEL_NOT_REPRESENTABLE",
-                "Cubism cannot store native bones or their mesh bindings",
-            );
-        }
-        for skin in &rig.skins {
-            loss(
-                &skin.id,
-                "SKELETAL_SKIN_NOT_REPRESENTABLE",
-                &format!("Cubism cannot store native skin '{}'", skin.name),
-            );
-        }
-        for constraint in &rig.constraints {
-            loss(
-                &constraint.id,
-                "SKELETAL_CONSTRAINT_NOT_REPRESENTABLE",
-                &format!(
-                    "Cubism cannot store native constraint '{}' on bones {}",
-                    constraint.name,
-                    constraint.bones.join(", ")
-                ),
-            );
-        }
-        for (slot, mesh) in rig
-            .slot_members()
-            .filter_map(|(slot, m)| Some((slot, m.mesh_id()?)))
-        {
-            loss(
-                mesh,
-                "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE",
-                &format!(
-                    "Cubism cannot select mesh {} through slot {}",
-                    mesh, slot.id
-                ),
-            );
-        }
-    }
-    for id in doc.bone_driven_geometry() {
-        loss(
-            id,
-            "BONE_PARENT_NOT_REPRESENTABLE",
-            "Cubism cannot store this object's bone-driven geometry",
-        );
-    }
     for (id, binding) in doc.editor_state().cursor_preview_bindings.iter().flatten() {
         let weight = crate::cursor_preview::weight(binding.influence_percent, binding.reversed);
         if crate::cursor_preview::percent(weight) != binding.influence_percent {
@@ -96,7 +63,13 @@ pub(crate) fn inspect_with_animation(
             &format!("{:?}; {:?}", omitted.reason, omitted.chain),
         );
     }
-    let mut targets = BTreeSet::new();
+    for id in super::morph::morph_drivers(doc).1 {
+        loss(
+            id,
+            "DUPLICATE_BLEND_DRIVER",
+            "Multiple blend curves on the same target and parameter require baking; later curves are omitted",
+        );
+    }
     for omitted in doc.binding_export_omissions() {
         loss(
             &omitted.object_id,
@@ -115,18 +88,6 @@ pub(crate) fn inspect_with_animation(
                 id,
                 "NONZERO_BLEND_NEUTRAL",
                 "CMO3 morph targets require a neutral key at zero; this binding is omitted",
-            );
-        }
-        let target = if binding.target_kind == BlendShapeTargetKind::Offscreen {
-            self::offscreen_owner(doc, &binding.target_id)
-        } else {
-            binding.target_id.as_str()
-        };
-        if !targets.insert((target.to_string(), table.parameter_id.clone())) {
-            loss(
-                id,
-                "DUPLICATE_BLEND_DRIVER",
-                "Multiple blend curves on the same target and parameter require baking; later curves are omitted",
             );
         }
         let fractional = match &binding.keyforms {
@@ -218,6 +179,13 @@ pub(crate) fn inspect_with_animation(
     }
     for id in doc.mesh_order() {
         let mesh = doc.mesh(id).unwrap();
+        if mesh.texture_repeat.is_some() {
+            loss(
+                id,
+                "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
+                "CMO3 cannot store this mesh texture addressing override",
+            );
+        }
         if mesh
             .raw_blend_mode
             .is_some_and(|mode| mode >> 16 != 0 || mode & 255 > 17 || (mode >> 8) & 255 > 4)
@@ -316,16 +284,23 @@ pub(crate) fn inspect_with_animation(
         );
     }
     let display = doc.display_info();
-    if display.has_extensions()
-        || display
-            .combined_parameters
-            .as_ref()
-            .is_some_and(|v| !v.is_empty())
-    {
+    if display.has_extensions() {
         loss(
             doc.id(),
             "DISPLAY_METADATA",
-            "Opaque CDI extensions and combined parameter metadata are not exported",
+            "Opaque CDI extensions are not exported",
+        );
+    }
+    if display
+        .combined_parameters
+        .as_ref()
+        .is_some_and(|sets| !sets.is_empty())
+        && super::parameters::ParameterPalette::new(doc).has_unrepresentable_links
+    {
+        loss(
+            doc.id(),
+            "CDI_COMBINED_PARAMETERS",
+            "Cubism palette links require disjoint pairs of adjacent parameters in the same group",
         );
     }
     if display.parameters.as_ref().is_some_and(|items| {

@@ -1,6 +1,6 @@
 //! Sample native skeletal animation tracks against an immutable document.
 mod deform;
-use deform::{sample_packed_deform, BoundDeform};
+pub use deform::{sample_packed_deform, BoundDeform};
 pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{

@@ -89,6 +89,7 @@ impl MetalRenderer {
         frame: Arc<DrawableFrame>,
         textures: &MetalTextureCatalog<'_>,
     ) -> Result<(), Status> {
+        let frame = zipzi_render::clip_render_geometry(frame)?;
         let max_buffer = self.device.max_buffer_length();
         for drawable in &frame.drawables {
             let vertex_bytes = (drawable.positions.len() as u64)

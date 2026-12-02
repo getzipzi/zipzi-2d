@@ -969,7 +969,7 @@ fn legacy_direct_only_events_do_not_consume_the_motion_queues_loop_budget() {
 }
 
 #[test]
-fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
+fn migrated_legacy_events_block_loss_and_preserve_the_opaque_baseline_after_removal() {
     let actor = actor_without_slot_members("neutral-tint.json");
     let imported = zipzi_project::import_motion3(&actor.document, MOTION, "Opaque", MOTION3)
         .unwrap()
@@ -990,14 +990,29 @@ fn moving_legacy_event_payloads_preserves_the_opaque_motion3_export_baseline() {
         ]
     });
     let migrated = load_native(&replace_project_json(&bytes, &wire)).unwrap();
-    let after = export(&migrated);
+    let error = export_motion3(&migrated, MOTION).unwrap_err();
+    assert_eq!(error.code, "EVENT_PAYLOAD_NOT_REPRESENTABLE");
+    let mut cleaned = migrated.motion(MOTION).unwrap().clone();
+    for event in cleaned.events.iter().filter(|e| e.skeletal.is_some()) {
+        assert!(error.message.contains(&event.id));
+    }
+    // Explicitly drop the direct-only event and remove the typed payload from
+    // the remaining motion3 event. This recovers the original opaque baseline.
+    cleaned.events.retain(|e| e.fires_in_motion_preview());
+    for event in cleaned.events.iter_mut() {
+        event.skeletal = None;
+    }
+    let mut edit = migrated.builder();
+    edit.replace_motion(cleaned).unwrap();
+    let ordinary = edit.freeze().unwrap().state;
+    let after = export(&ordinary);
     assert_eq!(after.json, before.json);
     assert_eq!(
         after.summary.estimated_workspace_bytes,
         before.summary.estimated_workspace_bytes
     );
-    let mut edit = migrated.builder();
-    let mut changed = migrated.motion(MOTION).unwrap().clone();
+    let mut edit = ordinary.builder();
+    let mut changed = ordinary.motion(MOTION).unwrap().clone();
     changed
         .events
         .iter_mut()

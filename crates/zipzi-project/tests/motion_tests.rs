@@ -60,6 +60,34 @@ fn motion_import_roundtrips_segments_events_and_project() {
 }
 
 #[test]
+fn restricted_bezier_preserves_unordered_handle_times_across_save_and_export() {
+    let source = serde_json::json!({
+        "Version": 3,
+        "Meta": {
+            "Duration": 1, "Fps": 30, "Loop": false, "AreBeziersRestricted": true,
+            "CurveCount": 1, "TotalSegmentCount": 1, "TotalPointCount": 4,
+            "UserDataCount": 0, "TotalUserDataSize": 0
+        },
+        "Curves": [{"Target": "Parameter", "Id": "ParamX",
+            "Segments": [0., 0., 1., 1.125, 0.25, 0.375, 0.75, 1., 1.]}]
+    });
+    let imported = import_motion3(&document(), MOTION, "Idle", &source.to_string()).unwrap();
+    let reopened = roundtrip(&imported.candidate);
+    let clip = reopened.motion(MOTION).unwrap();
+    assert!(clip.restricted_beziers);
+    let curve = zipzi_animation::CompiledCurve::from_track(&clip.tracks[0], clip.fps);
+    let value = zipzi_animation::sample_motion_curve(&curve, 0.25, true);
+    assert!((value - 0.2265625).abs() < 1e-6, "{value}");
+    let exported: Value =
+        serde_json::from_str(&export_motion3(&reopened, MOTION).unwrap()).unwrap();
+    assert_eq!(exported["Meta"]["AreBeziersRestricted"], true);
+    assert_eq!(
+        exported["Curves"][0]["Segments"],
+        source["Curves"][0]["Segments"]
+    );
+}
+
+#[test]
 fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     const EXPRESSION: &str = "00000000-0000-4000-8000-000000000c04";
     let state = import_motion3(
@@ -383,3 +411,275 @@ fn model3_motion_package_preserves_shared_file_registrations_and_atomic_import()
 
 #[path = "motion_tests/curve_authoring.rs"]
 mod curve_authoring;
+
+#[test]
+fn motion3_groups_targets_without_reordering_curves_within_a_target() {
+    let source = include_str!("../../../fixtures/animation_cpu/minimal.motion3.json");
+    let mut wire: Value = serde_json::from_str(source).unwrap();
+    wire["Curves"].as_array_mut().unwrap().reverse();
+    let state = import_motion3(&document(), MOTION, "order", &wire.to_string())
+        .unwrap()
+        .candidate;
+    let result: Value = serde_json::from_str(&export_motion3(&state, MOTION).unwrap()).unwrap();
+    let ids: Vec<_> = result["Curves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["Id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["Opacity", "ParamX", "Part1", "Part0"]);
+    wire["VendorMetadata"] = serde_json::json!({"index":0});
+    let state = import_motion3(&document(), MOTION, "opaque", &wire.to_string())
+        .unwrap()
+        .candidate;
+    assert_eq!(
+        export_motion3(&state, MOTION).unwrap_err().code,
+        "OPAQUE_CURVE_ORDER_CONFLICT"
+    );
+}
+
+#[test]
+fn event_only_motion_reports_native_payload_before_asset_resolution() {
+    use zipzi_core::skeleton::SkeletalEventPayload;
+    let state = import_motion3(
+        &document(),
+        MOTION,
+        "events",
+        include_str!("../../../fixtures/animation_cpu/typed.motion3.json"),
+    )
+    .unwrap()
+    .candidate;
+    let mut clip = state.motion(MOTION).unwrap().clone();
+    clip.tracks.clear();
+    clip.track_order.clear();
+    clip.events[0].skeletal = Some(SkeletalEventPayload {
+        int: 1,
+        float: 0.,
+        string: String::new(),
+        audio: None,
+        volume: None,
+        balance: None,
+        legacy_order: None,
+        legacy_direct_only: false,
+    });
+    let event = clip.events[0].id.clone();
+    let state = prepare(&state, |builder| builder.replace_authored_motion(clip));
+    let err = export_motion3(&state, MOTION).unwrap_err();
+    assert_eq!(err.code, "EVENT_PAYLOAD_NOT_REPRESENTABLE");
+    assert!(err.path.contains(&event));
+    let mut options = zipzi_cmo3::CubismOptions::default();
+    options.model.loss_policy = zipzi_cmo3::LossPolicy::Allow;
+    let err = zipzi_cmo3::encode_cubism(
+        &state,
+        &|_: &zipzi_core::state::AssetRecord| panic!("read asset"),
+        &options,
+    )
+    .unwrap_err();
+    let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
+        panic!("{err}")
+    };
+    assert!(report.has_blocker());
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains(&event)));
+}
+
+#[test]
+#[ignore = "requires the locally built official Cubism framework_animation_cpu_probe"]
+fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
+    use std::{fs, path::PathBuf, process::Command};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform};
+    let uid = || uuid::Uuid::new_v4().to_string();
+    let base = document();
+    let asset = uid();
+    let target = uid();
+    let p = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+    let axis = BindingAxis::new(PARAM, vec![0., 0.5, 1.]);
+    let doc = prepare(&base, |b| {
+        b.create_asset(AssetRecord {
+            id: asset.clone(),
+            name: "tile".into(),
+            content: AssetContent::Image {
+                resource: ResourceKey::new(),
+                width: 1,
+                height: 1,
+            },
+        })?;
+        for (id, name, order) in [(target.clone(), "Animated", 0.), (uid(), "Static", 5.)] {
+            b.create_mesh(Mesh {
+                id,
+                runtime_id: name.into(),
+                name: name.into(),
+                texture_asset_id: asset.clone().into(),
+                vertex_ids: vec![1, 2, 3],
+                base_positions: p.clone(),
+                uvs: p.clone(),
+                triangles: vec![[1, 2, 3]],
+                draw_order: Some(order),
+                ..Default::default()
+            })?;
+        }
+        b.create_binding(MeshBinding {
+            id: uid(),
+            mesh_id: target.clone(),
+            axes: vec![axis.clone()],
+            keyforms: axis
+                .samples
+                .iter()
+                .zip([(0., 0.), (12., 50.), (0., 100.)])
+                .map(|(s, (x, order))| MeshKeyform {
+                    samples: vec![s.id.clone()],
+                    positions: p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
+                    draw_order: Some(order),
+                    ..Default::default()
+                })
+                .collect(),
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let moc = dir.path().join("model.moc3");
+    fs::write(&moc, zipzi_moc3::encode_moc3(&doc).unwrap().bytes).unwrap();
+    let paths=[0.,1.].map(|value| {
+        let mut input:Value=serde_json::from_str(include_str!("../../../fixtures/animation_cpu/minimal.motion3.json")).unwrap();
+        input["Meta"]["CurveCount"]=1.into();
+        input["Meta"]["TotalSegmentCount"]=1.into();
+        input["Meta"]["TotalPointCount"]=2.into();
+        input["Meta"]["FadeInTime"]=serde_json::json!(0.5);
+        input["Meta"]["FadeOutTime"]=serde_json::json!(0.5);
+        input["Curves"]=serde_json::json!([{"Target":"Parameter","Id":"ParamX","Segments":[0,value,0,1,value]}]);
+        let state=import_motion3(&doc,MOTION,"Phase",&input.to_string()).unwrap().candidate;
+        let path=dir.path().join(format!("phase-{value}.motion3.json"));
+        fs::write(&path,export_motion3(&state,MOTION).unwrap()).unwrap();path
+    });
+    let exe = std::env::var_os("ZIPZI_FRAMEWORK_ANIMATION_PROBE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/animation-cpu-probe/zipzi_framework_animation_cpu_probe")
+        });
+    let output = Command::new(exe)
+        .arg("--motion-overlay")
+        .arg(moc)
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let trace: Value =
+        serde_json::from_str(stdout.lines().find(|s| s.starts_with('{')).unwrap()).unwrap();
+    let samples = trace["samples"].as_array().unwrap();
+    let x = |s: &Value| s["vertex_x"].as_f64().unwrap();
+    // Both endpoint forms have identical positions. The weighted native offsets
+    // stay zero. Interpolating a phase parameter visits the middle shape.
+    let sample = samples
+        .iter()
+        .find(|s| (x(s) - x(&samples[0])).abs() > 10.)
+        .unwrap();
+    eprintln!(
+        "Non-affine phase at {} s: parameter {}, displacement {} px",
+        sample["time"],
+        sample["param_x"],
+        x(sample) - x(&samples[0])
+    );
+    // Native discrete priorities switch at 50% mix. With a third layer at
+    // priority 5 the numeric form crosses that layer much earlier.
+    let early = samples
+        .iter()
+        .find(|s| s["param_x"].as_f64().is_some_and(|w| w > 0.05 && w < 0.5))
+        .unwrap();
+    assert_ne!(early["order"], samples[0]["order"]);
+    eprintln!(
+        "Numeric order crossed at {} s, weight {}",
+        early["time"], early["param_x"]
+    );
+}
+
+#[test]
+#[ignore = "requires ZIPZI_FRAMEWORK_ANIMATION_PROBE built with the official Cubism SDK"]
+fn grouped_motion3_matches_official_pose_with_duplicate_and_real_part_controls() {
+    use std::{fs, path::Path, process::Command};
+    let probe = std::env::var_os("ZIPZI_FRAMEWORK_ANIMATION_PROBE").unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/animation_cpu");
+    let dir = tempfile::tempdir().unwrap();
+    let baseline = dir.path().join("grouped.motion3.json");
+    let mixed = dir.path().join("mixed.motion3.json");
+    let encoded = dir.path().join("export.motion3.json");
+    let mut wire: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/minimal.motion3.json"
+    ))
+    .unwrap();
+    // Moving the second ParamX ahead of the first changes last-writer behavior.
+    let mut curves = wire["Curves"].as_array().unwrap().clone();
+    let mut first = curves[1].clone();
+    first["Segments"] = serde_json::json!([0, 0.9, 0, 1, 0.9]);
+    curves.insert(1, first);
+    let mut part = curves[1].clone();
+    part["Id"] = "Part0".into();
+    curves.insert(3, part);
+    wire["Meta"]["CurveCount"] = 6.into();
+    wire["Meta"]["TotalSegmentCount"] = 6.into();
+    wire["Meta"]["TotalPointCount"] = 12.into();
+    wire["Curves"] = curves.clone().into();
+    fs::write(&baseline, serde_json::to_string_pretty(&wire).unwrap()).unwrap();
+    wire["Curves"] = [4, 1, 5, 2, 0, 3]
+        .map(|n| curves[n].clone())
+        .to_vec()
+        .into();
+    fs::write(&mixed, serde_json::to_string_pretty(&wire).unwrap()).unwrap();
+    for real in [false, true] {
+        let doc = prepare(&document(), |edit| {
+            for runtime in ["Part0", "Part1"] {
+                edit.create_part(zipzi_core::Part {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    runtime_id: runtime.into(),
+                    ..Default::default()
+                })?;
+            }
+            if real {
+                edit.create_parameter(Parameter {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    runtime_id: "Part0".into(),
+                    ..Default::default()
+                })?;
+            }
+            Ok(())
+        });
+        let doc = import_motion3(&doc, MOTION, "Grouped", &wire.to_string())
+            .unwrap()
+            .candidate;
+        fs::write(&encoded, export_motion3(&doc, MOTION).unwrap()).unwrap();
+        let trace = |path: &Path| {
+            let mut command = Command::new(&probe);
+            let moc = if real {
+                command.arg("--real-control");
+                "model_real_part_control.moc3"
+            } else {
+                "model.moc3"
+            };
+            let run = command
+                .arg(fixtures.join(moc))
+                .arg(path)
+                .arg(fixtures.join("minimal.pose3.json"))
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}: {}",
+                path.display(),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let stdout = String::from_utf8(run.stdout).unwrap();
+            serde_json::from_str::<Value>(stdout.lines().find(|s| s.starts_with('{')).unwrap())
+                .unwrap()
+        };
+        let reference = trace(&baseline);
+        assert_ne!(trace(&mixed), reference);
+        assert_eq!(trace(&encoded), reference);
+    }
+}

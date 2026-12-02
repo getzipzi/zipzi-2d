@@ -125,22 +125,26 @@ fn import_with_namespace(
                 .map_err(|e| Status::error("INVALID_MODEL3_LAYOUT", e.to_string()))
         })
         .transpose()?;
-    let user_data = model3
-        .get("FileReferences")
-        .and_then(|refs| refs.get("UserData"))
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| Status::error("INVALID_MODEL3_JSON", "UserData must be a string"))
-        })
-        .transpose()?;
+    let attachment = |kind: &str| {
+        model3["FileReferences"]
+            .get(kind)
+            .filter(|value| !value.is_null())
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(|path| path.to_owned().into())
+                    .ok_or_else(|| {
+                        Status::error("INVALID_MODEL3_JSON", format!("{kind} must be a string"))
+                    })
+            })
+            .transpose()
+    };
     let mut settings = Model3Settings {
         groups,
         hit_areas,
         layout,
-        user_data: user_data.map(Into::into),
+        user_data: attachment("UserData")?,
+        motion_sync: attachment("MotionSync")?,
         extensions: model3
             .as_object()
             .into_iter()
@@ -170,6 +174,7 @@ fn import_with_namespace(
                         | "Expressions"
                         | "Motions"
                         | "UserData"
+                        | "MotionSync"
                 )
             })
             .map(|(key, value)| (key.clone(), value.clone()))
@@ -180,7 +185,7 @@ fn import_with_namespace(
                 .insert("FileReferences".into(), Value::Object(extensions));
         }
     }
-    if settings.has_extensions() || settings.user_data.is_some() {
+    if settings.has_extensions() || settings.runtime_attachment_refs().next().is_some() {
         settings.source_runtime_ids = Some(namespace.clone());
     }
     if settings.has_extensions() {
@@ -217,7 +222,7 @@ pub fn validate_settings_namespace(
 ) -> Result<(), Status> {
     // Known fields are remapped by identity. Only opaque payloads need a
     // namespace-wide guard because their embedded IDs cannot be rewritten.
-    if (has_opaque_fields(settings) || settings.user_data.is_some())
+    if (has_opaque_fields(settings) || settings.runtime_attachment_refs().next().is_some())
         && settings
             .source_runtime_ids
             .as_ref()
@@ -225,7 +230,7 @@ pub fn validate_settings_namespace(
     {
         return Err(Status::error(
             "MODEL3_NAMESPACE_CHANGED",
-            "Opaque model3/UserData namespace changed",
+            "Opaque model3 metadata or attachment namespace changed",
         ));
     }
     Ok(())
@@ -234,7 +239,7 @@ pub fn validate_settings_namespace(
 pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, Status> {
     let settings = document.model3_settings();
     let opaque = has_opaque_fields(settings);
-    if opaque || settings.user_data.is_some() {
+    if opaque || settings.runtime_attachment_refs().next().is_some() {
         validate_settings_namespace(settings, &runtime_namespace(document))?;
     }
     if opaque {
@@ -301,6 +306,14 @@ pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, S
         output.insert("HitAreas".into(), Value::Array(wire));
     }
     Ok(output)
+}
+
+pub(crate) fn validate_motion_sync(bytes: &[u8], path: &str) -> Result<(), Status> {
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if serde_json::from_slice::<Map<String, Value>>(text).is_err() {
+        return Err(Status::error("INVALID_MOTIONSYNC_JSON", path));
+    }
+    Ok(())
 }
 
 pub fn validate_user_data(document: &DocumentState, bytes: &[u8]) -> Result<(), Status> {

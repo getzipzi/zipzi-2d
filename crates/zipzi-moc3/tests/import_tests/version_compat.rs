@@ -10,6 +10,34 @@ use zipzi_moc3::{
 };
 
 #[test]
+fn v30_ignores_reserved_quad_offsets_when_reexporting_warps() {
+    let root = workspace_root();
+    let mut bytes =
+        fs::read(root.join("third_party/purism-core/testdata/moc3/3d8e869a678a1dac.moc3")).unwrap();
+    // Keep the populated v3.3 offset slot to exercise the v3.0 section boundary.
+    bytes[4] = Moc3Version::Version30.to_u8();
+    let textures = HashMap::from([(0, root.join("fixtures/gpu/gpu-package/textures/0.png"))]);
+    let imported = import_from_bare_moc3(&bytes, &textures).unwrap();
+    let (document, _) = capture_images(&imported.document);
+    let warps = document
+        .sorted_transforms()
+        .iter()
+        .filter_map(|id| document.transform(id).unwrap().warp())
+        .collect::<Vec<_>>();
+    assert_eq!(warps.len(), 15);
+    assert!(warps.iter().all(|warp| !warp.quad));
+
+    let defaults: Vec<_> = document
+        .parameter_order()
+        .iter()
+        .map(|id| document.parameter(id).unwrap().default_value)
+        .collect();
+    assert_runtime_matches(&document, &bytes, std::slice::from_ref(&defaults));
+    let exported = encode_moc3(&document).unwrap();
+    assert_runtime_matches(&document, &exported.bytes, &[defaults]);
+}
+
+#[test]
 fn test_import_external_v33_3d8e869a() {
     let root = workspace_root();
     let moc_path = root.join("third_party/purism-core/testdata/moc3/3d8e869a678a1dac.moc3");

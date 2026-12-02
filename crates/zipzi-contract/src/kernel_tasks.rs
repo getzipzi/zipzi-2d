@@ -69,4 +69,5 @@ pub struct SampleRequest {
 pub enum ExportFormat {
     Runtime,
     Cubism,
+    Spine,
 }

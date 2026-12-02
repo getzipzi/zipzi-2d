@@ -5,9 +5,12 @@ Imports Spine 3.5–3.8 and 4.0–4.3 JSON and binary skeletons into native Zipz
 `import_animation_with_options` can fold an always-selected single-mesh Slot into its Mesh. It
 moves the setup and animated draw priorities onto the Mesh, preserves its skinning influences,
 and retains Slots needed for attachment selection, color animation, sequences or linked deforms.
+Rigs with clipping attachments retain their slots so clipping can follow the animated draw order.
 The Editor preserves source slots by default. Enable merging under Preferences → Import Settings.
 
 The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert pages marked `pma: true` to straight alpha. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
+
+`export::plan` checks the frozen native scene and clips and builds editable Spine JSON, atlas and texture references. The output uses Spine 4.3.26 by default. Imported Spine 4.2 rigs whose no-scale bones depend on legacy applied-local constraint evaluation export as Spine 4.2.43. Project publishes the corresponding PNGs from the captured resource view. See the [supported features and acceptance checks](../../docs/plans/spine-export.md).
 
 ```sh
 cargo test --locked -p zipzi-spine

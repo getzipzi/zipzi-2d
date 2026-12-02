@@ -11,11 +11,33 @@ pub(crate) fn unpack_atlas_images(
     store: &ResourceStore,
     known_atlases: &HashSet<String>,
 ) -> Result<(DocumentState, ResourceView), Status> {
+    let mut pages = known_atlases.clone();
+    pages.extend(
+        mesh_texture_users(state)
+            .into_iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .map(|(asset, _)| asset),
+    );
+    unpack_selected_images(state, resources, store, |_, _, asset| pages.contains(asset))
+}
+
+pub(crate) fn unpack_selected_images(
+    state: &DocumentState,
+    resources: &ResourceView,
+    store: &ResourceStore,
+    unpack: impl Fn(&str, Option<usize>, &str) -> bool,
+) -> Result<(DocumentState, ResourceView), Status> {
     let mut builder = state.builder();
     let mut images = HashMap::new();
     let mut unpacked_pages = HashSet::new();
-    for (source_id, mesh_ids) in mesh_texture_users(state) {
-        if mesh_ids.len() == 1 && !known_atlases.contains(&source_id) {
+    let mut retained_pages = HashSet::new();
+    for (source_id, mut mesh_ids) in mesh_texture_users(state) {
+        let users = mesh_ids.len();
+        mesh_ids.retain(|id| unpack(id, None, &source_id));
+        if mesh_ids.len() < users {
+            retained_pages.insert(source_id.clone());
+        }
+        if mesh_ids.is_empty() {
             continue;
         }
         let Some(texture) = atlas_texture(state, resources, &source_id)? else {
@@ -30,23 +52,19 @@ pub(crate) fn unpack_atlas_images(
             continue;
         };
         let id = member.target_id();
-        if !sequence.frames.iter().any(|frame| {
-            known_atlases.contains(&frame.asset) || unpacked_pages.contains(&frame.asset)
-        }) {
-            continue;
-        }
         let mesh = state.mesh(id).unwrap();
-        let mut sequence = sequence.clone();
-        for frame in &mut sequence.frames {
-            if !known_atlases.contains(&frame.asset) && !unpacked_pages.contains(&frame.asset) {
+        let mut edited = None;
+        for (index, frame) in sequence.frames.iter().enumerate() {
+            if !unpack(id, Some(index), &frame.asset) {
+                retained_pages.insert(frame.asset.clone());
                 continue;
             }
-            // Spine's setup frame has the same page and UVs as the base mesh.
-            if unpacked_pages.contains(&frame.asset)
+            let frame = &mut edited.get_or_insert_with(|| sequence.clone()).frames[index];
+            let cropped = builder.mesh(id).unwrap();
+            if cropped.texture_asset_id != mesh.texture_asset_id
                 && mesh.texture_asset_id.resolved_id() == Some(frame.asset.as_str())
                 && mesh.uvs == frame.uvs
             {
-                let cropped = builder.mesh(&mesh.id).unwrap();
                 frame.asset = cropped.texture_asset_id.as_str().to_owned();
                 frame.uvs.clone_from(&cropped.uvs);
                 continue;
@@ -59,10 +77,12 @@ pub(crate) fn unpack_atlas_images(
             unpacked_pages.insert(std::mem::replace(&mut frame.asset, asset));
             frame.uvs = uvs;
         }
-        builder.replace_member_sequence(id, sequence)?;
+        if let Some(edited) = edited {
+            builder.replace_member_sequence(id, edited)?;
+        }
     }
-    for id in unpacked_pages {
-        builder.remove_asset(&id)?;
+    for id in unpacked_pages.difference(&retained_pages) {
+        builder.remove_asset(id)?;
     }
     let document = builder.freeze()?.state;
     let resources = resources

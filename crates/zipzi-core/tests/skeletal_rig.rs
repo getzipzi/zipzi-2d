@@ -664,6 +664,7 @@ fn skin_activation_checks_only_parts_of_changed_members() {
         setup: Default::default(),
         globals: vec![],
         skin_required: true,
+        legacy_spine_42: false,
     });
     let doc = DocumentState::from_owned(input).unwrap();
     let mut draft = doc.builder();
@@ -775,6 +776,7 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         globals: vec![],
         setup: Default::default(),
         skin_required: false,
+        legacy_spine_42: false,
     });
     let grid = vec![
         Vec2::new(-3., -1.),
@@ -913,6 +915,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         setup: Default::default(),
         globals: vec![],
         skin_required: false,
+        legacy_spine_42: false,
     });
     for (bone, parameter, binding) in [(5, 51, 52), (7, 53, 54)] {
         owned.parameters.push(Parameter {

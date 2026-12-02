@@ -93,14 +93,12 @@ impl<'a> Moc3DecoderContext<'a> {
                     self.bytes,
                     offsets[section::WARP_SRC_COL] as usize + local_idx * 4,
                 )? as u32;
-                let quad = if offsets.len() > 101 && counts.warps > 0 {
-                    read_i32(
+                // MOC3 3.0 uses triangular interpolation and has no quad field.
+                let quad = self.inspection.version_number >= 2
+                    && read_i32(
                         self.bytes,
                         offsets[section::WARP_SRC_QUAD_TRANSFORM] as usize + local_idx * 4,
-                    )? != 0
-                } else {
-                    true
-                };
+                    )? != 0;
 
                 let pt_count = ((rows + 1) * (cols + 1)) as usize;
                 let mut keyforms = Vec::with_capacity(total_combos);

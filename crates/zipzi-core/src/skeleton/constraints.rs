@@ -268,7 +268,7 @@ impl Solver {
             } => {
                 applied = false;
                 if let Some((vertices, kind, slot_world)) =
-                    rig.path_points(self.target, selected, s.worlds, pose.channels)?
+                    rig.control_points(self.target, selected, s.worlds, pose.channels)?
                 {
                     if let ControlKind::Path {
                         closed,
@@ -342,8 +342,18 @@ impl Solver {
                         };
                         s.write(b, m.to, v, mix, *local_target, *additive);
                     }
+                    if !applied {
+                        continue;
+                    }
                     if *local_target {
                         s.update(b);
+                    } else if self.data.legacy_spine_42
+                        && matches!(
+                            s.tree.inherit[b],
+                            Inherit::NoScale | Inherit::NoScaleOrReflection
+                        )
+                    {
+                        s.recover_legacy_no_scale(b);
                     } else {
                         s.recover_local(b);
                     }
@@ -470,6 +480,7 @@ impl Values<'_> {
 pub(super) struct Pose<'a> {
     pub tree: &'a BoneTree,
     pub lengths: &'a [f32],
+    pub authored_locals: &'a [BoneLocal],
     pub locals: &'a mut [BoneLocal],
     pub worlds: &'a mut [BoneWorld],
 }
@@ -517,6 +528,38 @@ impl Pose<'_> {
             scale_y: (if reflected { -len(y) } else { len(y) }) as f32,
             shear_x: 0.,
             shear_y: wrap(angle(y) - r + if reflected { 90. } else { -90. }) as f32,
+        };
+    }
+    fn recover_legacy_no_scale(&mut self, i: usize) {
+        let parent = self.parent(i);
+        let target = self.worlds[i];
+        let xy = inv(parent, sub(target.origin, parent.origin));
+        let basis = world(
+            BoneLocal {
+                rotation: self.authored_locals[i].rotation,
+                ..Default::default()
+            },
+            Some(parent),
+            self.tree.inherit[i],
+        );
+        let x = inv(basis, target.x_axis);
+        let y = inv(basis, target.y_axis);
+        let scale_x = len(x);
+        let det = cross(x, y);
+        let (rotation, scale_y, shear_y) = if scale_x > 0.0001 {
+            let dot = x[0] * y[0] + x[1] * y[1];
+            (angle(x), det / scale_x, -dot.atan2(det).to_degrees())
+        } else {
+            (90. - angle(y), len(y), 0.)
+        };
+        self.locals[i] = BoneLocal {
+            x: xy[0] as f32,
+            y: xy[1] as f32,
+            rotation: rotation as f32,
+            scale_x: if scale_x > 0.0001 { scale_x as f32 } else { 0. },
+            scale_y: scale_y as f32,
+            shear_x: 0.,
+            shear_y: shear_y as f32,
         };
     }
     fn property(&self, i: usize, k: TransformProperty, local: bool, off: &[f32; 6]) -> f64 {

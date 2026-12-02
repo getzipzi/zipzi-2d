@@ -2,11 +2,11 @@
 use super::bindings::grid_points;
 use super::properties::deformer_properties;
 use super::{BindingInfo, ObjectIndex, ObjectInfo, ObjectKind, ObjectRef, Relation, RelationKind};
-use serde_json::{Value, json};
-use zipzi_core::SceneTrackEvaluation;
+use serde_json::{json, Value};
 use zipzi_core::document::{CdiParameterEntry, ExpressionTarget, ModelTargetRef, PosePartRef};
 use zipzi_core::state::PhysicsTargetProjection;
-use zipzi_core::{BindingAxis, state::DocumentState as Model};
+use zipzi_core::SceneTrackEvaluation;
+use zipzi_core::{state::DocumentState as Model, BindingAxis};
 use zipzi_sdk::dependencies::{self, DependencyDetail, ParameterInfluenceIndex};
 
 #[path = "skeleton.rs"]
@@ -624,13 +624,13 @@ impl ObjectIndex {
                     Some("NeedsConfiguration: attachment content".into());
             }
         }
-        if let Some(path) = &m.model3_settings().user_data {
+        for (kind, path) in m.model3_settings().runtime_attachment_refs() {
             let target = match path {
                 zipzi_core::document::AttachmentRef::Resolved { attachment_id } => {
                     ObjectRef::new(K::Attachment, attachment_id)
                 }
                 zipzi_core::document::AttachmentRef::Unresolved { path } => {
-                    s.unresolved("UserData", path)
+                    s.unresolved(kind, path)
                 }
             };
             s.edge(&doc, R::Resource, target, "");
@@ -760,9 +760,9 @@ impl ObjectIndex {
         model: &Model,
         projection: &zipzi_core::document::ReferenceProjection,
     ) {
+        use zipzi_core::document::CdiParameterRef;
         use ObjectKind as K;
         use RelationKind as R;
-        use zipzi_core::document::CdiParameterRef;
 
         let mut rows = Self::default();
         let document = ObjectRef::new(K::Document, model.id());

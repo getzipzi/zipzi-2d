@@ -116,7 +116,12 @@ pub(super) fn animation(a: &mut Obj, v: u8) -> Result<(), Status> {
                         } else if delta < -180. {
                             delta += 360.;
                         }
-                        if (delta.abs() - 180.).abs() < 0.0001 {
+                        if v == 38 {
+                            // Spine 3.8 treats an exact positive half-turn as negative.
+                            if delta == 180. {
+                                delta = -180.;
+                            }
+                        } else if (delta.abs() - 180.).abs() < 0.0001 {
                             delta = if direction < 0. { -180. } else { 180. };
                         }
                         previous = if i == 0 { value } else { previous + delta };

@@ -399,7 +399,7 @@ impl Editor {
             ResetLayout | ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs => target && !self.is_busy(),
-            ExportRuntime | ExportCubism | ExportPsd => {
+            ExportRuntime | ExportCubism | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
             GenerateMesh => {

@@ -288,6 +288,7 @@ ExportFormat choices.
 | --- | --- | --- |
 | `RUNTIME` | `'runtime'` |  |
 | `CUBISM` | `'cubism'` |  |
+| `SPINE` | `'spine'` |  |
 
 <a id="zipzi-values-importformat"></a>
 

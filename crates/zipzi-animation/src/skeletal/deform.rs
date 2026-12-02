@@ -48,7 +48,7 @@ fn mesh_key_weights(keys: &[DeformKey], time: f32) -> impl Iterator<Item = (&Def
         })
 }
 
-pub(super) fn sample_packed_deform(
+pub fn sample_packed_deform(
     keys: &[DeformKey],
     time: f32,
     point_count: usize,
@@ -89,13 +89,13 @@ enum DeformLayout {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct BoundDeform {
+pub struct BoundDeform {
     size: usize,
     layout: DeformLayout,
 }
 
 impl BoundDeform {
-    pub(super) fn bind(mesh: &Mesh) -> Self {
+    pub fn bind(mesh: &Mesh) -> Self {
         let (size, layout) = if let Some(skinning) = &mesh.skinning {
             let vertices: HashMap<_, _> = skinning
                 .vertices
@@ -128,7 +128,7 @@ impl BoundDeform {
             layout,
         }
     }
-    pub(super) fn sample(&self, keys: &[DeformKey], time: f32) -> Option<Vec<f32>> {
+    pub fn sample(&self, keys: &[DeformKey], time: f32) -> Option<Vec<f32>> {
         if keys.first().is_none_or(|key| time < key.time) {
             return None;
         }

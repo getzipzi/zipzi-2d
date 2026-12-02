@@ -55,6 +55,7 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
         1, 1, 1, 1
     ]));
     let region = ResolvedRegion {
+        repeat: false,
         asset_id: ASSET.into(),
         trim_bounds: [0.25, 0.25, 0.75, 0.75],
         uvs: [
@@ -230,6 +231,7 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
             (
                 name,
                 ResolvedRegion {
+                    repeat: false,
                     asset_id: ASSET.into(),
                     trim_bounds: r.trim,
                     uvs: r.uv.map(|[x, y]| Vec2::new(x, y)),

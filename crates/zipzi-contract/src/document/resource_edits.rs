@@ -141,8 +141,21 @@ pub struct Model3Settings {
     pub source_runtime_ids: Option<BTreeMap<String, String>>,
     /// Preserved opaque imported model3 source metadata; None means none was retained.
     pub source_content: Option<String>,
+    /// Optional model3 MotionSync settings attachment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_sync: Option<AttachmentRef>,
 }
 impl Model3Settings {
+    /// Model-level references named as they appear in FileReferences.
+    pub fn runtime_attachment_refs(&self) -> impl Iterator<Item = (&'static str, &AttachmentRef)> {
+        [
+            ("UserData", &self.user_data),
+            ("MotionSync", &self.motion_sync),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.as_ref().map(|value| (key, value)))
+    }
+
     pub fn parameter_group_named(&self, name: &str) -> Option<&ModelParameterGroup> {
         self.groups
             .iter()

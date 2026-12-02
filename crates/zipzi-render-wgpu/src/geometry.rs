@@ -155,6 +155,7 @@ impl WgpuRenderer {
         textures: &WgpuTextureCatalog<'_>,
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
+        let frame = zipzi_render::clip_render_geometry(frame)?;
         self.validate_frame_textures(&frame, textures)?;
         let max_buffer = device.limits().max_buffer_size;
         for drawable in &frame.drawables {

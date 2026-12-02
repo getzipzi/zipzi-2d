@@ -197,7 +197,11 @@ fn supported_exports_preserve_the_resident_archive_and_its_aliases() {
     let bytes = fs::read(&path).unwrap();
     let child = root.path().join("child");
     fs::create_dir(&child).unwrap();
-    for format in [ExportFormat::Runtime, ExportFormat::Cubism] {
+    for format in [
+        ExportFormat::Runtime,
+        ExportFormat::Cubism,
+        ExportFormat::Spine,
+    ] {
         for dest in [&path, &child.join("..").join("source.zipzi")] {
             assert_eq!(
                 rt.request_export(a, QuerySource::Published(base), dest, format, false)
@@ -210,6 +214,45 @@ fn supported_exports_preserve_the_resident_archive_and_its_aliases() {
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert_eq!(rt.subscribe(a, base.session).unwrap().cursor, base);
     assert!(!rt.session_read(a, base.session).unwrap().is_dirty());
+}
+
+#[test]
+fn spine_export_job_publishes_the_requested_snapshot() {
+    let (mut rt, client, base) = setup();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("spine");
+    assert_eq!(
+        rt.request_export(
+            client,
+            QuerySource::Published(base),
+            &dir,
+            ExportFormat::Runtime,
+            false
+        )
+        .unwrap_err()
+        .code,
+        "EMPTY_MODEL"
+    );
+    assert_eq!(rt.task_bytes(), 0);
+    assert!(!dir.exists());
+    let job = rt
+        .request_export(
+            client,
+            QuerySource::Published(base),
+            &dir,
+            ExportFormat::Spine,
+            false,
+        )
+        .unwrap();
+    assert!(matches!(
+        finish(&mut rt, client, job).unwrap(),
+        JobValue::Exported(_)
+    ));
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("skeleton.json")).unwrap()).unwrap();
+    assert_eq!(json["skeleton"]["spine"], "4.3.26");
+    assert!(dir.join("skeleton.atlas").is_file());
+    assert_eq!(rt.subscribe(client, base.session).unwrap().cursor, base);
 }
 
 #[test]

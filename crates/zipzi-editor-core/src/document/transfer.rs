@@ -35,7 +35,7 @@ impl Document {
         self.invalidate_projection(false);
         Ok(())
     }
-    pub(crate) fn transfer_snapshot(&self) -> Result<zipzi_project::TransferSnapshot> {
+    pub fn transfer_snapshot(&self) -> Result<zipzi_project::TransferSnapshot> {
         Ok(self.session.transfer_snapshot()?)
     }
     pub fn import_cubism(path: &Path) -> Result<(Self, Vec<String>)> {

@@ -353,11 +353,16 @@ impl ExpressionAsset {
             .collect()
     }
 
+    pub fn has_exp3_version_marker(&self) -> bool {
+        self.extensions.get("Version").and_then(Value::as_u64) == Some(3)
+    }
+
     pub fn has_extensions(&self) -> bool {
-        self.extensions.keys().any(|key| key != "ZipziSourceScene")
-            || self
-                .entries
-                .iter()
-                .any(|entry| !entry.extensions.is_empty())
+        self.extensions.iter().any(|(key, value)| {
+            key != "ZipziSourceScene" && !(key == "Version" && value.as_u64() == Some(3))
+        }) || self
+            .entries
+            .iter()
+            .any(|entry| !entry.extensions.is_empty())
     }
 }

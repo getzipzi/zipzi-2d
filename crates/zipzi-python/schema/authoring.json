@@ -5236,6 +5236,45 @@
           "form": "record",
           "name": "Path",
           "rust_name": "Path"
+        },
+        {
+          "doc": "A polygon that clips subsequent slot attachments in drawing order.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "Stable ID of the last clipped slot, inclusive. None clips through the end.",
+              "name": "end_slot",
+              "rust_name": "end_slot",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "The authored polygon is convex.",
+              "name": "convex",
+              "rust_name": "convex",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Render the portion outside the polygon.",
+              "name": "inverse",
+              "rust_name": "inverse",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Clipping",
+          "rust_name": "Clipping"
         }
       ]
     },
@@ -7854,6 +7893,12 @@
           "form": "unit",
           "name": "cubism",
           "rust_name": "Cubism"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "spine",
+          "rust_name": "Spine"
         }
       ]
     },
@@ -10580,6 +10625,20 @@
           "shape": {
             "item": {
               "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional model3 MotionSync settings attachment.",
+          "name": "motion_sync",
+          "rust_name": "motion_sync",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentRef"
             },
             "kind": "optional"
           },
@@ -21509,6 +21568,16 @@
           "doc": "Enable the solver only when a selected skin activates this constraint.",
           "name": "skin_required",
           "rust_name": "skin_required",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Preserve Spine 4.2 applied-local recovery for a world transform constraint.",
+          "name": "legacy_spine_42",
+          "rust_name": "legacy_spine_42",
           "shape": {
             "kind": "bool"
           },

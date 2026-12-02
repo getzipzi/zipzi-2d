@@ -517,22 +517,25 @@ impl Runtime {
                 "Export overlaps a resident project or pending output",
             ));
         }
-        let motion_workspace = if matches!(format, ExportFormat::Runtime) {
-            zipzi_project::preflight_motion_exports(
-                snapshot.document(),
-                &zipzi_project::MotionExportLimits::default(),
-            )
-            .map_err(|e| error(&e.code, &format!("{}: {}", e.path, e.message)))?
-            .estimated_workspace_bytes
-        } else {
-            0
-        };
+        const EXPORT_WORKSPACE: usize = 256 << 20;
         let leases = self.admit_job(TaskBudget {
-            workspace_bytes: (256usize << 20)
-                .checked_add(motion_workspace)
-                .ok_or_else(|| error("RESOURCE_LIMIT", "Export workspace overflow"))?,
+            workspace_bytes: EXPORT_WORKSPACE,
             result_bytes: 1 << 20,
         })?;
+        let additional = match format {
+            ExportFormat::Runtime => {
+                snapshot.check_export(zipzi_project::TransferFormat::Runtime, allow_loss)?
+            }
+            ExportFormat::Cubism => {
+                snapshot.check_export(zipzi_project::TransferFormat::Cubism, allow_loss)?
+            }
+            ExportFormat::Spine => snapshot.spine_job_workspace()?,
+        };
+        leases.0.ensure_at_least(
+            EXPORT_WORKSPACE
+                .checked_add(additional)
+                .ok_or_else(|| error("RESOURCE_LIMIT", "Export workspace overflow"))?,
+        )?;
         Ok(self.enqueue(
             client,
             source,

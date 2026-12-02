@@ -151,6 +151,7 @@ fn region_import_resolves_trim_uv_skin_keys_and_preserves_draft_on_failure() {
     }]))
     .unwrap();
     let region = ResolvedRegion {
+        repeat: false,
         asset_id: asset.into(),
         trim_bounds: [0.25, 0.5, 1., 1.],
         uvs: [
@@ -353,7 +354,8 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             "bones":{"root":{"translate":[{"x":1},{"time":1,"x":4}]}},
             "slots":{"color":{"alpha":[{"value":1},{"time":1,"value":0}]},
                      "eye":{"attachment":[{"time":1,"name":null}]}},
-            "drawOrder":[{"time":0.5,"offsets":[{"slot":"back","offset":1}]},{"time":1}]
+            "drawOrder":[{"time":0.5,"offsets":[{"slot":"back","offset":1}]},{"time":1}],
+            "attachments":{"default":{"source":{"s":{"deform":[{},{"time":1,"vertices":[2,3]}]}}}}
         }}
     }"#;
     let asset = "00000000-0000-4000-8000-000000000003";
@@ -380,6 +382,22 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     };
     let (original, original_clip) = import(false);
     let (merged, merged_clip) = import(true);
+    let source_without_sequence = source.replace(r#","sequence":{"count":1}"#, "");
+    let mut export_draft = input.clone();
+    import_animation_with_options(
+        &mut export_draft,
+        PART.into(),
+        &source_without_sequence,
+        &regions,
+        false,
+    )
+    .unwrap();
+    let exported = zipzi_spine::export::build(&export_draft.freeze().unwrap().state).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+    let tracks = &json["animations"]["move"]["attachments"]["default"];
+    let donor = &tracks["source"]["s"]["deform"];
+    assert_eq!(donor[1]["vertices"], serde_json::json!([2., 3.]));
+    assert_eq!(&tracks["linked"]["l"]["deform"], donor);
     let rig = merged.rig().unwrap();
     assert_eq!(original.rig().unwrap().slots.len(), 14);
     assert_eq!(
@@ -449,6 +467,594 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
                     )
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
+    use serde_json::{json, Value};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
+    let asset = "00000000-0000-4000-8000-000000000003";
+    let source = json!({
+        "skeleton":{"spine":"4.3.0"},"bones":[{"name":"root"},{"name":"arm","parent":"root","x":8}],
+        "slots":[{"name":"sleeve","bone":"arm","attachment":"cloth"}],
+        "skins":[{"name":"default","attachments":{"sleeve":{"cloth":{"type":"mesh","path":"tile",
+            "uvs":[0,0,1,0,0,1],"triangles":[0,1,2],
+            "vertices":[2,0,14,4,0.25,1,2,4,0.75,1,0,15,4,1,1,0,14,5,1]}}}}],
+        "animations":{"bend":{"bones":{"arm":{"rotate":[{"value":0},{"time":1,"value":90}]}}}}
+    });
+    let mut base = document().builder();
+    base.create_asset(AssetRecord {
+        id: asset.into(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 8,
+            height: 8,
+        },
+    })
+    .unwrap();
+    let regions = [("tile".into(), ResolvedRegion::whole_image(asset.into()))].into();
+    for merge in [false, true] {
+        let mut b = base.clone();
+        import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
+            .unwrap();
+        let doc = b.freeze().unwrap().state;
+        let export = zipzi_spine::export::build(&doc).unwrap();
+        let v: Value = serde_json::from_str(&export.skeleton).unwrap();
+        assert_eq!(v["bones"][1]["name"], "arm");
+        let slot = v["slots"][0]["name"].as_str().unwrap();
+        let a = &v["skins"][0]["attachments"][slot]["cloth"];
+        assert_eq!(a["hull"], 3);
+        assert_eq!(
+            &a["vertices"].as_array().unwrap()[..9],
+            json!([2, 0, 14.0, 4.0, 0.25, 1, 2.0, 4.0, 0.75])
+                .as_array()
+                .unwrap()
+        );
+        let regions = [(
+            a["path"].as_str().unwrap().to_owned(),
+            ResolvedRegion::whole_image(asset.into()),
+        )]
+        .into();
+        let mut b = base.clone();
+        let clips = import_animation_with_options(
+            &mut b,
+            PART.into(),
+            export.skeleton.as_bytes(),
+            &regions,
+            false,
+        )
+        .unwrap();
+        let read = b.freeze().unwrap().state;
+        let clip = &clips["bend"];
+        for (time, x, y) in [(0., 11., 4.), (1., 6.5, 2.5)] {
+            let sample = clip.sample(time).unwrap();
+            let mut frame = zipzi_core::DrawableFrame::default();
+            let s = zipzi_core::FrameEvaluator::default().evaluate_rig(
+                &read,
+                &Default::default(),
+                sample.pose(None),
+                &mut frame,
+            );
+            assert!(s.is_ok(), "{s:?}");
+            let p = frame.drawables[0].positions[0];
+            assert!((p.x - x).abs() < 1e-5 && (p.y - y).abs() < 1e-5, "{p:?}");
+        }
+        assert_eq!(
+            export.skeleton,
+            zipzi_spine::export::build(&doc).unwrap().skeleton
+        );
+
+        if merge {
+            let id = &doc.mesh_order()[0];
+            let mut mesh = doc.mesh(id).unwrap().clone();
+            assert!(doc.hierarchy_order().mesh_bone_owners.contains_key(id));
+            mesh.skinning = None;
+            let mut edit = doc.builder();
+            edit.replace_mesh(mesh).unwrap();
+            let unbound = edit.freeze().unwrap().state;
+            let export = zipzi_spine::export::build(&unbound).unwrap();
+            let json: Value = serde_json::from_str(&export.skeleton).unwrap();
+            assert_eq!(json["slots"][0]["bone"], json["bones"][0]["name"]);
+            assert!(json["bones"][0].get("parent").is_none());
+            let mut mesh = unbound.mesh(id).unwrap().clone();
+            mesh.double_sided = false;
+            let mut edit = unbound.builder();
+            edit.replace_mesh(mesh).unwrap();
+            let blockers = zipzi_spine::export::plan(&edit.freeze().unwrap().state).unwrap_err();
+            assert!(blockers
+                .iter()
+                .any(|b| b.code == "SPINE_BACKFACE_CULLING" && b.object_id == *id));
+        }
+    }
+}
+
+struct NativeElbow {
+    base: zipzi_core::state::DocumentBuilder,
+    document: DocumentState,
+    asset: String,
+    motion: String,
+}
+
+fn native_elbow() -> NativeElbow {
+    use std::collections::BTreeMap;
+    use zipzi_core::{
+        document::{MotionClip, MotionPoint},
+        skeleton::*,
+        state::{AssetContent, AssetRecord, ResourceKey},
+        Mesh, SpaceParentId, Vec2,
+    };
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut base = document().builder();
+    let asset = id();
+    base.create_asset(AssetRecord {
+        id: asset.clone(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 2,
+            height: 2,
+        },
+    })
+    .unwrap();
+    let mut edit = base.clone();
+    let (upper, forearm) = (id(), id());
+    for (bone, name, parent, x) in [
+        (&upper, "upper", None, 0.),
+        (&forearm, "forearm", Some(upper.clone()), 8.),
+    ] {
+        edit.create_bone(
+            PART.into(),
+            Bone {
+                id: bone.clone(),
+                name: name.into(),
+                parent_id: parent,
+                length: 8.,
+                inherit: Default::default(),
+                setup: BoneLocal {
+                    x,
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    }
+    let mut channels = SkeletalChannels::default();
+    for (target, channel, value) in [
+        (&upper, BoneChannel::X, 5.),
+        (&forearm, BoneChannel::Rotation, 90.),
+    ] {
+        let track = id();
+        channels.scalars.push(ScalarTrack {
+            id: track,
+            initial_key_id: id(),
+            target: target.clone(),
+            channel: Channel::Bone(channel),
+            curve: ScalarCurve {
+                initial: MotionPoint {
+                    time: 0.,
+                    value: 0.,
+                },
+                segments: vec![ScalarSegment {
+                    key_id: id(),
+                    end: MotionPoint { time: 1., value },
+                    interior: vec![],
+                    stepped: false,
+                    spine_bezier: None,
+                }]
+                .into(),
+            },
+        });
+    }
+    let (bg, cloth, hand) = (id(), id(), id());
+    let uv = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+    for (rank, (object, name)) in [(&bg, "background"), (&cloth, "cuff"), (&hand, "palm")]
+        .into_iter()
+        .enumerate()
+    {
+        let vertex_ids = vec![91, 5, 52];
+        let positions = vec![Vec2::new(11., 4.), Vec2::new(12., 4.), Vec2::new(11., 5.)];
+        let skinning = (object == &cloth).then(|| {
+            MeshSkinning::from(
+                vertex_ids
+                    .iter()
+                    .zip(&positions)
+                    .map(|(&vertex_id, p)| {
+                        let mut influences = vec![
+                            BoneInfluence {
+                                bone_id: upper.clone(),
+                                local: Vec2::new(p.x + 3., p.y),
+                                weight: 0.25,
+                            },
+                            BoneInfluence {
+                                bone_id: forearm.clone(),
+                                local: Vec2::new(p.x - 9., p.y),
+                                weight: 0.75,
+                            },
+                        ];
+                        if vertex_id == 52 {
+                            influences[1].weight = 0.5;
+                            for (offset, weight) in [(1., 0.125), (-1., 0.125), (4., 0.)] {
+                                influences.push(BoneInfluence {
+                                    bone_id: forearm.clone(),
+                                    local: Vec2::new(p.x - 9. + offset, p.y),
+                                    weight,
+                                });
+                            }
+                        }
+                        WeightedVertex {
+                            vertex_id,
+                            influences,
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .into()
+        });
+        edit.create_mesh(Mesh {
+            id: object.clone(),
+            name: name.into(),
+            runtime_id: name.into(),
+            part_id: PART.into(),
+            texture_asset_id: asset.clone().into(),
+            vertex_ids,
+            base_positions: positions,
+            uvs: uv.clone(),
+            triangles: vec![[91, 5, 52]],
+            skinning,
+            parent_id: (object == &hand).then(|| SpaceParentId::Bone(forearm.clone())),
+            draw_order: Some(rank as f32),
+            ..Default::default()
+        })
+        .unwrap();
+        if object != &bg {
+            let track = id();
+            let keys = [0., 1.].map(|time| {
+                let offset = Vec2::new(2. * time, 3. * time);
+                DeformKey {
+                    id: id(),
+                    time,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: (object == &hand).then(|| {
+                        vec![MeshVertexOffset {
+                            vertex_id: 5,
+                            offset,
+                        }]
+                        .into()
+                    }),
+                    influence_offsets: (object == &cloth).then(|| {
+                        vec![MeshInfluenceOffset {
+                            vertex_id: 91,
+                            influence_id: 1,
+                            offset,
+                        }]
+                        .into()
+                    }),
+                }
+            });
+            channels.deforms.insert(
+                object.clone(),
+                SkeletalKeyTrack {
+                    id: track,
+                    keys: keys.to_vec().into(),
+                },
+            );
+        }
+    }
+    let order = id();
+    channels.draw_order = SkeletalKeyTrack {
+        id: order,
+        keys: vec![
+            DrawOrderKey {
+                id: id(),
+                time: 0.25,
+                values: BTreeMap::new(),
+                mesh_values: BTreeMap::from([(bg.clone(), 4)]),
+            },
+            DrawOrderKey {
+                id: id(),
+                time: 0.75,
+                values: BTreeMap::new(),
+                mesh_values: BTreeMap::new(),
+            },
+        ]
+        .into(),
+    };
+    let motion = id();
+    edit.create_motion(MotionClip {
+        id: motion.clone(),
+        name: "bend".into(),
+        duration: 1.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: true,
+        fade_in: None,
+        fade_out: None,
+        track_order: Vec::new(),
+        tracks: Default::default(),
+        events: Default::default(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: Some(SkeletalMotion {
+            binding_name: "bend".into(),
+            channels: channels.into(),
+        }),
+    })
+    .unwrap();
+    NativeElbow {
+        base,
+        document: edit.freeze().unwrap().state,
+        asset,
+        motion,
+    }
+}
+
+#[test]
+fn spine_workspace_accounts_for_expanding_sparse_weighted_deform_keys() {
+    let elbow = native_elbow();
+    let doc = elbow.document;
+    let before = zipzi_spine::export::preflight_workspace(&doc).unwrap();
+    let mut clip = doc.motion(&elbow.motion).unwrap().clone();
+    let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    let (target, track) = channels
+        .deforms
+        .iter_mut()
+        .find(|(id, _)| doc.mesh(id).unwrap().skinning.is_some())
+        .unwrap();
+    let influences = doc
+        .mesh(target)
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap()
+        .influence_count();
+    let template = &track.keys[1];
+    track.keys = (0..102)
+        .map(|i| {
+            let mut key = template.clone();
+            key.id = uuid::Uuid::new_v4().to_string();
+            key.time = i as f32 / 101.;
+            key
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let mut edit = doc.builder();
+    edit.replace_motion(clip).unwrap();
+    let after = zipzi_spine::export::preflight_workspace(&edit.freeze().unwrap().state).unwrap();
+    assert!(after - before >= 100 * influences * 2 * std::mem::size_of::<serde_json::Value>());
+}
+
+const ELBOW_TIMES: [f32; 9] = [0., 0.249, 0.25, 0.251, 0.5, 0.749, 0.75, 0.751, 1.];
+
+fn elbow_frame(
+    doc: &DocumentState,
+    clip: &zipzi_animation::skeletal::SkeletalClip,
+    time: Option<f32>,
+) -> zipzi_core::DrawableFrame {
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let values = Default::default();
+    let status = match time {
+        None => evaluator.evaluate(doc, &values, &mut frame),
+        Some(time) => {
+            let sample = clip.sample(time).unwrap();
+            evaluator.evaluate_rig(doc, &values, sample.pose(None), &mut frame)
+        }
+    };
+    assert!(status.is_ok(), "{status:?}");
+    frame
+}
+
+#[test]
+fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
+    use std::collections::BTreeMap;
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::Vec2;
+
+    let NativeElbow {
+        mut base,
+        document: original,
+        asset,
+        motion,
+    } = native_elbow();
+    let package = zipzi_spine::export::build(&original).unwrap();
+    let result: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+    assert_eq!(result["bones"].as_array().unwrap().len(), 3);
+    let pages = package
+        .images
+        .keys()
+        .map(|path| {
+            (
+                std::path::Path::new(path)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                zipzi_spine::ResolvedRegion::whole_image(asset.clone()),
+            )
+        })
+        .collect();
+    let imported = zipzi_spine::import_animation_with_options(
+        &mut base,
+        PART.into(),
+        package.skeleton.as_bytes(),
+        &pages,
+        false,
+    )
+    .unwrap();
+    let read = base.freeze().unwrap().state;
+    let roundtrip_cuff = read
+        .mesh_order()
+        .iter()
+        .map(|id| read.mesh(id).unwrap())
+        .find(|m| m.name == "cuff")
+        .unwrap();
+    let five = roundtrip_cuff
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertices
+        .iter()
+        .find(|v| v.influences.len() == 5)
+        .unwrap();
+    assert_eq!(five.influences[4].bind.weight, 0.);
+    let native = SkeletalClip::bind_motion(&original, &motion).unwrap();
+    let capture = |doc: &DocumentState, clip: &SkeletalClip, t| {
+        elbow_frame(doc, clip, Some(t))
+            .drawables
+            .iter()
+            .map(|d| {
+                let mut points: Vec<_> = d
+                    .uvs
+                    .iter()
+                    .zip(&d.positions)
+                    .map(|(uv, p)| ((uv.x.to_bits(), uv.y.to_bits()), *p))
+                    .collect();
+                points.sort_by_key(|p| p.0);
+                (
+                    doc.mesh(&d.id).unwrap().name.clone(),
+                    (d.render_order, d.visible, points),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    for t in ELBOW_TIMES {
+        let src = capture(&original, &native, t);
+        let dst = capture(&read, &imported["bend"], t);
+        assert!(
+            src.keys().eq(dst.keys()),
+            "{:?} vs {:?}",
+            src.keys(),
+            dst.keys()
+        );
+        assert_eq!(src["background"].2[0].1, Vec2::new(11., 4.));
+        for (name, (rank, visible, points)) in src {
+            let (got_rank, got_visible, got_points) = &dst[&name];
+            assert_eq!((rank, visible), (*got_rank, *got_visible), "{name} at {t}");
+            assert_eq!(points.len(), got_points.len());
+            for ((uv, a), (got_uv, b)) in points.iter().zip(got_points) {
+                assert_eq!(uv, got_uv);
+                assert!(
+                    (a.x - b.x).hypot(a.y - b.y) < 1e-5,
+                    "{name} at {t}: {a:?} vs {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the official Spine 4.3 runtime and Node 24+"]
+fn native_elbow_frames_match_official_export_playback() {
+    use serde_json::json;
+    use std::{fs, path::Path, process::Command};
+    use zipzi_animation::skeletal::SkeletalClip;
+
+    let mut elbow = native_elbow();
+    let mut motion = elbow.document.motion(&elbow.motion).unwrap().clone();
+    motion.looping = true;
+    let period = motion.duration + 1. / motion.fps;
+    let mut edit = elbow.document.builder();
+    edit.replace_motion(motion).unwrap();
+    elbow.document = edit.freeze().unwrap().state;
+    let clip = SkeletalClip::bind_motion(&elbow.document, &elbow.motion).unwrap();
+    let package = zipzi_spine::export::build(&elbow.document).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let stem = scratch.path().join("skeleton");
+    fs::write(stem.with_extension("json"), package.skeleton).unwrap();
+    fs::write(stem.with_extension("atlas"), package.atlas).unwrap();
+
+    let mut frames = Vec::new();
+    let times = ELBOW_TIMES
+        .into_iter()
+        .chain([1.015, period + 0.002, period + 0.25]);
+    for time in std::iter::once(None).chain(times.map(Some)) {
+        let mut frame = elbow_frame(&elbow.document, &clip, time.map(|t| t % period));
+        frame.drawables.sort_by_key(|d| d.render_order);
+        let slots: Vec<_> = frame.drawables.iter().filter(|d| d.visible).map(|d| {
+            let mut vertices: Vec<_> = d.uvs.iter().zip(&d.positions)
+                .map(|(uv, p)| [uv.x, 1. - uv.y, p.x, p.y]).collect();
+            vertices.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
+            json!({"attachment": elbow.document.mesh(&d.id).unwrap().name, "vertices": vertices})
+        }).collect();
+        frames.push(json!({"time": time, "slots": slots}));
+    }
+    let reference = scratch.path().join("native.json");
+    fs::write(
+        &reference,
+        json!({"clip": "bend", "duration": period, "loop": true, "frames": frames}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new("node")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+        .arg(reference)
+        .arg(stem)
+        .arg(scratch.path())
+        .arg("--native-frames")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn spine_42_preserves_recovered_no_scale_rotation_for_later_constraints() {
+    use serde_json::json;
+    let source = json!({
+        "skeleton":{"spine":"4.2.43"},
+        "bones":[{"name":"root"},{"name":"holder","parent":"root","rotation":30},
+                 {"name":"blade","parent":"holder","rotation":60,"inherit":"noScale"},
+                 {"name":"target","parent":"root","rotation":110},
+                 {"name":"follower","parent":"root"}],
+        "transform":[
+            {"name":"tip","order":0,"bones":["blade"],"target":"target","mixRotate":0.5,
+             "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0},
+            {"name":"parent","order":1,"bones":["holder"],"target":"target",
+             "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0}
+        ]
+    });
+    let check_pose = |doc: &DocumentState, bone: &str, expected: f64| {
+        let rig = doc.rig().unwrap();
+        assert!(rig.constraints[0].legacy_spine_42);
+        assert!(!rig.constraints[1].legacy_spine_42);
+        let index = rig.bones.iter().position(|b| b.name == bone).unwrap();
+        let prepared = doc.prepared_rig().unwrap().unwrap();
+        let pose = &prepared.setup_worlds()[index];
+        let angle = pose.x_axis[1].atan2(pose.x_axis[0]).to_degrees();
+        assert!((angle - expected).abs() < 1e-5, "{angle}");
+    };
+    let import = |text: &str| {
+        let mut builder = document().builder();
+        zipzi_spine::import_mesh_setup(&mut builder, PART.into(), text, &Default::default())
+            .unwrap();
+        builder.freeze().unwrap().state
+    };
+    let mut local = source.clone();
+    local["transform"][1]["local"] = json!(true);
+    local["transform"][1]["target"] = json!("blade");
+    local["transform"][1]["bones"] = json!(["follower"]);
+    for (source, bone, expected) in [(source, "blade", 120.), (local, "follower", 10.)] {
+        let mut doc = import(&source.to_string());
+        for _ in 0..3 {
+            check_pose(&doc, bone, expected);
+            let exported = zipzi_spine::export::build(&doc).unwrap();
+            let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+            assert_eq!(exported.format, "spine-4.2");
+            assert_eq!(json["skeleton"]["spine"], "4.2.43");
+            assert_eq!(json["transform"][0]["target"], "target");
+            doc = import(&exported.skeleton);
         }
     }
 }

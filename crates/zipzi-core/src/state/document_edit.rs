@@ -105,9 +105,11 @@ impl DocumentBuilder {
                         found = true;
                     }
                 }
-                if matches(&p.settings.user_data) {
-                    p.settings.user_data = replacement;
-                    found = true;
+                for r in [&mut p.settings.user_data, &mut p.settings.motion_sync] {
+                    if matches(r) {
+                        *r = replacement.clone();
+                        found = true;
+                    }
                 }
                 if !found && (attachment_id.is_some() || !p.missing.contains(&path)) {
                     return Err(Status::error("MISSING_REFERENCE", path));

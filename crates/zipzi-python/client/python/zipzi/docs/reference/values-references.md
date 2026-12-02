@@ -315,6 +315,7 @@ Optional model3 export metadata, reference registrations and preserved extension
 | `extensions` | `Mapping[str, object]` | Required | Preserved opaque import/export extension fields; retain unknown keys when editing known<br>fields. |
 | `source_runtime_ids` | `Mapping[str, str] \| None` | `null` (`None`) | Provenance is needed only for opaque metadata and unmanaged IDs inside UserData. |
 | `source_content` | `str \| None` | `null` (`None`) | Preserved opaque imported model3 source metadata; None means none was retained. |
+| `motion_sync` | `resources.AttachmentRef \| None` | `null` (`None`) | Optional model3 MotionSync settings attachment. |
 
 Related: [zipzi.values.AttachmentRef](values-resources.md#zipzi-values-attachmentref), [zipzi.values.ModelHitArea](values-references.md#zipzi-values-modelhitarea), [zipzi.values.ModelParameterGroup](values-references.md#zipzi-values-modelparametergroup)
 

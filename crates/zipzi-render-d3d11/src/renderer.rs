@@ -80,6 +80,7 @@ impl D3d11Renderer {
         );
         unsafe { self.device.GetDeviceRemovedReason()? };
         textures.validate_device(&self.device)?;
+        let frame = zipzi_render::clip_render_geometry(frame).map_err(status)?;
         inverse_affine(view.transform).map_err(status)?;
         if self
             .frame

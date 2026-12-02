@@ -231,9 +231,11 @@ impl Model<'_> {
                 refs.push(format!("motion registration {} sound", entry.id));
             }
         }
-        if matches!(&self.model3_settings().user_data,Some(AttachmentRef::Resolved{attachment_id}) if attachment_id==id)
-        {
-            refs.push("model3 UserData".into());
+        for (kind, reference) in self.model3_settings().runtime_attachment_refs() {
+            if matches!(reference, AttachmentRef::Resolved { attachment_id } if attachment_id == id)
+            {
+                refs.push(format!("model3 {kind}"));
+            }
         }
         for group in self.content.motion_groups {
             if group.entries.iter().any(|entry| entry.clip_id == id) {

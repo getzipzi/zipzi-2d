@@ -15,19 +15,28 @@ pub struct ResolvedRegion {
     /// Visible [left, bottom, right, top] fractions of the untrimmed source image.
     pub trim_bounds: [f32; 4],
     pub uvs: [Vec2; 4],
+    /// Both texture axes repeat across this page.
+    pub repeat: bool,
 }
 
 impl ResolvedRegion {
+    pub fn needs_extraction(&self) -> bool {
+        !self.repeat && (self.uvs != Self::WHOLE_UVS || self.trim_bounds != [0., 0., 1., 1.])
+    }
+
+    const WHOLE_UVS: [Vec2; 4] = [
+        Vec2 { x: 0., y: 0. },
+        Vec2 { x: 1., y: 0. },
+        Vec2 { x: 1., y: 1. },
+        Vec2 { x: 0., y: 1. },
+    ];
+
     pub fn whole_image(asset_id: String) -> Self {
         Self {
             asset_id,
+            repeat: false,
             trim_bounds: [0., 0., 1., 1.],
-            uvs: [
-                Vec2::new(0., 0.),
-                Vec2::new(1., 0.),
-                Vec2::new(1., 1.),
-                Vec2::new(0., 1.),
-            ],
+            uvs: Self::WHOLE_UVS,
         }
     }
 }
@@ -96,6 +105,9 @@ struct SourceAttachment {
     scale_y: f32,
     vertex_count: Option<usize>,
     closed: Option<bool>,
+    end: Option<String>,
+    convex: Option<bool>,
+    inverse: Option<bool>,
     constant_speed: Option<bool>,
     lengths: Option<Vec<f32>>,
     sequence: Option<SourceSequence>,
@@ -302,7 +314,8 @@ pub fn import_mesh_setup(
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
-    let (mut staged, rig) = build_normalized_setup(builder, &part_id, &json, regions)?;
+    let (mut staged, rig) =
+        build_normalized_setup(builder, &part_id, &json, regions, &mut |_, _, _| {})?;
     staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
@@ -314,6 +327,7 @@ pub(super) fn build_normalized_setup(
     part_id: &PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
+    visit: &mut impl FnMut(&str, Option<usize>, &ResolvedRegion),
 ) -> Result<(DocumentBuilder, Skeleton), Status> {
     if builder
         .rig()
@@ -376,9 +390,10 @@ pub(super) fn build_normalized_setup(
             ));
         }
         let blend = match s.blend.as_deref().unwrap_or("normal") {
-            "normal" => BlendMode::Normal,
-            "additive" => BlendMode::Additive,
-            "multiply" => BlendMode::Multiplicative,
+            "normal" => (BlendMode::Normal, None),
+            "additive" => (BlendMode::Additive, None),
+            "multiply" => (BlendMode::Multiplicative, None),
+            "screen" => (BlendMode::Normal, Some(crate::SCREEN_BLEND)),
             other => return Err(unsupported(&path, other)),
         };
         let mut slot = Slot {
@@ -400,6 +415,7 @@ pub(super) fn build_normalized_setup(
         keys.push(names);
         blend_modes.push(blend);
     }
+    let slot_ids: Vec<_> = rig.slots.iter().map(|slot| slot.id.clone()).collect();
     rig.constraints = setup
         .constraints
         .into_iter()
@@ -475,7 +491,7 @@ pub(super) fn build_normalized_setup(
                 let image = a.path.as_deref().unwrap_or(name);
                 let address = (s.name.clone(), slot_name.clone(), key.clone());
                 let geometry_id = addresses[&address].clone();
-                if matches!(kind, "point" | "path" | "boundingbox") {
+                if matches!(kind, "point" | "path" | "boundingbox" | "clipping") {
                     use zipzi_core::skeleton::{ControlKind, ControlShape};
                     let (vertices, weights) = if kind == "point" {
                         (vec![Vec2::new(a.x, a.y)], None)
@@ -496,6 +512,20 @@ pub(super) fn build_normalized_setup(
                         },
                         "point" => ControlKind::Point {
                             rotation: a.rotation,
+                        },
+                        "clipping" => ControlKind::Clipping {
+                            end_slot: a
+                                .end
+                                .as_ref()
+                                .map(|end| {
+                                    slot_indices
+                                        .get(end)
+                                        .map(|&i| slot_ids[i].clone())
+                                        .ok_or_else(|| invalid(&path, "unknown clipping end slot"))
+                                })
+                                .transpose()?,
+                            convex: a.convex.unwrap_or(false),
+                            inverse: a.inverse.unwrap_or(false),
                         },
                         _ => ControlKind::BoundingBox,
                     };
@@ -565,6 +595,7 @@ pub(super) fn build_normalized_setup(
                         } else {
                             base.mesh.geometry(&path, reg, &rig.bones, &bind_worlds)?
                         };
+                        visit(&geometry_id, Some(i), reg);
                         sequence.push((
                             key,
                             zipzi_core::skeleton::SequenceFrame {
@@ -592,6 +623,7 @@ pub(super) fn build_normalized_setup(
                     a.region_geometry(&path, region)?
                 };
                 let [red, green, blue, opacity] = rgba(a.color.as_deref(), &path)?;
+                visit(&geometry_id, None, region);
                 let mesh_id = geometry_id;
                 let mesh = Mesh {
                     runtime_id: mesh_id.clone(),
@@ -610,8 +642,9 @@ pub(super) fn build_normalized_setup(
                         .weights
                         .map(|weights| std::sync::Arc::new(weights.into())),
                     triangles: geometry.triangles,
-                    blend_mode: blend_modes[i],
-                    texture_repeat: Some(false),
+                    blend_mode: blend_modes[i].0,
+                    raw_blend_mode: blend_modes[i].1,
+                    texture_repeat: Some(region.repeat),
                     appearance: Appearance {
                         opacity,
                         multiply: [red, green, blue],

@@ -204,8 +204,10 @@ Detaching retains the resident Session and its project ownership.
 `session.open(path)` replaces content from a native project. `import_project(path,
 v.ImportFormat.PSD)` imports PSD; Model3 and Cubism are also supported. Both return
 Jobs and reset history on replacement. Save or explicitly resolve unsaved work
-first. `session.export(path, v.ExportFormat.RUNTIME)` exports captured content;
-read its receipt for durability and conversion notices. Use `allow_loss=True`
+first. Use `session.export(path, v.ExportFormat.RUNTIME)` for a Cubism runtime package.
+For Spine 4.3, use `session.export(path, v.ExportFormat.SPINE)` with an absolute
+output directory. Open the published `skeleton.json` using **Import Data** in Spine.
+Read the job receipt for durability and conversion notices. Use `allow_loss=True`
 only when the intended conversion may discard unsupported data.
 
 ## Own jobs and bulk bytes

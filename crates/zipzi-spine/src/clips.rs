@@ -305,9 +305,30 @@ pub fn import_animation_with_options(
     regions: &HashMap<String, ResolvedRegion>,
     merge_single_mesh_slots: bool,
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
+    import_animation_with_region_visitor(
+        builder,
+        part_id,
+        data,
+        regions,
+        merge_single_mesh_slots,
+        |_, _, _| {},
+    )
+}
+
+/// Reports each mesh ID with its setup region (None) and indexed sequence regions (Some).
+/// The project importer uses these mappings to extract packed artwork after a successful import.
+pub fn import_animation_with_region_visitor(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    data: impl AsRef<[u8]>,
+    regions: &HashMap<String, ResolvedRegion>,
+    merge_single_mesh_slots: bool,
+    mut visit: impl FnMut(&str, Option<usize>, &ResolvedRegion),
+) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let normalized = super::compat::normalize_data(data.as_ref())?;
     let json = normalized.as_ref();
-    let (mut draft, mut rig) = build_normalized_setup(builder, &part_id, json, regions)?;
+    let (mut draft, mut rig) =
+        build_normalized_setup(builder, &part_id, json, regions, &mut visit)?;
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
     let fps = source
@@ -610,10 +631,15 @@ pub fn import_animation_with_options(
             );
         }
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
+        let source_duration = tracks.duration().max(event_duration);
         motions.push(zipzi_core::document::MotionClip {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
-            duration: tracks.duration().max(1. / fps).max(event_duration),
+            duration: if source_duration == 0. {
+                1. / fps
+            } else {
+                source_duration
+            },
             fps,
             looping: false,
             restricted_beziers: false,
@@ -623,7 +649,15 @@ pub fn import_animation_with_options(
             tracks: Default::default(),
             events: events.into(),
             extensions: Default::default(),
-            meta_extensions: Default::default(),
+            meta_extensions: if source_duration == 0. {
+                [(
+                    crate::ZERO_SOURCE_DURATION.into(),
+                    serde_json::Value::Bool(true),
+                )]
+                .into()
+            } else {
+                Default::default()
+            },
             opaque_source_ids: None,
             opaque_source_content_hash: None,
             skeletal: Some(SkeletalMotion {

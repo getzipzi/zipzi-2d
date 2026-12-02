@@ -773,6 +773,7 @@ These names are also available from this module.
 - <a id="zipzi-values-bonerecord"></a>[BoneRecord](values-rig.md#zipzi-values-bonerecord)
 - <a id="zipzi-values-controlkind"></a>[ControlKind](values-rig.md#zipzi-values-controlkind)
 - <a id="zipzi-values-controlkindboundingbox"></a>[ControlKindBoundingBox](values-rig.md#zipzi-values-controlkindboundingbox)
+- <a id="zipzi-values-controlkindclipping"></a>[ControlKindClipping](values-rig.md#zipzi-values-controlkindclipping)
 - <a id="zipzi-values-controlkindpath"></a>[ControlKindPath](values-rig.md#zipzi-values-controlkindpath)
 - <a id="zipzi-values-controlkindpoint"></a>[ControlKindPoint](values-rig.md#zipzi-values-controlkindpoint)
 - <a id="zipzi-values-controlshape"></a>[ControlShape](values-rig.md#zipzi-values-controlshape)

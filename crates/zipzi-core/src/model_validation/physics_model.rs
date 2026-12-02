@@ -19,9 +19,7 @@ impl Model<'_> {
                 {
                     return Err(Status::error("MISSING_PARAMETER", parameter_id));
                 }
-                PhysicsTarget::Unresolved { runtime_id }
-                    if runtime_id.is_empty() || runtime_id.contains('\0') =>
-                {
+                PhysicsTarget::Unresolved { runtime_id } if runtime_id.contains('\0') => {
                     return Err(Status::error("INVALID_PHYSICS_TARGET", runtime_id));
                 }
                 _ => {}

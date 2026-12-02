@@ -9,10 +9,18 @@ use zipzi_core::{
 
 type Fields<'a> = HashMap<&'a str, &'a str>;
 
+fn atlas_lines(atlas: &str) -> impl Iterator<Item = &str> {
+    atlas
+        .strip_prefix('\u{feff}')
+        .unwrap_or(atlas)
+        .lines()
+        .map(str::trim)
+}
+
 /// Page names and the alpha encoding of their source pixels, in atlas order.
 pub fn atlas_pages(atlas: &str) -> Result<Vec<(&str, bool)>, Status> {
     let mut pages = Vec::new();
-    let mut lines = atlas.lines().map(str::trim);
+    let mut lines = atlas_lines(atlas);
     while let Some(name) = lines.find(|line| !line.is_empty()) {
         let mut section = lines.by_ref().take_while(|line| !line.is_empty());
         let mut pma = None;
@@ -52,6 +60,7 @@ fn region(
     fields: &Fields<'_>,
     asset: &str,
     page: [u32; 2],
+    repeat: bool,
 ) -> Result<ResolvedRegion, Status> {
     let get = |key| {
         fields
@@ -110,6 +119,7 @@ fn region(
     ];
     uvs.rotate_left(turn);
     Ok(ResolvedRegion {
+        repeat,
         asset_id: asset.to_owned(),
         uvs,
         trim_bounds: [
@@ -131,7 +141,7 @@ pub fn resolve_atlas_regions(
 ) -> Result<HashMap<String, ResolvedRegion>, Status> {
     let mut result = HashMap::new();
     let mut page = None;
-    let mut lines = atlas.lines().map(str::trim).peekable();
+    let mut lines = atlas_lines(atlas).peekable();
     while let Some(name) = lines.next() {
         if name.is_empty() {
             page = None;
@@ -144,8 +154,8 @@ pub fn resolve_atlas_regions(
             }
             lines.next();
         }
-        if let Some((asset, size)) = page {
-            let r = region(name, &fields, asset, size)?;
+        if let Some((asset, size, repeat)) = page {
+            let r = region(name, &fields, asset, size, repeat)?;
             if result.insert(name.to_owned(), r).is_some() {
                 return Err(invalid(name, "ambiguous atlas region name"));
             }
@@ -168,7 +178,7 @@ pub fn resolve_atlas_regions(
             if size.contains(&0) {
                 return Err(invalid(name, "zero atlas dimension"));
             }
-            page = Some((id.as_str(), size));
+            page = Some((id.as_str(), size, fields.get("repeat") == Some(&"xy")));
         }
     }
     Ok(result)

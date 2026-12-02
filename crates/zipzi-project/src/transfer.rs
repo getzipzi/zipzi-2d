@@ -12,6 +12,7 @@ pub enum TransferFormat {
     Runtime,
     Cubism,
     Psd,
+    Spine,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,15 +26,16 @@ pub struct TransferSnapshot {
     document: DocumentState,
     resources: crate::ResourceView,
     protected_paths: Vec<PathBuf>,
+    spine: std::sync::OnceLock<
+        Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>>,
+    >,
 }
 fn codec(e: zipzi_cmo3::Cmo3Error) -> Status {
     Status::error(
         "CUBISM_TRANSFER",
         match e {
             zipzi_cmo3::Cmo3Error::Unsupported(report) => report
-                .diagnostics
-                .iter()
-                .filter(|d| matches!(d.severity, zipzi_cmo3::DiagnosticSeverity::Loss))
+                .conversion_issues()
                 .map(|d| format!("{}: {} ({})", d.code, d.message, d.object_id))
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -116,11 +118,86 @@ impl TransferSnapshot {
             document,
             resources,
             protected_paths,
+            spine: Default::default(),
         })
     }
 
     pub fn document(&self) -> &DocumentState {
         &self.document
+    }
+    fn spine(&self) -> Result<&zipzi_spine::export::SpineExport, Status> {
+        self.spine_plan()
+            .as_ref()
+            .map_err(|issues| zipzi_spine::export::SpineIssue::status(issues))
+    }
+    fn spine_plan(
+        &self,
+    ) -> &Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>> {
+        self.spine
+            .get_or_init(|| zipzi_spine::export::plan(&self.document))
+    }
+    pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
+        self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
+    }
+    pub fn with_export_settings(
+        mut self,
+        settings: zipzi_core::ExportSettings,
+    ) -> Result<Self, Status> {
+        let mut setup = self.document.setup();
+        if setup.export != settings {
+            setup.export = settings;
+            let mut draft = self.document.builder();
+            draft.set_setup(setup)?;
+            self.document = draft.freeze()?.state;
+            self.spine = Default::default();
+        }
+        Ok(self)
+    }
+    pub fn inspect_cubism(&self) -> Result<zipzi_cmo3::Cmo3Report, Status> {
+        let doc = &self.document;
+        if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
+            zipzi_cmo3::inspect_export(doc)
+        } else {
+            zipzi_cmo3::inspect_cubism_with_options(doc, true, true)
+        }
+        .map_err(codec)
+    }
+    /// Estimate Spine job storage without materializing geometry or animation JSON.
+    pub fn spine_job_workspace(&self) -> Result<usize, Status> {
+        let mut bytes = zipzi_spine::export::preflight_workspace(&self.document)?;
+        let mut pages = std::collections::HashSet::new();
+        for id in self.document.mesh_order() {
+            let mesh = self.document.mesh(id).unwrap();
+            // Repeat and clamp variants have separate output files.
+            let asset = mesh.texture_asset_id.as_str();
+            if pages.insert((asset, mesh.texture_repeat.unwrap_or(true))) {
+                let image = self
+                    .resources
+                    .asset_image(self.document.asset(asset).unwrap())?;
+                bytes = bytes.saturating_add(image.png_size_bound());
+            }
+        }
+        Ok(bytes)
+    }
+
+    /// Inspect conversion losses before choosing a destination.
+    pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
+        let doc = &self.document;
+        match format {
+            TransferFormat::Runtime => crate::package::check_runtime_export(doc),
+            TransferFormat::Cubism => {
+                let report = self.inspect_cubism()?;
+                if report.has_blocker() || (!allow_loss && report.has_loss()) {
+                    return Err(codec(zipzi_cmo3::Cmo3Error::Unsupported(report)));
+                }
+                Ok(0)
+            }
+            TransferFormat::Spine => {
+                let plan = self.spine()?;
+                Ok(plan.skeleton.len().saturating_add(plan.atlas.len()))
+            }
+            TransferFormat::Psd => Ok(0),
+        }
     }
     pub fn publish(
         self,
@@ -164,6 +241,15 @@ impl TransferSnapshot {
             }
         }
         match format {
+            TransferFormat::Spine => {
+                let plan = crate::package::ExportPlan::from_spine(
+                    &self.document,
+                    &self.resources,
+                    &self.protected_paths,
+                    self.spine()?,
+                )?;
+                crate::package::publish_managed_export_plan(&plan, destination)
+            }
             TransferFormat::Psd => {
                 let psd_error =
                     |e: zipzi_moc3_psd::Error| Status::error("PSD_EXPORT", e.to_string());

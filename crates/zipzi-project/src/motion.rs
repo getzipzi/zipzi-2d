@@ -517,6 +517,7 @@ pub fn preflight_motion_exports(
     limits: &MotionExportLimits,
 ) -> Result<MotionExportSummary, MotionProjectError> {
     let mut total = MotionExportSummary::default();
+    let mut failures: Option<MotionProjectError> = None;
     for id in document.motion_order() {
         let remaining = MotionExportLimits {
             max_output_segments: limits
@@ -526,7 +527,19 @@ pub fn preflight_motion_exports(
                 .max_workspace_bytes
                 .saturating_sub(total.estimated_workspace_bytes),
         };
-        let current = preflight_motion3(document, id, &remaining)?;
+        let current = match preflight_motion3(document, id, &remaining) {
+            Ok(value) => value,
+            Err(e) => {
+                if let Some(first) = &mut failures {
+                    first
+                        .message
+                        .push_str(&format!("\n{} · {}: {}", e.code, e.path, e.message));
+                } else {
+                    failures = Some(e);
+                }
+                continue;
+            }
+        };
         macro_rules! add { ($($field:ident),*) => { $(total.$field = total.$field.checked_add(current.$field).ok_or_else(|| error("MOTION_EXPORT_LIMIT", "$.Curves", "Package motion estimate overflow"))?;)* }; }
         add!(
             source_segments,
@@ -536,7 +549,58 @@ pub fn preflight_motion_exports(
             estimated_workspace_bytes
         );
     }
-    Ok(total)
+    failures.map_or(Ok(total), Err)
+}
+
+fn resolved_target<'a>(
+    document: &'a DocumentState,
+    track: &'a MotionTrack,
+) -> Result<(MotionTarget, &'a str), MotionProjectError> {
+    Ok(match &track.target {
+        MotionTrackTarget::Unspecified => {
+            return Err(MotionProjectError {
+                code: "NEEDS_CONFIGURATION".into(),
+                path: "Curves".into(),
+                message: format!("Track {} has no target", track.id),
+            })
+        }
+        MotionTrackTarget::Model { runtime_id } => (MotionTarget::Model, runtime_id.as_str()),
+        MotionTrackTarget::Parameter { parameter_id } => (
+            MotionTarget::Parameter,
+            document
+                .parameter(parameter_id)
+                .ok_or_else(|| error("MISSING_PARAMETER", &track.id, parameter_id))?
+                .runtime_id
+                .as_str(),
+        ),
+        MotionTrackTarget::PartOpacity { part_id } => (
+            MotionTarget::PartOpacity,
+            document
+                .part(part_id)
+                .ok_or_else(|| error("MISSING_PART", &track.id, part_id))?
+                .runtime_id
+                .as_str(),
+        ),
+        MotionTrackTarget::Unresolved {
+            category,
+            runtime_id,
+        } => (
+            match category.as_str() {
+                "Parameter" => MotionTarget::Parameter,
+                "PartOpacity" => MotionTarget::PartOpacity,
+                _ => return Err(error("INVALID_TARGET", &track.id, category)),
+            },
+            runtime_id.as_str(),
+        ),
+    })
+}
+
+fn group(target: MotionTarget) -> u8 {
+    match target {
+        MotionTarget::Model => 0,
+        MotionTarget::Parameter => 1,
+        MotionTarget::PartOpacity => 2,
+    }
 }
 
 fn export_estimate(
@@ -544,38 +608,48 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
-    if let Some(channels) = clip.skeletal.as_ref().map(|s| &s.channels) {
-        let mut tracks = channels.pose_track_targets().peekable();
-        if let Some(&(_, first, _)) = tracks.peek() {
-            let details = tracks
-                .map(|(kind, track, target)| {
-                    format!("{kind} track {track} on {}", target.unwrap_or(&clip.id))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(error(
-                "SKELETAL_MOTION_NOT_REPRESENTABLE",
-                format!("motion/{}/track/{first}", clip.id),
-                format!(
-                    "Cubism motion3 cannot represent the following tracks in '{}' ({}): {details}",
-                    clip.name, clip.id
-                ),
-            ));
-        }
+    if let Some(problem) = opaque_export_problems(document, clip).first() {
+        return Err(error(
+            problem.code(),
+            "$",
+            "Imported opaque fields no longer match their provenance",
+        ));
+    }
+    let blockers = zipzi_core::cubism::motion_blockers(clip);
+    if let Some(first) = blockers.first() {
+        let kind = if first.code == "EVENT_PAYLOAD_NOT_REPRESENTABLE" {
+            "event"
+        } else {
+            "track"
+        };
+        return Err(error(
+            first.code,
+            format!("motion/{}/{kind}/{}", clip.id, first.object),
+            format!(
+                "motion3: {}",
+                blockers
+                    .iter()
+                    .map(|b| b.detail.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
     }
     let mut estimate = bake::estimate(clip, limits)?;
+    let opaque = clip.has_extensions();
+    let mut previous = 0;
     for track in &clip.tracks {
-        let length = match &track.target {
-            MotionTrackTarget::Parameter { parameter_id } => document
-                .parameter(parameter_id)
-                .map_or(0, |p| p.runtime_id.len()),
-            MotionTrackTarget::PartOpacity { part_id } => {
-                document.part(part_id).map_or(0, |p| p.runtime_id.len())
-            }
-            MotionTrackTarget::Model { runtime_id }
-            | MotionTrackTarget::Unresolved { runtime_id, .. } => runtime_id.len(),
-            MotionTrackTarget::Unspecified => 0,
-        };
+        let (target, runtime_id) = resolved_target(document, track)?;
+        let rank = group(target);
+        if opaque && rank < previous {
+            return Err(error(
+                "OPAQUE_CURVE_ORDER_CONFLICT",
+                format!("motion/{}/track/{}", clip.id, track.id),
+                "Runtime curve grouping could invalidate imported opaque fields",
+            ));
+        }
+        previous = rank;
+        let length = runtime_id.len();
         estimate.summary.estimated_workspace_bytes = length
             .checked_mul(16)
             .and_then(|n| n.checked_add(estimate.summary.estimated_workspace_bytes))
@@ -625,64 +699,18 @@ fn export_clip_motion3(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<MotionExport, MotionProjectError> {
-    if let Some(problem) = opaque_export_problems(document, clip).first() {
-        return Err(error(
-            problem.code(),
-            "$",
-            "Imported opaque fields no longer match their provenance",
-        ));
-    }
     let mut estimate = export_estimate(document, clip, limits)?;
-    let curves = clip
+    let mut curves = clip
         .tracks
         .iter()
         .enumerate()
         .map(|(index, track)| {
-            let path = format!("$.Curves[{index}].Id");
-            let (target, runtime_id) = match &track.target {
-                MotionTrackTarget::Unspecified => {
-                    return Err(MotionProjectError {
-                        code: "NEEDS_CONFIGURATION".into(),
-                        path: "Curves".into(),
-                        message: format!("Track {} has no target", track.id),
-                    })
-                }
-                MotionTrackTarget::Model { runtime_id } => {
-                    (MotionTarget::Model, runtime_id.clone())
-                }
-                MotionTrackTarget::Parameter { parameter_id } => (
-                    MotionTarget::Parameter,
-                    document
-                        .parameter(parameter_id)
-                        .ok_or_else(|| error("MISSING_PARAMETER", &path, parameter_id))?
-                        .runtime_id
-                        .clone(),
-                ),
-                MotionTrackTarget::PartOpacity { part_id } => (
-                    MotionTarget::PartOpacity,
-                    document
-                        .part(part_id)
-                        .ok_or_else(|| error("MISSING_PART", &path, part_id))?
-                        .runtime_id
-                        .clone(),
-                ),
-                MotionTrackTarget::Unresolved {
-                    category,
-                    runtime_id,
-                } => (
-                    match category.as_str() {
-                        "Parameter" => MotionTarget::Parameter,
-                        "PartOpacity" => MotionTarget::PartOpacity,
-                        _ => return Err(error("INVALID_TARGET", path, category)),
-                    },
-                    runtime_id.clone(),
-                ),
-            };
+            let (target, runtime_id) = resolved_target(document, track)?;
             let (initial, segments) =
                 bake::track(track, clip, estimate.tracks[index], &mut estimate.summary)?;
             Ok(Motion3Curve {
                 target,
-                id: runtime_id,
+                id: runtime_id.into(),
                 initial: wire_point(initial),
                 segments: segments.iter().map(wire_segment).collect(),
                 fade_in: track.fade_in,
@@ -691,6 +719,9 @@ fn export_clip_motion3(
             })
         })
         .collect::<Result<Vec<_>, MotionProjectError>>()?;
+    // Cubism Framework consumes one contiguous span per target. Preserve the
+    // execution order of curves within a span, including duplicate targets.
+    curves.sort_by_key(|curve| group(curve.target));
     let events = clip
         .preview_events()
         .map(|event| Motion3Event {

@@ -11,6 +11,7 @@
 - [Motion Track 重构方案](plans/unified-motion-tracks.md)涵盖类型化轨道、曲线求值、绘制顺序目标及原生项目迁移。
 - [Spine 单 Mesh Slot 合并方案](plans/spine-single-mesh-slot-merge.md)列出合并条件、动态排序迁移、加权 Mesh 的树归属与逐帧验收方法。
 - Spine 导出草案定义首版可交付的模型、Cubism 依赖诊断和官方运行时对照样例。[Spine 导出设计](plans/spine-export.md)
+- [Cubism 和 Spine 大样本导入导出测试](plans/transfer-corpus-validation.md)记录固定样本、官方运行时对照和多轮漂移门槛。
 - 建模时可用键盘调整 Mesh、Slot 和绘制组的优先级。[绘制顺序快捷键方案](archive/plans/import-draw-order-and-shortcuts.md)
 - [Editor development](../crates/zipzi-editor/README.md) and [dependencies](../vendor/README.md#dependencies)
 - [Zipzi 原生骨骼动画与 Spine 数据导入方案](plans/native-skeletal-animation.md)记录实施前的求值设计、首版编辑范围与样本验收标准。

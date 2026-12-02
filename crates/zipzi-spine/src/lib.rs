@@ -3,6 +3,7 @@ mod atlas;
 mod binary;
 mod compat;
 mod constraints;
+pub mod export;
 mod source;
 pub use atlas::{atlas_pages, resolve_atlas_regions};
 pub use source::SpineSource;
@@ -10,11 +11,16 @@ mod clips;
 mod merge_slots;
 pub use clips::{
     import_animation, import_animation as import_fk_animation, import_animation_with_options,
+    import_animation_with_region_visitor,
 };
 mod mesh;
 mod properties;
 mod regions;
 pub use regions::{import_mesh_setup, import_mesh_setup as import_region_setup, ResolvedRegion};
+
+const ZERO_SOURCE_DURATION: &str = "ZipziSpineZeroDuration";
+// Spine screen blending of premultiplied colors is screen with source-over alpha.
+const SCREEN_BLEND: u32 = 10;
 
 use std::collections::HashMap;
 

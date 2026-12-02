@@ -372,7 +372,7 @@ impl TransferReservation {
         if !state.admits_growth(usage, growth) {
             return Err(Status::error(
                 "BUDGET_EXCEEDED",
-                "Project decode workspace exceeds host memory budget",
+                "Transfer workspace exceeds host memory budget",
             ));
         }
         state.transfer += growth;

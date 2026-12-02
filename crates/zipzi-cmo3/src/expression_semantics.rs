@@ -8,6 +8,8 @@ use zipzi_core::document::{ExpressionBlend, ExpressionEntry, ExpressionTarget};
 use zipzi_live2d::exp3::{encode_exp3, Expression3, Expression3Parameter};
 
 pub(crate) const KEY: &str = "ZIPZI_EXPRESSION_ENTRY_V1";
+pub(crate) const SCENE_KEY: &str = "ZIPZI_EXPRESSION_SCENE_V1";
+pub(crate) const EXP3_VERSION_KEY: &str = "ZIPZI_EXPRESSION_EXP3_VERSION";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

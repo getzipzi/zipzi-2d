@@ -6,6 +6,8 @@
 
 pub mod gpu;
 mod plan;
+mod polygon_clip;
+pub use polygon_clip::clip_render_geometry;
 mod scene;
 pub mod texture;
 mod validation;

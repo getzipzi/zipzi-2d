@@ -70,6 +70,8 @@ pub fn read_project_asset_if_changed(
 pub(super) struct MemoryAsset {
     pub(super) texture: TextureData,
     pub(super) png: Mutex<Option<Arc<VerifiedAsset>>>,
+    /// Source PNG length, or the encoder output bound for generated pixels.
+    png_size_bound: usize,
     pub(super) budget: crate::ImageMemoryBudget,
 }
 
@@ -81,12 +83,7 @@ impl MemoryAsset {
         }
         // Cap the output for zlib, row filters and PNG chunk framing. Admit
         // the streaming encoder's workspace and the output buffer separately.
-        let raw = self
-            .texture
-            .rgba
-            .len()
-            .saturating_add(self.texture.height as usize);
-        let bound = raw.saturating_add(raw / 100).saturating_add(1024);
+        let bound = self.png_size_bound;
         let mut output = BoundedPng {
             bytes: Vec::new(),
             limit: bound,
@@ -173,6 +170,9 @@ impl std::fmt::Debug for PreparedImageContent {
     }
 }
 impl PreparedImageContent {
+    pub(crate) fn png_size_bound(&self) -> usize {
+        self.memory.png_size_bound
+    }
     pub(crate) fn encoded_png(&self) -> Result<(Arc<[u8]>, String), Status> {
         self.validate_metadata()?;
         let png = self.memory.encoded_png()?;
@@ -242,6 +242,7 @@ impl PreparedImageContent {
                         content: image.content.clone(),
                         memory: Arc::new(MemoryAsset {
                             texture,
+                            png_size_bound: image.png_size_bound(),
                             png: Mutex::new(png),
                             budget: budget.clone(),
                         }),
@@ -353,6 +354,7 @@ impl PreparedImageContent {
                     height,
                     cache_key: format!("png:{sha256}"),
                 },
+                png_size_bound: bytes.len(),
                 png: Mutex::new(Some(Arc::new(VerifiedAsset { bytes, sha256 }))),
                 budget: budget.clone(),
             }),
@@ -412,6 +414,7 @@ impl PreparedImageContent {
         }
         budget.track(&rgba, crate::ImageBufferKind::Rgba)?;
         let key = format!("{width}x{height}-{}", content_sha256(&rgba));
+        let raw = rgba.len().saturating_add(height as usize);
         Ok(Self {
             content: zipzi_core::ImageContent {
                 source: format!("assets/.memory-generated/{key}.png"),
@@ -426,6 +429,7 @@ impl PreparedImageContent {
                     height,
                     cache_key: format!("generated:{key}"),
                 },
+                png_size_bound: raw.saturating_add(raw / 100).saturating_add(1024),
                 png: Mutex::new(None),
                 budget: budget.clone(),
             }),

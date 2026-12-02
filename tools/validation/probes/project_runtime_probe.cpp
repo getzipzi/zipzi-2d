@@ -20,7 +20,8 @@
 
 int main(int argc, char **argv) {
     try {
-        if (argc != 2)
+        const bool setup = argc == 3 && std::strcmp(argv[2], "--setup") == 0;
+        if (argc != 2 && !setup)
             throw std::runtime_error("Expected a model.moc3 path; parameter samples on stdin");
         std::ifstream file(argv[1], std::ios::binary);
         std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
@@ -44,11 +45,15 @@ int main(int argc, char **argv) {
         if (!model)
             throw std::runtime_error("Cannot initialize model");
         std::cout << std::setprecision(17);
-        int samples;
-        if (!(std::cin >> samples) || samples <= 0)
+        int samples = 1;
+        if (!setup && (!(std::cin >> samples) || samples <= 0))
             throw std::runtime_error("Missing samples");
+        csmVector2 canvas, origin;
+        float pixels_per_unit;
+        csmReadCanvasInfo(model, &canvas, &origin, &pixels_per_unit);
         int offscreen_count = csmGetOffscreenCount(model);
         std::cout << "{\"core_version\":" << csmGetVersion()
+                  << ",\"pixels_per_unit\":" << pixels_per_unit
                   << ",\"offscreen_count\":" << offscreen_count;
         if (offscreen_count > 0) {
             auto part_offs = csmGetPartOffscreenIndices(model);
@@ -63,7 +68,9 @@ int main(int argc, char **argv) {
         std::vector<std::string> offscreen_records;
         for (int sample = 0; sample < samples; ++sample) {
             for (int i = 0; i < csmGetParameterCount(model); ++i)
-                if (!(std::cin >> csmGetParameterValues(model)[i]))
+                if (setup)
+                    csmGetParameterValues(model)[i] = csmGetParameterDefaultValues(model)[i];
+                else if (!(std::cin >> csmGetParameterValues(model)[i]))
                     throw std::runtime_error("Missing parameter");
             csmUpdateModel(model);
             std::cout << (sample ? "," : "") << "[";

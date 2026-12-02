@@ -22,6 +22,79 @@ fn field<'a, 'input>(node: roxmltree::Node<'a, 'input>, name: &str) -> roxmltree
 }
 
 #[test]
+fn combined_parameter_pairs_roundtrip_in_palette_order() {
+    use zipzi_core::document::{
+        CdiCombinedSet, CdiParameterEntry, CdiParameterRef, DisplayInfo, ReferenceEntry,
+        ReferenceEntryAllocation,
+    };
+    let (doc, png) = fixture();
+    let x = "00000000-0000-4000-8000-000000000006";
+    let y = "00000000-0000-4000-8000-000000000007";
+    let pair = |ids: [&str; 2]| CdiCombinedSet {
+        id: uuid::Uuid::new_v4().to_string(),
+        members: ids
+            .into_iter()
+            .map(|id| {
+                ReferenceEntry::new(CdiParameterRef::Resolved {
+                    parameter_id: id.into(),
+                })
+            })
+            .collect(),
+    };
+    let linked = prepare(&doc, |builder| {
+        for (id, name) in [(x, "ParamPairX"), (y, "ParamPairY")] {
+            builder.create_parameter(Parameter {
+                id: id.into(),
+                runtime_id: name.into(),
+                name: name.into(),
+                ..Default::default()
+            })?;
+        }
+        builder.replace_display_info(DisplayInfo {
+            parameters: Some(
+                [y, x, PARAM]
+                    .into_iter()
+                    .map(|id| CdiParameterEntry::Resolved {
+                        parameter_id: id.into(),
+                        group_id: None,
+                        extensions: Default::default(),
+                    })
+                    .collect(),
+            ),
+            combined_parameters: Some(vec![pair([y, x])]),
+            ..Default::default()
+        })
+    });
+    let artifact = encode(&linked, &png, 0);
+    assert!(!artifact.report.has_loss(), "{:?}", artifact.report);
+    let reopened = import_model(&artifact.bytes).unwrap().document;
+    let pairs = reopened
+        .display_info()
+        .combined_parameters
+        .as_ref()
+        .unwrap();
+    assert_eq!(pairs.len(), 1);
+    let ids: Vec<_> = pairs[0]
+        .members
+        .iter()
+        .map(|entry| match &entry.target {
+            CdiParameterRef::Resolved { parameter_id } => parameter_id.as_str(),
+            _ => panic!("expected a resolved palette link"),
+        })
+        .collect();
+    assert_eq!(ids, [y, x]);
+
+    let mut display = linked.display_info().clone();
+    display.combined_parameters = Some(vec![pair([y, PARAM])]);
+    let invalid = prepare(&linked, |builder| builder.replace_display_info(display));
+    assert!(inspect_export(&invalid)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .any(|issue| { issue.code == "CDI_COMBINED_PARAMETERS" }));
+}
+
+#[test]
 fn strict_export_reports_a_skin_with_no_bones() {
     let doc = DocumentState::new(uuid::Uuid::new_v4().to_string(), Default::default()).unwrap();
     let id = uuid::Uuid::new_v4().to_string();
@@ -523,6 +596,7 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
     let (mut d, png) = fixture();
     let part = "00000000-0000-4000-8000-000000000020";
     let other = "00000000-0000-4000-8000-000000000021";
+    let offscreen_id = "00000000-0000-4000-8000-000000000023";
     d = prepare(&d, |builder| {
         builder.create_part(Part {
             id: part.into(),
@@ -576,7 +650,7 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
     });
     d = prepare(&d, |builder| {
         builder.create_offscreen(Offscreen {
-            id: "00000000-0000-4000-8000-000000000023".into(),
+            id: offscreen_id.into(),
             runtime_id: "Offscreen".into(),
             name: "Offscreen".into(),
             part_id: part.into(),
@@ -589,6 +663,56 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
                 screen: None,
             }],
             ..Default::default()
+        })
+    });
+    let driver = "00000000-0000-4000-8000-000000000024";
+    let table = "00000000-0000-4000-8000-000000000025";
+    d = prepare(&d, |builder| {
+        builder.create_parameter(Parameter {
+            id: driver.into(),
+            name: "Offscreen morph".into(),
+            runtime_id: "ParamOffscreen".into(),
+            kind: ParameterKind::BlendShape,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        builder.create_blend_key_table(BlendShapeKeyTable {
+            samples: Default::default(),
+            base_sample_id: Default::default(),
+            id: table.into(),
+            parameter_id: driver.into(),
+            keys: vec![0., 1.],
+            base_key_idx: 0,
+        })?;
+        builder.create_blend_binding(BlendShapeBinding {
+            id: "00000000-0000-4000-8000-000000000026".into(),
+            target_id: offscreen_id.into(),
+            target_kind: BlendShapeTargetKind::Offscreen,
+            key_table_id: table.into(),
+            constraint_ids: vec![],
+            keyforms: DeltaKeyforms::Offscreen(vec![
+                DeltaOffscreenKeyform::default(),
+                DeltaOffscreenKeyform {
+                    opacity: -0.25,
+                    multiply: Some([0.75, 1., 1.]),
+                    screen: Some([0., 0.25, 0.]),
+                    ..Default::default()
+                },
+            ]),
+        })?;
+        builder.create_blend_binding(BlendShapeBinding {
+            id: "00000000-0000-4000-8000-000000000027".into(),
+            target_id: part.into(),
+            target_kind: BlendShapeTargetKind::Part,
+            key_table_id: table.into(),
+            constraint_ids: vec![],
+            keyforms: DeltaKeyforms::Part(vec![
+                DeltaPartKeyform::default(),
+                DeltaPartKeyform {
+                    draw_order: 50.,
+                    ..Default::default()
+                },
+            ]),
         })
     });
     let artifact = encode(&d, &png, 1);
@@ -643,6 +767,73 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
             .count(),
         2
     );
+    let reopened = zipzi_cmo3::import_model(&artifact.bytes).unwrap().document;
+    let offscreen = reopened.offscreen_for_part(part).unwrap();
+    assert_eq!(offscreen.blend_mode, 10 | (4 << 8));
+    assert_eq!(offscreen.flags, 12);
+    assert_eq!(offscreen.masks, [other]);
+    assert_eq!(offscreen.keyforms[0].opacity, 0.6);
+    assert_eq!(offscreen.keyforms[0].multiply, Some([0.5, 0.75, 1.]));
+    assert_eq!(reopened.blend_binding_order().len(), 2);
+    let find = |target: &str| {
+        reopened
+            .blend_binding_order()
+            .iter()
+            .map(|id| reopened.blend_binding(id).unwrap())
+            .find(|binding| binding.target_id == target)
+            .unwrap()
+    };
+    let DeltaKeyforms::Part(order) = &find(part).keyforms else {
+        panic!("Expected Part morph")
+    };
+    assert_eq!(order[1].draw_order, 50.);
+    let morph = find(&offscreen.id);
+    assert_eq!(morph.target_id, offscreen.id);
+    let DeltaKeyforms::Offscreen(forms) = &morph.keyforms else {
+        panic!("Expected editable Offscreen morph");
+    };
+    assert_eq!(forms[1].opacity, -0.25);
+    assert_eq!(forms[1].multiply, Some([0.75, 1., 1.]));
+    assert_eq!(forms[1].screen, Some([0., 0.25, 0.]));
+
+    // Different weight functions cannot share one CPartForm.
+    let mut part_binding = d
+        .blend_binding("00000000-0000-4000-8000-000000000027")
+        .unwrap()
+        .clone();
+    let mut offscreen_binding = d
+        .blend_binding("00000000-0000-4000-8000-000000000026")
+        .unwrap()
+        .clone();
+    let constraint = "00000000-0000-4000-8000-000000000028";
+    part_binding.constraint_ids.push(constraint.into());
+    let incompatible = prepare(&d, |builder| {
+        builder.create_blend_constraint(BlendShapeConstraint {
+            id: constraint.into(),
+            parameter_id: PARAM.into(),
+            keys: vec![-1., 1.],
+            weights: vec![0., 1.],
+            samples: Default::default(),
+        })?;
+        builder.replace_blend_binding(part_binding)
+    });
+    assert!(inspect_export(&incompatible)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .any(|issue| issue.code == "DUPLICATE_BLEND_DRIVER"));
+    offscreen_binding.constraint_ids.push(constraint.into());
+    let compatible = prepare(&incompatible, |builder| {
+        builder.replace_blend_binding(offscreen_binding)
+    });
+    let encoded = encode(&compatible, &png, 1);
+    let weighted = zipzi_cmo3::import_model(&encoded.bytes).unwrap().document;
+    assert_eq!(weighted.blend_constraint_order().len(), 1);
+    assert!(weighted.blend_binding_order().iter().all(|id| weighted
+        .blend_binding(id)
+        .unwrap()
+        .constraint_ids
+        == weighted.blend_constraint_order()));
 }
 
 #[test]

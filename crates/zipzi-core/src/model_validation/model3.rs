@@ -59,17 +59,16 @@ impl Model<'_> {
                 "Layout requires named finite values",
             );
         }
-        self.validate_model3_user_data(settings.user_data.as_ref())
-    }
-    pub(crate) fn validate_model3_user_data(&self, reference: Option<&AttachmentRef>) -> Status {
-        if reference.is_some_and(|path| {
-            self.attachment_path(path)
+        for (kind, reference) in settings.runtime_attachment_refs() {
+            if self
+                .attachment_path(reference)
                 .is_none_or(|p| !valid_attachment_path(p))
-        }) {
-            return Status::error(
-                "INVALID_ATTACHMENT_PATH",
-                "Invalid UserData attachment reference",
-            );
+            {
+                return Status::error(
+                    "INVALID_ATTACHMENT_PATH",
+                    format!("Invalid {kind} attachment reference"),
+                );
+            }
         }
         Status::ok()
     }

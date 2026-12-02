@@ -13,6 +13,17 @@ pub(super) fn merge(
     rig: &mut Skeleton,
     motions: &mut [MotionClip],
 ) -> Result<(), Status> {
+    if rig.members().any(|member| {
+        member.control().is_some_and(|shape| {
+            matches!(
+                shape.kind,
+                zipzi_core::skeleton::ControlKind::Clipping { .. }
+            )
+        })
+    }) {
+        // Clipping follows slots, including empty slots and animated attachment selection.
+        return Ok(());
+    }
     let Some(default_skin) = rig
         .skins
         .iter()
