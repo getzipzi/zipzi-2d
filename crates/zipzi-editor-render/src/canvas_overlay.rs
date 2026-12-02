@@ -551,7 +551,11 @@ impl Builder {
             if shape.glyph.is_some() || shape.length == 0. {
                 let mut control_fill = fill;
                 if !transform_selected && !highlighted {
-                    control_fill[3] = a * BONE_CONTROL_OPACITY;
+                    control_fill[3] = if bone.icon == "ik" {
+                        a
+                    } else {
+                        a * BONE_CONTROL_OPACITY
+                    };
                 }
                 controls.push((shape, control_fill));
             } else {
@@ -613,6 +617,11 @@ impl Builder {
             let Some(mesh) = glyph.mesh(scale) else {
                 return;
             };
+            if shape.bone.icon == "ik" {
+                // The four ticks and the rim sit over a translucent target face.
+                let radius = 4.6 * scale;
+                self.marker(o, [radius; 2], radius, 0., face, [0.; 4]);
+            }
             let outline = [0., 0., 0., fill[3] * BONE_OUTLINE_OPACITY];
             for &[a, b, c] in &mesh.outline {
                 let [a, b, c] = [a, b, c].map(point);

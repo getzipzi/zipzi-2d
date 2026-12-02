@@ -2,7 +2,7 @@ use super::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_contract::authoring::RigEdit;
 use zipzi_contract::kernel_commands::BoneSegmentSpec;
-use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, RigConstraint};
+use zipzi_core::skeleton::{BoneDisplay, ConstraintChannel, ConstraintKind, RigConstraint};
 
 /// Optional point bone created and published in the same edit as its IK constraint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,7 +94,10 @@ impl Document {
                     (i + 1).to_string(),
                 ));
             }
-            let selected = driven || bone.object.id == source_id;
+            // When inspecting IK, the target reticle keeps its authored color.
+            let ik_reticle =
+                matches!(record.kind, ConstraintKind::Ik { .. }) && bone.display.icon == "ik";
+            let selected = driven || (bone.object.id == source_id && !ik_reticle);
             if driven
                 && bone.object.id != source_id
                 && let Some(source) = source
@@ -194,6 +197,18 @@ impl Document {
                     spec,
                     Default::default(),
                     &Default::default(),
+                )?;
+                let candidate = commands.read_document()?;
+                let bone = candidate
+                    .bone(&constraint.target)
+                    .ok_or_else(|| zipzi_core::Status::error("MISSING_BONE", &constraint.target))?;
+                commands.set_bone_properties(
+                    bone.clone(),
+                    Some(BoneDisplay {
+                        icon: "ik".into(),
+                        color: Some(0xff00_00ff),
+                        ..Default::default()
+                    }),
                 )?;
             }
             for edit in related {

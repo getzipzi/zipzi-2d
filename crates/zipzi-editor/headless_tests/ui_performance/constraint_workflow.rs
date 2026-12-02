@@ -505,6 +505,7 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
         cx.run_until_parked();
         assert!(h.view.read_with(cx, |v, _| v.constraint_draft().is_none()));
     }
+    present_canvas(&h, cx);
     cx.update_window(h.window, |_, w, cx| {
         let doc = h.view.read(cx).editor.document().unwrap();
         let model = doc.skeletal_document();
@@ -515,6 +516,25 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
         assert_eq!(c.bones, bones[..2]);
         let target = c.target.clone();
         assert_eq!(model.bone(&target).unwrap().length, 0.);
+        let display = model
+            .bone_record(&target)
+            .unwrap()
+            .display
+            .as_ref()
+            .unwrap();
+        assert_eq!(display.icon, "ik");
+        assert_eq!(display.color, Some(0xff00_00ff));
+        let frame = &h
+            .view
+            .read(cx)
+            .modeling_frame_for(h.view.read(cx).viewport_slots[0])
+            .unwrap()
+            .canvas;
+        let overlay = doc.constraint_overlay(frame, None, c, None);
+        let reticle = overlay.bones.iter().find(|b| b.icon == "ik").unwrap();
+        assert!(reticle.foreground && !reticle.selected);
+        assert_eq!(reticle.color, display.color);
+
         let control = zipzi_core::evaluation::bone_world_at(&model, &target, &Default::default())
             .unwrap()
             .unwrap()
@@ -538,15 +558,18 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
             .skeletal_document();
         assert!(model.skeletal_constraint_order().is_empty() && model.bone(&target).is_none());
         w.press("secondary-shift-z", cx);
-        assert!(
+        assert_eq!(
             h.view
                 .read(cx)
                 .editor
                 .document()
                 .unwrap()
                 .skeletal_document()
-                .bone(&target)
-                .is_some()
+                .bone_record(&target)
+                .unwrap()
+                .display
+                .as_ref(),
+            Some(display)
         );
     })
     .unwrap();
@@ -700,7 +723,16 @@ fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut 
 fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
     cx: &mut TestAppContext,
 ) {
-    let (h, bones, _) = arm(cx, false);
+    let (h, bones, _) = arm_with(cx, |json| {
+        let control = json["bones"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|b| b["name"] == "control")
+            .unwrap();
+        control["icon"] = "star".into();
+        control["color"] = "3288ccff".into();
+    });
     for reuse in [true, false] {
         show(&h, PanelKind::BoneTree, cx);
         cx.update_window(h.window, |_, w, cx| {
@@ -744,7 +776,17 @@ fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
                 .skeletal_constraint(model.skeletal_constraint_order().last().unwrap())
                 .unwrap();
             assert_eq!(record.bones, [bones[1].clone()]);
+            let display = model
+                .bone_record(&record.target)
+                .unwrap()
+                .display
+                .as_ref()
+                .unwrap();
             if let Some(at) = expected {
+                assert_eq!(
+                    (display.icon.as_str(), display.color),
+                    ("ik", Some(0xff00_00ff))
+                );
                 let control = zipzi_core::evaluation::bone_world_at(
                     &model,
                     &record.target,
@@ -756,6 +798,10 @@ fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
                 assert!((control[0] - f64::from(at.x)).hypot(control[1] - f64::from(at.y)) < 1e-4);
             } else {
                 assert_eq!(record.target, bones[2]);
+                assert_eq!(
+                    (display.icon.as_str(), display.color),
+                    ("star", Some(0x3288_ccff))
+                );
             }
             assert_eq!(model.bone_order().len(), if reuse { 4 } else { 5 });
             w.press("secondary-z", cx);

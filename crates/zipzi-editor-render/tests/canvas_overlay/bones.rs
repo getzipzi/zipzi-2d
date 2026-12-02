@@ -21,6 +21,66 @@ pub(super) fn expected(c: Color) -> [u8; 4] {
 }
 
 #[test]
+fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()> {
+    use zipzi_editor_core::{OverlayBone, canvas_style::BoneScreenSize};
+
+    let mut render = super::bone_renderer()?;
+    let center = p(48.5, 48.5);
+    let zoom = 6.;
+    let unit = BoneScreenSize::for_pose("ik", 1., zoom, 0., 1.).glyph_scale;
+    let snapshot = OverlaySnapshot {
+        bones: vec![OverlayBone {
+            origin: center,
+            tip: center,
+            icon: "ik".into(),
+            icon_angle: 0.,
+            icon_size: 1.,
+            scale_y: 1.,
+            zoom,
+            icon_order: 0,
+            constrained: false,
+            foreground: true,
+            color: Some(0xff00_00ff),
+            selected: false,
+            hovered: false,
+        }],
+        ..Default::default()
+    };
+    let list = CanvasDrawList::new(
+        &snapshot,
+        [96.; 2],
+        CanvasPalette::new(true),
+        CanvasOptions::default(),
+    )?;
+    let bytes = render(
+        OverlayViewport {
+            extent: [96; 2],
+            scale: 1.,
+            origin: [0.; 2],
+        },
+        Arc::new(list),
+    )?;
+    let sample = |x: f32, y: f32| {
+        pixel(
+            &bytes,
+            96,
+            (center.x + unit * x) as u32,
+            (center.y + unit * y) as u32,
+        )
+    };
+    let [b, g, r, a] = sample(0., 0.);
+    assert_eq!([b, g, r], [0, 0, a]);
+    assert!((100..=130).contains(&a));
+    let red = [0, 0, 255, 255];
+    for (x, y) in [(0., 1.), (1., 0.), (0., -1.), (-1., 0.)] {
+        assert_eq!(sample(x * 7., y * 7.), red);
+    }
+    assert_eq!(sample(4., 4.), red);
+    assert_eq!(sample(5.5, 5.5), [0; 4]);
+    Ok(())
+}
+
+#[test]
 fn parent_link_arrow_paints_over_the_control_at_the_parent_end() -> anyhow::Result<()> {
     let mut render = super::bone_renderer()?;
     let overlay = OverlaySnapshot {
