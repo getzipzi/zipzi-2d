@@ -55,6 +55,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 - [zipzi.values.RigEditRemoveMeshFromSlot](values-rig.md#zipzi-values-rigeditremovemeshfromslot)
 - [zipzi.values.RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint)
 - [zipzi.values.RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot)
+- [zipzi.values.RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint)
 - [zipzi.values.ScaleYMode](values-rig.md#zipzi-values-scaleymode)
 - [zipzi.values.SequenceFrame](values-rig.md#zipzi-values-sequenceframe)
 - [zipzi.values.Skin](values-rig.md#zipzi-values-skin)
@@ -537,7 +538,7 @@ class RigEdit(Value)
 
 Edit slot membership, skin selection, control geometry or a skeletal constraint.
 
-Variants: [RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-rig.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-rig.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder), [RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-rig.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-rig.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-rig.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-rig.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-rig.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-rig.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlShape](values-rig.md#zipzi-values-rigeditcreatecontrolshape), [RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape), [RigEditRemoveControlShape](values-rig.md#zipzi-values-rigeditremovecontrolshape), [RigEditSetSkinMapping](values-rig.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshFromSlot](values-rig.md#zipzi-values-rigeditremovemeshfromslot), [RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot)
+Variants: [RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-rig.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-rig.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder), [RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-rig.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-rig.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-rig.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-rig.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-rig.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-rig.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlShape](values-rig.md#zipzi-values-rigeditcreatecontrolshape), [RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape), [RigEditRemoveControlShape](values-rig.md#zipzi-values-rigeditremovecontrolshape), [RigEditSetSkinMapping](values-rig.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshFromSlot](values-rig.md#zipzi-values-rigeditremovemeshfromslot), [RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot), [RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint)
 
 <a id="zipzi-values-rigeditcreateslot"></a>
 
@@ -898,6 +899,22 @@ Add an existing Mesh as a switchable candidate, preserving its geometry space.
 | `skin` | `str \| None` | `null` (`None`) | Skin that receives the new mapping. Omit to use the default skin. |
 
 Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
+
+<a id="zipzi-values-rigeditcreateconstraint"></a>
+
+## zipzi.values.RigEditCreateConstraint
+
+```python
+class RigEditCreateConstraint(RigEdit)
+```
+
+Append a new constraint after the existing solvers.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `RigConstraint` | Required | Complete setup and new stable identity of the constraint. |
+
+Related: [zipzi.values.RigConstraint](values-rig.md#zipzi-values-rigconstraint), [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
 
 <a id="zipzi-values-scaleymode"></a>
 

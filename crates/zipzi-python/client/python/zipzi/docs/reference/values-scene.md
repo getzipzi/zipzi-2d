@@ -782,6 +782,7 @@ These names are also available from this module.
 - <a id="zipzi-values-rigconstraint"></a>[RigConstraint](values-rig.md#zipzi-values-rigconstraint)
 - <a id="zipzi-values-rigedit"></a>[RigEdit](values-rig.md#zipzi-values-rigedit)
 - <a id="zipzi-values-rigeditaddmeshtoslot"></a>[RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot)
+- <a id="zipzi-values-rigeditcreateconstraint"></a>[RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint)
 - <a id="zipzi-values-rigeditcreatecontrolshape"></a>[RigEditCreateControlShape](values-rig.md#zipzi-values-rigeditcreatecontrolshape)
 - <a id="zipzi-values-rigeditcreateplaceholder"></a>[RigEditCreatePlaceholder](values-rig.md#zipzi-values-rigeditcreateplaceholder)
 - <a id="zipzi-values-rigeditcreateskin"></a>[RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin)
