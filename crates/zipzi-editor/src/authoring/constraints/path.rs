@@ -190,15 +190,11 @@ impl Sketch {
 }
 impl EditorView {
     pub(super) fn start_path_sketch(&mut self, new: bool, cx: &mut Context<Self>) {
-        let Some(frame) = self
-            .editor
-            .primary_viewport_binding()
-            .and_then(|b| self.editor.displayed_modeling_frame(b))
-            .cloned()
-        else {
-            return;
-        };
         self.update_constraint(cx, |d, doc| {
+            let pose = d
+                .preview
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.pick_slot")))?;
             let model = doc.skeletal_document();
             let slot = &d.record.target;
             let bone = model
@@ -211,8 +207,8 @@ impl EditorView {
                         .map(|(_, b, _)| b)
                 })
                 .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.pick_slot")))?;
-            let slot_world = frame
-                .constraint_bone_world(bone)
+            let slot_world = pose
+                .bone_world(bone)
                 .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.singular_path")))?;
             let uid = || uuid::Uuid::new_v4().to_string();
             let mut sketch = Sketch {
@@ -243,15 +239,14 @@ impl EditorView {
                     name: format!("{} path", d.record.name),
                 });
             } else {
-                let path = frame
-                    .constraint_paths()
-                    .find(|p| &p.slot == slot)
+                let path = pose
+                    .path_for_slot(slot)
                     .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.slot_without_path")))?;
                 let shape = model.control_shape(&path.member).unwrap().clone();
                 if let Some(skinning) = &shape.skinning {
                     for w in skinning.vertices.iter().flat_map(|v| &v.influences) {
                         let id = &w.bind.bone_id;
-                        if let Some(world) = frame.constraint_bone_world(id) {
+                        if let Some(world) = pose.bone_world(id) {
                             sketch.worlds.insert(id.clone(), world);
                         }
                     }
@@ -270,15 +265,16 @@ impl EditorView {
         &mut self,
         context: AuthoringContext,
         object: &ObjectRef,
+        new: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.edit_constraint_references(context, object, window, cx);
+        self.start_path_edit(context, object, window, cx);
         if self
             .constraint_draft()
             .is_some_and(|d| d.record.id == object.id)
         {
-            self.start_path_sketch(false, cx);
+            self.start_path_sketch(new, cx);
             if let Some(s) = self
                 .constraint_draft
                 .as_mut()
@@ -359,6 +355,7 @@ impl EditorView {
             }
         }
         let publish = sketch.direct
+            && sketch.new.is_none()
             && matches!(input, CanvasInput::Up { .. })
             && sketch.original != sketch.points;
         if sketch.new.is_none() || sketch.points.len() >= 2 {

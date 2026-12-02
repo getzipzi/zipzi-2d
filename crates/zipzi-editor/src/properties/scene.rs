@@ -90,44 +90,17 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
     let Some(constraint) = model.skeletal_constraint(id) else {
         return vec![];
     };
-    let index = doc.object_index();
-    let name = |kind, id: &str| index.name(&ObjectRef::new(kind, id)).to_owned();
-    let target_kind = if matches!(constraint.kind, ConstraintKind::Path { .. }) {
-        ObjectKind::Slot
-    } else {
-        ObjectKind::Bone
-    };
-    let bones = constraint
-        .bones
-        .iter()
-        .map(|id| name(ObjectKind::Bone, id))
-        .collect::<Vec<_>>();
-    let mut rows = vec![
-        DetailRow::property(
-            "constraint-kind",
-            t!("skeletal.constraint_type"),
-            constraint_kind_label(&constraint.kind),
-        ),
-        DetailRow::property(
-            "constraint-bones",
-            t!("skeletal.constrained_bones"),
-            bones.join(", "),
-        ),
-        DetailRow::property(
-            "constraint-target",
-            t!("skeletal.constraint_target"),
-            name(target_kind, &constraint.target),
-        ),
-    ];
-    if matches!(constraint.kind, ConstraintKind::Path { .. }) {
-        let current = model
-            .setup_path_member(&constraint.target)
-            .map(|m| m.name().to_owned());
-        rows.push(DetailRow::property(
-            "constraint-active-path",
-            t!("skeletal.active_path"),
-            current.unwrap_or_else(|| t!("skeletal.slot_without_path").into_owned()),
-        ));
+    let mut rows = vec![DetailRow::property(
+        "constraint-kind",
+        t!("skeletal.constraint_type"),
+        constraint_kind_label(&constraint.kind),
+    )];
+    if matches!(constraint.kind, ConstraintKind::Physics(_))
+        && model
+            .bone(&constraint.target)
+            .is_some_and(|b| b.length == 0.)
+    {
+        rows.push(DetailRow::Hint(t!("skeletal.zero_physics").into()));
     }
     if constraint.skin_required
         && !model.skin_settings().setup_skins.iter().any(|id| {

@@ -1,6 +1,7 @@
 mod animation;
 mod binding;
 mod business;
+mod constraint;
 mod controls;
 mod cursor_mapping;
 mod deformer;
@@ -363,6 +364,7 @@ impl PropertiesPanel {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
             Row::Navigation => Some("property-navigation".into()),
+            Row::Constraint(row) => Some(row.key().into()),
             Row::Rig(row) => Some(row.id().into()),
             Row::WarpGrid => Some("property-input-columns".into()),
             Row::WarpBezierGrid => Some("property-input-bezier_columns".into()),
@@ -472,6 +474,7 @@ impl PropertiesPanel {
                 cx,
             ),
             Row::Navigation => self.render_navigation(cx),
+            Row::Constraint(row) => self.constraint_row(*row, window, cx),
             Row::Rig(row) => self.slot_skin_row(row, window, cx),
             Row::WarpGrid => self.warp_density_fields(false, window, cx),
             Row::WarpBezierGrid => self.warp_density_fields(true, window, cx),
@@ -818,118 +821,18 @@ impl Render for PropertiesPanel {
         let Some(document) = state.editor.active_id() else {
             return root.into_any_element();
         };
-        if let Some(draft) = state.constraint_draft() {
-            return root
-                .child(crate::authoring::constraints::draft_form(
-                    draft,
-                    doc,
-                    owner.downgrade(),
-                ))
-                .into_any_element();
+        if state.constraint_draft().is_some() {
+            let form = owner.update(cx, |view, cx| {
+                crate::authoring::constraints::draft_form(
+                    view.constraint_draft().unwrap(),
+                    view.editor.document().unwrap(),
+                    cx.weak_entity(),
+                    window,
+                    cx,
+                )
+            });
+            return root.child(form).into_any_element();
         }
-        let root = if let Some(target) = self
-            .target
-            .as_ref()
-            .filter(|t| t.object.kind == zipzi_editor_core::ObjectKind::RigConstraint)
-            && state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
-            && let Some(context) = crate::authoring::AuthoringContext::capture(&state.editor)
-        {
-            let object = target.object.clone();
-            let owner = owner.downgrade();
-            let root = root.child(crate::authoring::constraints::management::skin_menu(
-                owner.clone(),
-                doc,
-                context,
-                &object.id,
-            ));
-            let mut root = root.child(crate::authoring::constraints::audition::buttons(
-                owner.clone(),
-                doc,
-                context,
-                &object.id,
-                state.audition_active(),
-            ));
-            let model = doc.skeletal_document();
-            if let Some(c) = model.skeletal_constraint(&object.id) {
-                let path = matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Path { .. });
-                if path && model.setup_path_member(&c.target).is_some() {
-                    let w = owner.clone();
-                    let object = object.clone();
-                    root = root.child(
-                        Button::new("constraint-edit-active-path")
-                            .small()
-                            .label(t!("skeletal.edit_path"))
-                            .on_click(move |_, window, cx| {
-                                _ = w.update(cx, |v, cx| {
-                                    v.edit_path_shape(context, &object, window, cx)
-                                });
-                            }),
-                    );
-                }
-                let mut links = div().flex().flex_wrap().gap_1();
-                let bone = zipzi_editor_core::ObjectKind::Bone;
-                for (i, reference) in c
-                    .bones
-                    .iter()
-                    .map(|b| zipzi_editor_core::ObjectRef::new(bone, b))
-                    .chain((!c.target.is_empty()).then(|| {
-                        zipzi_editor_core::ObjectRef::new(
-                            if path {
-                                zipzi_editor_core::ObjectKind::Slot
-                            } else {
-                                bone
-                            },
-                            &c.target,
-                        )
-                    }))
-                    .enumerate()
-                {
-                    let owner = owner.clone();
-                    let label = doc.object_index().name(&reference).to_owned();
-                    let label = if i == c.bones.len()
-                        && matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Ik { .. })
-                    {
-                        format!("{} · {label}", t!("skeletal.operate_target"))
-                    } else {
-                        label
-                    };
-                    links = links.child(
-                        Button::new(("constraint-reference", i))
-                            .xsmall()
-                            .label(label)
-                            .on_click(move |_, win, cx| {
-                                _ = owner.update(cx, |v, cx| {
-                                    if crate::authoring::AuthoringContext::capture(&v.editor)
-                                        == Some(context)
-                                    {
-                                        let result = v.inspect_authoring_object(
-                                            document,
-                                            reference.clone(),
-                                            false,
-                                            win,
-                                            cx,
-                                        );
-                                        v.complete_edit(result, cx);
-                                    }
-                                });
-                            }),
-                    );
-                }
-                root = root.child(links);
-            }
-            root.child(
-                Button::new("edit-constraint-references")
-                    .small()
-                    .label(t!("skeletal.edit_references"))
-                    .on_click(move |_, window, cx| {
-                        _ = owner.update(cx, |view, cx| {
-                            view.edit_constraint_references(context, &object, window, cx)
-                        });
-                    }),
-            )
-        } else {
-            root
-        };
         let root = if let Some(projection) = state.editor.timeline_projection()
             && let Some(t) = self.target.as_ref().and_then(|t| t.timeline.as_ref())
             && let Some(id) = crate::properties::timeline::selected_constraint(t, &projection)

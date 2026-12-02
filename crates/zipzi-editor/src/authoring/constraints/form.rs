@@ -1,30 +1,24 @@
 use super::*;
 use gpui_kit::component::{Disableable, Sizable, button::Button};
 
-#[derive(Clone)]
-struct BoneRow {
-    id: String,
-}
-impl Render for BoneRow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().p_1().child(t!("skeletal.driven_bones"))
-    }
-}
-
 pub(crate) fn draft_form(
     d: &ConstraintDraft,
     doc: &zipzi_editor_core::Document,
     owner: WeakEntity<EditorView>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let model = doc.skeletal_document();
-    let index = doc.object_index();
+    use super::fields::{FieldTarget, Reference, reference_row};
+    use crate::ui::compact;
+    let target = FieldTarget::new(d.context, &d.record, true);
     let button =
         |id: &'static str,
          label: SharedString,
          action: fn(&mut EditorView, &mut Window, &mut Context<EditorView>)| {
             let owner = owner.clone();
             Button::new(id)
-                .small()
+                .xsmall()
                 .label(label)
                 .on_click(move |_, window, cx| {
                     _ = owner.update(cx, |view, cx| action(view, window, cx));
@@ -35,126 +29,73 @@ pub(crate) fn draft_form(
         .overflow_y_scroll()
         .min_h_0()
         .flex_1()
-        .p_2()
+        .p(compact::rem(compact::PADDING))
         .flex()
         .flex_col()
-        .gap_2()
-        .child(d.record.name.clone())
-        .child(t!("skeletal.driven_bones"));
+        .gap(compact::rem(compact::GAP));
+    let header = crate::ui::object_identity::render_title(
+        "property",
+        d.record.name.clone(),
+        t!("skeletal.constraints").into(),
+        false,
+        cx,
+    );
     if d.sketching() {
-        return form
-            .child(t!("skeletal.draw_path_hint"))
-            .children(d.error.clone())
-            .child(button(
-                "constraint-finish-path",
-                t!("skeletal.finish_path").into(),
-                EditorView::constraint_next,
-            ))
-            .child(button(
-                "constraint-cancel-path",
-                t!("skeletal.cancel_constraint").into(),
-                |v, _, cx| v.cancel_constraint(cx),
-            ))
+        return div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(header)
+            .child(
+                form.child(t!("skeletal.draw_path_hint"))
+                    .children(d.error.clone())
+                    .child(button(
+                        "constraint-finish-path",
+                        t!("skeletal.finish_path").into(),
+                        EditorView::constraint_next,
+                    ))
+                    .child(button(
+                        "constraint-cancel-path",
+                        t!("skeletal.cancel_constraint").into(),
+                        |v, _, cx| v.cancel_constraint(cx),
+                    )),
+            )
             .into_any_element();
     }
-    for (position, id) in d.record.bones.iter().enumerate() {
-        let mut row = div().flex().items_center().gap_1().child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(index.name(&ObjectRef::new(ObjectKind::Bone, id)).to_owned()),
-        );
-        if d.step == Step::Bones
-            && matches!(
-                d.record.kind,
-                ConstraintKind::Transform { .. } | ConstraintKind::Path { .. }
-            )
-        {
-            use gpui_kit::assets::IconName;
-            for (offset, icon, label) in [
-                (-1isize, IconName::ChevronUp, t!("skeletal.earlier_bone")),
-                (1, IconName::ChevronDown, t!("skeletal.later_bone")),
-            ] {
-                let owner = owner.clone();
-                let id = id.clone();
-                row = row.child(
-                    Button::new(SharedString::from(format!("constraint-bone-{id}-{offset}")))
-                        .xsmall()
-                        .icon(icon)
-                        .tooltip(label.clone())
-                        .accessibility_label(label)
-                        .disabled(
-                            position
-                                .checked_add_signed(offset)
-                                .is_none_or(|to| to >= d.record.bones.len()),
-                        )
-                        .on_click(move |_, _, cx| {
-                            _ = owner.update(cx, |view, cx| {
-                                view.update_constraint(cx, |d, _| {
-                                    if let Some(from) =
-                                        d.record.bones.iter().position(|bone| bone == &id)
-                                        && let Some(to) = from
-                                            .checked_add_signed(offset)
-                                            .filter(|to| *to < d.record.bones.len())
-                                    {
-                                        d.record.bones.swap(from, to);
-                                    }
-                                    Ok(())
-                                })
-                            });
-                        }),
-                );
-            }
-        }
-        if matches!(
-            d.record.kind,
-            ConstraintKind::Path { .. } | ConstraintKind::Transform { .. }
-        ) {
-            let owner = owner.clone();
-            let dest = id.clone();
-            form = form.child(
-                row.id(("constraint-order-bone", position))
-                    .on_drag(BoneRow { id: id.clone() }, |r, _, _, cx| {
-                        cx.new(|_| r.clone())
-                    })
-                    .on_drop(move |r: &BoneRow, _, cx| {
-                        _ = owner.update(cx, |v, cx| {
-                            v.update_constraint(cx, |d, doc| {
-                                if let Some(from) = d.record.bones.iter().position(|b| b == &r.id)
-                                    && let Some(to) = d.record.bones.iter().position(|b| b == &dest)
-                                {
-                                    let bone = d.record.bones.remove(from);
-                                    d.record.bones.insert(to, bone);
-                                    if d.step == Step::Review {
-                                        d.prepare(doc)?;
-                                    }
-                                }
-                                Ok(())
-                            })
-                        });
-                    }),
-            );
-        } else {
-            form = form.child(row);
-        }
-    }
-    if d.step == Step::Bones {
-        form = form.child(t!("skeletal.pick_bones"));
-    } else {
-        form = form.child(button(
-            "constraint-bones",
-            t!("skeletal.change_bones").into(),
-            |view, _, cx| {
-                view.update_constraint(cx, |d, _| {
-                    d.prior_bones = Some(d.record.bones.clone());
-                    d.preview = None;
-                    d.step = Step::Bones;
-                    Ok(())
-                });
-            },
+    for i in 0..d.record.bones.len().max(1) {
+        form = form.child(reference_row(
+            Reference::Bone(i),
+            &target,
+            doc,
+            owner.clone(),
+            None,
+            false,
+            window,
+            cx,
         ));
     }
+    if !matches!(d.record.kind, ConstraintKind::Physics(_)) {
+        let provisional = match d.control {
+            Some(IkControlPosition::ChainTip) => Some(t!("skeletal.at_tip").into_owned()),
+            Some(IkControlPosition::Model([x, y])) => Some(format!("({x:.2}, {y:.2})")),
+            None => d
+                .new_slot
+                .as_ref()
+                .filter(|(id, ..)| id == &d.record.target)
+                .map(|_| format!("{} slot", d.record.name)),
+        };
+        form = form.child(reference_row(
+            Reference::Target,
+            &target,
+            doc,
+            owner.clone(),
+            provisional,
+            false,
+            window,
+            cx,
+        ));
+    }
+    let mut actions = div().flex().flex_wrap().gap(compact::rem(compact::GAP));
     if matches!(d.record.kind, ConstraintKind::Ik { .. })
         && d.record.bones.len() == 1
         && model
@@ -162,7 +103,7 @@ pub(crate) fn draft_form(
             .and_then(|b| b.parent_id.as_ref())
             .is_some()
     {
-        form = form.child(button(
+        actions = actions.child(button(
             "constraint-add-parent",
             t!("skeletal.add_parent").into(),
             |view, _, cx| {
@@ -200,42 +141,7 @@ pub(crate) fn draft_form(
                 },
             ));
         }
-        form = form.child(t!(match d.record.kind {
-            ConstraintKind::Path { .. } => "skeletal.pick_slot",
-            ConstraintKind::Transform { .. } => "skeletal.pick_source",
-            _ => "skeletal.pick_ik",
-        }));
     } else if d.step == Step::Review && !matches!(d.record.kind, ConstraintKind::Physics(_)) {
-        let target = match d.control {
-            Some(IkControlPosition::ChainTip) => t!("skeletal.at_tip").into_owned(),
-            Some(IkControlPosition::Model([x, y])) => format!("({x:.2}, {y:.2})"),
-            None if d
-                .new_slot
-                .as_ref()
-                .is_some_and(|(id, ..)| id == &d.record.target) =>
-            {
-                format!("{} slot", d.record.name)
-            }
-            None => index
-                .name(&ObjectRef::new(
-                    if matches!(d.record.kind, ConstraintKind::Path { .. }) {
-                        ObjectKind::Slot
-                    } else {
-                        ObjectKind::Bone
-                    },
-                    &d.record.target,
-                ))
-                .to_owned(),
-        };
-        form = form
-            .child(t!(
-                if matches!(d.record.kind, ConstraintKind::Transform { .. }) {
-                    "skeletal.source_bone"
-                } else {
-                    "skeletal.constraint_target"
-                }
-            ))
-            .child(target);
         if matches!(d.record.kind, ConstraintKind::Path { .. }) {
             let path = d
                 .preview
@@ -271,33 +177,10 @@ pub(crate) fn draft_form(
                 |s| format!("{} · {s}", t!("skeletal.active_path")),
             ));
         }
-        form = form.child(button(
-            "constraint-target",
-            t!("skeletal.change_target").into(),
-            |view, _, cx| {
-                view.update_constraint(cx, |d, _| {
-                    d.preview = None;
-                    d.step = Step::Target;
-                    Ok(())
-                });
-            },
-        ));
     }
     if d.step == Step::Review {
-        if d.control.is_some() {
-            let parent = model
-                .bone(&d.record.bones[0])
-                .and_then(|b| b.parent_id.as_deref())
-                .and_then(|id| model.bone(id))
-                .map_or("—", |b| &b.name);
-            form = form.child(format!(
-                "{} target · {} {parent}",
-                d.record.name,
-                t!("skeletal.parent_label")
-            ));
-        }
         if matches!(d.record.kind, ConstraintKind::Ik { .. }) && d.record.bones.len() == 2 {
-            form = form.child(button(
+            actions = actions.child(button(
                 "constraint-flip",
                 t!("skeletal.flip_bend").into(),
                 |view, _, cx| {
@@ -319,7 +202,7 @@ pub(crate) fn draft_form(
             ));
         }
         if let ConstraintKind::Transform { mappings, .. } = &d.record.kind {
-            form = form.child(super::mapping::editor(mappings, owner.clone()));
+            form = form.child(super::mapping::editor(mappings, owner.clone(), cx));
         }
     }
     if matches!(d.record.kind, ConstraintKind::Physics(_))
@@ -334,7 +217,13 @@ pub(crate) fn draft_form(
     if let Some(error) = &d.error {
         form = form.child(error.clone());
     }
-    let mut footer = div().p_2().flex().flex_shrink_0().flex_wrap().gap_1();
+    form = form.child(actions);
+    let mut footer = div()
+        .p(compact::rem(compact::PADDING))
+        .flex()
+        .flex_shrink_0()
+        .flex_wrap()
+        .gap_1();
     if d.step != Step::Target {
         footer = footer.child(
             button(
@@ -357,6 +246,7 @@ pub(crate) fn draft_form(
         .flex_col()
         .flex_1()
         .min_h_0()
+        .child(header)
         .child(form)
         .child(footer.child(button(
             "constraint-cancel",

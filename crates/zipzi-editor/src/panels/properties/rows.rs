@@ -38,6 +38,7 @@ pub(super) enum Row {
     Field(PropertyKey),
     Navigation,
     Rig(super::slot_skin::RigRow),
+    Constraint(super::constraint::ConstraintRow),
     WarpGrid,
     WarpBezierGrid,
     WarpShapeActions,
@@ -229,7 +230,22 @@ impl PropertiesPanel {
             if section_collapsed {
                 continue;
             }
+            if spec.binding.key == zipzi_editor_core::property::constraint::FROM.key.at(0)
+                && target.context == zipzi_editor_core::EditingContext::Modeling
+            {
+                rows.push(Row::Constraint(super::constraint::ConstraintRow::Mappings));
+            }
             rows.push(Row::Field(spec.binding.key));
+            if spec.binding.key == zipzi_editor_core::property::SKELETAL_CONSTRAINT_NAME.key
+                && target.context == zipzi_editor_core::EditingContext::Modeling
+                && let Some(record) = doc.skeletal_document().skeletal_constraint(&inspected.id)
+            {
+                rows.extend(
+                    super::constraint::ConstraintRow::rows(record)
+                        .into_iter()
+                        .map(Row::Constraint),
+                );
+            }
             if let Some(status) =
                 properties::animation::registration_status(doc, target, spec.binding.key)
             {

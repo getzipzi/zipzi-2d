@@ -298,9 +298,7 @@ impl ViewportSurface {
                 return;
             }
             if let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned() {
-                if owner.audition_input(input, &frame, cx)
-                    || owner.path_position_input(input, &frame, cx)
-                {
+                if owner.path_position_input(input, &frame, cx) {
                     return;
                 }
             }

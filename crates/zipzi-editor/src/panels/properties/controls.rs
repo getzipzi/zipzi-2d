@@ -23,19 +23,7 @@ impl SelectItem for Choice {
     }
 }
 
-pub(super) fn property_select(select: Select<SearchableVec<Choice>>) -> Div {
-    // Select's root fills its parent; constrain both the root and trigger.
-    div()
-        .w_full()
-        .h(compact::rem(compact::NUMBER_CONTROL))
-        .child(
-            compact::select(select)
-                .h(compact::rem(compact::NUMBER_CONTROL))
-                .py(compact::rem(0.))
-                .line_height(compact::rem(14.))
-                .w_full(),
-        )
-}
+pub(super) use compact::property_select;
 
 #[derive(PartialEq, Eq)]
 struct ChoiceKey {

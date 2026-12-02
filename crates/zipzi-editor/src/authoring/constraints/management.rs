@@ -1,6 +1,6 @@
 use super::*;
 use gpui_kit::component::{
-    ActiveTheme, Sizable,
+    ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     menu::DropdownMenu,
 };
@@ -142,7 +142,7 @@ impl EditorView {
         self.refresh_constraint_canvas(cx);
     }
 
-    fn publish_constraint_change(
+    pub(super) fn publish_constraint_change(
         &mut self,
         context: AuthoringContext,
         plan: &SkeletalConstraintPlan,
@@ -324,6 +324,7 @@ pub(crate) fn skin_menu(
     doc: &zipzi_editor_core::Document,
     context: AuthoringContext,
     id: &str,
+    disabled: bool,
 ) -> impl IntoElement {
     let model = doc.skeletal_document();
     let id = id.to_owned();
@@ -343,7 +344,8 @@ pub(crate) fn skin_menu(
         })
         .collect();
     Button::new("constraint-skins")
-        .small()
+        .xsmall()
+        .disabled(disabled)
         .label(t!(if required {
             "skeletal.specific_skins"
         } else {

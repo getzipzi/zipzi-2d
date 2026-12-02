@@ -2,7 +2,6 @@
 use crate::{CanvasFrame, Document, OverlaySnapshot, picking::CanvasSkeleton};
 use zipzi_core::skeleton::{
     ConstraintKind, RigConstraint, RigPoseChannels, RigPoseInput, SkeletalPhysics,
-    TransformProperty,
 };
 
 pub struct SolverAudition {
@@ -23,6 +22,10 @@ impl SolverAudition {
             .skeletal_constraint(id)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("Missing constraint"))?;
+        anyhow::ensure!(
+            matches!(record.kind, ConstraintKind::Physics(_)),
+            "Expected a skeletal physics constraint"
+        );
         let source = model
             .bone_order()
             .iter()
@@ -42,67 +45,34 @@ impl SolverAudition {
             physics: Default::default(),
             skeleton: Default::default(),
         };
-        result.sample([0.; 2], 0)?;
+        result.sample(0)?;
         Ok(result)
     }
     pub fn overlay(&self, doc: &Document, frame: &CanvasFrame) -> OverlaySnapshot {
         doc.constraint_pose_overlay(frame, &self.skeleton, &self.record, None)
     }
-    pub fn sample(&mut self, delta: [f64; 2], tick: u32) -> anyhow::Result<()> {
+    pub fn sample(&mut self, tick: u32) -> anyhow::Result<()> {
         let rig = self.model.rig().unwrap();
         let prepared = self.model.prepared_rig().map_err(Clone::clone)?.unwrap();
         let mut locals = self.locals.clone();
         let source = &mut locals[self.source];
         let length = rig.bones[self.source].length.max(12.);
         let mut channels = RigPoseChannels::default();
-        match &self.record.kind {
-            ConstraintKind::Physics(_) => {
-                let excitation = match tick {
-                    1..=5 => tick as f32 / 5.,
-                    6..=10 => (10 - tick) as f32 / 5.,
-                    _ => 0.,
-                };
-                source.x += length * 0.35 * excitation;
-                source.y += length * 0.45 * excitation;
-                channels.physics = prepared.advance_physics(
-                    RigPoseInput {
-                        locals: Some(&locals),
-                        ..Default::default()
-                    },
-                    f64::from(tick) / 60.,
-                    &mut self.physics,
-                )?;
-            }
-            ConstraintKind::Transform { mappings, .. } => {
-                let parent = rig.bones[self.source]
-                    .parent_id
-                    .as_deref()
-                    .and_then(|id| self.skeleton.worlds.get(id));
-                let local = parent
-                    .map_or(Some(delta), |p| p.inverse_vector(delta))
-                    .ok_or_else(|| anyhow::anyhow!("Collapsed source parent"))?;
-                let component = |c| mappings.iter().any(|m| m.from == c);
-                if component(TransformProperty::X) {
-                    source.x += local[0] as f32;
-                }
-                if component(TransformProperty::Y) {
-                    source.y += local[1] as f32;
-                }
-                if component(TransformProperty::Rotate) {
-                    source.rotation += (delta[0] + delta[1]) as f32 / length * 90.;
-                }
-                if component(TransformProperty::ScaleX) {
-                    source.scale_x *= 1. + delta[0] as f32 / length;
-                }
-                if component(TransformProperty::ScaleY) {
-                    source.scale_y *= 1. + delta[1] as f32 / length;
-                }
-                if component(TransformProperty::ShearY) {
-                    source.shear_y += delta[0] as f32 / length * 90.;
-                }
-            }
-            _ => anyhow::bail!("This constraint has no audition"),
-        }
+        let excitation = match tick {
+            1..=5 => tick as f32 / 5.,
+            6..=10 => (10 - tick) as f32 / 5.,
+            _ => 0.,
+        };
+        source.x += length * 0.35 * excitation;
+        source.y += length * 0.45 * excitation;
+        channels.physics = prepared.advance_physics(
+            RigPoseInput {
+                locals: Some(&locals),
+                ..Default::default()
+            },
+            f64::from(tick) / 60.,
+            &mut self.physics,
+        )?;
         let input = RigPoseInput {
             locals: Some(&locals),
             channels: Some(&channels),

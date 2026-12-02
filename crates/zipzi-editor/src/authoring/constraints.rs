@@ -1,5 +1,6 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
 pub(crate) mod audition;
+pub(crate) mod fields;
 mod form;
 pub(crate) mod management;
 mod mapping;
@@ -119,6 +120,23 @@ pub(crate) struct ConstraintDraft {
 }
 
 impl ConstraintDraft {
+    fn existing(context: AuthoringContext, record: RigConstraint, pose_revision: u64) -> Self {
+        Self {
+            context,
+            record,
+            pose_revision,
+            creating: false,
+            step: Step::Review,
+            prior_bones: None,
+            new_slot: None,
+            path_edits: vec![],
+            sketch: None,
+            hover: None,
+            control: None,
+            preview: None,
+            error: None,
+        }
+    }
     pub(crate) fn overlay(
         &self,
         doc: &zipzi_editor_core::Document,
@@ -478,7 +496,7 @@ impl EditorView {
         );
     }
 
-    pub(crate) fn edit_constraint_references(
+    fn start_path_edit(
         &mut self,
         context: AuthoringContext,
         object: &ObjectRef,
@@ -504,21 +522,11 @@ impl EditorView {
             return;
         };
         self.open_constraint(
-            ConstraintDraft {
+            ConstraintDraft::existing(
                 context,
                 record,
-                pose_revision: self.editor.document().unwrap().preview_revision(),
-                creating: false,
-                step: Step::Review,
-                prior_bones: None,
-                new_slot: None,
-                path_edits: vec![],
-                sketch: None,
-                hover: None,
-                control: None,
-                preview: None,
-                error: None,
-            },
+                self.editor.document().unwrap().preview_revision(),
+            ),
             window,
             cx,
         );
@@ -623,13 +631,17 @@ impl EditorView {
         let Some(d) = self.constraint_draft() else {
             return;
         };
-        if d.sketch.is_some() {
+        if let Some(sketch) = &d.sketch {
+            let direct = sketch.direct;
             self.update_constraint(cx, |d, doc| {
                 d.path_edits = d.sketch.as_ref().unwrap().edits()?;
                 d.prepare(doc)?;
                 d.sketch = None;
                 Ok(())
             });
+            if direct && self.constraint_draft().is_some_and(|d| d.sketch.is_none()) {
+                self.constraint_next(window, cx);
+            }
             return;
         }
         if d.step == Step::Review {

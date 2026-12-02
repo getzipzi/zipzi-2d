@@ -21,6 +21,12 @@ pub struct SkeletalConstraintPlan {
 }
 
 impl SkeletalConstraintPlan {
+    pub fn path_for_slot(&self, slot: &str) -> Option<&crate::constraint_paths::CanvasPath> {
+        self.skeleton.paths.iter().find(|p| p.slot == slot)
+    }
+    pub fn bone_world(&self, id: &str) -> Option<zipzi_core::skeleton::BoneWorld> {
+        self.skeleton.worlds.get(id).copied()
+    }
     pub fn record(&self) -> Option<&RigConstraint> {
         self.edit
             .snapshot()

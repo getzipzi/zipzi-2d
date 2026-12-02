@@ -874,10 +874,19 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
         inspected(&h, cx),
         ObjectRef::new(K::RigConstraint, constraint)
     );
+    super::properties::show(&h, "constraint-bone-0", cx);
+    cx.update_window(h.window, |_, w, _| {
+        assert!(w.find("constraint-bone-0").visible());
+        assert!(w.try_find("constraint-target").is_none());
+    })
+    .unwrap();
+    super::properties::show(&h, "constraint-kind", cx);
     cx.update_window(h.window, |_, w, _| {
         assert_eq!(w.find("constraint-kind").label(), Some("Physics"));
-        assert_eq!(w.find("constraint-bones").label(), Some("spring"));
-        assert_eq!(w.find("constraint-target").label(), Some("spring"));
+    })
+    .unwrap();
+    super::properties::show(&h, "constraint-order", cx);
+    cx.update_window(h.window, |_, w, _| {
         assert_eq!(w.find("constraint-order").label(), Some("1"));
     })
     .unwrap();

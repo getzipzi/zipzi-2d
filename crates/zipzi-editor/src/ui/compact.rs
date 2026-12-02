@@ -142,6 +142,17 @@ pub fn select<D: SelectDelegate + 'static>(select: Select<D>) -> Select<D> {
     select.xsmall().h(rem(CONTROL))
 }
 
+pub fn property_select<D: SelectDelegate + 'static>(control: Select<D>) -> Div {
+    // Select's root fills its parent; constrain both the root and trigger.
+    div().w_full().h(rem(NUMBER_CONTROL)).child(
+        select(control)
+            .h(rem(NUMBER_CONTROL))
+            .py(rem(0.))
+            .line_height(rem(14.))
+            .w_full(),
+    )
+}
+
 /// Stop a control's press after composed popovers/menus have handled it, so
 /// the dock header cannot arm a panel drag. Do not put this on popup triggers:
 /// their parent popover also needs the mouse-down event to open.
