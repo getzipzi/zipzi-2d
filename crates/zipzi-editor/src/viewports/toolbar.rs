@@ -266,12 +266,20 @@ impl RenderOnce for CanvasToolbar {
 }
 
 /// The shared top-attached secondary toolbar, used by each editing context.
-pub(super) fn secondary_bar(id: &'static str, content: impl IntoElement, cx: &App) -> AnyElement {
+pub(super) fn secondary_bar(
+    id: &'static str,
+    content: impl IntoElement,
+    beside_primary: bool,
+    cx: &App,
+) -> AnyElement {
     div()
         .absolute()
         .top_0()
         .left_0()
         .w_full()
+        .when(beside_primary, |bar| {
+            bar.pl(compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.))
+        })
         .flex()
         .justify_center()
         .child(

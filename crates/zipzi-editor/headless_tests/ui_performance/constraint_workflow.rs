@@ -687,6 +687,44 @@ fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn constraint_workflow_ik_hint_fits_beside_primary_toolbar(cx: &mut TestAppContext) {
+    let (h, bones, _) = arm(cx, false);
+    menu(&h, 0, cx);
+    show(&h, PanelKind::BoneTree, cx);
+    cx.simulate_window_resize(h.window, gpui_kit::size(px(760.), px(740.)));
+    cx.update_window(h.window, |_, w, cx| {
+        let assert_hint = |w: &gpui_kit::Window, cx: &gpui_kit::App, instruction: &str| {
+            let view = h.view.read(cx);
+            assert_eq!(
+                view.constraint_draft().unwrap().hint().as_deref(),
+                Some(instruction)
+            );
+            let canvas = w.find("canvas-body").bounds();
+            let primary = w.find("canvas-toolbar").bounds();
+            let hint = w.find("constraint-workflow-bar").bounds();
+            assert!(
+                hint.left() >= primary.right(),
+                "{hint:?} overlaps {primary:?}"
+            );
+            assert!(
+                hint.right() <= canvas.right(),
+                "{hint:?} exceeds {canvas:?}"
+            );
+            assert!(hint.size.width > px(0.) && hint.size.height > px(0.));
+        };
+        w.render_frame(cx);
+        assert_hint(w, cx, crate::t!("skeletal.pick_bones").as_ref());
+        w.click(format!("bone-label-{}", bones[0]), cx);
+        w.render_frame(cx);
+        assert_hint(w, cx, crate::t!("skeletal.pick_ik").as_ref());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("constraint-workflow-bar").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
     cx: &mut TestAppContext,
 ) {
@@ -748,6 +786,11 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
         .unwrap();
         cx.run_until_parked();
         assert!(h.view.read_with(cx, |v, _| v.constraint_draft().is_none()));
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            assert!(w.try_find("constraint-workflow-bar").is_none());
+        })
+        .unwrap();
     }
     present_canvas(&h, cx);
     cx.update_window(h.window, |_, w, cx| {
@@ -1541,7 +1584,8 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
     .unwrap();
     present_canvas(&h, cx);
     cx.update_window(h.window, |_, w, cx| {
-        w.click("constraint-new-slot", cx);
+        w.within("constraint-workflow-bar")
+            .click("constraint-new-slot", cx);
         let center = w.find("canvas-body").bounds().center();
         for dx in [-26., 26.] {
             let p = center + point(px(dx), px(-11.));
@@ -1549,7 +1593,8 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
             release(w, p, cx);
             w.render_frame(cx);
         }
-        w.click("constraint-finish-path", cx);
+        w.within("constraint-workflow-bar")
+            .click("constraint-finish-path", cx);
         let d = h.view.read(cx).editor.document().unwrap();
         assert_eq!(d.history_lengths().0, 1);
         assert_eq!(d.skeletal_document().slot_order().len(), 1);

@@ -25,6 +25,38 @@ pub(super) fn render_secondary(
     {
         return div().into_any_element();
     }
+    if let Some(draft) = state.constraint_draft()
+        && let Some(hint) = draft.hint()
+    {
+        let owner = owner.downgrade();
+        let action = if draft.drawing_path() {
+            Some(
+                Button::new("constraint-finish-path")
+                    .label(t!("skeletal.finish_path"))
+                    .on_click(move |_, window, cx| {
+                        _ = owner.update(cx, |view, cx| view.finish_constraint_path(window, cx));
+                    }),
+            )
+        } else if state
+            .editor
+            .document()
+            .is_some_and(|doc| draft.needs_path_slot(doc))
+        {
+            Some(
+                Button::new("constraint-new-slot")
+                    .label(t!("skeletal.new_path_slot"))
+                    .on_click(move |_, _, cx| {
+                        _ = owner.update(cx, |view, cx| view.draw_constraint_path_slot(cx));
+                    }),
+            )
+        } else {
+            None
+        };
+        return render_constraint_bar(hint, action, modal, cx);
+    }
+    if state.audition_active().is_some() {
+        return render_constraint_bar(t!("skeletal.swing").into_owned(), None, modal, cx);
+    }
     if state.editor.manual_for_viewport(canvas.viewport) {
         return render_mesh_edit_bar(canvas, &owner, modal, cx);
     }
@@ -40,6 +72,33 @@ pub(super) fn render_secondary(
         return canvas.brush_bar.clone().into_any_element();
     }
     div().into_any_element()
+}
+
+fn render_constraint_bar(
+    hint: String,
+    action: Option<Button>,
+    modal: bool,
+    cx: &App,
+) -> AnyElement {
+    let content = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_center()
+        .gap_x(compact::rem(8.))
+        .gap_y(compact::rem(4.))
+        .text_size(compact::rem(11.))
+        .text_color(cx.theme().foreground)
+        .child(
+            div()
+                .min_w_0()
+                .max_w_full()
+                .text_center()
+                .whitespace_normal()
+                .child(hint),
+        )
+        .children(action.map(|button| compact::button(button).disabled(modal).flex_shrink_0()));
+    super::toolbar::secondary_bar("constraint-workflow-bar", content, true, cx)
 }
 
 fn render_mesh_edit_bar(
@@ -235,18 +294,7 @@ fn render_mesh_edit_bar(
             .content(Separator::vertical().h(compact::rem(16.)))
             .content(glue);
     }
-    let bar = super::toolbar::secondary_bar("mesh-edit-actions", content, cx);
-    if targets.len() != 2 {
-        return bar;
-    }
-    let primary = super::toolbar::PRIMARY;
-    div()
-        .absolute()
-        .top_0()
-        .left(compact::rem(primary.button_size + 2. * primary.inset + 2.))
-        .right_0()
-        .child(bar)
-        .into_any_element()
+    super::toolbar::secondary_bar("mesh-edit-actions", content, targets.len() == 2, cx)
 }
 
 /// Weight editing can return directly to Mesh Edit.

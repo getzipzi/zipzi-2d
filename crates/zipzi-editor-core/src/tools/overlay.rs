@@ -125,7 +125,6 @@ pub struct OverlaySnapshot {
     pub hover_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub constraint_labels: Vec<(ViewportPoint, String)>,
     pub constraint_captured: bool,
-    pub constraint_hint: Option<String>,
     pub reference_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Source image extent, distinct from editable mesh topology.
     pub image_bounds: Vec<(ViewportPoint, ViewportPoint)>,

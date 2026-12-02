@@ -14,9 +14,7 @@ impl Audition {
         doc: &zipzi_editor_core::Document,
         frame: &CanvasFrame,
     ) -> zipzi_editor_core::OverlaySnapshot {
-        let mut o = self.pose.overlay(doc, frame);
-        o.constraint_hint = Some(t!("skeletal.swing").into_owned());
-        o
+        self.pose.overlay(doc, frame)
     }
 }
 pub(crate) fn buttons(

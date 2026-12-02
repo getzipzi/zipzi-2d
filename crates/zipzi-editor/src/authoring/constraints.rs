@@ -149,22 +149,9 @@ impl ConstraintDraft {
                 p.draw(t, &mut overlay);
             }
         }
-        let instruction = match (&self.sketch, self.step) {
-            (Some(s), _) if s.drawing() => "skeletal.draw_path_hint",
-            (Some(_), _) => "skeletal.edit_path_hint",
-            (_, Step::Bones) => "skeletal.pick_bones",
-            (_, Step::Target) => match self.record.kind {
-                ConstraintKind::Path { .. } => "skeletal.pick_slot",
-                ConstraintKind::Transform { .. } => "skeletal.pick_source",
-                _ => "skeletal.pick_ik",
-            },
-            (_, Step::Ready) => return overlay,
-        };
-        let hint = t!(instruction);
-        overlay.constraint_hint = Some(match &self.error {
-            Some(error) if error != hint.as_ref() => format!("{error} · {hint}"),
-            _ => hint.into_owned(),
-        });
+        if self.step == Step::Ready && self.sketch.is_none() {
+            return overlay;
+        }
         if let Some(sketch) = &self.sketch {
             sketch.overlay(frame, &mut overlay);
         }
@@ -177,6 +164,24 @@ impl ConstraintDraft {
             overlay.hovered_object_label = Some(doc.object_index().name(object).to_owned());
         }
         overlay
+    }
+    pub(crate) fn hint(&self) -> Option<String> {
+        let instruction = match (&self.sketch, self.step) {
+            (Some(s), _) if s.drawing() => "skeletal.draw_path_hint",
+            (Some(_), _) => "skeletal.edit_path_hint",
+            (_, Step::Bones) => "skeletal.pick_bones",
+            (_, Step::Target) => match self.record.kind {
+                ConstraintKind::Path { .. } => "skeletal.pick_slot",
+                ConstraintKind::Transform { .. } => "skeletal.pick_source",
+                _ => "skeletal.pick_ik",
+            },
+            (_, Step::Ready) => return None,
+        };
+        let hint = t!(instruction);
+        Some(match &self.error {
+            Some(error) if error != hint.as_ref() => format!("{error} · {hint}"),
+            _ => hint.into_owned(),
+        })
     }
     pub(crate) fn sketching(&self) -> bool {
         self.sketch.is_some()
