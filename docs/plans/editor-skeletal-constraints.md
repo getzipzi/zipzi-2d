@@ -1,24 +1,29 @@
 # 骨骼约束的创建与编辑
 
-2026-12-02 · 交互设计及实现进度。
+2026-12-02 · 已实现，附交互与数据验收场景。
 
 在 Modeling 里，作者可以只选前臂，添加 IK，在属性区点「加入父骨」组成双骨链，再点前臂把控制骨放到腕部。也可以打开导入的角色，从骨骼树上找到让手臂弯曲的约束，更换目标或调整权重。本方案覆盖 IK、变换、路径和骨骼物理四类约束，以及它们在 Animation 里的打键入口。
 
-## 已接通的流程
+## 在编辑器中操作
 
-Modeling 的骨骼树创建菜单、骨骼画布右键菜单和约束面板的「＋」都可发起四类约束。属性区保存受控骨名单，树和画布都支持逐骨点击；变换和路径的名单可用上下按钮调序。IK 支持加入父骨、复用目标骨，以及在骨尖或画布空白处新建目标骨。路径约束可在骨骼树拾取已有 Slot 或路径附件。点「创建约束」前可以查看候选骨架，Esc 可取消。已经创建或导入的约束，可在属性区点「编辑受控骨与目标」重新拾取并提交。[创建与拾取](../../crates/zipzi-editor/src/authoring/constraints.rs) · [交互回归](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)
+在 Modeling 中，从骨骼树的创建菜单、骨骼画布右键菜单或约束面板的「＋」选择约束类型。可以从空选区开始，也可以预选骨骼。属性区保存受控骨名单，允许交替在树和画布点选。点「完成选骨」后选择目标，在画布检查求解姿势和绑定图像，再点「创建约束」。新建对象和约束共用一条撤销记录。[创建与拾取](../../crates/zipzi-editor/src/authoring/constraints.rs)
 
-后续阶段包括求解参数的交互编辑、路径绘制和画布路径拾取、物理试摆、约束间排序和删除，以及动画打键。下文保留这些阶段的目标交互。
+| 约束 | 创建时 | 选中已有约束后 |
+| --- | --- | --- |
+| IK | 选一根骨，或用「加入父骨」组成双骨链。点目标骨可复用它，点末骨可在骨尖创建目标，点空白可另选位置。 | 调整权重和链对应的参数，或点「操作目标骨」摆位。 |
+| 变换 | 选受控骨和源骨，选「跟随旋转」「跟随位置」，或把源通道拖到输出通道建立自定义映射。 | 调整混合权重、空间和映射系数。「试动源骨」可查看多根受控骨及绑定图像的响应。 |
+| 路径 | 排好受控骨，拾取路径或 Slot。也可在草稿中新建 Slot、绘制路径并建立皮肤映射。 | 拖动起始手柄调整骨链位置。点「编辑路径形状」后拖动控制点，松手写入一次，可撤销。 |
+| 骨骼物理 | 选一根受控骨，确认后点「试摆」。 | 修改响应分量、阻尼等参数，用「重新试摆」从相同姿势重放，用「重置预览」结束。 |
 
-## 现有基础
+既有约束和新建约束共用属性区。点「编辑受控骨与目标」可重选引用，拖动约束面板中的整行可调整求解顺序。骨骼行上的关联入口可以定位约束，删除确认会列出受影响的皮肤和动作。试动、试摆和取消草稿都不会写入设置姿势或动作键。[属性与映射](../../crates/zipzi-editor-core/src/property/constraint.rs) · [顺序、皮肤与引用管理](../../crates/zipzi-editor/src/authoring/constraints/management.rs)
 
-Zipzi 的骨骼树已有创建菜单，树中可选骨骼、Slot 及其控制形状。Modeling 的约束面板默认收起，打开后按求解顺序列出约束。右侧属性区目前可改约束名称，并显示类型、受控骨、目标和顺序。以下交互使用这三个位置和现有画布。[面板布局](../../crates/zipzi-editor-core/src/panels.rs) · [骨骼树创建菜单](../../crates/zipzi-editor/src/panels/hierarchy_tree/management.rs) · [约束列表](../../crates/zipzi-editor/src/panels/document_panel/skeletal.rs) · [约束属性](../../crates/zipzi-editor/src/properties/scene.rs)
+在 Animation 中，选中当前动作，把播放头移到目标帧，用时间轴的「＋」选择约束及通道。已有键可从轨道选中并调整数值及可用的曲线插值。物理约束也可插入重置键。需要修改骨链、源骨或路径 Slot 时，点「定位到 Modeling」回到同一条约束。[时间轴交互](../../crates/zipzi-editor/src/panels/timeline/view.rs) · [动画编辑](../../crates/zipzi-editor-core/src/timeline/editing.rs)
 
-### 选骨的现状与交付顺序
+## 骨骼选择与编辑入口
 
 骨骼树复用层级树的多选逻辑。macOS 用 ⌘ 点击、Windows 用 Ctrl 点击逐项增减，Shift 点击选择两行之间的可见对象，范围内可能包含 Slot 或附件。Modeling 画布的「选择」工具在命中可见、未锁定的骨时，Shift 点击可加入或移出该骨，Alt（Option）点击可移出。普通对象框选处理 Mesh，当前没有骨骼框选。文档选区保存多个对象，最后一项是主选对象。[树行选择](../../crates/zipzi-editor/src/panels/hierarchy_tree/selection.rs) · [画布骨骼命中](../../crates/zipzi-editor-core/src/picking/hit.rs) · [点选与框选](../../crates/zipzi-editor-core/src/tools/region.rs) · [文档选区](../../crates/zipzi-editor-core/src/document.rs)
 
-首个约束入口先接通**创建过程中的选骨**。从一根骨或空选区开始即可完成四种创建。已有纯骨选区可预填；混合选区只带入骨，属性区列出实际带入的成员。双骨 IK 可显式加入父骨；变换和路径共用一份可增减的「受控骨」列表。骨骼框选和多骨一起变换可以独立评估，四类约束的验收只依赖逐骨拾取。配权工具已有在一次操作中保存候选骨、从画布逐个拾取的交互可供复用。[绑定选骨](../../crates/zipzi-editor-core/src/tools/bone_weights.rs) · [画布输入分派](../../crates/zipzi-editor-core/src/tools/input.rs)
+四类约束都支持**创建过程中的选骨**。从一根骨或空选区开始即可完成四种创建。已有纯骨选区可预填；混合选区只带入骨，属性区列出实际带入的成员。双骨 IK 可显式加入父骨；变换和路径共用一份可增减的「受控骨」列表。骨骼框选和多骨一起变换可以独立评估，四类约束的验收只依赖逐骨拾取。配权工具已有在一次操作中保存候选骨、从画布逐个拾取的交互可供复用。[绑定选骨](../../crates/zipzi-editor-core/src/tools/bone_weights.rs) · [画布输入分派](../../crates/zipzi-editor-core/src/tools/input.rs)
 
 ## 入口、拾取与撤销
 
@@ -51,8 +56,8 @@ Zipzi 的骨骼树已有创建菜单，树中可选骨骼、Slot 及其控制形
 
 1. **排骨链。** 可从一根骨开始，在「选取受控骨」中按期望顺序逐根点选，画布标出沿路径排列的序号。用已有选区预填时，连续父子链从根到梢，其余沿用选区顺序。完成选骨前后都可在属性区拖动骨名改序，画布序号同步更新。
 2. **选路径。** 可点画布上的路径，也可点骨骼树中的路径附件或 Slot。属性区同时显示「目标 Slot」和「当前路径」。约束保存 Slot 引用，求值使用该 Slot 在当前皮肤和附件选择下显示的路径。如果选中的 Slot 为空或当前成员是网格，显示「当前 Slot 无路径」。这种配置允许保存，换到有路径的皮肤即可生效。[Spine 路径约束](https://esotericsoftware.com/spine-path-constraints#Setup) · [Zipzi 路径附件](spine-attachment-import.md)
-3. **从空工程创建。** 在已有 Slot 上提供「在此 Slot 新建路径」。绘制完控制点后显示目标 Slot、占位符和皮肤映射，返回同一笔约束创建。缺少 Slot 时可先用骨骼树已有的「新建 Slot」。创建新路径采用独立映射，已有皮肤成员保留。绘制路径与建立映射是此流程需要配套交付的编辑能力。
-4. **编辑。** 属性区提供位置及单位、间距及模式、旋转模式和偏移，以及旋转、X、Y 混合权重。选中约束后可拖路径上的起始手柄移动骨链。点「编辑路径形状」才进入控制点工具；切回约束即可继续调沿程位置。这里拖骨名改变骨在一条路径上的先后，约束面板拖整行改变不同约束的求解顺序。
+3. **从空工程创建。** 在已有 Slot 上提供「在此 Slot 新建路径」。绘制完控制点后显示目标 Slot、占位符和皮肤映射，返回同一笔约束创建。缺少 Slot 时，可在目标拾取步骤点「新建路径 Slot」，再在其中绘制。系统为新路径分配独立占位符，使用活动皮肤或默认皮肤建立映射。两者都没有时，一并建立默认皮肤。取消草稿会一起放弃这些对象。
+4. **编辑。** 属性区提供位置及单位、间距及模式、旋转模式和偏移，以及旋转、X、Y 混合权重。选中约束后可拖路径上的起始手柄移动骨链。点「编辑路径形状」进入控制点工具，拖动后松手回到约束。也可在编辑引用的草稿里调整路径，再一起应用。这里拖骨名改变骨在一条路径上的先后，约束面板拖整行改变不同约束的求解顺序。
 
 ## 骨骼物理
 
@@ -69,7 +74,19 @@ Zipzi 的骨骼树已有创建菜单，树中可选骨骼、Slot 及其控制形
 
 ## SDK 接入与验收
 
-`RigEdit::CreateConstraint` 将新约束追加到求解顺序末尾。`PutConstraint` 按原 ID 和原顺序修改已有约束。新建 IK 目标骨与约束共用同一 Draft，提交后一次撤销即可恢复。皮肤成员可通过 `SetSkinActivation` 更新。Modeling 的 SDK 缺口还有删除约束、调整求解顺序；Animation 还需约束通道与物理重置键的逐键编辑能力。[骨架编辑契约](../../crates/zipzi-contract/src/authoring/rig.rs) · [SDK 创建与持久化回归](../../crates/zipzi-sdk/tests/scene_authoring.rs) · [Python SDK 编辑已有 IK 的回归](../../crates/zipzi-python/tests/observation_cases.py)
+本方案为 SDK 补齐了五个编辑命令，Rust 与生成的 Python 客户端共享契约。[骨架编辑契约](../../crates/zipzi-contract/src/authoring/rig.rs) · [动作曲线编辑契约](../../crates/zipzi-contract/src/kernel_commands.rs)
+
+| 新命令 | 写入行为 |
+| --- | --- |
+| `RigEdit::CreateConstraint` | 将约束追加到求解顺序末尾。可与新建目标骨、Slot、路径及皮肤映射放进同一笔编辑。 |
+| `RigEdit::MoveConstraint` | 按 ID 调整求解位置，保留皮肤和动作引用。 |
+| `RigEdit::RemoveConstraint` | 删除约束并按请求处理依赖。编辑器确认时会列出对应皮肤、约束曲线及物理重置键。 |
+| `MotionCurveEdit::WriteConstraintKey` | 在指定动作的约束通道写值。同帧已有键时更新该键。 |
+| `MotionCurveEdit::InsertPhysicsReset` | 为指定动作、物理约束和帧插入重置键。 |
+
+编辑已有约束继续使用 `PutConstraint`，更改皮肤成员使用 `SetSkinActivation`。本次沿用现有 `.zipzi` 格式。建模的保存、重开、撤销和动画逐键写入分别有 SDK 与编辑器核心回归。Local 与 Connected 的 Python 用例检查同帧重复写入时的轨道和键 ID，以及引用删除后的撤销。[建模持久化用例](../../crates/zipzi-sdk/tests/scene_authoring.rs) · [动作打键与重开用例](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) · [Python 双后端用例](../../crates/zipzi-python/tests/test_kernel.py)
+
+下表可用于人工走查。自动化界面用例通过真实的树行、面板按钮、画布指针和时间轴入口覆盖这些操作。可从仓库根目录运行 `./tools/test-editor.sh ui constraint_workflow`、`./tools/test-editor.sh fast constraint_workflow_authors` 和 `./tools/test-sdk.sh fast constraint_workflow`。[界面回归用例](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)
 
 | 评审场景 | 应观察到的结果 |
 | --- | --- |
