@@ -270,7 +270,11 @@ pub(crate) fn check_runtime_export(doc: &DocumentState) -> Result<usize, Status>
     for reference in doc
         .motion_registrations()
         .filter_map(|e| e.sound.as_ref())
-        .chain(doc.model3_settings().user_data.iter())
+        .chain(
+            doc.model3_settings()
+                .runtime_attachment_refs()
+                .map(|(_, reference)| reference),
+        )
     {
         if !doc.attachment_available(reference) {
             return Err(Status::error(
@@ -412,13 +416,13 @@ pub fn build_export_plan_with(
     for (key, value) in crate::model3::export_settings(doc)? {
         model3[key] = value;
     }
-    if let Some(path) = &doc.model3_settings().user_data {
-        model3["FileReferences"]["UserData"] =
-            Value::String(doc.attachment_path(path).unwrap().to_string());
-    }
     let mut referenced = std::collections::HashSet::new();
-    if let Some(path) = &doc.model3_settings().user_data {
-        referenced.insert(doc.attachment_path(path).unwrap());
+    for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
+        let path = doc
+            .attachment_path(reference)
+            .expect("checked attachment reference");
+        model3["FileReferences"][kind] = Value::String(path.to_owned());
+        referenced.insert(path);
     }
     for group in doc.motion_groups() {
         for entry in &group.entries {
@@ -461,23 +465,19 @@ pub fn build_export_plan_with(
         if !zipzi_core::document::valid_attachment_path(path) || reserved.contains(*path) {
             return Err(Status::error("ATTACHMENT_PATH_COLLISION", *path));
         }
-        let attachment = managed
+    }
+    for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
+        let path = doc
+            .attachment_path(reference)
+            .expect("checked attachment reference");
+        let bytes = managed
             .get(path)
-            .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", *path))?;
-        if doc
-            .model3_settings()
-            .user_data
-            .as_ref()
-            .and_then(|r| doc.attachment_path(r))
-            == Some(*path)
-        {
-            crate::model3::validate_user_data(
-                doc,
-                attachment
-                    .bytes
-                    .as_ref()
-                    .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", *path))?,
-            )?;
+            .and_then(|attachment| attachment.bytes.as_deref())
+            .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", path))?;
+        match kind {
+            "UserData" => crate::model3::validate_user_data(doc, bytes)?,
+            "MotionSync" => crate::model3::validate_motion_sync(bytes, path)?,
+            _ => unreachable!("known model3 attachment"),
         }
     }
     let model3_json = serde_json::to_string_pretty(&model3)
@@ -616,7 +616,14 @@ pub fn build_export_plan_with(
 fn model_references(model: &Value) -> Result<Vec<PackageReference>, Status> {
     let refs = &model["FileReferences"];
     let mut targets = Vec::new();
-    for key in ["Moc", "DisplayInfo", "Physics", "Pose", "UserData"] {
+    for key in [
+        "Moc",
+        "DisplayInfo",
+        "Physics",
+        "Pose",
+        "UserData",
+        "MotionSync",
+    ] {
         if let Some(value) = refs.get(key) {
             targets.push(value);
         }

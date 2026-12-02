@@ -10,8 +10,8 @@ use zipzi_core::document::PhysicsAssetImport;
 use zipzi_core::document::ReferenceEntryAllocation;
 use zipzi_core::{
     document::{
-        CdiParameterEntry, CdiParameterGroup, CdiPartEntry, DisplayInfo, DisplayInfoOrigin,
-        PhysicsAsset,
+        CdiCombinedSet, CdiParameterEntry, CdiParameterGroup, CdiParameterRef, CdiPartEntry,
+        DisplayInfo, DisplayInfoOrigin, PhysicsAsset, ReferenceEntry,
     },
     draw_order::DrawOrderGroup,
     physics::PhysicsDefinition,
@@ -55,8 +55,10 @@ pub fn read(g: &Graph<'_>, root: Node<'_>, document: &mut DocumentBuilder) -> Re
     }
     let root_group = g.guid(g.req(root, "rootParameterGroup")?, "guid")?;
     let mut groups = Vec::new();
+    let mut group_nodes = HashMap::new();
     for n in g.list(g.req(root, "parameterGroupSet")?, "_groups")? {
         let guid = g.guid(n, "guid")?;
+        group_nodes.insert(guid.clone(), n);
         if guid == root_group {
             continue;
         }
@@ -70,19 +72,32 @@ pub fn read(g: &Graph<'_>, root: Node<'_>, document: &mut DocumentBuilder) -> Re
         });
     }
     let mut parameters = Vec::new();
+    let mut parameter_links = HashMap::new();
     for n in g.list(g.req(root, "parameterSourceSet")?, "_sources")? {
+        let parameter_id = g.guid(n, "guid")?;
         let parent = g.guid(n, "parentGroupGuid")?;
         parameters.push(CdiParameterEntry::Resolved {
-            parameter_id: g.guid(n, "guid")?,
+            parameter_id: parameter_id.clone(),
             group_id: (parent != root_group && !parent.is_empty()).then_some(parent),
             extensions: Default::default(),
         });
+        parameter_links.insert(parameter_id, g.optional(n, "combined", false)?);
     }
+    let (palette_order, combined_parameters) =
+        parameter_palette(g, &root_group, &group_nodes, &parameter_links)?;
+    parameters.sort_by_key(|entry| match entry {
+        CdiParameterEntry::Resolved { parameter_id, .. } => palette_order
+            .get(parameter_id)
+            .copied()
+            .unwrap_or(usize::MAX),
+        CdiParameterEntry::Unresolved { .. } => usize::MAX,
+    });
     edit(
         document.replace_display_info(DisplayInfo {
             origin: DisplayInfoOrigin::Imported,
             parameters: Some(parameters),
             parameter_groups: Some(groups),
+            combined_parameters: (!combined_parameters.is_empty()).then_some(combined_parameters),
             parts: Some(
                 document
                     .part_order()
@@ -168,6 +183,49 @@ pub fn read(g: &Graph<'_>, root: Node<'_>, document: &mut DocumentBuilder) -> Re
     edit(document.set_draw_order_groups(Some(draw_groups)))?;
     cursor_preview(g, root, document)?;
     physics(g, root, document)
+}
+
+fn parameter_palette(
+    g: &Graph<'_>,
+    root: &str,
+    groups: &HashMap<String, Node<'_>>,
+    links: &HashMap<String, bool>,
+) -> Result<(HashMap<String, usize>, Vec<CdiCombinedSet>)> {
+    let mut order = HashMap::new();
+    let mut combined = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = vec![(root.to_owned(), None)];
+    while let Some((id, sibling)) = pending.pop() {
+        if let Some(group) = groups.get(&id) {
+            if !seen.insert(id) {
+                return Err(invalid("Repeated parameter palette group"));
+            }
+            let mut next = None;
+            for node in g.list(*group, "_childGuids")?.into_iter().rev() {
+                if let Some(id) = node.attribute("uuid") {
+                    pending.push((id.to_owned(), next.replace(id.to_owned())));
+                }
+            }
+        } else if let Some(&linked) = links.get(&id) {
+            if order.insert(id.clone(), order.len()).is_some() {
+                return Err(invalid("Repeated parameter palette entry"));
+            }
+            if linked {
+                if let Some(sibling) = sibling.filter(|sibling| links.contains_key(sibling)) {
+                    combined.push(CdiCombinedSet {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        members: [id, sibling]
+                            .into_iter()
+                            .map(|parameter_id| {
+                                ReferenceEntry::new(CdiParameterRef::Resolved { parameter_id })
+                            })
+                            .collect(),
+                    });
+                }
+            }
+        }
+    }
+    Ok((order, combined))
 }
 
 fn cursor_preview(g: &Graph<'_>, root: Node<'_>, document: &mut DocumentBuilder) -> Result<()> {

@@ -125,7 +125,9 @@ impl Exporter<'_> {
                         add_appearance(
                             &mut form,
                             Some(delta.opacity),
-                            delta.multiply,
+                            delta
+                                .multiply
+                                .map(|channels| channels.map(|value| value - 1.)),
                             delta.screen,
                         );
                     }

@@ -12,6 +12,15 @@ pub fn read(
     document: &mut DocumentBuilder,
     canvas: Canvas,
 ) -> Result<()> {
+    let offscreens: HashMap<_, _> = document
+        .offscreen_order()
+        .iter()
+        .filter_map(|id| {
+            document
+                .offscreen(id)
+                .map(|offscreen| (offscreen.part_id.clone(), id.clone()))
+        })
+        .collect();
     for set in [
         "drawableSourceSet",
         "deformerSourceSet",
@@ -247,18 +256,64 @@ pub fn read(
                 } else {
                     return Err(invalid("Unknown morph target"));
                 };
-                edit(document.create_blend_binding(BlendShapeBinding {
-                    id: id(),
-                    target_id: target.clone(),
-                    target_kind: kind,
-                    key_table_id: table,
-                    constraint_ids,
-                    keyforms,
-                }))?;
+                let mut keep_primary = true;
+                if let (Some(offscreen), DeltaKeyforms::Part(part_deltas)) =
+                    (offscreens.get(&target), &keyforms)
+                {
+                    let deltas = offscreen_deltas(g, &entries, base_app)?;
+                    if deltas
+                        .iter()
+                        .any(|f| f.opacity != 0. || f.multiply.is_some() || f.screen.is_some())
+                    {
+                        edit(document.create_blend_binding(BlendShapeBinding {
+                            id: id(),
+                            target_id: offscreen.clone(),
+                            target_kind: BlendShapeTargetKind::Offscreen,
+                            key_table_id: table.clone(),
+                            constraint_ids: constraint_ids.clone(),
+                            keyforms: DeltaKeyforms::Offscreen(deltas),
+                        }))?;
+                        keep_primary = part_deltas.iter().any(|f| f.draw_order != 0.);
+                    }
+                }
+                if keep_primary {
+                    edit(document.create_blend_binding(BlendShapeBinding {
+                        id: id(),
+                        target_id: target.clone(),
+                        target_kind: kind,
+                        key_table_id: table,
+                        constraint_ids,
+                        keyforms,
+                    }))?;
+                }
             }
         }
     }
     Ok(())
+}
+
+fn offscreen_deltas(
+    g: &Graph<'_>,
+    entries: &[(f32, Node<'_>)],
+    base: Appearance,
+) -> Result<Vec<DeltaOffscreenKeyform>> {
+    entries
+        .iter()
+        .map(|(key, form)| {
+            if *key == 0. {
+                return Ok(DeltaOffscreenKeyform::default());
+            }
+            let value = appearance(g, *form)?;
+            Ok(DeltaOffscreenKeyform {
+                opacity: value.opacity - base.opacity,
+                multiply: (value.multiply != base.multiply)
+                    .then(|| std::array::from_fn(|i| 1. + (value.multiply[i] - base.multiply[i]))),
+                screen: (value.screen != base.screen)
+                    .then(|| std::array::from_fn(|i| value.screen[i] - base.screen[i])),
+                ..Default::default()
+            })
+        })
+        .collect()
 }
 
 /// A morph is an absolute form at the ordinary grid's default parameter pose.

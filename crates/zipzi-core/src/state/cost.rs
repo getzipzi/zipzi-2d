@@ -247,6 +247,7 @@ fields! {
         extensions,
         source_runtime_ids,
         source_content,
+        motion_sync,
     ];
     BindingAxis => [id, samples, parameter_id, keys];
     MeshKeyform => [samples, keys, positions];

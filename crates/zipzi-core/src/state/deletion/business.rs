@@ -128,7 +128,9 @@ impl Model<'_> {
         for relation in &report.rewritten {
             if matches!(
                 relation.field,
-                DeletionField::AttachmentSound | DeletionField::AttachmentUserData
+                DeletionField::AttachmentSound
+                    | DeletionField::AttachmentUserData
+                    | DeletionField::AttachmentMotionSync
             ) {
                 report.effects.push(DeletionEffect::ResourceReplaced {
                     object: relation.owner.clone(),
@@ -466,9 +468,14 @@ impl Model<'_> {
                 e.sound = None;
             }
         }
-        if matches!(&model3_settings.user_data,Some(AttachmentRef::Resolved {attachment_id}) if deleted(DeletionKind::Attachment,attachment_id))
-        {
-            model3_settings.user_data = None;
+        for reference in [
+            &mut model3_settings.user_data,
+            &mut model3_settings.motion_sync,
+        ] {
+            if matches!(reference, Some(AttachmentRef::Resolved { attachment_id }) if deleted(DeletionKind::Attachment, attachment_id))
+            {
+                *reference = None;
+            }
         }
         candidate.retain_motions(|id, _| !deleted(DeletionKind::Motion, id));
         let clip_ids = candidate

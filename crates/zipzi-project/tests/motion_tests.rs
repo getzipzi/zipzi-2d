@@ -60,6 +60,34 @@ fn motion_import_roundtrips_segments_events_and_project() {
 }
 
 #[test]
+fn restricted_bezier_preserves_unordered_handle_times_across_save_and_export() {
+    let source = serde_json::json!({
+        "Version": 3,
+        "Meta": {
+            "Duration": 1, "Fps": 30, "Loop": false, "AreBeziersRestricted": true,
+            "CurveCount": 1, "TotalSegmentCount": 1, "TotalPointCount": 4,
+            "UserDataCount": 0, "TotalUserDataSize": 0
+        },
+        "Curves": [{"Target": "Parameter", "Id": "ParamX",
+            "Segments": [0., 0., 1., 1.125, 0.25, 0.375, 0.75, 1., 1.]}]
+    });
+    let imported = import_motion3(&document(), MOTION, "Idle", &source.to_string()).unwrap();
+    let reopened = roundtrip(&imported.candidate);
+    let clip = reopened.motion(MOTION).unwrap();
+    assert!(clip.restricted_beziers);
+    let curve = zipzi_animation::CompiledCurve::from_track(&clip.tracks[0], clip.fps);
+    let value = zipzi_animation::sample_motion_curve(&curve, 0.25, true);
+    assert!((value - 0.2265625).abs() < 1e-6, "{value}");
+    let exported: Value =
+        serde_json::from_str(&export_motion3(&reopened, MOTION).unwrap()).unwrap();
+    assert_eq!(exported["Meta"]["AreBeziersRestricted"], true);
+    assert_eq!(
+        exported["Curves"][0]["Segments"],
+        source["Curves"][0]["Segments"]
+    );
+}
+
+#[test]
 fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     const EXPRESSION: &str = "00000000-0000-4000-8000-000000000c04";
     let state = import_motion3(

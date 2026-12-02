@@ -290,16 +290,23 @@ pub(crate) fn inspect_with_animation(
         );
     }
     let display = doc.display_info();
-    if display.has_extensions()
-        || display
-            .combined_parameters
-            .as_ref()
-            .is_some_and(|v| !v.is_empty())
-    {
+    if display.has_extensions() {
         loss(
             doc.id(),
             "DISPLAY_METADATA",
-            "Opaque CDI extensions and combined parameter metadata are not exported",
+            "Opaque CDI extensions are not exported",
+        );
+    }
+    if display
+        .combined_parameters
+        .as_ref()
+        .is_some_and(|sets| !sets.is_empty())
+        && super::parameters::ParameterPalette::new(doc).has_unrepresentable_links
+    {
+        loss(
+            doc.id(),
+            "CDI_COMBINED_PARAMETERS",
+            "Cubism palette links require disjoint pairs of adjacent parameters in the same group",
         );
     }
     if display.parameters.as_ref().is_some_and(|items| {

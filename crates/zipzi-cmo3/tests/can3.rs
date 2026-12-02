@@ -21,6 +21,35 @@ fn key(n: u32, time: f32, value: f32) -> MotionKey {
 mod frame_step;
 
 #[test]
+fn empty_expression_reopens_alongside_a_motion_with_the_same_name() {
+    let (base, _) = fixture();
+    let clip = make_clip();
+    let expression_id = uuid(300);
+    let document = prepare(&base, |draft| {
+        draft.create_authored_motion(clip.clone())?;
+        draft.create_expression(ExpressionAsset {
+            id: expression_id.clone(),
+            name: clip.name.clone(),
+            file_type: Some("Live2D Expression".into()),
+            fade_in: None,
+            fade_out: None,
+            entries: Vec::new(),
+            extensions: [("Version".into(), serde_json::json!(3))].into(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })
+    });
+    let artifact = encode_can3(&document, &Can3Options::default()).unwrap();
+    let result = import_animation(&artifact.bytes, &base).unwrap();
+    assert_eq!(result.motion_order(), [clip.id]);
+    assert_eq!(result.expression_order(), [expression_id.clone()]);
+    let expression = result.expression(&expression_id).unwrap();
+    assert!(expression.entries.is_empty());
+    assert!(expression.has_exp3_version_marker());
+    assert!(!expression.has_extensions());
+}
+
+#[test]
 fn automatic_time_grid_preserves_millisecond_rounded_beziers_at_sixty_fps() {
     let (mut doc, _) = fixture();
     let mut clip = make_clip();

@@ -3,15 +3,24 @@ use crate::document::MotionCurve;
 use zipzi_contract::document::MotionSourceRange;
 impl Model<'_> {
     pub(crate) fn validate_motion(&self, clip: &MotionClip) -> Status {
-        self.validate_motion_clip(clip, false)
+        self.validate_motion_clip(clip, false, true)
     }
 
     /// The complete document has already checked all record and nested IDs.
     pub(crate) fn validate_admitted_motion(&self, clip: &MotionClip) -> Status {
-        self.validate_motion_clip(clip, true)
+        self.validate_motion_clip(clip, true, true)
     }
 
-    fn validate_motion_clip(&self, clip: &MotionClip, identities_validated: bool) -> Status {
+    pub(crate) fn validate_expression_source_scene(&self, clip: &MotionClip) -> Status {
+        self.validate_motion_clip(clip, false, false)
+    }
+
+    fn validate_motion_clip(
+        &self,
+        clip: &MotionClip,
+        identities_validated: bool,
+        require_unique_motion_name: bool,
+    ) -> Status {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.validate_motion");
         if !valid_uuid(&clip.id) {
@@ -34,11 +43,12 @@ impl Model<'_> {
         if clip.name.is_empty() || clip.name.contains('\0') {
             return Status::error("INVALID_MOTION_NAME", &clip.id);
         }
-        if self
-            .content
-            .motions
-            .values()
-            .any(|other| other.id != clip.id && other.name == clip.name)
+        if require_unique_motion_name
+            && self
+                .content
+                .motions
+                .values()
+                .any(|other| other.id != clip.id && other.name == clip.name)
         {
             return Status::error("DUPLICATE_MOTION_NAME", &clip.name);
         }
@@ -176,13 +186,10 @@ impl Model<'_> {
                     ..
                 } = segment
                 {
+                    // Restricted playback uses the handle values and the segment's time span.
                     if ![control1.time, control1.value, control2.time, control2.value]
                         .into_iter()
                         .all(f32::is_finite)
-                        || (clip.restricted_beziers
-                            && !(previous <= control1.time
-                                && control1.time <= control2.time
-                                && control2.time <= end.time))
                     {
                         return Status::error(
                             "INVALID_MOTION_BEZIER",

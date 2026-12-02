@@ -106,7 +106,7 @@ fn affine(m: [f64; 6]) -> N {
         .attr("m11", m[4])
         .attr("m12", m[5])
 }
-fn color_mode(mode: u32) -> &'static str {
+pub(crate) fn color_mode(mode: u32) -> &'static str {
     [
         "NORMAL",
         "ADD",
@@ -128,7 +128,7 @@ fn color_mode(mode: u32) -> &'static str {
         "HSL_COLOR",
     ][(mode & 255) as usize]
 }
-fn alpha_mode(mode: u32) -> &'static str {
+pub(crate) fn alpha_mode(mode: u32) -> &'static str {
     ["OVER", "ATOP", "OUT", "CONJOINT", "DISJOINT"][((mode >> 8) & 255) as usize]
 }
 fn identity() -> N {

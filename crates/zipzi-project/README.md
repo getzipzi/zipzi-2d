@@ -58,10 +58,10 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39 and 41 through 44. Opening v22 converts its four
+`zipzi-project` and document versions 22 through 39 and 41 through 46. Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off. Save and
-Save As atomically write document v44. New Spine imports store the two Bézier controls for each curved
+Save As atomically write document v46. MotionSync references and captured settings files survive native save and runtime package publication. New Spine imports store the two Bézier controls for each curved
 channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 Mesh fields formerly inside `properties`

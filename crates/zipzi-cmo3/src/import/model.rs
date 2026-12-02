@@ -103,9 +103,6 @@ pub(super) fn read(
                 remaining.push(n);
                 continue;
             }
-            if g.optional(n, "useOffscreen", false)? {
-                return Err(invalid("CMO3 offscreen import is not yet representable"));
-            }
             edit(document.create_part(Part {
                 id: g.guid(n, "guid")?,
                 runtime_id: g.runtime(n)?,
@@ -230,12 +227,64 @@ pub(super) fn read(
         }
         pending = remaining;
     }
+    let mut offscreens = Vec::new();
     for n in &parts {
+        let uses_offscreen = g.optional(*n, "useOffscreen", false)?;
         let target = g.guid(*n, "guid")?;
         if target == root_part {
+            if uses_offscreen {
+                return Err(invalid("CMO3 root Part cannot own a native Offscreen"));
+            }
             continue;
         }
-        let (axes, forms) = grid(g, *n)?;
+        let (axes, mut forms) = grid(g, *n)?;
+        if uses_offscreen {
+            // Zipzi reorders Part forms to the grid's axis-zero-fastest order.
+            forms.sort_by(|(a, _), (b, _)| {
+                a.iter()
+                    .rev()
+                    .zip(b.iter().rev())
+                    .map(|(a, b)| a.total_cmp(b))
+                    .find(|order| !order.is_eq())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let part = document.part(&target).unwrap();
+            let mut masks = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for mask in g.list(*n, "clipGuidList")? {
+                let id = mask.attribute("uuid").unwrap_or("");
+                if seen.insert(id) {
+                    masks.push(id.to_owned());
+                }
+            }
+            let keyforms = forms
+                .iter()
+                .map(|(_, form)| {
+                    let value = appearance(g, *form)?;
+                    Ok(OffscreenKeyform {
+                        opacity: value.opacity,
+                        multiply: (value.multiply != [1.; 3]).then_some(value.multiply),
+                        screen: (value.screen != [0.; 3]).then_some(value.screen),
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            offscreens.push(Offscreen {
+                id: id(),
+                runtime_id: format!("Offscreen_{}", part.runtime_id),
+                name: format!("{} (Offscreen)", part.name),
+                part_id: target.clone(),
+                blend_mode: composition(g, *n)?,
+                flags: 4 | if g.optional(*n, "invertClippingMask", false)? {
+                    8
+                } else {
+                    0
+                },
+                masks,
+                part_keyform_indices: (0..keyforms.len() as i32).collect(),
+                keyforms,
+                ..Default::default()
+            });
+        }
         if !axes.is_empty() {
             scene_bindings.push(SceneBinding {
                 id: id(),
@@ -373,45 +422,9 @@ pub(super) fn read(
             return Err(invalid("Editable vertex identity length mismatch"));
         }
         vertex_uids.insert(target.clone(), uids);
-        let color = g
-            .req(n, "colorComposition")?
-            .attribute("v")
-            .unwrap_or("NORMAL");
-        let color_modes = [
-            "NORMAL",
-            "ADD",
-            "MULTIPLY",
-            "ADD_R2_TSL",
-            "ADD_R2",
-            "DARKEN",
-            "MULTIPLY_R2",
-            "COLORBURN_TSL",
-            "LINEARBURN_TSL",
-            "LIGHTEN",
-            "SCREEN",
-            "COLORDODGE_TSL",
-            "OVERLAY",
-            "SOFTLIGHT",
-            "HARDLIGHT",
-            "LINEARLIGHT_TSL",
-            "HSL_HUE",
-            "HSL_COLOR",
-        ];
-        let color_mode = color_modes
-            .iter()
-            .position(|v| *v == color)
-            .ok_or_else(|| invalid(format!("Unsupported color composition {color}")))?
-            as u32;
-        let alpha = g
-            .field(n, "alphaComposition")?
-            .and_then(|n| n.attribute("v"))
-            .unwrap_or("OVER");
-        let alpha_mode = ["OVER", "ATOP", "OUT", "CONJOINT", "DISJOINT"]
-            .iter()
-            .position(|v| *v == alpha)
-            .ok_or_else(|| invalid(format!("Unsupported alpha composition {alpha}")))?
-            as u32;
-        let packed = color_mode | (alpha_mode << 8);
+        let packed = composition(g, n)?;
+        let color_mode = packed & 255;
+        let alpha_mode = packed >> 8;
         let blend = match color_mode {
             1 => BlendMode::Additive,
             2 => BlendMode::Multiplicative,
@@ -477,6 +490,9 @@ pub(super) fn read(
         let mut mesh = document.mesh(&id).unwrap().clone();
         mesh.masks = masks;
         edit(document.replace_mesh(mesh))?;
+    }
+    for offscreen in offscreens {
+        edit(document.create_offscreen(offscreen))?;
     }
     for n in g.list(g.req(root, "affecterSourceSet")?, "_sources")? {
         if !n.has_tag_name("CGlueSource") {
@@ -557,6 +573,25 @@ pub(super) fn appearance(g: &Graph<'_>, n: Node<'_>) -> Result<Appearance> {
         multiply: color("multiplyColor", [1.; 3])?,
         screen: color("screenColor", [0.; 3])?,
     })
+}
+
+fn composition(g: &Graph<'_>, n: Node<'_>) -> Result<u32> {
+    let color = g
+        .field(n, "colorComposition")?
+        .and_then(|node| node.attribute("v"))
+        .unwrap_or("NORMAL");
+    let mode = (0..=17)
+        .find(|mode| crate::export::color_mode(*mode) == color)
+        .ok_or_else(|| invalid(format!("Unsupported color composition {color}")))?;
+    let alpha = g
+        .field(n, "alphaComposition")?
+        .and_then(|node| node.attribute("v"))
+        .unwrap_or("OVER");
+    let alpha_mode = (0..=4)
+        .map(|index| index << 8)
+        .find(|packed| crate::export::alpha_mode(*packed) == alpha)
+        .ok_or_else(|| invalid(format!("Unsupported alpha composition {alpha}")))?;
+    Ok(mode | alpha_mode)
 }
 pub(super) fn positions(
     g: &Graph<'_>,

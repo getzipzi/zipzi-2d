@@ -178,6 +178,13 @@ impl IndexBuilder {
                 object(DeletionKind::Attachment, attachment_id),
             );
         }
+        if let Some(AttachmentRef::Resolved { attachment_id }) = &d.model3_settings().motion_sync {
+            self.edge(
+                object(DeletionKind::ModelSettings, d.id()),
+                DeletionField::AttachmentMotionSync,
+                object(DeletionKind::Attachment, attachment_id),
+            );
+        }
         for id in d.expression_order() {
             self.checkpoint(control)?;
             let expression = d.get_expression(id).unwrap();

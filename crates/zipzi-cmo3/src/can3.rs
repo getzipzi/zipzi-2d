@@ -482,18 +482,6 @@ fn expression_clip(
             "Original expression operations are embedded for reimport and exported as standard exp3 companions for Viewer/SDK motion blending. Animator scenes preview default-model poses; native CAN3 scene blending does not implement per-parameter Multiply",
         );
     }
-    if clip
-        .tracks
-        .iter()
-        .all(|track| !matches!(track.target, MotionTrackTarget::Parameter { .. }))
-    {
-        loss(
-            report,
-            &asset.id,
-            "CAN3_EMPTY_EXPRESSION",
-            "An expression needs a parameter initial value to retain its classification on import",
-        );
-    }
     clip
 }
 

@@ -271,18 +271,16 @@ impl ProjectImporter {
         let mut managed_diagnostics = Vec::new();
         let mut managed = Vec::new();
         let mut paths = std::collections::HashSet::new();
-        let user_data_value = file_refs.get("UserData").filter(|value| !value.is_null());
-        if user_data_value.is_some_and(|value| !value.is_string()) {
-            return (
-                ProjectResult::failed("INVALID_MODEL3_JSON", "UserData must be a string"),
-                None,
-                None,
-            );
-        }
-        let referenced_files = user_data_value
-            .and_then(|value| value.as_str())
-            .map(|path| ("UserData", path.to_string()))
-            .into_iter()
+        let referenced_files = res
+            .document
+            .model3_settings()
+            .runtime_attachment_refs()
+            .map(|(kind, reference)| {
+                (
+                    kind,
+                    res.document.attachment_path(reference).unwrap().to_owned(),
+                )
+            })
             .chain(
                 res.document
                     .motion_groups()
@@ -327,6 +325,11 @@ impl ProjectImporter {
                     None,
                 );
             }
+            if kind == "MotionSync" {
+                if let Err(status) = crate::model3::validate_motion_sync(&bytes, &path) {
+                    return (ProjectResult::from_status(status), None, None);
+                }
+            }
             managed.push(PackageAttachment {
                 id: uuid::Uuid::new_v4().to_string(),
                 path,
@@ -336,13 +339,17 @@ impl ProjectImporter {
         if let Err(status) = register_package_attachments(&mut res.document, managed) {
             return (ProjectResult::from_status(status), None, None);
         }
-        if !managed_diagnostics
-            .iter()
-            .any(|item| item.code == "MISSING_USERDATA_ATTACHMENT")
-        {
-            res.report
-                .unimported_attachments
-                .retain(|item| !item.starts_with("UserData:"));
+        for (kind, _) in res.document.model3_settings().runtime_attachment_refs() {
+            let missing_code = format!("MISSING_{}_ATTACHMENT", kind.to_uppercase());
+            if !managed_diagnostics
+                .iter()
+                .any(|item| item.code == missing_code)
+            {
+                let prefix = format!("{kind}:");
+                res.report
+                    .unimported_attachments
+                    .retain(|item| !item.starts_with(&prefix));
+            }
         }
         let mut project_result = ProjectResult::ok();
         for d in &res.diagnostics {
@@ -702,7 +709,10 @@ fn register_package_attachments(
                 resolve(r);
             }
         }
-        if let Some(r) = &mut settings.user_data {
+        for r in [&mut settings.user_data, &mut settings.motion_sync]
+            .into_iter()
+            .flatten()
+        {
             resolve(r);
         }
         b.set_motion_groups(groups)?;

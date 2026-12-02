@@ -62,7 +62,8 @@ pub(super) fn field_label(f: &zipzi_contract::document::DeletionField) -> String
             "deletion.animation",
         MotionRegistrationContainer => "deletion.move_to_root",
         PhysicsParameter | PhysicsNode => "deletion.physics",
-        Texture | AttachmentSound | AttachmentUserData => "deletion.resource",
+        Texture | AttachmentSound | AttachmentUserData | AttachmentMotionSync =>
+            "deletion.resource",
         ParameterFolder | ModelParameter | CdiParameter { .. } | CdiCombinedParameter =>
             "deletion.display",
         RequestedScope => "deletion.scope",

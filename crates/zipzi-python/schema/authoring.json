@@ -10629,6 +10629,20 @@
             "kind": "optional"
           },
           "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional model3 MotionSync settings attachment.",
+          "name": "motion_sync",
+          "rust_name": "motion_sync",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentRef"
+            },
+            "kind": "optional"
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",

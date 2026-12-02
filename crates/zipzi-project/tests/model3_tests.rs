@@ -31,6 +31,7 @@ fn null_optional_file_references_import_as_absent() {
         "Expressions",
         "Motions",
         "UserData",
+        "MotionSync",
     ] {
         model3["FileReferences"][key] = Value::Null;
     }
@@ -346,7 +347,7 @@ fn model3_groups_layout_and_hit_areas_survive_project_and_package() {
 }
 
 #[test]
-fn sound_and_userdata_are_managed_after_source_is_removed() {
+fn sound_userdata_and_motion_sync_are_managed_after_source_is_removed() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -370,8 +371,10 @@ fn sound_and_userdata_are_managed_after_source_is_removed() {
     .unwrap();
     let sound = b"RIFF\0\0\0\0WAVE";
     let user_data = br#"{"Version":3,"UserData":[]}"#;
+    let motion_sync = b"\xef\xbb\xbf{\"Version\":1,\"Meta\":{\"SettingCount\":0},\"Settings\":[]}";
     std::fs::write(temporary.join("motions/audio/a.wav"), sound).unwrap();
     std::fs::write(temporary.join("data.userdata3.json"), user_data).unwrap();
+    std::fs::write(temporary.join("data.motionsync3.json"), motion_sync).unwrap();
     let mut model3: Value =
         serde_json::from_slice(&std::fs::read(source.join("model.model3.json")).unwrap()).unwrap();
     model3["FileReferences"]
@@ -381,6 +384,7 @@ fn sound_and_userdata_are_managed_after_source_is_removed() {
     model3["FileReferences"]["Motions"] =
         serde_json::json!({"Idle":[{"File":"idle.motion3.json","Sound":"motions/audio/a.wav"}]});
     model3["FileReferences"]["UserData"] = "data.userdata3.json".into();
+    model3["FileReferences"]["MotionSync"] = "data.motionsync3.json".into();
     std::fs::write(
         temporary.join("model.model3.json"),
         serde_json::to_vec_pretty(&model3).unwrap(),
@@ -395,10 +399,11 @@ fn sound_and_userdata_are_managed_after_source_is_removed() {
         "{:?}",
         imported.document.missing_attachments()
     );
-    assert_eq!(imported.document.package_attachments().len(), 2);
+    assert_eq!(imported.document.package_attachments().len(), 3);
     for reference in [
         &imported.document.motion_groups()[0].entries[0].sound,
         &imported.document.model3_settings().user_data,
+        &imported.document.model3_settings().motion_sync,
     ] {
         assert!(matches!(
             reference,
@@ -424,6 +429,7 @@ fn sound_and_userdata_are_managed_after_source_is_removed() {
         "idle.motion3.json",
         "motions/audio/a.wav",
         "data.userdata3.json",
+        "data.motionsync3.json",
     ] {
         std::fs::remove_file(temporary.join(path)).unwrap();
     }
@@ -440,8 +446,31 @@ fn sound_and_userdata_are_managed_after_source_is_removed() {
         std::fs::read(package.join("data.userdata3.json")).unwrap(),
         user_data
     );
+    assert_eq!(
+        std::fs::read(package.join("data.motionsync3.json")).unwrap(),
+        motion_sync
+    );
+    let model_path = package.join("model.model3.json");
+    let exported: Value = serde_json::from_slice(&std::fs::read(&model_path).unwrap()).unwrap();
+    assert_eq!(
+        exported["FileReferences"]["MotionSync"],
+        "data.motionsync3.json"
+    );
     let (result, imported, _) = importer.import_model3(&package.join("model.model3.json"));
     assert!(result.status.is_ok(), "{result:?}");
     assert!(imported.unwrap().document.missing_attachments().is_empty());
+    std::fs::write(package.join("data.motionsync3.json"), "[]").unwrap();
+    let (result, invalid, _) = importer.import_model3(&model_path);
+    assert_eq!(result.status.code, "INVALID_MOTIONSYNC_JSON");
+    assert!(invalid.is_none());
+    std::fs::remove_file(package.join("data.motionsync3.json")).unwrap();
+    let (result, missing, _) = importer.import_model3(&model_path);
+    assert!(result.status.is_ok());
+    let missing = missing.unwrap();
+    let failure = match zipzi_project::build_export_plan(&missing.document, &missing.resources) {
+        Ok(_) => panic!("published a missing MotionSync attachment"),
+        Err(status) => status,
+    };
+    assert_eq!(failure.code, "MISSING_PACKAGE_ATTACHMENT");
     std::fs::remove_dir_all(temporary).unwrap();
 }

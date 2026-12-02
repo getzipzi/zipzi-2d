@@ -301,15 +301,24 @@ impl Animation<'_> {
                 self.static_float(ctx, id, name, value, UNBOUNDED),
             ));
         }
-        let opacity = if let Some(track) = scene.tracks.iter().find(
+        let opacity_track = scene.tracks.iter().find(
             |t| matches!(&t.target,MotionTrackTarget::Model{runtime_id} if runtime_id=="Opacity"),
-        ) {
-            let mut attr = Attribute::new("opacity", "Opacity");
+        );
+        let mut attr = Attribute::new("opacity", "Opacity");
+        if let Some(track) = opacity_track {
             attr.options = fades(track);
-            self.float(ctx, attr, &track.keys, (0., 1.), 1.)
-        } else {
-            self.static_float(ctx, "opacity", "Opacity", 1., (0., 1.))
-        };
+        }
+        if let Some(expression) = self.doc.expression(&scene.guid) {
+            // The visual attribute is present even for expressions without parameters.
+            attr.options
+                .push(s("true").named(crate::expression_semantics::SCENE_KEY));
+            if expression.has_exp3_version_marker() {
+                attr.options
+                    .push(s("3").named(crate::expression_semantics::EXP3_VERSION_KEY));
+            }
+        }
+        let keys = opacity_track.map_or(&[][..], |track| track.keys.as_slice());
+        let opacity = self.float(ctx, attr, keys, (0., 1.), 1.);
         attrs.push(("opacity".into(), opacity));
         attrs.push((
             "artPathWidth".into(),

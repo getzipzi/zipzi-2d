@@ -8,7 +8,7 @@ impl Model<'_> {
             let Some(scene) = expression.source_scene() else {
                 return Status::error("INVALID_EXPRESSION_SOURCE_SCENE", &expression.id);
             };
-            let status = self.validate_motion(&scene);
+            let status = self.validate_expression_source_scene(&scene);
             if !status.is_ok() {
                 return status;
             }

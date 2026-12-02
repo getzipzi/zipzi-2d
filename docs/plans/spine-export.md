@@ -4,6 +4,8 @@
 
 默认输出 Spine 4.3.26。对于无缩放继承的子骨依赖 Spine 4.2 约束重算语义的原始 4.2 模型，输出 Spine 4.2.43。两个版本均从当前原生文档生成可编辑骨架、约束与动画，包括后来修改的权重、骨骼和动作。Spine 要求导出数据的主、次版本与目标运行时匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
 
+Spine 裁剪与 Cubism 蒙版的语义差异、渲染复用方案和待验证问题见[裁剪与蒙版记录](spine-cubism-clipping.md)。
+
 ## 2026-12-02 实施与验收
 
 Editor 的「文件 → 导出 → Spine」和 SDK 的 Spine 导出作业都从冻结文档生成同一套文件。`skeleton.json`、`skeleton.atlas` 和 `images/*.png` 可交付给与骨架 JSON 匹配的 Spine 版本。`export-report.json` 记录托管文件指纹及动作的循环、淡入淡出设置。重复发布使用暂存目录和来源路径保护。此前成功导出的文件在预检失败时保留。
