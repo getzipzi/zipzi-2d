@@ -19,6 +19,7 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     dock::{BasePanel, Panel, PanelEvent},
     input::{InputEvent, InputState},
+    scroll::ScrollableElement,
 };
 use gpui_kit::{prelude::*, *};
 use state_sweep::{StateColumn, StateSweep};
@@ -153,6 +154,8 @@ pub struct HierarchyTreePanel {
     nodes: Vec<TreeNode>,
     rows: Rc<Vec<VisibleRow>>,
     rows_dirty: bool,
+    widest_row: Option<usize>,
+    link_columns: usize,
     scroll: UniformListScrollHandle,
     sorting: Entity<SortState>,
     _sorting_observe: Subscription,
@@ -222,6 +225,8 @@ impl HierarchyTreePanel {
                 nodes: Vec::new(),
                 rows: Rc::new(Vec::new()),
                 rows_dirty: true,
+                widest_row: None,
+                link_columns: crate::authoring::constraints::management::MAX_TREE_LINK_COLUMNS,
                 scroll: UniformListScrollHandle::new(),
             }
         })
@@ -430,6 +435,7 @@ impl HierarchyTreePanel {
         let placeholder = t!("editor.tree_search");
         if self.search_placeholder != placeholder {
             self.search_placeholder = placeholder.to_string();
+            self.rows_dirty = true;
             self.search.update(cx, |search, cx| {
                 search.set_placeholder(placeholder, window, cx)
             });
@@ -645,7 +651,7 @@ impl Render for HierarchyTreePanel {
         let selection_changed = self.last_selection != selected || document_changed;
         if selection_changed || locate.is_some() {
             if locate.is_none() && self.view.filter.revealed.as_ref() != selected.as_ref() {
-                self.view.filter.revealed = None;
+                self.rows_dirty |= self.view.filter.revealed.take().is_some();
             }
             fn reveal(
                 nodes: &[TreeNode],
@@ -665,7 +671,9 @@ impl Render for HierarchyTreePanel {
             }
             if let Some(r) = locate.as_ref().or(selected.as_ref()) {
                 let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
+                let before = collapsed.len();
                 reveal(&self.nodes, r, collapsed);
+                self.rows_dirty |= before != collapsed.len();
             }
             if self.selection.cursor.is_none() {
                 self.selection.cursor = self
@@ -675,7 +683,6 @@ impl Render for HierarchyTreePanel {
                     .map(|row| node_key(&row.node));
             }
             self.last_selection = selected.clone();
-            self.rows_dirty = true;
         }
         if self.rows_dirty {
             self.rows = Rc::new(visible_rows(
@@ -683,6 +690,7 @@ impl Render for HierarchyTreePanel {
                 self.collapsed(),
                 &self.view.filter,
             ));
+            self.widest_row = None;
             if self
                 .selection
                 .cursor
@@ -692,6 +700,24 @@ impl Render for HierarchyTreePanel {
                 self.selection.cursor = None;
             }
             self.rows_dirty = false;
+        }
+        if self.widest_row.is_none()
+            && !self.rows.is_empty()
+            && let Some(index) = owner
+                .read(cx)
+                .editor
+                .document()
+                .map(|doc| doc.object_index())
+        {
+            self.widest_row = rows::widest_row(
+                &self.rows,
+                self.kind,
+                &self.view.filter,
+                self.link_columns,
+                &index,
+                window,
+                cx,
+            );
         }
         if selection_changed || locate.is_some() {
             let target = locate.as_ref().or(selected.as_ref());
@@ -771,11 +797,43 @@ impl Render for HierarchyTreePanel {
                 )
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
+                .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+                .with_width_from_item(self.widest_row)
                 .track_scroll(&self.scroll)
                 .map(|list| {
                     crate::ui::compact::scroll_frame(list, &self.scroll)
+                        .when(hierarchy == HierarchyKind::Bone, |frame| {
+                            let columns = self.link_columns;
+                            let panel = cx.weak_entity();
+                            frame.on_children_prepainted(move |bounds, window, cx| {
+                                if let Some(list) = bounds.first() {
+                                    let capacity =
+                                        rows::link_capacity(list.size.width, window.rem_size());
+                                    if capacity != columns {
+                                        _ = panel.update(cx, |panel, cx| {
+                                            panel.link_columns = capacity;
+                                            panel.widest_row = None;
+                                            cx.notify();
+                                        });
+                                    }
+                                }
+                            })
+                        })
                         .id(SharedString::from(format!("{prefix}-tree-scroll-frame")))
                         .test_support()
+                        .child(
+                            deferred(
+                                div()
+                                    .absolute()
+                                    .bottom_0()
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(12.))
+                                    .horizontal_scrollbar(&self.scroll),
+                            )
+                            .with_priority(1),
+                        )
                 })
                 .into_any_element()
             })

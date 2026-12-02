@@ -407,6 +407,158 @@ fn menu(h: &Harness, solver: usize, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        ScrollDelta,
+        component::{
+            Theme,
+            scroll::{ScrollbarHandle, ScrollbarMode},
+        },
+    };
+    let long_name = "长骨骼名称_Wrist_control_".repeat(12);
+    let (h, bones, _) = arm_with(cx, |json| {
+        json["constraints"] = serde_json::json!([
+            {"type":"ik","name":"Aim","bones":["upper"],"target":"control"},
+            {"type":"physics","name":"Swing","bone":"upper"}
+        ]);
+        json["bones"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "name":long_name, "parent":"forearm"
+            }));
+    });
+    show(&h, PanelKind::BoneTree, cx);
+    let scroll = h.view.read_with(cx, |v, cx| {
+        let panel = &v.dock.as_ref().unwrap().bone_tree;
+        panel.read(cx).sorting_scroll_handle()
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
+        w.render_frame(cx);
+        let v = h.view.read(cx);
+        let model = v.editor.document().unwrap().skeletal_document();
+        let constraint = &model.skeletal_constraint_order()[0];
+        let bone = &bones[0];
+        let link = format!("tree-constraint-{bone}-{constraint}");
+        let lock = format!("bone-lock-{bone}");
+        let tools = [&link, &lock, &format!("bone-vis-{bone}")];
+        let positions = tools.map(|id| w.find(id.clone()).bounds());
+        let label = format!("bone-label-{bone}");
+        let start = w.find(label.clone()).bounds().left();
+        let frame = w.find("bone-tree-scroll-frame").bounds();
+        assert!(
+            scroll.content_size().width > frame.size.width + px(80.),
+            "{:?} vs {frame:?}",
+            scroll.content_size()
+        );
+        w.scroll(
+            label.clone(),
+            ScrollDelta::Pixels(point(px(-64.), px(0.))),
+            cx,
+        );
+        w.render_frame(cx);
+        assert!(scroll.offset().x < px(-20.));
+        assert!(w.find(label).bounds().left() < start - px(20.));
+        assert_eq!(tools.map(|id| w.find(id.clone()).bounds()), positions);
+        w.scroll(
+            lock.clone(),
+            ScrollDelta::Pixels(point(px(80.), px(0.))),
+            cx,
+        );
+        w.render_frame(cx);
+        w.drag(
+            point(frame.left() + px(12.), frame.bottom() - px(6.)),
+            point(frame.right() - px(20.), frame.bottom() - px(6.)),
+            cx,
+        );
+        w.render_frame(cx);
+        assert!(
+            -scroll.offset().x >= scroll.content_size().width - frame.size.width - px(2.),
+            "offset {:?}, size {:?}, frame {frame:?}",
+            scroll.offset(),
+            scroll.content_size()
+        );
+        assert_eq!(tools.map(|id| w.find(id.clone()).bounds()), positions);
+        let long_bone = model
+            .bone_order()
+            .iter()
+            .find(|id| model.bone(id).unwrap().name == long_name)
+            .unwrap();
+        let last_label = w.find(format!("bone-label-{long_bone}")).bounds();
+        let text = w.text_system().layout_line(
+            &long_name,
+            w.rem_size() * 0.75,
+            &[w.text_style().to_run(long_name.len())],
+            None,
+        );
+        assert!(last_label.size.width + px(1.) >= text.width);
+        assert!(last_label.right() <= w.find(format!("bone-vis-{long_bone}")).bounds().left());
+        w.click(lock, cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert!(
+            doc.object_state(&ObjectRef::new(ObjectKind::Bone, bone))
+                .explicit
+                .locked
+        );
+        w.click(link, cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(
+            doc.context().inspected,
+            Some(ObjectRef::new(ObjectKind::RigConstraint, constraint))
+        );
+    })
+    .unwrap();
+    show(&h, PanelKind::BoneTree, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("bone-tree-toggle-expansion", cx);
+        w.render_frame(cx);
+        assert_eq!(scroll.offset().x, px(0.));
+        assert_eq!(
+            scroll.content_size().width,
+            scroll.viewport_bounds().size.width
+        );
+        w.click("bone-tree-toggle-expansion", cx);
+        let area = h.view.read(cx).dock.as_ref().unwrap().area.clone();
+        area.update(cx, |area, cx| {
+            let root = area
+                .layout(gpui_kit::component::dock::DockPlacement::Center)
+                .unwrap()
+                .root()
+                .id();
+            area.set_split_sizes(
+                root,
+                vec![px(110.), w.viewport_size().width - px(410.), px(300.)],
+                w,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let frame = w.find("bone-tree-scroll-frame").bounds();
+        let more = format!("tree-constraints-more-{}", bones[0]);
+        assert!(w.find(more.clone()).bounds().left() >= frame.left());
+        assert!(w.find(format!("bone-lock-{}", bones[0])).bounds().right() <= frame.right());
+        w.click(more, cx);
+        w.within("popup-menu").click(1usize, cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let model = doc.skeletal_document();
+        assert_eq!(
+            doc.context().inspected,
+            Some(ObjectRef::new(
+                ObjectKind::RigConstraint,
+                &model.skeletal_constraint_order()[1]
+            ))
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAppContext) {
     let (h, bones, slot) = arm_with(cx, |json| {
         let mut constraints = vec![

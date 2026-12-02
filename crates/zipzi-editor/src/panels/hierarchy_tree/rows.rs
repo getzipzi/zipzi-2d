@@ -1,8 +1,23 @@
 use super::*;
+use crate::authoring::constraints::management::{
+    MAX_TREE_LINK_COLUMNS, TREE_LINK_WIDTH, tree_link_columns,
+};
 use crate::mesh_thumbnails::MeshThumbnails;
+use crate::ui::compact;
 use gpui_kit::component::Theme;
 use std::{ops::Range, sync::Arc};
 use zipzi_editor_core::ObjectRef;
+
+const TOOL_GUTTER: Pixels = px(16.);
+
+pub(super) fn link_capacity(width: Pixels, rem: Pixels) -> usize {
+    // Leave space for the name, the two state buttons, the border and the vertical scrollbar.
+    let fixed =
+        TOOL_GUTTER + px(2.) + compact::rem(24. + 2. * compact::HEADER_CONTROL).to_pixels(rem);
+    ((width - fixed) / compact::rem(TREE_LINK_WIDTH).to_pixels(rem))
+        .floor()
+        .clamp(1., MAX_TREE_LINK_COLUMNS as f32) as usize
+}
 
 pub(super) struct TreeRows {
     pub(super) rows: Rc<Vec<VisibleRow>>,
@@ -73,7 +88,6 @@ impl TreeRows {
         let row = &self.rows[index];
         let has_children = row.has_children;
         let node = &row.node;
-        let is_mesh = node.kind == TreeNodeKind::Mesh;
         let prefix = this.prefix();
         let target = self.document;
         let disabled = self.disabled;
@@ -114,38 +128,17 @@ impl TreeRows {
         let cursor = this.focus.is_focused(window) && this.selection.cursor.as_ref() == Some(&key);
         let icon_color = crate::theme::object_icon(node.kind, theme);
         let icon = row_icon(node, thumbnail, icon_color, window);
-        let label = if node.name.is_empty() {
-            if is_mesh {
-                t!("editor.untitled_layer").into_owned()
-            } else {
-                node.id.clone()
-            }
-        } else {
-            node.name.clone()
-        };
-        let mut highlights = highlight_ranges(&label, query);
-        let label = if !query.is_empty()
-            && highlights.is_empty()
-            && !highlight_ranges(&id, query).is_empty()
-        {
-            let display = format!("{label} · {id}");
-            highlights = highlight_ranges(&display, query);
-            display
-        } else {
-            label
-        };
+        let (label, highlights) = row_label(node, query);
 
         div()
             .id(SharedString::from(format!("{}-item-{key}", prefix)))
-            .group("layer-row")
             .relative()
             .flex()
             .w_full()
             .min_w_0()
             .items_center()
             .h(crate::ui::compact::rem(crate::ui::compact::ROW))
-            .pl(guides::indent(row.depth))
-            .pr_2()
+            .pr(TOOL_GUTTER)
             .rounded_none()
             .bg(if is_selected {
                 theme.primary.opacity(0.15)
@@ -184,113 +177,126 @@ impl TreeRows {
                     }
                 }
             }))
-            .child(guides::lines(rows.clone(), index))
             .child(
                 div()
-                    .id(SharedString::from(format!("tree-expand-{key}")))
-                    .test_support()
-                    .w(crate::ui::compact::rem(guides::DISCLOSURE))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if has_children {
-                            this.toggle_expanded(&key, cx);
-                        }
-                    }))
-                    .text_color(theme.muted_foreground)
-                    .when(has_children, |element| {
-                        element.child(
-                            Icon::new(if is_collapsed {
-                                IconName::ChevronRight
-                            } else {
-                                IconName::ChevronDown
-                            })
-                            .small(),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("{}-drag-{id}", prefix)))
-                    .test_support()
+                    .relative()
                     .h_full()
                     .flex()
                     .items_center()
-                    .when_some(sort_item, |element, source| {
-                        sorting::drag_source(
-                            element,
-                            &this.sorting,
-                            target.unwrap(),
-                            source,
-                            label.clone(),
-                            !disabled && !locked,
-                        )
-                    })
-                    .flex_1()
+                    .flex_auto()
                     .min_w_0()
+                    .overflow_x_hidden()
+                    .child(guides::lines(rows.clone(), index))
+                    .child(div().w(guides::indent(row.depth)).flex_shrink_0())
                     .child(
                         div()
-                            .id(SharedString::from(format!("{}-icon-{id}", prefix)))
+                            .id(SharedString::from(format!("tree-expand-{key}")))
                             .test_support()
-                            .mr_1p5()
-                            .size(crate::ui::compact::rem(20.))
+                            .w(crate::ui::compact::rem(guides::DISCLOSURE))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_color(icon_color)
-                            .child(icon),
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if has_children {
+                                    this.toggle_expanded(&key, cx);
+                                }
+                            }))
+                            .text_color(theme.muted_foreground)
+                            .when(has_children, |element| {
+                                element.child(
+                                    Icon::new(if is_collapsed {
+                                        IconName::ChevronRight
+                                    } else {
+                                        IconName::ChevronDown
+                                    })
+                                    .small(),
+                                )
+                            }),
                     )
                     .child(
                         div()
-                            .id(SharedString::from(format!("{}-label-{id}", prefix)))
+                            .id(SharedString::from(format!("{}-drag-{id}", prefix)))
                             .test_support()
                             .h_full()
                             .flex()
                             .items_center()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_ellipsis()
-                            .overflow_hidden()
-                            .text_color(if row.context_only {
-                                theme.muted_foreground
-                            } else {
-                                theme.foreground
+                            .when_some(sort_item, |element, source| {
+                                sorting::drag_source(
+                                    element,
+                                    &this.sorting,
+                                    target.unwrap(),
+                                    source,
+                                    label.clone(),
+                                    !disabled && !locked,
+                                )
                             })
-                            .child(StyledText::new(label.clone()).with_highlights(
-                                highlights.into_iter().map(|range| {
-                                    (
-                                        range,
-                                        HighlightStyle {
-                                            font_weight: Some(FontWeight::SEMIBOLD),
-                                            ..Default::default()
-                                        },
-                                    )
-                                }),
-                            ))
-                            .when_some(node.diagnostic.clone(), |this, d| {
-                                this.child(format!(" ⚠ {d}"))
-                            }),
-                    ),
-            )
-            .when(node.slot_setup_active, |element| {
-                element.child(
-                    div()
-                        .id(SharedString::from(format!("slot-active-{id}")))
-                        .test_support()
-                        .child(Icon::new(IconName::Link).small())
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(
-                                t!("skeletal.slot_active_content").into_owned(),
+                            .flex_auto()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("{}-icon-{id}", prefix)))
+                                    .test_support()
+                                    .mr_1p5()
+                                    .size(crate::ui::compact::rem(20.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(icon_color)
+                                    .child(icon),
                             )
-                            .build(window, cx)
-                        }),
-                )
-            })
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("{}-label-{id}", prefix)))
+                                    .test_support()
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .flex_auto()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_color(if row.context_only {
+                                        theme.muted_foreground
+                                    } else {
+                                        theme.foreground
+                                    })
+                                    .child(highlighted_label(label.clone(), highlights))
+                                    .when_some(node.diagnostic.clone(), |this, d| {
+                                        this.child(format!(" ⚠ {d}"))
+                                    }),
+                            ),
+                    )
+                    .when(node.slot_setup_active, |element| {
+                        element.child(
+                            div()
+                                .id(SharedString::from(format!("slot-active-{id}")))
+                                .test_support()
+                                .flex_shrink_0()
+                                .child(Icon::new(IconName::Link).small())
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        t!("skeletal.slot_active_content").into_owned(),
+                                    )
+                                    .build(window, cx)
+                                }),
+                        )
+                    })
+                    .when_some(reveal_badge, |element, (id, label)| {
+                        element.child(
+                            div()
+                                .id(id)
+                                .test_support()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(t!(label)),
+                        )
+                    }),
+            )
             .when_some(
                 reference.as_ref().filter(|r| {
                     hierarchy == HierarchyKind::Bone
@@ -303,21 +309,15 @@ impl TreeRows {
                 |element, reference| {
                     element.children(this.owner.upgrade().and_then(|owner| {
                         crate::authoring::constraints::management::tree_links(
-                            &owner, reference, disabled, cx,
+                            &owner,
+                            reference,
+                            disabled,
+                            this.link_columns,
+                            cx,
                         )
                     }))
                 },
             )
-            .when_some(reveal_badge, |element, (id, label)| {
-                element.child(
-                    div()
-                        .id(id)
-                        .test_support()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(t!(label)),
-                )
-            })
             .when_some(state_object.zip(target), |mut element, (object, target)| {
                 for column in [StateColumn::Visibility, StateColumn::Lock] {
                     let suffix = match column {
@@ -364,6 +364,122 @@ impl TreeRows {
                 _ => management::root_menu(element, cx.weak_entity(), target).into_any_element(),
             })
     }
+}
+
+fn row_label(node: &TreeNode, query: &str) -> (String, Vec<Range<usize>>) {
+    let label = if node.name.is_empty() {
+        if node.kind == TreeNodeKind::Mesh {
+            t!("editor.untitled_layer").into_owned()
+        } else {
+            node.id.clone()
+        }
+    } else {
+        node.name.clone()
+    };
+    let mut highlights = highlight_ranges(&label, query);
+    let label = if !query.is_empty()
+        && highlights.is_empty()
+        && !highlight_ranges(&node.id, query).is_empty()
+    {
+        let display = format!("{label} · {}", node.id);
+        highlights = highlight_ranges(&display, query);
+        display
+    } else {
+        label
+    };
+    (label, highlights)
+}
+
+fn highlighted_label(label: String, highlights: Vec<Range<usize>>) -> StyledText {
+    StyledText::new(label).with_highlights(highlights.into_iter().map(|range| {
+        (
+            range,
+            HighlightStyle {
+                font_weight: Some(FontWeight::SEMIBOLD),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
+/// UniformList needs one representative row for its horizontal extent.
+/// Measure text and varying columns without constructing offscreen row controls.
+pub(super) fn widest_row(
+    rows: &[VisibleRow],
+    kind: HierarchyKind,
+    filter: &TreeFilter,
+    link_columns: usize,
+    index: &zipzi_editor_core::ObjectIndex,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<usize> {
+    let rem = window.rem_size();
+    let font_size = rem * 0.75;
+    let style = window.text_style();
+    let query = filter.query();
+    let text_system = window.text_system().clone();
+    let plain_width = |text: &str| {
+        text.lines()
+            .map(|line| {
+                text_system
+                    .layout_line(line, font_size, &[style.to_run(line.len())], None)
+                    .width
+            })
+            .max()
+            .unwrap_or_default()
+    };
+    rows.iter()
+        .enumerate()
+        .max_by_key(|(_, row)| {
+            let node = &row.node;
+            let (label, highlights) = row_label(node, &query);
+            let mut width = guides::indent(row.depth).to_pixels(rem)
+                + if highlights.is_empty() {
+                    plain_width(&label)
+                } else {
+                    div()
+                        .text_xs()
+                        .whitespace_nowrap()
+                        .child(highlighted_label(label, highlights))
+                        .into_any_element()
+                        .layout_as_root(
+                            size(AvailableSpace::MaxContent, AvailableSpace::MinContent),
+                            window,
+                            cx,
+                        )
+                        .width
+                };
+            if let Some(diagnostic) = &node.diagnostic {
+                width += plain_width(&format!(" ⚠ {diagnostic}"));
+            }
+            if node.visible.is_some() {
+                width += compact::rem(2. * compact::HEADER_CONTROL).to_pixels(rem);
+            }
+            if node.slot_setup_active {
+                width += compact::rem(14.).to_pixels(rem);
+            }
+            if let Some(object) = node.reference() {
+                if kind == HierarchyKind::Bone
+                    && matches!(
+                        object.kind,
+                        zipzi_editor_core::ObjectKind::Bone | zipzi_editor_core::ObjectKind::Slot
+                    )
+                {
+                    width += compact::rem(
+                        TREE_LINK_WIDTH * tree_link_columns(index, &object, link_columns) as f32,
+                    )
+                    .to_pixels(rem);
+                }
+                if filter.is_active()
+                    && filter.revealed.as_ref() == Some(&object)
+                    && let Some((_, label)) = filter.reveal_kind.badge()
+                {
+                    width += plain_width(&t!(label));
+                }
+            }
+            width
+        })
+        .map(|(index, _)| index)
 }
 
 fn row_icon(

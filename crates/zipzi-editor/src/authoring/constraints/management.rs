@@ -237,10 +237,33 @@ impl EditorView {
     }
 }
 
+pub(crate) const TREE_LINK_WIDTH: f32 = 19.;
+pub(crate) const MAX_TREE_LINK_COLUMNS: usize = 5;
+
+fn tree_constraint_refs<'a>(
+    index: &'a zipzi_editor_core::ObjectIndex,
+    object: &ObjectRef,
+) -> impl Iterator<Item = &'a ObjectRef> {
+    let mut seen = std::collections::HashSet::new();
+    index
+        .incoming(object)
+        .map(|r| &r.source)
+        .filter(move |r| r.kind == ObjectKind::RigConstraint && seen.insert(*r))
+}
+
+pub(crate) fn tree_link_columns(
+    index: &zipzi_editor_core::ObjectIndex,
+    object: &ObjectRef,
+    available: usize,
+) -> usize {
+    tree_constraint_refs(index, object).take(available).count()
+}
+
 pub(crate) fn tree_links(
     owner: &Entity<EditorView>,
     object: &ObjectRef,
     disabled: bool,
+    columns: usize,
     cx: &App,
 ) -> Option<AnyElement> {
     use crate::ui::compact;
@@ -255,12 +278,9 @@ pub(crate) fn tree_links(
     let context = AuthoringContext::capture(&view.editor)?;
     let index = doc.object_index();
     let model = doc.skeletal_document();
-    let mut seen = std::collections::HashSet::new();
-    let links: Vec<_> = index
-        .incoming(object)
-        .filter(|r| r.source.kind == ObjectKind::RigConstraint && seen.insert(&r.source))
-        .filter_map(|r| {
-            let c = model.skeletal_constraint(&r.source.id)?;
+    let links: Vec<_> = tree_constraint_refs(&index, object)
+        .filter_map(|reference| {
+            let c = model.skeletal_constraint(&reference.id)?;
             let solver = Solver::from(&c.kind);
             let (role, target) = if object.kind == ObjectKind::Bone && c.bones.contains(&object.id)
             {
@@ -279,7 +299,7 @@ pub(crate) fn tree_links(
                 return None;
             };
             Some(Link {
-                constraint: r.source.clone(),
+                constraint: reference.clone(),
                 solver,
                 target,
                 label: format!(
@@ -333,14 +353,19 @@ pub(crate) fn tree_links(
         Button::new(SharedString::from(id))
             .ghost()
             .xsmall()
-            .size(compact::rem(19.))
+            .size(compact::rem(TREE_LINK_WIDTH))
             .p_0()
             .flex_shrink_0()
             .disabled(disabled)
     };
     let mut group = div().flex().items_center().flex_shrink_0();
+    let direct = if links.len() > columns.min(MAX_TREE_LINK_COLUMNS - 1) {
+        columns - 1
+    } else {
+        links.len()
+    };
     let mut links = links.into_iter();
-    for link in links.by_ref().take(4) {
+    for link in links.by_ref().take(direct) {
         let open = open.clone();
         group = group.child(
             button(format!(

@@ -117,12 +117,6 @@ pub(super) fn button(
                 )
                 .disabled(disabled)
                 .tooltip(tooltip)
-                .when(!locked && preview.is_none(), |button| {
-                    button
-                        .opacity(0.)
-                        .group_hover("layer-row", |s| s.opacity(1.))
-                        .focus(|s| s.opacity(1.))
-                })
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     // Resolve current state again: menus/buttons may outlive their render.
