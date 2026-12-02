@@ -162,7 +162,25 @@ impl TransferSnapshot {
         }
         .map_err(codec)
     }
-    /// Inspect conversion losses before reserving a job or choosing a destination.
+    /// Estimate Spine job storage without materializing geometry or animation JSON.
+    pub fn spine_job_workspace(&self) -> Result<usize, Status> {
+        let mut bytes = zipzi_spine::export::preflight_workspace(&self.document)?;
+        let mut pages = std::collections::HashSet::new();
+        for id in self.document.mesh_order() {
+            let mesh = self.document.mesh(id).unwrap();
+            // Repeat and clamp variants have separate output files.
+            let asset = mesh.texture_asset_id.as_str();
+            if pages.insert((asset, mesh.texture_repeat.unwrap_or(true))) {
+                let image = self
+                    .resources
+                    .asset_image(self.document.asset(asset).unwrap())?;
+                bytes = bytes.saturating_add(image.png_size_bound());
+            }
+        }
+        Ok(bytes)
+    }
+
+    /// Inspect conversion losses before choosing a destination.
     pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
         let doc = &self.document;
         match format {

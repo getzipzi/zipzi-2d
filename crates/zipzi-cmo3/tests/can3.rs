@@ -1275,3 +1275,63 @@ fn independent_artmesh_order_reset_and_vertex_offsets_roundtrip_as_editable_form
         verify(&std::fs::read(path).unwrap());
     }
 }
+
+#[test]
+fn two_scenes_with_animated_forms_keep_independent_bindings() {
+    use zipzi_core::skeleton::*;
+    let (base, _) = fixture();
+    let mut builder = base.builder();
+    for n in [300, 400] {
+        let mut clip = make_clip();
+        clip.id = uuid(n);
+        clip.name = format!("Scene {n}");
+        clip.events.clear();
+        clip.skeletal = Some(SkeletalMotion {
+            binding_name: clip.name.clone(),
+            channels: SkeletalChannels {
+                deforms: [(
+                    MESH.into(),
+                    SkeletalKeyTrack {
+                        id: uuid(n + 1),
+                        keys: vec![DeformKey {
+                            id: uuid(n + 2),
+                            time: 0.,
+                            offset: 0,
+                            values: Default::default(),
+                            interpolation: None,
+                            influence_offsets: None,
+                            vertex_offsets: Some(
+                                vec![MeshVertexOffset {
+                                    vertex_id: 7,
+                                    offset: Vec2::new(n as f32, 0.),
+                                }]
+                                .into(),
+                            ),
+                        }]
+                        .into(),
+                    },
+                )]
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+        });
+        builder.create_motion(clip).unwrap();
+    }
+    let encoded = encode_can3(&builder.freeze().unwrap().state, &Default::default()).unwrap();
+    let reopened = import_animation(&encoded.bytes, &base).unwrap();
+    for n in [300, 400] {
+        let clip = reopened.motion(&uuid(n)).unwrap();
+        let motion = clip.skeletal.as_ref().unwrap();
+        assert_eq!(motion.binding_name, clip.id);
+        assert_eq!(
+            motion.channels.deforms[MESH].keys[0]
+                .vertex_offsets
+                .as_ref()
+                .unwrap()[0]
+                .offset
+                .x,
+            n as f32
+        );
+    }
+}

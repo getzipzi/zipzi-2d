@@ -17,7 +17,7 @@ fn curve(segment: &ScalarSegment) -> Option<Value> {
     }
 }
 // With original controls the native evaluator regenerates the Spine samples.
-fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document::MotionPoint] {
+pub(super) fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document::MotionPoint] {
     if segment.stepped || segment.spine_bezier.is_some() {
         &[]
     } else {
@@ -378,7 +378,48 @@ fn deforms(
     Ok(())
 }
 
-fn clip(map: &Mapping<'_>, clip: &MotionClip, events: &mut Value) -> Result<Value, Status> {
+/// Duplicate a final continuous key so the runtime retains the native hold.
+fn extend_held_timeline(out: &mut Value, duration: f32) -> bool {
+    fn extend(value: &mut Value, duration: f32) -> bool {
+        match value {
+            Value::Array(keys) => {
+                let Some(mut key) = keys.last().cloned() else {
+                    return false;
+                };
+                key["time"] = json!(duration);
+                keys.push(key);
+                true
+            }
+            Value::Object(map) => map.values_mut().any(|v| extend(v, duration)),
+            _ => false,
+        }
+    }
+    for section in ["bones", "attachments", "ik", "path", "transform"] {
+        if out.get_mut(section).is_some_and(|v| extend(v, duration)) {
+            return true;
+        }
+    }
+    for (section, discrete) in [("slots", "attachment"), ("physics", "reset")] {
+        if let Some(targets) = out.get_mut(section).and_then(Value::as_object_mut) {
+            for target in targets.values_mut().filter_map(Value::as_object_mut) {
+                if target
+                    .iter_mut()
+                    .any(|(name, v)| name != discrete && extend(v, duration))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn clip(
+    map: &Mapping<'_>,
+    clip: &MotionClip,
+    events: &mut Value,
+    timing_bone: &str,
+) -> Result<Value, Status> {
     let mut out = json!({});
     let mut last = 0f32;
     if let Some(motion) = &clip.skeletal {
@@ -430,11 +471,11 @@ fn clip(map: &Mapping<'_>, clip: &MotionClip, events: &mut Value) -> Result<Valu
             .collect();
             out["slots"][&s.name]["rgba"] = grouped(id, &fields, true)?;
         }
-        for t in &ch.attachments {
+        for t in ch.attachments.iter().filter(|t| !t.keys.is_empty()) {
             let s = map.doc.slot(&t.slot).unwrap();
             out["slots"][&s.name]["attachment"]=json!(t.keys.iter().map(|k|json!({"time":k.time,"name":k.placeholder_id.as_deref().map(|id|placeholder(s,id))})).collect::<Vec<_>>());
         }
-        for (id, t) in &ch.physics_resets {
+        for (id, t) in ch.physics_resets.iter().filter(|(_, t)| !t.keys.is_empty()) {
             out["physics"][&map.doc.skeletal_constraint(id).unwrap().name]["reset"] = json!(t
                 .keys
                 .iter()
@@ -511,33 +552,20 @@ fn clip(map: &Mapping<'_>, clip: &MotionClip, events: &mut Value) -> Result<Valu
     if !keys.is_empty() {
         out["events"] = json!(keys);
     }
-    if clip.duration != last {
-        if clip.duration < last {
-            return Err(problem(&clip.id, "Clip ends before its final Spine key"));
-        }
-        // Repeating the last continuous value extends the timeline without
-        // injecting an event, attachment change, reset, or new animated property.
-        fn extend(value: &mut Value, duration: f32) -> bool {
-            if let Some(keys) = value.as_array_mut() {
-                if let Some(mut k) = keys.last().cloned() {
-                    k["time"] = json!(duration);
-                    keys.push(k);
-                    return true;
-                }
-            } else if let Some(obj) = value.as_object_mut() {
-                return obj.values_mut().any(|v| extend(v, duration));
-            }
-            false
-        }
-        if !out
-            .get_mut("bones")
-            .is_some_and(|v| extend(v, clip.duration))
-        {
-            return Err(problem(
-                &clip.id,
-                "Spine derives duration from the final key; clip has an unkeyed tail",
-            ));
-        }
+    let duration = if clip.looping {
+        clip.duration + 1. / clip.fps
+    } else {
+        clip.duration
+    };
+    if !duration.is_finite() || last > duration {
+        return Err(problem(
+            &clip.id,
+            "Final Spine key exceeds the playback period",
+        ));
+    }
+    if last < duration && !extend_held_timeline(&mut out, duration) {
+        // An event, attachment switch, or reset must not fire again to mark the end.
+        out["bones"][timing_bone]["translatex"] = json!([{"time":duration,"value":0}]);
     }
     Ok(out)
 }
@@ -548,10 +576,18 @@ pub(super) fn encode(
 ) -> Vec<Value> {
     let mut playback = Vec::new();
     let mut events = json!({});
+    let mut timing_bone = format!("timing-{}", map.doc.id());
+    let bones = data["bones"].as_array().unwrap();
+    let names: HashSet<_> = bones.iter().filter_map(|b| b["name"].as_str()).collect();
+    while names.contains(timing_bone.as_str()) {
+        timing_bone.push('_');
+    }
+    let mut needs_timing_bone = false;
     for id in map.doc.motion_order() {
         let c = map.doc.motion(id).unwrap();
-        match clip(map, c, &mut events) {
+        match clip(map, c, &mut events, &timing_bone) {
             Ok(encoded) => {
+                needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
                 data["animations"][&c.name] = encoded;
                 playback.push(json!({"animation":c.name,"loop":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out}));
             }
@@ -561,6 +597,10 @@ pub(super) fn encode(
                 issues.push(issue);
             }
         }
+    }
+    if needs_timing_bone {
+        let bone = json!({"name":timing_bone,"parent":data["bones"][0]["name"]});
+        data["bones"].as_array_mut().unwrap().push(bone);
     }
     data["events"] = events;
     playback

@@ -544,6 +544,28 @@ fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
             export.skeleton,
             zipzi_spine::export::build(&doc).unwrap().skeleton
         );
+
+        if merge {
+            let id = &doc.mesh_order()[0];
+            let mut mesh = doc.mesh(id).unwrap().clone();
+            assert!(doc.hierarchy_order().mesh_bone_owners.contains_key(id));
+            mesh.skinning = None;
+            let mut edit = doc.builder();
+            edit.replace_mesh(mesh).unwrap();
+            let unbound = edit.freeze().unwrap().state;
+            let export = zipzi_spine::export::build(&unbound).unwrap();
+            let json: Value = serde_json::from_str(&export.skeleton).unwrap();
+            assert_eq!(json["slots"][0]["bone"], json["bones"][0]["name"]);
+            assert!(json["bones"][0].get("parent").is_none());
+            let mut mesh = unbound.mesh(id).unwrap().clone();
+            mesh.double_sided = false;
+            let mut edit = unbound.builder();
+            edit.replace_mesh(mesh).unwrap();
+            let blockers = zipzi_spine::export::plan(&edit.freeze().unwrap().state).unwrap_err();
+            assert!(blockers
+                .iter()
+                .any(|b| b.code == "SPINE_BACKFACE_CULLING" && b.object_id == *id));
+        }
     }
 }
 
@@ -771,6 +793,41 @@ fn native_elbow() -> NativeElbow {
     }
 }
 
+#[test]
+fn spine_workspace_accounts_for_expanding_sparse_weighted_deform_keys() {
+    let elbow = native_elbow();
+    let doc = elbow.document;
+    let before = zipzi_spine::export::preflight_workspace(&doc).unwrap();
+    let mut clip = doc.motion(&elbow.motion).unwrap().clone();
+    let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    let (target, track) = channels
+        .deforms
+        .iter_mut()
+        .find(|(id, _)| doc.mesh(id).unwrap().skinning.is_some())
+        .unwrap();
+    let influences = doc
+        .mesh(target)
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap()
+        .influence_count();
+    let template = &track.keys[1];
+    track.keys = (0..102)
+        .map(|i| {
+            let mut key = template.clone();
+            key.id = uuid::Uuid::new_v4().to_string();
+            key.time = i as f32 / 101.;
+            key
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let mut edit = doc.builder();
+    edit.replace_motion(clip).unwrap();
+    let after = zipzi_spine::export::preflight_workspace(&edit.freeze().unwrap().state).unwrap();
+    assert!(after - before >= 100 * influences * 2 * std::mem::size_of::<serde_json::Value>());
+}
+
 const ELBOW_TIMES: [f32; 9] = [0., 0.249, 0.25, 0.251, 0.5, 0.749, 0.75, 0.751, 1.];
 
 fn elbow_frame(
@@ -898,7 +955,13 @@ fn native_elbow_frames_match_official_export_playback() {
     use std::{fs, path::Path, process::Command};
     use zipzi_animation::skeletal::SkeletalClip;
 
-    let elbow = native_elbow();
+    let mut elbow = native_elbow();
+    let mut motion = elbow.document.motion(&elbow.motion).unwrap().clone();
+    motion.looping = true;
+    let period = motion.duration + 1. / motion.fps;
+    let mut edit = elbow.document.builder();
+    edit.replace_motion(motion).unwrap();
+    elbow.document = edit.freeze().unwrap().state;
     let clip = SkeletalClip::bind_motion(&elbow.document, &elbow.motion).unwrap();
     let package = zipzi_spine::export::build(&elbow.document).unwrap();
     let scratch = tempfile::tempdir().unwrap();
@@ -907,8 +970,11 @@ fn native_elbow_frames_match_official_export_playback() {
     fs::write(stem.with_extension("atlas"), package.atlas).unwrap();
 
     let mut frames = Vec::new();
-    for time in std::iter::once(None).chain(ELBOW_TIMES.map(Some)) {
-        let mut frame = elbow_frame(&elbow.document, &clip, time);
+    let times = ELBOW_TIMES
+        .into_iter()
+        .chain([1.015, period + 0.002, period + 0.25]);
+    for time in std::iter::once(None).chain(times.map(Some)) {
+        let mut frame = elbow_frame(&elbow.document, &clip, time.map(|t| t % period));
         frame.drawables.sort_by_key(|d| d.render_order);
         let slots: Vec<_> = frame.drawables.iter().filter(|d| d.visible).map(|d| {
             let mut vertices: Vec<_> = d.uvs.iter().zip(&d.positions)
@@ -921,7 +987,7 @@ fn native_elbow_frames_match_official_export_playback() {
     let reference = scratch.path().join("native.json");
     fs::write(
         &reference,
-        json!({"clip": "bend", "duration": clip.duration(), "frames": frames}).to_string(),
+        json!({"clip": "bend", "duration": period, "loop": true, "frames": frames}).to_string(),
     )
     .unwrap();
     let output = Command::new("node")

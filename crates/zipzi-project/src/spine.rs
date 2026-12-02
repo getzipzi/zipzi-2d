@@ -1,7 +1,7 @@
 //! Project resource adapter and public Spine import APIs.
 use crate::{ImportedProject, ProjectImporter, ResourceView};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 use zipzi_core::{
@@ -60,48 +60,43 @@ impl ProjectImporter {
             paths.push(path);
         }
         let mut draft = DocumentState::from_owned(input)?.builder();
-        let (regions, atlas_assets) = if let Some((path, atlas)) = source.atlas {
+        let regions = if let Some((path, atlas)) = source.atlas {
             paths.push(path);
-            let regions = resolve_atlas_regions(&draft, &atlas, &pages)?;
-            // Whole-page regions already use the captured image coordinates. Cropping
-            // them adds a border and changes both UVs and repeat addressing.
-            let mut packed: std::collections::HashSet<_> = pages.values().cloned().collect();
-            for region in regions.values() {
-                let whole = ResolvedRegion::whole_image(region.asset_id.clone());
-                if region.repeat
-                    || (region.uvs == whole.uvs && region.trim_bounds == whole.trim_bounds)
-                {
-                    packed.remove(&region.asset_id);
-                }
-            }
-            (regions, packed)
+            resolve_atlas_regions(&draft, &atlas, &pages)?
         } else {
-            (
-                pages
-                    .into_iter()
-                    .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
-                    .collect(),
-                std::collections::HashSet::new(),
-            )
+            pages
+                .into_iter()
+                .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
+                .collect()
         };
-        import_animation_with_options(
+        let mut packed: HashMap<String, HashSet<Option<usize>>> = HashMap::new();
+        import_animation_with_region_visitor(
             &mut draft,
             part.into(),
             &source.data,
             &regions,
             merge_single_mesh_slots,
+            |mesh, frame, region| {
+                if region.needs_extraction() {
+                    packed.entry(mesh.to_owned()).or_default().insert(frame);
+                }
+            },
         )?;
         let document = draft.freeze()?.state;
         let resources = ResourceView::default().with_images(images);
-        let (document, resources) = if atlas_assets.is_empty() {
+        let (document, resources) = if packed.is_empty() {
             let resources = resources.for_state(&document)?;
             (document, resources)
         } else {
-            crate::atlas::unpack_atlas_images(
+            crate::atlas::unpack_selected_images(
                 &document,
                 &resources,
                 &self.resources,
-                &atlas_assets,
+                |mesh, frame, _| {
+                    packed
+                        .get(mesh)
+                        .is_some_and(|frames| frames.contains(&frame))
+                },
             )?
         };
         Ok(ImportedProject {

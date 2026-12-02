@@ -305,9 +305,30 @@ pub fn import_animation_with_options(
     regions: &HashMap<String, ResolvedRegion>,
     merge_single_mesh_slots: bool,
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
+    import_animation_with_region_visitor(
+        builder,
+        part_id,
+        data,
+        regions,
+        merge_single_mesh_slots,
+        |_, _, _| {},
+    )
+}
+
+/// Reports each mesh ID with its setup region (None) and indexed sequence regions (Some).
+/// The project importer uses these mappings to extract packed artwork after a successful import.
+pub fn import_animation_with_region_visitor(
+    builder: &mut DocumentBuilder,
+    part_id: PartId,
+    data: impl AsRef<[u8]>,
+    regions: &HashMap<String, ResolvedRegion>,
+    merge_single_mesh_slots: bool,
+    mut visit: impl FnMut(&str, Option<usize>, &ResolvedRegion),
+) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let normalized = super::compat::normalize_data(data.as_ref())?;
     let json = normalized.as_ref();
-    let (mut draft, mut rig) = build_normalized_setup(builder, &part_id, json, regions)?;
+    let (mut draft, mut rig) =
+        build_normalized_setup(builder, &part_id, json, regions, &mut visit)?;
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
     let fps = source

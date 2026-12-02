@@ -1,9 +1,9 @@
 //! Import versioned Spine skeleton data as native geometry, constraints, skins and skeletal motion channels.
-pub mod export;
 mod atlas;
 mod binary;
 mod compat;
 mod constraints;
+pub mod export;
 mod source;
 pub use atlas::{atlas_pages, resolve_atlas_regions};
 pub use source::SpineSource;
@@ -11,6 +11,7 @@ mod clips;
 mod merge_slots;
 pub use clips::{
     import_animation, import_animation as import_fk_animation, import_animation_with_options,
+    import_animation_with_region_visitor,
 };
 mod mesh;
 mod properties;

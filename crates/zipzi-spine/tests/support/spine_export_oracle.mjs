@@ -80,13 +80,13 @@ function compareNativeFrames() {
     const reference = JSON.parse(fs.readFileSync(source, "utf8"));
     const actor = load(exported);
     const {skeleton, state, data} = actor;
-    assert.equal(data.findAnimation(reference.clip).duration, reference.duration);
+    compare(reference.duration, data.findAnimation(reference.clip).duration, "playback period");
     let elapsed = 0;
     for (const frame of reference.frames) {
         if (frame.time === null) {
             skeleton.updateWorldTransform(api.Physics.pose);
         } else {
-            if (frame.time === 0) state.setAnimation(0, reference.clip, false);
+            if (frame.time === 0) state.setAnimation(0, reference.clip, reference.loop);
             const dt = frame.time - elapsed;
             skeleton.update(dt);
             state.update(dt);

@@ -85,6 +85,7 @@ pub fn read_with_budget(
     let mut clips = Vec::new();
     let mut step_budget = (workspace / 512).min(10_000_000);
     for scene in g.list(root, "_scenes")? {
+        let scene_id = g.guid(scene, "guid")?;
         let info = g.req(scene, "movieInfo")?;
         let fps: f32 = g.number(info, "fps")?;
         if !fps.is_finite() || fps <= 0. {
@@ -123,7 +124,7 @@ pub fn read_with_budget(
             if let Some(forms) = g.field(source, "formAnimationSet")? {
                 skeletal = super::form_animation::read(&g, forms, document, fps)?.map(|channels| {
                     zipzi_core::skeleton::SkeletalMotion {
-                        binding_name: String::new(),
+                        binding_name: scene_id.clone(),
                         channels: channels.into(),
                     }
                 });
@@ -303,7 +304,7 @@ pub fn read_with_budget(
         clips.push((
             MotionClip {
                 track_order: Vec::new(),
-                id: g.guid(scene, "guid")?,
+                id: scene_id,
                 name: g.text(scene, "sceneName")?,
                 duration: duration_frames / fps,
                 fps,

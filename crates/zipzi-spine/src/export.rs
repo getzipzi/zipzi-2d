@@ -3,6 +3,9 @@ mod animation;
 mod constraints;
 mod geometry;
 mod inspect;
+mod workspace;
+
+pub use workspace::preflight_workspace;
 
 use geometry::Layout;
 use serde_json::{json, Value};
@@ -282,7 +285,7 @@ fn encode(
                 .hierarchy_order()
                 .mesh_bone_owners
                 .get(id)
-                .filter(|owner| !rig.skin_required.contains(owner));
+                .filter(|owner| m.skinning.is_some() && !rig.skin_required.contains(owner));
             let bone = doc
                 .bone(m.parent())
                 .or_else(|| owner.and_then(|id| doc.bone(id)))

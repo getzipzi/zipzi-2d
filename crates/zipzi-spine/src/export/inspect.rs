@@ -150,6 +150,14 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
                 author,
             );
         }
+        if !m.double_sided {
+            add(
+                id,
+                "SPINE_BACKFACE_CULLING",
+                "Spine cannot preserve per-mesh backface culling".into(),
+                "Enable double-sided drawing on this mesh.",
+            );
+        }
         if !m.masks.is_empty()
             || m.inverted_mask
             || m.raw_blend_mode.is_some()

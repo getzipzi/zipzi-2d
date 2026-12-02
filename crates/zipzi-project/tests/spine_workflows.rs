@@ -101,17 +101,19 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
     }
     fs::write(
         dir.path().join("actor.atlas"),
-        "shared.png\nsize: 16,16\ntile\nbounds: 4,4,2,2\nsprite01\nbounds: 9,6,2,4\noffsets: 1,2,5,7\nrotate: 90\n\nframe.png\nsize: 16,16\nsprite02\nbounds: 4,4,4,2",
+        "shared.png\nsize: 16,16\ntile\nbounds: 4,4,2,2\nsprite01\nbounds: 9,6,2,4\noffsets: 1,2,5,7\nrotate: 90\nsprite03\nbounds: 0,0,16,16\n\nframe.png\nsize: 16,16\nsprite02\nbounds: 4,4,4,2\nunused\nbounds: 0,0,16,16",
     )
     .unwrap();
     let source = json!({
         "skeleton":{"spine":"4.3.0"}, "bones":[{"name":"root"}],
         "slots":[{"name":"body","bone":"root","attachment":"tile"},
-                 {"name":"effect","bone":"root","attachment":"sprite"}],
+                 {"name":"effect","bone":"root","attachment":"sprite"},
+                 {"name":"page","bone":"root","attachment":"sprite03"}],
         "skins":[{"name":"default","attachments":{
             "body":{"tile":{"width":2,"height":2}},
+            "page":{"sprite03":{"width":16,"height":16}},
             "effect":{"sprite":{"width":5,"height":7,
-                                 "sequence":{"count":2,"start":1,"digits":2}}}
+                                 "sequence":{"count":3,"start":1,"digits":2}}}
         }}]
     });
     let path = dir.path().join("actor.json");
@@ -142,8 +144,8 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"
                 && issue.object_id == sprite_mesh.id));
         let sequence = sprite.sequence().unwrap();
-        let [setup, alternate] = sequence.frames.as_slice() else {
-            panic!("expected two sequence frames");
+        let [setup, alternate, whole] = sequence.frames.as_slice() else {
+            panic!("expected three sequence frames");
         };
         assert_eq!(sequence.setup, 0);
         assert_eq!(setup.asset, sprite_mesh.texture_asset_id.as_str());
@@ -153,7 +155,18 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             Some(sprite_mesh.base_positions.as_slice())
         );
         assert_ne!(setup.positions, alternate.positions);
-        assert_eq!(doc.asset_order().len(), 3);
+        let page = rig.members().find(|a| a.name() == "sprite03").unwrap();
+        assert_eq!(
+            doc.mesh(page.target_id())
+                .unwrap()
+                .texture_asset_id
+                .as_str(),
+            whole.asset
+        );
+        let original = doc.asset(&whole.asset).unwrap();
+        assert_eq!(original.name, "shared.png");
+        assert_eq!(resources.read_texture(original).unwrap().width, 16);
+        assert_eq!(doc.asset_order().len(), 4);
         assert_ne!(tile_asset, setup.asset);
         assert_ne!(setup.asset, alternate.asset);
         for (id, width, color) in [
@@ -169,6 +182,143 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             assert_eq!(&texture.rgba[offset..offset + 4], &color);
         }
     }
+}
+
+#[test]
+fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization() {
+    let root = tempfile::tempdir().unwrap();
+    let mut actor = import_actor(root.path());
+    let mut edit = actor.document.builder();
+    let mut mesh = actor
+        .document
+        .mesh(&actor.document.mesh_order()[0])
+        .unwrap()
+        .clone();
+    mesh.appearance.multiply[0] = 0.5;
+    edit.replace_mesh(mesh).unwrap();
+    let mut clip = actor
+        .document
+        .motion(&actor.document.motion_order()[0])
+        .unwrap()
+        .clone();
+    clip.looping = true;
+    clip.fps = 30.;
+    clip.fade_in = Some(0.25);
+    clip.fade_out = Some(0.5);
+    let period = clip.duration + 1. / clip.fps;
+    edit.replace_motion(clip).unwrap();
+    actor.document = edit.freeze().unwrap().state;
+    let importer = ProjectImporter::default();
+
+    for generation in 1..=10 {
+        let out = root.path().join(format!("round-{generation}"));
+        TransferSnapshot::new(actor.document, actor.resources, actor.protected_paths)
+            .unwrap()
+            .publish(TransferFormat::Spine, &out)
+            .unwrap();
+        let path = out.join("skeleton.json");
+        let skeleton: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let keys = skeleton["animations"]["move"]["bones"]["root"]["translatex"]
+            .as_array()
+            .unwrap();
+        assert_eq!(keys.len(), 3, "generation {generation}");
+        assert_eq!(
+            keys.last().unwrap()["time"].as_f64().unwrap() as f32,
+            period
+        );
+        actor = importer.import_spine(&path).unwrap();
+        let mesh = actor
+            .document
+            .mesh(&actor.document.mesh_order()[0])
+            .unwrap();
+        assert_eq!(
+            mesh.appearance.multiply[0],
+            128. / 255.,
+            "generation {generation}"
+        );
+        let clip = actor
+            .document
+            .motion(&actor.document.motion_order()[0])
+            .unwrap();
+        let imported_period = if clip.looping {
+            clip.duration + 1. / clip.fps
+        } else {
+            clip.duration
+        };
+        assert_eq!(imported_period, period, "generation {generation}");
+    }
+}
+
+#[test]
+fn spine_preserves_loop_period_and_held_tails_without_repeating_events() {
+    use zipzi_core::skeleton::{AttachmentTrack, SkeletalKeyTrack};
+
+    let dir = tempfile::tempdir().unwrap();
+    import_actor(dir.path());
+    let path = dir.path().join("actor.json");
+    let mut actor: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    actor["skins"][0]["attachments"]["sprite"]["tile"] = json!({"type":"mesh","path":"tile",
+        "uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1]});
+    actor["animations"] = json!({
+        "alpha":{"slots":{"sprite":{"alpha":[{"value":0.2},{"time":1,"value":0.8}]}}},
+        "deform":{"attachments":{"default":{"sprite":{"tile":{"deform":[{},{"time":1,"vertices":[2,4]}]}}}}},
+        "events":{"events":[{"time":0.5,"name":"first"}]},
+        "loop":{"bones":{"root":{"translatex":[{},{"time":1,"value":20}]}}}
+    });
+    fs::write(&path, actor.to_string()).unwrap();
+    let imported = ProjectImporter::default().import_spine(&path).unwrap();
+    let doc = &imported.document;
+    let mut edit = doc.builder();
+    for id in doc.motion_order() {
+        let mut clip = doc.motion(id).unwrap().clone();
+        clip.looping = clip.name == "loop";
+        clip.duration = if clip.looping { 1. } else { 1.5 };
+        clip.fps = 30.;
+        if clip.looping {
+            let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+            channels.attachments.push(AttachmentTrack {
+                id: uuid::Uuid::new_v4().to_string(),
+                slot: doc.slot_order()[0].clone(),
+                keys: vec![],
+            });
+            channels.physics_resets.insert(
+                doc.rig().unwrap().constraints[0].id.clone(),
+                SkeletalKeyTrack {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    keys: Default::default(),
+                },
+            );
+        }
+        edit.replace_motion(clip).unwrap();
+    }
+    let export = zipzi_spine::export::build(&edit.freeze().unwrap().state).unwrap();
+    let data: Value = serde_json::from_str(&export.skeleton).unwrap();
+    let animations = &data["animations"];
+    let looping = &animations["loop"];
+    assert!(looping.get("slots").is_none() && looping.get("physics").is_none());
+    let keys = looping["bones"]["root"]["translatex"].as_array().unwrap();
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[1]["value"], keys[2]["value"]);
+    assert!((keys[2]["time"].as_f64().unwrap() - (1. + 1. / 30.)).abs() < 1e-6);
+    for keys in [
+        &animations["alpha"]["slots"]["sprite"]["alpha"],
+        &animations["deform"]["attachments"]["default"]["sprite"]["tile"]["deform"],
+    ] {
+        let keys = keys.as_array().unwrap();
+        assert_eq!(keys.len(), 3);
+        let mut held = keys[1].clone();
+        held["time"] = json!(1.5);
+        assert_eq!(held, keys[2]);
+    }
+    let events = &animations["events"];
+    assert_eq!(events["events"].as_array().unwrap().len(), 1);
+    let timing = data["bones"].as_array().unwrap().last().unwrap()["name"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        events["bones"][timing]["translatex"],
+        json!([{"time":1.5,"value":0}])
+    );
 }
 
 #[test]
@@ -907,7 +1057,7 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
         .read_asset()
         .unwrap()
         .bytes;
-    fs::write(dir.path().join("tile.png"), png).unwrap();
+    fs::write(dir.path().join("tile.png"), &png).unwrap();
     fs::write(
         dir.path().join("actor.atlas"),
         "tile.png\nsize: 2,2\nrepeat: xy\ntile\nbounds: 0,0,2,2\n",
@@ -1088,7 +1238,44 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
             String::from_utf8_lossy(&run.stderr)
         );
     };
-    compare(&dir.path().join("actor"), &out.join("skeleton"), dir.path());
+    // Feed each published skeleton and atlas back through the project importer.
+    // Compare every generation with the same independent reference.
+    let reference = dir.path().join("actor");
+    let original_pixels = zipzi_core::image::decode_png(&png).unwrap();
+    let mut current = out.clone();
+    for generation in 1..=10 {
+        let scratch = tempfile::tempdir_in(dir.path()).unwrap();
+        compare(&reference, &current.join("skeleton"), scratch.path());
+        let project = importer
+            .import_spine(&current.join("skeleton.json"))
+            .unwrap();
+        assert_eq!(
+            project.document.asset_order().len(),
+            1,
+            "generation {generation}"
+        );
+        let asset = project
+            .document
+            .asset(&project.document.asset_order()[0])
+            .unwrap();
+        let texture = project.resources.read_texture(asset).unwrap();
+        assert_eq!(
+            (texture.width, texture.height),
+            (original_pixels.width, original_pixels.height)
+        );
+        assert_eq!(
+            texture.rgba.as_ref(),
+            &original_pixels.rgba[..],
+            "generation {generation}"
+        );
+        if generation < 10 {
+            current = dir.path().join(format!("generation-{}", generation + 1));
+            TransferSnapshot::new(project.document, project.resources, project.protected_paths)
+                .unwrap()
+                .publish(TransferFormat::Spine, &current)
+                .unwrap();
+        }
+    }
     if let Some(editor) = std::env::var_os("ZIPZI_SPINE_EDITOR") {
         // Trial opens its interactive welcome screen for batch import arguments.
         let help = std::process::Command::new(&editor)

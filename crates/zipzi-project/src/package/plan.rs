@@ -245,22 +245,14 @@ pub(crate) fn check_runtime_export(doc: &DocumentState) -> Result<usize, Status>
     let clips = crate::preflight_motion_exports(doc, &MotionExportLimits::default())
         .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)));
     let model = zipzi_moc3::check_native_model(doc);
-    match (clips, model) {
+    let estimate = match (clips, model) {
         (Ok(estimate), Ok(())) => Ok(estimate.estimated_workspace_bytes),
         (Err(mut e), Err(m)) => {
             e.message.push_str(&format!("\n{} · {}", m.code, m.message));
             Err(e)
         }
         (Err(e), _) | (_, Err(e)) => Err(e),
-    }
-}
-
-pub fn build_export_plan_with(
-    doc: &DocumentState,
-    protected_paths: &[PathBuf],
-    read: &dyn Fn(&zipzi_core::state::AssetRecord) -> Result<crate::AssetData, Status>,
-) -> Result<ExportPlan, Status> {
-    check_runtime_export(doc)?;
+    }?;
     if !doc.missing_attachments().is_empty() {
         return Err(Status::error(
             "MISSING_PACKAGE_ATTACHMENT",
@@ -288,6 +280,15 @@ pub fn build_export_plan_with(
             ));
         }
     }
+    Ok(estimate)
+}
+
+pub fn build_export_plan_with(
+    doc: &DocumentState,
+    protected_paths: &[PathBuf],
+    read: &dyn Fn(&zipzi_core::state::AssetRecord) -> Result<crate::AssetData, Status>,
+) -> Result<ExportPlan, Status> {
+    check_runtime_export(doc)?;
     let artifact = encode_moc3(doc)?;
     let cdi_json = export_cdi3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;

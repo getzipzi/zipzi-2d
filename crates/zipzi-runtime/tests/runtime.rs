@@ -221,6 +221,20 @@ fn spine_export_job_publishes_the_requested_snapshot() {
     let (mut rt, client, base) = setup();
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("spine");
+    assert_eq!(
+        rt.request_export(
+            client,
+            QuerySource::Published(base),
+            &dir,
+            ExportFormat::Runtime,
+            false
+        )
+        .unwrap_err()
+        .code,
+        "EMPTY_MODEL"
+    );
+    assert_eq!(rt.task_bytes(), 0);
+    assert!(!dir.exists());
     let job = rt
         .request_export(
             client,

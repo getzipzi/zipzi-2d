@@ -20,17 +20,23 @@ pub struct ResolvedRegion {
 }
 
 impl ResolvedRegion {
+    pub fn needs_extraction(&self) -> bool {
+        !self.repeat && (self.uvs != Self::WHOLE_UVS || self.trim_bounds != [0., 0., 1., 1.])
+    }
+
+    const WHOLE_UVS: [Vec2; 4] = [
+        Vec2 { x: 0., y: 0. },
+        Vec2 { x: 1., y: 0. },
+        Vec2 { x: 1., y: 1. },
+        Vec2 { x: 0., y: 1. },
+    ];
+
     pub fn whole_image(asset_id: String) -> Self {
         Self {
             asset_id,
             repeat: false,
             trim_bounds: [0., 0., 1., 1.],
-            uvs: [
-                Vec2::new(0., 0.),
-                Vec2::new(1., 0.),
-                Vec2::new(1., 1.),
-                Vec2::new(0., 1.),
-            ],
+            uvs: Self::WHOLE_UVS,
         }
     }
 }
@@ -305,7 +311,8 @@ pub fn import_mesh_setup(
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
-    let (mut staged, rig) = build_normalized_setup(builder, &part_id, &json, regions)?;
+    let (mut staged, rig) =
+        build_normalized_setup(builder, &part_id, &json, regions, &mut |_, _, _| {})?;
     staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
@@ -317,6 +324,7 @@ pub(super) fn build_normalized_setup(
     part_id: &PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
+    visit: &mut impl FnMut(&str, Option<usize>, &ResolvedRegion),
 ) -> Result<(DocumentBuilder, Skeleton), Status> {
     if builder
         .rig()
@@ -568,6 +576,7 @@ pub(super) fn build_normalized_setup(
                         } else {
                             base.mesh.geometry(&path, reg, &rig.bones, &bind_worlds)?
                         };
+                        visit(&geometry_id, Some(i), reg);
                         sequence.push((
                             key,
                             zipzi_core::skeleton::SequenceFrame {
@@ -595,6 +604,7 @@ pub(super) fn build_normalized_setup(
                     a.region_geometry(&path, region)?
                 };
                 let [red, green, blue, opacity] = rgba(a.color.as_deref(), &path)?;
+                visit(&geometry_id, None, region);
                 let mesh_id = geometry_id;
                 let mesh = Mesh {
                     runtime_id: mesh_id.clone(),

@@ -1265,6 +1265,26 @@ fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
     );
 }
 
+// PSD layers request a per-mesh clamp sampler. Select the model default
+// explicitly for fixtures that continue through a lossless MOC3 export.
+fn use_model_texture_sampling(rt: &mut Runtime, client: ClientId, session: SessionKey) {
+    let snapshot = rt.read_snapshot(client, session).unwrap().snapshot;
+    let doc = snapshot.document();
+    let draft = draft(rt, client, session);
+    let (draft, ()) = rt
+        .batch(client, draft, |cmd| {
+            for id in doc.mesh_order() {
+                let mut mesh = doc.mesh(id).unwrap().clone();
+                mesh.texture_repeat = None;
+                cmd.replace_mesh(mesh)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    rt.publish(client, draft, "Use model texture sampling")
+        .unwrap();
+}
+
 #[test]
 fn imported_content_is_prepared_on_worker_and_installed_only_at_its_source() {
     use zipzi_contract::kernel_wire::ImportFormat;
@@ -1356,6 +1376,7 @@ fn imported_content_is_prepared_on_worker_and_installed_only_at_its_source() {
         )),
         "INVALID_DESTINATION"
     );
+    use_model_texture_sampling(&mut rt, c, s);
     let source = QuerySource::Published(version(&rt, c, s));
     let transfer = rt.transfer_snapshot(c, source).unwrap();
     assert_eq!(
@@ -1770,6 +1791,53 @@ fn motion_baking_is_preflighted_before_export_jobs_and_path_reservations() {
 }
 
 #[test]
+fn spine_job_limits_are_checked_before_encoding_or_claiming_the_path() {
+    let (mut rt, client, session) = setup();
+    let d = draft(&mut rt, client, session);
+    let (d, ()) = rt
+        .batch(client, d, |commands| {
+            commands.create_mesh(zipzi_core::Mesh {
+                id: id(101),
+                runtime_id: "Untextured".into(),
+                ..Default::default()
+            })
+        })
+        .unwrap();
+    rt.publish(client, d, "Untextured mesh").unwrap();
+    let source = QuerySource::Published(version(&rt, client, session));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("spine");
+    let slots = rt.limits.jobs;
+    rt.limits.jobs = 0;
+    let err = rt
+        .request_export(
+            client,
+            source,
+            &path,
+            zipzi_contract::kernel_tasks::ExportFormat::Spine,
+            false,
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "RESOURCE_LIMIT");
+    rt.limits.jobs = slots;
+    let err = rt
+        .request_export(
+            client,
+            source,
+            &path,
+            zipzi_contract::kernel_tasks::ExportFormat::Spine,
+            false,
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "SPINE_NOT_REPRESENTABLE");
+    assert!(err.message.contains("SPINE_MISSING_IMAGE"));
+    assert_eq!(rt.task_bytes(), 0);
+    assert!(rt.reservations.is_empty());
+    assert!(rt.next_work().is_none());
+    assert!(!path.exists());
+}
+
+#[test]
 fn exported_files_report_success_after_late_cancellation_without_changing_save_marker() {
     let (mut rt, client, session) = setup();
     let directory = tempfile::tempdir().unwrap();
@@ -1798,6 +1866,7 @@ fn exported_files_report_success_after_late_cancellation_without_changing_save_m
         .as_ref()
         .unwrap()
         .is_ok());
+    use_model_texture_sampling(&mut rt, client, session);
     let captured = rt.read_snapshot(client, session).unwrap();
     let wire = r#"{"Version":3,"Meta":{"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":false,"CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,"UserDataCount":0,"TotalUserDataSize":0},"Curves":[{"Target":"Model","Id":"Opacity","Segments":[0,0,0,1,1]}]}"#;
     let candidate =
