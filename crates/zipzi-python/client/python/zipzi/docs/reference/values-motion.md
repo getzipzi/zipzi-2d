@@ -54,6 +54,8 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles)
 - [zipzi.values.MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime)
 - [zipzi.values.MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
+- [zipzi.values.MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey)
+- [zipzi.values.MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
 - [zipzi.values.MotionEasingPreset](values-motion.md#zipzi-values-motioneasingpreset)
 - [zipzi.values.MotionEdit](values-motion.md#zipzi-values-motionedit)
 - [zipzi.values.MotionEditCreate](values-motion.md#zipzi-values-motioneditcreate)
@@ -612,7 +614,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -891,6 +893,46 @@ Rescale explicitly selected keys and events around one end of their original spa
 | `moving_time` | `float` | Required | Absolute clip-local seconds of the moved end. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.MotionRetimeFixedEnd](values-motion.md#zipzi-values-motionretimefixedend)
+
+<a id="zipzi-values-motioncurveeditwriteconstraintkey"></a>
+
+## zipzi.values.MotionCurveEditWriteConstraintKey
+
+```python
+class MotionCurveEditWriteConstraintKey(MotionCurveEdit)
+```
+
+Insert or update one absolute skeletal constraint channel at clip-local time.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `channel` | `rig.ConstraintChannel` | Required |  |
+| `track_id` | `str` | Required |  |
+| `key_id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `value` | `float \| None` | `null` (`None`) | Omit to sample the existing curve or its setup value. |
+
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
+
+<a id="zipzi-values-motioncurveeditinsertphysicsreset"></a>
+
+## zipzi.values.MotionCurveEditInsertPhysicsReset
+
+```python
+class MotionCurveEditInsertPhysicsReset(MotionCurveEdit)
+```
+
+Insert a physical solver reset at clip-local time, reusing an existing reset at that time.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `track_id` | `str` | Required |  |
+| `key_id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 
 <a id="zipzi-values-motioneasingpreset"></a>
 

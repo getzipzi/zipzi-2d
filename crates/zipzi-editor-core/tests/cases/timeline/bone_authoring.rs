@@ -1348,3 +1348,96 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&file)?;
+    let model = doc.skeletal_document();
+    let constraint = model.skeletal_constraint_order()[0].clone();
+    let setup = model.skeletal_constraint(&constraint).unwrap().clone();
+    let imported = model.motion_order()[0].clone();
+    let mut editor = crate::support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
+    let panel = TimelineId::new();
+    editor.set_timeline_visible(panel, true);
+    let clip = editor.create_timeline_motion(document)?;
+    let channel = TimelineChannelId::Constraint {
+        id: constraint.clone(),
+        channel: ConstraintChannel::Damping,
+    };
+    for (time, val) in [(0., 0.1), (0.5, 0.7), (0.5, 0.9)] {
+        editor.seek_timeline(document, time)?;
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteValue {
+                channel: channel.clone(),
+                track_id: None,
+                selected_key: None,
+                value: val,
+            },
+        )?;
+    }
+    let projection = editor.timeline_projection().unwrap();
+    let track = &projection.tracks[&projection.channel(&channel).unwrap().tracks[0]];
+    assert_eq!(track.keys.len(), 2);
+    assert!((projection.raw_value(&channel, None, 0.25)? - 0.5).abs() < 1e-5);
+    let reset = TimelineChannelId::PhysicsReset(constraint.clone());
+    let insert = || TimelineCommand::InsertKey {
+        channel: reset.clone(),
+        track_id: None,
+        selected_key: None,
+    };
+    editor.execute_timeline(document, insert())?;
+    let r = editor.timeline_projection().unwrap();
+    let first = r.tracks[&r.channel(&reset).unwrap().tracks[0]].keys[0]
+        .reference
+        .clone();
+    editor.execute_timeline(document, insert())?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Delete {
+            keys: vec![first.clone()],
+            events: vec![],
+        },
+    )?;
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .channel(&reset)
+            .unwrap()
+            .tracks
+            .is_empty()
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert!(editor.timeline_projection().unwrap().key(&first).is_some());
+    editor.select_motion(
+        document,
+        MotionSelection {
+            clip_id: imported,
+            entry: None,
+        },
+    )?;
+    editor.seek_timeline(document, 0.75)?;
+    editor.execute_timeline(document, insert())?;
+    let r = editor.timeline_projection().unwrap();
+    assert_eq!(
+        r.tracks[&r.channel(&reset).unwrap().tracks[0]].keys.len(),
+        2
+    );
+    assert_ne!(r.clip_id, clip);
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint(&constraint),
+        Some(&setup)
+    );
+    Ok(())
+}

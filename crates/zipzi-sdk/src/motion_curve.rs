@@ -597,7 +597,21 @@ impl CurveWorkspace {
                         .as_mut()
                         .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
                     let channels = Arc::make_mut(&mut skeletal.channels);
-                    if !mesh_deform::delete_keys(channels, id, &removed)? {
+                    if let Some((target, track)) =
+                        channels.physics_resets.iter_mut().find(|(_, t)| t.id == id)
+                    {
+                        if let Some(key) = removed
+                            .iter()
+                            .find(|key| !track.keys.iter().any(|k| k.id == **key))
+                        {
+                            return Err(error("MISSING_MOTION_KEY", key));
+                        }
+                        track.keys.retain(|k| !removed.contains(k.id.as_str()));
+                        if track.keys.is_empty() {
+                            let target = target.clone();
+                            channels.physics_resets.remove(&target);
+                        }
+                    } else if !mesh_deform::delete_keys(channels, id, &removed)? {
                         skeletal::delete_bone_keys(channels, id, &removed)?;
                     }
                     removed_skeletal_key = true;

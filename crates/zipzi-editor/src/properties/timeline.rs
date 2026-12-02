@@ -813,6 +813,32 @@ fn select_event(editor: &mut Editor, target: &PropertyTarget, id: &str) -> anyho
     })
 }
 
+pub(crate) fn selected_constraint(
+    target: &TimelineTarget,
+    projection: &zipzi_editor_core::TimelineProjection,
+) -> Option<String> {
+    let id = match target {
+        TimelineTarget::Channel { row, .. } => projection
+            .rows
+            .iter()
+            .find(|r| &r.id == row)?
+            .channel
+            .as_ref()?,
+        TimelineTarget::Keys(keys)
+            if !keys.is_empty() && keys.iter().all(|k| k.track_id == keys[0].track_id) =>
+        {
+            &projection.tracks.get(&keys[0].track_id)?.channel
+        }
+        _ => return None,
+    };
+    match id {
+        TimelineChannelId::Constraint { id, .. } | TimelineChannelId::PhysicsReset(id) => {
+            Some(id.clone())
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn details(target: &PropertyTarget, editor: &Editor) -> Vec<DetailRow> {
     let Some(selection) = &target.timeline else {
         return vec![];

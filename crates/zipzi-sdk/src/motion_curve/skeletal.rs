@@ -53,7 +53,7 @@ pub(super) fn set_bone_interpolation(
         let Some(segment) = track.curve.segments.get(index) else {
             continue;
         };
-        if !matches!(track.channel, Channel::Bone(_)) {
+        if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
             return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
         }
         if let Some(locked) = motion_interval_lock(
@@ -141,22 +141,132 @@ fn write_bone_key_in_clip(
     if value.is_some_and(|value| !value.is_finite()) {
         return Err(error("INVALID_MOTION_VALUE", bone));
     }
+    write_scalar_key(
+        clip,
+        document,
+        bone,
+        Channel::Bone(channel),
+        channel.neutral(),
+        new_track,
+        new_key,
+        time,
+        value,
+    )
+}
+
+impl CurveWorkspace {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_constraint_key(
+        &mut self,
+        document: &DocumentBuilder,
+        id: &str,
+        channel: zipzi_core::skeleton::ConstraintChannel,
+        new_track: &str,
+        new_key: &str,
+        time: f32,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            let constraint = document
+                .skeletal_constraint(id)
+                .ok_or_else(|| error("MISSING_RIG_CONSTRAINT", id))?;
+            let (_, default) = constraint
+                .setup_channels()
+                .into_iter()
+                .find(|(c, _)| *c == channel)
+                .ok_or_else(|| error("INVALID_CONSTRAINT_CHANNEL", id))?;
+            if value.is_some_and(|v| !v.is_finite()) {
+                return Err(error("INVALID_MOTION_VALUE", id));
+            }
+            if document.editor_state().get(id).locked {
+                return Err(error("OBJECT_LOCKED", id));
+            }
+            write_scalar_key(
+                clip,
+                document,
+                id,
+                Channel::Constraint(channel),
+                default,
+                new_track,
+                new_key,
+                time,
+                value,
+            )
+        })
+    }
+
+    pub(crate) fn insert_physics_reset(
+        &mut self,
+        document: &DocumentBuilder,
+        id: &str,
+        new_track: &str,
+        new_key: &str,
+        time: f32,
+    ) -> Result<(), Status> {
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            if !document
+                .skeletal_constraint(id)
+                .is_some_and(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)))
+            {
+                return Err(error("INVALID_PHYSICS_CONSTRAINT", id));
+            }
+            if document.editor_state().get(id).locked {
+                return Err(error("OBJECT_LOCKED", id));
+            }
+            let channels = authored_channels(document, &clip.id, &mut clip.skeletal);
+            let track = channels.physics_resets.entry(id.into()).or_insert_with(|| {
+                zipzi_core::skeleton::SkeletalKeyTrack {
+                    id: new_track.into(),
+                    keys: Default::default(),
+                }
+            });
+            if document.editor_state().get(&track.id).locked {
+                return Err(error("OBJECT_LOCKED", &track.id));
+            }
+            let i = track.keys.partition_point(|key| key.time < time);
+            if track.keys.get(i).is_none_or(|k| k.time != time) {
+                track.keys.insert(
+                    i,
+                    zipzi_core::skeleton::PhysicsResetKey {
+                        id: new_key.into(),
+                        time,
+                    },
+                );
+            }
+            Ok(())
+        })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_scalar_key(
+    clip: &mut MotionClip,
+    document: &DocumentBuilder,
+    owner: &str,
+    target: Channel,
+    neutral: f32,
+    new_track: &str,
+    new_key: &str,
+    time: f32,
+    value: Option<f32>,
+) -> Result<(), Status> {
     let channels = authored_channels(document, &clip.id, &mut clip.skeletal);
-    let target = Channel::Bone(channel);
     let Some(track) = channels
         .scalars
         .iter_mut()
-        .find(|track| track.target == bone && track.channel == target)
+        .find(|track| track.target == owner && track.channel == target)
     else {
         channels.scalars.push(ScalarTrack {
             id: new_track.into(),
             initial_key_id: new_key.into(),
-            target: bone.into(),
+            target: owner.into(),
             channel: target,
             curve: ScalarCurve {
                 initial: MotionPoint {
                     time,
-                    value: value.unwrap_or_else(|| channel.neutral()),
+                    value: value.unwrap_or(neutral),
                 },
                 segments: Arc::default(),
             },
@@ -175,7 +285,7 @@ fn write_bone_key_in_clip(
     let key_id = match existing {
         Some(id) => id,
         None => {
-            insert_bone_key(track, new_key, time, channel.neutral(), value.is_none())?;
+            insert_bone_key(track, new_key, time, neutral, value.is_none())?;
             new_key.to_owned()
         }
     };
@@ -274,7 +384,7 @@ pub(super) fn delete_bone_keys(
         .position(|track| track.id == track_id)
         .ok_or_else(|| error("MISSING_MOTION_TRACK", track_id))?;
     let track = &mut channels.scalars[index];
-    if !matches!(track.channel, Channel::Bone(_)) {
+    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
         return Err(error("READ_ONLY_MOTION_TRACK", track_id));
     }
     let keys: Vec<_> = track.keys().collect();
@@ -352,7 +462,7 @@ pub(super) fn move_track(
     {
         let original = track.curve.clone();
         let mut start_id = track.initial_key_id.as_str();
-        let editable_value = matches!(track.channel, Channel::Bone(_));
+        let editable_value = matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_));
         let mut start = original.initial;
         let mut new_start = point_at(start_id, start, editable_value)?;
         track.curve.initial = new_start;

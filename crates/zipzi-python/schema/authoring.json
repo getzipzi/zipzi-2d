@@ -11763,6 +11763,117 @@
           "form": "record",
           "name": "retime_selection",
           "rust_name": "RetimeSelection"
+        },
+        {
+          "doc": "Insert or update one absolute skeletal constraint channel at clip-local time.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "ConstraintChannel"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Omit to sample the existing curve or its setup value.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_constraint_key",
+          "rust_name": "WriteConstraintKey"
+        },
+        {
+          "doc": "Insert a physical solver reset at clip-local time, reusing an existing reset at that time.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "insert_physics_reset",
+          "rust_name": "InsertPhysicsReset"
         }
       ]
     },

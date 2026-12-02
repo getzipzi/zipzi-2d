@@ -29,6 +29,11 @@ pub enum TimelineChannelId {
         bone_id: String,
         channel: zipzi_core::skeleton::BoneChannel,
     },
+    Constraint {
+        id: String,
+        channel: zipzi_core::skeleton::ConstraintChannel,
+    },
+    PhysicsReset(String),
     MeshDeform(String),
     Skeletal(String),
     Unresolved {
@@ -43,7 +48,10 @@ impl TimelineChannelId {
     }
 
     pub fn has_scalar_value(&self) -> bool {
-        !matches!(self, Self::Skeletal(_) | Self::MeshDeform(_))
+        !matches!(
+            self,
+            Self::Skeletal(_) | Self::MeshDeform(_) | Self::PhysicsReset(_)
+        )
     }
 
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
@@ -58,7 +66,11 @@ impl TimelineChannelId {
             Self::PartOpacity(id) => T::PartOpacity {
                 part_id: id.clone(),
             },
-            Self::Bone { .. } | Self::Skeletal(_) | Self::MeshDeform(_) => return None,
+            Self::Bone { .. }
+            | Self::Skeletal(_)
+            | Self::MeshDeform(_)
+            | Self::Constraint { .. }
+            | Self::PhysicsReset(_) => return None,
             Self::Unresolved {
                 category,
                 runtime_id,

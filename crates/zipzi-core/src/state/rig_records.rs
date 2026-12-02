@@ -68,6 +68,10 @@ impl DocumentState {
 }
 
 impl DocumentBuilder {
+    pub fn skeletal_constraint(&self, id: &str) -> Option<&RigConstraint> {
+        self.content.skeletal_constraints.get(id)
+    }
+
     pub(super) fn admit_drawing_records(
         &mut self,
         slots: Vec<Slot>,

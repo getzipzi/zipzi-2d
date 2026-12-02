@@ -131,6 +131,99 @@ impl crate::docking::header::PanelHeader for Timeline {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.sync(window, cx);
         let toolbar = self.toolbar(window, cx);
+        let owner = self.owner.upgrade();
+        let has_constraints = owner
+            .as_ref()
+            .and_then(|o| o.read(cx).editor.document())
+            .is_some_and(|d| !d.skeletal_document().skeletal_constraint_order().is_empty());
+        let weak = cx.weak_entity();
+        let target = self.target(cx);
+        let add = Button::new("timeline-add-constraint-channel")
+            .xsmall()
+            .ghost()
+            .icon(IconName::Plus)
+            .tooltip(t!("skeletal.add_channel"))
+            .accessibility_label(t!("skeletal.add_channel"))
+            .disabled(!self.editable(window, cx))
+            .dropdown_menu(move |mut menu, window, cx| {
+                let Some(owner) = owner.as_ref() else {
+                    return menu;
+                };
+                let Some(doc) = owner.read(cx).editor.document() else {
+                    return menu;
+                };
+                let model = doc.skeletal_document();
+                for c in model
+                    .skeletal_constraint_order()
+                    .iter()
+                    .filter_map(|id| model.skeletal_constraint(id))
+                {
+                    use zipzi_editor_core::TimelineChannelId;
+                    let mut items: Vec<_> = c
+                        .setup_channels()
+                        .into_iter()
+                        .map(|(channel, _)| {
+                            (
+                                format!("{channel:?}"),
+                                TimelineChannelId::Constraint {
+                                    id: c.id.clone(),
+                                    channel,
+                                },
+                            )
+                        })
+                        .collect();
+                    if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)) {
+                        items.push((
+                            t!("skeletal.insert_reset").into_owned(),
+                            TimelineChannelId::PhysicsReset(c.id.clone()),
+                        ));
+                    }
+                    let weak = weak.clone();
+                    let target = target.clone();
+                    let sub = PopupMenu::build(window, cx, move |mut sub, _, _| {
+                        for (label, channel) in items {
+                            let weak = weak.clone();
+                            let target = target.clone();
+                            sub = sub.item(PopupMenuItem::new(label).on_click(
+                                move |_, window, cx| {
+                                    _ = weak.update(cx, |this, cx| {
+                                        if this.target(cx) == target {
+                                            this.execute(
+                                                TimelineCommand::InsertKey {
+                                                    channel: channel.clone(),
+                                                    track_id: None,
+                                                    selected_key: None,
+                                                },
+                                                window,
+                                                cx,
+                                            );
+                                            if this.error.is_none() {
+                                                this.change_view(
+                                                    |v| {
+                                                        let row =
+                                                            TimelineRowId::Channel(channel.clone());
+                                                        v.keys.clear();
+                                                        v.events.clear();
+                                                        v.channels =
+                                                            std::collections::BTreeSet::from([
+                                                                row.clone()
+                                                            ]);
+                                                        v.reveal_row = Some(row);
+                                                    },
+                                                    cx,
+                                                );
+                                            }
+                                        }
+                                    });
+                                },
+                            ));
+                        }
+                        sub
+                    });
+                    menu = menu.item(PopupMenuItem::submenu(c.name.clone(), sub));
+                }
+                menu
+            });
         self.interactive_frame(
             div()
                 .id("timeline-header")
@@ -143,6 +236,7 @@ impl crate::docking::header::PanelHeader for Timeline {
                 .key_context("ZipziTimeline"),
             cx,
         )
+        .when(has_constraints, |header| header.child(add))
         .child(toolbar)
         .into_any_element()
     }

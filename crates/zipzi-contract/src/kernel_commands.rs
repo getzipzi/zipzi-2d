@@ -294,6 +294,23 @@ pub enum MotionCurveEdit {
         /// Absolute clip-local seconds of the moved end.
         moving_time: f64,
     },
+    /// Insert or update one absolute skeletal constraint channel at clip-local time.
+    WriteConstraintKey {
+        constraint: String,
+        channel: crate::skeleton::ConstraintChannel,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        /// Omit to sample the existing curve or its setup value.
+        value: Option<f32>,
+    },
+    /// Insert a physical solver reset at clip-local time, reusing an existing reset at that time.
+    InsertPhysicsReset {
+        constraint: String,
+        track_id: String,
+        key_id: String,
+        time: f32,
+    },
 }
 
 /// Stable address. Nested objects are identified by their stable child ID.

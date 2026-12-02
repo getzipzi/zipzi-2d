@@ -908,6 +908,49 @@ impl Render for PropertiesPanel {
         } else {
             root
         };
+        let root = if let Some(projection) = state.editor.timeline_projection()
+            && let Some(t) = self.target.as_ref().and_then(|t| t.timeline.as_ref())
+            && let Some(id) = crate::properties::timeline::selected_constraint(t, &projection)
+        {
+            let owner = owner.downgrade();
+            let frame = state.editor.animation().map_or(0., |a| a.edit_time) * projection.fps;
+            let clip = doc
+                .skeletal_document()
+                .motion(&projection.clip_id)
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            root.child(
+                Button::new("timeline-locate-constraint")
+                    .small()
+                    .label(format!(
+                        "{clip} · {} {:.0} · {}",
+                        t!("timeline.frame"),
+                        frame,
+                        t!("skeletal.locate_modeling")
+                    ))
+                    .on_click(move |_, win, cx| {
+                        _ = owner.update(cx, |v, cx| {
+                            if v.editor.active_id() != Some(document) {
+                                return;
+                            }
+                            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, win, cx);
+                            let result = v.inspect_authoring_object(
+                                document,
+                                zipzi_editor_core::ObjectRef::new(
+                                    zipzi_editor_core::ObjectKind::RigConstraint,
+                                    &id,
+                                ),
+                                false,
+                                win,
+                                cx,
+                            );
+                            v.complete_edit(result, cx);
+                        });
+                    }),
+            )
+        } else {
+            root
+        };
         if !self
             .target
             .as_ref()

@@ -99,6 +99,34 @@ impl Commands<'_> {
                     value,
                 } => workspace
                     .write_bone_key(document, &bone, channel, &track_id, &key_id, time, value)?,
+                E::WriteConstraintKey {
+                    constraint,
+                    channel,
+                    track_id,
+                    key_id,
+                    time,
+                    value,
+                } => workspace.write_constraint_key(
+                    document,
+                    &constraint,
+                    channel,
+                    &track_id,
+                    &key_id,
+                    time,
+                    value,
+                )?,
+                E::InsertPhysicsReset {
+                    constraint,
+                    track_id,
+                    key_id,
+                    time,
+                } => workspace.insert_physics_reset(
+                    document,
+                    &constraint,
+                    &track_id,
+                    &key_id,
+                    time,
+                )?,
                 E::WriteMeshDeformKey {
                     mesh,
                     vertex_id,

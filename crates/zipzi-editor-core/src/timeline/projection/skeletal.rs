@@ -14,8 +14,7 @@ impl TimelineKey {
     }
 }
 
-fn bone_curve_range(curve: &ScalarCurve, channel: BoneChannel) -> (f32, f32) {
-    let neutral = channel.neutral();
+fn scalar_curve_range(curve: &ScalarCurve, neutral: f32) -> (f32, f32) {
     let mut range = (
         neutral.min(curve.initial.value),
         neutral.max(curve.initial.value),
@@ -65,9 +64,9 @@ impl TimelineProjection {
             {
                 continue;
             }
-            let Channel::Bone(bone_channel) = track.channel else {
+            if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
                 return None;
-            };
+            }
             let existing = self.tracks.get(&track.id)?;
             if !existing.has_key_layout(track.keys().map(|(id, point)| (id, point.time))) {
                 return None;
@@ -81,8 +80,12 @@ impl TimelineProjection {
                 key.set_bone_segment(segment);
             }
             changed.bone_curve = Some(track.curve.clone());
-            let range = Some(bone_curve_range(&track.curve, bone_channel));
             let index = self.channel_index(&existing.channel)?;
+            let neutral = match track.channel {
+                Channel::Bone(c) => c.neutral(),
+                _ => self.channels[index].default_value,
+            };
+            let range = Some(scalar_curve_range(&track.curve, neutral));
             if self.channels[index].curve_range != range {
                 Arc::make_mut(&mut self.channels)
                     .update(index, |channel| channel.curve_range = range);
@@ -170,7 +173,8 @@ impl TimelineProjection {
                     ),
                     runtime_id: String::new(),
                     range: None,
-                    curve_range: track.map(|track| bone_curve_range(&track.curve, channel)),
+                    curve_range: track
+                        .map(|track| scalar_curve_range(&track.curve, channel.neutral())),
                     default_value: channel.value(bone.setup),
                     tracks: track.into_iter().map(|track| track.id.clone()).collect(),
                     editable: self.editable
@@ -195,7 +199,92 @@ impl TimelineProjection {
                 }
             }
         }
+        let mut authored = std::collections::HashSet::new();
+        let mut constraint_tracks = HashMap::new();
+        let mut resets = HashMap::new();
+        for &track in &rows {
+            match track {
+                MotionTrackView::Scalar(s) => {
+                    if let Channel::Constraint(c) = s.channel {
+                        constraint_tracks.insert((s.target.as_str(), c), s);
+                    }
+                }
+                MotionTrackView::PhysicsReset(id, t) => {
+                    resets.insert(id, t);
+                }
+                _ => {}
+            }
+        }
+        for c in &rig.constraints {
+            let editable = self.editable
+                && !model.editor_state().get(&self.clip_id).locked
+                && !model.editor_state().get(&c.id).locked;
+            for (component, default_value) in c.setup_channels() {
+                let t = constraint_tracks.get(&(c.id.as_str(), component)).copied();
+                let id = TimelineChannelId::Constraint {
+                    id: c.id.clone(),
+                    channel: component,
+                };
+                let channel = TimelineChannel {
+                    id: id.clone(),
+                    name: format!("{} · {component:?}", c.name),
+                    runtime_id: String::new(),
+                    range: None,
+                    curve_range: t.map(|t| scalar_curve_range(&t.curve, default_value)),
+                    default_value,
+                    tracks: t.into_iter().map(|t| t.id.clone()).collect(),
+                    editable: editable && t.is_none_or(|t| !model.editor_state().get(&t.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(t) = t {
+                    authored.insert(t.id.as_str());
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &t.id,
+                        true,
+                        Some(t.curve.clone()),
+                        t.keys().map(|(id, p)| (id, p.time, p.value)),
+                    );
+                } else {
+                    self.push_channel(channel);
+                    self.append_channel(&id, 1);
+                }
+            }
+            if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)) {
+                let t = resets.get(c.id.as_str()).copied();
+                let id = TimelineChannelId::PhysicsReset(c.id.clone());
+                let channel = TimelineChannel {
+                    id: id.clone(),
+                    name: format!("{} · Physics reset", c.name),
+                    runtime_id: String::new(),
+                    range: None,
+                    curve_range: None,
+                    default_value: 0.,
+                    tracks: t.into_iter().map(|t| t.id.clone()).collect(),
+                    editable: editable && t.is_none_or(|t| !model.editor_state().get(&t.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(t) = t {
+                    authored.insert(t.id.as_str());
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &t.id,
+                        false,
+                        None,
+                        t.keys.iter().map(|k| (k.id.as_str(), k.time, 0.)),
+                    );
+                } else {
+                    self.push_channel(channel);
+                    self.append_channel(&id, 1);
+                }
+            }
+        }
         for track in rows {
+            if authored.contains(track.id()) {
+                continue;
+            }
             let mut keys = track.keys().peekable();
             if keys.peek().is_none() {
                 continue;

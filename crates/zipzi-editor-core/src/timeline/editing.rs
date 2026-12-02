@@ -584,6 +584,30 @@ impl TimelineEdit {
             || timeline_time(self.local_time, projection.fps, snap),
             |key| Ok(key.time as f32),
         )?;
+        match channel_id {
+            TimelineChannelId::Constraint { id, channel } => {
+                curves.push(MotionCurveEdit::WriteConstraintKey {
+                    constraint: id.clone(),
+                    channel: *channel,
+                    track_id: self.track_id.clone(),
+                    key_id: self.key_id.clone(),
+                    time,
+                    value,
+                });
+                return Ok(());
+            }
+            TimelineChannelId::PhysicsReset(id) => {
+                ensure!(value.is_none(), "A physics reset has no scalar value");
+                curves.push(MotionCurveEdit::InsertPhysicsReset {
+                    constraint: id.clone(),
+                    track_id: self.track_id.clone(),
+                    key_id: self.key_id.clone(),
+                    time,
+                });
+                return Ok(());
+            }
+            _ => {}
+        }
         if let TimelineChannelId::Bone {
             bone_id,
             channel: component,

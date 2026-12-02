@@ -748,6 +748,17 @@ impl TimelineProjection {
                     );
                     return Ok(component.compose(self.bone_base(channel, time as f32)?, sampled));
                 }
+                if matches!(channel.id, TimelineChannelId::Constraint { .. }) {
+                    let curve = self.tracks[id]
+                        .bone_curve
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!("Missing constraint curve"))?;
+                    return Ok(zipzi_animation::skeletal::sample_scalar_curve(
+                        curve,
+                        time as f32,
+                        channel.default_value,
+                    ));
+                }
                 let curve = self.tracks[id]
                     .curve
                     .as_ref()
