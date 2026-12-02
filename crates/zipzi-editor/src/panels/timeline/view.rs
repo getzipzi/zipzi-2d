@@ -130,7 +130,6 @@ impl crate::docking::header::PanelHeader for Timeline {
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.sync(window, cx);
-        let toolbar = self.toolbar(window, cx);
         let owner = self.owner.upgrade();
         let has_constraints = owner
             .as_ref()
@@ -224,6 +223,7 @@ impl crate::docking::header::PanelHeader for Timeline {
                 }
                 menu
             });
+        let toolbar = self.toolbar(has_constraints.then(|| add.into_any_element()), window, cx);
         self.interactive_frame(
             div()
                 .id("timeline-header")
@@ -236,7 +236,6 @@ impl crate::docking::header::PanelHeader for Timeline {
                 .key_context("ZipziTimeline"),
             cx,
         )
-        .when(has_constraints, |header| header.child(add))
         .child(toolbar)
         .into_any_element()
     }

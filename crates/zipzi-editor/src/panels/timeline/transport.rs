@@ -3,7 +3,12 @@ use gpui_kit::component::Icon;
 use zipzi_editor_core::CommandId;
 
 impl Timeline {
-    pub(super) fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn toolbar(
+        &mut self,
+        add_channel: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let allowed = self.allowed(window, cx);
         let owner = self.owner.upgrade().unwrap();
         let view = owner.read(cx);
@@ -259,6 +264,7 @@ impl Timeline {
             .flex()
             .items_center()
             .gap(compact::rem(6.))
+            .children(add_channel)
             .when(!self.header_compact, |left| {
                 left.child(
                     div()

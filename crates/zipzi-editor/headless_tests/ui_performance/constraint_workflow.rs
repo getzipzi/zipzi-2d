@@ -397,6 +397,9 @@ fn menu(h: &Harness, solver: usize, cx: &mut TestAppContext) {
     cx.update_window(h.window, |_, w, cx| {
         w.click("constraints-create", cx);
         w.render_frame(cx);
+        let row = w.within("popup-menu").find(solver).bounds();
+        let expected = crate::ui::compact::scaled(20., cx);
+        assert!((row.size.height - expected).abs() <= px(0.5));
         w.within("popup-menu").click(solver, cx);
         w.render_frame(cx);
         assert!(w.try_find("constraint-draft").is_none());
@@ -1674,6 +1677,9 @@ fn constraint_workflow_adds_timeline_channel_from_toolbar_and_locates_modeling(
     .unwrap();
     show(&h, PanelKind::AnimationTimeline, cx);
     cx.update_window(h.window, |_, w, cx| {
+        let header = w.find("timeline-header").bounds();
+        let toolbar = w.find("timeline-toolbar").bounds();
+        assert!(toolbar.right() <= header.right() + px(1.));
         w.click("timeline-add-constraint-channel", cx);
         w.within("popup-menu").hover(0usize, cx);
         w.within("submenu").within("popup-menu").click(0usize, cx);
