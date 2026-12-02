@@ -56,6 +56,37 @@ impl ViewportSurface {
             .read(cx)
             .modeling_frame_for(canvas.read(cx).viewport)
             .map(|f| f.canvas.clone());
+        if let Some(draft) = owner.read(cx).constraint_draft() {
+            let Some(frame) = frame else { return menu };
+            let Some(context) = crate::authoring::AuthoringContext::capture(&owner.read(cx).editor)
+            else {
+                return menu;
+            };
+            let draft_id = draft.id().to_owned();
+            let candidates = owner
+                .read(cx)
+                .editor
+                .constraint_pick_objects(point, frame.version);
+            for object in candidates {
+                let owner = menu_owner.clone();
+                let draft_id = draft_id.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(frame.geometry.index.name(&object).to_owned()).on_click(
+                        move |_, _, cx| {
+                            _ = owner.update(cx, |view, cx| {
+                                if crate::authoring::AuthoringContext::capture(&view.editor)
+                                    == Some(context)
+                                    && view.constraint_draft().is_some_and(|d| d.id() == draft_id)
+                                {
+                                    view.pick_constraint_object(Some(&object), None, cx);
+                                }
+                            });
+                        },
+                    ),
+                );
+            }
+            return menu;
+        }
         if let Some(frame) = &frame {
             owner.update(cx, |view, cx| {
                 if !view.modal
@@ -168,6 +199,27 @@ impl ViewportSurface {
                     }),
                 )
                 .separator();
+        }
+        if state.constraint_draft().is_none()
+            && let Some(hit) = candidates
+                .iter()
+                .find(|hit| hit.object.kind == ObjectKind::Bone)
+            && let Some(context) = crate::authoring::AuthoringContext::capture(&state.editor)
+        {
+            let selected = &state.editor.document().unwrap().context().selections;
+            let selection = if selected.contains(&hit.object) {
+                selected.clone()
+            } else {
+                vec![hit.object.clone()]
+            };
+            menu = crate::authoring::constraints::add_constraint_submenu(
+                menu,
+                owner.downgrade(),
+                context,
+                selection,
+                window,
+                cx,
+            );
         }
         if candidates.is_empty() {
             menu = menu.item(PopupMenuItem::new(t!("editor.no_canvas_objects")).disabled(true));

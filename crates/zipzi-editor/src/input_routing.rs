@@ -53,6 +53,25 @@ impl EditorView {
             return;
         }
         let snapshot = self.collect_key_facts(event, window, cx);
+        if self.constraint_draft().is_some()
+            && !snapshot.facts.focus.blocked
+            && !snapshot.facts.focus.text_focused
+            && !event.prefer_character_input
+        {
+            match event.keystroke.key.as_str() {
+                "escape" => {
+                    self.cancel_constraint(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" => {
+                    self.constraint_next(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
         // Canvas nudges must not consume text caret movement, tree navigation,
         // timeline stepping, modal input or an active pointer capture.
         if !snapshot.facts.focus.blocked

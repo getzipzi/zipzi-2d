@@ -126,6 +126,16 @@ pub(super) fn creation_menu(
                 }),
         );
     }
+    if hierarchy == HierarchyKind::Bone {
+        menu = crate::authoring::constraints::add_constraint_submenu(
+            menu,
+            owner.downgrade(),
+            context,
+            selection,
+            window,
+            cx,
+        );
+    }
     menu
 }
 

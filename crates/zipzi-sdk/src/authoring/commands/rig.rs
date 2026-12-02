@@ -120,6 +120,10 @@ impl Commands<'_> {
             RigEdit::AddMeshToSlot { mesh, slot, skin } => {
                 this.add_mesh_to_slot(&mesh, &slot, skin.as_deref())
             }
+            RigEdit::CreateConstraint { mut constraint } => {
+                constraint.name = rig_name(&constraint.name)?;
+                this.builder.create_skeletal_constraint(constraint)
+            }
             RigEdit::PutConstraint { constraint } => {
                 this.builder.replace_skeletal_constraint(constraint)
             }

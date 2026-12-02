@@ -616,11 +616,17 @@ impl Render for HierarchyTreePanel {
                     .editor
                     .document()
                     .and_then(|d| d.context().selection.clone()),
-                state
-                    .editor
-                    .document()
-                    .map(|d| d.context().selections.clone())
-                    .unwrap_or_default(),
+                if self.kind == HierarchyKind::Bone
+                    && let Some(draft) = state.constraint_draft()
+                {
+                    draft.highlighted_objects()
+                } else {
+                    state
+                        .editor
+                        .document()
+                        .map(|d| d.context().selections.clone())
+                        .unwrap_or_default()
+                },
                 state.modal || state.editor.is_busy(),
                 state.mesh_thumbnails.clone(),
             )

@@ -9,6 +9,49 @@ use zipzi_core::state::DocumentState;
 use zipzi_editor_core::CommandId;
 
 impl DocumentPanel {
+    pub(super) fn constraints_toolbar(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use gpui_kit::component::menu::DropdownMenu;
+        let Some(owner) = self.owner.upgrade() else {
+            return Empty.into_any_element();
+        };
+        let dialog = window.has_active_dialog(cx);
+        let view = owner.read(cx);
+        let disabled = view.modal
+            || view.editor.is_busy()
+            || dialog
+            || view.editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling);
+        let owner = self.owner.clone();
+        PanelToolbar::new("constraints-toolbar")
+            .control(
+                new_object_button("constraints-create", disabled)
+                    .tooltip(t!("skeletal.add_constraint"))
+                    .dropdown_menu(move |menu, _, cx| {
+                        let Some(view) = owner.upgrade() else {
+                            return menu;
+                        };
+                        let view = view.read(cx);
+                        let Some(context) =
+                            crate::authoring::AuthoringContext::capture(&view.editor)
+                        else {
+                            return menu;
+                        };
+                        let selection =
+                            view.editor.document().unwrap().context().selections.clone();
+                        crate::authoring::constraints::constraint_menu(
+                            menu,
+                            owner.clone(),
+                            context,
+                            selection,
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn skins_toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(owner) = self.owner.upgrade() else {
             return Empty.into_any_element();

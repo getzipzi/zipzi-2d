@@ -792,6 +792,81 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
 }
 
 #[test]
+fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
+    use zipzi_core::skeleton::{Bone, ConstraintKind, RigConstraint};
+    use zipzi_sdk::RigEdit;
+
+    let mut sdk = session();
+    let constraint = |n, target, bones: &[u32]| RigConstraint {
+        id: id(n),
+        name: format!("IK {n}"),
+        kind: ConstraintKind::Ik {
+            scale_y: Default::default(),
+        },
+        target: id(target),
+        bones: bones.iter().map(|n| id(*n)).collect(),
+        skin_required: false,
+        globals: Vec::new(),
+        setup: Default::default(),
+        legacy_spine_42: false,
+    };
+    let create = |constraint| RigEdit::CreateConstraint { constraint };
+    let (_, change) = crate::support::prepared(&sdk, |cmd| {
+        cmd.create_part(Part {
+            id: id(4),
+            runtime_id: "actor".into(),
+            name: "Actor".into(),
+            ..Default::default()
+        })?;
+        for (n, parent) in [(30, None), (31, Some(30)), (32, None)] {
+            cmd.create_bone(
+                id(4).into(),
+                Bone {
+                    id: id(n),
+                    name: format!("Bone {n}"),
+                    parent_id: parent.map(id),
+                    length: 5.,
+                    setup: Default::default(),
+                    inherit: Default::default(),
+                },
+            )?;
+        }
+        cmd.edit_rig(create(constraint(40, 32, &[30, 31])))
+    })
+    .unwrap();
+    sdk.publish(change).unwrap();
+    for (c, code) in [
+        (constraint(40, 32, &[30]), "DUPLICATE_ID"),
+        (constraint(41, 31, &[30]), "INVALID_CONSTRAINT"),
+        (constraint(41, 32, &[31, 30]), "INVALID_CONSTRAINT"),
+        (constraint(41, 32, &[30, 30]), "INVALID_CONSTRAINT"),
+        (constraint(41, 32, &[]), "INVALID_CONSTRAINT"),
+    ] {
+        let before = sdk.snapshot().content_id();
+        let error = crate::support::prepared(&sdk, |cmd| cmd.edit_rig(create(c))).unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(before, sdk.snapshot().content_id());
+    }
+    let (_, change) =
+        crate::support::prepared(&sdk, |cmd| cmd.edit_rig(create(constraint(41, 32, &[31]))))
+            .unwrap();
+    sdk.publish(change).unwrap();
+    let reopened = crate::support::roundtrip(sdk.snapshot());
+    assert_eq!(
+        reopened.document().skeletal_constraint_order(),
+        [id(40), id(41)]
+    );
+    assert_eq!(reopened.document().rig(), sdk.snapshot().document().rig());
+    sdk.undo(sdk.version()).unwrap();
+    assert_eq!(
+        sdk.snapshot().document().skeletal_constraint_order(),
+        [id(40)]
+    );
+    sdk.redo(sdk.version()).unwrap();
+    assert_eq!(sdk.snapshot().document().rig(), reopened.document().rig());
+}
+
+#[test]
 fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
     use zipzi_core::skeleton::{Bone, ControlKind, ControlShape};
     use zipzi_core::state::{RecordChange, RecordDomain, RecordWrite, RootDomain};

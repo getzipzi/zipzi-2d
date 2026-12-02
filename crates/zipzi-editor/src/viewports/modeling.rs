@@ -61,9 +61,16 @@ impl ModelingViewport {
             );
         }
         let overlay = benchmark::parameter_overlay::capture(1, || {
-            owner
-                .editor
-                .overlay_for_frame(frame.map(|f| f.canvas.version))
+            if let Some(draft) = owner.constraint_draft()
+                && let Some(frame) =
+                    frame.filter(|f| owner.editor.has_presented_frame(Some(f.canvas.version)))
+            {
+                draft.overlay(owner.editor.document().unwrap(), &frame.canvas)
+            } else {
+                owner
+                    .editor
+                    .overlay_for_frame(frame.map(|f| f.canvas.version))
+            }
         });
         SurfaceContent {
             image: frame.map(|f| (f.image.clone(), f.canvas.transform.metrics)),
@@ -256,6 +263,17 @@ impl ViewportSurface {
                     // Layout can deliver hover/leave callbacks before the first
                     // image arrives. There is no document edit to reconcile.
                     owner.redraw_canvas(cx);
+                }
+                return;
+            }
+            if owner.constraint_draft().is_some() {
+                if let CanvasInput::Down { point, .. } = input
+                    && let Some(frame) = owner.editor.displayed_modeling_frame(binding)
+                {
+                    let at = frame.transform.to_model(point);
+                    let candidates = owner.editor.constraint_pick_objects(point, frame.version);
+                    let object = candidates.first();
+                    owner.pick_constraint_object(object, Some([at.x.into(), at.y.into()]), cx);
                 }
                 return;
             }

@@ -22218,6 +22218,24 @@
           "form": "record",
           "name": "add_mesh_to_slot",
           "rust_name": "AddMeshToSlot"
+        },
+        {
+          "doc": "Append a new constraint after the existing solvers.",
+          "fields": [
+            {
+              "doc": "Complete setup and new stable identity of the constraint.",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "ref",
+                "name": "RigConstraint"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_constraint",
+          "rust_name": "CreateConstraint"
         }
       ]
     },

@@ -8,6 +8,7 @@ pub(crate) mod animation;
 mod availability;
 pub(crate) mod binding;
 pub(crate) mod business;
+pub(crate) mod constraints;
 mod presentation;
 pub(crate) mod texture;
 pub(crate) use availability::{authoring_error, error_code};

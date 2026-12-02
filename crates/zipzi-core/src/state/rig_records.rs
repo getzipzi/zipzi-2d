@@ -99,6 +99,56 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    pub fn create_skeletal_constraint(&mut self, constraint: RigConstraint) -> Result<(), Status> {
+        self.write(|this| {
+            use crate::skeleton::ConstraintKind;
+            this.check_new_id(&constraint.id)?;
+            let invalid = || Status::error("INVALID_CONSTRAINT", &constraint.name);
+            let bones: HashSet<_> = constraint.bones.iter().collect();
+            if bones.is_empty() || bones.len() != constraint.bones.len() {
+                return Err(invalid());
+            }
+            for id in &constraint.bones {
+                this.bone(id).ok_or_else(invalid)?;
+                this.authoring_unlocked(id)?;
+            }
+            this.authoring_unlocked(&constraint.target)?;
+            match &constraint.kind {
+                ConstraintKind::Ik { .. } => {
+                    if constraint.bones.len() > 2
+                        || (constraint.bones.len() == 2
+                            && this
+                                .bone(&constraint.bones[1])
+                                .and_then(|b| b.parent_id.as_ref())
+                                != constraint.bones.first())
+                    {
+                        return Err(invalid());
+                    }
+                    let mut target = Some(this.bone(&constraint.target).ok_or_else(invalid)?);
+                    while let Some(bone) = target {
+                        if bones.contains(&bone.id) {
+                            return Err(invalid());
+                        }
+                        target = bone.parent_id.as_ref().and_then(|id| this.bone(id));
+                    }
+                }
+                ConstraintKind::Physics(_)
+                    if constraint.bones.as_slice() != std::slice::from_ref(&constraint.target) =>
+                {
+                    return Err(invalid())
+                }
+                ConstraintKind::Path { .. } => {
+                    this.slot(&constraint.target).ok_or_else(invalid)?;
+                }
+                _ => {
+                    this.bone(&constraint.target).ok_or_else(invalid)?;
+                }
+            }
+            this.put_skeletal_constraint(constraint);
+            Ok(())
+        })
+    }
+
     pub fn replace_skeletal_constraint(&mut self, constraint: RigConstraint) -> Result<(), Status> {
         self.write(|this| {
             let previous = this

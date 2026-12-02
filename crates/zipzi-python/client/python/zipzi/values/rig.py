@@ -625,6 +625,16 @@ class RigEditAddMeshToSlot(RigEdit):
     slot: str
     skin: str | None = None
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditCreateConstraint(RigEdit):
+    """Append a new constraint after the existing solvers.
+
+    Fields:
+    constraint: Complete setup and new stable identity of the constraint.
+    """
+    _variant = 'create_constraint'
+    constraint: RigConstraint
+
 class ScaleYMode(StrEnum):
     """Response of the Y scale to constrained stretching along X.
     """
@@ -823,9 +833,9 @@ __all__ = [
     'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
     'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
     'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
-    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'ScaleYMode',
-    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
-    'TransformProperty',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
+    'ScaleYMode', 'SequenceFrame', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
+    'TransformMapping', 'TransformProperty',
 ]

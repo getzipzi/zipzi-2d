@@ -176,4 +176,9 @@ pub enum RigEdit {
         #[serde(default)]
         skin: Option<String>,
     },
+    /// Append a new constraint after the existing solvers.
+    CreateConstraint {
+        /// Complete setup and new stable identity of the constraint.
+        constraint: crate::skeleton::RigConstraint,
+    },
 }

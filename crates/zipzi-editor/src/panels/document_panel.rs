@@ -576,6 +576,7 @@ impl crate::docking::header::PanelHeader for DocumentPanel {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.kind {
             PanelKind::Skins => self.skins_toolbar(window, cx),
+            PanelKind::Constraints => self.constraints_toolbar(window, cx),
             PanelKind::Resources => self.texture_toolbar(window, cx),
             _ => Empty.into_any_element(),
         }

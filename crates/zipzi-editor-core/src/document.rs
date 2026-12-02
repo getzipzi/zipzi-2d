@@ -220,15 +220,16 @@ pub use authoring::{
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, EditPreview, ExpressionAuthoringCapabilities, ExpressionEntryEditToken,
-    FieldCapture, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, OperationResult,
-    OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
+    FieldCapture, IkControlPosition, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
+    OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
     OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
     PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
     PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
     PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
     ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
-    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType, TextureInfo,
-    TreeDeletionCancellation, TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask,
+    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
+    SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
+    TreeDeletionPlan, TreeDeletionTask,
 };
 mod weight_binding;
 pub(crate) use weight_binding::WeightBindingEdit;

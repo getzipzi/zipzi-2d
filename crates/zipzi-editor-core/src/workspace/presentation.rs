@@ -159,6 +159,39 @@ impl Editor {
             &session.document().object_state_index(),
         )
     }
+    /// The constraint picker displays the visible skeleton independently of the posing tool.
+    pub fn constraint_pick_objects(
+        &self,
+        point: crate::ViewportPoint,
+        version: FrameVersion,
+    ) -> Vec<crate::ObjectRef> {
+        if !self.has_presented_frame(Some(version)) {
+            return vec![];
+        }
+        let frame = self.displayed_modeling_frame(version.binding).unwrap();
+        let locks = self.document().unwrap().object_state_index();
+        let mut bones: Vec<_> = frame
+            .geometry
+            .skeleton
+            .hits(
+                point,
+                frame.transform,
+                &locks,
+                |o| frame.geometry.in_isolation_scope(o),
+                true,
+            )
+            .map(|(b, ..)| b.object.clone())
+            .collect();
+        if bones.is_empty() {
+            bones.extend(
+                self.pick_candidates(point, Some(version))
+                    .into_iter()
+                    .map(|hit| hit.object),
+            );
+        }
+        bones
+    }
+
     pub fn preview_if_needed(&mut self) -> Result<Option<EditorPreview>> {
         let Some(binding) = self
             .primary_viewport_binding()

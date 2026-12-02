@@ -67,6 +67,7 @@ struct EditorView {
     modal: bool,
     welcome: Option<Entity<ui::welcome::WelcomePanel>>,
     welcome_pending: bool,
+    constraint_draft: Option<authoring::constraints::ConstraintDraft>,
     dialog_property_preview: Option<zipzi_editor_core::PropertyEditToken>,
     exit_on_window_close: bool,
     focused_viewport: Option<zipzi_editor_core::ViewportId>,
@@ -150,6 +151,7 @@ impl EditorView {
             welcome: None,
             welcome_pending: true,
             dialog_property_preview: None,
+            constraint_draft: None,
             exit_on_window_close: false,
             focused_viewport: None,
             frozen_frames: Default::default(),
@@ -354,6 +356,13 @@ impl EditorView {
     }
 
     fn redraw_for_input(&mut self, input: u64, cx: &mut Context<Self>) {
+        if self.constraint_draft.is_some() && self.constraint_draft().is_none() {
+            self.constraint_draft = None;
+            if let Some(dock) = &self.dock {
+                App::notify(cx, dock.properties.entity_id());
+                App::notify(cx, dock.bone_tree.entity_id());
+            }
+        }
         if let Some(document) = self.editor.document() {
             use zipzi_runtime::editor_context::EditorContextProvider;
             let session = document.runtime_session_id();

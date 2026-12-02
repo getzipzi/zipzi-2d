@@ -122,7 +122,11 @@ impl DockWorkspace {
             &animation_inspectors[&PanelKind::AnimationPose],
             cx,
         );
-        for kind in [PanelKind::Resources, PanelKind::Skins] {
+        for kind in [
+            PanelKind::Resources,
+            PanelKind::Skins,
+            PanelKind::Constraints,
+        ] {
             header::register(&mut headers, &document_panels[&kind], cx);
         }
         let headers = Rc::new(headers);

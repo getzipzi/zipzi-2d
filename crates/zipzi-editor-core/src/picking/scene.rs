@@ -37,14 +37,21 @@ impl CanvasSkeleton {
         model: &zipzi_core::state::DocumentState,
         frame: &zipzi_core::DrawableFrame,
     ) -> Self {
-        let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
-            return Self::default();
-        };
         let inputs: HashMap<_, _> = frame
             .parameters
             .iter()
             .map(|p| (p.id.as_str(), p.requested))
             .collect();
+        Self::for_parameters(model, |id| inputs.get(id).copied())
+    }
+
+    pub(crate) fn for_parameters(
+        model: &zipzi_core::state::DocumentState,
+        value: impl Fn(&str) -> Option<f32>,
+    ) -> Self {
+        let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
+            return Self::default();
+        };
         let sampled = model.scene_binding_order().iter().any(|id| {
             matches!(
                 model.scene_binding(id).map(|binding| &binding.track),
@@ -52,7 +59,7 @@ impl CanvasSkeleton {
             )
         });
         let locals = sampled
-            .then(|| zipzi_core::evaluation::sample_bone_base(model, |id| inputs.get(id).copied()))
+            .then(|| zipzi_core::evaluation::sample_bone_base(model, value))
             .and_then(Result::ok);
         let pose = RigPoseInput {
             locals: locals.as_deref(),

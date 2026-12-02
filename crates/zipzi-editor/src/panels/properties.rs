@@ -817,6 +817,37 @@ impl Render for PropertiesPanel {
         let Some(document) = state.editor.active_id() else {
             return root.into_any_element();
         };
+        if let Some(draft) = state.constraint_draft() {
+            return root
+                .child(crate::authoring::constraints::draft_form(
+                    draft,
+                    doc,
+                    owner.downgrade(),
+                ))
+                .into_any_element();
+        }
+        let root = if let Some(target) = self
+            .target
+            .as_ref()
+            .filter(|t| t.object.kind == zipzi_editor_core::ObjectKind::RigConstraint)
+            && state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
+            && let Some(context) = crate::authoring::AuthoringContext::capture(&state.editor)
+        {
+            let object = target.object.clone();
+            let owner = owner.downgrade();
+            root.child(
+                Button::new("edit-constraint-references")
+                    .small()
+                    .label(t!("skeletal.edit_references"))
+                    .on_click(move |_, window, cx| {
+                        _ = owner.update(cx, |view, cx| {
+                            view.edit_constraint_references(context, &object, window, cx)
+                        });
+                    }),
+            )
+        } else {
+            root
+        };
         if !self
             .target
             .as_ref()

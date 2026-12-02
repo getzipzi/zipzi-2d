@@ -1,8 +1,14 @@
 # 骨骼约束的创建与编辑
 
-2026-12-02 · 交互设计草案，供评审。
+2026-12-02 · 交互设计及实现进度。
 
 在 Modeling 里，作者可以只选前臂，添加 IK，在属性区点「加入父骨」组成双骨链，再点前臂把控制骨放到腕部。也可以打开导入的角色，从骨骼树上找到让手臂弯曲的约束，更换目标或调整权重。本方案覆盖 IK、变换、路径和骨骼物理四类约束，以及它们在 Animation 里的打键入口。
+
+## 已接通的流程
+
+Modeling 的骨骼树创建菜单、骨骼画布右键菜单和约束面板的「＋」都可发起四类约束。属性区保存受控骨名单，树和画布都支持逐骨点击；变换和路径的名单可用上下按钮调序。IK 支持加入父骨、复用目标骨，以及在骨尖或画布空白处新建目标骨。路径约束可在骨骼树拾取已有 Slot 或路径附件。点「创建约束」前可以查看候选骨架，Esc 可取消。已经创建或导入的约束，可在属性区点「编辑受控骨与目标」重新拾取并提交。[创建与拾取](../../crates/zipzi-editor/src/authoring/constraints.rs) · [交互回归](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)
+
+后续阶段包括求解参数的交互编辑、路径绘制和画布路径拾取、物理试摆、约束间排序和删除，以及动画打键。下文保留这些阶段的目标交互。
 
 ## 现有基础
 
@@ -63,7 +69,7 @@ Zipzi 的骨骼树已有创建菜单，树中可选骨骼、Slot 及其控制形
 
 ## SDK 接入与验收
 
-已有的 `RigEdit::PutConstraint` 可按原 ID 和原顺序替换一条约束，足以实现已有约束的属性修改。皮肤成员可通过 `SetSkinActivation` 更新。Modeling 还需支持**创建约束、删除约束和调整求解顺序**。一键建目标骨可把建骨和创建约束放进同一 Draft。Animation 另需约束通道与物理重置键的逐键编辑能力。物理试摆属于编辑器的临时预览，路径从零绘制属于附件创作，都应单独估算。[骨架编辑契约](../../crates/zipzi-contract/src/authoring/rig.rs) · [现有记录写入](../../crates/zipzi-core/src/state/rig_records.rs) · [Python SDK 编辑已有 IK 的回归](../../crates/zipzi-python/tests/observation_cases.py)
+`RigEdit::CreateConstraint` 将新约束追加到求解顺序末尾。`PutConstraint` 按原 ID 和原顺序修改已有约束。新建 IK 目标骨与约束共用同一 Draft，提交后一次撤销即可恢复。皮肤成员可通过 `SetSkinActivation` 更新。Modeling 的 SDK 缺口还有删除约束、调整求解顺序；Animation 还需约束通道与物理重置键的逐键编辑能力。[骨架编辑契约](../../crates/zipzi-contract/src/authoring/rig.rs) · [SDK 创建与持久化回归](../../crates/zipzi-sdk/tests/scene_authoring.rs) · [Python SDK 编辑已有 IK 的回归](../../crates/zipzi-python/tests/observation_cases.py)
 
 | 评审场景 | 应观察到的结果 |
 | --- | --- |

@@ -68,6 +68,13 @@ impl HierarchyTreePanel {
         {
             return;
         }
+        if self.kind == HierarchyKind::Bone && state.constraint_draft().is_some() {
+            owner.update(cx, |view, cx| {
+                view.pick_constraint_object(reference.as_ref(), None, cx)
+            });
+            window.focus(&self.focus, cx);
+            return;
+        }
         let context = state.editor.document().unwrap().context();
         let anchor = self
             .selection
