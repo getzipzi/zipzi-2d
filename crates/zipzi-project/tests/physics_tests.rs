@@ -221,3 +221,71 @@ fn model3_physics_package_roundtrip_and_bad_attachment_rollback() {
     assert_eq!(reopened.document.content_id(), revision);
     std::fs::remove_dir_all(temporary).unwrap();
 }
+
+#[test]
+fn unassigned_output_survives_native_save_and_only_active_outputs_are_published() {
+    use serde_json::Value;
+    use zipzi_core::document::PhysicsTarget;
+    let mut source: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/thirty.physics3.json"
+    ))
+    .unwrap();
+    let outputs = source["PhysicsSettings"][0]["Output"]
+        .as_array_mut()
+        .unwrap();
+    let mut blank = outputs[0].clone();
+    blank["Destination"]["Id"] = "".into();
+    blank["Scale"] = 7.into();
+    outputs.insert(0, blank);
+    source["Meta"]["TotalOutputCount"] = 2.into();
+    let imported = import_physics3(&document(), PHYSICS, &source.to_string()).unwrap();
+    assert_eq!(imported.diagnostics.len(), 1);
+    assert_eq!(imported.diagnostics[0].code, "UNASSIGNED_PHYSICS_OUTPUT");
+    let reopened = roundtrip(&imported.candidate);
+    let asset = reopened.physics().as_deref().unwrap();
+    let output = &asset.data.settings[0].outputs[0];
+    assert!(
+        matches!(&output.destination, PhysicsTarget::Unresolved { runtime_id } if runtime_id.is_empty())
+    );
+    assert_eq!(output.scale, 7.);
+    assert_eq!(
+        reopened
+            .physics_projection()
+            .unwrap()
+            .unwrap()
+            .disabled
+            .len(),
+        1
+    );
+    let encoded = export_physics3(&reopened).unwrap().unwrap();
+    let published: Value = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(published["Meta"]["TotalOutputCount"], 1);
+    let outputs = |data: &Value| {
+        serde_json::from_value::<Vec<zipzi_live2d::physics3::PhysicsOutput>>(
+            data["PhysicsSettings"][0]["Output"].clone(),
+        )
+        .unwrap()
+    };
+    assert_eq!(outputs(&published), outputs(&source)[1..]);
+    let reimport = import_physics3(&document(), PHYSICS, &encoded).unwrap();
+    assert!(reimport.diagnostics.is_empty());
+    assert_eq!(
+        export_physics3(&reimport.candidate).unwrap().unwrap(),
+        encoded
+    );
+
+    source["PhysicsSettings"][0]["Output"][1]["Destination"]["Id"] = "Missing".into();
+    let missing = import_physics3(&document(), PHYSICS, &source.to_string()).unwrap();
+    assert_eq!(
+        export_physics3(&missing.candidate).unwrap_err().code,
+        "UNRESOLVED_PARAMETER"
+    );
+    source["PhysicsSettings"][0]["Input"][0]["Source"]["Id"] = "".into();
+    assert_eq!(
+        import_physics3(&document(), PHYSICS, &source.to_string())
+            .err()
+            .unwrap()
+            .code,
+        "INVALID_INPUT_TARGET"
+    );
+}

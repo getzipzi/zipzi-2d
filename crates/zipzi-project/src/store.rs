@@ -64,7 +64,15 @@ impl ProjectResult {
         }
     }
 
+    /// Imported sidecars can retain an ID absent from the MOC. Such a
+    /// diagnostic describes the binding, while the file itself is available.
     pub fn resources_complete(&self) -> bool {
-        self.diagnostics.is_empty()
+        self.status.is_ok()
+            && self.diagnostics.iter().all(|item| {
+                matches!(
+                    item.code.as_str(),
+                    "UNRESOLVED_PARAMETER" | "UNRESOLVED_PART" | "UNASSIGNED_PHYSICS_OUTPUT"
+                )
+            })
     }
 }

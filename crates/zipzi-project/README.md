@@ -21,6 +21,13 @@ a layered raster snapshot of the default parameter pose from captured resources,
 using the document export bounds and atomic file replacement. Project no longer contains
 DocumentSession or DocumentStore; the caller decides when to publish an import.
 
+Model3 import keeps diagnostics for sidecar IDs absent from the MOC. A loaded
+sidecar with a virtual parameter or Part ID counts as a complete resource.
+Runtime packages preserve those IDs in expression and motion tracks and in CDI
+Part labels. Physics outputs imported with an empty destination stay editable
+in native projects. Runtime export lists their native IDs in
+`unassigned_physics_outputs` in the report and emits the assigned channels.
+
 Focused checks:
 
 ```sh

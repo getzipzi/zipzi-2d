@@ -474,3 +474,88 @@ fn sound_userdata_and_motion_sync_are_managed_after_source_is_removed() {
     assert_eq!(failure.code, "MISSING_PACKAGE_ATTACHMENT");
     std::fs::remove_dir_all(temporary).unwrap();
 }
+
+#[test]
+fn runtime_package_retains_virtual_expression_motion_and_display_ids() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/external_v50");
+    for name in ["model.moc3", "texture_00.png"] {
+        fs::copy(fixture.join(name), root.join(name)).unwrap();
+    }
+    let expression = serde_json::json!({"Type":"Live2D Expression","Parameters":[
+        {"Id":"ParamVirtual","Value":0.5,"Blend":"Multiply","Note":"keep"}
+    ]});
+    let cdi = serde_json::json!({"Version":3,"Parts":[{"Id":"UnusedSketch","Name":"Sketch"}]});
+    let mut motion: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/minimal.motion3.json"
+    ))
+    .unwrap();
+    motion["Curves"][1]["Id"] = "ParamVirtual".into();
+    let refs = serde_json::json!({"Moc":"model.moc3","Textures":["texture_00.png"],
+        "DisplayInfo":"source.cdi3.json","Motions":{"Idle":[{"File":"idle.motion3.json"}]},
+        "Expressions":[{"Name":"Smile","File":"smile.exp3.json"}]});
+    let mut path = root.join("source.model3.json");
+    for (name, value) in [
+        ("smile.exp3.json", &expression),
+        ("source.cdi3.json", &cdi),
+        ("idle.motion3.json", &motion),
+    ] {
+        fs::write(root.join(name), value.to_string()).unwrap();
+    }
+    fs::write(
+        &path,
+        serde_json::json!({"Version":3,"FileReferences":refs}).to_string(),
+    )
+    .unwrap();
+    let importer = ProjectImporter::default();
+    for generation in 1..=3 {
+        let (result, model, _) = importer.import_model3(&path);
+        assert!(result.resources_complete(), "{result:?}");
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "UNRESOLVED_PARAMETER"));
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "UNRESOLVED_PART"));
+        let model = model.unwrap();
+        assert!(model
+            .document
+            .parameter_by_runtime_id("ParamVirtual")
+            .is_none());
+        let out = root.join(format!("round-{generation}"));
+        TransferSnapshot::new(model.document, model.resources, model.protected_paths)
+            .unwrap()
+            .publish(TransferFormat::Runtime, &out)
+            .unwrap();
+        let read = |name: &str| {
+            serde_json::from_slice::<Value>(&fs::read(out.join(name)).unwrap()).unwrap()
+        };
+        let published = read("model.model3.json");
+        let files = &published["FileReferences"];
+        assert_eq!(
+            read(files["DisplayInfo"].as_str().unwrap())["Parts"],
+            cdi["Parts"]
+        );
+        assert_eq!(
+            read(files["Expressions"][0]["File"].as_str().unwrap())["Parameters"],
+            expression["Parameters"]
+        );
+        let published_motion = read(files["Motions"]["Idle"][0]["File"].as_str().unwrap());
+        let virtual_curve = published_motion["Curves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["Id"] == "ParamVirtual")
+            .unwrap();
+        assert_eq!(virtual_curve["Target"], "Parameter");
+        let segments =
+            |curve: &Value| serde_json::from_value::<Vec<f32>>(curve["Segments"].clone()).unwrap();
+        assert_eq!(segments(virtual_curve), segments(&motion["Curves"][1]));
+        path = out.join("model.model3.json");
+    }
+}

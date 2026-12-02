@@ -1,10 +1,7 @@
 //! Immutable, inspectable package bytes and references, prepared before publication.
 use super::{validate_package_paths, RuntimeValidation};
 
-use crate::{
-    export_cdi3, export_expression3, export_motion3_with_summary, export_physics3, export_pose3,
-    MotionExportLimits,
-};
+use crate::{export_cdi3, export_motion3_with_summary, export_pose3, MotionExportLimits};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -304,9 +301,12 @@ pub fn build_export_plan_with(
     let mut expressions = Vec::new();
     for id in doc.expression_order() {
         let asset = doc.expression(id).expect("ordered expression exists");
-        let content = export_expression3(doc, id).map_err(|error| {
-            Status::error(error.code, format!("{}: {}", error.path, error.message))
-        })?;
+        let content = crate::expression::export_expression_entries(
+            doc,
+            id,
+            crate::expression::ExpressionExport::RuntimePackage,
+        )
+        .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
         expressions.push((
             asset_filename("expressions", &asset.name, id, "exp3.json", &mut used_paths),
             asset.name.clone(),
@@ -339,7 +339,7 @@ pub fn build_export_plan_with(
         .collect();
     let pose = export_pose3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
-    let physics = export_physics3(doc)
+    let (physics, unassigned_physics_outputs) = crate::physics::export_physics_with_omissions(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
     let mut model3: Value = serde_json::from_str(&artifact.model3_json)
         .map_err(|error| Status::error("INVALID_MODEL3_JSON", error.to_string()))?;
@@ -513,6 +513,7 @@ pub fn build_export_plan_with(
         "motions": motions.iter().map(|(path, name, _)| serde_json::json!({"path": path, "name": name})).collect::<Vec<_>>(),
         "motion_baking": motion_summaries,
         "motion_baking_notices": motion_notices,
+        "unassigned_physics_outputs": unassigned_physics_outputs,
         "moc_version": moc_version,
 
         "package_reference_validation": "passed",

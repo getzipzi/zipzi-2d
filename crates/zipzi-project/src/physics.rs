@@ -86,6 +86,14 @@ pub fn import_physics3(
             );
         }
         for (index, output) in rig.outputs.iter().enumerate() {
+            if output.destination.id.is_empty() {
+                diagnostics.push(PhysicsDiagnostic {
+                    code: "UNASSIGNED_PHYSICS_OUTPUT".into(),
+                    path: format!("$.PhysicsSettings[{rig_index}].Output[{index}].Destination.Id"),
+                    message: "This output has no destination and remains editable. Runtime export skips it.".into(),
+                });
+                continue;
+            }
             bind(
                 document,
                 &mut bindings,
@@ -188,11 +196,18 @@ pub(crate) fn opaque_export_problems(
 }
 
 pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, PhysicsProjectError> {
+    export_physics_with_omissions(document).map(|(json, _)| json)
+}
+
+pub(crate) fn export_physics_with_omissions(
+    document: &DocumentState,
+) -> Result<(Option<String>, Vec<String>), PhysicsProjectError> {
+    let mut unassigned = Vec::new();
     let Some(asset) = document.physics() else {
-        return Ok(None);
+        return Ok((None, unassigned));
     };
     if all_groups_disabled(asset) {
-        return Ok(None);
+        return Ok((None, unassigned));
     }
     if let Some(problem) = opaque_export_problems(document, asset).first() {
         return Err(error(
@@ -208,6 +223,13 @@ pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, Physi
             .map(|v| (&v.id, &v.source))
             .chain(g.outputs.iter().map(|v| (&v.id, &v.destination)))
         {
+            if matches!(target, zipzi_core::document::PhysicsTarget::Unresolved { runtime_id } if runtime_id.is_empty())
+            {
+                // Only imported outputs may carry an empty runtime ID. Draft
+                // (Unspecified) channels and named dangling inputs/outputs still fail.
+                unassigned.push(id.clone());
+                continue;
+            }
             if let Some(reason) = target.disabled_reason() {
                 return Err(error(
                     match reason {
@@ -222,6 +244,10 @@ pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, Physi
             }
         }
     }
+    if !unassigned.is_empty() {
+        let json = export_available_physics3(document)?;
+        return Ok((json, unassigned));
+    }
     let data = asset.data.to_enabled_wire(|t| {
         document
             .parameter(t.parameter_id().expect("validated target"))
@@ -230,7 +256,7 @@ pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, Physi
             .clone()
     });
     encode_physics3(&data)
-        .map(Some)
+        .map(|json| (Some(json), unassigned))
         .map_err(|failure| error(failure.code, failure.path, failure.message))
 }
 

@@ -208,8 +208,10 @@ fn validate_setting(
     }
     for (i, output) in setting.outputs.iter().enumerate() {
         let item = format!("{path}.Output[{i}]");
+        // Cubism files can contain an unassigned output. Retain its settings
+        // on read. Runtime physics requires a concrete destination.
         if output.destination.target != "Parameter"
-            || output.destination.id.is_empty()
+            || (writer && output.destination.id.is_empty())
             || output.destination.id.contains('\0')
         {
             return Err(error(
