@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::compact;
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, Sizable, Size};
 
 impl From<&ConstraintKind> for Solver {
     fn from(kind: &ConstraintKind) -> Self {
@@ -21,26 +21,21 @@ impl Solver {
             Self::Path => include_bytes!("../../../assets/icons/constraint-path.svg"),
             Self::Physics => include_bytes!("../../../assets/icons/constraint-physics.svg"),
         };
-        Icon::default().data(svg).size(compact::rem(16.))
+        Icon::default().data(svg).with_size(Size::Medium)
     }
     pub(super) fn tree_icon(self, target: bool) -> impl IntoElement {
         div()
-            .relative()
-            .size(compact::rem(16.))
-            .child(self.icon().when(target, |i| {
-                i.absolute().top_0().right_0().size(compact::rem(13.))
-            }))
+            .flex()
+            .items_end()
             .when(target, |e| {
                 e.child(
                     Icon::default()
                         .data(include_bytes!(
                             "../../../assets/icons/constraint-target.svg"
                         ))
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .size(compact::rem(8.)),
+                        .size(compact::rem(6.)),
                 )
             })
+            .child(self.icon().xsmall())
     }
 }

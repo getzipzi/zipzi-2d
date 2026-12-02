@@ -276,7 +276,7 @@ impl TreeRows {
                                 .id(SharedString::from(format!("slot-active-{id}")))
                                 .test_support()
                                 .flex_shrink_0()
-                                .child(Icon::new(IconName::Link).small())
+                                .child(Icon::new(IconName::Link).xsmall())
                                 .tooltip(|window, cx| {
                                     gpui_kit::component::tooltip::Tooltip::new(
                                         t!("skeletal.slot_active_content").into_owned(),
