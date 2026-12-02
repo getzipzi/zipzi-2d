@@ -15,6 +15,23 @@ pub struct RigPoseInput<'a> {
     pub slots: &'a [SlotSelection<'a>],
 }
 
+/// World-space path geometry at a constraint in solve order, or in the final pose
+/// for selecting a slot when authoring a new constraint.
+#[derive(Clone, Debug)]
+pub struct PosedControlPath {
+    pub slot: usize,
+    pub constraint: Option<String>,
+    pub points: Vec<[f64; 2]>,
+    /// Slot and skinning transforms needed to edit these world-space vertices.
+    pub bone_worlds: HashMap<usize, BoneWorld>,
+}
+
+pub struct DisplayedRigPose<'a> {
+    pub worlds: std::borrow::Cow<'a, [BoneWorld]>,
+    pub paths: Vec<PosedControlPath>,
+    pub slot_members: Vec<Option<usize>>,
+}
+
 /// Additional values in a sampled pose. Slot colors replace setup multipliers.
 #[derive(Clone, Debug, Default)]
 pub struct RigPoseChannels {
@@ -711,7 +728,7 @@ impl PreparedRig {
 
     pub fn pose_worlds(&self, input: RigPoseInput<'_>) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();
-        self.solve(input, &mut worlds, &mut Vec::new(), None, None)?;
+        self.solve(input, &mut worlds, &mut Vec::new(), None, None, None)?;
         Ok(worlds)
     }
     /// Setup and layer-specific bone activation, in native bone order.
@@ -819,36 +836,53 @@ impl PreparedRig {
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
         self.layout.slots[slot].bone
     }
-    /// World-space control vertices of the selected path, including its bone weights.
-    pub fn displayed_path_points(
+    pub(super) fn path_input(
         &self,
         slot: usize,
         selected: &[Option<usize>],
         worlds: &[BoneWorld],
-    ) -> Result<Option<Vec<[f64; 2]>>, Status> {
-        if worlds.len() != self.lengths.len() || selected.len() != self.layout.slots.len() {
-            return Err(Status::error(
-                "INVALID_PATH_POSE",
-                "Mismatched skeleton pose",
-            ));
+        constraint: &str,
+    ) -> PosedControlPath {
+        let bone = self.slot_bone(slot);
+        let mut bone_worlds = HashMap::from([(bone, worlds[bone])]);
+        if let Some(weights) =
+            selected[slot].and_then(|i| self.layout.slots[slot].members[i].skinning.as_ref())
+        {
+            for bone in weights.bone_indices() {
+                bone_worlds.entry(bone).or_insert(worlds[bone]);
+            }
         }
-        let Some(member) = selected.get(slot).copied().flatten() else {
-            return Ok(None);
-        };
-        let Some(shape) = self.layout.slots[slot]
-            .members
-            .get(member)
-            .and_then(|m| m.control.as_ref())
-        else {
-            return Ok(None);
-        };
-        if !matches!(shape.kind, super::ControlKind::Path { .. }) {
-            return Ok(None);
+        PosedControlPath {
+            slot,
+            constraint: Some(constraint.to_owned()),
+            points: Vec::new(),
+            bone_worlds,
         }
-        Ok(self
-            .control_points(slot, selected, worlds, None)?
-            .map(|(points, ..)| points))
     }
+
+    pub(crate) fn collect_displayed_paths(
+        &self,
+        selected: &[Option<usize>],
+        worlds: &[BoneWorld],
+        channels: Option<&RigPoseChannels>,
+        paths: &mut Vec<PosedControlPath>,
+    ) -> Result<(), Status> {
+        for (slot, &member) in selected.iter().enumerate() {
+            if !self.has_path(slot, member) {
+                continue;
+            }
+            if let Some((points, ..)) = self.control_points(slot, selected, worlds, channels)? {
+                paths.push(PosedControlPath {
+                    slot,
+                    constraint: None,
+                    points,
+                    bone_worlds: Default::default(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn control_points(
         &self,
         target: usize,
@@ -1016,6 +1050,7 @@ impl PreparedRig {
             &mut Vec::new(),
             Some(&mut step),
             None,
+            None,
         )?;
         *state = next;
         Ok(output)
@@ -1027,6 +1062,7 @@ impl PreparedRig {
         locals: &mut Vec<BoneLocal>,
         mut simulation: Option<&mut super::constraints::PhysicsStep>,
         mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
+        mut paths: Option<&mut Vec<PosedControlPath>>,
     ) -> Result<(), Status> {
         let base = input.locals.unwrap_or(self.bones.setup());
         self.bones.evaluate_into(base, worlds)?;
@@ -1053,6 +1089,7 @@ impl PreparedRig {
                     &active,
                     simulation.as_deref_mut(),
                     trace.as_deref_mut(),
+                    paths.as_deref_mut(),
                 )?;
                 if let Some(row) = trace.as_ref().and_then(|t| t.get(entries)) {
                     traced_bones += row.bone_ids.len();
@@ -1079,22 +1116,53 @@ impl PreparedRig {
         }
         Ok(())
     }
+    fn can_use_setup_worlds(&self, input: RigPoseInput<'_>, trace: bool, paths: bool) -> bool {
+        input.locals.is_none()
+            && input.channels.is_none()
+            && input.skin_id.is_none()
+            && input.slots.is_empty()
+            && !trace
+            && !(paths && self.layout.solvers.iter().any(|s| s.is_path()))
+    }
+
+    /// Capture the path geometry for authoring together with the solved bones and slot selection.
+    pub fn pose_with_paths(&self, input: RigPoseInput<'_>) -> Result<DisplayedRigPose<'_>, Status> {
+        let mut paths = Vec::new();
+        let worlds = if self.can_use_setup_worlds(input, false, true) {
+            std::borrow::Cow::Borrowed(self.setup_worlds.as_slice())
+        } else {
+            let mut worlds = Vec::new();
+            self.solve(
+                input,
+                &mut worlds,
+                &mut Vec::new(),
+                None,
+                None,
+                Some(&mut paths),
+            )?;
+            std::borrow::Cow::Owned(worlds)
+        };
+        let slot_members = self.pose_members(input)?;
+        self.collect_displayed_paths(&slot_members, &worlds, input.channels, &mut paths)?;
+        Ok(DisplayedRigPose {
+            worlds,
+            paths,
+            slot_members,
+        })
+    }
+
     pub(crate) fn frame_worlds<'a>(
         &'a self,
         input: RigPoseInput<'_>,
         worlds: &'a mut Vec<BoneWorld>,
         scratch: &mut RigWorkspace,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
+        paths: Option<&mut Vec<PosedControlPath>>,
     ) -> Result<&'a [BoneWorld], Status> {
-        if input.locals.is_none()
-            && input.channels.is_none()
-            && input.skin_id.is_none()
-            && trace.is_none()
-            && input.slots.is_empty()
-        {
+        if self.can_use_setup_worlds(input, trace.is_some(), paths.is_some()) {
             return Ok(&self.setup_worlds);
         }
-        self.solve(input, worlds, &mut scratch.locals, None, trace)?;
+        self.solve(input, worlds, &mut scratch.locals, None, trace, paths)?;
         Ok(worlds)
     }
     /// Resolve imported contributions before applying native Mesh keys and its space parent.

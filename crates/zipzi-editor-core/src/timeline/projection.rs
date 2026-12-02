@@ -35,6 +35,18 @@ pub struct TimelineChannel {
     pub diagnostics: Vec<TimelineDiagnostic>,
 }
 
+impl TimelineChannel {
+    /// Physical input limits also apply to channels with no authored display range.
+    pub fn input_range(&self) -> Option<(f32, f32)> {
+        match self.id {
+            TimelineChannelId::Constraint { channel, .. } => {
+                channel.minimum_key_value().map(|min| (min, f32::MAX))
+            }
+            _ => self.range,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TimelineKey {
     pub reference: TimelineKeyRef,

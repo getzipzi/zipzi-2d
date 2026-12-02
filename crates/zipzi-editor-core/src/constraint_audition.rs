@@ -79,7 +79,10 @@ impl SolverAudition {
             ..Default::default()
         };
         let mut frame = zipzi_core::DrawableFrame::default();
-        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+            paths: Some(Vec::new()),
+            ..Default::default()
+        };
         let status = self.evaluator.evaluate_rig_with_pose(
             &self.model,
             &self.values,
@@ -89,7 +92,7 @@ impl SolverAudition {
         );
         anyhow::ensure!(status.is_ok(), "{}", status.message);
         self.artwork = std::sync::Arc::new(frame);
-        self.skeleton = CanvasSkeleton::from_evaluated(&self.model, &pose);
+        self.skeleton = CanvasSkeleton::from_evaluated(&self.model, pose);
         Ok(())
     }
 }

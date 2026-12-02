@@ -12,6 +12,18 @@ pub fn bone_interpolation_supported(kind: MotionInterpolation) -> bool {
     )
 }
 
+pub(super) fn skeletal_interpolation_supported(
+    channel: zipzi_core::skeleton::Channel,
+    kind: MotionInterpolation,
+) -> bool {
+    match channel {
+        zipzi_core::skeleton::Channel::Constraint(c) if c.is_discrete() => {
+            kind == MotionInterpolation::Stepped
+        }
+        _ => bone_interpolation_supported(kind),
+    }
+}
+
 pub fn motion_interval_locked(
     editor: &EditorState,
     clip: &str,
@@ -70,11 +82,15 @@ pub fn motion_intervals(
                 match track {
                     MotionTrackView::Curve(t) => editable(t).err().or_else(lock),
                     MotionTrackView::Scalar(t)
-                        if matches!(t.channel, zipzi_core::skeleton::Channel::Bone(_)) =>
+                        if matches!(
+                            t.channel,
+                            zipzi_core::skeleton::Channel::Bone(_)
+                                | zipzi_core::skeleton::Channel::Constraint(_)
+                        ) =>
                     {
                         lock().or_else(|| match action {
                             MotionIntervalAction::Interpolation { kind }
-                                if bone_interpolation_supported(kind) =>
+                                if skeletal_interpolation_supported(t.channel, kind) =>
                             {
                                 None
                             }

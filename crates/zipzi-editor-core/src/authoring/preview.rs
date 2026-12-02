@@ -81,6 +81,29 @@ impl<T> EditPreview<T> {
             outcome,
         })
     }
+    fn current_candidate(&self) -> Result<std::sync::MutexGuard<'_, HostedDraft>, Status> {
+        let candidate = self.candidate.lock().unwrap_or_else(|p| p.into_inner());
+        if candidate.source() != self.source() {
+            return Err(Status::error(
+                "STALE_SOURCE",
+                "The displayed preview has changed",
+            ));
+        }
+        Ok(candidate)
+    }
+    pub(super) fn revise<U>(
+        &mut self,
+        run: impl FnOnce(&mut Commands<'_>) -> Result<(), Status>,
+        check: impl FnOnce(&Snapshot) -> Result<U, Status>,
+    ) -> Result<U, Status> {
+        let (snapshot, value) = {
+            let mut candidate = self.current_candidate()?;
+            let value = candidate.preview_checked(run, check)?;
+            (candidate.read_snapshot()?, value)
+        };
+        self.snapshot = snapshot;
+        Ok(value)
+    }
     pub fn source(&self) -> DraftSource {
         match self.snapshot.source {
             zipzi_sdk::QuerySource::Draft(source) => source,
@@ -100,10 +123,7 @@ impl<T> EditPreview<T> {
         self.snapshot.snapshot.content_id() == self.baseline.content_id()
     }
     pub(crate) fn publish(&self, session: &mut HostedSession) -> Result<Publication, Status> {
-        self.candidate
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .commit_to(session)
+        self.current_candidate()?.commit_to(session)
     }
 }
 

@@ -60,6 +60,9 @@ pub(super) struct Solver {
     skins: Vec<String>,
 }
 impl Solver {
+    pub(super) fn is_path(&self) -> bool {
+        matches!(self.data.kind, ConstraintKind::Path { .. })
+    }
     pub(super) fn compile(
         c: &RigConstraint,
         rig: &Skeleton,
@@ -225,6 +228,7 @@ impl Solver {
         active: &[bool],
         simulation: Option<&mut PhysicsStep>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
+        paths: Option<&mut Vec<PosedControlPath>>,
     ) -> Result<(), Status> {
         if !self.active(pose, rig, active) {
             return Ok(());
@@ -267,6 +271,10 @@ impl Solver {
                 offset,
             } => {
                 applied = false;
+                let captured = paths.map(|paths| {
+                    let path = rig.path_input(self.target, selected, s.worlds, &self.data.id);
+                    paths.push_mut(path)
+                });
                 if let Some((vertices, kind, slot_world)) =
                     rig.control_points(self.target, selected, s.worlds, pose.channels)?
                 {
@@ -290,6 +298,9 @@ impl Solver {
                             slot_world,
                             &values,
                         );
+                        if let Some(path) = captured {
+                            path.points = vertices;
+                        }
                     }
                 }
             }

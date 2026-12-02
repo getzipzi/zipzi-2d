@@ -223,7 +223,10 @@ impl MotionEditingPreview {
     pub fn evaluate_drawables_with_pose(
         &self,
     ) -> Result<(DrawableFrame, zipzi_core::evaluation::EvaluatedRigPose), AnimationError> {
-        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+            paths: Some(Vec::new()),
+            ..Default::default()
+        };
         let frame = self.evaluate_geometry(Some(&mut pose))?;
         Ok((frame, pose))
     }

@@ -606,6 +606,9 @@ impl HostedDraft {
     pub(crate) fn candidate_document(&self) -> ModelRead {
         ModelRead(self.read_snapshot().expect("active Editor Draft").snapshot)
     }
+    pub(crate) fn source(&self) -> DraftSource {
+        self.source
+    }
     pub(crate) fn base_version(&self) -> Version {
         self.source.base
     }
@@ -640,6 +643,18 @@ impl HostedDraft {
                 Err(error)
             }
         }
+    }
+    pub(crate) fn preview_checked<T>(
+        &mut self,
+        run: impl FnOnce(&mut Commands<'_>) -> Result<(), Status>,
+        check: impl FnOnce(&zipzi_sdk::Snapshot) -> Result<T, Status>,
+    ) -> zipzi_runtime::Result<T> {
+        let (source, value) =
+            self.host
+                .write()
+                .preview_checked(self.client, self.source, run, check)?;
+        self.source = source;
+        Ok(value)
     }
     pub(crate) fn preview<T>(
         &mut self,

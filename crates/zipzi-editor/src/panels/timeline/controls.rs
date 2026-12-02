@@ -582,7 +582,7 @@ impl Timeline {
                                 values::Field::RowValue(row.id.clone()),
                                 value as f64,
                                 channel
-                                    .range
+                                    .input_range()
                                     .map(|(a, b)| (a as f64, b as f64))
                                     .unwrap_or((-1e9, 1e9)),
                                 !channel.editable || !self.editable(window, cx),

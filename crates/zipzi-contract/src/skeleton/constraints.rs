@@ -57,6 +57,25 @@ pub enum ConstraintChannel {
     /// Vertical force on the simulated bone.
     Gravity,
 }
+impl ConstraintChannel {
+    pub fn is_discrete(self) -> bool {
+        matches!(self, Self::BendPositive | Self::Stretch | Self::Compress)
+    }
+
+    /// Physics samples require a strictly positive mass and a nonnegative damping.
+    pub fn minimum_key_value(self) -> Option<f32> {
+        match self {
+            Self::Mass => Some(0.0_f32.next_up()),
+            Self::Damping => Some(0.),
+            _ => None,
+        }
+    }
+
+    pub fn accepts_key_value(self, value: f32) -> bool {
+        value.is_finite() && self.minimum_key_value().is_none_or(|min| value >= min)
+    }
+}
+
 // JSON serializes the channel names as keys in the constraint's setup object.
 impl crate::api_shape::ApiShape for BTreeMap<ConstraintChannel, f32> {
     fn api_shape() -> crate::api_shape::Shape {

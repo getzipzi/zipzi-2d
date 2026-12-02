@@ -5,6 +5,7 @@ use zipzi_core::skeleton::{BoneWorld, EvaluatedPath};
 
 #[derive(Debug, Clone)]
 pub struct CanvasPath {
+    pub(crate) constraint: Option<String>,
     pub slot: String,
     pub member: String,
     pub points: Vec<[f64; 2]>,
@@ -25,6 +26,7 @@ pub fn viewport(t: ViewportTransform, p: [f64; 2]) -> ViewportPoint {
 }
 impl CanvasPath {
     pub(crate) fn new(
+        constraint: Option<String>,
         slot: String,
         member: String,
         points: Vec<[f64; 2]>,
@@ -33,6 +35,7 @@ impl CanvasPath {
         lengths: &[f32],
     ) -> Self {
         Self {
+            constraint,
             slot,
             member,
             points,
@@ -125,6 +128,17 @@ impl CanvasPath {
 impl CanvasFrame {
     pub fn constraint_paths(&self) -> impl Iterator<Item = &CanvasPath> {
         self.geometry.skeleton.paths.iter().filter(|p| {
+            p.constraint.is_none()
+                && self
+                    .geometry
+                    .in_isolation_scope(&crate::ObjectRef::new(crate::ObjectKind::Slot, &p.slot))
+        })
+    }
+    pub fn constraint_path(
+        &self,
+        record: &zipzi_core::skeleton::RigConstraint,
+    ) -> Option<&CanvasPath> {
+        self.geometry.skeleton.path_for(record).filter(|p| {
             self.geometry
                 .in_isolation_scope(&crate::ObjectRef::new(crate::ObjectKind::Slot, &p.slot))
         })

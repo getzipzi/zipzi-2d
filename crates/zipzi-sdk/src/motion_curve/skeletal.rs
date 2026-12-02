@@ -65,11 +65,10 @@ pub(super) fn set_bone_interpolation(
         ) {
             return Err(error("OBJECT_LOCKED", locked));
         }
-        let stepped = match kind {
-            MotionInterpolation::Linear => false,
-            MotionInterpolation::Stepped => true,
-            _ => return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id)),
-        };
+        if !super::intervals::skeletal_interpolation_supported(track.channel, kind) {
+            return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id));
+        }
+        let stepped = kind == MotionInterpolation::Stepped;
         if segment.stepped != stepped || segment.has_samples() {
             let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
             segment.stepped = stepped;
@@ -176,9 +175,6 @@ impl CurveWorkspace {
                 .into_iter()
                 .find(|(c, _)| *c == channel)
                 .ok_or_else(|| error("INVALID_CONSTRAINT_CHANNEL", id))?;
-            if value.is_some_and(|v| !v.is_finite()) {
-                return Err(error("INVALID_MOTION_VALUE", id));
-            }
             if document.editor_state().get(id).locked {
                 return Err(error("OBJECT_LOCKED", id));
             }
@@ -258,16 +254,17 @@ fn write_scalar_key(
         .iter_mut()
         .find(|track| track.target == owner && track.channel == target)
     else {
+        let value = value.unwrap_or(neutral);
+        if matches!(target, Channel::Constraint(c) if !c.accepts_key_value(value)) {
+            return Err(error("INVALID_MOTION_VALUE", new_key));
+        }
         channels.scalars.push(ScalarTrack {
             id: new_track.into(),
             initial_key_id: new_key.into(),
             target: owner.into(),
             channel: target,
             curve: ScalarCurve {
-                initial: MotionPoint {
-                    time,
-                    value: value.unwrap_or(neutral),
-                },
+                initial: MotionPoint { time, value },
                 segments: Arc::default(),
             },
         });
@@ -311,13 +308,28 @@ fn insert_bone_key(
     if track.keys().any(|(existing, _)| existing == id) {
         return Err(error("DUPLICATE_ID", id));
     }
+    let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
     let curve = &mut track.curve;
-    let value = zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral);
+    let index = curve
+        .segments
+        .partition_point(|segment| segment.end.time < time);
+    let start = index
+        .checked_sub(1)
+        .map_or(curve.initial, |i| curve.segments[i].end);
+    let value = if discrete && time >= curve.initial.time {
+        start.value
+    } else {
+        zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral)
+    };
+    if sample_only && matches!(track.channel, Channel::Constraint(c) if !c.accepts_key_value(value))
+    {
+        return Err(error("INVALID_MOTION_VALUE", id));
+    }
     let point = MotionPoint { time, value };
     let segments = Arc::make_mut(&mut curve.segments);
     if time < curve.initial.time {
         // The original contribution jumps from neutral at its first key.
-        let stepped = sample_only && neutral != curve.initial.value;
+        let stepped = discrete || (sample_only && neutral != curve.initial.value);
         segments.insert(
             0,
             ScalarSegment {
@@ -330,18 +342,19 @@ fn insert_bone_key(
         );
         return Ok(());
     }
-    let index = segments.partition_point(|segment| segment.end.time < time);
-    let start = index
-        .checked_sub(1)
-        .map_or(curve.initial, |previous| segments[previous].end);
     let mut incoming = ScalarSegment {
         key_id: id.into(),
         end: point,
-        stepped: false,
+        stepped: discrete,
         spine_bezier: None,
         interior: vec![],
     };
     if let Some(outgoing) = segments.get_mut(index) {
+        if discrete {
+            outgoing.stepped = true;
+            outgoing.spine_bezier = None;
+            outgoing.interior.clear();
+        }
         if outgoing.spine_bezier.is_some() {
             // Splitting the playback polyline preserves the shape at every time.
             let samples = outgoing.samples(start).collect();
@@ -460,6 +473,13 @@ pub(super) fn move_track(
         .iter_mut()
         .find(|track| track.id == track_id)
     {
+        if let Channel::Constraint(channel) = track.channel {
+            for (id, point) in edits {
+                if !channel.accepts_key_value(point.value) {
+                    return Err(error("INVALID_MOTION_VALUE", id));
+                }
+            }
+        }
         let original = track.curve.clone();
         let mut start_id = track.initial_key_id.as_str();
         let editable_value = matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_));
@@ -479,7 +499,12 @@ pub(super) fn move_track(
                 new_start.time,
                 new_end.time,
             )?;
-            if new_start != start || new_end != end {
+            // Older native tracks can contain linear IK switches. Repair the
+            // adjacent intervals when an existing switch key is authored again.
+            let repair_switch = matches!(track.channel, Channel::Constraint(c) if c.is_discrete())
+                && (!segment.stepped || segment.has_samples())
+                && (edits.contains_key(start_id) || edits.contains_key(end_id));
+            if new_start != start || new_end != end || repair_switch {
                 if let Some(locked) =
                     motion_interval_lock(state, clip_id, track_id, start_id, end_id)
                 {
@@ -487,6 +512,11 @@ pub(super) fn move_track(
                 }
                 let updated = &mut Arc::make_mut(&mut track.curve.segments)[index];
                 updated.end = new_end;
+                if repair_switch {
+                    updated.stepped = true;
+                    updated.spine_bezier = None;
+                    updated.interior.clear();
+                }
                 let interval = IntervalEdit {
                     before: [start.time, end.time],
                     after: [new_start.time, new_end.time],
@@ -520,6 +550,15 @@ pub(super) fn move_track(
                 }
                 if interval.before != interval.after {
                     interval.remap_samples(updated.controls_or_samples_mut(), end_id)?;
+                }
+                if let Channel::Constraint(channel) = track.channel {
+                    if !updated.stepped
+                        && updated
+                            .samples(new_start)
+                            .any(|p| !channel.accepts_key_value(p.value))
+                    {
+                        return Err(error("INVALID_MOTION_VALUE", end_id));
+                    }
                 }
             }
             start_id = end_id;

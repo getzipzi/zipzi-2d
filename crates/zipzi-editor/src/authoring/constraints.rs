@@ -105,7 +105,6 @@ pub(crate) struct ConstraintDraft {
     step: Step,
     control: Option<IkControlPosition>,
     new_slot: Option<(String, String, String)>,
-    path_edits: Vec<zipzi_sdk::RigEdit>,
     sketch: Option<path::Sketch>,
     hover: Option<ObjectRef>,
     preview: Option<SkeletalConstraintPlan>,
@@ -121,7 +120,6 @@ impl ConstraintDraft {
             creating: false,
             step: Step::Ready,
             new_slot: None,
-            path_edits: vec![],
             sketch: None,
             hover: None,
             control: None,
@@ -225,6 +223,10 @@ impl ConstraintDraft {
         }
         editor.constraint_pick_objects(point, frame.version)
     }
+    #[cfg(test)]
+    pub(crate) fn preview(&self) -> &SkeletalConstraintPlan {
+        self.preview.as_ref().unwrap()
+    }
     pub(crate) fn id(&self) -> &str {
         &self.record.id
     }
@@ -312,7 +314,6 @@ impl ConstraintDraft {
                 placeholder: placeholder.clone(),
             });
         }
-        changes.extend(self.path_edits.iter().cloned());
         let plan = doc.plan_skeletal_constraint(
             self.record.clone(),
             self.control,
@@ -504,7 +505,6 @@ impl EditorView {
                 creating: true,
                 step: Step::Bones,
                 new_slot: None,
-                path_edits: vec![],
                 sketch: None,
                 hover: None,
                 control: None,
@@ -653,12 +653,8 @@ impl EditorView {
                     .clone()
             };
             let old_id = std::mem::replace(&mut d.record.target, id);
-            let old_edits = (old_id != d.record.target).then(|| std::mem::take(&mut d.path_edits));
             let old_control = std::mem::replace(&mut d.control, control);
             if let Err(err) = d.prepare(doc) {
-                if let Some(edits) = old_edits {
-                    d.path_edits = edits;
-                }
                 d.record.target = old_id;
                 d.control = old_control;
                 return Err(err);
@@ -687,8 +683,12 @@ impl EditorView {
             return;
         }
         self.update_constraint(cx, |d, doc| {
-            d.path_edits = d.sketch.as_ref().unwrap().edits()?;
-            d.prepare(doc)?;
+            d.sketch.as_mut().unwrap().update_preview(
+                d.preview
+                    .as_mut()
+                    .expect("sketch owns a constraint preview"),
+                doc,
+            )?;
             d.sketch = None;
             Ok(())
         });

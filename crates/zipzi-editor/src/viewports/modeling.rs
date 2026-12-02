@@ -83,6 +83,7 @@ impl ModelingViewport {
                 crate::authoring::constraints::path::position_handle(
                     &record,
                     &frame.canvas,
+                    plan,
                     &mut overlay,
                 );
                 overlay

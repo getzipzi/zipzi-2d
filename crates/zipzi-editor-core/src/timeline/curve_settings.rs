@@ -45,6 +45,7 @@ pub struct TimelineCurveSettings {
     pub disabled: Option<TimelineCurveDisabled>,
     pub restricted_conversion_locked: bool,
     pub includes_bone: bool,
+    discrete_constraint: bool,
     pub sampled: bool,
 }
 impl TimelineCurveSettings {
@@ -52,7 +53,8 @@ impl TimelineCurveSettings {
         self.disabled.is_none()
     }
     pub fn supports_interpolation(&self, kind: MotionInterpolation) -> bool {
-        !self.includes_bone || zipzi_sdk::bone_interpolation_supported(kind)
+        (!self.discrete_constraint || kind == MotionInterpolation::Stepped)
+            && (!self.includes_bone || zipzi_sdk::bone_interpolation_supported(kind))
     }
     pub fn bezier(&self) -> bool {
         self.interpolation == TimelineMixed::Uniform(MotionInterpolation::Bezier)
@@ -135,6 +137,12 @@ impl TimelineProjection {
             frame_step: TimelineMixed::from_values(intervals.iter().map(|key| key.frame_step)),
             disabled,
             includes_bone,
+            discrete_constraint: intervals.iter().any(|key| {
+                matches!(
+                    self.tracks[&key.reference.track_id].channel,
+                    TimelineChannelId::Constraint { channel, .. } if channel.is_discrete()
+                )
+            }),
             sampled,
             restricted_conversion_locked: self.restricted_beziers
                 && self.tracks.values().any(|track| {

@@ -49,6 +49,8 @@ pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constrained: Vec<bool>,
+    /// Set to Some to capture the geometry consumed by each path solver.
+    pub paths: Option<Vec<crate::skeleton::PosedControlPath>>,
     /// Set to Some before evaluation to capture the executed constraint sequence.
     pub constraint_trace: Option<Vec<zipzi_contract::spatial::AppliedConstraint>>,
     pub active: Vec<bool>,
@@ -412,8 +414,18 @@ fn evaluate_into(
         Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),
         _ => None,
     };
+    let mut paths = match &capture {
+        Some(Capture::Rig(rig)) if rig.paths.is_some() => Some(Vec::new()),
+        _ => None,
+    };
     let worlds = match &prepared.rig {
-        Some(rig) => match rig.frame_worlds(pose, bone_worlds, rig_workspace, trace.as_mut()) {
+        Some(rig) => match rig.frame_worlds(
+            pose,
+            bone_worlds,
+            rig_workspace,
+            trace.as_mut(),
+            paths.as_mut(),
+        ) {
             Ok(w) => w,
             Err(e) => return e,
         },
@@ -503,7 +515,18 @@ fn evaluate_into(
                 Ok(constrained) => constrained,
                 Err(error) => return error,
             };
+            if let Some(paths) = &mut paths {
+                if let Err(error) = rig.collect_displayed_paths(
+                    &rig_workspace.selected,
+                    worlds,
+                    pose.channels,
+                    paths,
+                ) {
+                    return error;
+                }
+            }
             EvaluatedRigPose {
+                paths,
                 worlds: worlds.to_vec(),
                 active: match rig.active_bones(pose) {
                     Ok(active) => active,
@@ -519,6 +542,7 @@ fn evaluate_into(
             }
         } else {
             EvaluatedRigPose {
+                paths,
                 constraint_trace: trace,
                 ..Default::default()
             }

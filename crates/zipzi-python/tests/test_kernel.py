@@ -717,6 +717,74 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(channels(), keyed)
 
+    def test_constraint_keys_validate_physics_and_hold_ik_switches(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+
+            def records(kind, cls):
+                return session.query(v.QueryCollection(kind=kind, offset=0, limit=16)).records(cls)
+
+            clip, = records(v.ObjectKind.MOTION, v.MotionClip)
+            physics, = records(v.ObjectKind.SKELETAL_CONSTRAINT, v.RigConstraint)
+            root = next(r.bone.id for r in records(v.ObjectKind.BONE, v.BoneRecord) if r.bone.name == 'root')
+            ik = replace(physics, id=str(uuid4()), name='Aim', target=root, setup={},
+                         kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE))
+
+            def write(owner, channel, time, value):
+                return v.MotionCurveEditWriteConstraintKey(constraint=owner.id, channel=channel,
+                    track_id=str(uuid4()), key_id=str(uuid4()), time=time, value=value)
+
+            def command(edit):
+                return v.CommandMotionCurve(clip=clip.id, edit=edit)
+
+            first = write(ik, v.ConstraintChannel.STRETCH, 0.5, 0)
+            mass = write(physics, v.ConstraintChannel.MASS, 0, 1)
+            damping = write(physics, v.ConstraintChannel.DAMPING, 1, 0)
+            with session.draft() as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditCreateConstraint(constraint=ik)),
+                    command(first), command(write(ik, first.channel, 1, 1)),
+                    command(write(ik, first.channel, 0, 1)), command(write(ik, first.channel, 0.75, None)),
+                    command(mass), command(damping))
+
+            keyed, = records(v.ObjectKind.MOTION, v.MotionClip)
+            stretch = next(track for track in keyed.skeletal.channels.scalars if track.id == first.track_id)
+            self.assertEqual([s.end.value for s in stretch.curve.segments], [0, 0, 1])
+            self.assertTrue(all(s.stepped for s in stretch.curve.segments))
+            sample = v.SampleRequest(input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
+                motions=((clip.id, 0),), physics=True), queries=(v.SpatialQueryBoneConstraints(),))
+            with session.samples(sample) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))["frames"]
+            switches = []
+            for frame in frames:
+                row = next(r for r in frame["spatial"][0]["value"] if r["constraint_id"] == ik.id)
+                switches.append(next(c["value"] for c in row["channels"] if c["channel"] == "stretch"))
+            self.assertEqual(switches, [1, 0, 0])
+            for key, bad_value in [(mass, 0), (damping, -0.01)]:
+                ref = v.MotionKeyRef(track_id=key.track_id, key_id=key.key_id)
+                for edit in (write(physics, key.channel, 0.25, bad_value), v.MotionCurveEditMoveKeys(value=(
+                        v.MotionKeyMove(key=ref, point=v.MotionPoint(time=0.5, value=bad_value)),))):
+                    with self.assertRaises(zipzi.SdkFailure) as error, session.draft() as draft:
+                        draft.apply(command(edit))
+                    self.assertEqual(error.exception.code, 'INVALID_MOTION_VALUE')
+            switch_key = v.MotionKeyRef(track_id=first.track_id, key_id=first.key_id)
+            for kind in (v.MotionInterpolation.STEPPED, v.MotionInterpolation.LINEAR):
+                result = session.query(v.QueryMotionIntervals(clip=clip.id, keys=(switch_key,),
+                    action=v.MotionIntervalActionInterpolation(kind=kind)))
+                report = v.MotionIntervalReport.from_wire(result.value)
+                self.assertEqual(report.intervals[0].error is None, kind == v.MotionInterpolation.STEPPED)
+                self.assertEqual(report.batch_error is None, kind == v.MotionInterpolation.STEPPED)
+            with self.assertRaises(zipzi.SdkFailure) as error, session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditInterpolation(keys=(switch_key,), kind=v.MotionInterpolation.LINEAR)))
+            self.assertEqual(error.exception.code, 'UNSUPPORTED_BONE_INTERPOLATION')
+            self.assertEqual(records(v.ObjectKind.MOTION, v.MotionClip), (keyed,))
+
     def test_padding_rejects_image_used_only_by_another_mesh_sequence(self):
         import json
         fixture = ROOT / 'fixtures/spine_compat/dating'

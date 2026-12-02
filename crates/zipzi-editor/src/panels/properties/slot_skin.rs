@@ -193,7 +193,9 @@ impl PropertiesPanel {
                     || locked(ObjectKind::Placeholder, placeholder)
             }
         };
-        let disabled = row_locked || view.modal || view.editor.is_busy() || dialog;
+        let context = AuthoringContext::capture(&view.editor);
+        let disabled =
+            context.is_none() || row_locked || view.modal || view.editor.is_busy() || dialog;
         let owner = self.owner.clone();
         if let RigRow::Color(slot) = row {
             let Some(slot) = snapshot.slot(slot) else {
@@ -323,7 +325,6 @@ impl PropertiesPanel {
             return Empty.into_any_element();
         };
         let label = format!("{} / {}", record.name, p.name);
-        let context = AuthoringContext::capture(&view.editor).unwrap();
         let current = snapshot
             .skin(skin)
             .and_then(|s| s.entries.iter().find(|e| e.placeholder_id == *placeholder))
@@ -412,12 +413,14 @@ impl PropertiesPanel {
                 select
                     .prefix(move || object_reference::prefix(kind))
                     .suffix(move || {
-                        let locate = object_reference::locate_button(
-                            &key,
-                            owner.clone(),
-                            context,
-                            object.clone(),
-                        );
+                        let locate = context.map(|context| {
+                            object_reference::locate_button(
+                                &key,
+                                owner.clone(),
+                                context,
+                                object.clone(),
+                            )
+                        });
                         let w = owner.clone();
                         let edit = clear.clone();
                         let remove = object_reference::clear_button(&key, disabled).on_click(
@@ -435,7 +438,7 @@ impl PropertiesPanel {
                                 );
                             },
                         );
-                        object_reference::suffix(Some(locate), Some(remove))
+                        object_reference::suffix(locate, Some(remove))
                     })
             });
         compact::inline_property_row(label, compact::property_select(select), cx).into_any_element()

@@ -1430,11 +1430,55 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
             let shape = path.member.clone();
             let handle = zipzi_editor_core::constraint_paths::viewport(f.transform, path.points[4]);
             let at = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
+            let source = v.constraint_draft().unwrap().preview().source();
+            let index = v.editor.document().unwrap().object_index();
             press(w, at, cx);
-            slide(w, at + point(px(9.), px(3.)), false, cx);
-            slide(w, at + point(px(16.), px(9.)), false, cx);
+            w.render_frame(cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .constraint_draft()
+                    .unwrap()
+                    .preview()
+                    .source(),
+                source
+            );
+            let mut last = source;
+            for (dx, dy) in [(9., 3.), (16., 9.)] {
+                let count = notices.get();
+                slide(w, at + point(px(dx), px(dy)), false, cx);
+                w.render_frame(cx);
+                let v = h.view.read(cx);
+                let draft = v.constraint_draft().unwrap();
+                let plan = draft.preview();
+                assert!(std::sync::Arc::ptr_eq(
+                    &index,
+                    &v.editor.document().unwrap().object_index()
+                ));
+                assert_eq!(plan.source().draft, source.draft);
+                assert!(plan.source().sequence > last.sequence);
+                last = plan.source();
+                let frame = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+                let expected = zipzi_editor_core::ViewportPoint {
+                    x: handle.x + dx,
+                    y: handle.y + dy,
+                };
+                let candidate = zipzi_editor_core::constraint_paths::viewport(
+                    frame.transform,
+                    plan.path().unwrap().points[4],
+                );
+                assert!((candidate.x - expected.x).hypot(candidate.y - expected.y) < 0.01);
+                let overlay = draft.overlay(v.editor.document().unwrap(), frame);
+                let control = overlay
+                    .vertices
+                    .iter()
+                    .find(|v| v.id == 4)
+                    .unwrap()
+                    .position;
+                assert!((control.x - expected.x).hypot(control.y - expected.y) < 0.01);
+                assert_eq!(notices.get(), count);
+            }
             release(w, at + point(px(16.), px(9.)), cx);
-
             shape
         })
         .unwrap();
@@ -1796,4 +1840,64 @@ fn constraint_workflow_swing_presents_bound_artwork_and_returns_to_setup(cx: &mu
         assert_eq!(d.history_lengths(), (0, 0));
         assert_eq!(d.skeletal_document().motion(&motion.id), Some(&motion));
     });
+}
+
+#[gpui_kit::test]
+fn path_handle_uses_the_input_pose_of_its_driven_bone(cx: &mut TestAppContext) {
+    let (h, bones, _) = arm_with(cx, |j| {
+        j["slots"][0]["bone"] = "upper".into();
+        j["slots"][0]["attachment"] = "line".into();
+        j["skins"] = serde_json::json!([{"name":"default","attachments":{"track":{"line":{"type":"path","vertexCount":6,"vertices":[0,0,10,0,20,0,30,0,40,0,50,0]}}}}]);
+        j["constraints"] = serde_json::json!([{"type":"path","name":"follow","slot":"track","bones":["upper"]}, {"type":"path","name":"second","slot":"track","bones":["control"]}]);
+    });
+    present_canvas(&h, cx);
+    h.view.read_with(cx, |v, _| {
+        let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+        let model = v.editor.document().unwrap().skeletal_document();
+        for ((id, bone), x) in model
+            .skeletal_constraint_order()
+            .iter()
+            .zip([&bones[0], &bones[2]])
+            .zip([10., 20.])
+        {
+            let record = model.skeletal_constraint(id).unwrap();
+            let path = f.constraint_path(record).unwrap();
+            assert_eq!(path.handle(0., true), [x, 0.]);
+            assert_eq!(
+                f.constraint_bone_world(bone).unwrap().origin,
+                path.handle(0., true)
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn pinned_skin_mapping_survives_exit_redraw(cx: &mut TestAppContext) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path).unwrap();
+    let m = doc.skeletal_document();
+    let skin = &m.skin_order()[0];
+    let key = format!(
+        "skin-map-{skin}-{}",
+        m.skin(skin).unwrap().entries[0].placeholder_id
+    );
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    show(&h, PanelKind::Skins, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("Skins-{skin}"), cx);
+        w.render_frame(cx);
+        w.click("property-inspection-lock", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("property-inspection-lock").checked(), Some(true));
+        assert!(w.find(format!("{key}-locate")).visible());
+        h.view.update(cx, |v, cx| {
+            v.editor.request_exit().unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find(format!("{key}-locate")).is_none());
+        assert!(w.find(key).visible());
+    })
+    .unwrap();
 }

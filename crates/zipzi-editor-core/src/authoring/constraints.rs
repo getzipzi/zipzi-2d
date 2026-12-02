@@ -16,16 +16,68 @@ pub struct SkeletalConstraintPlan {
     pub artwork: std::sync::Arc<zipzi_core::DrawableFrame>,
     pub active_path_name: Option<String>,
     pose_revision: u64,
+    values: std::sync::Arc<zipzi_core::PreviewValues>,
     edit: EditPreview<ObjectRef>,
     skeleton: std::sync::Arc<crate::picking::CanvasSkeleton>,
 }
 
 impl SkeletalConstraintPlan {
-    pub fn path_for_slot(&self, slot: &str) -> Option<&crate::constraint_paths::CanvasPath> {
-        self.skeleton.paths.iter().find(|p| p.slot == slot)
+    pub fn source(&self) -> zipzi_sdk::DraftSource {
+        self.edit.source()
     }
-    pub fn bone_world(&self, id: &str) -> Option<zipzi_core::skeleton::BoneWorld> {
-        self.skeleton.worlds.get(id).copied()
+
+    pub fn revise_path(
+        &mut self,
+        doc: &Document,
+        changes: Vec<RigEdit>,
+        evaluator: &mut zipzi_core::evaluation::FrameEvaluator,
+    ) -> Result<()> {
+        ensure!(
+            doc.preview_revision() == self.pose_revision,
+            "The preview pose changed"
+        );
+        let (artwork, skeleton) = self.edit.revise(
+            |commands| {
+                for change in changes {
+                    commands.edit_rig(change)?;
+                }
+                Ok(())
+            },
+            |snapshot| evaluate_constraint_pose(snapshot.document(), &self.values, evaluator),
+        )?;
+        self.artwork = std::sync::Arc::new(artwork);
+        self.skeleton = std::sync::Arc::new(skeleton);
+        self.active_path_name = self.path_name();
+        Ok(())
+    }
+
+    fn path_name(&self) -> Option<String> {
+        let path = self.path()?;
+        Some(
+            self.edit
+                .snapshot()
+                .snapshot
+                .document()
+                .slot_member(&path.member)?
+                .1
+                .name()
+                .to_owned(),
+        )
+    }
+
+    pub fn path(&self) -> Option<&crate::constraint_paths::CanvasPath> {
+        let record = self.record()?;
+        matches!(record.kind, ConstraintKind::Path { .. })
+            .then(|| self.skeleton.path_for(record))
+            .flatten()
+    }
+    pub fn path_bone_world(&self, id: &str) -> Option<zipzi_core::skeleton::BoneWorld> {
+        self.skeleton
+            .path_inputs
+            .get(&self.edit.outcome.id)
+            .and_then(|worlds| worlds.get(id))
+            .or_else(|| self.skeleton.worlds.get(id))
+            .copied()
     }
     pub fn record(&self) -> Option<&RigConstraint> {
         self.edit
@@ -65,7 +117,7 @@ impl Document {
         let target = record.target.as_str();
         let states = self.object_state_index();
         let mut overlay = crate::OverlaySnapshot::default();
-        if let Some(path) = skeleton.paths.iter().find(|p| p.slot == target) {
+        if let Some(path) = skeleton.path_for(record) {
             path.draw(frame.transform, &mut overlay);
         }
         let source_id = skeleton
@@ -247,32 +299,45 @@ impl Document {
     ) -> Result<SkeletalConstraintPlan> {
         let values = self.preservation_context().parameter_values;
         let candidate = edit.snapshot().snapshot.document();
-        let mut frame = zipzi_core::DrawableFrame::default();
-        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
-        let status = zipzi_core::evaluation::FrameEvaluator::default().evaluate_rig_with_pose(
-            candidate,
-            &values,
-            Default::default(),
-            &mut frame,
-            &mut pose,
-        );
-        ensure!(status.is_ok(), "{}", status.message);
-        let skeleton = crate::picking::CanvasSkeleton::from_evaluated(candidate, &pose);
-        let active_path_name = candidate
-            .skeletal_constraint(&edit.outcome.id)
-            .filter(|c| matches!(c.kind, ConstraintKind::Path { .. }))
-            .and_then(|c| {
-                let path = skeleton.paths.iter().find(|p| p.slot == c.target)?;
-                Some(candidate.slot_member(&path.member)?.1.name().to_owned())
-            });
-        Ok(SkeletalConstraintPlan {
+        let (frame, skeleton) =
+            evaluate_constraint_pose(candidate, &values, &mut Default::default())?;
+        let mut plan = SkeletalConstraintPlan {
             artwork: std::sync::Arc::new(frame),
             edit,
             skeleton: std::sync::Arc::new(skeleton),
-            active_path_name,
+            active_path_name: None,
             pose_revision: self.preview_revision(),
-        })
+            values: std::sync::Arc::new(values),
+        };
+        plan.active_path_name = plan.path_name();
+        Ok(plan)
     }
+}
+
+fn evaluate_constraint_pose(
+    candidate: &zipzi_core::state::DocumentState,
+    values: &zipzi_core::PreviewValues,
+    evaluator: &mut zipzi_core::evaluation::FrameEvaluator,
+) -> Result<(zipzi_core::DrawableFrame, crate::picking::CanvasSkeleton), zipzi_core::Status> {
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+        paths: Some(Vec::new()),
+        ..Default::default()
+    };
+    let status = evaluator.evaluate_rig_with_pose(
+        candidate,
+        values,
+        Default::default(),
+        &mut frame,
+        &mut pose,
+    );
+    if !status.is_ok() {
+        return Err(status);
+    }
+    Ok((
+        frame,
+        crate::picking::CanvasSkeleton::from_evaluated(candidate, pose),
+    ))
 }
 
 impl crate::Editor {

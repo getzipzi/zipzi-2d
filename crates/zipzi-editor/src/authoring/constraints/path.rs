@@ -23,6 +23,9 @@ pub(super) struct Sketch {
     viewport: Option<zipzi_editor_core::ViewportBinding>,
     worlds: std::collections::HashMap<String, BoneWorld>,
     slot_world: BoneWorld,
+    evaluator: zipzi_core::evaluation::FrameEvaluator,
+    dirty: bool,
+    installed: bool,
 }
 fn vec2(p: [f64; 2]) -> Vec2 {
     Vec2 {
@@ -40,9 +43,8 @@ impl Sketch {
     pub(super) fn drawing(&self) -> bool {
         self.new.is_some()
     }
-    pub(super) fn edits(&self) -> anyhow::Result<Vec<RigEdit>> {
+    fn edits(&self) -> anyhow::Result<Vec<RigEdit>> {
         if let Some(new) = &self.new {
-            anyhow::ensure!(self.points.len() >= 2, "{}", t!("skeletal.draw_path_hint"));
             let pts = self
                 .points
                 .iter()
@@ -66,6 +68,23 @@ impl Sketch {
                 ]);
             }
             vertices.push(*pts.last().unwrap());
+            let shape = ControlShape {
+                vertices,
+                kind: ControlKind::Path {
+                    closed: false,
+                    constant_speed: true,
+                    lengths: vec![],
+                },
+                skinning: None,
+                vertex_ids: vec![],
+            };
+            if self.installed {
+                return Ok(vec![RigEdit::PutControlShape {
+                    control: self.member.clone(),
+                    shape,
+                    weights: None,
+                }]);
+            }
             let mut edits = Vec::new();
             if new.new_skin {
                 edits.extend([
@@ -88,16 +107,7 @@ impl Sketch {
                     id: self.member.clone(),
                     slot: self.slot.clone(),
                     name: new.name.clone(),
-                    shape: ControlShape {
-                        vertices,
-                        kind: ControlKind::Path {
-                            closed: false,
-                            constant_speed: true,
-                            lengths: vec![],
-                        },
-                        skinning: None,
-                        vertex_ids: vec![],
-                    },
+                    shape,
                     weights: None,
                 },
                 RigEdit::SetSkinMapping {
@@ -136,7 +146,7 @@ impl Sketch {
                     .map(|w| f64::from(w.bind.weight))
                     .sum();
                 anyhow::ensure!(sum > 0., "{}", t!("skeletal.singular_path"));
-                for w in &mut vertex.influences {
+                for w in vertex.influences.iter_mut().filter(|w| w.bind.weight != 0.) {
                     let world = self
                         .worlds
                         .get(&w.bind.bone_id)
@@ -156,6 +166,23 @@ impl Sketch {
             shape,
             weights: None,
         }])
+    }
+    pub(super) fn update_preview(
+        &mut self,
+        plan: &mut SkeletalConstraintPlan,
+        doc: &zipzi_editor_core::Document,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.new.is_none() || self.points.len() >= 2,
+            "{}",
+            t!("skeletal.draw_path_hint")
+        );
+        if self.dirty {
+            plan.revise_path(doc, self.edits()?, &mut self.evaluator)?;
+            self.installed = true;
+            self.dirty = false;
+        }
+        Ok(())
     }
     fn visible_point(&self, i: usize) -> bool {
         !matches!(
@@ -229,7 +256,7 @@ impl EditorView {
                 })
                 .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.pick_slot")))?;
             let slot_world = pose
-                .bone_world(bone)
+                .path_bone_world(bone)
                 .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.singular_path")))?;
             let uid = || uuid::Uuid::new_v4().to_string();
             let mut sketch = Sketch {
@@ -244,6 +271,9 @@ impl EditorView {
                 viewport: None,
                 worlds: Default::default(),
                 slot_world,
+                dirty: false,
+                installed: false,
+                evaluator: Default::default(),
             };
             if new {
                 let skin = model
@@ -259,13 +289,13 @@ impl EditorView {
                 });
             } else {
                 let path = pose
-                    .path_for_slot(slot)
+                    .path()
                     .ok_or_else(|| anyhow::anyhow!("{}", t!("skeletal.slot_without_path")))?;
                 let shape = model.control_shape(&path.member).unwrap().clone();
                 if let Some(skinning) = &shape.skinning {
                     for w in skinning.vertices.iter().flat_map(|v| &v.influences) {
                         let id = &w.bind.bone_id;
-                        if let Some(world) = pose.bone_world(id) {
+                        if let Some(world) = pose.path_bone_world(id) {
                             sketch.worlds.insert(id.clone(), world);
                         }
                     }
@@ -359,6 +389,7 @@ impl EditorView {
                     .map(|p| p.0);
                 if sketch.new.is_some() && sketch.dragging.is_none() {
                     sketch.points.push(at);
+                    sketch.dirty = true;
                     sketch.dragging = Some(sketch.points.len() - 1);
                 }
                 if let Some(i) = sketch.dragging {
@@ -373,8 +404,9 @@ impl EditorView {
                     return;
                 };
                 let (press, original) = sketch.grab;
-                sketch.points[i] =
-                    std::array::from_fn(|axis| original[axis] + (at[axis] - press[axis]));
+                let next = std::array::from_fn(|axis| original[axis] + (at[axis] - press[axis]));
+                sketch.dirty |= sketch.points[i] != next;
+                sketch.points[i] = next;
                 if matches!(input, CanvasInput::Up { .. }) {
                     sketch.dragging = None;
                 }
@@ -384,10 +416,12 @@ impl EditorView {
             && matches!(input, CanvasInput::Up { .. })
             && sketch.original != sketch.points;
         if sketch.new.is_none() || sketch.points.len() >= 2 {
-            let result = sketch.edits().and_then(|edits| {
-                d.path_edits = edits;
-                d.prepare(self.editor.document().unwrap())
-            });
+            let result = sketch.update_preview(
+                d.preview
+                    .as_mut()
+                    .expect("sketch owns a constraint preview"),
+                self.editor.document().unwrap(),
+            );
             d.error = result.err().map(|e| e.to_string());
         }
         if publish && d.error.is_none() {
@@ -409,11 +443,16 @@ impl EditorView {
     }
 }
 
-pub(crate) fn position_handle(c: &RigConstraint, frame: &CanvasFrame, o: &mut OverlaySnapshot) {
+pub(crate) fn position_handle(
+    c: &RigConstraint,
+    frame: &CanvasFrame,
+    plan: Option<&SkeletalConstraintPlan>,
+    o: &mut OverlaySnapshot,
+) {
     if let ConstraintKind::Path {
         position_percent, ..
     } = c.kind
-        && let Some(p) = frame.constraint_paths().find(|p| p.slot == c.target)
+        && let Some(p) = plan.map_or_else(|| frame.constraint_path(c), |p| p.path())
     {
         let pos = c
             .setup
@@ -499,7 +538,7 @@ impl EditorView {
             else {
                 return false;
             };
-            let Some(path) = frame.constraint_paths().find(|p| p.slot == record.target) else {
+            let Some(path) = frame.constraint_path(&record) else {
                 return false;
             };
             let current = record

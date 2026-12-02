@@ -131,16 +131,10 @@ fn inspector_projection(
     }
 }
 
-fn interpolations<const BONE: bool>(_: &Document) -> Vec<Choice> {
+fn interpolations(supports: impl Fn(MotionInterpolation) -> bool) -> Vec<Choice> {
     curves::INTERPOLATIONS
         .into_iter()
-        .filter(|(kind, _)| {
-            !BONE
-                || matches!(
-                    kind,
-                    MotionInterpolation::Linear | MotionInterpolation::Stepped
-                )
-        })
+        .filter(|(kind, _)| supports(*kind))
         .map(|(kind, value)| Choice {
             value: value.into(),
             label: curves::kind_label(kind).into(),
@@ -276,7 +270,7 @@ impl TimelineTarget {
                         value.readonly = !track.editable || (skeletal && !key.time_editable);
                         if let Some((min, max)) = projection
                             .channel(&track.channel)
-                            .and_then(|channel| channel.range)
+                            .and_then(|channel| channel.input_range())
                         {
                             value = value.range(min.into(), max.into(), 0.001);
                         }
@@ -284,11 +278,14 @@ impl TimelineTarget {
                     }
                 }
                 let settings = projection.curve_settings(keys, false);
-                let choices = if settings.includes_bone {
-                    interpolations::<true>
-                } else {
-                    interpolations::<false>
-                };
+                let choices: fn(&Document) -> Vec<Choice> =
+                    if !settings.supports_interpolation(MotionInterpolation::Linear) {
+                        |_| interpolations(|kind| kind == MotionInterpolation::Stepped)
+                    } else if settings.includes_bone {
+                        |_| interpolations(zipzi_sdk::bone_interpolation_supported)
+                    } else {
+                        |_| interpolations(|_| true)
+                    };
                 let mut specs = vec![
                     FieldSpec::new(INTERPOLATION, "timeline.interpolation", FieldEditor::Select)
                         .choices(false, choices),
@@ -361,7 +358,7 @@ impl TimelineTarget {
                     && channel.id.has_scalar_value()
                     && (row.track_id.is_some() || channel.tracks.len() <= 1)
                 {
-                    let (min, max) = channel.range.unwrap_or((-1e9, 1e9));
+                    let (min, max) = channel.input_range().unwrap_or((-1e9, 1e9));
                     let mut spec = VALUE.range(min.into(), max.into(), 0.001);
                     spec.readonly = !channel.editable;
                     fields.push(FieldSpec::new(

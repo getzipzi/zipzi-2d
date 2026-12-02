@@ -134,7 +134,7 @@ impl AnimationEvaluator {
                 let _span = zipzi_core::benchmark::span("editor.animation_geometry");
                 let model = request.source.document();
                 let skeleton =
-                    Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
+                    Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose));
                 let meshes = request.capture_meshes.then(|| {
                     let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
                         model,

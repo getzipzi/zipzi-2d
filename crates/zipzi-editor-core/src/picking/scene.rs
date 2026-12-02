@@ -11,6 +11,7 @@ use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
     pub(crate) paths: Vec<crate::constraint_paths::CanvasPath>,
+    pub(crate) path_inputs: HashMap<String, HashMap<String, zipzi_core::skeleton::BoneWorld>>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
     /// Setup selection resolved by the same rig evaluator as the artwork.
@@ -34,6 +35,20 @@ pub(crate) struct CanvasBone {
 }
 
 impl CanvasSkeleton {
+    pub(crate) fn path_for(
+        &self,
+        record: &zipzi_core::skeleton::RigConstraint,
+    ) -> Option<&crate::constraint_paths::CanvasPath> {
+        self.paths
+            .iter()
+            .find(|p| p.constraint.as_deref() == Some(&record.id))
+            .or_else(|| {
+                self.paths
+                    .iter()
+                    .find(|p| p.constraint.is_none() && p.slot == record.target)
+            })
+    }
+
     fn capture(
         model: &zipzi_core::state::DocumentState,
         frame: &zipzi_core::DrawableFrame,
@@ -66,30 +81,28 @@ impl CanvasSkeleton {
             locals: locals.as_deref(),
             ..Default::default()
         };
-        let sampled_worlds = locals
-            .as_ref()
-            .and_then(|_| prepared.pose_worlds(pose).ok());
+        let Ok(displayed) = prepared.pose_with_paths(pose) else {
+            return Self::default();
+        };
         let Ok(effects) = prepared.bone_constraint_effects(pose) else {
             return Self::default();
         };
-        let selected = prepared.pose_members(pose).unwrap_or_default();
         Self::from_pose(
             rig,
             prepared,
-            sampled_worlds
-                .as_deref()
-                .unwrap_or_else(|| prepared.setup_worlds()),
+            &displayed.worlds,
             locals
                 .as_deref()
                 .unwrap_or_else(|| prepared.bone_tree().setup()),
             |i| effects[i],
-            &selected,
+            &displayed.slot_members,
+            displayed.paths,
         )
     }
 
     pub(crate) fn from_evaluated(
         model: &zipzi_core::state::DocumentState,
-        pose: &EvaluatedRigPose,
+        pose: EvaluatedRigPose,
     ) -> Self {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
@@ -107,6 +120,7 @@ impl CanvasSkeleton {
                 }
             },
             &pose.slot_members,
+            pose.paths.unwrap_or_default(),
         )
     }
 
@@ -117,6 +131,7 @@ impl CanvasSkeleton {
         locals: &[zipzi_core::skeleton::BoneLocal],
         constraint_effect: impl Fn(usize) -> BoneConstraintEffect,
         selected: &[Option<usize>],
+        posed_paths: Vec<zipzi_core::skeleton::PosedControlPath>,
     ) -> Self {
         let point = |[x, y]: [f64; 2]| ModelPoint {
             x: x as f32,
@@ -180,11 +195,21 @@ impl CanvasSkeleton {
                 })
             })
             .collect();
-        let paths = rig
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, slot)| {
+        let mut path_inputs = HashMap::new();
+        let paths = posed_paths
+            .into_iter()
+            .filter_map(|path| {
+                if let Some(constraint) = &path.constraint {
+                    path_inputs.insert(
+                        constraint.clone(),
+                        path.bone_worlds
+                            .iter()
+                            .map(|(&i, &w)| (rig.bones[i].id.clone(), w))
+                            .collect(),
+                    );
+                }
+                let i = path.slot;
+                let slot = &rig.slots[i];
                 let member = slot.members.get(selected.get(i).copied().flatten()?)?;
                 let zipzi_core::skeleton::ControlKind::Path {
                     closed,
@@ -194,11 +219,11 @@ impl CanvasSkeleton {
                 else {
                     return None;
                 };
-                let points = prepared.displayed_path_points(i, selected, worlds).ok()??;
                 Some(crate::constraint_paths::CanvasPath::new(
+                    path.constraint,
                     slot.id.clone(),
                     member.target_id().into(),
-                    points,
+                    path.points,
                     *closed,
                     *constant_speed,
                     lengths,
@@ -227,6 +252,7 @@ impl CanvasSkeleton {
             .collect();
         Self {
             paths,
+            path_inputs,
             bones,
             slots,
             worlds,

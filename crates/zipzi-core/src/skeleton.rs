@@ -12,7 +12,9 @@ pub use constraints::{BoneConstraintEffect, EvaluatedPath};
 mod rig;
 mod skinning;
 pub mod weights;
-pub use rig::{PreparedRig, RigPoseChannels, RigPoseInput, SlotSelection};
+pub use rig::{
+    DisplayedRigPose, PosedControlPath, PreparedRig, RigPoseChannels, RigPoseInput, SlotSelection,
+};
 pub use skinning::skin_vertex;
 
 /// A column-vector affine transform. Model point = origin + x_axis * x + y_axis * y.

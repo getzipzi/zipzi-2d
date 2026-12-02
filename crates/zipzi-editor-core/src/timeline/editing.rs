@@ -371,7 +371,7 @@ impl TimelineEdit {
                             let range = projection
                                 .channel(&projection.tracks[&key.track_id].channel)
                                 .unwrap()
-                                .range
+                                .input_range()
                                 .unwrap_or((-f32::MAX, f32::MAX));
                             (f64::from(point.value) + value_delta)
                                 .clamp(f64::from(range.0), f64::from(range.1))
@@ -548,7 +548,7 @@ impl TimelineEdit {
             ensure!(
                 value.is_finite()
                     && channel
-                        .range
+                        .input_range()
                         .is_none_or(|(min, max)| (min..=max).contains(&value)),
                 "Value outside channel range"
             );

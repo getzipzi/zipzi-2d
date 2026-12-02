@@ -1383,6 +1383,18 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
         )?;
     }
     let projection = editor.timeline_projection().unwrap();
+    assert_eq!(
+        projection.channel(&channel).unwrap().input_range(),
+        Some((0., f32::MAX))
+    );
+    let mass = TimelineChannelId::Constraint {
+        id: constraint.clone(),
+        channel: ConstraintChannel::Mass,
+    };
+    assert_eq!(
+        projection.channel(&mass).unwrap().input_range(),
+        Some((0.0_f32.next_up(), f32::MAX))
+    );
     let track = &projection.tracks[&projection.channel(&channel).unwrap().tracks[0]];
     assert_eq!(track.keys.len(), 2);
     assert!(
