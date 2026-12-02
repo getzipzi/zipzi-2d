@@ -244,9 +244,13 @@ fn deforms(
     out: &mut Value,
 ) -> Result<(), Status> {
     let authored = ch.deforms.get(id).map_or(&[][..], |t| t.keys.as_slice());
+    let source_id = map
+        .doc
+        .slot_member(id)
+        .map_or(id, |(_, member)| member.deform_source());
     let source = ch
         .source_deforms
-        .get(id)
+        .get(source_id)
         .map_or(&[][..], |t| t.keys.as_slice());
     let mut anchors: Vec<_> = authored.iter().chain(source).map(|k| k.time).collect();
     for key in source {
@@ -326,7 +330,7 @@ fn deforms(
         if let Some(end) = next {
             let n = source.partition_point(|k| k.time <= time);
             let conflict = || {
-                problem(id,&format!("Deform tracks {:?} and {:?} require different interpolation over {time}..{end}",ch.deforms.get(id).map(|t|&t.id),ch.source_deforms.get(id).map(|t|&t.id)))
+                problem(id,&format!("Deform tracks {:?} and {:?} require different interpolation over {time}..{end}",ch.deforms.get(id).map(|t|&t.id),ch.source_deforms.get(source_id).map(|t|&t.id)))
             };
             if n == 0
                 && source
@@ -504,12 +508,22 @@ fn clip(
         if !orders.is_empty() {
             out["drawOrder"] = json!(orders);
         }
-        for id in ch
+        let mut deform_targets = ch
             .deforms
             .keys()
             .chain(ch.source_deforms.keys())
-            .collect::<std::collections::BTreeSet<_>>()
-        {
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>();
+        for id in map.destinations.keys() {
+            if map.doc.slot_member(id).is_some_and(|(_, member)| {
+                member
+                    .timeline_source()
+                    .is_some_and(|source| ch.source_deforms.contains_key(source))
+            }) {
+                deform_targets.insert(id);
+            }
+        }
+        for id in deform_targets {
             deforms(map, id, ch, &mut out)?;
         }
         for t in ch.sequences.values() {
@@ -554,6 +568,11 @@ fn clip(
     }
     let duration = if clip.looping {
         clip.duration + 1. / clip.fps
+    } else if last == 0.
+        && clip.duration == 1. / clip.fps
+        && clip.meta_extensions.get(crate::ZERO_SOURCE_DURATION) == Some(&Value::Bool(true))
+    {
+        0.
     } else {
         clip.duration
     };

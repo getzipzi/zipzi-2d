@@ -24,6 +24,12 @@ pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
         }
     }
     let destinations = |id: &str| Size(copies.get(id).copied().unwrap_or(1));
+    let mut deform_destinations = HashMap::<&str, Size<usize>>::new();
+    for member in doc.rig().into_iter().flat_map(|rig| rig.members()) {
+        if let Some(donor) = member.timeline_source() {
+            *deform_destinations.entry(donor).or_default() += destinations(member.target_id());
+        }
+    }
     let mut points = HashMap::new();
     let mut bytes = Size(0);
     let mut order_key_bytes = KEY_BYTES;
@@ -103,7 +109,11 @@ pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
             // The key grid is the union of both tracks. One extra key covers a held tail.
             bytes += (keys + Size(1))
                 * (KEY_BYTES + points[id.as_str()] * Size(2) * NUMBER_BYTES)
-                * destinations(id);
+                * (destinations(id)
+                    + deform_destinations
+                        .get(id.as_str())
+                        .copied()
+                        .unwrap_or_default());
         }
     }
     Ok(bytes.0)

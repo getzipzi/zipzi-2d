@@ -143,3 +143,97 @@ pub(super) fn encode(
     data["constraints"] = json!(constraints);
     Ok(properties)
 }
+
+/// Keep editable constraints in the runtime that supports their applied-local semantics.
+pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String, Status> {
+    let check = |id: &str, feature: &str| {
+        problem(
+            id,
+            &format!("{feature} cannot be written to the required Spine 4.2 format"),
+        )
+    };
+    for member in rig.members() {
+        if member.control().is_some_and(|shape| {
+            matches!(
+                shape.kind,
+                ControlKind::Clipping { convex: true, .. }
+                    | ControlKind::Clipping { inverse: true, .. }
+            )
+        }) {
+            return Err(check(member.target_id(), "Convex or inverse clipping"));
+        }
+    }
+    let list = root
+        .as_object_mut()
+        .and_then(|data| data.remove("constraints"))
+        .and_then(|list| match list {
+            Value::Array(list) => Some(list),
+            _ => None,
+        })
+        .expect("encoded constraints");
+    root["skeleton"]["spine"] = json!("4.2.43");
+    use TransformProperty::*;
+    let legacy_order = [Rotate, X, Y, ScaleX, ScaleY, ShearY];
+    for (order, (constraint, mut json)) in rig.constraints.iter().zip(list).enumerate() {
+        let fields = json.as_object_mut().expect("encoded constraint");
+        fields.remove("type");
+        fields.insert("order".into(), json!(order));
+        match &constraint.kind {
+            ConstraintKind::Ik { scale_y } => {
+                if *scale_y == ScaleYMode::Volume {
+                    return Err(check(&constraint.id, "Volume-preserving IK"));
+                }
+                fields.remove("scaleY");
+                fields.insert("uniform".into(), json!(*scale_y == ScaleYMode::Uniform));
+            }
+            ConstraintKind::Transform {
+                local_source,
+                local_target,
+                additive,
+                clamp,
+                mappings,
+                ..
+            } => {
+                if local_source != local_target
+                    || *clamp
+                    || mappings.len() != legacy_order.len()
+                    || mappings.iter().zip(legacy_order).any(|(map, prop)| {
+                        map.from != prop
+                            || map.to != prop
+                            || map.origin != 0.
+                            || map.offset != 0.
+                            || map.scale != 1.
+                    })
+                {
+                    return Err(check(&constraint.id, "Transform property mappings"));
+                }
+                let source = fields.remove("source").expect("encoded transform source");
+                fields.insert("target".into(), source);
+                fields.insert("local".into(), json!(local_target));
+                fields.insert("relative".into(), json!(additive));
+                for field in ["localSource", "localTarget", "additive", "clamp"] {
+                    fields.remove(field);
+                }
+            }
+            ConstraintKind::Path { .. } => {
+                let slot = fields.remove("slot").expect("encoded path slot");
+                fields.insert("target".into(), slot);
+            }
+            ConstraintKind::Physics(physics) => {
+                if physics.scale_y != ScaleYMode::None {
+                    return Err(check(&constraint.id, "Y-axis physics scaling"));
+                }
+                fields.remove("scaleY");
+            }
+        }
+        let group = &mut root[kind(&constraint.kind)];
+        if group.is_null() {
+            *group = json!([]);
+        }
+        group
+            .as_array_mut()
+            .expect("encoded constraint group")
+            .push(json);
+    }
+    Ok(root.to_string())
+}

@@ -141,12 +141,27 @@ pub(super) fn vertices(
     out
 }
 
-pub(super) fn control(shape: &ControlShape, bones: &HashMap<String, usize>) -> Value {
+pub(super) fn control(
+    shape: &ControlShape,
+    bones: &HashMap<String, usize>,
+    doc: &zipzi_core::state::DocumentState,
+) -> Value {
     let mut v = match &shape.kind {
         ControlKind::Point { rotation } => {
             return json!({"type":"point","x":shape.vertices[0].x,"y":shape.vertices[0].y,"rotation":rotation})
         }
         ControlKind::BoundingBox => json!({"type":"boundingbox"}),
+        ControlKind::Clipping {
+            end_slot,
+            convex,
+            inverse,
+        } => {
+            let mut attachment = json!({"type":"clipping", "convex":convex, "inverse":inverse});
+            if let Some(end) = end_slot.as_deref().and_then(|id| doc.slot(id)) {
+                attachment["end"] = json!(end.name);
+            }
+            attachment
+        }
         ControlKind::Path {
             closed,
             constant_speed,

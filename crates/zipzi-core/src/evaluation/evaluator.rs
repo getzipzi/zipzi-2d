@@ -488,6 +488,14 @@ fn evaluate_into(
     }
     record_stage!(glue);
     let status = super::render::evaluate(doc, prepared, &mut state);
+    state.frame.polygon_clips.clear();
+    if status.is_ok() {
+        if let Some(rig) = &prepared.rig {
+            if let Err(error) = rig.apply_clipping(pose, worlds, prepared, state.frame) {
+                return error;
+            }
+        }
+    }
     record_stage!(render);
     if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {

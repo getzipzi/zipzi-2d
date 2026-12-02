@@ -1,4 +1,4 @@
-//! Encode editable Spine 4.3 data from a frozen native document.
+//! Encode editable Spine data from a frozen native document.
 mod animation;
 mod constraints;
 mod geometry;
@@ -63,12 +63,14 @@ fn color(values: [f32; 4], id: &str) -> Result<String, Status> {
     }
     Ok(hex)
 }
-fn blend(mode: BlendMode) -> &'static str {
-    match mode {
-        BlendMode::Normal => "normal",
-        BlendMode::Additive => "additive",
-        BlendMode::Multiplicative => "multiply",
-    }
+fn blend(mesh: &zipzi_core::Mesh) -> Option<&'static str> {
+    Some(match (mesh.blend_mode, mesh.raw_blend_mode) {
+        (_, Some(crate::SCREEN_BLEND)) => "screen",
+        (_, Some(_)) => return None,
+        (BlendMode::Normal, None) => "normal",
+        (BlendMode::Additive, None) => "additive",
+        (BlendMode::Multiplicative, None) => "multiply",
+    })
 }
 fn placeholder<'a>(slot: &'a Slot, id: &str) -> &'a str {
     &slot.placeholders.iter().find(|p| p.id == id).unwrap().name
@@ -251,10 +253,10 @@ fn encode(
             .members
             .iter()
             .filter_map(|m| doc.mesh(m.target_id()))
-            .map(|m| m.blend_mode)
+            .filter_map(blend)
             .next()
-            .unwrap_or_default();
-        let mut v = json!({"name":s.name,"bone":doc.bone(&s.bone_id).unwrap().name,"color":color(s.color,&s.id)?,"blend":blend(mode)});
+            .unwrap_or("normal");
+        let mut v = json!({"name":s.name,"bone":doc.bone(&s.bone_id).unwrap().name,"color":color(s.color,&s.id)?,"blend":mode});
         if let Some(id) = &s.setup_placeholder_id {
             v["attachment"] = json!(placeholder(s, id));
         }
@@ -292,7 +294,7 @@ fn encode(
                 .map_or(root.as_str(), |b| b.name.as_str());
             slot_defs.insert(
                 id.clone(),
-                json!({"name":name,"bone":bone,"attachment":name,"blend":blend(m.blend_mode)}),
+                json!({"name":name,"bone":bone,"attachment":name,"blend":blend(m)}),
             );
             map.slots.insert(id.clone(), name.clone());
             skins
@@ -335,7 +337,7 @@ fn encode(
             let (_, member) = doc.slot_member(&e.target_id).unwrap();
             let mut a = match member {
                 SlotMember::Mesh { mesh_id, .. } => attachments[mesh_id].clone(),
-                SlotMember::Control { shape, .. } => geometry::control(shape, &indices),
+                SlotMember::Control { shape, .. } => geometry::control(shape, &indices, doc),
             };
             a["name"] = json!(member.name());
             v["attachments"][&s.name][key] = a;
@@ -355,6 +357,11 @@ fn encode(
     let mut data = json!({"skeleton":{"spine":"4.3.26","images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
     let playback = animation::encode(&map, &mut data, issues);
+    let skeleton = if rig.constraints.iter().any(|c| c.legacy_spine_42) {
+        constraints::encode_legacy_42(rig, data)?
+    } else {
+        crate::properties::encode(data, properties)?
+    };
     let mut atlas = String::new();
     let mut images = BTreeMap::new();
     for (path, (id, repeat)) in pages {
@@ -370,7 +377,7 @@ fn encode(
         images.insert(filename, id.to_owned());
     }
     Ok(SpineExport {
-        skeleton: crate::properties::encode(data, properties)?,
+        skeleton,
         atlas,
         images,
         playback,

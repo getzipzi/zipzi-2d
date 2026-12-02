@@ -354,7 +354,8 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             "bones":{"root":{"translate":[{"x":1},{"time":1,"x":4}]}},
             "slots":{"color":{"alpha":[{"value":1},{"time":1,"value":0}]},
                      "eye":{"attachment":[{"time":1,"name":null}]}},
-            "drawOrder":[{"time":0.5,"offsets":[{"slot":"back","offset":1}]},{"time":1}]
+            "drawOrder":[{"time":0.5,"offsets":[{"slot":"back","offset":1}]},{"time":1}],
+            "attachments":{"default":{"source":{"s":{"deform":[{},{"time":1,"vertices":[2,3]}]}}}}
         }}
     }"#;
     let asset = "00000000-0000-4000-8000-000000000003";
@@ -381,20 +382,22 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     };
     let (original, original_clip) = import(false);
     let (merged, merged_clip) = import(true);
-    let exported_issues = zipzi_spine::export::plan(&original).unwrap_err();
-    let linked = original
-        .rig()
-        .unwrap()
-        .slots
-        .iter()
-        .find(|s| s.name == "linked")
-        .unwrap();
-    assert!(
-        exported_issues
-            .iter()
-            .any(|e| e.code == "SPINE_LINKED_TIMELINE"
-                && e.object_id == linked.members[0].target_id())
-    );
+    let source_without_sequence = source.replace(r#","sequence":{"count":1}"#, "");
+    let mut export_draft = input.clone();
+    import_animation_with_options(
+        &mut export_draft,
+        PART.into(),
+        &source_without_sequence,
+        &regions,
+        false,
+    )
+    .unwrap();
+    let exported = zipzi_spine::export::build(&export_draft.freeze().unwrap().state).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+    let tracks = &json["animations"]["move"]["attachments"]["default"];
+    let donor = &tracks["source"]["s"]["deform"];
+    assert_eq!(donor[1]["vertices"], serde_json::json!([2., 3.]));
+    assert_eq!(&tracks["linked"]["l"]["deform"], donor);
     let rig = merged.rig().unwrap();
     assert_eq!(original.rig().unwrap().slots.len(), 14);
     assert_eq!(
@@ -1004,4 +1007,45 @@ fn native_elbow_frames_match_official_export_playback() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn spine_42_recovers_applied_no_scale_rotation_before_ancestor_constraint() {
+    let source = r#"{
+        "skeleton":{"spine":"4.2.43"},
+        "bones":[{"name":"root"},{"name":"holder","parent":"root","rotation":30},
+                 {"name":"blade","parent":"holder","rotation":60,"inherit":"noScale"},
+                 {"name":"target","parent":"root","rotation":110}],
+        "transform":[
+            {"name":"tip","order":0,"bones":["blade"],"target":"target","mixRotate":0.5,
+             "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0},
+            {"name":"parent","order":1,"bones":["holder"],"target":"target",
+             "mixX":0,"mixY":0,"mixScaleX":0,"mixScaleY":0,"mixShearY":0}
+        ]
+    }"#;
+    let check_pose = |doc: &DocumentState| {
+        let rig = doc.rig().unwrap();
+        assert!(rig.constraints[0].legacy_spine_42);
+        assert!(!rig.constraints[1].legacy_spine_42);
+        let index = rig.bones.iter().position(|b| b.name == "blade").unwrap();
+        let prepared = doc.prepared_rig().unwrap().unwrap();
+        let pose = &prepared.setup_worlds()[index];
+        let angle = pose.x_axis[1].atan2(pose.x_axis[0]).to_degrees();
+        assert!((angle - 120.).abs() < 1e-5, "{angle}");
+    };
+    let import = |text: &str| {
+        let mut builder = document().builder();
+        zipzi_spine::import_mesh_setup(&mut builder, PART.into(), text, &Default::default())
+            .unwrap();
+        builder.freeze().unwrap().state
+    };
+    let mut doc = import(source);
+    for _ in 0..3 {
+        check_pose(&doc);
+        let exported = zipzi_spine::export::build(&doc).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+        assert_eq!(json["skeleton"]["spine"], "4.2.43");
+        assert_eq!(json["transform"][0]["target"], "target");
+        doc = import(&exported.skeleton);
+    }
 }

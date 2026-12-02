@@ -25,6 +25,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 - [zipzi.values.ControlKindPoint](values-rig.md#zipzi-values-controlkindpoint)
 - [zipzi.values.ControlKindBoundingBox](values-rig.md#zipzi-values-controlkindboundingbox)
 - [zipzi.values.ControlKindPath](values-rig.md#zipzi-values-controlkindpath)
+- [zipzi.values.ControlKindClipping](values-rig.md#zipzi-values-controlkindclipping)
 - [zipzi.values.ControlShape](values-rig.md#zipzi-values-controlshape)
 - [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit)
 - [zipzi.values.PathRotation](values-rig.md#zipzi-values-pathrotation)
@@ -328,7 +329,7 @@ class ControlKind(Value)
 
 Geometry and evaluation settings for a non-drawing slot member.
 
-Variants: [ControlKindPoint](values-rig.md#zipzi-values-controlkindpoint), [ControlKindBoundingBox](values-rig.md#zipzi-values-controlkindboundingbox), [ControlKindPath](values-rig.md#zipzi-values-controlkindpath)
+Variants: [ControlKindPoint](values-rig.md#zipzi-values-controlkindpoint), [ControlKindBoundingBox](values-rig.md#zipzi-values-controlkindboundingbox), [ControlKindPath](values-rig.md#zipzi-values-controlkindpath), [ControlKindClipping](values-rig.md#zipzi-values-controlkindclipping)
 
 <a id="zipzi-values-controlkindpoint"></a>
 
@@ -373,6 +374,24 @@ A cubic path that path constraints can follow.
 | `closed` | `bool` | Required | Connect the end of the path to its start. |
 | `constant_speed` | `bool` | Required | Compute travel distances from the evaluated curve geometry. |
 | `lengths` | `tuple[float, ...]` | Required | Cumulative setup lengths per curve used when constant speed is disabled. |
+
+Related: [zipzi.values.ControlKind](values-rig.md#zipzi-values-controlkind)
+
+<a id="zipzi-values-controlkindclipping"></a>
+
+## zipzi.values.ControlKindClipping
+
+```python
+class ControlKindClipping(ControlKind)
+```
+
+A polygon that clips subsequent slot attachments in drawing order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `end_slot` | `str \| None` | `null` (`None`) | Stable ID of the last clipped slot, inclusive. None clips through the end. |
+| `convex` | `bool` | Required | The authored polygon is convex. |
+| `inverse` | `bool` | Required | Render the portion outside the polygon. |
 
 Related: [zipzi.values.ControlKind](values-rig.md#zipzi-values-controlkind)
 
@@ -504,6 +523,7 @@ An ordered set of bones driven by one skeletal solver.
 | `globals` | `tuple[ConstraintChannel, ...]` | `[]` | Physics channels that accept untargeted animation timelines on Spine import. |
 | `setup` | `Mapping[str, float]` | Required | Initial scalar values keyed by constraint channel name. |
 | `skin_required` | `bool` | Required | Enable the solver only when a selected skin activates this constraint. |
+| `legacy_spine_42` | `bool` | `false` | Preserve Spine 4.2 applied-local recovery for a world transform constraint. |
 
 Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind)
 

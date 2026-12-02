@@ -608,6 +608,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
                     globals: vec![],
                     setup: [(ConstraintChannel::Stretch, 1.)].into(),
                     skin_required: false,
+                    legacy_spine_42: false,
                 }],
                 ..Default::default()
             },

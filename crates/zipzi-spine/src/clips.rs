@@ -631,10 +631,15 @@ pub fn import_animation_with_region_visitor(
             );
         }
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
+        let source_duration = tracks.duration().max(event_duration);
         motions.push(zipzi_core::document::MotionClip {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
-            duration: tracks.duration().max(1. / fps).max(event_duration),
+            duration: if source_duration == 0. {
+                1. / fps
+            } else {
+                source_duration
+            },
             fps,
             looping: false,
             restricted_beziers: false,
@@ -644,7 +649,15 @@ pub fn import_animation_with_region_visitor(
             tracks: Default::default(),
             events: events.into(),
             extensions: Default::default(),
-            meta_extensions: Default::default(),
+            meta_extensions: if source_duration == 0. {
+                [(
+                    crate::ZERO_SOURCE_DURATION.into(),
+                    serde_json::Value::Bool(true),
+                )]
+                .into()
+            } else {
+                Default::default()
+            },
             opaque_source_ids: None,
             opaque_source_content_hash: None,
             skeletal: Some(SkeletalMotion {

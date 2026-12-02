@@ -105,6 +105,9 @@ struct SourceAttachment {
     scale_y: f32,
     vertex_count: Option<usize>,
     closed: Option<bool>,
+    end: Option<String>,
+    convex: Option<bool>,
+    inverse: Option<bool>,
     constant_speed: Option<bool>,
     lengths: Option<Vec<f32>>,
     sequence: Option<SourceSequence>,
@@ -387,9 +390,10 @@ pub(super) fn build_normalized_setup(
             ));
         }
         let blend = match s.blend.as_deref().unwrap_or("normal") {
-            "normal" => BlendMode::Normal,
-            "additive" => BlendMode::Additive,
-            "multiply" => BlendMode::Multiplicative,
+            "normal" => (BlendMode::Normal, None),
+            "additive" => (BlendMode::Additive, None),
+            "multiply" => (BlendMode::Multiplicative, None),
+            "screen" => (BlendMode::Normal, Some(crate::SCREEN_BLEND)),
             other => return Err(unsupported(&path, other)),
         };
         let mut slot = Slot {
@@ -411,6 +415,7 @@ pub(super) fn build_normalized_setup(
         keys.push(names);
         blend_modes.push(blend);
     }
+    let slot_ids: Vec<_> = rig.slots.iter().map(|slot| slot.id.clone()).collect();
     rig.constraints = setup
         .constraints
         .into_iter()
@@ -486,7 +491,7 @@ pub(super) fn build_normalized_setup(
                 let image = a.path.as_deref().unwrap_or(name);
                 let address = (s.name.clone(), slot_name.clone(), key.clone());
                 let geometry_id = addresses[&address].clone();
-                if matches!(kind, "point" | "path" | "boundingbox") {
+                if matches!(kind, "point" | "path" | "boundingbox" | "clipping") {
                     use zipzi_core::skeleton::{ControlKind, ControlShape};
                     let (vertices, weights) = if kind == "point" {
                         (vec![Vec2::new(a.x, a.y)], None)
@@ -507,6 +512,20 @@ pub(super) fn build_normalized_setup(
                         },
                         "point" => ControlKind::Point {
                             rotation: a.rotation,
+                        },
+                        "clipping" => ControlKind::Clipping {
+                            end_slot: a
+                                .end
+                                .as_ref()
+                                .map(|end| {
+                                    slot_indices
+                                        .get(end)
+                                        .map(|&i| slot_ids[i].clone())
+                                        .ok_or_else(|| invalid(&path, "unknown clipping end slot"))
+                                })
+                                .transpose()?,
+                            convex: a.convex.unwrap_or(false),
+                            inverse: a.inverse.unwrap_or(false),
                         },
                         _ => ControlKind::BoundingBox,
                     };
@@ -623,7 +642,8 @@ pub(super) fn build_normalized_setup(
                         .weights
                         .map(|weights| std::sync::Arc::new(weights.into())),
                     triangles: geometry.triangles,
-                    blend_mode: blend_modes[i],
+                    blend_mode: blend_modes[i].0,
+                    raw_blend_mode: blend_modes[i].1,
                     texture_repeat: Some(region.repeat),
                     appearance: Appearance {
                         opacity,

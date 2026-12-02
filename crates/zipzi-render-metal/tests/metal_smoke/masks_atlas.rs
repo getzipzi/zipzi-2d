@@ -642,3 +642,31 @@ fn culling_changes_rebuild_the_atlas_and_preserve_warm_cache_hits() {
         }
     }
 }
+
+#[test]
+fn spine_polygon_clip_is_applied_to_metal_color_draws() {
+    use zipzi_core::evaluation::PolygonClip;
+    let mut frame = DrawableFrame {
+        drawables: vec![quad("mesh", "red")],
+        polygon_clips: vec![PolygonClip {
+            vertices: [[0., 0.], [32., 0.], [32., -64.], [0., -64.]]
+                .map(|[x, y]| Vec2::new(x, y))
+                .to_vec(),
+            convex: false,
+            inverse: false,
+            drawables: vec![0],
+        }],
+        ..Default::default()
+    };
+    let at = |pixels: &[u8], x: usize| {
+        let start = 256 * 32 + 4 * x;
+        <[u8; 4]>::try_from(&pixels[start..start + 4]).unwrap()
+    };
+    let red = [255, 0, 0, 255];
+    let (pixels, _) = fixture(&frame);
+    assert_eq!([at(&pixels, 16), at(&pixels, 48)], [red, [0; 4]]);
+
+    frame.polygon_clips[0].inverse = true;
+    let (pixels, _) = fixture(&frame);
+    assert_eq!([at(&pixels, 16), at(&pixels, 48)], [[0; 4], red]);
+}

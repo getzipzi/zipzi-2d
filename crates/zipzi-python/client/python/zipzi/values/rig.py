@@ -247,6 +247,20 @@ class ControlKindPath(ControlKind):
     lengths: tuple[float, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class ControlKindClipping(ControlKind):
+    """A polygon that clips subsequent slot attachments in drawing order.
+
+    Fields:
+    end_slot: Stable ID of the last clipped slot, inclusive. None clips through the end.
+    convex: The authored polygon is convex.
+    inverse: Render the portion outside the polygon.
+    """
+    _variant = 'Clipping'
+    end_slot: str | None = None
+    convex: bool
+    inverse: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ControlShape(Value):
     """Non-drawing attachment geometry in the slot bone's local coordinates.
 
@@ -335,6 +349,7 @@ class RigConstraint(Value):
     globals: Physics channels that accept untargeted animation timelines on Spine import.
     setup: Initial scalar values keyed by constraint channel name.
     skin_required: Enable the solver only when a selected skin activates this constraint.
+    legacy_spine_42: Preserve Spine 4.2 applied-local recovery for a world transform constraint.
     """
     _type = 'RigConstraint'
     id: str
@@ -345,6 +360,7 @@ class RigConstraint(Value):
     globals: tuple[ConstraintChannel, ...] = field(default_factory=lambda: _default(RigConstraint, 'globals'))
     setup: Mapping[str, float]
     skin_required: bool
+    legacy_spine_42: bool = field(default_factory=lambda: _default(RigConstraint, 'legacy_spine_42'))
 
 class RigEdit(Value):
     """Edit slot membership, skin selection, control geometry or a skeletal constraint.
@@ -800,15 +816,16 @@ __all__ = [
     'BoneLocal', 'BoneRecord', 'BoneSegmentSpec', 'ConstraintChannel',
     'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
     'ConstraintKindTransform', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
-    'ControlKindPath', 'ControlShape', 'Inherit', 'PathRotation',
-    'PathSpacing', 'PhysicsConfig', 'Placeholder', 'RigConstraint',
-    'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin',
-    'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
-    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
-    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
-    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
-    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'ScaleYMode', 'SequenceFrame',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
+    'PathRotation', 'PathSpacing', 'PhysicsConfig', 'Placeholder',
+    'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
+    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'ScaleYMode',
+    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
+    'TransformProperty',
 ]

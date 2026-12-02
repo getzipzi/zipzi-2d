@@ -160,7 +160,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
         if !m.masks.is_empty()
             || m.inverted_mask
-            || m.raw_blend_mode.is_some()
+            || blend(m).is_none()
             || m.appearance.screen != [0.; 3]
         {
             add(
@@ -189,14 +189,6 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
                     "SPINE_ATTACHMENT_SEQUENCE",
                     "Attachment uses a sequence of images".into(),
                     "Use independent attachments with editable timelines.",
-                );
-            }
-            if let Some(source) = memb.timeline_source() {
-                add(
-                    id,
-                    "SPINE_LINKED_TIMELINE",
-                    format!("Attachment inherits the timeline of {source}"),
-                    "Use an independent attachment timeline.",
                 );
             }
             if m.skinning.is_none() && m.parent() != s.bone_id {
@@ -243,7 +235,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
             .members
             .iter()
             .filter_map(|m| doc.mesh(m.target_id()))
-            .map(|m| m.blend_mode);
+            .filter_map(blend);
         if let Some(mode) = modes.next() {
             if modes.any(|m| mode != m) {
                 add(

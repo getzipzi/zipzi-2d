@@ -24,6 +24,8 @@ pub(super) struct SourceConstraint {
     additive: bool,
     #[serde(default)]
     clamp: bool,
+    #[serde(default)]
+    zipzi_legacy_spine42: bool,
     #[serde(default, deserialize_with = "ordered_entries")]
     properties: Vec<(String, Property)>,
     #[serde(flatten)]
@@ -267,6 +269,7 @@ impl SourceConstraint {
             setup,
             globals,
             skin_required: self.skin,
+            legacy_spine_42: self.zipzi_legacy_spine42,
         })
     }
 }

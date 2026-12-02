@@ -225,6 +225,29 @@ pub struct DrawableFrame {
     pub render_plan: Vec<RenderCommand>,
     /// Editor controls evaluated in the same pose as the drawables.
     pub deformers: Vec<EvaluatedDeformer>,
+    /// Evaluated clipping polygons and the drawable indices they affect.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub polygon_clips: Vec<PolygonClip>,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryOutput,
+)]
+pub struct PolygonClip {
+    /// Model-space polygon, in attachment vertex order.
+    pub vertices: Vec<Vec2>,
+    /// The authored polygon is marked convex.
+    pub convex: bool,
+    /// Keep the geometry outside the polygon.
+    pub inverse: bool,
+    /// Affected indices in DrawableFrame::drawables.
+    pub drawables: Vec<usize>,
 }
 
 #[derive(

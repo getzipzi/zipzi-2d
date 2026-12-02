@@ -26,7 +26,7 @@ fn import_actor(dir: &Path) -> ImportedProject {
     }
     fs::write(
         dir.join("actor.atlas"),
-        "pma.png\npma: true\ntile\nbounds: 0,0,1,1\n\nstraight.png\ntile2\nbounds: 0,0,1,1",
+        "\u{feff}pma.png\npma: true\ntile\nbounds: 0,0,1,1\n\nstraight.png\ntile2\nbounds: 0,0,1,1",
     )
     .unwrap();
     let actor = json!({
@@ -1327,5 +1327,99 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
         run(&project, &reopened, "--export", "json");
         fs::copy(out.join("skeleton.atlas"), reopened.join("skeleton.atlas")).unwrap();
         compare(&out.join("skeleton"), &reopened.join("skeleton"), &work);
+    }
+}
+
+#[test]
+fn spine_clipping_survives_native_save_and_spine_export() {
+    use zipzi_core::{DrawableFrame, FrameEvaluator, Vec2};
+
+    let directory = tempfile::tempdir().unwrap();
+    let dir = directory.path();
+    let importer = ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(2, 2, [255u8; 16].to_vec().into())
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(dir.join("clip.png"), png).unwrap();
+    fs::write(
+        dir.join("actor.atlas"),
+        "clip.png\nsize: 2,2\ntile\nbounds: 0,0,2,2\n",
+    )
+    .unwrap();
+    let source = json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root","x":3},{"name":"move","parent":"root","y":2}],
+        "slots":[
+            {"name":"mask","bone":"move","attachment":"cut"},
+            {"name":"masked","bone":"root","attachment":"tile"},
+            {"name":"empty-end","bone":"root"},
+            {"name":"free","bone":"root","attachment":"tile"}
+        ],
+        "skins":[{"name":"default","attachments":{
+            "mask":{"cut":{"type":"clipping","end":"empty-end","inverse":true,"convex":true,
+                "vertexCount":3,"vertices":[1,1,0,0,1, 1,1,2,0,1, 1,1,0,2,1]}},
+            "masked":{"tile":{"type":"region","width":8,"height":8}},
+            "free":{"tile":{"type":"region","width":8,"height":8}}
+        }}],
+        "animations":{"hide":{"slots":{"mask":{"attachment":[{"name":null}]}}}}
+    });
+    let path = dir.join("actor.json");
+    fs::write(&path, source.to_string()).unwrap();
+    let mut actor = importer.import_spine(&path).unwrap();
+    let native = dir.join("actor.zipzi");
+    let io = ProjectIo::new(dir, ResourceStore::default());
+    io.save(&actor.document, &actor.resources, &native, None, || true)
+        .unwrap();
+    let reopened = io.load(&native, || true).unwrap();
+    actor.document = reopened.document;
+    actor.resources = reopened.resources;
+    for round in 0..3 {
+        let mut frame = DrawableFrame::default();
+        assert!(FrameEvaluator::default()
+            .evaluate(&actor.document, &Default::default(), &mut frame)
+            .is_ok());
+        let [clip] = frame.polygon_clips.as_slice() else {
+            panic!("expected an active clip")
+        };
+        assert_eq!(
+            clip.vertices,
+            [Vec2::new(3., 2.), Vec2::new(5., 2.), Vec2::new(3., 4.)]
+        );
+        assert!(clip.inverse && clip.convex);
+        let rig = actor.document.rig().unwrap();
+        let masked = rig.slots.iter().find(|s| s.name == "masked").unwrap();
+        assert_eq!(clip.drawables.len(), 1);
+        assert_eq!(
+            frame.drawables[clip.drawables[0]].id,
+            masked.members[0].target_id()
+        );
+
+        let mut motion = preview(&actor.document);
+        motion.advance(0.).unwrap();
+        assert!(motion
+            .evaluate_drawables()
+            .unwrap()
+            .polygon_clips
+            .is_empty());
+        let out = dir.join(format!("clip-round-{round}"));
+        TransferSnapshot::new(actor.document, actor.resources, actor.protected_paths)
+            .unwrap()
+            .publish(TransferFormat::Spine, &out)
+            .unwrap();
+        let entry = out.join("skeleton.json");
+        let exported: Value = serde_json::from_str(&fs::read_to_string(&entry).unwrap()).unwrap();
+        assert_eq!(
+            exported["skins"][0]["attachments"]["mask"]["cut"]["end"],
+            "empty-end"
+        );
+        assert_eq!(
+            exported["animations"]["hide"]["slots"]["mask"]["attachment"][0]["time"].as_f64(),
+            Some(0.)
+        );
+        actor = importer.import_spine(&entry).unwrap();
     }
 }

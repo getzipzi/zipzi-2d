@@ -1,19 +1,19 @@
-# Spine 4.3 导出
+# Spine 导出
 
 首版面向在 Zipzi 里建骨、绑权重、做动作，然后把角色交给 Spine 或游戏运行时的人。建议导出 **Spine 4.3 骨骼 JSON、同名 atlas 和独立 PNG**。动画师应能在 Spine 中通过「Import Data」打开角色、继续编辑并另存为 `.spine` 工程。游戏引擎则能用对应版本的官方运行时加载同一套文件。[Spine 数据导入](https://esotericsoftware.com/spine-import) · [独立图片与图集](https://esotericsoftware.com/blog/Importing-skeleton-data)
 
-选 4.3 作为第一个目标，是因为 Zipzi 已把 3.5–3.8、4.0–4.3 的导入数据统一到 4.3 语义，仓库也有 4.3 官方运行时的对照工具。导出始终读取当前原生文档，包括导入后改过的权重、增删的骨骼和新建的动作。如果交付对象需要 4.2，应按 4.2 的格式单独编码和验收。Spine 要求导出数据与运行时的主、次版本匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
+默认输出 Spine 4.3.26。对于无缩放继承的子骨依赖 Spine 4.2 约束重算语义的原始 4.2 模型，输出 Spine 4.2.43。两个版本均从当前原生文档生成可编辑骨架、约束与动画，包括后来修改的权重、骨骼和动作。Spine 要求导出数据的主、次版本与目标运行时匹配。[Zipzi 的版本转换](../../crates/zipzi-spine/src/compat.rs) · [Spine 版本规则](https://esotericsoftware.com/spine-versioning#Synchronizing-versions)
 
 ## 2026-12-02 实施与验收
 
-Editor 的「文件 → 导出 → Spine 4.3」和 SDK 的 Spine 导出作业都从冻结文档生成同一套文件。`skeleton.json`、`skeleton.atlas` 和 `images/*.png` 可交付给 Spine 4.3。`export-report.json` 记录托管文件指纹及动作的循环、淡入淡出设置。重复发布使用暂存目录和来源路径保护。此前成功导出的文件在预检失败时保留。
+Editor 的「文件 → 导出 → Spine」和 SDK 的 Spine 导出作业都从冻结文档生成同一套文件。`skeleton.json`、`skeleton.atlas` 和 `images/*.png` 可交付给与骨架 JSON 匹配的 Spine 版本。`export-report.json` 记录托管文件指纹及动作的循环、淡入淡出设置。重复发布使用暂存目录和来源路径保护。此前成功导出的文件在预检失败时保留。
 
 | 场景 | 已验证的结果 |
 | --- | --- |
 | 原生建模、导入保留 Slot、导入合并 Slot | 从零创建两骨、刚性手掌、双骨加权袖口和静止背景。在换序、重置键前后及键间比较重导模型的顶点、UV、可见性和顺序。同一原生样例还直接与官方 4.3 运行时比较设置姿势和 9 个动作时刻，覆盖动作时长、当前附件、绘制顺序与按 UV 配对的世界顶点。保留或合并 Slot 的另外两份弯肘样例分别验证原始骨局部绑定点。 |
 | 原生编辑与保存 | 保存并重开修改过骨名、蒙皮权重及影响项偏移的样例。导入的附件 deform 与新增键共同进入产物。保护源路径、拒绝覆盖非托管文件及重复发布的回归通过。 |
 | 官方运行时 | 对照独立参考和实际导出文件的设置姿势及 61 个连续播放帧。覆盖骨世界矩阵、双骨 IK、Transform、换皮后的加权路径、Physics reset、刚性及加权附件、槽颜色、附件切换、事件、换序与越界 UV。数值误差门槛为 0.0002。 |
-| 兼容性诊断 | 检查所有皮肤和动作。有效的 Cubism 参数绑定、变形器、蒙版或合成依赖会阻断。空参数可以导出。序列帧、链接附件时间线及改变回退的初始皮肤叠层给出定位。默认附件与命名皮肤在同一 Slot 占用同名占位符时，Spine Editor 会拒绝导入，预检同时给出两端引用。 |
+| 兼容性诊断 | 检查所有皮肤和动作。有效的 Cubism 参数绑定、变形器、蒙版或合成依赖会阻断。空参数可以导出。序列帧和改变回退的初始皮肤叠层给出定位。链接附件输出为各自可编辑的网格，继承的变形键一并复制。支持裁剪附件和 screen 槽位混合。默认附件与命名皮肤在同一 Slot 占用同名占位符时，Spine Editor 会拒绝导入，预检同时给出两端引用。 |
 | Spine 编辑器 | 本机 Spine 4.3.26 Trial 通过「Import Data」载入发布的 JSON，识别外部图片、网格、动作及四类约束。编辑加权路径后长度由 12 变为 12.41。移动 IK 目标后双骨链随之转动。权重面板列出两根影响骨，时间轴可移动附件 deform 键。本次验收以官方运行时播放对照通过为准。试用版禁用工程保存。[Spine 官方试用版说明](https://us.esotericsoftware.com/spine-download) |
 
 以下命令从仓库根目录运行。官方对照需要本地 `third_party/spine-runtimes` 的 4.3 源代码和 Node 24 或更高版本。设置 `ZIPZI_SPINE_EDITOR_FIXTURE` 可以保留发布目录，供编辑器直接打开。如需额外验证授权版的工程保存与重开，可将 `ZIPZI_SPINE_EDITOR` 设为编辑器可执行文件的绝对路径。同一测试会用官方 CLI 将 JSON 导入临时 `.spine` 工程，在第二个进程重开、重新导出 JSON，并再次运行逐帧对照。[Spine CLI 的导入和导出参数](https://en.esotericsoftware.com/spine-command-line-interface)
@@ -64,7 +64,7 @@ Zipzi 已保存 IK、Transform、Path 和 Physics 四类骨骼约束。导出时
 
 ## 编辑器和导出器如何配合
 
-打开「文件 → 导出 → Spine 4.3」时检查当前文档。报告一次列出所有阻断项，标明具体的 Cubism 求值依赖、无法等价编码的对象组合或缺失资源。每项给出原因码、对象或轨道 ID、依赖路径和处理建议，点击可以选中对象或动作轨道。例如「头部 / 左眼 Mesh 由 Warp『眨眼』变形。如果只需要睁眼和闭眼两种状态，可以改为在眼睛 Slot 上切换附件。」修改后重新检查，全部解决后才发布文件。
+打开「文件 → 导出 → Spine」时检查当前文档。报告一次列出所有阻断项，标明具体的 Cubism 求值依赖、无法等价编码的对象组合或缺失资源。每项给出原因码、对象或轨道 ID、依赖路径和处理建议，点击可以选中对象或动作轨道。例如「头部 / 左眼 Mesh 由 Warp『眨眼』变形。如果只需要睁眼和闭眼两种状态，可以改为在眼睛 Slot 上切换附件。」修改后重新检查，全部解决后才发布文件。
 
 建议在 `zipzi-spine` 从冻结的 `DocumentState` 构建一次导出计划，同时得到名称／索引、纹理需求和兼容性诊断。预检与实际编码使用同一份映射。工程层增加 `TransferFormat::Spine`，从同一 `TransferSnapshot` 的 `ResourceView` 解析纹理，检查目标路径与导入源的冲突，再将准备好的整组文件发布到目标目录。Editor 和 SDK 共享这个入口。检查后文档发生编辑就为新快照重算。导出专用对象仅存在于计划里，这个方案无需升级 `.zipzi` 文档版本。[工程传输入口](../../crates/zipzi-project/src/transfer.rs)
 

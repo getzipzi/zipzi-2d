@@ -165,6 +165,7 @@ struct RigLayout {
     mesh_members: Vec<Option<(usize, usize)>>,
     slot_indices: HashMap<String, usize>,
     slots: Vec<SlotPlan>,
+    has_clipping: bool,
     placeholders: HashMap<String, (usize, usize)>,
     skin_indices: HashMap<String, usize>,
     skins: Vec<HashMap<usize, usize>>,
@@ -326,6 +327,7 @@ impl PreparedRig {
                 .collect::<HashMap<_, _>>()
         });
         let mut member_indices = HashMap::new();
+        let mut has_clipping = false;
         let source_deform_targets: HashSet<_> = doc
             .skeletal_motions()
             .flat_map(|motion| motion.channels.source_deforms.keys().map(String::as_str))
@@ -360,6 +362,15 @@ impl PreparedRig {
                             || lengths.windows(2).any(|w| w[1] < w[0])
                         {
                             return Err(invalid("Invalid path", id));
+                        }
+                    }
+                    if let super::ControlKind::Clipping { end_slot, .. } = &ctrl.kind {
+                        has_clipping = true;
+                        if end_slot
+                            .as_ref()
+                            .is_some_and(|end| !slot_indices.contains_key(end))
+                        {
+                            return Err(invalid("Unknown clipping end slot", id));
                         }
                     }
                     let skinning = ctrl
@@ -565,6 +576,7 @@ impl PreparedRig {
             mesh_members,
             slot_indices,
             slots,
+            has_clipping,
             placeholders,
             skins,
             skin_indices,
@@ -807,7 +819,7 @@ impl PreparedRig {
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
         self.layout.slots[slot].bone
     }
-    pub(super) fn path_points(
+    pub(super) fn control_points(
         &self,
         target: usize,
         selected: &[Option<usize>],
@@ -852,6 +864,102 @@ impl PreparedRig {
         };
         Ok(Some((points, &shape.kind, slot)))
     }
+    pub(crate) fn apply_clipping(
+        &self,
+        pose: RigPoseInput<'_>,
+        worlds: &[BoneWorld],
+        prepared: &crate::evaluation::PreparedEvaluation,
+        frame: &mut DrawableFrame,
+    ) -> Result<(), Status> {
+        use super::ControlKind::Clipping;
+        use crate::evaluation::DrawingMember;
+        use zipzi_contract::evaluation::PolygonClip;
+
+        if !self.layout.has_clipping {
+            return Ok(());
+        }
+        let active = self.active_bones(pose)?;
+        let mut order = vec![DrawingMember::Group { part: 0, group: 0 }];
+        let mut current: Option<(PolygonClip, Option<usize>)> = None;
+        while let Some(member) = order.pop() {
+            let slot = match member {
+                DrawingMember::Group { group, .. } => {
+                    order.extend(
+                        prepared
+                            .drawing_members(group, frame)
+                            .into_iter()
+                            .map(|row| row.0),
+                    );
+                    continue;
+                }
+                DrawingMember::Slot(slot) => slot,
+                DrawingMember::Mesh(mesh) => {
+                    if let Some((clip, _)) = &mut current {
+                        clip.drawables.push(mesh);
+                    }
+                    continue;
+                }
+            };
+            let plan = &self.layout.slots[slot];
+            let selected = frame.slot_members[slot].map(|i| &plan.members[i]);
+            let selected = selected.filter(|_| active[plan.bone]);
+            let starts_clip = selected.is_some_and(|member| {
+                member
+                    .control
+                    .as_ref()
+                    .is_some_and(|shape| matches!(shape.kind, Clipping { .. }))
+            });
+            if let Some((clip, _)) = &mut current {
+                if let Some(mesh) = selected.and_then(|member| member.mesh) {
+                    clip.drawables.push(mesh);
+                }
+            }
+            if current.as_ref().is_some_and(|(_, end)| *end == Some(slot)) {
+                let (clip, _) = current.take().unwrap();
+                if !clip.drawables.is_empty() {
+                    frame.polygon_clips.push(clip);
+                }
+            }
+            if current.is_none() && starts_clip {
+                let Some((
+                    points,
+                    Clipping {
+                        end_slot,
+                        convex,
+                        inverse,
+                    },
+                    _,
+                )) = self.control_points(slot, &frame.slot_members, worlds, pose.channels)?
+                else {
+                    unreachable!("selected clipping attachment")
+                };
+                let vertices: Vec<_> = points
+                    .iter()
+                    .map(|p| Vec2::new(p[0] as f32, p[1] as f32))
+                    .collect();
+                if vertices
+                    .iter()
+                    .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    return Err(Status::error("INVALID_BONE_POSE", &plan.id));
+                }
+                current = Some((
+                    PolygonClip {
+                        vertices,
+                        convex: *convex,
+                        inverse: *inverse,
+                        drawables: Vec::new(),
+                    },
+                    end_slot.as_ref().map(|id| self.layout.slot_indices[id]),
+                ));
+            }
+        }
+        if let Some((clip, _)) = current.filter(|(clip, _)| !clip.drawables.is_empty()) {
+            frame.polygon_clips.push(clip);
+        }
+        Ok(())
+    }
+
     /// Advance physics against the complete animated pose, in constraint order.
     pub fn advance_physics(
         &self,
@@ -898,6 +1006,7 @@ impl PreparedRig {
             let mut pose = super::constraints::Pose {
                 tree: &self.bones,
                 lengths: &self.lengths,
+                authored_locals: base,
                 locals,
                 worlds,
             };

@@ -241,6 +241,10 @@ impl Decoder<'_> {
                 }
                 if kind == 6 {
                     attachment["end"] = json!(self.index(SLOTS)?);
+                    if self.version >= 43 {
+                        attachment["convex"] = json!(flags & 32 != 0);
+                        attachment["inverse"] = json!(flags & 64 != 0);
+                    }
                 }
                 let n = self.input.count()?;
                 let weighted = if packed {

@@ -704,4 +704,13 @@ pub enum ControlKind {
         /// Cumulative setup lengths per curve used when constant speed is disabled.
         lengths: Vec<f32>,
     },
+    /// A polygon that clips subsequent slot attachments in drawing order.
+    Clipping {
+        /// Stable ID of the last clipped slot, inclusive. None clips through the end.
+        end_slot: Option<String>,
+        /// The authored polygon is convex.
+        convex: bool,
+        /// Render the portion outside the polygon.
+        inverse: bool,
+    },
 }

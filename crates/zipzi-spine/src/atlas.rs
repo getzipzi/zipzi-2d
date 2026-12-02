@@ -9,10 +9,18 @@ use zipzi_core::{
 
 type Fields<'a> = HashMap<&'a str, &'a str>;
 
+fn atlas_lines(atlas: &str) -> impl Iterator<Item = &str> {
+    atlas
+        .strip_prefix('\u{feff}')
+        .unwrap_or(atlas)
+        .lines()
+        .map(str::trim)
+}
+
 /// Page names and the alpha encoding of their source pixels, in atlas order.
 pub fn atlas_pages(atlas: &str) -> Result<Vec<(&str, bool)>, Status> {
     let mut pages = Vec::new();
-    let mut lines = atlas.lines().map(str::trim);
+    let mut lines = atlas_lines(atlas);
     while let Some(name) = lines.find(|line| !line.is_empty()) {
         let mut section = lines.by_ref().take_while(|line| !line.is_empty());
         let mut pma = None;
@@ -133,7 +141,7 @@ pub fn resolve_atlas_regions(
 ) -> Result<HashMap<String, ResolvedRegion>, Status> {
     let mut result = HashMap::new();
     let mut page = None;
-    let mut lines = atlas.lines().map(str::trim).peekable();
+    let mut lines = atlas_lines(atlas).peekable();
     while let Some(name) = lines.next() {
         if name.is_empty() {
             page = None;

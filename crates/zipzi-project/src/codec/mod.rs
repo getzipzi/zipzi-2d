@@ -1,4 +1,4 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 44;
+pub const CURRENT_DOCUMENT_VERSION: u64 = 45;
 
 mod decode;
 mod encode;

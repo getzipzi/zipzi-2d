@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use zipzi_core::Status;
 mod curves;
+mod legacy_pose;
 
 pub(super) fn version(text: &str) -> Result<u8, Status> {
     let mut parts = text.split('.');
@@ -155,6 +156,11 @@ pub(super) fn upgrade(mut root: Value, v: u8) -> Result<String, Status> {
             return Err(invalid("constraints", "mixed constraint layouts"));
         }
         ordered.sort_by_key(|x| x.0);
+        if v == 42 {
+            if let Some(bones) = r.get("bones").and_then(Value::as_array) {
+                legacy_pose::mark(bones, &mut ordered);
+            }
+        }
         r.insert(
             "constraints".into(),
             Value::Array(ordered.into_iter().map(|x| x.1).collect()),
@@ -199,6 +205,23 @@ pub(super) fn upgrade(mut root: Value, v: u8) -> Result<String, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spine_38_uses_negative_half_turn_and_converts_curve_handles() {
+        let source = json!({
+            "skeleton":{"spine":"3.8.99"},
+            "animations":{"move":{"bones":{"root":{"rotate":[
+                {"angle":0,"curve":[0.25,0.25,0.75,0.75]},
+                {"time":1,"angle":180},
+                {"time":2,"angle":0}
+            ]}}}}
+        });
+        let normalized: Value = serde_json::from_str(&upgrade(source, 38).unwrap()).unwrap();
+        let keys = &normalized["animations"]["move"]["bones"]["root"]["rotate"];
+        assert_eq!(keys[0]["curve"], json!([0.25, -45., 0.75, -135.]));
+        assert_eq!(keys[1]["value"], json!(-180.));
+        assert_eq!(keys[2]["value"], json!(-360.));
+    }
+
     #[test]
     fn preserves_solve_order_skin_links_and_half_turns() {
         let skeleton = json!({

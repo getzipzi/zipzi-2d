@@ -38,7 +38,7 @@ pub use prepared::PreparedEvaluation;
 pub use selection::evaluate_blend_binding;
 pub use types::{
     parent_origin, parent_positions, Drawable, DrawableFrame, EvaluatedDeformer,
-    EvaluatedParameter, OffscreenFrame, PreviewValues, RenderCommand,
+    EvaluatedParameter, OffscreenFrame, PolygonClip, PreviewValues, RenderCommand,
 };
 
 /// Native parameter-only edit snapshot, before parent inheritance and Glue.
