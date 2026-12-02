@@ -673,6 +673,50 @@ class Lifecycle(ObservationCases):
             paths = session.query(v.QueryParameterInfluences(parameter=parameter, offset=0, limit=32)).value
             self.assertEqual({p['nodes'][-1]['id'] for p in paths['paths']}, {driver, active})
 
+    def test_skeletal_constraint_authoring_and_key_identity(self):
+        fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+
+            def records(kind, record_type):
+                return session.query(v.QueryCollection(kind=kind, offset=0, limit=16)).records(record_type)
+
+            def channels():
+                motion, = records(v.ObjectKind.MOTION, v.MotionClip)
+                return motion.skeletal.channels
+
+            source, = records(v.ObjectKind.SKELETAL_CONSTRAINT, v.RigConstraint)
+            motion, = records(v.ObjectKind.MOTION, v.MotionClip)
+            clone = replace(source, id=str(uuid4()), name='Second swing', skin_required=False)
+            write = v.MotionCurveEditWriteConstraintKey(constraint=clone.id, channel=v.ConstraintChannel.DAMPING,
+                track_id=str(uuid4()), key_id=str(uuid4()), time=0.1, value=0.25)
+            reset = v.MotionCurveEditInsertPhysicsReset(constraint=clone.id, track_id=str(uuid4()),
+                key_id=str(uuid4()), time=0.1)
+            with session.draft('Create, reorder and key a constraint') as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditCreateConstraint(constraint=clone)),
+                    v.CommandRig(edit=v.RigEditMoveConstraint(id=clone.id, index=0)),
+                    v.CommandMotionCurve(clip=motion.id, edit=write),
+                    v.CommandMotionCurve(clip=motion.id, edit=reset))
+            self.assertEqual(records(v.ObjectKind.SKELETAL_CONSTRAINT, v.RigConstraint), (clone, source))
+            with session.draft('Update the same frame') as draft:
+                draft.apply(v.CommandMotionCurve(clip=motion.id, edit=replace(write,
+                    track_id=str(uuid4()), key_id=str(uuid4()), value=0.75)),
+                    v.CommandMotionCurve(clip=motion.id, edit=replace(reset,
+                        track_id=str(uuid4()), key_id=str(uuid4()))))
+            keyed = channels()
+            track, = (t for t in keyed.scalars if t.target == clone.id)
+            self.assertEqual((track.id, track.initial_key_id, track.curve.initial.value),
+                             (write.track_id, write.key_id, 0.75))
+            resets = keyed.physics_resets[clone.id]
+            self.assertEqual((resets.id, [key.id for key in resets.keys]), (reset.track_id, [reset.key_id]))
+            with session.draft('Remove the constraint and its keys') as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditRemoveConstraint(id=clone.id, remove_references=True)))
+            self.assertEqual(channels(), motion.skeletal.channels)
+            session.undo()
+            self.assertEqual(channels(), keyed)
+
     def test_padding_rejects_image_used_only_by_another_mesh_sequence(self):
         import json
         fixture = ROOT / 'fixtures/spine_compat/dating'
