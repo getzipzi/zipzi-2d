@@ -1,7 +1,7 @@
 //! One typed capability vocabulary for hosts. Domain states are copied from the
 //! SDK; session state is kept separate so active field gestures can stay alive.
 use super::*;
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use zipzi_contract::authoring::CapabilityState as C;
 use zipzi_contract::authoring::ObjectKind as K;
 
@@ -213,7 +213,7 @@ impl Document {
             AuthoringPlanningError::new("MISSING_OBJECT")
         );
         match object.kind {
-            ObjectKind::Bone | ObjectKind::Slot => {
+            ObjectKind::Bone | ObjectKind::Slot | ObjectKind::RigConstraint => {
                 let edit = if self.object_state(object).locked() {
                     C::Unavailable {
                         code: "OBJECT_LOCKED",
@@ -228,7 +228,7 @@ impl Document {
                     result.states.push((A::Delete, edit));
                 }
             }
-            ObjectKind::Skin | ObjectKind::ControlShape | ObjectKind::RigConstraint => {
+            ObjectKind::Skin | ObjectKind::ControlShape => {
                 result.states.push((A::Inspect, C::Available));
             }
             ObjectKind::Part | ObjectKind::Parameter | ObjectKind::ParameterGroup => {
@@ -461,8 +461,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capability_queries_reuse_committed_state_but_refresh_locks_history_and_candidates(
-    ) -> Result<()> {
+    fn capability_queries_reuse_committed_state_but_refresh_locks_history_and_candidates()
+    -> Result<()> {
         let mut doc = Document::new_blank()?;
         let creation = doc.plan_scene_object_creation(SceneObjectType::Mesh, "Mesh".into(), &[])?;
         let mesh = doc
@@ -518,9 +518,10 @@ mod tests {
                 .state(AuthoringAction::Patch),
             C::Available
         );
-        assert!(doc
-            .authoring_capabilities(&ObjectRef::new(ObjectKind::Parameter, &mesh.id))
-            .is_err());
+        assert!(
+            doc.authoring_capabilities(&ObjectRef::new(ObjectKind::Parameter, &mesh.id))
+                .is_err()
+        );
         assert_eq!(doc.history_lengths(), (1, 1));
         Ok(())
     }

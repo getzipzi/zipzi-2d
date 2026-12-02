@@ -107,6 +107,16 @@ impl PropertyTarget {
             });
             return mesh::fields(slot);
         }
+        if self.object.kind == ObjectKind::RigConstraint && self.timeline.is_none() {
+            return editor
+                .document()
+                .and_then(|doc| {
+                    doc.skeletal_document()
+                        .skeletal_constraint(&self.object.id)
+                        .map(constraint::definition)
+                })
+                .unwrap_or_default();
+        }
         if self.object.kind == ObjectKind::Part && self.timeline.is_none() {
             return scene::part_definition(self, editor);
         }

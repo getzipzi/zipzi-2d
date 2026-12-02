@@ -220,6 +220,97 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
     }
 }
 
+#[gpui_kit::test]
+fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestAppContext) {
+    let (h, bones, _) = arm(cx, true);
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[0]
+            .clone()
+    });
+    show(&h, PanelKind::Constraints, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("Constraints-{id}"), cx)
+    })
+    .unwrap();
+    super::super::properties::show(&h, "property-input-mix", cx);
+    let sample = |cx: &TestAppContext| {
+        h.view.read_with(cx, |v, _| {
+            let doc = v.editor.document().unwrap();
+            let m = doc.skeletal_document();
+            (
+                m.skeletal_constraint(&id).unwrap().setup
+                    [&zipzi_core::skeleton::ConstraintChannel::Mix],
+                zipzi_core::evaluation::bone_world_at(&m, &bones[1], &Default::default())
+                    .unwrap()
+                    .unwrap()
+                    .origin,
+                doc.history_lengths(),
+            )
+        })
+    };
+    let initial = sample(cx);
+    for cancel in [true, false] {
+        let start = cx
+            .update_window(h.window, |_, w, cx| {
+                let start = w
+                    .within("property-input-mix")
+                    .find("slide-number-input")
+                    .bounds()
+                    .center();
+                w.render_frame(cx);
+                press(w, start, cx);
+                start
+            })
+            .unwrap();
+        let mut prev = initial;
+        for delta in [8., 16., 24.] {
+            cx.update_window(h.window, |_, w, cx| {
+                slide(w, start + point(px(delta), px(0.)), false, cx);
+                w.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            let next = sample(cx);
+            assert_ne!(
+                prev.0,
+                next.0,
+                "mix at delta {delta}: {:?}",
+                h.view.read_with(cx, |v, _| (
+                    v.edit_error.clone(),
+                    v.editor.document().unwrap().has_pending_edit()
+                ))
+            );
+            assert_ne!(prev.1, next.1);
+            assert_eq!(next.2, (0, 0));
+            prev = next;
+        }
+        cx.update_window(h.window, |_, w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, start + point(px(24.), px(0.)), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if cancel {
+            assert_eq!(sample(cx), initial);
+        } else {
+            assert_eq!(sample(cx).2, (1, 0));
+        }
+    }
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
+        })
+    })
+    .unwrap();
+    assert_eq!(sample(cx).0, initial.0);
+}
+
 fn show(h: &Harness, panel: PanelKind, cx: &mut TestAppContext) {
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {

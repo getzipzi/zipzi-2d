@@ -175,6 +175,45 @@ pub(crate) fn draft_form(
             },
         ));
     }
+    if d.step == Step::Review {
+        if d.control.is_some() {
+            let parent = model
+                .bone(&d.record.bones[0])
+                .and_then(|b| b.parent_id.as_deref())
+                .and_then(|id| model.bone(id))
+                .map_or("—", |b| &b.name);
+            form = form.child(format!(
+                "{} target · {} {parent}",
+                d.record.name,
+                t!("skeletal.parent_label")
+            ));
+        }
+        if matches!(d.record.kind, ConstraintKind::Ik { .. }) && d.record.bones.len() == 2 {
+            form = form.child(button(
+                "constraint-flip",
+                t!("skeletal.flip_bend").into(),
+                |view, _, cx| {
+                    view.update_constraint(cx, |d, doc| {
+                        let bend = d
+                            .preview
+                            .as_ref()
+                            .and_then(|p| p.record())
+                            .and_then(|c| c.setup.get(&ConstraintChannel::BendPositive))
+                            .copied()
+                            .unwrap_or(1.);
+                        d.record.setup.insert(
+                            ConstraintChannel::BendPositive,
+                            if bend == 0. { 1. } else { 0. },
+                        );
+                        d.prepare(doc)
+                    });
+                },
+            ));
+        }
+        if let ConstraintKind::Transform { mappings, .. } = &d.record.kind {
+            form = form.child(super::mapping::editor(mappings, owner.clone()));
+        }
+    }
     if let Some(error) = &d.error {
         form = form.child(error.clone());
     }

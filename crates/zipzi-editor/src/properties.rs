@@ -3,6 +3,7 @@
 pub(crate) mod animation;
 pub(crate) mod bone;
 mod business;
+mod constraint;
 pub(crate) mod cursor_mapping;
 pub(crate) mod deformer;
 mod details;

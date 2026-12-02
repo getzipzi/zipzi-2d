@@ -10,6 +10,9 @@ pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
 };
 
 fn scene_choices(doc: &Document, object: &ObjectRef, key: PropertyKey) -> Option<Vec<Choice>> {
+    if object.kind == ObjectKind::RigConstraint {
+        return super::constraint::choices(key);
+    }
     if key == zipzi_editor_core::property::SLOT_PLACEHOLDER.key {
         let model = doc.skeletal_document();
         let slot = model.slot(&object.id)?;
@@ -116,8 +119,13 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
             name(target_kind, &constraint.target),
         ),
     ];
-    if constraint.skin_required && !model.skin_settings().setup_skins.iter().any(|id|
-        model.skin_record(id).is_some_and(|s| s.constraints.iter().flatten().any(|c| c == &constraint.id))) {
+    if constraint.skin_required
+        && !model.skin_settings().setup_skins.iter().any(|id| {
+            model
+                .skin_record(id)
+                .is_some_and(|s| s.constraints.iter().flatten().any(|c| c == &constraint.id))
+        })
+    {
         rows.push(DetailRow::Hint(t!("skeletal.inactive_skin").into()));
     }
     if let Some(order) = model

@@ -220,6 +220,71 @@ pub struct RigConstraint {
     pub legacy_spine_42: bool,
 }
 
+impl RigConstraint {
+    /// Animatable channels for this solver in inspector order, with their effective setup values.
+    pub fn setup_channels(&self) -> Vec<(ConstraintChannel, f32)> {
+        use ConstraintChannel as C;
+        let mut result = Vec::new();
+        let mut add = |c, default| {
+            if !result.iter().any(|(channel, _)| *channel == c) {
+                result.push((c, self.setup.get(&c).copied().unwrap_or(default)));
+            }
+        };
+        match &self.kind {
+            ConstraintKind::Ik { .. } => {
+                add(C::Mix, 1.);
+                if self.bones.len() == 2 {
+                    add(C::BendPositive, 1.);
+                    add(C::Softness, 0.);
+                } else {
+                    add(C::Compress, 0.);
+                }
+                add(C::Stretch, 0.);
+            }
+            ConstraintKind::Physics(_) => {
+                for (channel, value) in [
+                    (C::Mix, 1.),
+                    (C::Inertia, 0.5),
+                    (C::Strength, 100.),
+                    (C::Damping, 0.85),
+                    (C::Mass, 1.),
+                    (C::Wind, 0.),
+                    (C::Gravity, 0.),
+                ] {
+                    add(channel, value);
+                }
+            }
+            ConstraintKind::Path { .. } => {
+                for (channel, value) in [
+                    (C::Position, 0.),
+                    (C::Spacing, 0.),
+                    (C::MixRotate, 1.),
+                    (C::MixX, 1.),
+                    (C::MixY, 1.),
+                ] {
+                    add(channel, value);
+                }
+            }
+            ConstraintKind::Transform { mappings, .. } => {
+                for m in mappings {
+                    add(
+                        match m.to {
+                            TransformProperty::Rotate => C::MixRotate,
+                            TransformProperty::X => C::MixX,
+                            TransformProperty::Y => C::MixY,
+                            TransformProperty::ScaleX => C::MixScaleX,
+                            TransformProperty::ScaleY => C::MixScaleY,
+                            TransformProperty::ShearY => C::MixShearY,
+                        },
+                        1.,
+                    );
+                }
+            }
+        }
+        result
+    }
+}
+
 /// How a path constraint converts its spacing channel into travel distances.
 #[derive(
     Clone,

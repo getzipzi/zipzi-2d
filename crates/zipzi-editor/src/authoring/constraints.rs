@@ -1,6 +1,7 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
 mod form;
 pub(crate) mod management;
+mod mapping;
 use super::*;
 pub(crate) use form::draft_form;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};

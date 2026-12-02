@@ -841,6 +841,60 @@ impl Render for PropertiesPanel {
                 context,
                 &object.id,
             ));
+            let mut root = root;
+            if let Some(c) = doc.skeletal_document().skeletal_constraint(&object.id) {
+                let path = matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Path { .. });
+                let mut links = div().flex().flex_wrap().gap_1();
+                let bone = zipzi_editor_core::ObjectKind::Bone;
+                for (i, reference) in c
+                    .bones
+                    .iter()
+                    .map(|b| zipzi_editor_core::ObjectRef::new(bone, b))
+                    .chain((!c.target.is_empty()).then(|| {
+                        zipzi_editor_core::ObjectRef::new(
+                            if path {
+                                zipzi_editor_core::ObjectKind::Slot
+                            } else {
+                                bone
+                            },
+                            &c.target,
+                        )
+                    }))
+                    .enumerate()
+                {
+                    let owner = owner.clone();
+                    let label = doc.object_index().name(&reference).to_owned();
+                    let label = if i == c.bones.len()
+                        && matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Ik { .. })
+                    {
+                        format!("{} · {label}", t!("skeletal.operate_target"))
+                    } else {
+                        label
+                    };
+                    links = links.child(
+                        Button::new(("constraint-reference", i))
+                            .xsmall()
+                            .label(label)
+                            .on_click(move |_, win, cx| {
+                                _ = owner.update(cx, |v, cx| {
+                                    if crate::authoring::AuthoringContext::capture(&v.editor)
+                                        == Some(context)
+                                    {
+                                        let result = v.inspect_authoring_object(
+                                            document,
+                                            reference.clone(),
+                                            false,
+                                            win,
+                                            cx,
+                                        );
+                                        v.complete_edit(result, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
+                root = root.child(links);
+            }
             root.child(
                 Button::new("edit-constraint-references")
                     .small()

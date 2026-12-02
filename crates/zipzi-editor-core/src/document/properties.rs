@@ -173,6 +173,15 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.checked_payload");
         self.validate_property_baseline(object, patch)?;
+        if object.kind == ObjectKind::RigConstraint {
+            let model = self.session.document();
+            let record = model
+                .skeletal_constraint(&object.id)
+                .ok_or_else(|| anyhow!("Constraint no longer exists"))?;
+            return Ok(PropertyPayload::Object(crate::property::constraint::patch(
+                record, patch,
+            )?));
+        }
         let parent_field = match object.kind {
             ObjectKind::Deformer => Some(crate::property::deformer::PARENT.key),
             ObjectKind::Mesh => Some(crate::property::mesh::DEFORMER.key),

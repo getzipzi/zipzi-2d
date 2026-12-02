@@ -20,6 +20,13 @@ pub struct SkeletalConstraintPlan {
 }
 
 impl SkeletalConstraintPlan {
+    pub fn record(&self) -> Option<&RigConstraint> {
+        self.edit
+            .snapshot()
+            .snapshot
+            .document()
+            .skeletal_constraint(&self.edit.outcome.id)
+    }
     pub fn solve_order(&self) -> &[String] {
         self.edit
             .snapshot()
@@ -106,6 +113,9 @@ impl Document {
         if creating
             && matches!(constraint.kind, ConstraintKind::Ik { .. })
             && constraint.bones.len() == 2
+            && !constraint
+                .setup
+                .contains_key(&ConstraintChannel::BendPositive)
         {
             let shoulder = world(&constraint.bones[0])?.origin;
             let elbow = world(&constraint.bones[1])?.origin;

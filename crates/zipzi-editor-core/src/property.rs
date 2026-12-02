@@ -426,6 +426,7 @@ impl PropertySpec {
 pub mod animation_entry;
 pub mod bone;
 pub mod business;
+pub mod constraint;
 pub mod deformer;
 pub mod document;
 pub mod expression;
@@ -478,7 +479,7 @@ pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
         ObjectKind::Deformer => deformer::FIELDS,
         ObjectKind::Offscreen => offscreen::FIELDS,
         ObjectKind::Bone => bone::FIELDS,
-        ObjectKind::RigConstraint => &[SKELETAL_CONSTRAINT_NAME],
+        ObjectKind::RigConstraint => constraint::FIELDS,
         ObjectKind::Slot => &[SLOT_DRAW_ORDER, SLOT_PLACEHOLDER],
         ObjectKind::Texture => texture::FIELDS,
         ObjectKind::Glue => glue::FIELDS,
@@ -785,6 +786,13 @@ pub(crate) fn values_from(
     model: &zipzi_core::state::DocumentState,
     object: &ObjectRef,
 ) -> Result<PropertyValues> {
+    if object.kind == ObjectKind::RigConstraint {
+        return constraint::values(
+            model
+                .skeletal_constraint(&object.id)
+                .ok_or_else(|| anyhow::anyhow!("Constraint no longer exists"))?,
+        );
+    }
     if object.kind == ObjectKind::PhysicsGroup {
         return physics::values(model, object);
     }
