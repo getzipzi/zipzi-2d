@@ -84,14 +84,14 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
     );
     e.reveal_timeline_keys(d, &[key(10)])?;
     e.update_timeline_view(d, |view| {
-        view.collapsed.insert(TimelineRowId::Group(Some(id(5))));
+        view.collapsed.insert(TimelineRowId::Parameters);
     })?;
-    assert!(e.timeline_view().unwrap().keys.is_empty());
+    assert!(e.timeline_view().unwrap().keys.contains(&key(10)));
     let root = e
         .timeline_rows()
         .unwrap()
         .iter()
-        .find(|row| row.id == TimelineRowId::Group(Some(id(5))))
+        .find(|row| row.id == TimelineRowId::Parameters)
         .unwrap();
     assert_eq!(root.summary.len(), 3);
     assert_eq!(root.summary[0].keys.len(), 2); // Exact duplicate times, two tracks.
@@ -101,7 +101,7 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
         e.timeline_rows()
             .unwrap()
             .iter()
-            .any(|row| row.id == TimelineRowId::Channel(TimelineChannelId::Parameter(id(3))))
+            .all(|row| row.channel.as_ref() != Some(&TimelineChannelId::Parameter(id(3))))
     );
     assert_eq!(e.timeline_view().unwrap().collapsed, collapsed);
     e.update_timeline_view(d, |view| view.search.clear())?;
@@ -142,7 +142,7 @@ fn new_clips_have_defaults_unique_names_and_document_clip_view_isolation() -> an
         e.timeline_rows()
             .unwrap()
             .iter()
-            .any(|row| row.id == TimelineRowId::Channel(TimelineChannelId::Parameter(id(3))))
+            .all(|row| row.channel.as_ref() != Some(&TimelineChannelId::Parameter(id(3))))
     );
     let second = e.create_timeline_motion(d)?;
     assert_ne!(

@@ -361,7 +361,7 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
                 .unwrap()
                 .values(editor)
                 .unwrap();
-            let rotation = properties[&crate::properties::timeline::VALUE.key]
+            let rotation = properties[&zipzi_editor_core::property::bone::ROTATION.key]
                 .number()
                 .unwrap();
             assert!((rotation - 26.565).abs() < 0.002);
@@ -411,7 +411,7 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
             let properties: f32 = dock
                 .properties
                 .read(cx)
-                .field_input(crate::properties::timeline::VALUE.key)
+                .field_input(zipzi_editor_core::property::bone::ROTATION.key)
                 .read(cx)
                 .value()
                 .parse()

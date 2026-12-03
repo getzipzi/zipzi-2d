@@ -138,6 +138,7 @@ fn optional_numbers_preserve_resource_default_and_explicit_zero() {
 fn save_settles_valid_and_invalid_input_with_the_same_history_policy_as_blur() {
     let mut editor = Editor::new().unwrap();
     let target = PropertyTarget {
+        edit_head: None,
         timeline: None,
         motion: None,
         scope: Default::default(),

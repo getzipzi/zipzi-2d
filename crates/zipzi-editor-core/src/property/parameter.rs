@@ -4,6 +4,13 @@ use super::{PropertyEffect, PropertySpec, PropertyType};
 use crate::ObjectKind;
 use crate::PanelKind::{Keyforms, Parameters};
 
+pub const MOTION_VALUE: PropertySpec = PropertySpec::new(
+    ObjectKind::Parameter,
+    "motion_value",
+    "motion_value",
+    PropertyType::Float,
+)
+.timeline_preview();
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Parameter, "name", "name", PropertyType::Text);
 pub const RUNTIME_ID: PropertySpec = PropertySpec::new(

@@ -137,7 +137,8 @@ impl PropertiesPanel {
                             .as_ref()
                             .is_some_and(|(_, token)| token.owned(&state.editor)))
                     && self.target.as_ref().is_some_and(|target| {
-                        target.is_parameter_mapping()
+                        target.motion_object()
+                            || target.is_parameter_mapping()
                             || state.editor.document().is_some_and(|doc| {
                                 doc.authoring_capabilities(&target.object).is_ok_and(|c| {
                                     c.state(zipzi_editor_core::AuthoringAction::Patch)

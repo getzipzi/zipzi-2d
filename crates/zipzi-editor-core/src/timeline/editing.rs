@@ -1136,7 +1136,14 @@ impl Editor {
             state.projection = projection;
             // Value changes do not change filtering, hierarchy or selection.
             if !same_rows {
-                if added.is_empty() {
+                if added.is_empty()
+                    || session
+                        .animation
+                        .playback
+                        .inspected
+                        .as_ref()
+                        .is_some_and(|r| !matches!(r.kind, crate::ObjectKind::Motion))
+                {
                     state.refresh_visible();
                 } else {
                     state.reveal(&added);

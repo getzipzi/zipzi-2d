@@ -1,7 +1,7 @@
 //! Presentation-only cursor and range anchor. Model selection stays in core;
 //! ranges use visible rows and never use their indices as object identities.
 use super::*;
-use zipzi_editor_core::{EditingContext, ObjectRef};
+use zipzi_editor_core::ObjectRef;
 
 #[derive(Default)]
 pub(super) struct TreeSelection {
@@ -61,11 +61,7 @@ impl HierarchyTreePanel {
             return;
         };
         let state = owner.read(cx);
-        if state.modal
-            || state.editor.is_busy()
-            || state.editor.active_id() != Some(document)
-            || state.editor.editing_context() != Some(EditingContext::Modeling)
-        {
+        if state.modal || state.editor.is_busy() || state.editor.active_id() != Some(document) {
             return;
         }
         if self.kind == HierarchyKind::Bone && state.constraint_draft().is_some() {
@@ -75,12 +71,12 @@ impl HierarchyTreePanel {
             window.focus(&self.focus, cx);
             return;
         }
-        let context = state.editor.document().unwrap().context();
+        let selection = state.editor.workspace_selection();
         let anchor = self
             .selection
             .anchor
             .clone()
-            .or(context.selection.clone())
+            .or_else(|| selection.last().cloned())
             .or(reference.clone());
         let objects = reference.as_ref().map(|reference| {
             let anchor_index = if modifiers.shift {
@@ -101,7 +97,7 @@ impl HierarchyTreePanel {
                 anchor_index,
                 index,
                 reference,
-                &context.selections,
+                selection,
                 modifiers.shift,
                 modifiers.secondary(),
             )
@@ -111,9 +107,7 @@ impl HierarchyTreePanel {
                 return false;
             }
             if let Some(objects) = objects {
-                let result = state
-                    .editor
-                    .execute_for(document, EditorCommand::SelectObjects(objects));
+                let result = state.editor.select_workspace_objects(document, objects);
                 let success = result.is_ok();
                 state.complete_edit(result, cx);
                 success
@@ -152,11 +146,7 @@ impl HierarchyTreePanel {
             return;
         };
         let state = owner.read(cx);
-        if state.modal
-            || state.editor.is_busy()
-            || state.editor.editing_context() != Some(EditingContext::Modeling)
-            || state.editor.active_id() != self.document_id
-        {
+        if state.modal || state.editor.is_busy() || state.editor.active_id() != self.document_id {
             return;
         }
         let Some(document) = self.document_id else {

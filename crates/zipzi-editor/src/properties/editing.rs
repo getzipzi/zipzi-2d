@@ -54,7 +54,54 @@ impl PreviewToken {
     }
 }
 impl PropertyTarget {
+    pub(crate) fn motion_object(&self) -> bool {
+        self.context == EditingContext::Animation
+            && self.timeline.is_none()
+            && matches!(
+                self.object.kind,
+                ObjectKind::Bone
+                    | ObjectKind::Mesh
+                    | ObjectKind::Deformer
+                    | ObjectKind::Part
+                    | ObjectKind::Slot
+                    | ObjectKind::RigConstraint
+                    | ObjectKind::Parameter
+            )
+    }
+    fn motion_command(
+        &self,
+        editor: &Editor,
+        changes: &PropertyValues,
+    ) -> anyhow::Result<zipzi_editor_core::TimelineCommand> {
+        anyhow::ensure!(
+            self.motion_object()
+                && self.edit_head == editor.animation().map(|a| a.edit_time.to_bits())
+                && self.motion.as_ref() == editor.animation().and_then(|a| a.motion.as_ref()),
+            "The motion or edit time changed"
+        );
+        let (&key, value) = changes
+            .first_key_value()
+            .ok_or_else(|| anyhow::anyhow!("No property change"))?;
+        let id = editor
+            .motion_field_channel(&self.object, key)
+            .ok_or_else(|| anyhow::anyhow!("Model definition is read only in Animation"))?;
+        let value = match value {
+            PropertyValue::Bool(v) => f32::from(*v),
+            _ => value
+                .number()
+                .ok_or_else(|| anyhow::anyhow!("Invalid motion value"))? as f32,
+        };
+        editor.motion_field_command(&id, Some(value))
+    }
     pub(crate) fn sample_time(&self, editor: &Editor) -> Option<u32> {
+        if self.motion_object() {
+            return editor.animation().map(|a| {
+                a.presented
+                    .as_ref()
+                    .map_or(a.edit_time, |f| f.time)
+                    .to_bits()
+            });
+        }
         matches!(
             self.timeline,
             Some(
@@ -91,6 +138,33 @@ impl PropertyTarget {
     }
 
     pub(crate) fn definition(&self, editor: &Editor) -> FormDefinition {
+        let mut form = self.object_definition(editor);
+        if self.motion_object() {
+            if self.object.kind == ObjectKind::Parameter {
+                form.fields.insert(
+                    0,
+                    FieldSpec::new(
+                        zipzi_editor_core::property::parameter::MOTION_VALUE,
+                        "timeline.value",
+                        FieldEditor::Number,
+                    ),
+                );
+            }
+            form.navigation = None;
+            for field in &mut form.fields {
+                field.binding.keyframed = false;
+                if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key) {
+                    field.binding = field.binding.timeline_preview();
+                    field.binding.readonly = editor.motion_field_command(&id, None).is_err();
+                } else {
+                    field.binding.readonly = true;
+                }
+            }
+        }
+        form
+    }
+
+    fn object_definition(&self, editor: &Editor) -> FormDefinition {
         if self.is_parameter_mapping() {
             return editor
                 .document()
@@ -185,11 +259,38 @@ impl PropertyTarget {
                         );
                     }
                 }
+                if self.motion_object() {
+                    for field in self
+                        .object_definition(editor)
+                        .fields()
+                        .map(|f| f.binding)
+                        .chain(std::iter::once(
+                            zipzi_editor_core::property::parameter::MOTION_VALUE,
+                        ))
+                    {
+                        if let Some(id) = editor.motion_field_channel(&self.object, field.key)
+                            && let Some(value) = editor.motion_field_value(&id)
+                        {
+                            values.insert(
+                                field.key,
+                                if field.value_type == PropertyType::Bool {
+                                    PropertyValue::Bool(value != 0.)
+                                } else {
+                                    PropertyValue::Float(value)
+                                },
+                            );
+                        }
+                    }
+                }
                 Ok(values)
             }
         }
     }
     pub(crate) fn commit(&self, editor: &mut Editor, patch: PropertyPatch) -> anyhow::Result<()> {
+        if self.motion_object() {
+            let command = self.motion_command(editor, &patch.changes)?;
+            return editor.execute_timeline(self.document, command);
+        }
         if self.is_parameter_mapping() && !patch.is_motion_effect_mapping() {
             cursor_mapping::commit(editor, self.document, patch)
         } else if let Some(target) = &self.timeline {
@@ -225,6 +326,9 @@ impl PropertyTarget {
         }
     }
     pub(crate) fn editable(&self, editor: &Editor) -> bool {
+        if self.motion_object() {
+            return editor.motion_head_editable();
+        }
         if self.is_parameter_mapping() {
             return editor.active_id() == Some(self.document)
                 && editor.editing_context() == Some(self.context);
@@ -271,7 +375,10 @@ pub(crate) fn begin_edit(
         patch.changes.contains_key(&spec.key),
         "Property edit target changed"
     );
-    match (spec.preview, target.timeline.is_some()) {
+    match (
+        spec.preview,
+        target.timeline.is_some() || target.motion_object(),
+    ) {
         (Some(PropertyPreview::Timeline), true) => {
             anyhow::ensure!(
                 super::target(editor).as_ref() == Some(target),
@@ -316,11 +423,11 @@ pub(crate) fn update_edit(
                 patch.changes.len() == 1 && patch.changes.contains_key(field),
                 "Timeline property edit target changed"
             );
-            let command = target
-                .timeline
-                .as_ref()
-                .unwrap()
-                .command(editor, &patch.changes)?;
+            let command = if let Some(selection) = &target.timeline {
+                selection.command(editor, &patch.changes)?
+            } else {
+                target.motion_command(editor, &patch.changes)?
+            };
             editor
                 .update_timeline_edit(target.document, *token, command)
                 .map(|_| ())

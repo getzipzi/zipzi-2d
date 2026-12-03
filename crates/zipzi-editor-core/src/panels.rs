@@ -35,10 +35,10 @@ use WorkspaceKind::{Animation, Modeling};
 panels! {
     (ModelingViewport, None, Some(Modeling), Center, 0, true),
     (AnimationViewport, None, Some(Animation), Center, 0, true),
-    (PartsTree, Some(C::PartsTree), Some(Modeling), Left, 0, true),
+    (PartsTree, Some(C::PartsTree), None, Left, 0, true),
     (DrawOrder, Some(C::DrawOrder), Some(Modeling), Left, 0, true),
-    (Deformers, Some(C::Deformers), Some(Modeling), Left, 1, true),
-    (BoneTree, Some(C::BoneTree), Some(Modeling), Left, 1, true),
+    (Deformers, Some(C::Deformers), None, Left, 1, true),
+    (BoneTree, Some(C::BoneTree), None, Left, 1, true),
     (Skins, Some(C::Skins), Some(Modeling), Left, 0, false),
     (Constraints, Some(C::Constraints), Some(Modeling), Left, 0, false),
     (Properties, Some(C::Properties), None, Right, 0, true),

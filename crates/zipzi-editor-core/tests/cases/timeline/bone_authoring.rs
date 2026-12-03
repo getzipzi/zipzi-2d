@@ -78,7 +78,6 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     )?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
-    let binding = editor.timeline_binding(panel).unwrap();
     let channel = TimelineChannelId::Bone {
         bone_id: id(3),
         channel: BoneChannel::Rotation,
@@ -91,13 +90,27 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     };
     let empty = editor.timeline_projection().unwrap();
     assert!(empty.channel(&channel).unwrap().tracks.is_empty());
-    assert!(
-        editor
-            .timeline_rows()
-            .unwrap()
-            .iter()
-            .any(|row| row.channel.as_ref() == Some(&channel))
-    );
+    assert!(editor.timeline_rows().unwrap().is_empty());
+    let object = ObjectRef::new(ObjectKind::Bone, id(3));
+    editor.select_workspace_objects(document, vec![object.clone()])?;
+    editor.set_timeline_visible(panel, false);
+    let address = editor
+        .motion_field_channel(&object, property::bone::ROTATION.key)
+        .unwrap();
+    assert_eq!(address, channel);
+    let insert = editor.motion_field_command(&address, None)?;
+    editor.execute_timeline(document, insert)?;
+    assert_eq!(editor.timeline_rows().unwrap().len(), 2);
+    let edit = editor.motion_field_command(&address, Some(35.))?;
+    editor.execute_timeline(document, edit)?;
+    assert_eq!(editor.motion_field_value(&address), Some(35.));
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(editor.motion_field_value(&address), Some(20.));
+    editor.execute(EditorCommand::Undo)?;
+    assert!(editor.timeline_rows().unwrap().is_empty());
+    assert_eq!(editor.workspace_selection(), &[object]);
+    editor.set_timeline_visible(panel, true);
+    let binding = editor.timeline_binding(panel).unwrap();
     assert_eq!(empty.raw_value(&channel, None, 0.)?, 20.);
 
     editor.seek_timeline(document, 10. / 30.)?;

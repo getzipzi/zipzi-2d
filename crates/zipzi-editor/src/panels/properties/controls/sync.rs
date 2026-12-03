@@ -57,6 +57,10 @@ impl PropertiesPanel {
                 self.epoch += 1;
             }
             self.definition = definition;
+            if next.as_ref().is_some_and(|target| target.motion_object() && target.object.kind == zipzi_editor_core::ObjectKind::Bone)
+                && self.target.as_ref().map(|target| &target.object) != next.as_ref().map(|target| &target.object) {
+                self.collapsed.remove(properties::bone::TRANSFORM_SECTION);
+            }
             self.target = next;
             self.context = context;
             self.snapshot = None;

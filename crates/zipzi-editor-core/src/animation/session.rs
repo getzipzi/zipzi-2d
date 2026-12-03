@@ -41,6 +41,7 @@ impl AnimationSession {
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
             canvas_tool: AnimationCanvasTool::Navigate,
+            selected_objects: vec![],
             pose_selection: None,
             preview_loop: true,
             playback_speed: 1.,

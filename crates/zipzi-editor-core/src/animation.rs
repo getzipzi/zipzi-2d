@@ -1,5 +1,6 @@
 //! Detached playback descriptions and frame provenance. No authoring edits.
 mod evaluation;
+mod fields;
 mod playback;
 mod provenance;
 mod range;
@@ -64,6 +65,7 @@ pub struct AnimationSession {
     pub(crate) head_located: bool,
     pub preview_mode: AnimationPreviewMode,
     pub(crate) canvas_tool: AnimationCanvasTool,
+    pub(crate) selected_objects: Vec<crate::ObjectRef>,
     pub(crate) pose_selection: Option<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.

@@ -47,6 +47,19 @@ impl TimelineChannelId {
         mode == TimelineDisplayMode::Overview || self.has_scalar_value()
     }
 
+    pub fn object(&self) -> Option<crate::ObjectRef> {
+        use crate::ObjectKind as K;
+        let (kind, id) = match self {
+            Self::Bone { bone_id, .. } => (K::Bone, bone_id),
+            Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
+            Self::MeshDeform(id) => (K::Mesh, id),
+            Self::PartOpacity(id) => (K::Part, id),
+            Self::Parameter(id) => (K::Parameter, id),
+            _ => return None,
+        };
+        Some(crate::ObjectRef::new(kind, id))
+    }
+
     pub fn has_scalar_value(&self) -> bool {
         !matches!(
             self,
@@ -112,6 +125,8 @@ pub enum TimelineCategory {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TimelineRowId {
+    Parameters,
+    Object(crate::ObjectRef),
     Group(Option<String>),
     Category(TimelineCategory),
     Channel(TimelineChannelId),
@@ -222,39 +237,6 @@ pub(crate) struct TimelineClipState {
     pub generation: u64,
 }
 impl TimelineClipState {
-    pub(crate) fn reveal_channels(&mut self, channels: &[TimelineChannelId]) {
-        self.view.channels.clear();
-        self.view.curve_focus = channels.first().cloned();
-        self.view.reveal_row = None;
-        let mut ancestors = Vec::<&TimelineRow>::new();
-        for row in self.projection.rows.iter() {
-            while ancestors.last().is_some_and(|p| p.depth >= row.depth) {
-                ancestors.pop();
-            }
-            if let Some(channel) = row.channel.as_ref().filter(|c| channels.contains(c)) {
-                for parent in &ancestors {
-                    self.view.collapsed.remove(&parent.id);
-                }
-                self.view.channels.insert(row.id.clone());
-                self.view.reveal_row.get_or_insert_with(|| row.id.clone());
-                if !channel.visible_in(self.view.mode) {
-                    self.view.mode = TimelineDisplayMode::Overview;
-                }
-                if !self
-                    .projection
-                    .visible_rows(&self.view)
-                    .iter()
-                    .any(|r| r.id == row.id)
-                {
-                    self.view.filter = TimelineFilter::All;
-                    self.view.search.clear();
-                }
-            }
-            ancestors.push(row);
-        }
-        self.refresh_visible();
-    }
-
     fn reveal(&mut self, keys: &[TimelineKeyRef]) {
         let tracks: HashSet<_> = keys.iter().map(|key| &key.track_id).collect();
         let mut ancestors: Vec<&TimelineRow> = Vec::new();
@@ -306,14 +288,20 @@ impl TimelineClipState {
         self.retain_selection();
     }
     fn retain_selection(&mut self) {
-        let tracks: HashSet<_> = self
+        let visible_tracks: HashSet<_> = self
             .visible
             .iter()
-            .filter_map(|row| row.track_id.as_ref())
+            .flat_map(|row| {
+                row.track_id.iter().chain(
+                    row.summary
+                        .iter()
+                        .flat_map(|s| s.keys.iter().map(|k| &k.track_id)),
+                )
+            })
             .collect();
-        self.view
-            .keys
-            .retain(|key| tracks.contains(&key.track_id) && self.projection.key(key).is_some());
+        self.view.keys.retain(|key| {
+            visible_tracks.contains(&key.track_id) && self.projection.key(key).is_some()
+        });
         self.view
             .events
             .retain(|id| self.projection.events.iter().any(|event| &event.id == id));

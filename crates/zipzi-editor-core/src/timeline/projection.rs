@@ -485,55 +485,6 @@ impl TimelineProjection {
         for track in clip.display_tracks() {
             result.append_curve_track(&model, track);
         }
-        let layout =
-            crate::ParameterLayout::new(&document.parameter_groups(), &parameters, "Ungrouped");
-        for row in layout.rows() {
-            match row {
-                crate::ParameterRow::Group {
-                    id, name, depth, ..
-                } => Arc::make_mut(&mut result.rows).push(TimelineRow::group(
-                    TimelineRowId::Group(id.clone()),
-                    name.clone(),
-                    *depth,
-                )),
-                crate::ParameterRow::Parameter { index, depth } => result.append_channel(
-                    &TimelineChannelId::Parameter(parameters[*index].id.clone()),
-                    *depth,
-                ),
-            }
-        }
-        for (category, name) in [
-            (TimelineCategory::Model, "Model channels"),
-            (TimelineCategory::Parts, "Part opacity"),
-            (TimelineCategory::Unresolved, "Unresolved channels"),
-        ] {
-            let ids: Vec<_> = result
-                .channels
-                .iter()
-                .filter(|c| {
-                    matches!(
-                        (&c.id, category),
-                        (TimelineChannelId::Model(_), TimelineCategory::Model)
-                            | (TimelineChannelId::PartOpacity(_), TimelineCategory::Parts)
-                            | (
-                                TimelineChannelId::Unresolved { .. },
-                                TimelineCategory::Unresolved
-                            )
-                    )
-                })
-                .map(|c| c.id.clone())
-                .collect();
-            if !ids.is_empty() {
-                Arc::make_mut(&mut result.rows).push(TimelineRow::group(
-                    TimelineRowId::Category(category),
-                    name.into(),
-                    0,
-                ));
-                for id in ids {
-                    result.append_channel(&id, 1);
-                }
-            }
-        }
         if model.rig().is_some() {
             result.append_skeletal_tracks(&model, &bone_tracks, skeletal_rows);
         } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows
@@ -549,13 +500,61 @@ impl TimelineProjection {
             );
         }
         result.append_mesh_deforms(&model, clip, &mesh_deforms);
-        Arc::make_mut(&mut result.rows).push(TimelineRow::group(
-            TimelineRowId::Events,
-            "Events".into(),
-            0,
-        ));
+        result.build_authored_rows(document);
+        if !result.events.is_empty() {
+            Arc::make_mut(&mut result.rows).push(TimelineRow::group(
+                TimelineRowId::Events,
+                "Events".into(),
+                0,
+            ));
+        }
         result.events.sort_by(|a, b| a.time.total_cmp(&b.time));
         Ok(result)
+    }
+
+    fn build_authored_rows(&mut self, document: &crate::Document) {
+        let index = document.object_index();
+        let mut groups: Vec<(TimelineRowId, String, Vec<TimelineChannelId>)> = Vec::new();
+        let mut positions = HashMap::new();
+        for channel in self
+            .channels
+            .iter()
+            .filter(|c| c.tracks.iter().any(|t| !self.tracks[t].keys.is_empty()))
+        {
+            let (id, label) = match &channel.id {
+                TimelineChannelId::Parameter(_) => (TimelineRowId::Parameters, "Parameters".into()),
+                id if id.object().is_some() => {
+                    let object = id.object().unwrap();
+                    (
+                        TimelineRowId::Object(object.clone()),
+                        index.name(&object).to_owned(),
+                    )
+                }
+                TimelineChannelId::Unresolved { .. } => (
+                    TimelineRowId::Category(TimelineCategory::Unresolved),
+                    "Unresolved channels".into(),
+                ),
+                TimelineChannelId::Model(_) => (
+                    TimelineRowId::Category(TimelineCategory::Model),
+                    "Model channels".into(),
+                ),
+                _ => (
+                    TimelineRowId::Category(TimelineCategory::Skeletal),
+                    "Skeleton".into(),
+                ),
+            };
+            let position = *positions.entry(id.clone()).or_insert_with(|| {
+                groups.push((id, label, vec![]));
+                groups.len() - 1
+            });
+            groups[position].2.push(channel.id.clone());
+        }
+        for (id, label, channels) in groups {
+            Arc::make_mut(&mut self.rows).push(TimelineRow::group(id, label, 0));
+            for channel in channels {
+                self.append_channel(&channel, 1);
+            }
+        }
     }
 
     fn push_channel(&mut self, channel: TimelineChannel) {
@@ -595,7 +594,18 @@ impl TimelineProjection {
     }
     fn append_channel(&mut self, id: &TimelineChannelId, depth: usize) {
         let channel = self.channel(id).unwrap();
-        let name = channel.name.clone();
+        let name = match id {
+            TimelineChannelId::MeshDeform(_) => "Mesh deform".into(),
+            TimelineChannelId::PartOpacity(_) => "Opacity".into(),
+            TimelineChannelId::Bone { .. }
+            | TimelineChannelId::Constraint { .. }
+            | TimelineChannelId::PhysicsReset(_) => channel
+                .name
+                .rsplit_once(" · ")
+                .map_or(&channel.name[..], |(_, field)| field)
+                .to_owned(),
+            _ => channel.name.clone(),
+        };
         let tracks = channel.tracks.clone();
         let track_id = (tracks.len() == 1).then(|| tracks[0].clone());
         let keys = track_id.as_ref().map_or_else(Vec::new, |id| {

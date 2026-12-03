@@ -36,6 +36,7 @@ pub(crate) struct PropertyTarget {
     pub context: EditingContext,
     pub object: ObjectRef,
     pub scope: zipzi_editor_core::PropertyScope,
+    pub edit_head: Option<u32>,
     pub timeline: Option<timeline::TimelineTarget>,
     pub motion: Option<zipzi_editor_core::MotionSelection>,
 }
@@ -337,8 +338,26 @@ pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {
         })
         .flatten()
     });
+    let motion_object = inspection.context == EditingContext::Animation
+        && timeline.is_none()
+        && matches!(
+            object.kind,
+            ObjectKind::Bone
+                | ObjectKind::Mesh
+                | ObjectKind::Part
+                | ObjectKind::Deformer
+                | ObjectKind::RigConstraint
+                | ObjectKind::Parameter
+                | ObjectKind::Slot
+        );
     Some(PropertyTarget {
-        motion,
+        edit_head: (motion_object && editor.motion_head_editable())
+            .then(|| editor.animation().unwrap().edit_time.to_bits()),
+        motion: if motion_object {
+            editor.animation()?.motion.clone()
+        } else {
+            motion
+        },
         document: inspection.document,
         context: inspection.context,
         scope: if timeline.is_none()

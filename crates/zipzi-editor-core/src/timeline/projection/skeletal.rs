@@ -106,14 +106,7 @@ impl TimelineProjection {
             .iter()
             .filter_map(|id| model.mesh(id))
             .filter(|mesh| !mesh.vertex_ids.is_empty());
-        for (index, mesh) in meshes.enumerate() {
-            if index == 0 {
-                Arc::make_mut(&mut self.rows).push(TimelineRow::group(
-                    TimelineRowId::Category(TimelineCategory::MeshDeforms),
-                    "Mesh deform".into(),
-                    0,
-                ));
-            }
+        for mesh in meshes {
             let track = deforms.get(mesh.id.as_str()).copied();
             let channel = TimelineChannel {
                 id: TimelineChannelId::MeshDeform(mesh.id.clone()),
@@ -138,9 +131,7 @@ impl TimelineProjection {
                     track.keys.iter().map(|key| (key.id.as_str(), key.time, 0.)),
                 );
             } else {
-                let id = channel.id.clone();
                 self.push_channel(channel);
-                self.append_channel(&id, 1);
             }
         }
     }
@@ -151,11 +142,6 @@ impl TimelineProjection {
         bones: &HashMap<(&str, BoneChannel), &ScalarTrack>,
         rows: Vec<MotionTrackView<'_>>,
     ) {
-        Arc::make_mut(&mut self.rows).push(TimelineRow::group(
-            TimelineRowId::Category(TimelineCategory::Skeletal),
-            "Skeleton".into(),
-            0,
-        ));
         let rig = model.rig().expect("validated skeletal motion");
         for bone in &rig.bones {
             for channel in BoneChannel::ALL {
@@ -195,7 +181,6 @@ impl TimelineProjection {
                     );
                 } else {
                     self.push_channel(channel);
-                    self.append_channel(&id, 1);
                 }
             }
         }
@@ -248,7 +233,6 @@ impl TimelineProjection {
                     );
                 } else {
                     self.push_channel(channel);
-                    self.append_channel(&id, 1);
                 }
             }
             if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)) {
@@ -277,7 +261,6 @@ impl TimelineProjection {
                     );
                 } else {
                     self.push_channel(channel);
-                    self.append_channel(&id, 1);
                 }
             }
         }
@@ -437,7 +420,6 @@ impl TimelineProjection {
                 bone_curve,
             }),
         );
-        self.append_channel(&channel_id, 1);
     }
 }
 

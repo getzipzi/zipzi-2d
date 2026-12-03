@@ -132,8 +132,9 @@ impl Editor {
             "Bone no longer exists"
         );
         let session = self.active_session_mut().unwrap();
-        session.animation.playback.pose_selection = Some(object);
-        session.animation.playback.inspected = None;
+        session.animation.playback.pose_selection = Some(object.clone());
+        session.animation.playback.inspected = Some(object.clone());
+        session.animation.playback.selected_objects = vec![object];
         Ok(())
     }
 
@@ -436,11 +437,7 @@ impl Editor {
             animation.pose_selection.as_ref(),
         );
         let Some((bone, handle)) = picked else {
-            self.active_session_mut()
-                .unwrap()
-                .animation
-                .playback
-                .pose_selection = None;
+            self.select_workspace_objects(binding.document, vec![])?;
             return Ok(Default::default());
         };
         let object = bone.object.clone();
@@ -473,11 +470,8 @@ impl Editor {
         });
         let session = self.active_session_mut().unwrap();
         session.animation.playback.pose_selection = Some(object.clone());
-        session.animation.playback.inspected = None;
-        let timeline = session.animation.timeline.current_mut().unwrap();
-        timeline.view.keys = keys.iter().flatten().cloned().collect();
-        timeline.view.events.clear();
-        timeline.reveal_channels(&channels);
+        session.animation.playback.inspected = Some(object.clone());
+        session.animation.playback.selected_objects = vec![object.clone()];
         let Some(handle) = handle else {
             return Ok(Default::default());
         };
@@ -622,11 +616,7 @@ impl Editor {
         #[cfg(feature = "bench-instrumentation")]
         drop(_span);
         let Some(object) = hit else {
-            self.active_session_mut()
-                .unwrap()
-                .animation
-                .playback
-                .pose_selection = None;
+            self.select_workspace_objects(binding.document, vec![])?;
             return Ok(Default::default());
         };
         let channel = TimelineChannelId::MeshDeform(object.id.clone());
@@ -670,17 +660,15 @@ impl Editor {
             });
         let session = self.active_session_mut().unwrap();
         session.animation.playback.pose_selection = Some(object.clone());
-        session.animation.playback.inspected = None;
+        session.animation.playback.inspected = Some(object.clone());
+        session.animation.playback.selected_objects = vec![object.clone()];
         let timeline = session.animation.timeline.current_mut().unwrap();
-        timeline.view.keys = key.iter().cloned().collect();
-        timeline.view.events.clear();
         if let Some((_, vertex)) = vertex {
             timeline
                 .view
                 .mesh_deform_vertices
                 .insert(object.id.clone(), vertex);
         }
-        timeline.reveal_channels(&[channel]);
         let Some((_, vertex)) = vertex else {
             return Ok(Default::default());
         };

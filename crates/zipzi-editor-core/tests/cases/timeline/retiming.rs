@@ -788,7 +788,7 @@ fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::R
         projection
             .rows
             .iter()
-            .any(|row| row.id == TimelineRowId::Category(TimelineCategory::MeshDeforms))
+            .any(|row| row.id == TimelineRowId::Object(ObjectRef::new(ObjectKind::Mesh, &mesh)))
     );
     let reference = projection.tracks[&track].keys[0].reference.clone();
     editor.execute_timeline(

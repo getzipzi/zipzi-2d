@@ -102,6 +102,37 @@ impl Editor {
             source,
         })
     }
+    pub fn workspace_selection(&self) -> &[ObjectRef] {
+        if self.editing_context() == Some(EditingContext::Animation) {
+            self.animation()
+                .map_or(&[], |a| a.selected_objects.as_slice())
+        } else {
+            self.document()
+                .map_or(&[], |d| d.context().selections.as_slice())
+        }
+    }
+
+    pub fn select_workspace_objects(
+        &mut self,
+        document: DocumentId,
+        objects: Vec<ObjectRef>,
+    ) -> anyhow::Result<()> {
+        if self.editing_context() == Some(EditingContext::Modeling) {
+            return self.execute_for(document, crate::EditorCommand::SelectObjects(objects));
+        }
+        self.ensure_animation_target(document)?;
+        let index = self.document().unwrap().object_index();
+        anyhow::ensure!(
+            objects.iter().all(|r| index.get(r).is_some()),
+            "Object no longer exists"
+        );
+        let playback = &mut self.active_session_mut().unwrap().animation.playback;
+        playback.pose_selection = objects.last().cloned();
+        playback.inspected = playback.pose_selection.clone();
+        playback.selected_objects = objects;
+        Ok(())
+    }
+
     pub fn inspect_timeline_selection(&mut self, document: DocumentId) -> anyhow::Result<()> {
         self.ensure_animation_target(document)?;
         self.active_session_mut()

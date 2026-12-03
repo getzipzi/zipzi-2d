@@ -386,7 +386,7 @@ fn interpolation_batch_and_hidden_delete_never_delete_channels_or_parameters() -
     );
     e.reveal_timeline_keys(d, &[key(10), key(11)])?;
     e.update_timeline_view(d, |view| {
-        view.collapsed.insert(TimelineRowId::Group(Some(id(5))));
+        view.search = "hidden".into();
     })?;
     let history = e.document().unwrap().history_lengths();
     e.delete_timeline_selection(d)?;

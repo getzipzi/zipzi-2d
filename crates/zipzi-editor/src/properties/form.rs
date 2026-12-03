@@ -259,9 +259,10 @@ impl PropertyForms {
             let current = target.values(editor)?;
             form.sync_definition(target.definition(editor), current);
             let mut patch = form.patch(target.object.kind, id)?;
-            if property_specs(target.object.kind)
-                .iter()
-                .any(|spec| spec.key == id && spec.keyframed)
+            if !target.motion_object()
+                && property_specs(target.object.kind)
+                    .iter()
+                    .any(|spec| spec.key == id && spec.keyframed)
             {
                 anyhow::ensure!(
                     editor.document().unwrap().property_scope(&target.object) == target.scope,
