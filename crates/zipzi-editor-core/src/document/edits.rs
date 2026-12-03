@@ -91,18 +91,26 @@ impl Document {
 
     fn begin_gesture(&mut self, kind: Gesture) -> Result<()> {
         self.ensure_editable(&self.context.selections)?;
+        let mesh = self
+            .selected
+            .clone()
+            .ok_or_else(|| anyhow!("Select a layer first"))?;
+        self.begin_mesh_gesture(kind, &mesh)
+    }
+
+    fn begin_mesh_gesture(&mut self, kind: Gesture, mesh: &str) -> Result<()> {
+        self.ensure_editable(&[crate::ObjectRef::new(crate::ObjectKind::Mesh, mesh)])?;
         if self
             .pending
             .as_ref()
-            .is_some_and(|pending| pending.kind == kind)
+            .is_some_and(|pending| pending.kind == kind && pending.original.id() == mesh)
         {
             return Ok(());
         }
         self.finish_edit()?;
         let original = self
-            .selected
-            .as_deref()
-            .and_then(|id| self.session.mesh(id))
+            .session
+            .mesh(mesh)
             .ok_or_else(|| anyhow!("Select a layer first"))?;
         let label = match kind {
             Gesture::Rename => "Rename layer",
@@ -141,7 +149,7 @@ impl Document {
             .mesh(mesh)
             .and_then(|m| m.skinning.as_deref())
             .is_some_and(|old| old.referenced_bones() == binding.referenced_bones());
-        self.begin_gesture(Gesture::BoneWeights)?;
+        self.begin_mesh_gesture(Gesture::BoneWeights, mesh)?;
         let pending = self.pending.as_mut().unwrap();
         ensure!(pending.original.id() == mesh, "Weight target changed");
         pending

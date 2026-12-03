@@ -116,6 +116,7 @@ minimize = "最小化"
 zoom_window = "缩放窗口"
 
 [editor]
+model_weights = "模型权重"
 pose_tool = "摆姿势"
 pose_vertices = "顶点"
 pose_choose_influence = "选择骨影响"

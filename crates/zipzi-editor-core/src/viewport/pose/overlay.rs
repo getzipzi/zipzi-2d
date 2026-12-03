@@ -129,6 +129,17 @@ impl Editor {
         let document = self.document().unwrap();
         let states = document.object_state_index();
         let animation = self.animation().unwrap();
+        if animation.canvas_tool == AnimationCanvasTool::Weights {
+            if let Some(frame) = self.animation_weight_frame(identity) {
+                return self
+                    .active_session()
+                    .unwrap()
+                    .animation
+                    .weight_tools
+                    .animation_weight_overlay(document, &frame, &geometry.model);
+            }
+            return out;
+        }
         if animation.canvas_tool == AnimationCanvasTool::Vertices {
             if let (Some(scene), Some(object)) = (&geometry.meshes, &animation.pose_selection) {
                 self.add_animation_mesh_overlay(scene, *transform, object, &mut out);

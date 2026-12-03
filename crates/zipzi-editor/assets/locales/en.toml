@@ -117,6 +117,7 @@ minimize = "Minimize"
 zoom_window = "Zoom Window"
 
 [editor]
+model_weights = "Model weights"
 pose_tool = "Pose"
 pose_vertices = "Vertices"
 pose_choose_influence = "Choose Influence"

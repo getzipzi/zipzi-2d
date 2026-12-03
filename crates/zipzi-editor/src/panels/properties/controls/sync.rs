@@ -57,8 +57,11 @@ impl PropertiesPanel {
                 self.epoch += 1;
             }
             self.definition = definition;
-            if next.as_ref().is_some_and(|target| target.motion_object() && target.object.kind == zipzi_editor_core::ObjectKind::Bone)
-                && self.target.as_ref().map(|target| &target.object) != next.as_ref().map(|target| &target.object) {
+            if next.as_ref().is_some_and(|target| {
+                target.motion_object() && target.object.kind == zipzi_editor_core::ObjectKind::Bone
+            }) && self.target.as_ref().map(|target| &target.object)
+                != next.as_ref().map(|target| &target.object)
+            {
                 self.collapsed.remove(properties::bone::TRANSFORM_SECTION);
             }
             self.target = next;
@@ -86,6 +89,10 @@ impl PropertiesPanel {
             model_generation: doc.model_generation(),
             sample_time: target.sample_time(&state.editor),
             modeling_pose: (state.editor.canvas_modeling_pose_preview()
+                || matches!(
+                    target.scope,
+                    zipzi_editor_core::PropertyScope::WeightSelection { .. }
+                )
                 || state.input_router.draw_order.is_some())
             .then(|| doc.properties_revision()),
             animation_pose: state.editor.canvas_pose_candidate(),

@@ -664,7 +664,8 @@ impl Editor {
         Some(AnimationRequest {
             capture_pose: animation.canvas_tool != AnimationCanvasTool::Navigate
                 && !animation.playing,
-            capture_meshes: animation.canvas_tool == AnimationCanvasTool::Vertices,
+            capture_meshes: !animation.playing
+                && animation.canvas_tool != AnimationCanvasTool::Navigate,
             physics: animation.physics_preview.clone(),
             eye_blink_seed: animation
                 .cursor_physics

@@ -64,6 +64,12 @@ fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
 }
 
 impl ToolController {
+    fn weight_mesh<'a>(&'a self, document: &'a Document) -> Option<&'a ObjectRef> {
+        self.animation_weight_mesh
+            .as_ref()
+            .or_else(|| selected_mesh(document))
+    }
+
     pub(crate) fn start_binding(&mut self, document: &Document) -> Result<()> {
         let object = selected_mesh(document).ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
@@ -104,8 +110,15 @@ impl ToolController {
     }
 
     pub(crate) fn bone_weight_controls(&self, document: &Document) -> Option<BoneWeightControls> {
-        let object = selected_mesh(document)?;
-        let model = document.model();
+        let object = self.weight_mesh(document)?;
+        self.weight_controls_for(&document.model(), object)
+    }
+
+    fn weight_controls_for(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+    ) -> Option<BoneWeightControls> {
         let mesh = model.mesh(&object.id)?;
         let skin = mesh.skinning.as_ref()?;
         let bound = skin.referenced_bones();
@@ -172,7 +185,7 @@ impl ToolController {
         allow_unbound: bool,
     ) -> bool {
         let model = document.model();
-        let Some(mesh) = selected_mesh(document).and_then(|r| model.mesh(&r.id)) else {
+        let Some(mesh) = self.weight_mesh(document).and_then(|r| model.mesh(&r.id)) else {
             return false;
         };
         if let Some(pick) = &mut self.binding_bones {
@@ -243,7 +256,7 @@ impl ToolController {
         if document.session.observed_version() != document.session.version() {
             return None;
         }
-        let object = selected_mesh(document)?.clone();
+        let object = self.weight_mesh(document)?.clone();
         if !frame.geometry.in_isolation_scope(&object)
             || !frame.geometry.mesh_visible(&object.id)
             || document
@@ -500,16 +513,38 @@ pub struct WeightPie {
 }
 
 impl ToolController {
+    pub(crate) fn animation_weight_overlay(
+        &self,
+        d: &Document,
+        frame: &CanvasFrame,
+        model: &zipzi_core::state::DocumentState,
+    ) -> OverlaySnapshot {
+        let mut out = OverlaySnapshot {
+            editing_bone_weights: true,
+            active_gesture: self.gesture.as_ref().map(Gesture::kind),
+            ..Default::default()
+        };
+        if let Some(object) = &self.animation_weight_mesh
+            && let Some(controls) = self.weight_controls_for(model, object)
+        {
+            self.weight_overlay(d, frame, model, &controls, &mut out);
+            if let Some(g) = &self.gesture {
+                g.overlay(&mut out);
+            }
+        }
+        out
+    }
     pub(super) fn weight_overlay(
         &self,
         d: &Document,
         f: &CanvasFrame,
+        model: &zipzi_core::state::DocumentState,
         controls: &BoneWeightControls,
         out: &mut OverlaySnapshot,
     ) {
         out.handles.clear();
         out.glue_labels.clear();
-        let Some(object) = selected_mesh(d) else {
+        let Some(object) = self.weight_mesh(d) else {
             return;
         };
         if !f.geometry.in_isolation_scope(object) || !f.geometry.mesh_visible(&object.id) {
@@ -519,7 +554,6 @@ impl ToolController {
             .ensure_editable(std::slice::from_ref(object))
             .err()
             .map(|e| e.to_string());
-        let model = d.model();
         let Some(skin) = model.mesh(&object.id).and_then(|m| m.skinning.as_deref()) else {
             return;
         };

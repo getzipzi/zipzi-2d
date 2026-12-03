@@ -352,13 +352,13 @@ impl Document {
     pub(crate) fn animation_source(&self) -> crate::AnimationSource {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.animation_source");
-        let snapshot = if self.has_inspector_edit() {
+        let snapshot = if self.has_inspector_edit() || self.has_bone_weight_edit() {
             self.pending
                 .as_ref()
-                .expect("inspector gesture")
+                .expect("active model gesture")
                 .edit
                 .read_snapshot()
-                .expect("active inspector Draft")
+                .expect("active model Draft")
         } else {
             self.session.sourced_snapshot()
         };

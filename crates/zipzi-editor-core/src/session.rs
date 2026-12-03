@@ -26,6 +26,8 @@ impl DocumentSession {
     pub fn from_document(document: Document) -> Self {
         Self {
             animation: AnimationContext {
+                weight_tools: Default::default(),
+                weight_frame: None,
                 playback: crate::AnimationSession::new(&document),
                 timeline: Default::default(),
             },
@@ -229,7 +231,10 @@ impl DocumentSession {
         }
         let mut prepared_properties = None;
         match &command {
-            EditorCommand::EditRig {expected_revision,..} | EditorCommand::SetBoneSetup {
+            EditorCommand::EditRig {
+                expected_revision, ..
+            }
+            | EditorCommand::SetBoneSetup {
                 expected_revision, ..
             }
             | EditorCommand::SetSetupSkins {
@@ -642,7 +647,12 @@ impl DocumentSession {
                 self.document
                     .set_prepared_properties(&object, &patch, prepared)
             }
-            EditorCommand::EditRig {edit,expected_revision} => self.document.edit_skeleton(expected_revision,"Edit rig", |cmd|cmd.edit_rig(edit)),
+            EditorCommand::EditRig {
+                edit,
+                expected_revision,
+            } => self
+                .document
+                .edit_skeleton(expected_revision, "Edit rig", |cmd| cmd.edit_rig(edit)),
             EditorCommand::SetBoneSetup {
                 bone,
                 expected_revision,

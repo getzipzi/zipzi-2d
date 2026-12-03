@@ -360,11 +360,16 @@ pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {
         },
         document: inspection.document,
         context: inspection.context,
-        scope: if timeline.is_none()
+        scope: if motion_object && let Some(scope) = editor.animation_weight_scope(&object) {
+            scope
+        } else if motion_object {
+            zipzi_editor_core::PropertyScope::Object
+        } else if timeline.is_none()
             && matches!(
                 object.kind,
                 ObjectKind::Motion | ObjectKind::Expression | ObjectKind::PhysicsGroup
-            ) {
+            )
+        {
             zipzi_editor_core::PropertyScope::Resource {
                 revision: editor.document()?.model_generation(),
             }

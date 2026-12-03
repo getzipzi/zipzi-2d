@@ -84,7 +84,8 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         })
     };
     if let Some(object) = object {
-        return (object.kind == ObjectKind::Mesh)
+        return (object.kind == ObjectKind::Mesh
+            && editor.animation_canvas_tool() != zipzi_editor_core::AnimationCanvasTool::Weights)
             .then(|| mesh_target(&object.id, None))
             .flatten();
     }

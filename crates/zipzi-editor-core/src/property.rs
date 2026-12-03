@@ -512,6 +512,10 @@ pub type PropertyValues = BTreeMap<PropertyKey, PropertyValue>;
 /// sample IDs keep the destination independent of numeric parameter placement.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PropertyScope {
+    WeightSelection {
+        bone: String,
+        vertices: Vec<zipzi_core::VertexId>,
+    },
     #[default]
     Object,
     MeshKeyform {

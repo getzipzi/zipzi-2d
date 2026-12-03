@@ -17,13 +17,12 @@ impl ViewportSurface {
             && !editor.gesture_active_for(binding)
             && editor.viewport_interaction_binding() != Some(binding)
         {
-            target.idle_escape = if editor.bone_chain_active_for(binding)
-                || editor.picking_weight_bones()
-            {
-                Some(CommandId::CancelGesture)
-            } else {
-                editor.active_tool().idle_escape_command()
-            };
+            target.idle_escape =
+                if editor.bone_chain_active_for(binding) || editor.picking_weight_bones() {
+                    Some(CommandId::CancelGesture)
+                } else {
+                    editor.active_tool().idle_escape_command()
+                };
         }
         Some(target)
     }
@@ -89,12 +88,14 @@ impl ViewportSurface {
             return;
         }
         // A secondary drag event does not release the left button's pose capture.
-        if self
-            .interaction
-            .is_some_and(|t| t.kind == ViewportInteractionKind::Pose)
-            && event
-                .pressed_button
-                .is_some_and(|button| button != MouseButton::Left)
+        if self.interaction.is_some_and(|t| {
+            matches!(
+                t.kind,
+                ViewportInteractionKind::Pose | ViewportInteractionKind::Weights
+            )
+        }) && event
+            .pressed_button
+            .is_some_and(|button| button != MouseButton::Left)
         {
             return;
         }

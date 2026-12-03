@@ -126,7 +126,30 @@ impl Editor {
             objects.iter().all(|r| index.get(r).is_some()),
             "Object no longer exists"
         );
-        let playback = &mut self.active_session_mut().unwrap().animation.playback;
+        self.cancel_animation_weight_stroke();
+        let session = self.active_session_mut().unwrap();
+        let tools = &mut session.animation.weight_tools;
+        if session.animation.playback.canvas_tool == crate::AnimationCanvasTool::Weights {
+            if let Some(object) = objects.last() {
+                if object.kind == ObjectKind::Bone
+                    && let Some(mesh) = tools.animation_weight_mesh.clone()
+                {
+                    anyhow::ensure!(
+                        tools.pick_weight_bone(&session.document, &object.id, true),
+                        "Choose a bone in the target mesh's Part"
+                    );
+                    session.animation.playback.selected_objects =
+                        vec![mesh.clone(), object.clone()];
+                    session.animation.playback.pose_selection = Some(mesh.clone());
+                    session.animation.playback.inspected = Some(mesh);
+                    return Ok(());
+                }
+                if object.kind == ObjectKind::Mesh {
+                    tools.animation_weight_mesh = Some(object.clone());
+                }
+            }
+        }
+        let playback = &mut session.animation.playback;
         playback.pose_selection = objects.last().cloned();
         playback.inspected = playback.pose_selection.clone();
         playback.selected_objects = objects;

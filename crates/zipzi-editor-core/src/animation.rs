@@ -50,6 +50,7 @@ pub enum AnimationCanvasTool {
     Navigate,
     Bones,
     Vertices,
+    Weights,
 }
 
 pub struct AnimationSession {

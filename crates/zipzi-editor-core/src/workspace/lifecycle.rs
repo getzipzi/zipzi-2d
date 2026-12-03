@@ -132,6 +132,7 @@ impl Editor {
                     crate::ViewportInteractionKind::CursorPreview
                         | crate::ViewportInteractionKind::CreateBone
                         | crate::ViewportInteractionKind::Pose
+                        | crate::ViewportInteractionKind::Weights
                 )
         }) {
             self.cancel_viewport_interaction(token);

@@ -146,6 +146,11 @@ impl AnimationViewport {
                         AnimationCanvasTool::Bones,
                     ),
                     (
+                        "animation-weights-tool",
+                        t!("editor.tool_bone_weights"),
+                        AnimationCanvasTool::Weights,
+                    ),
+                    (
                         "animation-vertices-tool",
                         t!("editor.pose_vertices"),
                         AnimationCanvasTool::Vertices,
@@ -184,6 +189,60 @@ impl AnimationViewport {
                 }),
             )
             .children(influence_button)
+            .when(active == AnimationCanvasTool::Weights, |bar| {
+                let editor_owner = surface.owner.upgrade().unwrap();
+                let editor = &editor_owner.read(cx).editor;
+                let mesh = editor
+                    .animation_pose_selection()
+                    .and_then(|r| Some(editor.document()?.object_index().name(r).to_owned()))
+                    .unwrap_or_else(|| t!("editor.weight_select_mesh").into_owned());
+                let controls = editor.animation_weight_controls();
+                let bone = controls
+                    .as_ref()
+                    .and_then(|c| c.bones.iter().find(|(id, _)| id == &c.active))
+                    .map(|(_, name)| name.clone())
+                    .unwrap_or_default();
+                let mut bar = bar.child(
+                    div()
+                        .text_xs()
+                        .child(format!("{} · {mesh} · {bone}", t!("editor.model_weights"))),
+                );
+                for (mode, label) in [
+                    (
+                        zipzi_editor_core::BoneWeightMode::Direct,
+                        "editor.weight_direct",
+                    ),
+                    (zipzi_editor_core::BoneWeightMode::Add, "editor.weight_add"),
+                    (
+                        zipzi_editor_core::BoneWeightMode::Remove,
+                        "editor.weight_remove",
+                    ),
+                    (
+                        zipzi_editor_core::BoneWeightMode::Replace,
+                        "editor.weight_replace",
+                    ),
+                ] {
+                    let owner = surface.owner.clone();
+                    bar = bar.child(
+                        crate::ui::compact::toggle(
+                            Button::new(SharedString::from(format!("animation-weight-{mode:?}"))),
+                            controls.as_ref().is_some_and(|c| c.mode == mode),
+                        )
+                        .xsmall()
+                        .label(t!(label).into_owned())
+                        .disabled(modal)
+                        .on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |v, cx| {
+                                if let Some(d) = v.editor.active_id() {
+                                    let result = v.editor.set_animation_weight_mode(d, mode);
+                                    v.complete_edit(result, cx);
+                                }
+                            });
+                        }),
+                    );
+                }
+                bar
+            })
             .into_any_element()
     }
 
@@ -243,6 +302,15 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
+                let weight_move = matches!(
+                    input,
+                    CanvasInput::Move {
+                        left_down: true,
+                        ..
+                    }
+                ) && self
+                    .interaction
+                    .is_some_and(|t| t.kind == ViewportInteractionKind::Weights);
                 let continuing_bone_edit = if matches!(
                     input,
                     CanvasInput::Move {
@@ -273,9 +341,12 @@ impl ViewportSurface {
                             .begin_canvas_gesture(binding, point, shift, alt, primary)
                     }
                     input
-                        if self
-                            .interaction
-                            .is_some_and(|token| token.kind == ViewportInteractionKind::Pose) =>
+                        if self.interaction.is_some_and(|token| {
+                            matches!(
+                                token.kind,
+                                ViewportInteractionKind::Pose | ViewportInteractionKind::Weights
+                            )
+                        }) =>
                     {
                         owner
                             .editor
@@ -304,6 +375,17 @@ impl ViewportSurface {
                 match result {
                     Ok(update) => {
                         self.interaction = update.capture;
+                        if weight_move && update.capture.is_some() {
+                            if let Some(worker) = &mut owner.animation_worker
+                                && let Some(request) = owner.editor.animation_request()
+                            {
+                                worker.send_for_input(request, frame_trace::current_input());
+                            }
+                            if let Some(dock) = &owner.dock {
+                                App::notify(cx, dock.properties.entity_id());
+                            }
+                            return true;
+                        }
                         if let Some(edit) = continuing_bone_edit
                             && self.interaction.is_some()
                             && owner

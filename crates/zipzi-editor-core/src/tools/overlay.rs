@@ -1143,7 +1143,7 @@ impl ToolController {
         }
         if self.active == super::ToolId::BoneWeights {
             if let Some(c) = weight_controls {
-                self.weight_overlay(document, frame, &c, &mut out);
+                self.weight_overlay(document, frame, &document.model(), &c, &mut out);
             }
         } else if !self.component_weights.is_empty() {
             let mut weights = OverlaySelectionWeights {

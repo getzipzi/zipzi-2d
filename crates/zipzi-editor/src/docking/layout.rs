@@ -45,7 +45,18 @@ impl DockWorkspace {
                     spec.available(self.workspace) && spec.default_visible && spec.region == region
                 })
                 .collect();
-            specs.sort_by_key(|spec| (spec.group, animation && spec.kind != PanelKind::Properties));
+            specs.sort_by_key(|spec| {
+                (
+                    spec.group,
+                    animation
+                        && !matches!(
+                            spec.kind,
+                            PanelKind::Properties
+                                | PanelKind::AnimationMotions
+                                | PanelKind::AnimationExpressions
+                        ),
+                )
+            });
             for spec in specs {
                 let group = groups
                     .remove(&spec.group)

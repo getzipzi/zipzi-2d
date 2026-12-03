@@ -11,6 +11,7 @@ pub struct AnimationEvaluated {
 
 /// Model-space controls shared by every projection of an editing frame.
 pub struct AnimationCanvasGeometry {
+    pub(crate) model: zipzi_core::state::DocumentState,
     pub(crate) skeleton: Arc<crate::picking::CanvasSkeleton>,
     pub(crate) meshes: Option<Arc<crate::CanvasScene>>,
 }
@@ -145,7 +146,11 @@ impl AnimationEvaluator {
                     self.mesh_geometry = Some(meshes.clone());
                     meshes
                 });
-                Arc::new(AnimationCanvasGeometry { skeleton, meshes })
+                Arc::new(AnimationCanvasGeometry {
+                    model: model.clone(),
+                    skeleton,
+                    meshes,
+                })
             });
             if !progress(1, 1) {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);

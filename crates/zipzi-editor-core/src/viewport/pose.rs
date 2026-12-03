@@ -189,6 +189,19 @@ impl Editor {
         }
         self.cancel_pose_interaction();
         let session = self.active_session_mut().unwrap();
+        if tool == AnimationCanvasTool::Weights {
+            let tools = &mut session.animation.weight_tools;
+            tools.active = ToolId::BoneWeights;
+            if let Some(mesh) = session
+                .animation
+                .playback
+                .pose_selection
+                .as_ref()
+                .filter(|o| o.kind == ObjectKind::Mesh)
+            {
+                tools.animation_weight_mesh = Some(mesh.clone());
+            }
+        }
         session.animation.playback.canvas_tool = tool;
         session.animation.playback.barrier();
         Ok(())
@@ -703,7 +716,7 @@ impl Editor {
         )
     }
 
-    fn current_pose_geometry(
+    pub(super) fn current_pose_geometry(
         &self,
         binding: ViewportBinding,
     ) -> Option<&(std::sync::Arc<AnimationCanvasGeometry>, ViewportTransform)> {
@@ -781,12 +794,14 @@ impl Editor {
     }
 
     pub(crate) fn cancel_pose_interaction(&mut self) {
+        self.cancel_animation_weight_stroke();
         if let Some(owner) = self.pose_drag.as_ref().map(|d| d.owner) {
             self.cancel_viewport_interaction(owner);
         }
     }
 
     pub(crate) fn cancel_animation_pose_interaction(&mut self) {
+        self.cancel_animation_weight_stroke();
         if self
             .pose_drag
             .as_ref()

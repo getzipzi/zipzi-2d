@@ -118,6 +118,7 @@ import_spine = "Spine (.json, .skel)…"
 import_psd = "PSD…"
 
 [editor]
+model_weights = "モデルのウェイト"
 pose_tool = "ポーズ"
 pose_vertices = "頂点"
 pose_choose_influence = "ボーンの影響を選択"

@@ -5,6 +5,7 @@ pub(crate) use bone_chain::BoneChain;
 mod interaction;
 mod mesh_pose;
 mod pose;
+mod weights;
 pub use interaction::*;
 pub use pose::AnimationMeshInfluence;
 pub(crate) use pose::PoseDrag;

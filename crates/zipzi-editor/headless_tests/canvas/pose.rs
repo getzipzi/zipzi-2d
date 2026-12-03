@@ -8,43 +8,7 @@ use zipzi_editor_core::{
     AnimationEvaluator, PaletteProjection, SceneObjectType, ViewportInteractionKind,
 };
 
-fn present_motion(
-    view: &mut crate::EditorView,
-    cx: &mut gpui_kit::Context<crate::EditorView>,
-    evaluator: &mut AnimationEvaluator,
-) -> (
-    zipzi_editor_core::AnimationViewportIdentity,
-    zipzi_editor_core::ViewportTransform,
-    std::sync::Arc<zipzi_core::DrawableFrame>,
-) {
-    view.editor.invalidate_animation_requests();
-    let request = view.editor.animation_request().unwrap();
-    let content = evaluator.evaluate(&request, |_, _| true).unwrap();
-    let binding = view.editor.primary_viewport_binding().unwrap();
-    let (viewport, transform) = view
-        .editor
-        .animation_viewport_request(binding, content.identity)
-        .unwrap();
-    view.receive_viewport_frame(
-        crate::preview::Frame {
-            binding: Some(binding),
-            trace_id: 0,
-            revision: viewport.request,
-            canvas: None,
-            animation: Some(crate::animation::Presentation {
-                identity: content.identity,
-                viewport,
-                snapshot: content.snapshot,
-                transform,
-                geometry: content.geometry,
-            }),
-            stats: Default::default(),
-            image: Ok(crate::preview::test_image()),
-        },
-        cx,
-    );
-    (viewport, transform, content.scene.viewport_frame)
-}
+use super::common::present_motion;
 
 #[gpui_kit::test]
 fn modeling_bone_moves_refresh_preview_and_properties_without_notifying_editor(
