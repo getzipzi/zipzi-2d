@@ -18,12 +18,6 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
-        h.view.update(cx, |view, cx| {
-            view.editor
-                .create_timeline_motion(view.editor.active_id().unwrap())
-                .unwrap();
-            view.redraw(cx);
-        });
         window.render_frame(cx);
         assert!(window.try_find("canvas-toolbar").is_none());
         assert!(window.try_find("animation-tool-options").is_none());
@@ -84,6 +78,20 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
             ),
         ] {
             let point_in_view = transform.to_viewport(position);
+            let cursor = window.find("canvas-body").bounds().origin
+                + point(px(point_in_view.x), px(point_in_view.y));
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: cursor,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            let overlay = h.view.read(cx).editor.animation_object_overlay(identity);
+            assert!(overlay.deformers.iter().any(|d| d.hovered));
+            assert!(overlay.hovered_object_label.is_some());
             window.click_at(
                 "canvas-body",
                 point(px(point_in_view.x), px(point_in_view.y)),
@@ -138,7 +146,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
 fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
-    let doc = h.view.update(cx, |view, _| {
+    h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         let plan = view
             .editor
@@ -152,7 +160,6 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         view.editor
             .execute_scene_object_creation(document, &plan)
             .unwrap();
-        document
     });
     let mut evaluator = AnimationEvaluator::default();
     let mut present = |view: &mut crate::EditorView, cx: &mut gpui_kit::Context<_>| {
@@ -189,10 +196,11 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
     let (origin, shaft, row, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.click("workspace-animation", cx);
-            h.view.update(cx, |view, cx| {
-                view.editor.create_timeline_motion(doc).unwrap();
-                view.redraw(cx);
-            });
+            window.render_frame(cx);
+            window.click(("animation-motion", 0usize), cx);
+            let mode =
+                |cx: &gpui_kit::App| h.view.read(cx).editor.animation().unwrap().preview_mode;
+            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Result);
             window.render_frame(cx);
             assert!(window.try_find("canvas-toolbar").is_none());
 
@@ -202,8 +210,29 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
             let origin = canvas + point(px(bone.origin.x), px(bone.origin.y));
             let shaft = origin + point(px((bone.tip.x - bone.origin.x) * 0.6), px(0.));
             // A joint click only selects. The rotation ring offers a fixed-size grip at any zoom.
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: shaft,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            let view = h.view.read(cx);
+            let overlay = view
+                .editor
+                .animation_object_overlay(view.animation_frame().unwrap().state.viewport);
+            assert!(overlay.bones[0].hovered);
+            assert_eq!(overlay.hovered_object_label.as_deref(), Some("Forearm"));
+            let before = view.editor.document().unwrap().history_lengths();
             window.dispatch_event(press(origin), cx);
             window.dispatch_event(release(origin), cx);
+            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Result);
+            assert_eq!(
+                h.view.read(cx).editor.document().unwrap().history_lengths(),
+                before
+            );
             let from = origin + point(px(24.), px(0.));
             window.dispatch_event(press(from), cx);
             assert_eq!(
@@ -222,6 +251,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
                 h.view.read(cx).edit_error
             );
             let editor = &h.view.read(cx).editor;
+            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
             let properties = crate::properties::target(editor)
                 .unwrap()
                 .values(editor)

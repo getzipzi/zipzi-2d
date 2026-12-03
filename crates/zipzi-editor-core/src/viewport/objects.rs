@@ -1,6 +1,27 @@
 //! Passive object picking and display on the presented Animation frame.
+use super::bone_handles::BoneHandle;
+use crate::picking::CanvasBone;
 use crate::*;
-use anyhow::Result;
+use std::cell::LazyCell;
+
+#[derive(PartialEq)]
+pub(super) struct AnimationHover {
+    pub object: ObjectRef,
+    pub handle: Option<(BoneHandle, f32)>,
+}
+
+pub(super) enum AnimationPick<'a> {
+    Bone(&'a CanvasBone, BoneHandle),
+    Object(ObjectRef),
+}
+impl AnimationPick<'_> {
+    pub(super) fn object(&self) -> &ObjectRef {
+        match self {
+            Self::Bone(bone, _) => &bone.object,
+            Self::Object(object) => object,
+        }
+    }
+}
 
 impl Editor {
     pub fn animation_object_frame(
@@ -54,34 +75,85 @@ impl Editor {
         else {
             return Vec::new();
         };
-        frame.geometry.candidates_with_locks(
+        frame.geometry.candidates_for(
             point,
             frame.transform,
             self.workspace_selection(),
             ToolId::Select,
             self.animation_visibility(frame.version.binding),
             &document.object_state_index(),
+            crate::picking::PickDetail::Objects,
         )
     }
 
-    pub(super) fn select_animation_object_at(
-        &mut self,
-        frame: &CanvasFrame,
+    pub(super) fn animation_pick<'a>(
+        &self,
+        frame: &'a CanvasFrame,
         point: ViewportPoint,
-    ) -> Result<()> {
-        let hit = frame.geometry.hit_with_state(
+    ) -> Option<AnimationPick<'a>> {
+        let hit = LazyCell::new(|| self.animation_select_hit(frame, point));
+        if let Some((bone, handle)) = self.viewport_bone_at(frame, point, || hit.clone()) {
+            return Some(AnimationPick::Bone(bone, handle));
+        }
+        hit.as_ref()
+            .map(|target| AnimationPick::Object(target.object().clone()))
+    }
+
+    fn animation_select_hit(&self, frame: &CanvasFrame, point: ViewportPoint) -> Option<HitTarget> {
+        frame.geometry.hit_with_state(
             point,
             frame.transform,
             self.workspace_selection(),
             ToolId::Select,
             self.animation_visibility(frame.version.binding),
-            &self.document().unwrap().object_state_index(),
-            None,
-        );
-        self.select_workspace_objects(
-            frame.version.binding.document,
-            hit.map(|h| h.object().clone()).into_iter().collect(),
+            &self.document()?.object_state_index(),
+            crate::picking::PickDetail::Objects,
         )
+    }
+
+    pub(super) fn animation_hover(&self, id: AnimationViewportIdentity) -> Option<AnimationHover> {
+        if self.viewport_interaction_active() || self.cursor_physics_active() {
+            return None;
+        }
+        let p = self
+            .viewport_presentation(id.binding.viewport)?
+            .animation_pointer?;
+        let frame = self.animation_object_frame(id)?;
+        let pick = self.animation_pick(&frame, p)?;
+        let handle = match &pick {
+            AnimationPick::Bone(bone, handle)
+                if self.animation()?.shows_bone_handles()
+                    && self.workspace_selection().last() == Some(&bone.object) =>
+            {
+                Some((*handle, handle.cursor_angle(bone, frame.transform, p)))
+            }
+            _ => None,
+        };
+        Some(AnimationHover {
+            object: pick.object().clone(),
+            handle,
+        })
+    }
+    pub fn hover_animation_object(
+        &mut self,
+        binding: ViewportBinding,
+        point: Option<ViewportPoint>,
+    ) -> bool {
+        if binding.kind != ViewportKind::Animation || !self.viewport_binding_valid(binding) {
+            return false;
+        }
+        let Some(view) = self.viewport_presentation(binding.viewport) else {
+            return false;
+        };
+        if view.animation_pointer == point {
+            return false;
+        }
+        let id = view.animation;
+        let old = id.and_then(|id| self.animation_hover(id));
+        self.viewport_presentation_mut(binding.viewport)
+            .unwrap()
+            .animation_pointer = point;
+        old != id.and_then(|id| self.animation_hover(id))
     }
 
     pub fn animation_object_overlay(&self, identity: AnimationViewportIdentity) -> OverlaySnapshot {
@@ -99,8 +171,18 @@ impl Editor {
         let visibility = self.animation_visibility(identity.binding);
         let selection = self.workspace_selection();
         let states = self.document().unwrap().object_state_index();
-        self.add_animation_bone_overlay(identity, geometry, *transform, &mut out);
+        let hover = self.animation_hover(identity);
+        let hovered = hover.as_ref().map(|h| &h.object);
+        self.add_animation_bone_overlay(identity, geometry, *transform, hover.as_ref(), &mut out);
         if let Some(scene) = &geometry.meshes {
+            out.highlight_object(
+                scene,
+                *transform,
+                hovered,
+                selection,
+                ToolId::Select,
+                visibility,
+            );
             for control in &scene.controls {
                 if !scene.control_visible(control, selection, ToolId::Select, visibility)
                     || !states.state(&control.object).visible()
@@ -118,7 +200,7 @@ impl Editor {
                 out.deformers.push(OverlayDeformer {
                     kind: control.kind,
                     selected: selection.contains(&control.object),
-                    hovered: false,
+                    hovered: hovered == Some(&control.object),
                     outline_only: true,
                     lines,
                 });

@@ -7,7 +7,6 @@ use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use hit_test::modeling_bone_surface_at;
 use zipzi_core::SceneTrackEvaluation;
 use zipzi_sdk::Version;
 
@@ -22,6 +21,13 @@ pub(crate) struct PoseDrag {
     target: PoseTarget,
 }
 
+#[derive(Clone, Copy)]
+struct ResultPress {
+    local_time: f32,
+    transform: ViewportTransform,
+    joint: ViewportPoint,
+}
+
 enum PoseTarget {
     Modeling {
         patch: PropertyPatch,
@@ -30,6 +36,8 @@ enum PoseTarget {
     Animation {
         motion: String,
         time: f32,
+        // A click in result preview only selects. Cross the drag threshold to edit the clip.
+        result_press: Option<ResultPress>,
         keys: [Option<TimelineKeyRef>; 2],
         draft: Option<TimelineCandidateIdentity>,
     },
@@ -87,27 +95,31 @@ impl Editor {
         let session = self.active_session()?;
         let document = session.document();
         let result = if self.editing_context() == Some(EditingContext::Animation) {
-            if !self.motion_head_editable() {
-                return None;
-            }
             let animation = self.animation()?;
             let selected = self.workspace_selection().last()?;
-            let (binding, handle) =
+            let (frame, handle) =
                 self.visible_viewport_bindings()
                     .into_iter()
                     .find_map(|binding| {
-                        let v = self.viewport_presentation(binding.viewport)?;
-                        let (frame, object, hint) = v.animation_bone_hover.as_ref()?;
-                        (v.animation == Some(*frame) && object == selected)
-                            .then_some((binding, hint.as_ref()?.0))
+                        let id = self.viewport_presentation(binding.viewport)?.animation?;
+                        let hit = self.animation_hover(id)?;
+                        (hit.object == *selected).then_some((id, hit.handle?.0))
                     })?;
-            let (geometry, _) = self.current_pose_geometry(binding)?;
+            let geometry = &self
+                .viewport_presentation(frame.binding.viewport)?
+                .animation_geometry
+                .as_ref()?
+                .0;
             let bone = geometry
                 .skeleton
                 .bones
                 .iter()
                 .find(|b| &b.object == selected)?;
             bone.handle_access(&geometry.skeleton, document)(handle).and_then(|_| {
+                ensure!(
+                    self.animation_bone_edit_available(),
+                    "Select and pause a motion to pose a bone"
+                );
                 self.bone_write_target(selected, handle, animation.edit_time)
                     .map(|_| ())
             })
@@ -158,25 +170,9 @@ impl Editor {
         let scene = &frame.geometry;
         let document = session.document();
         let states = document.object_state_index();
-        let selected = scene.skeleton.bones.iter().find(|bone| {
-            document.context().selection.as_ref() == Some(&bone.object)
-                && scene.in_isolation_scope(&bone.object)
-                && states.state(&bone.object).visible()
-        });
-        let hit = selected
-            .and_then(|bone| {
-                bone.modeling_gizmo_at(document, frame, point)
-                    .map(|handle| (bone, handle))
-            })
-            .or_else(|| {
-                let tools = &session.modeling.tools;
-                let hit = modeling_bone_surface_at(document, tools, frame, point)?;
-                tools
-                    .pick_glue_label(document, frame, point)
-                    .is_none()
-                    .then_some(hit)
-            });
-        let Some((bone, handle)) = hit else {
+        let Some((bone, handle)) = self.viewport_bone_at(frame, point, || {
+            session.modeling.tools.canvas_hit(document, frame, point)
+        }) else {
             return Ok(None);
         };
         let object = bone.object.clone();
@@ -287,11 +283,22 @@ impl Editor {
                         motion,
                         time,
                         draft,
+                        result_press,
                         ..
                     } => {
-                        self.motion_head_editable()
+                        self.animation_bone_edit_available()
                             && self.animation().is_some_and(|a| {
-                                a.edit_time == *time
+                                let at_press = match result_press {
+                                    Some(press) => {
+                                        a.preview_mode == AnimationPreviewMode::Result
+                                            && a.edit_time == press.local_time
+                                    }
+                                    None => {
+                                        a.preview_mode == AnimationPreviewMode::Editing
+                                            && a.edit_time == *time
+                                    }
+                                };
+                                at_press
                                     && a.motion.as_ref().is_some_and(|m| m.clip_id == *motion)
                                     && a.candidate.map(|id| id.edit) == draft.map(|id| id.edit)
                             })
@@ -367,6 +374,52 @@ impl Editor {
 
 impl PoseDrag {
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
+        if let PoseTarget::Animation {
+            motion,
+            time,
+            result_press,
+            ..
+        } = &mut self.target
+            && let Some(press) = *result_press
+        {
+            if !BoneDrag::exceeds_threshold(self.press, point) {
+                return Ok(false);
+            }
+            // Full-effects geometry can differ from the authored pose. Sample the actual
+            // write frame once, even if the mouse is released before the next presentation.
+            let model = editor.document().unwrap().model();
+            let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
+            preview.sample(Some(motion), *time)?;
+            let (_, pose) = preview.evaluate_drawables_with_pose()?;
+            let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, pose);
+            let bone = skeleton
+                .bones
+                .iter()
+                .find(|b| b.object == self.object)
+                .ok_or_else(|| anyhow!("Bone is unavailable at the write frame"))?;
+            // Keep the gesture anchored at the joint the user actually pressed, even
+            // when effects or frame snapping have translated the authored joint.
+            let mut transform = press.transform;
+            let origin = transform.to_viewport(bone.origin);
+            transform.offset.x += press.joint.x - origin.x;
+            transform.offset.y += press.joint.y - origin.y;
+            self.drag = Some(BoneDrag::new(
+                self.handle,
+                self.press,
+                transform,
+                bone,
+                &skeleton,
+                &model,
+            )?);
+            editor.set_animation_preview_mode(
+                self.owner.binding.document,
+                AnimationPreviewMode::Editing,
+            )?;
+            if press.local_time != *time {
+                editor.seek_timeline(self.owner.binding.document, *time)?;
+            }
+            *result_press = None;
+        }
         if self.drag.is_none() {
             let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding)
             else {

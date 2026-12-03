@@ -1,67 +1,43 @@
 //! Motion writes use the displayed skeleton and the snapped editing frame.
 use super::*;
 
-impl Editor {
-    pub(super) fn animation_bone_at<'a>(
-        &self,
-        frame: &'a CanvasFrame,
-        point: ViewportPoint,
-    ) -> Option<(&'a CanvasBone, BoneHandle)> {
-        let states = self.document()?.object_state_index();
-        let selection = self.workspace_selection();
-        let scene = &frame.geometry;
-        if let Some(bone) = scene.skeleton.bones.iter().find(|bone| {
-            selection.last() == Some(&bone.object) && states.state(&bone.object).visible()
-        }) && let Some(handle) = bone.transform_hit(frame.transform, point)
-        {
-            return Some((bone, handle));
-        }
-        let visibility = self.animation_visibility(frame.version.binding);
-        let (bone, class, _, _) = scene
-            .bone_hits(point, frame.transform, &states, selection, visibility)
-            .next()?;
-        let hit = scene.hit_with_state(
-            point,
-            frame.transform,
-            selection,
-            ToolId::Select,
-            visibility,
-            &states,
-            None,
-        )?;
-        (hit.object() == &bone.object).then_some((bone, hit_test::bone_surface_handle(class)))
+impl AnimationSession {
+    pub(in crate::viewport) fn shows_bone_handles(&self) -> bool {
+        !self.playing && !self.is_scrubbing() && !self.physics_preview.manual
     }
-    pub(crate) fn begin_animation_bone(
+}
+impl Editor {
+    pub(in crate::viewport) fn animation_bone_edit_available(&self) -> bool {
+        self.animation()
+            .is_some_and(|a| a.motion.is_some() && a.shows_bone_handles())
+    }
+    pub(in crate::viewport) fn begin_animation_bone(
         &mut self,
         frame: &CanvasFrame,
         point: ViewportPoint,
-    ) -> Result<Option<ViewportInputUpdate>> {
+        bone: &CanvasBone,
+        handle: BoneHandle,
+    ) -> Result<ViewportInputUpdate> {
         let binding = frame.version.binding;
-        if !self.motion_head_editable() {
-            return Ok(None);
-        }
-        let Some((bone, handle)) = self.animation_bone_at(frame, point) else {
-            return Ok(None);
-        };
-        let (geometry, transform) = self
-            .current_pose_geometry(binding)
-            .ok_or_else(|| anyhow!("Wait for the current motion frame"))?;
         let animation = self.animation().unwrap();
+        let result = animation.preview_mode == AnimationPreviewMode::Result;
+        self.current_pose_geometry(binding)
+            .ok_or_else(|| anyhow!("Wait for the current motion frame"))?;
         let motion = animation.motion.as_ref().unwrap().clip_id.clone();
         let shown_time = animation.edit_time;
         let object = bone.object.clone();
         let prepared = (|| {
             let document = self.document().unwrap();
-            bone.handle_access(&geometry.skeleton, document)(handle)?;
+            bone.handle_access(&frame.geometry.skeleton, document)(handle)?;
             let (keys, time) = self.bone_write_target(&object, handle, shown_time)?;
-            let drag = if time == shown_time {
+            let drag = if !result && time == shown_time {
                 Some(BoneDrag::new(
                     handle,
                     point,
-                    *transform,
+                    frame.transform,
                     bone,
-                    &geometry.skeleton,
-                    &geometry.model,
+                    &frame.geometry.skeleton,
+                    &document.model(),
                 )?)
             } else {
                 None
@@ -71,10 +47,10 @@ impl Editor {
         let newly_selected = self.workspace_selection() != std::slice::from_ref(&object);
         self.select_workspace_objects(binding.document, vec![object.clone()])?;
         if newly_selected && prepared.is_err() {
-            return Ok(Some(Default::default()));
+            return Ok(Default::default());
         }
         let (keys, time, drag) = prepared?;
-        if shown_time != time {
+        if !result && shown_time != time {
             self.seek_timeline(binding.document, time)?;
         }
         self.start_pose_drag(
@@ -86,11 +62,15 @@ impl Editor {
             PoseTarget::Animation {
                 motion,
                 time,
+                result_press: result.then_some(ResultPress {
+                    local_time: shown_time,
+                    transform: frame.transform,
+                    joint: frame.transform.to_viewport(bone.origin),
+                }),
                 keys,
                 draft: None,
             },
         )
-        .map(Some)
     }
 
     pub(super) fn bone_write_target(
@@ -124,9 +104,13 @@ impl Editor {
         let view = self.viewport_presentation(binding.viewport)?;
         let id = view.animation?;
         let animation = self.animation()?;
+        let frame_time = match animation.preview_mode {
+            AnimationPreviewMode::Result => animation.time,
+            AnimationPreviewMode::Editing => animation.edit_time,
+        };
         (animation.candidate.is_none()
             && id.content.candidate.is_none()
-            && id.content.time == animation.edit_time
+            && id.content.time == frame_time
             && self.animation_content_valid(id.content)
             && self
                 .viewport_state(binding.document, binding.viewport)?
@@ -135,34 +119,6 @@ impl Editor {
             && self.viewport_metrics(binding.viewport) == Some(id.metrics))
         .then_some(())?;
         view.animation_geometry.as_ref()
-    }
-
-    pub fn hover_animation_bone(
-        &mut self,
-        binding: ViewportBinding,
-        point: Option<ViewportPoint>,
-    ) -> bool {
-        if binding.kind != ViewportKind::Animation || !self.viewport_binding_valid(binding) {
-            return false;
-        }
-        let hit = point.and_then(|point| {
-            if !self.motion_head_editable() || self.viewport_interaction_active() {
-                return None;
-            }
-            self.current_pose_geometry(binding)?;
-            let id = self.viewport_presentation(binding.viewport)?.animation?;
-            let frame = self.animation_object_frame(id)?;
-            let (bone, handle) = self.animation_bone_at(&frame, point)?;
-            let hint = (self.workspace_selection().last() == Some(&bone.object))
-                .then(|| (handle, handle.cursor_angle(bone, frame.transform, point)));
-            Some((id, bone.object.clone(), hint))
-        });
-        let viewport = self.viewport_presentation_mut(binding.viewport).unwrap();
-        if viewport.animation_bone_hover == hit {
-            return false;
-        }
-        viewport.animation_bone_hover = hit;
-        true
     }
 }
 

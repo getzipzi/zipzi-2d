@@ -438,6 +438,10 @@ fn joint_point(
 }
 
 impl BoneDrag {
+    pub(super) fn exceeds_threshold(press: ViewportPoint, point: ViewportPoint) -> bool {
+        distance2(press, point) >= DRAG_THRESHOLD.powi(2)
+    }
+
     pub(super) fn new(
         handle: BoneHandle,
         point: ViewportPoint,
@@ -512,7 +516,7 @@ impl BoneDrag {
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
         );
-        self.moved |= distance2(self.press, point) >= DRAG_THRESHOLD.powi(2);
+        self.moved |= Self::exceeds_threshold(self.press, point);
         if !self.moved {
             return Ok([None, None]);
         }

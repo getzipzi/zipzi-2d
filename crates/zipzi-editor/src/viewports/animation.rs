@@ -165,7 +165,7 @@ impl ViewportSurface {
                             CanvasInput::Move { point, .. } => Some(point),
                             _ => None,
                         };
-                        let changed = owner.editor.hover_animation_bone(binding, point);
+                        let changed = owner.editor.hover_animation_object(binding, point);
                         if changed {
                             crate::workspace::status_bar::StatusBar::sync(
                                 &owner.status_bar,

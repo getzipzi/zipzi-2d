@@ -26,34 +26,33 @@ impl Editor {
         identity: AnimationViewportIdentity,
         geometry: &AnimationCanvasGeometry,
         transform: ViewportTransform,
+        hovered: Option<&crate::viewport::objects::AnimationHover>,
         out: &mut OverlaySnapshot,
     ) {
         let document = self.document().unwrap();
         let states = document.object_state_index();
         let selection = self.workspace_selection();
-        let editable = self.motion_head_editable();
-        let hovered = self
-            .viewport_presentation(identity.binding.viewport)
-            .and_then(|v| v.animation_bone_hover.as_ref())
-            .filter(|(id, _, _)| {
-                *id == identity && editable && !self.viewport_interaction_active()
-            });
+        let animation = self.animation().unwrap();
+        let show_handles = animation.shows_bone_handles();
         let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
             if !states.state(&bone.object).visible() || (!show_bones && !selected) {
                 continue;
             }
-            let hover = hovered.filter(|(_, object, _)| object == &bone.object);
+            let hover = hovered.filter(|hit| hit.object == bone.object);
             out.bones
                 .push(bone.overlay(transform, selected, hover.is_some()));
-            if editable && selection.last() == Some(&bone.object) {
-                let time = self.animation().unwrap().edit_time;
+            if show_handles && selection.last() == Some(&bone.object) {
+                let time = animation.edit_time;
                 bone.transform_overlay(
                     transform,
                     &geometry.skeleton,
                     document,
-                    |h| self.bone_write_target(&bone.object, h, time).map(|_| ()),
+                    |h| {
+                        ensure!(animation.motion.is_some(), "Select a motion to pose a bone");
+                        self.bone_write_target(&bone.object, h, time).map(|_| ())
+                    },
                     out,
                 );
                 if let Some(drag) = self
@@ -63,8 +62,8 @@ impl Editor {
                 {
                     out.active_gesture = Some(drag.handle.gesture());
                     drag.bone_cursor(bone, transform, out);
-                } else if let Some((_, _, Some((handle, angle)))) = hover {
-                    handle.hint(*angle, out);
+                } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
+                    handle.hint(angle, out);
                 }
             }
         }

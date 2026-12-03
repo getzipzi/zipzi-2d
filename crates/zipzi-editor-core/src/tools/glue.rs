@@ -570,7 +570,9 @@ impl super::ToolController {
             self.active,
             self.deformer_visibility_for(frame),
             &locks,
-            self.warp_selection_gizmo(document, frame).as_ref(),
+            crate::picking::PickDetail::Components(
+                self.warp_selection_gizmo(document, frame).as_ref(),
+            ),
         );
         let Some(HitTarget::Component(component)) = &hit else {
             return hit;

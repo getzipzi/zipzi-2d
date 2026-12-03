@@ -135,6 +135,59 @@ fn setup(
 }
 
 #[test]
+fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_frame()
+-> anyhow::Result<()> {
+    let (mut editor, _assets) = rig()?;
+    let mut evaluator = AnimationEvaluator::default();
+    let b = setup(&mut editor, WorkspaceKind::Animation, &mut evaluator)?;
+    let frame = 1. / editor.timeline_projection().unwrap().fps;
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    let session = editor.document().unwrap().runtime_session_id();
+    crate::support::publish_host(&host, client, session, "Moving joint", |cmd| {
+        for (key, time, value) in [(8, 0., 0.), (9, frame, 100.)] {
+            cmd.edit_motion_curve(
+                &id(5),
+                zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+                    bone: id(3),
+                    channel: BoneChannel::X,
+                    track_id: id(7),
+                    key_id: id(key),
+                    time,
+                    value: Some(value),
+                },
+            )?;
+        }
+        Ok(())
+    })?;
+    editor.sync_runtime()?;
+    editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Result)?;
+    editor.seek_timeline(b.document, 0.7 * frame)?;
+    let ring = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
+    let press = ViewportPoint {
+        x: ring.origin.x + ring.radius,
+        y: ring.origin.y,
+    };
+    let release = ViewportPoint {
+        x: ring.origin.x,
+        y: ring.origin.y - ring.radius,
+    };
+    let token = editor
+        .begin_canvas_gesture(b, press, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(token, CanvasInput::Up { point: release })?;
+    let authored = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
+    assert!((authored.origin.x - ring.origin.x).abs() > 5.);
+    assert_eq!(editor.animation().unwrap().edit_time, frame);
+    let model = editor.document().unwrap().skeletal_document();
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&model, &id(5))?;
+    let pose = clip.sample(frame)?;
+    assert!((pose.locals[0].rotation - 90.).abs() < 0.001);
+    Ok(())
+}
+
+#[test]
 fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Result<()> {
     for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
         let (mut editor, _assets) = rig()?;
@@ -295,7 +348,7 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
                     x: (a.x + b.x) * 0.5,
                     y: (a.y + b.y) * 0.5,
                 };
-                editor.hover_animation_bone(binding, Some(point));
+                editor.hover_animation_object(binding, Some(point));
                 assert_eq!(
                     editor.canvas_hover_hint(),
                     if i == 0 {
@@ -568,7 +621,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
                     Some(CanvasGestureKind::Unavailable)
                 );
             } else {
-                editor.hover_animation_bone(binding, Some(point));
+                editor.hover_animation_object(binding, Some(point));
             }
             assert!(
                 editor
@@ -580,7 +633,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
         if workspace == WorkspaceKind::Modeling {
             editor.hover_canvas(binding, None)?;
         } else {
-            editor.hover_animation_bone(binding, None);
+            editor.hover_animation_object(binding, None);
         }
         assert_eq!(editor.canvas_hover_hint(), None);
     }

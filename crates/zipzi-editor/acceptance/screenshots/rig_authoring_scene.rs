@@ -328,15 +328,43 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     update(&mut h, |view, _, cx| -> anyhow::Result<()> {
         view.editor
             .create_timeline_motion(view.editor.active_id().unwrap())?;
+        view.editor.set_animation_preview_mode(
+            view.editor.active_id().unwrap(),
+            zipzi_editor_core::AnimationPreviewMode::Result,
+        )?;
         view.redraw(cx);
         Ok(())
     })??;
     h.wait_for_frame()?;
     center_rig(&mut h, 1.)?;
-    let origin = h.view.read_with(&h.cx, |view, _| {
+    let bone = h.view.read_with(&h.cx, |view, _| {
         let identity = view.animation_frame().unwrap().state.viewport;
-        view.editor.animation_object_overlay(identity).bones[1].origin
+        view.editor.animation_object_overlay(identity).bones[1].clone()
     });
+    let origin = bone.origin;
+    let shaft = ViewportPoint {
+        x: (origin.x + bone.tip.x) / 2.,
+        y: (origin.y + bone.tip.y) / 2.,
+    };
+    let shaft_pixels = |h: &mut Harness| -> anyhow::Result<_> {
+        let screenshot = h.capture()?;
+        let canvas = h.canvas_image(&screenshot)?;
+        Ok(image::imageops::crop_imm(
+            &canvas,
+            ((shaft.x - 5.) * scale) as u32,
+            ((shaft.y - 5.) * scale) as u32,
+            (10. * scale) as u32,
+            (10. * scale) as u32,
+        )
+        .to_image())
+    };
+    pointer(&mut h, Pointer::Hover, ViewportPoint { x: 10., y: 10. })?;
+    let idle = shaft_pixels(&mut h)?;
+    pointer(&mut h, Pointer::Hover, shaft)?;
+    ensure!(
+        idle != shaft_pixels(&mut h)?,
+        "Hover did not highlight the bone surface in the rendered viewport"
+    );
     click(&mut h, origin)?;
     let (ring, history) = h.view.read_with(&h.cx, |view, _| -> anyhow::Result<_> {
         ensure!(

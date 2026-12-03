@@ -221,17 +221,22 @@ impl Editor {
                 let frame = self
                     .animation_object_frame(identity)
                     .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
+                let pick = self.animation_pick(&frame, point);
                 if let CanvasInput::Down {
                     shift: false,
                     alt: false,
                     primary: false,
                     ..
                 } = input
-                    && let Some(update) = self.begin_animation_bone(&frame, point)?
+                    && let Some(super::objects::AnimationPick::Bone(bone, handle)) = &pick
+                    && self.animation_bone_edit_available()
                 {
-                    return Ok(update);
+                    return self.begin_animation_bone(&frame, point, bone, *handle);
                 }
-                self.select_animation_object_at(&frame, point)?;
+                self.select_workspace_objects(
+                    binding.document,
+                    pick.iter().map(|hit| hit.object().clone()).collect(),
+                )?;
                 return Ok(ViewportInputUpdate::default());
             }
         }

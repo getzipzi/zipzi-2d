@@ -155,6 +155,12 @@ impl super::CanvasSkeleton {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PickDetail<'a> {
+    Objects,
+    Components(Option<&'a crate::deformer::WarpGizmos>),
+}
+
 impl CanvasScene {
     pub(crate) fn bone_hits(
         &self,
@@ -237,7 +243,7 @@ impl CanvasScene {
             tool,
             visibility,
             &crate::ObjectStateIndex::default(),
-            None,
+            PickDetail::Components(None),
         )
     }
     pub(crate) fn hit_with_state(
@@ -248,11 +254,15 @@ impl CanvasScene {
         tool: ToolId,
         visibility: DeformerVisibility,
         locks: &crate::ObjectStateIndex,
-        warp_selection: Option<&crate::deformer::WarpGizmos>,
+        detail: PickDetail,
     ) -> Option<HitTarget> {
         if tool == ToolId::Hand {
             return None;
         }
+        let (components, warp_selection) = match detail {
+            PickDetail::Objects => (false, None),
+            PickDetail::Components(warp) => (true, warp),
+        };
         // Within each selection tier, rank points, lines, then visible surfaces.
         let mut hits = Vec::new();
         if tool == ToolId::Select
@@ -278,7 +288,7 @@ impl CanvasScene {
         };
         for object in selection
             .iter()
-            .filter(|o| o.kind == K::Mesh && !locks.is_locked(o))
+            .filter(|o| components && o.kind == K::Mesh && !locks.is_locked(o))
         {
             if let Some(mesh) = self
                 .mesh(&object.id)
@@ -312,7 +322,10 @@ impl CanvasScene {
         for c in self.controls.iter().filter(|c| {
             !locks.is_locked(&c.object) && self.control_visible(c, selection, tool, visibility)
         }) {
-            let selected = selection.contains(&c.object);
+            if !components && c.kind == ControlKind::Glue {
+                continue;
+            }
+            let selected = components && selection.contains(&c.object);
             if c.kind == ControlKind::Rotation {
                 if let Some(gizmo) = self.deformer_gizmo(c, t) {
                     if selected {
@@ -349,22 +362,14 @@ impl CanvasScene {
                 continue;
             }
             let adjusting = warp_selection.is_some_and(|s| s.adjusting.contains(&c.object));
-            let detail = selected
-                || visibility.all
-                || visibility.ancestors
-                    && selection
-                        .iter()
-                        .any(|r| self.ancestors(r).contains(&c.object));
+            let detail = components
+                && (selected
+                    || visibility.all
+                    || visibility.ancestors
+                        && selection
+                            .iter()
+                            .any(|r| self.ancestors(r).contains(&c.object)));
             // The idle Warp outline selects its object; transform-frame edges do not move it.
-            if c.kind == ControlKind::Warp && !detail {
-                for (a, b) in self.warp_outline(c, t) {
-                    add(
-                        1,
-                        HitTarget::Object(c.object.clone()),
-                        segment_distance2(point, a, b),
-                    );
-                }
-            }
             if c.kind == ControlKind::Glue || detail {
                 let points = self.control_points(c, t);
                 if !adjusting && (selected || c.kind == ControlKind::Glue) {
@@ -514,8 +519,29 @@ impl CanvasScene {
         visibility: DeformerVisibility,
         locks: &crate::ObjectStateIndex,
     ) -> Vec<PickCandidate> {
+        self.candidates_for(
+            point,
+            t,
+            selection,
+            tool,
+            visibility,
+            locks,
+            PickDetail::Components(None),
+        )
+    }
+    pub(crate) fn candidates_for(
+        &self,
+        point: ViewportPoint,
+        t: ViewportTransform,
+        selection: &[ObjectRef],
+        tool: ToolId,
+        visibility: DeformerVisibility,
+        locks: &crate::ObjectStateIndex,
+        detail: PickDetail,
+    ) -> Vec<PickCandidate> {
         let mut objects = Vec::new();
-        if let Some(hit) = self.hit_with_state(point, t, selection, tool, visibility, locks, None) {
+        if let Some(hit) = self.hit_with_state(point, t, selection, tool, visibility, locks, detail)
+        {
             objects.push(hit.object().clone());
         }
         if tool == ToolId::Select {

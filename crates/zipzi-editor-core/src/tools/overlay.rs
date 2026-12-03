@@ -626,23 +626,14 @@ impl ToolController {
         } else {
             None
         };
-        out.hovered_object_label = hovered_target
-            .as_ref()
-            .filter(|hit| {
-                let object = hit.object();
-                scene.index.get(object).is_some()
-                    && scene.in_isolation_scope(object)
-                    && (object.kind != ObjectKind::Mesh || scene.mesh_visible(&object.id))
-                    && scene.control(&object.id).is_none_or(|c| {
-                        scene.control_visible(
-                            c,
-                            selection,
-                            self.active,
-                            self.deformer_visibility_for(frame),
-                        )
-                    })
-            })
-            .map(|hit| scene.index.name(hit.object()).to_owned());
+        out.highlight_object(
+            scene,
+            t,
+            hovered_target.as_ref().map(HitTarget::object),
+            selection,
+            self.active,
+            visibility,
+        );
         out.warp_frame_adjusting = self
             .gesture
             .as_ref()
@@ -1121,17 +1112,6 @@ impl ToolController {
                     }));
             }
         }
-        if let Some(hit) = &hovered_target {
-            if let Some(mesh) = scene
-                .mesh(&hit.object().id)
-                .filter(|_| hit.object().kind == ObjectKind::Mesh)
-            {
-                out.hover_lines.extend(
-                    mesh.boundary()
-                        .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
-                );
-            }
-        }
         if let Some(p) = self
             .gesture
             .as_ref()
@@ -1257,4 +1237,38 @@ fn add_rect(lines: &mut Vec<(ViewportPoint, ViewportPoint)>, a: ViewportPoint, b
     let c = ViewportPoint { x: b.x, y: a.y };
     let d = ViewportPoint { x: a.x, y: b.y };
     lines.extend([(a, c), (c, b), (b, d), (d, a)]);
+}
+
+impl OverlaySnapshot {
+    pub(crate) fn highlight_object(
+        &mut self,
+        scene: &crate::CanvasScene,
+        transform: crate::ViewportTransform,
+        hovered: Option<&ObjectRef>,
+        selection: &[ObjectRef],
+        tool: crate::ToolId,
+        visibility: crate::DeformerVisibility,
+    ) {
+        let Some(object) = hovered else {
+            return;
+        };
+        if scene.index.get(object).is_none()
+            || !scene.in_isolation_scope(object)
+            || (object.kind == ObjectKind::Mesh && !scene.mesh_visible(&object.id))
+            || scene
+                .control(&object.id)
+                .is_some_and(|control| !scene.control_visible(control, selection, tool, visibility))
+        {
+            return;
+        }
+        self.hovered_object_label = Some(scene.index.name(object).to_owned());
+        if object.kind == ObjectKind::Mesh
+            && let Some(mesh) = scene.mesh(&object.id)
+        {
+            self.hover_lines.extend(
+                mesh.boundary()
+                    .map(|(a, b)| (transform.to_viewport(a), transform.to_viewport(b))),
+            );
+        }
+    }
 }

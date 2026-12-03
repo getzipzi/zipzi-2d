@@ -47,20 +47,38 @@ pub(super) fn modeling_bone_surface_at<'a>(
     frame: &'a CanvasFrame,
     point: ViewportPoint,
 ) -> Option<(&'a CanvasBone, BoneHandle)> {
+    bone_surface_at(
+        document,
+        frame,
+        point,
+        &document.context().selections,
+        tools.deformer_visibility_for(frame),
+        || tools.canvas_hit(document, frame, point),
+    )
+}
+
+fn bone_surface_at<'a>(
+    document: &Document,
+    frame: &'a CanvasFrame,
+    point: ViewportPoint,
+    selection: &[ObjectRef],
+    visibility: DeformerVisibility,
+    pick: impl FnOnce() -> Option<HitTarget>,
+) -> Option<(&'a CanvasBone, BoneHandle)> {
     let (bone, class, _, _) = frame
         .geometry
         .bone_hits(
             point,
             frame.transform,
             &document.object_state_index(),
-            &document.context().selections,
-            tools.deformer_visibility_for(frame),
+            selection,
+            visibility,
         )
         .next()?;
-    let HitTarget::Object(object) = tools.canvas_hit(document, frame, point)? else {
+    let HitTarget::Object(object) = pick()? else {
         return None;
     };
-    (bone.object == object).then_some((bone, bone_surface_handle(class)))
+    (object == bone.object).then_some((bone, bone_surface_handle(class)))
 }
 
 pub(super) fn bone_surface_handle(class: u8) -> BoneHandle {
@@ -68,5 +86,60 @@ pub(super) fn bone_surface_handle(class: u8) -> BoneHandle {
         BoneHandle::Joint
     } else {
         BoneHandle::Rotation
+    }
+}
+
+impl Editor {
+    /// Selected handles take priority over the ordinary object under the pointer.
+    pub(in crate::viewport) fn viewport_bone_at<'a>(
+        &self,
+        frame: &'a CanvasFrame,
+        point: ViewportPoint,
+        pick: impl FnOnce() -> Option<HitTarget>,
+    ) -> Option<(&'a CanvasBone, BoneHandle)> {
+        let session = self.active_session()?;
+        let document = session.document();
+        let modeling = frame.version.binding.kind == ViewportKind::Modeling;
+        let selection = self.workspace_selection();
+        let selected = if modeling {
+            document.context().selection.as_ref()
+        } else {
+            selection.last()
+        };
+        let selected = selected.filter(|o| {
+            o.kind == ObjectKind::Bone
+                && frame.geometry.in_isolation_scope(o)
+                && document.object_state(o).visible()
+        });
+        if let Some(bone) = selected.and_then(|object| {
+            frame
+                .geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| &b.object == object)
+        }) {
+            let handle = if modeling {
+                bone.modeling_gizmo_at(document, frame, point)
+            } else if self.animation()?.shows_bone_handles() {
+                bone.transform_hit(frame.transform, point)
+            } else {
+                None
+            };
+            if let Some(handle) = handle {
+                return Some((bone, handle));
+            }
+        }
+        let tools = &session.modeling.tools;
+        let visibility = if modeling {
+            tools.deformer_visibility_for(frame)
+        } else {
+            self.animation_visibility(frame.version.binding)
+        };
+        let hit = bone_surface_at(document, frame, point, selection, visibility, pick)?;
+        if modeling && tools.pick_glue_label(document, frame, point).is_some() {
+            return None;
+        }
+        Some(hit)
     }
 }
