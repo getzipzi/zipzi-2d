@@ -3,6 +3,36 @@ use zipzi_core::document::AllocateModelMetadata;
 use zipzi_project::{ProjectImporter, ProjectIo, TransferFormat, TransferSnapshot};
 
 #[test]
+fn moc3_entry_prefers_the_matching_filename_then_a_unique_named_entry() {
+    use std::fs;
+    use zipzi_project::resolve_model3_entry;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let moc = root.join("model.moc3");
+    fs::write(&moc, []).unwrap();
+    fs::write(root.join("other.moc3"), []).unwrap();
+
+    let unnamed = root.join(".model3.json");
+    let named = root.join("runtime.model3.json");
+    let preferred = root.join("model.model3.json");
+    let reference = r#"{"FileReferences":{"Moc":"model.moc3"}}"#;
+    fs::write(&unnamed, reference).unwrap();
+    fs::write(&preferred, r#"{"FileReferences":{"Moc":"other.moc3"}}"#).unwrap();
+    assert_eq!(resolve_model3_entry(&moc).unwrap(), unnamed);
+
+    fs::write(&named, reference).unwrap();
+    assert_eq!(resolve_model3_entry(&moc).unwrap(), named);
+    assert_eq!(resolve_model3_entry(&unnamed).unwrap(), unnamed);
+
+    fs::write(root.join("alternate.model3.json"), reference).unwrap();
+    assert_eq!(resolve_model3_entry(&moc).unwrap_err().code, "MODEL3_ENTRY");
+
+    fs::write(&preferred, reference).unwrap();
+    assert_eq!(resolve_model3_entry(&moc).unwrap(), preferred);
+}
+
+#[test]
 fn null_optional_file_references_import_as_absent() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

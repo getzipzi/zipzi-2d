@@ -349,29 +349,44 @@ pub fn resolve_model3_entry(path: &Path) -> Result<PathBuf, Status> {
     let parent = path
         .parent()
         .ok_or_else(|| Status::error("MODEL3_ENTRY", "Missing model directory"))?;
-    let mut matches = Vec::new();
+    let preferred = path.with_extension("model3.json");
+    let mut named_matches = Vec::new();
+    let mut unnamed_matches = Vec::new();
     for entry in fs::read_dir(parent).map_err(|e| Status::error("MODEL3_IO", e.to_string()))? {
         let entry = entry.map_err(|e| Status::error("MODEL3_IO", e.to_string()))?;
-        let candidate = entry.path();
-        if !candidate.file_name().is_some_and(|n| {
-            n.to_string_lossy()
-                .to_ascii_lowercase()
-                .ends_with(".model3.json")
-        }) {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !name.ends_with(".model3.json") {
             continue;
         }
-        if let Ok(bytes) = fs::read(&candidate) {
-            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if let Some(reference) =
-                    json.pointer("/FileReferences/Moc").and_then(|v| v.as_str())
-                {
-                    if fs::canonicalize(parent.join(reference)).ok().as_ref() == Some(&selected) {
-                        matches.push(candidate);
-                    }
-                }
-            }
+        let candidate = entry.path();
+        let Ok(bytes) = fs::read(&candidate) else {
+            continue;
+        };
+        let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let Some(reference) = json.pointer("/FileReferences/Moc").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if fs::canonicalize(parent.join(reference)).ok().as_ref() != Some(&selected) {
+            continue;
         }
+        if candidate == preferred {
+            return Ok(candidate);
+        }
+        let matches = if name == ".model3.json" {
+            &mut unnamed_matches
+        } else {
+            &mut named_matches
+        };
+        matches.push(candidate);
     }
+    // A viewer can store a separate configuration in the stemless entry.
+    let mut matches = if named_matches.is_empty() {
+        unnamed_matches
+    } else {
+        named_matches
+    };
     if matches.len() != 1 {
         return Err(Status::error(
             "MODEL3_ENTRY",
