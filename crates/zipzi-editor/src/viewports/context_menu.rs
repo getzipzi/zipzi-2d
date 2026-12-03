@@ -4,9 +4,9 @@ use gpui_kit::{
     assets::IconName,
     component::{Icon, menu::PopupMenu},
 };
-use zipzi_editor_core::{ControlKind, ObjectKind};
+use zipzi_editor_core::{Command, CommandSource, ControlKind, ObjectKind, ViewportBinding};
 
-const INLINE_CANDIDATE_LIMIT: usize = 8;
+const INLINE_CANDIDATE_LIMIT: usize = 3;
 
 fn candidate_icon(kind: ObjectKind, rotation: bool) -> Icon {
     match kind {
@@ -21,6 +21,81 @@ fn candidate_icon(kind: ObjectKind, rotation: bool) -> Icon {
         }
         _ => Icon::new(IconName::Layers),
     }
+}
+
+fn append_object_choices(
+    mut menu: PopupMenu,
+    items: Vec<PopupMenuItem>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let mut items = items.into_iter();
+    for item in items.by_ref().take(INLINE_CANDIDATE_LIMIT) {
+        menu = menu.item(item);
+    }
+    if items.as_slice().is_empty() {
+        return menu;
+    }
+    let more = PopupMenu::build(window, cx, |menu, _, _| {
+        items.fold(menu.scrollable(true), |menu, item| menu.item(item))
+    });
+    menu.item(PopupMenuItem::submenu(
+        t!("editor.more_canvas_objects"),
+        more,
+    ))
+}
+
+fn command_item(
+    command: Command,
+    owner: &WeakEntity<EditorView>,
+    canvas: &WeakEntity<ViewportSurface>,
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    let canvas = canvas.clone();
+    PopupMenuItem::new(t!(command.id.spec().label).into_owned()).on_click(move |_, window, cx| {
+        _ = owner.update(cx, |view, cx| view.run_invocation(command, window, cx));
+        if let Some(canvas) = canvas.upgrade() {
+            let focus = canvas.read(cx).focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    })
+}
+
+fn visibility_menu(
+    mut menu: PopupMenu,
+    owner: &Entity<EditorView>,
+    canvas: &WeakEntity<ViewportSurface>,
+    binding: ViewportBinding,
+    cx: &App,
+) -> PopupMenu {
+    let editor = &owner.read(cx).editor;
+    let has_bones = editor
+        .document()
+        .is_some_and(|d| !d.skeletal_document().bone_order().is_empty())
+        || editor
+            .displayed_modeling_frame(binding)
+            .is_some_and(|frame| {
+                frame
+                    .geometry
+                    .controls
+                    .iter()
+                    .any(|c| c.kind == ControlKind::Rotation)
+            });
+    for id in [
+        CommandId::ToggleBones,
+        CommandId::ToggleAncestorDeformers,
+        CommandId::ToggleDeformers,
+    ] {
+        if id == CommandId::ToggleBones && !has_bones {
+            continue;
+        }
+        let command = editor.command_for_viewport(id, binding, CommandSource::ContextMenu);
+        menu = menu.item(
+            command_item(command, &owner.downgrade(), canvas)
+                .checked(editor.command_state(command).checked),
+        );
+    }
+    menu
 }
 
 impl ViewportSurface {
@@ -64,10 +139,11 @@ impl ViewportSurface {
             };
             let draft_id = draft.id().to_owned();
             let candidates = draft.canvas_picks(&owner.read(cx).editor, &frame, point, false);
+            let mut items = Vec::with_capacity(candidates.len());
             for object in candidates {
                 let owner = menu_owner.clone();
                 let draft_id = draft_id.clone();
-                menu = menu.item(
+                items.push(
                     PopupMenuItem::new(frame.geometry.index.name(&object).to_owned()).on_click(
                         move |_, window, cx| {
                             _ = owner.update(cx, |view, cx| {
@@ -88,7 +164,7 @@ impl ViewportSurface {
                     ),
                 );
             }
-            return menu;
+            return append_object_choices(menu, items, window, cx);
         }
         if let Some(frame) = &frame {
             owner.update(cx, |view, cx| {
@@ -116,7 +192,6 @@ impl ViewportSurface {
         let Some(binding) = canvas.read(cx).binding(&state.editor) else {
             return menu;
         };
-        let visibility = state.editor.deformer_visibility();
         if state.editor.manual_active() {
             let edge = state
                 .modeling_frame_for(canvas.read(cx).viewport)
@@ -124,44 +199,10 @@ impl ViewportSurface {
             let target = state
                 .modeling_frame_for(canvas.read(cx).viewport)
                 .and_then(|frame| state.editor.manual_target_at(&frame.canvas, point));
-            let deletion = state.editor.command_for_viewport(
-                CommandId::DeleteObject,
+            let reconnect = state.editor.command_for_viewport(
+                CommandId::ManualReconnect,
                 binding,
-                zipzi_editor_core::CommandSource::ContextMenu,
-            );
-            let delete_owner = menu_owner.clone();
-            menu = menu.item(
-                PopupMenuItem::new(t!(CommandId::ManualRemoveSelection.spec().label).into_owned())
-                    .action(Box::new(crate::actions::RunCommand::targeted(deletion)))
-                    .disabled(!state.editor.command_available(deletion))
-                    .on_click(move |_, window, cx| {
-                        let _ = delete_owner
-                            .update(cx, |view, cx| view.run_invocation(deletion, window, cx));
-                    }),
-            );
-            let command = CommandId::ManualReconnect;
-            let invocation = state.editor.command_for_viewport(
-                command,
-                binding,
-                zipzi_editor_core::CommandSource::ContextMenu,
-            );
-            let enabled = state.editor.command_state(invocation).enabled;
-            let owner = owner.downgrade();
-            let canvas = canvas.downgrade();
-            menu = menu.item(
-                PopupMenuItem::new(t!(command.spec().label).into_owned())
-                    .disabled(!enabled)
-                    .on_click(move |_, window, cx| {
-                        if let Some(owner) = owner.upgrade() {
-                            owner.update(cx, |owner, cx| {
-                                owner.run_invocation(invocation, window, cx);
-                            });
-                        }
-                        if let Some(canvas) = canvas.upgrade() {
-                            let focus = canvas.read(cx).focus.clone();
-                            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-                        }
-                    }),
+                CommandSource::ContextMenu,
             );
             let edge_owner = menu_owner.clone();
             let edge_canvas = menu_canvas.clone();
@@ -201,29 +242,16 @@ impl ViewportSurface {
                         }
                     }),
                 )
+                .item(
+                    command_item(reconnect, menu_owner, menu_canvas)
+                        .disabled(!state.editor.command_available(reconnect)),
+                )
                 .separator();
         }
-        if state.constraint_draft().is_none()
-            && let Some(hit) = candidates
-                .iter()
-                .find(|hit| hit.object.kind == ObjectKind::Bone)
-            && let Some(context) = crate::authoring::AuthoringContext::capture(&state.editor)
-        {
-            let selected = &state.editor.document().unwrap().context().selections;
-            let selection = if selected.contains(&hit.object) {
-                selected.clone()
-            } else {
-                vec![hit.object.clone()]
-            };
-            menu = crate::authoring::constraints::add_constraint_submenu(
-                menu,
-                owner.downgrade(),
-                context,
-                selection,
-                window,
-                cx,
-            );
-        }
+        let bone = candidates
+            .iter()
+            .find(|hit| hit.object.kind == ObjectKind::Bone)
+            .map(|hit| hit.object.clone());
         if candidates.is_empty() {
             menu = menu.item(PopupMenuItem::new(t!("editor.no_canvas_objects")).disabled(true));
         }
@@ -273,74 +301,8 @@ impl ViewportSurface {
                     }),
             );
         }
-        if candidate_items.len() > INLINE_CANDIDATE_LIMIT {
-            let candidates = PopupMenu::build(window, cx, |menu, _, _| {
-                candidate_items
-                    .into_iter()
-                    .fold(menu.scrollable(true), |menu, item| menu.item(item))
-            });
-            menu = menu.item(PopupMenuItem::submenu(
-                t!("editor.select_canvas_object"),
-                candidates,
-            ));
-        } else {
-            for item in candidate_items {
-                menu = menu.item(item);
-            }
-        }
-        menu = menu.separator();
+        menu = append_object_choices(menu, candidate_items, window, cx).separator();
         let state = owner.read(cx);
-        for (command, checked) in [
-            (
-                CommandId::ToggleBones,
-                state
-                    .editor
-                    .regular_deformers_visible(binding, zipzi_editor_core::ControlKind::Rotation),
-            ),
-            (CommandId::ToggleAncestorDeformers, visibility.ancestors),
-            (CommandId::ToggleDeformers, visibility.all),
-        ] {
-            if command == CommandId::ToggleBones
-                && state
-                    .editor
-                    .document()
-                    .is_none_or(|d| d.skeletal_document().bone_order().is_empty())
-                && !state
-                    .editor
-                    .displayed_modeling_frame(binding)
-                    .is_some_and(|frame| {
-                        frame
-                            .geometry
-                            .controls
-                            .iter()
-                            .any(|c| c.kind == zipzi_editor_core::ControlKind::Rotation)
-                    })
-            {
-                continue;
-            }
-            let invocation = state.editor.command_for_viewport(
-                command,
-                binding,
-                zipzi_editor_core::CommandSource::ContextMenu,
-            );
-            let owner = owner.downgrade();
-            let canvas = canvas.downgrade();
-            menu = menu.item(
-                PopupMenuItem::new(t!(command.spec().label).into_owned())
-                    .checked(checked)
-                    .on_click(move |_, window, cx| {
-                        if let Some(owner) = owner.upgrade() {
-                            owner.update(cx, |owner, cx| {
-                                owner.run_invocation(invocation, window, cx);
-                            });
-                        }
-                        if let Some(canvas) = canvas.upgrade() {
-                            let focus = canvas.read(cx).focus.clone();
-                            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-                        }
-                    }),
-            );
-        }
         if state.editor.original_points()
             || state.editor.document().is_some_and(|d| {
                 d.context()
@@ -349,7 +311,6 @@ impl ViewportSurface {
                     .any(|r| r.kind == zipzi_editor_core::ObjectKind::Mesh)
             })
         {
-            menu = menu.separator();
             let checked = state.editor.original_points();
             let owner = owner.downgrade();
             let canvas = canvas.downgrade();
@@ -374,15 +335,54 @@ impl ViewportSurface {
                     }),
             );
         }
-        if !state.editor.manual_active() {
+        if let Some(bone) = bone
+            && let Some(context) = crate::authoring::AuthoringContext::capture(&state.editor)
+        {
+            let selected = &state.editor.document().unwrap().context().selections;
+            let selection = if selected.contains(&bone) {
+                selected.clone()
+            } else {
+                vec![bone]
+            };
+            menu = crate::authoring::constraints::add_constraint_submenu(
+                menu,
+                menu_owner.clone(),
+                context,
+                selection,
+                window,
+                cx,
+            );
+        }
+        let visibility = PopupMenu::build(window, cx, |menu, _, cx| {
+            visibility_menu(menu, &owner, menu_canvas, binding, cx)
+        });
+        menu = menu.separator().item(PopupMenuItem::submenu(
+            t!("menu.deformer_visibility"),
+            visibility,
+        ));
+
+        let state = owner.read(cx);
+        let deletion = state.editor.command_for_viewport(
+            CommandId::DeleteObject,
+            binding,
+            CommandSource::ContextMenu,
+        );
+        if state.editor.manual_active() {
+            let delete_owner = menu_owner.clone();
+            menu = menu.separator().item(
+                PopupMenuItem::new(t!(CommandId::ManualRemoveSelection.spec().label).into_owned())
+                    .action(Box::new(crate::actions::RunCommand::targeted(deletion)))
+                    .disabled(!state.editor.command_available(deletion))
+                    .on_click(move |_, window, cx| {
+                        let _ = delete_owner
+                            .update(cx, |view, cx| view.run_invocation(deletion, window, cx));
+                    }),
+            );
+        } else {
             menu = crate::authoring::object_deletion::append_menu(
                 menu,
                 menu_owner.clone(),
-                state.editor.command_for_viewport(
-                    CommandId::DeleteObject,
-                    binding,
-                    zipzi_editor_core::CommandSource::ContextMenu,
-                ),
+                deletion,
                 &state.editor.document().unwrap().context().selections,
                 cx,
             );

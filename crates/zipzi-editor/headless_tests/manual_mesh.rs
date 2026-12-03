@@ -1010,7 +1010,7 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
         let reconnect = window.within("popup-menu").find(1usize);
         // Disabled menu rows do not expose a disabled snapshot flag; verify
         // that clicking the unavailable action cannot mutate the document.
-        window.within("popup-menu").click(2usize, cx);
+        window.within("popup-menu").click(0usize, cx);
         assert_eq!(
             h.view.read(cx).editor.document().unwrap().history_lengths(),
             (1, 0)
@@ -1186,13 +1186,13 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
     cx.run_until_parked();
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
-        let release = window.within("popup-menu").find(2usize);
+        let release = window.within("popup-menu").find(0usize);
         assert_eq!(
             release.label(),
             Some(crate::t!("editor.manual_release_constraint").as_ref())
         );
         assert_ne!(release.disabled(), Some(true));
-        window.within("popup-menu").click(2usize, cx);
+        window.within("popup-menu").click(0usize, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1238,12 +1238,12 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
     cx.run_until_parked();
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
-        let fix = window.within("popup-menu").find(2usize);
+        let fix = window.within("popup-menu").find(0usize);
         assert_eq!(
             fix.label(),
             Some(crate::t!("editor.manual_constrain_edge").as_ref())
         );
-        window.within("popup-menu").click(2usize, cx);
+        window.within("popup-menu").click(0usize, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1456,6 +1456,7 @@ fn object_deletion_mesh_edit_context_menu_deletes_geometry(cx: &mut TestAppConte
                 })
             })
             .unwrap();
+        assert!(window.within("popup-menu").try_find(i + 1).is_none());
         window.within("popup-menu").click(i, cx);
     })
     .unwrap();

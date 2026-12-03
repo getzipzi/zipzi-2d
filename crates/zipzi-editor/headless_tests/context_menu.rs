@@ -59,7 +59,7 @@ fn fixture(cx: &mut TestAppContext, count: usize) -> Harness {
     h
 }
 
-fn open(h: &Harness, cx: &mut TestAppContext) {
+fn open(h: &Harness, position: ModelPoint, cx: &mut TestAppContext) {
     cx.update_window(h.window, |_, window, cx| {
         let p = h
             .view
@@ -68,7 +68,7 @@ fn open(h: &Harness, cx: &mut TestAppContext) {
             .unwrap()
             .canvas
             .transform
-            .to_viewport(ModelPoint { x: 128., y: 128. });
+            .to_viewport(position);
         window.click_with_options(
             "canvas-body",
             ClickOptions::new()
@@ -82,27 +82,78 @@ fn open(h: &Harness, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+fn root_labels(window: &mut gpui_kit::Window) -> Vec<String> {
+    let mut menu = window.within("popup-menu");
+    (0..12usize)
+        .filter_map(|row| {
+            menu.try_find(row)
+                .and_then(|item| item.label().map(str::to_owned))
+        })
+        .collect()
+}
+
 #[gpui_kit::test]
-fn canvas_context_menu_keeps_short_object_names_inline(cx: &mut TestAppContext) {
+fn canvas_context_menu_keeps_three_candidates_inline(cx: &mut TestAppContext) {
     let h = fixture(cx, 2);
-    open(&h, cx);
+    open(&h, ModelPoint { x: 128., y: 128. }, cx);
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
-        let labels: Vec<_> = (0..3usize)
-            .map(|n| {
-                window
-                    .within("popup-menu")
-                    .find(n)
-                    .label()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect();
-        assert!(labels.contains(&"Mesh 0".into()));
-        assert!(labels.contains(&"Mesh 1".into()));
-        assert!(labels.contains(&"Face · details".into()));
-        assert!(window.try_find("submenu").is_none());
+        assert_eq!(
+            root_labels(window),
+            [
+                "Mesh 1",
+                "Face · details",
+                "Mesh 0",
+                "Edit original points",
+                "Deformer Visibility",
+                "Delete Object",
+            ]
+        );
         window.press("escape", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn canvas_context_menu_only_puts_the_fourth_candidate_in_more_objects(cx: &mut TestAppContext) {
+    let h = fixture(cx, 3);
+    open(&h, ModelPoint { x: 128., y: 10. }, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            root_labels(window),
+            [
+                "No objects at this position",
+                "Edit original points",
+                "Deformer Visibility",
+                "Delete Object",
+            ]
+        );
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    open(&h, ModelPoint { x: 128., y: 128. }, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            root_labels(window),
+            [
+                "Mesh 1",
+                "Mesh 2",
+                "Face · details",
+                "More objects",
+                "Edit original points",
+                "Deformer Visibility",
+                "Delete Object",
+            ]
+        );
+        window.within("popup-menu").hover(3usize, cx);
+        window.render_frame(cx);
+        let mut submenu = window.within("submenu");
+        let mut more = submenu.within("popup-menu");
+        assert_eq!(more.find(0usize).label(), Some("Mesh 0"));
+        assert!(more.try_find(1usize).is_none());
     })
     .unwrap();
 }
@@ -112,27 +163,33 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
     cx: &mut TestAppContext,
 ) {
     let h = fixture(cx, 48);
-    open(&h, cx);
+    open(&h, ModelPoint { x: 128., y: 128. }, cx);
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(
-            window.within("popup-menu").find(0usize).label(),
-            Some("Select object")
+            root_labels(window),
+            [
+                "Mesh 1",
+                "Mesh 47",
+                "Face · details",
+                "More objects",
+                "Edit original points",
+                "Deformer Visibility",
+                "Delete Object",
+            ]
         );
-        let labels: Vec<_> = (0..12usize)
-            .filter_map(|n| {
-                window
-                    .within("popup-menu")
-                    .try_find(n)
-                    .and_then(|e| e.label().map(str::to_owned))
-            })
-            .collect();
-        assert!(labels.iter().any(|label| label == "Edit original points"));
-        assert!(labels.iter().any(|label| label == "Delete Object"));
         let root = window.find("popup-menu").bounds();
         assert!(root.size.height < px(300.));
-        window.within("popup-menu").hover(0usize, cx);
+        window.within("popup-menu").hover(3usize, cx);
         window.render_frame(cx);
+        assert_eq!(
+            window
+                .within("submenu")
+                .within("popup-menu")
+                .find(0usize)
+                .label(),
+            Some("Mesh 46")
+        );
         let submenu = window.within("submenu").find("popup-menu").bounds();
         assert!(submenu.size.height < px(400.));
         assert!(submenu.top() >= px(0.));
@@ -147,14 +204,14 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
             cx,
         );
         window.render_frame(cx);
-        let last = window.within("submenu").within("popup-menu").find(48usize);
+        let last = window.within("submenu").within("popup-menu").find(45usize);
         assert_eq!(last.label(), Some("Mesh 0"));
         assert!(last.bounds().top() >= submenu.top());
         assert!(last.bounds().bottom() <= submenu.bottom());
         window
             .within("submenu")
             .within("popup-menu")
-            .click(48usize, cx);
+            .click(45usize, cx);
     })
     .unwrap();
     cx.run_until_parked();

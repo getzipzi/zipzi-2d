@@ -1255,7 +1255,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
     });
     for (index, expected) in [
         (
-            3usize,
+            0usize,
             DeformerVisibility {
                 hide_unselected_warps: false,
                 hide_unselected_bone_controls: false,
@@ -1264,7 +1264,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
             },
         ),
         (
-            4usize,
+            1usize,
             DeformerVisibility {
                 hide_unselected_warps: false,
                 hide_unselected_bone_controls: false,
@@ -1273,7 +1273,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
             },
         ),
         (
-            3usize,
+            0usize,
             DeformerVisibility {
                 hide_unselected_warps: false,
                 hide_unselected_bone_controls: false,
@@ -1281,7 +1281,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
                 all: true,
             },
         ),
-        (4usize, DeformerVisibility::default()),
+        (1usize, DeformerVisibility::default()),
     ] {
         cx.update_window(harness.window, |_, window, cx| {
             let center = harness.view.read_with(cx, |view, _| {
@@ -1303,11 +1303,21 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
         cx.run_until_parked();
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
-            // Two overlapping mesh candidates, a separator, then the two switches.
-            let mut menu = window.within("popup-menu");
+            let mut root = window.within("popup-menu");
+            let display = (0..12usize)
+                .find(|&i| {
+                    root.try_find(i).is_some_and(|item| {
+                        item.label() == Some(crate::t!("menu.deformer_visibility").as_ref())
+                    })
+                })
+                .unwrap();
+            root.hover(display, cx);
+            window.render_frame(cx);
+            let mut submenu = window.within("submenu");
+            let mut menu = submenu.within("popup-menu");
             for (row, command) in [
-                (3usize, CommandId::ToggleAncestorDeformers),
-                (4usize, CommandId::ToggleDeformers),
+                (0usize, CommandId::ToggleAncestorDeformers),
+                (1usize, CommandId::ToggleDeformers),
             ] {
                 assert_eq!(
                     menu.find(row).label(),
