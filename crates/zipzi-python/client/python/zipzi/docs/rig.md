@@ -60,6 +60,49 @@ and follows its selected path control, so switching a skin can change the path.
 To bend either sleeve at the elbow, give that mesh vertex weights.
 [Skinning and vertex weights](skinning.md) · [Rig value reference](reference/values-rig.md)
 
+## Key an FK pose at a clip frame
+
+This example turns the forearm 25 degrees in model space, then places the wrist
+at an absolute model point and aims its positive X axis at 40 degrees. The
+command samples the clip, solves the parent first and writes the native channels
+in a single Draft. Reversing the target list produces the same pose.
+
+<!-- example: key-arm-pose -->
+```python
+from zipzi import values as v
+
+turn = v.BonePoseTarget(bone=forearm, space=v.BonePoseSpace.WORLD,
+                        mode=v.BonePoseMode.OFFSET, rotation=25)
+place = v.BonePoseTarget(bone=wrist, space=v.BonePoseSpace.WORLD,
+                         mode=v.BonePoseMode.SET, x=12, y=7, rotation=40)
+with session.draft("Key the arm pose") as draft:
+    draft.apply(v.CommandWriteBonePose(clip=clip_id, frame=12, targets=(place, turn)))
+```
+
+Frames start at zero, accept fractions and end at the authored duration times
+fps. The solver uses the clip's parameter tracks and existing bone keys at that
+frame. Its input and targets are FK transforms before constraints. IK, paths
+and physics can move the displayed result afterward.
+
+| Space | Axes and origin |
+| --- | --- |
+| `WORLD` | Model origin and axes, independent of the camera. |
+| `PARENT` | Updated parent origin and axes. A root uses model coordinates. |
+| `LOCAL` with `SET` | Parameter-driven bone frame before its own motion contribution, under the updated parent. Zero position and angle reproduce that reference origin and X direction. |
+| `LOCAL` with `OFFSET` | Current animated origin and axes, under the updated parent. A positive X displacement follows the bone's X axis. |
+
+Position units include the selected frame's scale. Angles are measured in that
+frame from positive X towards positive Y, including reflections. An omitted
+coordinate retains its sampled value in that frame. World and Local position
+edits key both native translations because their axes can mix. Parent position
+edits key just the named coordinates. A rotation-only edit leaves both position
+tracks untouched. Same-time edits retain their track and key IDs.
+
+Spatial angles choose the nearest equivalent native rotation. Use
+`MotionCurveEditWriteBoneKey` for an explicit multi-turn channel value.
+A collapsed basis that prevents inversion returns `SINGULAR_BONE_SPACE`.
+[Pose targets](reference/values-motion.md#zipzi-values-boneposetarget)
+
 ## Read and edit Slot animation
 
 Discover clips with `QueryMotionSummaries` and tracks with `QueryMotionTracks`.

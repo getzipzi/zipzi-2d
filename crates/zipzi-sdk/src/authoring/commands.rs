@@ -1,5 +1,6 @@
 use super::*;
 mod bindings;
+mod bone_pose;
 mod dispatch;
 mod expressions;
 mod glue;

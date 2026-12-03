@@ -102,6 +102,7 @@ FAMILIES = (
     ("Vertex", "meshes"),
     ("GlueVertexPair", "meshes"),
     ("Motion", "motion"),
+    ("BonePose", "motion"),
     ("Skeletal", "motion"),
     ("Scalar", "motion"),
     ("DrawOrderKey", "motion"),

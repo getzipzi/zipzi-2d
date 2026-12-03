@@ -187,6 +187,16 @@ class CommandBindMeshes(Command):
     parameter_values: Mapping[str, float]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandWriteBonePose(Command):
+    """Key FK targets parent-first at a zero-based, optionally fractional clip
+    frame. The frame must lie within the authored duration. Solves before constraints.
+    """
+    _variant = 'write_bone_pose'
+    clip: str
+    frame: float
+    targets: tuple[motion.BonePoseTarget, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandEditMeshBinding(Command):
     """Bind, automatically weight or update bind points at a parameter-defined pose.
     """
@@ -634,19 +644,19 @@ __all__ = [
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandCreateBoneSegment',
     'CommandPutBone', 'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh',
     'CommandSetMeshSkinning', 'CommandEditParameterKeyforms', 'CommandBindMatchedGlueVertices', 'CommandPaintGlueWeights',
-    'CommandBindMeshes', 'CommandEditMeshBinding', 'CommandAdjustMeshWeights', 'CommandCreateAsset',
-    'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage',
-    'CommandReorderAssets', 'CommandDisplaceMeshPose', 'CommandVertexPositions', 'CommandCreateBinding',
-    'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding',
-    'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding',
-    'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh', 'CommandPadMeshTexture',
-    'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo',
-    'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent',
-    'CommandDelete', 'CommandReference', 'CommandModelSettings', 'CommandCreateMotion',
-    'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression',
-    'CommandPutExpression', 'CommandExpression', 'CommandPutPose', 'CommandPose',
-    'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment',
-    'CommandEditorState', 'CommandDocument', 'CommandProperty', 'CommandRig',
-    'CommandReorderSiblings', 'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree',
-    'CommandDissolveBone',
+    'CommandBindMeshes', 'CommandWriteBonePose', 'CommandEditMeshBinding', 'CommandAdjustMeshWeights',
+    'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset',
+    'CommandClearImage', 'CommandReorderAssets', 'CommandDisplaceMeshPose', 'CommandVertexPositions',
+    'CommandCreateBinding', 'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding',
+    'CommandPutSceneBinding', 'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape',
+    'CommandPutBlendBinding', 'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh',
+    'CommandPadMeshTexture', 'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization',
+    'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent',
+    'CommandPatchSceneContent', 'CommandDelete', 'CommandReference', 'CommandModelSettings',
+    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve',
+    'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression', 'CommandPutPose',
+    'CommandPose', 'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics',
+    'CommandAttachment', 'CommandEditorState', 'CommandDocument', 'CommandProperty',
+    'CommandRig', 'CommandReorderSiblings', 'CommandReparentBone', 'CommandDuplicateBoneSubtree',
+    'CommandMoveBoneSubtree', 'CommandDissolveBone',
 ]

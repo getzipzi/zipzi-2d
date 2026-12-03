@@ -125,6 +125,14 @@ impl Commands<'_> {
                     this.bind_meshes(meshes, target, parameter_values, limits, control)?;
                     None
                 }
+                Command::WriteBonePose {
+                    clip,
+                    frame,
+                    targets,
+                } => {
+                    this.write_bone_pose(&clip, frame, targets, control)?;
+                    None
+                }
                 Command::EditMeshBinding {
                     mesh,
                     edit,

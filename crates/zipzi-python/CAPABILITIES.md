@@ -36,6 +36,10 @@ Hosts advertising `batch_mesh_binding` support `CommandBindMeshes`. Bind a list
 of existing mesh IDs to a rigid parent or to candidate weight bones at one
 parameter-defined pose. [Bind a sword and a hair strand](client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
 
+Hosts advertising `fk_pose_keys` support `CommandWriteBonePose` at integer or
+fractional clip frames, with World, Parent and Local targets and one history step.
+[Key an FK pose](client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame)
+
 Hosts advertising `motion_track_queries` provide paged clip summaries, track routing
 and time-ranged key records. `slot_attachment_keys` supports local selection and
 deletion in a Draft. `clip_samples` exposes clip-local frame and second sampling

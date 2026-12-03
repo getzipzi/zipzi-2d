@@ -16,6 +16,9 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey)
 - [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack)
 - [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
+- [zipzi.values.BonePoseMode](values-motion.md#zipzi-values-boneposemode)
+- [zipzi.values.BonePoseSpace](values-motion.md#zipzi-values-boneposespace)
+- [zipzi.values.BonePoseTarget](values-motion.md#zipzi-values-boneposetarget)
 - [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
 - [zipzi.values.ChannelBone](values-motion.md#zipzi-values-channelbone)
 - [zipzi.values.ChannelConstraint](values-motion.md#zipzi-values-channelconstraint)
@@ -277,6 +280,58 @@ BoneChannel choices.
 | `SCALE_Y` | `'ScaleY'` |  |
 | `SHEAR_X` | `'ShearX'` |  |
 | `SHEAR_Y` | `'ShearY'` |  |
+
+<a id="zipzi-values-boneposemode"></a>
+
+## zipzi.values.BonePoseMode
+
+```python
+class BonePoseMode(StrEnum)
+```
+
+Set an absolute pose target or offset the pose sampled at this frame.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `SET` | `'set'` |  |
+| `OFFSET` | `'offset'` |  |
+
+<a id="zipzi-values-boneposespace"></a>
+
+## zipzi.values.BonePoseSpace
+
+```python
+class BonePoseSpace(StrEnum)
+```
+
+Axes used for pre-constraint FK pose targets.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `WORLD` | `'world'` | Model units and counterclockwise angles from model +X. |
+| `PARENT` | `'parent'` | Coordinates in the updated parent's affine frame. A root uses model axes. |
+| `LOCAL` | `'local'` | Set uses the parameter-driven bone frame before its motion contribution.<br>Offset uses the bone's current animated axes. Both use the updated parent. |
+
+<a id="zipzi-values-boneposetarget"></a>
+
+## zipzi.values.BonePoseTarget
+
+```python
+class BonePoseTarget(Value)
+```
+
+Select the position coordinates and X-axis orientation to key for one bone.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+| `space` | `BonePoseSpace` | Required |  |
+| `mode` | `BonePoseMode` | Required |  |
+| `x` | `float \| None` | `null` (`None`) | X coordinate or displacement in the selected space. Omit to retain that coordinate. |
+| `y` | `float \| None` | `null` (`None`) | Y coordinate or displacement in the selected space. Omit to retain that coordinate. |
+| `rotation` | `float \| None` | `null` (`None`) | Orientation or angular offset in degrees. Chooses the nearest equivalent<br>native rotation to the sampled pose, with a negative turn for a half-turn tie. |
+
+Related: [zipzi.values.BonePoseMode](values-motion.md#zipzi-values-boneposemode), [zipzi.values.BonePoseSpace](values-motion.md#zipzi-values-boneposespace)
 
 <a id="zipzi-values-channel"></a>
 

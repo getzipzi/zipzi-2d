@@ -86,7 +86,7 @@ fn key_index(track: &MotionTrack, id: &str) -> Result<usize, Status> {
         .ok_or_else(|| error("MISSING_MOTION_KEY", id))
 }
 
-fn time_in_clip(clip: &MotionClip, time: f32) -> Result<(), Status> {
+pub(crate) fn time_in_clip(clip: &MotionClip, time: f32) -> Result<(), Status> {
     if time.is_finite() && time >= 0.0 && time <= clip.duration {
         Ok(())
     } else {

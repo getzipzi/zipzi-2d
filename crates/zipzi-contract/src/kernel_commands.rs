@@ -74,6 +74,42 @@ pub enum MeshBindTarget {
     Weighted { bones: Vec<String> },
 }
 
+/// Axes used for pre-constraint FK pose targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum BonePoseSpace {
+    /// Model units and counterclockwise angles from model +X.
+    World,
+    /// Coordinates in the updated parent's affine frame. A root uses model axes.
+    Parent,
+    /// Set uses the parameter-driven bone frame before its motion contribution.
+    /// Offset uses the bone's current animated axes. Both use the updated parent.
+    Local,
+}
+
+/// Set an absolute pose target or offset the pose sampled at this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum BonePoseMode {
+    Set,
+    Offset,
+}
+
+/// Select the position coordinates and X-axis orientation to key for one bone.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct BonePoseTarget {
+    pub bone: String,
+    pub space: BonePoseSpace,
+    pub mode: BonePoseMode,
+    /// X coordinate or displacement in the selected space. Omit to retain that coordinate.
+    pub x: Option<f64>,
+    /// Y coordinate or displacement in the selected space. Omit to retain that coordinate.
+    pub y: Option<f64>,
+    /// Orientation or angular offset in degrees. Chooses the nearest equivalent
+    /// native rotation to the sampled pose, with a negative turn for a half-turn tie.
+    pub rotation: Option<f64>,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyPatch {
@@ -453,6 +489,13 @@ pub enum Command {
         target: MeshBindTarget,
         /// Frozen native parameter values. Omitted parameters use their document defaults.
         parameter_values: crate::evaluation::PreviewValues,
+    },
+    /// Key FK targets parent-first at a zero-based, optionally fractional clip
+    /// frame. The frame must lie within the authored duration. Solves before constraints.
+    WriteBonePose {
+        clip: String,
+        frame: f32,
+        targets: Vec<BonePoseTarget>,
     },
     /// Bind, automatically weight or update bind points at a parameter-defined pose.
     EditMeshBinding {

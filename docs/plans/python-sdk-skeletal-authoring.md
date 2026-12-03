@@ -12,6 +12,8 @@
 
 `CommandBindMeshes` 已支持按稳定 ID 批量刚性绑定和自动蒙皮，以传入的原生参数确定参考姿势。Local、Connected 及实际 Editor 主机通过了同一用例：镜像且非均匀缩放的手臂下，两块同名剑网格绑定前后的模型坐标误差小于 0.0001，转腕后两处握点均与手腕原点重合。发束自动绑权后可读回和修权，转动发梢骨 90° 后发根固定，发梢到达预期位置。已验证权重热图、Slot 和皮肤关系、批量失败回滚、取消、Undo/Redo 及保存重开。[可执行的绑剑与发束示例](../../crates/zipzi-python/client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
 
+`CommandWriteBonePose` 已支持按动作局部帧一次写入多骨 FK 姿势。输入可选 World、Parent 或 Local，支持绝对目标和增量。上臂带镜像和非均匀缩放、手腕由参数轨驱动时，第 12 帧同时转前臂和摆手腕，交换输入顺序仍得到相同姿势。单改旋转保留位置轨及键 ID，第 12.5 帧沿父轴与自身轴移动的结果分别吻合，零缩放反算失败会回滚。在实际 Editor 主机完成绑定、修权、写键及撤销后，Local 重开同一份保存文件，三个网格、Slot、动作键和第 0、12、12.5 帧的骨姿势、权重与顶点均一致。[多空间写键示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame)
+
 ## 实验依据
 
 用 Python SDK 从 `char000202.psd` 重建了 140 个图层网格、32 根骨骼以及 `idle`、`motion` 两段动画。Spine 官方 runtime 提供黑盒参考画面。交付工程位于本地 `models/local/char000202-psd-rig/char000202.zipzi`，同目录有 `实验记录.md` 和复建脚本。下文帧号从 0 开始，按 30 fps 计。

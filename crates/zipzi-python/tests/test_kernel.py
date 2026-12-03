@@ -321,13 +321,14 @@ class Lifecycle(ObservationCases):
         import json
         from zipzi.docs.recipes import observation_packets, read_all
 
-        part, arm, wrist, root, tip, slot, placeholder, bend, first, last = (str(uuid4()) for _ in range(10))
+        part, upper, arm, wrist, root, tip, slot, placeholder, bend, first, last = (str(uuid4()) for _ in range(11))
         rest = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
         wrist_setup = replace(rest, x=5)
         def bone(identity, setup, parent=None):
             return v.Bone(id=identity, name=identity, parent_id=parent, length=8,
                           inherit=v.Inherit.NORMAL, setup=setup)
         tip_bone = bone(tip, replace(rest, x=8), root)
+        forearm = bone(arm, replace(rest, x=3, rotation=12), upper)
         asset = str(uuid4())
         reference = {bend: 0.5}
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
@@ -339,7 +340,7 @@ class Lifecycle(ObservationCases):
                     v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name='Actor', parent_id='',
                                                      enabled=True, draw_order=0)),
                     *(v.CommandCreateBone(part_id=v.PartId(value=part), bone=b) for b in (
-                        bone(arm, replace(rest, x=8, y=4, rotation=35, scale_x=-2, scale_y=0.7)),
+                        bone(upper, replace(rest, x=8, y=4, rotation=35, scale_x=-2, scale_y=0.7)), forearm,
                         bone(wrist, wrist_setup, arm), bone(root, replace(rest, x=2, y=3)), tip_bone)),
                     v.CommandCreateParameter(spec=v.ParameterCreateSpec(id=bend, name='Bend', minimum=0,
                                                                        maximum=1, default_value=0)),
@@ -442,6 +443,10 @@ class Lifecycle(ObservationCases):
                 self.assertEqual((header['skin_weights']['min_weight'], header['skin_weights']['max_weight']), (0, 1))
                 self.assertTrue(png.startswith(b'\x89PNG'))
 
+            from fk_pose import check_arm_pose
+            sample_fk = check_arm_pose(self, session, installed_example('rig.md', 'key-arm-pose'),
+                                       forearm, wrist, bend, blade)
+            keyed = sample_fk()
             final_meshes = meshes()
             path = Path(folder).resolve() / 'bound.zipzi'
             with session.save(path) as job:
@@ -451,6 +456,8 @@ class Lifecycle(ObservationCases):
             self.assertEqual(meshes(), final_meshes)
             self.assertEqual(drawing(), relations)
             self.assertEqual(positions(frame(reference)), bent)
+            self.assertEqual(sample_fk()['bones'], keyed['bones'])
+            self.assertEqual(positions(sample_fk()), positions(keyed))
 
     def test_service_generates_detached_geometry_then_draft_publishes_it(self):
         alpha = bytes(255 if 8 <= x < 56 and 8 <= y < 56 else 0

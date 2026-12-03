@@ -2230,6 +2230,134 @@
       "transparent": false,
       "tuple": false
     },
+    "BonePoseMode": {
+      "content": null,
+      "doc": "Set an absolute pose target or offset the pose sampled at this frame.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::BonePoseMode",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "set",
+          "rust_name": "Set"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "offset",
+          "rust_name": "Offset"
+        }
+      ]
+    },
+    "BonePoseSpace": {
+      "content": null,
+      "doc": "Axes used for pre-constraint FK pose targets.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::BonePoseSpace",
+      "tag": null,
+      "variants": [
+        {
+          "doc": "Model units and counterclockwise angles from model +X.",
+          "fields": [],
+          "form": "unit",
+          "name": "world",
+          "rust_name": "World"
+        },
+        {
+          "doc": "Coordinates in the updated parent's affine frame. A root uses model axes.",
+          "fields": [],
+          "form": "unit",
+          "name": "parent",
+          "rust_name": "Parent"
+        },
+        {
+          "doc": "Set uses the parameter-driven bone frame before its motion contribution.\nOffset uses the bone's current animated axes. Both use the updated parent.",
+          "fields": [],
+          "form": "unit",
+          "name": "local",
+          "rust_name": "Local"
+        }
+      ]
+    },
+    "BonePoseTarget": {
+      "doc": "Select the position coordinates and X-axis orientation to key for one bone.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "bone",
+          "rust_name": "bone",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "space",
+          "rust_name": "space",
+          "shape": {
+            "kind": "ref",
+            "name": "BonePoseSpace"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "mode",
+          "rust_name": "mode",
+          "shape": {
+            "kind": "ref",
+            "name": "BonePoseMode"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "X coordinate or displacement in the selected space. Omit to retain that coordinate.",
+          "name": "x",
+          "rust_name": "x",
+          "shape": {
+            "item": {
+              "kind": "f64"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Y coordinate or displacement in the selected space. Omit to retain that coordinate.",
+          "name": "y",
+          "rust_name": "y",
+          "shape": {
+            "item": {
+              "kind": "f64"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Orientation or angular offset in degrees. Chooses the nearest equivalent\nnative rotation to the sampled pose, with a negative turn for a half-turn tie.",
+          "name": "rotation",
+          "rust_name": "rotation",
+          "shape": {
+            "item": {
+              "kind": "f64"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_commands::BonePoseTarget",
+      "transparent": false,
+      "tuple": false
+    },
     "BoneRecord": {
       "doc": "A bone and its optional authored viewport appearance.",
       "fields": [
@@ -3566,6 +3694,45 @@
           "form": "record",
           "name": "bind_meshes",
           "rust_name": "BindMeshes"
+        },
+        {
+          "doc": "Key FK targets parent-first at a zero-based, optionally fractional clip\nframe. The frame must lie within the authored duration. Solves before constraints.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "frame",
+              "rust_name": "frame",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "targets",
+              "rust_name": "targets",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "BonePoseTarget"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_bone_pose",
+          "rust_name": "WriteBonePose"
         },
         {
           "doc": "Bind, automatically weight or update bind points at a parameter-defined pose.",
