@@ -104,7 +104,7 @@ class Values(unittest.TestCase):
         backend = Mock(connection_info={"capabilities": []})
         runtime = Runtime(backend)
         with self.assertRaises(zipzi.SdkFailure) as error:
-            runtime.generate_editor_mesh(1, 1, alpha=b'x')
+            runtime.generate_mesh(1, 1, alpha=b'x')
         self.assertEqual(error.exception.code, "UNSUPPORTED_OPERATION")
         backend.request.assert_not_called()
 
@@ -468,29 +468,29 @@ class Lifecycle(ObservationCases):
             before = session.info()
             self.assertIn('editor_mesh_generate', runtime.capabilities())
             for edge_mode in ('single', 'double', 'triple'):
-                self.assertTrue(runtime.generate_editor_mesh(64, 64, alpha=alpha,
-                    settings=dict(settings, edge_mode=edge_mode)).triangles)
-            edges = runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
+                self.assertTrue(runtime.generate_mesh(64, 64, alpha=alpha,
+                    settings=settings, edge_mode=edge_mode).triangles)
+            edges = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
             for algorithm in ('graded_poisson', 'simple_triangles', 'adaptive_quadtree',
                               'triangle_fractal', 'contour_paving'):
                 options = dict(settings, fill_algorithm=algorithm)
-                mesh = runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=options)
+                mesh = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, fill_algorithm=algorithm)
                 self.assertTrue(mesh.triangles)
-                self.assertEqual(mesh, runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=options))
-                interior = runtime.generate_editor_mesh(64, 64, settings=options, stage='interior', geometry=edges)
+                self.assertEqual(mesh, runtime.generate_mesh(64, 64, alpha=alpha, settings=options))
+                interior = runtime.generate_mesh(64, 64, settings=options, stage='interior', geometry=edges)
                 self.assertTrue(set(edges.vertex_ids).issubset(interior.vertex_ids))
             square = tuple(v.Vec2(x=x, y=y) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)))
             quad = v.MeshGeometry(vertex_ids=(0, 1, 2, 3), positions=square, uvs=square,
                                   triangles=((0, 1, 2), (0, 2, 3)))
-            self.assertEqual(runtime.generate_editor_mesh(2, 2, stage='interior',
+            self.assertEqual(runtime.generate_mesh(2, 2, stage='interior',
                 geometry=quad, settings={'max_vertices': 4}), quad)
             with self.assertRaises(zipzi.SdkFailure) as limit:
-                runtime.generate_editor_mesh(2, 2, stage='interior',
+                runtime.generate_mesh(2, 2, stage='interior',
                     geometry=quad, settings={'max_vertices': 3})
             self.assertEqual(limit.exception.code, 'MESH_GENERATION_LIMIT')
             for field in ('edge_spacing', 'interior_spacing', 'wrap'):
                 with self.assertRaises(zipzi.SdkFailure) as error:
-                    runtime.generate_editor_mesh(64, 64, alpha=alpha, settings=dict(settings, **{field: 0 if field != 'wrap' else -1}))
+                    runtime.generate_mesh(64, 64, alpha=alpha, settings=dict(settings, **{field: 0 if field != 'wrap' else -1}))
                 self.assertEqual(error.exception.code, 'INVALID_ARGUMENT')
             self.assertEqual(session.info(), before)
             mesh_id = str(uuid4())
@@ -510,6 +510,74 @@ class Lifecycle(ObservationCases):
                 job.wait()
             query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
             self.assertEqual(session.query(query).records(v.Mesh), (authored,))
+
+    def test_psd_layer_mesh_preview_and_apply(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            help_text = zipzi.describe('Runtime.generate_mesh').format()
+            for option in ('edges', 'interior', 'full', 'double', 'contour_paving'):
+                self.assertIn(option, help_text)
+            layers = session.query(v.QueryCollection(kind=v.ObjectKind.MESH, offset=0, limit=16)).records(v.Mesh)
+            original = layers[0]
+            scope = dict(session=session, mesh_id=original.id, chosen_fill='graded_poisson')
+            exec(installed_example('guide.md', 'preview-layer-topology'), scope)
+            saved, = session.query(scope['query']).records(v.Mesh)
+            self.assertEqual(saved, scope['previews'][scope['chosen_fill']])
+            self.assertTrue(set(saved.vertex_ids).isdisjoint(original.vertex_ids))
+            self.assertTrue(saved.triangles)
+            lo, _, hi, _ = original.base_positions
+            for uv, point in zip(saved.uvs, saved.base_positions, strict=True):
+                self.assertAlmostEqual(point.x, lo.x + (hi.x - lo.x) * uv.x, places=5)
+                self.assertAlmostEqual(point.y, lo.y + (hi.y - lo.y) * uv.y, places=5)
+            self.assertEqual(session.info()['history']['undo_steps'], 1)
+            session.undo()
+            self.assertEqual(session.query(scope['query']).records(v.Mesh), (original,))
+
+    def test_interior_remesh_keeps_animated_vertices(self):
+        import json
+        from zipzi.docs.recipes import psd_layer_remesh, read_all
+
+        clip, track, key = (str(uuid4()) for _ in range(3))
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            layer, = session.query(v.QueryCollection(kind=v.ObjectKind.MESH, offset=0, limit=1)).records(v.Mesh)
+            pixels = bytes(c for y in range(64) for x in range(64) for c in
+                           (255, 255, 255, 255 if 8 <= x < 56 and 8 <= y < 56 else 0))
+            with session.draft('Animate a corner') as draft, runtime.blob(len(pixels)) as blob:
+                blob.append(0, pixels)
+                blob.seal()
+                draft.replace_image_blob(layer.texture_asset_id.object_id, blob, width=64, height=64)
+                draft.apply(v.CommandMotion(edit=v.MotionEditCreate(id=clip, name='Bend',
+                                registration_id=str(uuid4()), destination=v.MotionContainerRoot())),
+                            v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteMeshDeformKey(
+                                track_id=track, key_id=key, time=0.4, mesh=layer.id,
+                                vertex_id=layer.vertex_ids[0], offset=v.Vec2(x=0.25, y=-0.5))))
+            source = session.source
+            def candidate(stage):
+                return psd_layer_remesh(session, layer.id, source=source, settings={'interior_spacing': 12}, stage=stage)
+            def sample():
+                request = v.SampleRequest(input=v.SampleInputClip(clip=clip, unit=v.MotionTimeUnit.SECONDS, times=(0.4,)),
+                                          skin_weights=v.SampleSkinWeights(mesh_id=layer.id, vertex_ids=layer.vertex_ids))
+                with session.samples(request) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))['frames'][0]['skin_weights']['vertices']
+            before = sample()
+            with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                draft.apply(candidate('full'))
+            self.assertEqual(failure.exception.code, 'VERTEX_REFERENCED')
+            self.assertEqual(session.source, source)
+            with session.draft('Keep the animated contour') as draft:
+                draft.apply(candidate('interior'))
+            mesh, = session.query(v.QueryCollection(kind=v.ObjectKind.MESH, offset=0, limit=1)).records(v.Mesh)
+            self.assertLess(set(layer.vertex_ids), set(mesh.vertex_ids))
+            keys = session.query(v.QueryMotionKeys(clip=clip, track=track, offset=0, limit=1))
+            self.assertEqual(keys.value['records'][0]['value']['id'], key)
+            self.assertEqual(sample(), before)
 
     def test_sparse_bone_weight_commands(self):
         import json

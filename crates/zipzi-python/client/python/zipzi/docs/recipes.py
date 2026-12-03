@@ -6,10 +6,11 @@ The CLI creates a new Local document and saves a parameter plus a textured mesh.
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 import json
 from pathlib import Path
 import struct
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import zipzi
@@ -45,6 +46,55 @@ def read_all(blob: zipzi.Blob) -> bytes:
         chunks.append(chunk)
         offset += len(chunk)
     return b"".join(chunks)
+
+
+def psd_layer_remesh(
+    session: zipzi.Session, mesh_id: str, *, source: v.QuerySource, settings: Mapping[str, object],
+    stage: Literal["edges", "interior", "full"] = "full",
+) -> v.CommandRemesh:
+    """Build a remesh candidate for a PSD layer with its own texture.
+
+    Read the mesh and pixels at one source. The remesh command samples its UVs
+    against the source triangles to recover authored positions and dependencies.
+    The interior stage retains all existing vertex IDs, including animated or
+    Glue endpoints. Preview or apply the result to a Draft based on the same source.
+    """
+    address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
+    mesh, = session.query(v.QueryObjects(addresses=(address,)), source=source).records(v.Mesh)
+    if not isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
+        raise ValueError("The PSD layer needs a resolved texture")
+    with session.image_blob(mesh.texture_asset_id.object_id, source=source) as pixels:
+        width, height = pixels.info["width"], pixels.info["height"]
+        alpha = b"" if stage == "interior" else read_all(pixels)[3::4]
+    if stage == "interior":
+        contour = v.MeshGeometry(
+            vertex_ids=mesh.vertex_ids, triangles=mesh.triangles, meshing=mesh.meshing, uvs=mesh.uvs,
+            positions=tuple(v.Vec2(x=uv.x * width, y=uv.y * height) for uv in mesh.uvs),
+        )
+        filled = session.runtime.generate_mesh(width, height, stage=stage, geometry=contour, settings=settings)
+        return v.CommandRemesh(mesh=mesh_id, geometry=filled)
+    geometry = session.runtime.generate_mesh(
+        width, height, alpha=alpha, stage=stage, settings={**settings, "clip_to_image": True}
+    )
+    # Generated IDs start at zero in the detached geometry. Allocate a fresh
+    # range for this full replacement, including boundary and constraint IDs.
+    start = max(mesh.vertex_ids, default=-1) + 1
+
+    def ids(vertices: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(start + i for i in vertices)
+
+    meshing = geometry.meshing
+    if meshing is not None:
+        meshing = replace(
+            meshing,
+            boundary=ids(meshing.boundary),
+            constraints=tuple(replace(edge, endpoints=ids(edge.endpoints)) for edge in meshing.constraints),
+        )
+    fresh = replace(
+        geometry, vertex_ids=ids(geometry.vertex_ids),
+        triangles=tuple(ids(face) for face in geometry.triangles), meshing=meshing,
+    )
+    return v.CommandRemesh(mesh=mesh_id, geometry=fresh)
 
 
 def create_scene(session: zipzi.Session) -> tuple[str, str, str]:

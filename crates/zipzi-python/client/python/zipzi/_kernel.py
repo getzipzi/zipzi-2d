@@ -150,17 +150,28 @@ class Runtime:
 
         return resolve(lambda: self._backend.binary_request(encode(operation), payload))
 
-    def generate_editor_mesh(
+    def generate_mesh(
         self,
         width: int,
         height: int,
         *,
         alpha: bytes = b"",
         stage: Literal["edges", "interior", "full"] = "full",
+        edge_mode: Literal["single", "double", "triple"] | None = None,
+        fill_algorithm: Literal[
+            "graded_poisson", "simple_triangles", "adaptive_quadtree", "triangle_fractal", "contour_paving"
+        ] | None = None,
         settings: Mapping[str, object] | None = None,
         geometry: v.MeshGeometry | None = None,
     ) -> v.MeshGeometry:
-        """Generate detached adaptive mesh geometry on Local or a supporting Connected host."""
+        """Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
+
+        Edges and full take one top-down alpha byte per pixel. Interior fills an
+        existing contour supplied as geometry. Explicit edge_mode and fill_algorithm
+        override their entries in settings. Use the PSD layer recipe in docs/guide.md
+        to preview the result in its authored coordinates and publish a remesh.
+        Requires the editor_mesh_generate host capability.
+        """
         info = self._backend.connection_info
         if info is not None and "editor_mesh_generate" not in info.get("capabilities", ()):
             raise SdkFailure(
@@ -172,7 +183,7 @@ class Runtime:
             or width * height > 4194304
         ):
             raise ValueError(
-                "Editor mesh generation supports at most 4194304 source pixels"
+                "Mesh generation supports at most 4194304 source pixels"
             )
         if stage == "interior":
             if geometry is None or alpha:
@@ -183,11 +194,16 @@ class Runtime:
             raise ValueError(
                 "Edge and full generation require one alpha byte per pixel"
             )
+        options = dict(settings or {})
+        if edge_mode is not None:
+            options["edge_mode"] = edge_mode
+        if fill_algorithm is not None:
+            options["fill_algorithm"] = fill_algorithm
         value = dict(
             width=width,
             height=height,
             stage=stage,
-            settings=dict(settings or {}),
+            settings=options,
             alpha_hex=alpha.hex(),
             geometry=None if geometry is None else geometry.to_wire(),
         )

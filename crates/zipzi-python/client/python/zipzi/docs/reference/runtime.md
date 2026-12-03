@@ -140,16 +140,22 @@ def close(self) -> None:
 
 Release this client and its owned resources; does not save documents.
 
-<a id="zipzi-runtime-generate_editor_mesh"></a>
+<a id="zipzi-runtime-generate_mesh"></a>
 
-### zipzi.Runtime.generate_editor_mesh
+### zipzi.Runtime.generate_mesh
 
 ```python
-def generate_editor_mesh(self, width: int, height: int, *, alpha: bytes=b'', stage: Literal['edges', 'interior', 'full']='full', settings: Mapping[str, object] | None=None, geometry: v.MeshGeometry | None=None) -> v.MeshGeometry:
+def generate_mesh(self, width: int, height: int, *, alpha: bytes=b'', stage: Literal['edges', 'interior', 'full']='full', edge_mode: Literal['single', 'double', 'triple'] | None=None, fill_algorithm: Literal['graded_poisson', 'simple_triangles', 'adaptive_quadtree', 'triangle_fractal', 'contour_paving'] | None=None, settings: Mapping[str, object] | None=None, geometry: v.MeshGeometry | None=None) -> v.MeshGeometry:
     ...
 ```
 
-Generate detached adaptive mesh geometry on Local or a supporting Connected host.
+Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
+
+Edges and full take one top-down alpha byte per pixel. Interior fills an
+existing contour supplied as geometry. Explicit edge_mode and fill_algorithm
+override their entries in settings. Use the PSD layer recipe in docs/guide.md
+to preview the result in its authored coordinates and publish a remesh.
+Requires the editor_mesh_generate host capability.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 

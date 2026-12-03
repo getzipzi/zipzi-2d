@@ -10,6 +10,70 @@ New users: start with [installation and first run](getting-started.md), then
 To select artwork by skin, see [Bones, slots and skins](rig.md). To deform mesh
 or control vertices with bones, see [Skinning and vertex weights](skinning.md).
 
+## Generate and preview a PSD layer mesh
+
+Import the PSD with `session.import_project(path, v.ImportFormat.PSD)` and wait
+for the Job. Select the raster layer by its mesh ID. Each imported layer has a
+dedicated image, which can be smaller than the PSD canvas. Duplicate layer names
+are valid. The installed `psd_layer_remesh` recipe reads the selected mesh and
+its image at one source, extracts every fourth RGBA byte, and calls
+`runtime.generate_mesh` with the texture dimensions. The alpha rows run
+top-down. Generated positions use image pixels from the bottom left.
+
+This example previews two fills from the same published geometry. Each trial
+runs in a disposable Draft. The remesh command maps normalized UVs through the
+original triangles into the layer's authored positions. This accounts for
+layer offsets and the model origin. Read the candidate or render it before
+choosing the command to publish.
+
+<!-- example: preview-layer-topology -->
+```python
+from zipzi import values as v
+from zipzi.docs.recipes import psd_layer_remesh
+
+source = session.source
+query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+candidates = {}
+previews = {}
+for fill in ("graded_poisson", "simple_triangles"):
+    command = psd_layer_remesh(session, mesh_id, source=source,
+                               settings={"fill_algorithm": fill, "edge_spacing": 8, "interior_spacing": 12})
+    with session.draft("Preview layer mesh", expected=source.value) as trial:
+        trial.apply(command)
+        previews[fill], = trial.query(query).records(v.Mesh)
+        trial.cancel()
+    candidates[fill] = command
+
+with session.draft("Apply selected layer topology", expected=source.value) as draft:
+    draft.apply(candidates[chosen_fill])
+```
+
+For a posed preview, apply the candidate and any trial binding in the same Draft.
+Pass `source=v.QuerySourceDraft(value=trial.source)` to `session.samples` or
+`session.observe`. A topology overlay with `wireframe=True, strain=True` shows
+triangle stretch. Compare the silhouette and the width across a hair tip at
+rest and after bending. A rigid blade can keep its original two triangles.
+
+The recipe clips the generated contour to the source image. It assigns fresh
+vertex IDs for a full rebuild. Native remeshing transfers base and keyform
+positions by UV, preserves an exact old vertex match where supported, and seeds
+weights and skeletal deform channels from the source triangles. Removing a vertex
+referenced by a deform key or Glue endpoint rejects the Draft. To add triangles
+to an already animated layer, call `psd_layer_remesh(..., stage="interior")`.
+This keeps the source contour and all existing vertex IDs. New vertices sample
+the authored surface, weights and offsets by UV. Check the bent pose before
+publishing the candidate.
+
+`generate_mesh` accepts `edges`, `interior` and `full` stages. The edge layouts
+are `single`, `double` and `triple`. Fill choices are `graded_poisson`,
+`simple_triangles`, `adaptive_quadtree`, `triangle_fractal` and `contour_paving`.
+Use `zipzi.describe("Runtime.generate_mesh")` for the signature and host
+capability. [Executable layer recipe](recipes.py)
+
+When upgrading an earlier client, change Python calls from
+`runtime.generate_editor_mesh(...)` to `runtime.generate_mesh(...)`. Existing
+settings dictionaries and hosts advertising `editor_mesh_generate` use the same wire operation.
+
 ## Find an API without starting a host
 
 Browse the [generated API reference](reference/index.md) for methods and

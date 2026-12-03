@@ -2,7 +2,7 @@
 
 整理于 2026-12-03，供第一轮修复排期与验收。已确定的公开命名变更是将 `Runtime.generate_editor_mesh()` 更名为 `Runtime.generate_mesh()`。下列优先级、接口语义和分期为设计建议。
 
-## 首批修复进度
+## 首轮 SDK 修复记录
 
 已跑通第一轮联调的读写闭环。在 Local 会话重开原工程，以每页一个动作读取摘要，查得 `idle` 有 2 条附件轨，`motion` 有 77 条附件轨、97 条标量轨和 130 条网格变形轨。轨道摘要可取得所属动作、类型、目标和键数。查键使用包含两端的动作局部秒数，分页沿用首次查询的 Published 版本或 Draft 序号。[查询与 Slot 编辑示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
 
@@ -13,6 +13,10 @@
 `CommandBindMeshes` 已支持按稳定 ID 批量刚性绑定和自动蒙皮，以传入的原生参数确定参考姿势。Local、Connected 及实际 Editor 主机通过了同一用例：镜像且非均匀缩放的手臂下，两块同名剑网格绑定前后的模型坐标误差小于 0.0001，转腕后两处握点均与手腕原点重合。发束自动绑权后可读回和修权，转动发梢骨 90° 后发根固定，发梢到达预期位置。已验证权重热图、Slot 和皮肤关系、批量失败回滚、取消、Undo/Redo 及保存重开。[可执行的绑剑与发束示例](../../crates/zipzi-python/client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
 
 `CommandWriteBonePose` 已支持按动作局部帧一次写入多骨 FK 姿势。输入可选 World、Parent 或 Local，支持绝对目标和增量。上臂带镜像和非均匀缩放、手腕由参数轨驱动时，第 12 帧同时转前臂和摆手腕，交换输入顺序仍得到相同姿势。单改旋转保留位置轨及键 ID，第 12.5 帧沿父轴与自身轴移动的结果分别吻合，零缩放反算失败会回滚。在实际 Editor 主机完成绑定、修权、写键及撤销后，Local 重开同一份保存文件，三个网格、Slot、动作键和第 0、12、12.5 帧的骨姿势、权重与顶点均一致。[多空间写键示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame)
+
+`Runtime.generate_mesh()` 已取代旧 Python 方法，底层继续使用 `editor_mesh_generate`。安装包的离线帮助列出阶段、边缘布局和填充算法。PSD 图层示例从同一版本读取纹理和网格，在 Draft 内按原 UV 对齐、试摆和应用候选拓扑。对原始 `char000202.psd` 的 `hair_1`，两种拓扑均覆盖 97.10% 的前景像素中心（alpha ≥ 8），从上往下第 60 行（从 0 计）覆盖发梢横截面的 24/25 像素。发梢骨转动 28° 后，`graded_poisson` 的 56 个三角形最大边长变化倍数为 1.3403，`simple_triangles` 的 92 个三角形为 1.3400，两者均无翻面、无退化。Local 与实际 Editor 主机得到相同结果，`sword_idle` 保留原有两个三角形。[PSD 选层、预览与应用](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#generate-and-preview-a-psd-layer-mesh)
+
+已带变形键的工程走保留顶点路径。重开 `char000202.zipzi` 后，完整换轮廓因删除键引用的顶点而被拒绝。选择 `stage="interior"` 后，`hair_1` 从 4 个顶点增加至 47 个，原顶点 ID 和 `motion` 发束轨的 52 个键 ID 全部保留，第 8、9 帧原顶点的模型坐标逐个相同。
 
 ## 实验依据
 
@@ -67,7 +71,7 @@
 
 **问题。** 现有生成器支持 Local 和具备相应 capability 的 Connected 主机。用真实 `hair_1` 的 alpha 已成功调用 `graded_poisson`、`simple_triangles`、`adaptive_quadtree`、`triangle_fractal` 和 `contour_paving`。当前 Python 调用接收通用 settings 字典，返回图像坐标系内的独立几何。要应用到 PSD mesh，用户还要处理 alpha 提取、坐标对齐和拓扑替换。此次规则网格来自脚本自己的行列求解器。[Python 入口](../../crates/zipzi-python/client/python/zipzi/_kernel.py) · [边缘布局、填充和坐标约定](../../crates/zipzi-sdk/src/adaptive_mesh/README.md)
 
-**已定变更与验收。** 将 Python 公开方法更名为 `Runtime.generate_mesh()`，更新 `describe()`、参考文档、示例、调用方和测试。公开阶段、边缘布局、填充策略的合法选项，给出从选中图层取得 alpha、对齐预览和应用几何的示例。用发束比较两种候选拓扑并摆弯，检查轮廓覆盖、发梢截面和三角形拉伸；刚性剑刃也要能保留简单几何。Local 和 Connected 分别验证。旧 Python 名称的迁移策略、底层 capability 与 wire operation 是否更名仍待定。
+**已定变更与验收。** 将 Python 公开方法更名为 `Runtime.generate_mesh()`，更新 `describe()`、参考文档、示例、调用方和测试。公开阶段、边缘布局、填充策略的合法选项，给出从选中图层取得 alpha、对齐预览和应用几何的示例。用发束比较两种候选拓扑并摆弯，检查轮廓覆盖、发梢截面和三角形拉伸；刚性剑刃也要能保留简单几何。Local 和 Connected 分别验证。原 Python 方法已移除，调用方改用新名。底层 capability 与 wire operation 均保留 `editor_mesh_generate`，已支持网格生成的宿主可继续使用。
 
 ## 制作质量与 Agent 工作流
 
@@ -81,9 +85,9 @@
 | 重复导入 PSD；先密集拟合，后发现遮挡错误；局部修正触发全片重算 | 有现场观察需求时，在同一 Editor 会话导入、取图并分阶段提交。先核对关键姿势和显隐，再细化运动。局部修改先验证受影响部件和时间段，最终完整回放、保存重开并独立复建。 |
 | API 参考、零散例子和诊断工具分散，Agent 容易选择最容易编码的路径 | 制作一个可执行的小案例，包括发束、衣袖、握剑手和两套表情，配失败姿势、修正步骤和阶段工程。制作 skill 引用同一案例。用干净会话比较仅 API、加入案例与 skill、再加入高层接口时的制作质量与人工返工量。 |
 
-## 第一轮联调与待决事项
+## 第一轮联调与接口边界
 
 1. **先打通可验证的读写。** 在本地真实工程上跑通“重开 → 查轨道 → 按帧查附件 → 改一个键 → 观察 → 保存重开”。用可分发的小样例覆盖同一 Slot 两个候选附件的切换，另用足够大的动作验证分页边界。
 2. **再验证绑定与摆姿势。** 在同一 Editor 文档完成剑的刚性绑定、发束的多骨绑定、父子同帧写键、权重修正和 Undo。Local 重开后核对可见姿势、顶点和稳定 ID。批量操作中有任一目标无效时，验证整个 Draft 的一致性。
 3. **网格入口和文档同步验收。** 按公开名称与安装包内示例从 PSD 完成选网格、预览、应用和试摆。涉及已蒙皮或带变形键的 mesh 时，需先确定拓扑替换时的权重、顶点 ID 和旧变形轨迁移策略。
-4. **实施前明确边界。** 除公开更名外，高层接口的名称与签名待定。参考姿势的来源、受约束骨骼写入目标的含义、非整数帧和世界角度的多圈旋转语义都需明确。IK、路径约束、物理和事件的完整性另需专项验证。
+4. **接口边界。** 批量绑定使用显式原生参数，缺项取文档默认值。FK 在约束求解前按动作局部帧写键，支持小数帧。空间角度取最近的等价原生角度，显式多圈旋转可直接写原生旋转通道。IK、路径约束、物理和事件的完整性另需专项验证。
