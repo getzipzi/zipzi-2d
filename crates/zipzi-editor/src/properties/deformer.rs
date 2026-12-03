@@ -232,16 +232,18 @@ pub(super) fn parent_choices(
 }
 
 pub(super) fn definition(target: &PropertyTarget, editor: &Editor) -> FormDefinition {
-    if editor
-        .document()
-        .is_some_and(|doc| requires_single_selection(doc, &target.object))
-    {
+    let Some(doc) = editor.document() else {
+        return FormDefinition::default();
+    };
+    if requires_single_selection(doc, &target.object) {
         return FormDefinition::default();
     }
-    let rotation = target
-        .values(editor)
-        .is_ok_and(|values| values.get(&KIND.key) == Some(&PropertyValue::Text("rotation".into())));
-    fields(rotation)
+    let model = doc.skeletal_document();
+    model
+        .transform(&target.object.id)
+        .map_or_else(FormDefinition::default, |transform| {
+            fields(transform.rotation().is_some())
+        })
 }
 
 pub(crate) fn requires_single_selection(doc: &Document, object: &ObjectRef) -> bool {

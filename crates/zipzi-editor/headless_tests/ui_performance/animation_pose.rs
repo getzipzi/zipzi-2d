@@ -11,6 +11,70 @@ use zipzi_editor_core::{
 use super::super::canvas::common::present_motion;
 
 #[gpui_kit::test]
+fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ModelPoint, ObjectKind, PropertyValue, property::deformer};
+
+    let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |view, cx| {
+            view.editor
+                .create_timeline_motion(view.editor.active_id().unwrap())
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        window.click("tool_select", cx);
+        let (_, transform, _) = h.view.update(cx, |view, cx| {
+            let binding = view.editor.primary_viewport_binding().unwrap();
+            view.editor.reset_viewport(binding).unwrap();
+            present_motion(view, cx, &mut AnimationEvaluator::default())
+        });
+        window.render_frame(cx);
+        // Hit the warp's left edge, then the rotation control just below the grid.
+        for (position, id, kind, shown, hidden) in [
+            (
+                ModelPoint { x: 0., y: 128. },
+                502,
+                "warp",
+                deformer::ROWS,
+                deformer::ANGLE,
+            ),
+            (
+                ModelPoint { x: 23., y: -5. },
+                501,
+                "rotation",
+                deformer::ANGLE,
+                deformer::ROWS,
+            ),
+        ] {
+            let point_in_view = transform.to_viewport(position);
+            window.click_at(
+                "canvas-body",
+                point(px(point_in_view.x), px(point_in_view.y)),
+                cx,
+            );
+            window.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            let target = crate::properties::target(editor).unwrap();
+            assert_eq!(
+                target.object,
+                document_fixture::object(ObjectKind::Deformer, id)
+            );
+            assert_eq!(
+                target.values(editor).unwrap()[&deformer::KIND.key],
+                PropertyValue::Text(kind.into())
+            );
+            let form = target.definition(editor);
+            assert!(form.field(shown.key).unwrap().binding.readonly);
+            assert!(form.field(hidden.key).is_none());
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
