@@ -63,6 +63,17 @@ pub enum MeshBindingEdit {
     Update,
 }
 
+/// Geometry binding for existing meshes and bones in the same Part.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MeshBindTarget {
+    /// Attach rigid geometry to this bone while preserving its reference pose.
+    Rigid { bone: String },
+    /// Generate initial weights on unweighted meshes. On weighted meshes, add
+    /// missing bind points and retain existing weights and influence IDs.
+    Weighted { bones: Vec<String> },
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyPatch {
@@ -434,6 +445,14 @@ pub enum Command {
         mode: GlueBrushMode,
         reverse: bool,
         influences: Vec<(String, f32)>,
+    },
+    /// Bind existing meshes together at one pre-Glue modeling pose. Keeps Slot
+    /// membership, skin mappings and draw order. All meshes use stable IDs.
+    BindMeshes {
+        meshes: Vec<String>,
+        target: MeshBindTarget,
+        /// Frozen native parameter values. Omitted parameters use their document defaults.
+        parameter_values: crate::evaluation::PreviewValues,
     },
     /// Bind, automatically weight or update bind points at a parameter-defined pose.
     EditMeshBinding {

@@ -174,6 +174,19 @@ class CommandPaintGlueWeights(Command):
     influences: tuple[tuple[str, float], ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandBindMeshes(Command):
+    """Bind existing meshes together at one pre-Glue modeling pose. Keeps Slot
+    membership, skin mappings and draw order. All meshes use stable IDs.
+
+    Fields:
+    parameter_values: Frozen native parameter values. Omitted parameters use their document defaults.
+    """
+    _variant = 'bind_meshes'
+    meshes: tuple[str, ...]
+    target: meshes.MeshBindTarget
+    parameter_values: Mapping[str, float]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandEditMeshBinding(Command):
     """Bind, automatically weight or update bind points at a parameter-defined pose.
     """
@@ -621,18 +634,19 @@ __all__ = [
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandCreateBoneSegment',
     'CommandPutBone', 'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh',
     'CommandSetMeshSkinning', 'CommandEditParameterKeyforms', 'CommandBindMatchedGlueVertices', 'CommandPaintGlueWeights',
-    'CommandEditMeshBinding', 'CommandAdjustMeshWeights', 'CommandCreateAsset', 'CommandReplaceImage',
-    'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage', 'CommandReorderAssets',
-    'CommandDisplaceMeshPose', 'CommandVertexPositions', 'CommandCreateBinding', 'CommandPutBinding',
-    'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding', 'CommandSceneKeyform',
-    'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding', 'CommandParameterRange',
-    'CommandManualMesh', 'CommandRemesh', 'CommandPadMeshTexture', 'CommandRemeshTextureUvs',
-    'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo', 'CommandScene',
-    'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent', 'CommandDelete',
-    'CommandReference', 'CommandModelSettings', 'CommandCreateMotion', 'CommandPutMotion',
-    'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
-    'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
-    'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
-    'CommandDocument', 'CommandProperty', 'CommandRig', 'CommandReorderSiblings',
-    'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
+    'CommandBindMeshes', 'CommandEditMeshBinding', 'CommandAdjustMeshWeights', 'CommandCreateAsset',
+    'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset', 'CommandClearImage',
+    'CommandReorderAssets', 'CommandDisplaceMeshPose', 'CommandVertexPositions', 'CommandCreateBinding',
+    'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding', 'CommandPutSceneBinding',
+    'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape', 'CommandPutBlendBinding',
+    'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh', 'CommandPadMeshTexture',
+    'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization', 'CommandDisplayInfo',
+    'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent', 'CommandPatchSceneContent',
+    'CommandDelete', 'CommandReference', 'CommandModelSettings', 'CommandCreateMotion',
+    'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve', 'CommandCreateExpression',
+    'CommandPutExpression', 'CommandExpression', 'CommandPutPose', 'CommandPose',
+    'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment',
+    'CommandEditorState', 'CommandDocument', 'CommandProperty', 'CommandRig',
+    'CommandReorderSiblings', 'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree',
+    'CommandDissolveBone',
 ]

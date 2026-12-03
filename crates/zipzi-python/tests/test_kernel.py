@@ -317,6 +317,141 @@ class Lifecycle(ObservationCases):
                 draft.apply(v.CommandPutBone(bone=shifted))
             self.assertEqual([p['x'] for p in sleeves()[long]], [0, 12, 16])
 
+    def test_batch_mesh_binding_preserves_pose_and_drawing(self):
+        import json
+        from zipzi.docs.recipes import observation_packets, read_all
+
+        part, arm, wrist, root, tip, slot, placeholder, bend, first, last = (str(uuid4()) for _ in range(10))
+        rest = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
+        wrist_setup = replace(rest, x=5)
+        def bone(identity, setup, parent=None):
+            return v.Bone(id=identity, name=identity, parent_id=parent, length=8,
+                          inherit=v.Inherit.NORMAL, setup=setup)
+        tip_bone = bone(tip, replace(rest, x=8), root)
+        asset = str(uuid4())
+        reference = {bend: 0.5}
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            self.assertIn('batch_mesh_binding', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.draft('Reference pose') as draft:
+                draft.apply(
+                    v.CommandCreateAsset(id=asset, name='White artwork'),
+                    v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name='Actor', parent_id='',
+                                                     enabled=True, draw_order=0)),
+                    *(v.CommandCreateBone(part_id=v.PartId(value=part), bone=b) for b in (
+                        bone(arm, replace(rest, x=8, y=4, rotation=35, scale_x=-2, scale_y=0.7)),
+                        bone(wrist, wrist_setup, arm), bone(root, replace(rest, x=2, y=3)), tip_bone)),
+                    v.CommandCreateParameter(spec=v.ParameterCreateSpec(id=bend, name='Bend', minimum=0,
+                                                                       maximum=1, default_value=0)),
+                    v.CommandCreateSceneBinding(value=v.SceneBinding(id=str(uuid4()), axes=(
+                        v.BindingAxis(id=str(uuid4()), parameter_id=bend, samples=(
+                            v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1))),),
+                        track=v.SceneTrackBone(target_id=wrist, keyforms=(
+                            v.BoneKeyform(samples=(first,), local=wrist_setup),
+                            v.BoneKeyform(samples=(last,), local=replace(wrist_setup, y=4, rotation=70)))))),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditSetSlotDrawOrder(slot=slot, value=12)),
+                )
+                with runtime.blob(4) as upload:
+                    upload.append(0, bytes([255] * 4))
+                    upload.seal()
+                    draft.replace_image_blob(asset, upload, width=1, height=1)
+            def mesh(owner, kind, coords):
+                points = tuple(v.Vec2(x=x, y=y) for x, y in coords)
+                geo = v.MeshGeometry(vertex_ids=(10, 30, 50), positions=points, uvs=points, triangles=((10, 30, 50),))
+                with session.draft() as draft:
+                    result, = draft.apply(v.CommandCreateMeshUnder(under=v.ObjectAddress(kind=kind, id=owner),
+                        spec=v.MeshCreateSpec(name='Layer', geometry=geo, texture_asset_id=asset)))
+                return result['created']
+            blade = mesh(slot, v.ObjectKind.SLOT, [(5, 2), (13, 2), (12, 3)])
+            hilt = mesh(arm, v.ObjectKind.BONE, [(5, 2), (5, 3), (4, 3)])
+            hair = mesh(root, v.ObjectKind.BONE, [(0, 0), (8, 2), (16, 0)])
+            ids = (blade, hilt, hair)
+            scope = dict(session=session, blade=blade, hilt=hilt, wrist=wrist, root=root, tip=tip,
+                         hair=hair, reference=reference, root_vertex=10, tip_vertex=50)
+
+            def meshes():
+                addresses = tuple(v.ObjectAddress(kind=v.ObjectKind.MESH, id=m) for m in ids)
+                return session.query(v.QueryObjects(addresses=addresses)).records(v.Mesh)
+            def drawing():
+                return tuple(session.query(v.QueryCollection(kind=k, offset=0, limit=10)).value
+                             for k in (v.ObjectKind.SLOT, v.ObjectKind.SKIN))
+            def frame(values):
+                request = v.SampleRequest(input=v.SampleInputParameters(values=(values,)), bones=v.BoneSelection())
+                with session.samples(request) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))['frames'][0]
+            def positions(observed):
+                return {d['id']: d['positions'] for d in observed['geometry']['drawables']}
+            def close_point(a, b):
+                for axis in ('x', 'y'):
+                    self.assertAlmostEqual(a[axis], b[axis], places=4)
+
+            original, before, relations = meshes(), positions(frame(reference)), drawing()
+            source = session.source
+            rigid = v.CommandBindMeshes(meshes=(blade, hilt), target=v.MeshBindTargetRigid(bone=wrist),
+                                        parameter_values=reference)
+            with session.draft() as draft:
+                draft.apply(rigid)
+                draft.cancel()
+            weighted = v.CommandBindMeshes(meshes=(hair, str(uuid4())), target=v.MeshBindTargetWeighted(bones=(root, tip)),
+                                           parameter_values=reference)
+            with self.assertRaises(zipzi.SdkFailure) as error, session.draft() as draft:
+                draft.apply(rigid)
+                draft.apply(weighted)
+            self.assertEqual(error.exception.code, 'MISSING_MESH')
+            self.assertEqual(session.source, source)
+            self.assertEqual(meshes(), original)
+            exec(installed_example('skinning.md', 'bind-sword-and-hair'), scope)
+            bound = meshes()
+            self.assertEqual([m.parent_id for m in bound], [v.SpaceParentIdBone(value=wrist)] * 2 + [None])
+            self.assertEqual(drawing(), relations)
+            after = positions(frame(reference))
+            for m in ids:
+                for a, b in zip(before[m], after[m], strict=True):
+                    close_point(a, b)
+            session.undo()
+            self.assertEqual(meshes(), original)
+            session.redo()
+            self.assertEqual(meshes(), bound)
+
+            raised = frame({bend: 1})
+            hand = next(b['world'] for b in raised['bones'] if b['bone_id'] == wrist)
+            grip = dict(zip(('x', 'y'), hand['origin']))
+            for m in (blade, hilt):
+                close_point(positions(raised)[m][0], grip)
+            self.assertNotEqual(positions(raised)[blade][1], after[blade][1])
+
+            exec(installed_example('skinning.md', 'inspect-and-pin-hair'), scope)
+            auto = [next(i['weight'] for i in vertex['influences'] if i['bone_id'] == tip)
+                    for vertex in scope['vertices']]
+            self.assertLess(auto[0], auto[1])
+            with session.draft('Bend the hair tip') as draft:
+                draft.apply(v.CommandPutBone(bone=replace(tip_bone, setup=replace(tip_bone.setup, rotation=90))))
+            bent = positions(frame(reference))
+            close_point(bent[hair][0], before[hair][0])
+            close_point(bent[hair][2], {'x': 10, 'y': 11})
+            if 'gpu_observation' in runtime.capabilities():
+                view = v.ObservationView(width=64, height=64, roi=(0, 0, 20, 16),
+                                         skin_weights=v.ObservationSkinWeights(mesh_id=hair, bone_id=tip))
+                with session.observe(scope['pose'], view) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        (header, png), = observation_packets(read_all(blob))
+                self.assertEqual((header['skin_weights']['min_weight'], header['skin_weights']['max_weight']), (0, 1))
+                self.assertTrue(png.startswith(b'\x89PNG'))
+
+            final_meshes = meshes()
+            path = Path(folder).resolve() / 'bound.zipzi'
+            with session.save(path) as job:
+                job.wait()
+            with session.open(path) as job:
+                job.wait()
+            self.assertEqual(meshes(), final_meshes)
+            self.assertEqual(drawing(), relations)
+            self.assertEqual(positions(frame(reference)), bent)
+
     def test_service_generates_detached_geometry_then_draft_publishes_it(self):
         alpha = bytes(255 if 8 <= x < 56 and 8 <= y < 56 else 0
                       for y in range(64) for x in range(64))

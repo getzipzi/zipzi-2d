@@ -185,6 +185,7 @@ impl Protocol {
             "immutable_authoring",
             "typed_commands",
             "mesh_binding_edits",
+            "batch_mesh_binding",
             "editor_sdk_authoring",
             "editor_mesh_generate",
             "sourced_queries",

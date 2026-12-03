@@ -117,6 +117,14 @@ impl Commands<'_> {
                     this.paint_glue_weights(&glue, mode, reverse, &influences)?;
                     None
                 }
+                Command::BindMeshes {
+                    meshes,
+                    target,
+                    parameter_values,
+                } => {
+                    this.bind_meshes(meshes, target, parameter_values, limits, control)?;
+                    None
+                }
                 Command::EditMeshBinding {
                     mesh,
                     edit,

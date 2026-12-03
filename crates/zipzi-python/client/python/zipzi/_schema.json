@@ -3526,6 +3526,48 @@
           "rust_name": "PaintGlueWeights"
         },
         {
+          "doc": "Bind existing meshes together at one pre-Glue modeling pose. Keeps Slot\nmembership, skin mappings and draw order. All meshes use stable IDs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "meshes",
+              "rust_name": "meshes",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "target",
+              "rust_name": "target",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshBindTarget"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Frozen native parameter values. Omitted parameters use their document defaults.",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bind_meshes",
+          "rust_name": "BindMeshes"
+        },
+        {
           "doc": "Bind, automatically weight or update bind points at a parameter-defined pose.",
           "fields": [
             {
@@ -9704,6 +9746,52 @@
       "name": "zipzi_contract::model::Mesh",
       "transparent": false,
       "tuple": false
+    },
+    "MeshBindTarget": {
+      "content": null,
+      "doc": "Geometry binding for existing meshes and bones in the same Part.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::MeshBindTarget",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Attach rigid geometry to this bone while preserving its reference pose.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rigid",
+          "rust_name": "Rigid"
+        },
+        {
+          "doc": "Generate initial weights on unweighted meshes. On weighted meshes, add\nmissing bind points and retain existing weights and influence IDs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "weighted",
+          "rust_name": "Weighted"
+        }
+      ]
     },
     "MeshBinding": {
       "doc": "Ordinary parameter grid that drives mesh shapes and appearance.",

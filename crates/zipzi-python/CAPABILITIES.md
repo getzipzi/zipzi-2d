@@ -32,6 +32,10 @@ posed displacement, Glue matching and painting, texture padding, parameter
 keyforms, bone creation, captured key paste and the related analysis queries.
 Query the current Draft to compare its candidate with its own publication baseline.
 
+Hosts advertising `batch_mesh_binding` support `CommandBindMeshes`. Bind a list
+of existing mesh IDs to a rigid parent or to candidate weight bones at one
+parameter-defined pose. [Bind a sword and a hair strand](client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
+
 Hosts advertising `motion_track_queries` provide paged clip summaries, track routing
 and time-ranged key records. `slot_attachment_keys` supports local selection and
 deletion in a Draft. `clip_samples` exposes clip-local frame and second sampling

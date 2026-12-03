@@ -6,6 +6,63 @@ bind point in one bone's local coordinates. At evaluation Zipzi transforms each
 bind point by its bone, multiplies by its weight, and sums the results.
 [BoneInfluence](reference/values-meshes.md#zipzi-values-boneinfluence) · [MeshSkinning](reference/values-meshes.md#zipzi-values-meshskinning)
 
+## Bind existing meshes at a reference pose
+
+Use the stable mesh and bone IDs in the same Part. Pass a native parameter map
+for the modeling pose, using `{}` for document defaults. The host captures
+geometry before Glue. A clip frame or a running physics simulation cannot be
+supplied as this reference. The rigid conversion preserves this pose to the
+host's reparent tolerance. It rejects weighted geometry or a change of space
+that would invalidate authored Slot deforms or sequence positions.
+
+The following binds a sword blade and hilt to the wrist and binds a hair mesh
+to two bones. Both changes publish together. A failure on any target ends the
+Draft and rolls back its earlier edits.
+
+<!-- example: bind-sword-and-hair -->
+```python
+from zipzi import values as v
+
+with session.draft("Bind sword and hair") as draft:
+    draft.apply(
+        v.CommandBindMeshes(meshes=(blade, hilt), target=v.MeshBindTargetRigid(bone=wrist),
+                            parameter_values=reference),
+        v.CommandBindMeshes(meshes=(hair,), target=v.MeshBindTargetWeighted(bones=(root, tip)),
+                            parameter_values=reference),
+    )
+```
+
+The first weighted bind calculates bone-local points and initial weights from the
+posed vertices and candidate bone segments. Repeating a weighted bind on an
+already weighted mesh adds missing bind points and preserves painted weights.
+Use the stable vertex IDs returned by `QueryObjects` to inspect or adjust them.
+Here `root_vertex` and `tip_vertex` are the endpoints of the hair mesh.
+
+<!-- example: inspect-and-pin-hair -->
+```python
+import json
+from zipzi.docs.recipes import read_all
+
+pose = v.SampleInputParameters(values=(reference,))
+weights = v.SampleSkinWeights(mesh_id=hair, vertex_ids=(root_vertex, tip_vertex))
+with session.samples(v.SampleRequest(input=pose, skin_weights=weights)) as job:
+    job.wait()
+    with job.blob() as blob:
+        vertices = json.loads(read_all(blob))["frames"][0]["skin_weights"]["vertices"]
+with session.draft("Pin the ends of the hair strand") as draft:
+    draft.apply(v.CommandAdjustMeshWeights(mesh=hair, bone=tip,
+                                          updates=((root_vertex, 0.0), (tip_vertex, 1.0))))
+```
+
+Request `ObservationView(..., skin_weights=v.ObservationSkinWeights(mesh_id=hair,
+bone_id=tip))` to see the resulting gradient on the posed hair. Geometry binding
+keeps the existing Slot, placeholder mappings and draw order. To choose alternative
+artwork, set `RigEditSetSkinMapping` explicitly. Use `RigEditSetSlotDrawOrder`
+for the Slot's draw order. These commands can share the binding Draft.
+[Slot and skin example](rig.md) · [Batch binding](reference/values-commands.md#zipzi-values-commandbindmeshes)
+
+## Author individual bind points
+
 Take the arm from [Bones, slots and skins](rig.md). In setup the upper arm is
 at the origin and the forearm starts at `(10, 0)`; both have zero rotation and
 unit scale. Suppose the long sleeve is a triangle with vertex IDs 10, 20 and 30

@@ -22,6 +22,9 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ManualMeshOperationReconnect](values-meshes.md#zipzi-values-manualmeshoperationreconnect)
 - [zipzi.values.ManualVertexTarget](values-meshes.md#zipzi-values-manualvertextarget)
 - [zipzi.values.Mesh](values-meshes.md#zipzi-values-mesh)
+- [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
+- [zipzi.values.MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid)
+- [zipzi.values.MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
 - [zipzi.values.MeshCreateSpec](values-meshes.md#zipzi-values-meshcreatespec)
 - [zipzi.values.MeshDeformSample](values-meshes.md#zipzi-values-meshdeformsample)
 - [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace)
@@ -290,6 +293,51 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
 Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshbindtarget"></a>
+
+## zipzi.values.MeshBindTarget
+
+```python
+class MeshBindTarget(Value)
+```
+
+Geometry binding for existing meshes and bones in the same Part.
+
+Variants: [MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid), [MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
+
+<a id="zipzi-values-meshbindtargetrigid"></a>
+
+## zipzi.values.MeshBindTargetRigid
+
+```python
+class MeshBindTargetRigid(MeshBindTarget)
+```
+
+Attach rigid geometry to this bone while preserving its reference pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+
+Related: [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
+
+<a id="zipzi-values-meshbindtargetweighted"></a>
+
+## zipzi.values.MeshBindTargetWeighted
+
+```python
+class MeshBindTargetWeighted(MeshBindTarget)
+```
+
+Generate initial weights on unweighted meshes. On weighted meshes, add
+missing bind points and retain existing weights and influence IDs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bones` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
 
 <a id="zipzi-values-meshcreatespec"></a>
 

@@ -8,7 +8,9 @@
 
 在独立副本把举剑起始键移到第 9 帧，保存重开。原第 8 帧两把剑同时可见，修改后只显示待机剑。第 9 帧两版都只显示举起的剑，该帧的 GPU PNG 字节一致。CPU 采样、Metal 观察和 Editor 编辑时间线的显隐一致。移动保留原键 ID，`motion` 另外 303 条轨道的键 ID 与数据逐条一致。
 
-`SampleInputClip` 已支持按动作局部帧和秒数求值。帧从 0 开始，支持小数。首尾间隔采用半开循环，末尾额外一帧保持最后姿势，非循环动作停在末端。Slot 结果包含选中占位符和皮肤解析出的成员与网格。后续批次为保姿势绑定、FK 多空间与同帧多骨写键、自适应网格公开入口及应用工作流。[采样与观察示例](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
+`SampleInputClip` 已支持按动作局部帧和秒数求值。帧从 0 开始，支持小数。首尾间隔采用半开循环，末尾额外一帧保持最后姿势，非循环动作停在末端。Slot 结果包含选中占位符和皮肤解析出的成员与网格。[采样与观察示例](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
+
+`CommandBindMeshes` 已支持按稳定 ID 批量刚性绑定和自动蒙皮，以传入的原生参数确定参考姿势。Local、Connected 及实际 Editor 主机通过了同一用例：镜像且非均匀缩放的手臂下，两块同名剑网格绑定前后的模型坐标误差小于 0.0001，转腕后两处握点均与手腕原点重合。发束自动绑权后可读回和修权，转动发梢骨 90° 后发根固定，发梢到达预期位置。已验证权重热图、Slot 和皮肤关系、批量失败回滚、取消、Undo/Redo 及保存重开。[可执行的绑剑与发束示例](../../crates/zipzi-python/client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
 
 ## 实验依据
 

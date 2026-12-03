@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_contract::kernel_commands::MeshBindingEdit;
+use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
 use zipzi_core::{
     document::{DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit},
     evaluation::{authoring_mesh_positions, mesh_binding_pose, EvaluationModel},
@@ -15,6 +15,94 @@ struct Bone<'a> {
 }
 
 impl Commands<'_> {
+    /// Bind stable mesh IDs to existing bones without changing drawing relations.
+    pub fn bind_meshes(
+        &mut self,
+        meshes: Vec<String>,
+        target: MeshBindTarget,
+        mut parameter_values: PreviewValues,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        self.run(|this| {
+            if meshes.is_empty() {
+                return Err(Status::error("MISSING_MESH", "Select at least one mesh"));
+            }
+            if meshes.iter().collect::<HashSet<_>>().len() != meshes.len() {
+                return Err(Status::error("DUPLICATE_SOURCE", "Select each mesh once"));
+            }
+            let doc = this.read_document()?;
+            for (id, value) in &parameter_values {
+                let parameter = doc
+                    .parameter(id)
+                    .ok_or_else(|| Status::error("MISSING_PARAMETER", id))?;
+                if !(parameter.minimum..=parameter.maximum).contains(value) {
+                    return Err(Status::error("INVALID_EDIT_PARAMETER", id));
+                }
+            }
+            for id in doc.parameter_order() {
+                parameter_values
+                    .entry(id.clone())
+                    .or_insert_with(|| doc.parameter(id).unwrap().default_value);
+            }
+            match target {
+                MeshBindTarget::Rigid { bone } => {
+                    let record = doc
+                        .bone_record(&bone)
+                        .ok_or_else(|| Status::error("INVALID_BIND_BONE", &bone))?;
+                    for id in &meshes {
+                        let mesh = doc
+                            .mesh(id)
+                            .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+                        if mesh.part_id != record.part_id.as_str() {
+                            return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
+                        }
+                    }
+                    this.reparent_binding_geometry(meshes, bone, parameter_values, limits, control)
+                }
+                MeshBindTarget::Weighted { bones } => {
+                    for id in meshes {
+                        this.edit_mesh_binding(
+                            &id,
+                            MeshBindingEdit::Bind {
+                                bones: bones.clone(),
+                            },
+                            &parameter_values,
+                            limits,
+                            control,
+                        )?;
+                    }
+                    Ok(())
+                }
+            }
+        })
+    }
+
+    fn reparent_binding_geometry(
+        &mut self,
+        sources: Vec<String>,
+        parent_id: String,
+        values: PreviewValues,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        let tolerance = DeletionTolerance::default();
+        let edit = ReparentEdit {
+            sources,
+            parent_id,
+            strategy: ReparentStrategy::PreserveEditState,
+            placement: None,
+            tolerance: tolerance.absolute,
+            relative_tolerance: tolerance.relative,
+            context: Some(ReparentContext {
+                parameter_values: values,
+                ..Default::default()
+            }),
+        };
+        self.edit_scene(SceneEdit::Reparent { edit }, limits, control)?;
+        Ok(())
+    }
+
     /// Reweight one bone on explicitly named vertices. Inputs are absolute
     /// fractions in [0,1]. A no-op stroke leaves a sparse layout untouched.
     pub fn adjust_mesh_weights(
@@ -224,20 +312,13 @@ impl Commands<'_> {
                 None
             };
             if first && mesh.parent_id.is_some() {
-                let tolerance = DeletionTolerance::default();
-                let reparent = ReparentEdit {
-                    sources: vec![id.to_owned()],
-                    parent_id: String::new(),
-                    strategy: ReparentStrategy::PreserveEditState,
-                    placement: None,
-                    tolerance: tolerance.absolute,
-                    relative_tolerance: tolerance.relative,
-                    context: Some(ReparentContext {
-                        parameter_values: values.clone(),
-                        ..Default::default()
-                    }),
-                };
-                this.edit_scene(SceneEdit::Reparent { edit: reparent }, limits, control)?;
+                this.reparent_binding_geometry(
+                    vec![id.to_owned()],
+                    String::new(),
+                    values.clone(),
+                    limits,
+                    control,
+                )?;
             }
             let candidate = this.read_document()?;
             let mesh = candidate

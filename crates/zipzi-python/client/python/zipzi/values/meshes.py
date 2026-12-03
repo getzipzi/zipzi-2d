@@ -212,6 +212,26 @@ class Mesh(Value):
     masks: tuple[str, ...]
     raw_blend_mode: int | None = None
 
+class MeshBindTarget(Value):
+    """Geometry binding for existing meshes and bones in the same Part.
+    """
+    _type = 'MeshBindTarget'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindTargetRigid(MeshBindTarget):
+    """Attach rigid geometry to this bone while preserving its reference pose.
+    """
+    _variant = 'rigid'
+    bone: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindTargetWeighted(MeshBindTarget):
+    """Generate initial weights on unweighted meshes. On weighted meshes, add
+    missing bind points and retain existing weights and influence IDs.
+    """
+    _variant = 'weighted'
+    bones: tuple[str, ...]
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshCreateSpec(Value):
     """Specification for creating a mesh. An omitted ID allocates a fresh UUID when
@@ -398,9 +418,9 @@ __all__ = [
     'BoneInfluence', 'GlueBrushMode', 'GlueVertexPair', 'ManualMeshOperation',
     'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices',
     'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect',
-    'ManualVertexTarget', 'Mesh', 'MeshCreateSpec', 'MeshDeformSample',
-    'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
-    'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
-    'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
-    'WeightedVertex',
+    'ManualVertexTarget', 'Mesh', 'MeshBindTarget', 'MeshBindTargetRigid',
+    'MeshBindTargetWeighted', 'MeshCreateSpec', 'MeshDeformSample', 'MeshDeformSpace',
+    'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement', 'MeshSkinInfluence',
+    'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex', 'VertexSeed',
+    'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
 ]
