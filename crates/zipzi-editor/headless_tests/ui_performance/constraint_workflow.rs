@@ -562,6 +562,64 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
 }
 
 #[gpui_kit::test]
+fn constraint_workflow_row_click_preserves_panel_scroll(cx: &mut TestAppContext) {
+    let (h, _, _) = arm_with(cx, |json| {
+        json["constraints"] = (0..40)
+            .map(|i| {
+                serde_json::json!({"type":"physics","name":format!("Physics {i}"),"bone":"forearm"})
+            })
+            .collect();
+    });
+    show(&h, PanelKind::Constraints, cx);
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[5]
+            .clone()
+    });
+    let row_id = format!("Constraints-{id}");
+    let before = cx
+        .update_window(h.window, |_, w, cx| {
+            let initial = w.find(row_id.clone()).bounds().top();
+            w.scroll(
+                "Constraints-body",
+                gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-60.))),
+                cx,
+            );
+            w.render_frame(cx);
+            let row = w.find(row_id.clone());
+            let top = row.bounds().top();
+            assert!(top < initial);
+            assert!(top > w.find("Constraints-body").bounds().top());
+            assert!(row.visible());
+            w.click(row_id.clone(), cx);
+            top
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let row = w.find(row_id);
+        assert_eq!(row.selected(), Some(true));
+        assert_eq!(row.bounds().top(), before);
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.document().unwrap().context().inspected,
+            Some(ObjectRef::new(ObjectKind::RigConstraint, id))
+        );
+        assert!(
+            view.dock
+                .as_ref()
+                .unwrap()
+                .displayed(PanelKind::Properties, cx)
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAppContext) {
     let (h, bones, slot) = arm_with(cx, |json| {
         let mut constraints = vec![

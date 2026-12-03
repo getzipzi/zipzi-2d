@@ -14,9 +14,9 @@
 | P1 动作局部帧求值 | 首轮按播放时钟校对要补 1/60 秒。第二轮用 `SampleInputClip` 直接按编辑帧观察全部 151 个整数帧，并抽查换图前后的半帧。 | 制作循环时仍需区分编辑时长和实际周期。眼缘、空手指形、剑格和披风褶皱仍要局部放大，对照相邻帧。 |
 | P1 网格命名、发现和应用 | 公开名已改为 `Runtime.generate_mesh()`。PSD 配方处理 alpha 提取与 UV 对齐。第二轮 43 个柔性图层中，42 个沿透明轮廓写回成功，1 个走内部填充；97 个刚性图层保留原四角面。 | Agent 仍需按部件选算法、密度和试摆姿势。第二轮遇到的含孔写回失败已修复，复测见下文。 |
 
-**制作质量。** 骨架从 32 根增至 67 根，头发、发带和宽布片增加了独立控制。加权网格从 20 个增至 43 个，第二轮有 1,941 个顶点混合了至少两根骨的影响。SDK 提供初始权重、修权、采样和热图，发根固定范围及布边渐变仍由脚本指定。`motion` 从 130 条 Mesh Deform 轨降为 0，两段动画在 151 个整数帧的可见网格上均无翻面或零面积三角形。全身轮廓平均 IoU 却从 `idle` 98.99%、`motion` 97.97% 降至 97.68%、96.55%。第 8 帧的双剑显隐和握点可以单独验证，半闭眼下缘、空手指形和剑格宽度仍有可见误差。[第一轮记录](../../models/local/char000202-psd-rig/实验记录.md) · [第二轮记录](../../models/local/char000202-rig-round2/实验记录.md) · [第 7–9 帧局部对照](../../models/local/char000202-rig-round2/motion-7-8-9.jpg)
+**制作质量。** 骨架从 32 根增至 67 根，头发、发带和宽布片增加了独立控制。加权网格从 20 个增至 43 个，第二轮有 1,941 个顶点混合了至少两根骨的影响。SDK 提供初始权重、修权、采样和热图，发根固定范围及布边渐变仍由脚本指定。`motion` 从 130 条 Mesh Deform 轨降为 0，两段动画在 151 个整数帧的可见网格上均无翻面或零面积三角形。全身轮廓平均 IoU 却从 `idle` 98.99%、`motion` 97.97% 降至 97.68%、96.55%。第 8 帧的双剑显隐和握点可以单独验证，半闭眼下缘、空手指形和剑格宽度仍有可见误差。[第一轮记录](../../../models/local/char000202-psd-rig/实验记录.md) · [第二轮记录](../../../models/local/char000202-rig-round2/实验记录.md) · [第 7–9 帧局部对照](../../../models/local/char000202-rig-round2/motion-7-8-9.jpg)
 
-**有些手写步骤已有捷径。** 已知模型空间的起点和终点时，可用 `CommandCreateBoneSegment` 建骨，省去本轮为设置姿势编写的父空间换算。Slot 已存在时，`RigEditAddMeshToSlot` 可把已有网格加入候选并建立映射。本轮显式分配占位符，方便后续按已知 ID 写换图键。这两个入口值得放在同一份 PSD 制作示例里。[骨段输入](../../crates/zipzi-python/client/python/zipzi/values/rig.py) · [建骨命令](../../crates/zipzi-python/client/python/zipzi/values/commands.py)
+**有些手写步骤已有捷径。** 已知模型空间的起点和终点时，可用 `CommandCreateBoneSegment` 建骨，省去本轮为设置姿势编写的父空间换算。Slot 已存在时，`RigEditAddMeshToSlot` 可把已有网格加入候选并建立映射。本轮显式分配占位符，方便后续按已知 ID 写换图键。这两个入口值得放在同一份 PSD 制作示例里。[骨段输入](../../../crates/zipzi-python/client/python/zipzi/values/rig.py) · [建骨命令](../../../crates/zipzi-python/client/python/zipzi/values/commands.py)
 
 **易用性仍待验证。** 第二轮用阶段快照、局部放大和独立复建提早发现问题，但仍依赖角色专用的图层分组、姿势拟合、权重规则与逐帧校对脚本。制作时复用了首轮的图层索引、取景和参考图像特征。独立复建证明同一脚本可得到一致结果。原清单提出的「全新 Agent 仅凭公开指南或 skill 能否选对网格、绑骨、修权并发现局部异常」仍缺少独立对照。
 
@@ -24,7 +24,7 @@
 
 ### P1 · `hair_8` 含孔轮廓生成成功，写回失败（已修复）
 
-**修复前复现。** 在 Local SDK 从 `models/local/char000202/char000202.psd` 新导入，选绘制顺序 71 的 `hair_8`，在绑定和打键前运行 `psd_layer_remesh`。取 `stage="full"`、`fill_algorithm="simple_triangles"`、`edge_spacing=6`、`interior_spacing=10`，配方启用 `clip_to_image=True`。生成返回了 `CommandRemesh` 候选，随后在独立 Draft 中调用 `draft.apply(command)`。[PSD 重建配方](../../crates/zipzi-python/client/python/zipzi/docs/recipes.py)
+**修复前复现。** 在 Local SDK 从 `models/local/char000202/char000202.psd` 新导入，选绘制顺序 71 的 `hair_8`，在绑定和打键前运行 `psd_layer_remesh`。取 `stage="full"`、`fill_algorithm="simple_triangles"`、`edge_spacing=6`、`interior_spacing=10`，配方启用 `clip_to_image=True`。生成返回了 `CommandRemesh` 候选，随后在独立 Draft 中调用 `draft.apply(command)`。[PSD 重建配方](../../../crates/zipzi-python/client/python/zipzi/docs/recipes.py)
 
 | 修复前 Local 核验 | 候选顶点／三角形 | 按共边连接的区域／闭合边界环 | Draft 写回 |
 | --- | ---: | ---: | --- |
@@ -32,9 +32,9 @@
 | `hair_1`，相同完整轮廓设置 | 49／66 | 1／1 | 成功 |
 | `hair_8`，保留原边界并设 `stage="interior"` | 68／130 | 1／1 | 成功 |
 
-**已定位的边界。** `hair_8` 的 62 个三角形全部连通，边界由两个闭环组成。该候选确实含孔。写回路径在遍历一个环后发现仍有剩余边界边，返回了同时涵盖孔洞和分离区域的错误。第二轮脚本只能逐层隔离失败，再对这个图层的 PSD 原四角边界做内部填充。这保留了贴图，也放弃了这次生成的透明外轮廓和孔边界。[边界校验实现](../../crates/zipzi-core/src/geometry/meshing.rs)
+**已定位的边界。** `hair_8` 的 62 个三角形全部连通，边界由两个闭环组成。该候选确实含孔。写回路径在遍历一个环后发现仍有剩余边界边，返回了同时涵盖孔洞和分离区域的错误。第二轮脚本只能逐层隔离失败，再对这个图层的 PSD 原四角边界做内部填充。这保留了贴图，也放弃了这次生成的透明外轮廓和孔边界。[边界校验实现](../../../crates/zipzi-core/src/geometry/meshing.rs)
 
-**修复与复测。** `CommandRemesh` 按实际三角形校验并保存含孔及分离区域的 UV 表面。已有单环手工拓扑继续校验显式边界和约束，工程沿用原生格式。Local 与独立启动的当前 Editor 主机均从原 PSD 重建并保存重开：`hair_8` 保留 53 顶点、62 三角形，两个边界环分别有 36 和 8 个顶点，UV 回映的最大偏差小于 0.00002 模型单位；单环对照 `hair_1` 也通过。公开 SDK 回归另覆盖环内透明孔、分离岛、重开后再次填充内部，以及同一 Draft 第二层失败时第一层回滚。单环手工轮廓编辑仍使用原有拓扑约束。[网格工作流](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#generate-and-preview-a-psd-layer-mesh)
+**修复与复测。** `CommandRemesh` 按实际三角形校验并保存含孔及分离区域的 UV 表面。已有单环手工拓扑继续校验显式边界和约束，工程沿用原生格式。Local 与独立启动的当前 Editor 主机均从原 PSD 重建并保存重开：`hair_8` 保留 53 顶点、62 三角形，两个边界环分别有 36 和 8 个顶点，UV 回映的最大偏差小于 0.00002 模型单位；单环对照 `hair_1` 也通过。公开 SDK 回归另覆盖环内透明孔、分离岛、重开后再次填充内部，以及同一 Draft 第二层失败时第一层回滚。单环手工轮廓编辑仍使用原有拓扑约束。[网格工作流](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md#generate-and-preview-a-psd-layer-mesh)
 
 重跑第二轮的完整 PSD 重建脚本时，43 个柔性图层都成功应用了完整轮廓，共 3,283 个顶点。脚本随后写完了 `idle` 和 `motion` 两段动画。
 
@@ -48,27 +48,27 @@
 | 设置 A 为 0.75 | 成功 | (1.00, 0.00) |
 | 设置 B 为 0.25 | 成功 | (0.75, 0.25) |
 
-**修复与复测。** 当顶点只有一根其他已绑定骨时，降低全权重骨会把余量分给它。Local 和实际 Editor 均在第二轮骨架上重现原操作。`hair_4` 的顶点 5 从 (1, 0) 变为 (0.75, 0.25)，保存重开后两个影响的 ID、局部绑定点和新权重均与预期相符。其余骨的原权重均为零且没有唯一接收者时，返回 `WEIGHT_REMAINDER_UNASSIGNED`，同批其他顶点的修改也会回滚。要指定接收者，可先提高目标骨的权重。[权重编辑语义](../../crates/zipzi-python/client/python/zipzi/docs/skinning.md) · [权重分配实现](../../crates/zipzi-core/src/skeleton/weights.rs)
+**修复与复测。** 当顶点只有一根其他已绑定骨时，降低全权重骨会把余量分给它。Local 和实际 Editor 均在第二轮骨架上重现原操作。`hair_4` 的顶点 5 从 (1, 0) 变为 (0.75, 0.25)，保存重开后两个影响的 ID、局部绑定点和新权重均与预期相符。其余骨的原权重均为零且没有唯一接收者时，返回 `WEIGHT_REMAINDER_UNASSIGNED`，同批其他顶点的修改也会回滚。要指定接收者，可先提高目标骨的权重。[权重编辑语义](../../../crates/zipzi-python/client/python/zipzi/docs/skinning.md) · [权重分配实现](../../../crates/zipzi-core/src/skeleton/weights.rs)
 
 ### P1 · 用 SDK 摘要计算出的合法末帧有时无法写键（已修复）
 
 **修复前复现。** 在 Local 创建 30 fps、时长 0.49 秒的非循环动作。用 `QueryMotionSummaries` 读回摘要，直接取 Python 表达式 `summary.duration * summary.fps`，结果为 `14.700000286102295`。以此作为 `CommandWriteBonePose.frame` 给已有骨骼写一个旋转键，得到 `INVALID_MOTION_KEY_TIME`。同一动作传字面值 `14.7` 成功，传摘要末帧减去 `0.00001` 帧也成功。
 
-**修复与复测。** FK 写键先在帧空间校验范围，再把摘要末帧精确映射到保存的动作时长。上述输入可直接写入旋转键，保存重开后读到的键时间与摘要时长都为 `0.49000000953674316` 秒。末端再加一个整帧仍返回 `INVALID_MOTION_KEY_TIME`。Local 和实际 Editor 主机均通过该用例。[公开帧范围](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame) · [帧时间校验](../../crates/zipzi-sdk/src/motion_curve.rs)
+**修复与复测。** FK 写键先在帧空间校验范围，再把摘要末帧精确映射到保存的动作时长。上述输入可直接写入旋转键，保存重开后读到的键时间与摘要时长都为 `0.49000000953674316` 秒。末端再加一个整帧仍返回 `INVALID_MOTION_KEY_TIME`。Local 和实际 Editor 主机均通过该用例。[公开帧范围](../../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame) · [帧时间校验](../../../crates/zipzi-sdk/src/motion_curve.rs)
 
 ## 首轮 SDK 修复记录
 
-已跑通第一轮联调的读写闭环。在 Local 会话重开原工程，以每页一个动作读取摘要，查得 `idle` 有 2 条附件轨，`motion` 有 77 条附件轨、97 条标量轨和 130 条网格变形轨。轨道摘要可取得所属动作、类型、目标和键数。查键使用包含两端的动作局部秒数，分页沿用首次查询的 Published 版本或 Draft 序号。[查询与 Slot 编辑示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
+已跑通第一轮联调的读写闭环。在 Local 会话重开原工程，以每页一个动作读取摘要，查得 `idle` 有 2 条附件轨，`motion` 有 77 条附件轨、97 条标量轨和 130 条网格变形轨。轨道摘要可取得所属动作、类型、目标和键数。查键使用包含两端的动作局部秒数，分页沿用首次查询的 Published 版本或 Draft 序号。[查询与 Slot 编辑示例](../../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
 
 在独立副本把举剑起始键移到第 9 帧，保存重开。原第 8 帧两把剑同时可见，修改后只显示待机剑。第 9 帧两版都只显示举起的剑，该帧的 GPU PNG 字节一致。CPU 采样、Metal 观察和 Editor 编辑时间线的显隐一致。移动保留原键 ID，`motion` 另外 303 条轨道的键 ID 与数据逐条一致。
 
-`SampleInputClip` 已支持按动作局部帧和秒数求值。帧从 0 开始，支持小数。首尾间隔采用半开循环，末尾额外一帧保持最后姿势，非循环动作停在末端。Slot 结果包含选中占位符和皮肤解析出的成员与网格。[采样与观察示例](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
+`SampleInputClip` 已支持按动作局部帧和秒数求值。帧从 0 开始，支持小数。首尾间隔采用半开循环，末尾额外一帧保持最后姿势，非循环动作停在末端。Slot 结果包含选中占位符和皮肤解析出的成员与网格。[采样与观察示例](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
 
-`CommandBindMeshes` 已支持按稳定 ID 批量刚性绑定和自动蒙皮，以传入的原生参数确定参考姿势。Local、Connected 及实际 Editor 主机通过了同一用例：镜像且非均匀缩放的手臂下，两块同名剑网格绑定前后的模型坐标误差小于 0.0001，转腕后两处握点均与手腕原点重合。发束自动绑权后可读回和修权，转动发梢骨 90° 后发根固定，发梢到达预期位置。已验证权重热图、Slot 和皮肤关系、批量失败回滚、取消、Undo/Redo 及保存重开。[可执行的绑剑与发束示例](../../crates/zipzi-python/client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
+`CommandBindMeshes` 已支持按稳定 ID 批量刚性绑定和自动蒙皮，以传入的原生参数确定参考姿势。Local、Connected 及实际 Editor 主机通过了同一用例：镜像且非均匀缩放的手臂下，两块同名剑网格绑定前后的模型坐标误差小于 0.0001，转腕后两处握点均与手腕原点重合。发束自动绑权后可读回和修权，转动发梢骨 90° 后发根固定，发梢到达预期位置。已验证权重热图、Slot 和皮肤关系、批量失败回滚、取消、Undo/Redo 及保存重开。[可执行的绑剑与发束示例](../../../crates/zipzi-python/client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)
 
-`CommandWriteBonePose` 已支持按动作局部帧一次写入多骨 FK 姿势。输入可选 World、Parent 或 Local，支持绝对目标和增量。上臂带镜像和非均匀缩放、手腕由参数轨驱动时，第 12 帧同时转前臂和摆手腕，交换输入顺序仍得到相同姿势。单改旋转保留位置轨及键 ID，第 12.5 帧沿父轴与自身轴移动的结果分别吻合，零缩放反算失败会回滚。在实际 Editor 主机完成绑定、修权、写键及撤销后，Local 重开同一份保存文件，三个网格、Slot、动作键和第 0、12、12.5 帧的骨姿势、权重与顶点均一致。[多空间写键示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame)
+`CommandWriteBonePose` 已支持按动作局部帧一次写入多骨 FK 姿势。输入可选 World、Parent 或 Local，支持绝对目标和增量。上臂带镜像和非均匀缩放、手腕由参数轨驱动时，第 12 帧同时转前臂和摆手腕，交换输入顺序仍得到相同姿势。单改旋转保留位置轨及键 ID，第 12.5 帧沿父轴与自身轴移动的结果分别吻合，零缩放反算失败会回滚。在实际 Editor 主机完成绑定、修权、写键及撤销后，Local 重开同一份保存文件，三个网格、Slot、动作键和第 0、12、12.5 帧的骨姿势、权重与顶点均一致。[多空间写键示例](../../../crates/zipzi-python/client/python/zipzi/docs/rig.md#key-an-fk-pose-at-a-clip-frame)
 
-`Runtime.generate_mesh()` 已取代旧 Python 方法，底层继续使用 `editor_mesh_generate`。安装包的离线帮助列出阶段、边缘布局和填充算法。PSD 图层示例从同一版本读取纹理和网格，在 Draft 内按原 UV 对齐、试摆和应用候选拓扑。对原始 `char000202.psd` 的 `hair_1`，两种拓扑均覆盖 97.10% 的前景像素中心（alpha ≥ 8），从上往下第 60 行（从 0 计）覆盖发梢横截面的 24/25 像素。发梢骨转动 28° 后，`graded_poisson` 的 56 个三角形最大边长变化倍数为 1.3403，`simple_triangles` 的 92 个三角形为 1.3400，两者均无翻面、无退化。Local 与实际 Editor 主机得到相同结果，`sword_idle` 保留原有两个三角形。[PSD 选层、预览与应用](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#generate-and-preview-a-psd-layer-mesh)
+`Runtime.generate_mesh()` 已取代旧 Python 方法，底层继续使用 `editor_mesh_generate`。安装包的离线帮助列出阶段、边缘布局和填充算法。PSD 图层示例从同一版本读取纹理和网格，在 Draft 内按原 UV 对齐、试摆和应用候选拓扑。对原始 `char000202.psd` 的 `hair_1`，两种拓扑均覆盖 97.10% 的前景像素中心（alpha ≥ 8），从上往下第 60 行（从 0 计）覆盖发梢横截面的 24/25 像素。发梢骨转动 28° 后，`graded_poisson` 的 56 个三角形最大边长变化倍数为 1.3403，`simple_triangles` 的 92 个三角形为 1.3400，两者均无翻面、无退化。Local 与实际 Editor 主机得到相同结果，`sword_idle` 保留原有两个三角形。[PSD 选层、预览与应用](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md#generate-and-preview-a-psd-layer-mesh)
 
 已带变形键的工程走保留顶点路径。重开 `char000202.zipzi` 后，完整换轮廓因删除键引用的顶点而被拒绝。选择 `stage="interior"` 后，`hair_1` 从 4 个顶点增加至 47 个，原顶点 ID 和 `motion` 发束轨的 52 个键 ID 全部保留，第 8、9 帧原顶点的模型坐标逐个相同。
 
@@ -87,43 +87,43 @@
 
 ### P0 · 大动作的摘要、轨道和关键帧读回
 
-**问题。** 对上述两个动作分别按已知 ID 调用 `QueryObjects`，或用 `QueryCollection(MOTION, limit=1)` 每页取一个动作，均得到 `RESOURCE_LIMIT`。完整记录序列化包含所有变形键。另一方面，`MOTION_TRACK` 和 `MOTION_KEY` 枚举遍历普通轨道，遗漏保存在 skeletal channels 中的轨道。此次核对 Slot 键最终需要读取交付工程包内的数据。[查询实现](../../crates/zipzi-runtime/src/query.rs)
+**问题。** 对上述两个动作分别按已知 ID 调用 `QueryObjects`，或用 `QueryCollection(MOTION, limit=1)` 每页取一个动作，均得到 `RESOURCE_LIMIT`。完整记录序列化包含所有变形键。另一方面，`MOTION_TRACK` 和 `MOTION_KEY` 枚举遍历普通轨道，遗漏保存在 skeletal channels 中的轨道。此次核对 Slot 键最终需要读取交付工程包内的数据。[查询实现](../../../crates/zipzi-runtime/src/query.rs)
 
 **建议与验收。** 提供轻量动作摘要，支持按动作和类型分页列举轨道、按轨道和时间区间读取关键帧，并说明分页使用的版本及结果边界。只用公开 SDK 重开工程，查出 `idle` 的 2 条附件轨、`motion` 的 77 条附件轨和 130 条网格变形轨。只查一条剑轨时，响应仅包含相关记录。
 
 ### P0 · 批量保姿势绑定，复用已有刚性绑定与蒙皮操作
 
-**问题。** PSD 中有同名图层。脚本要区分稳定 ID、几何父级、Slot、占位符和皮肤映射，还手工计算骨局部坐标与逐顶点绑定点。已有 `ReparentEdit` 支持多对象与保姿势策略，`BoneSegmentSpec` 支持创建骨骼时附着刚性网格，Bind、Auto 和局部权重调整也已存在。需要把这些能力组织成从已有网格和已有骨骼出发的 Python 工作流。[换父级与参考姿势](../../crates/zipzi-python/client/python/zipzi/values/organization.py) · [骨段规格](../../crates/zipzi-python/client/python/zipzi/values/rig.py) · [蒙皮编辑](../../crates/zipzi-python/client/python/zipzi/values/bindings.py)
+**问题。** PSD 中有同名图层。脚本要区分稳定 ID、几何父级、Slot、占位符和皮肤映射，还手工计算骨局部坐标与逐顶点绑定点。已有 `ReparentEdit` 支持多对象与保姿势策略，`BoneSegmentSpec` 支持创建骨骼时附着刚性网格，Bind、Auto 和局部权重调整也已存在。需要把这些能力组织成从已有网格和已有骨骼出发的 Python 工作流。[换父级与参考姿势](../../../crates/zipzi-python/client/python/zipzi/values/organization.py) · [骨段规格](../../../crates/zipzi-python/client/python/zipzi/values/rig.py) · [蒙皮编辑](../../../crates/zipzi-python/client/python/zipzi/values/bindings.py)
 
 **建议与验收。** 刚性绑定接受一批网格、目标骨和明确的参考姿势。加权绑定接受候选骨链，计算绑定点并允许自动生成初始权重，可继续读回和局部修权。Slot 归属、替代画稿与绘制顺序应可显式指定；单纯改变几何父级时保留既有绘制关系。在已旋转或缩放的父骨下绑剑，比较绑定前后同一顶点的模型坐标；转动手腕后剑柄保持贴合。再绑定一束头发，弯曲发梢骨后检查发根、发梢位移和权重热图。批量修改在一个 Draft 内提交或撤销。
 
 ### P0 · World、Parent、Local 的一致编辑语义
 
-**问题。** 图像观察和 SDK 渲染用模型空间，骨骼键写局部贡献，蒙皮保存骨局部绑定点。Agent 容易把模型中的目标点、沿选定轴的位移和相对设置姿势的动画增量混用。Core 已有用于编辑的逆变换和旋转基底，可供 Editor 与 Python SDK 共用。[现有逆变换](../../crates/zipzi-core/src/skeleton/authoring.rs) · [Spine 坐标轴语义参考](https://esotericsoftware.com/spine-tools#Axes)
+**问题。** 图像观察和 SDK 渲染用模型空间，骨骼键写局部贡献，蒙皮保存骨局部绑定点。Agent 容易把模型中的目标点、沿选定轴的位移和相对设置姿势的动画增量混用。Core 已有用于编辑的逆变换和旋转基底，可供 Editor 与 Python SDK 共用。[现有逆变换](../../../crates/zipzi-core/src/skeleton/authoring.rs) · [Spine 坐标轴语义参考](https://esotericsoftware.com/spine-tools#Axes)
 
 **建议与验收。** 首期覆盖 FK 的位置和旋转。明确区分设置绝对目标和增量调整。World 使用与相机缩放无关的模型单位，Parent 沿父骨轴，Local 沿对象自身轴。写键时转换成已有原生通道。旋转前臂，让剑与前臂形成夹角，再分别测试世界目标、沿前臂移动和沿剑身移动。覆盖镜像、非均匀缩放，以及零缩放导致无法反算时的诊断。世界缩放、剪切和约束求解后的反向编辑另行定义。
 
 ### P0 · 在指定帧一次写入多骨姿势
 
-**问题。** `MotionCurveEditWriteBoneKey` 可写单骨单通道并保留同时间键的身份。制作“第 12 帧把手腕摆到这里”时，脚本仍需解世界姿势、拆 X/Y/旋转并准备轨道和键 ID。不同网格的局部变形还分别使用顶点偏移或影响偏移。[骨骼与网格写键接口](../../crates/zipzi-python/client/python/zipzi/values/motion.py)
+**问题。** `MotionCurveEditWriteBoneKey` 可写单骨单通道并保留同时间键的身份。制作“第 12 帧把手腕摆到这里”时，脚本仍需解世界姿势、拆 X/Y/旋转并准备轨道和键 ID。不同网格的局部变形还分别使用顶点偏移或影响偏移。[骨骼与网格写键接口](../../../crates/zipzi-python/client/python/zipzi/values/motion.py)
 
 **建议与验收。** 输入动作、局部帧、骨骼目标、空间和要写入的分量，由 SDK 转换、创建或复用轨道与键。同帧摆父骨和子骨时，用本批次更新后的父骨求解子骨。在上臂—前臂—手腕链中同时转父骨和指定手腕世界目标，交换输入顺序后结果应一致。随后只修手腕旋转，验证位置键、其他骨和已有键 ID；整批可一次撤销。
 
 ### P0 · Slot 附件键的局部编辑与两种换图方式
 
-**问题。** 动作修订脚本为改变一次切换就重建整段动作，并为大量轨道和键重新分配 ID。对象名也容易误导：`ObjectKind.ATTACHMENT` 查询工程打包附件；动画换图涉及 Slot、占位符、皮肤和最终网格。[对象查询](../../crates/zipzi-runtime/src/query.rs) · [Slot 与皮肤示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md)
+**问题。** 动作修订脚本为改变一次切换就重建整段动作，并为大量轨道和键重新分配 ID。对象名也容易误导：`ObjectKind.ATTACHMENT` 查询工程打包附件；动画换图涉及 Slot、占位符、皮肤和最终网格。[对象查询](../../../crates/zipzi-runtime/src/query.rs) · [Slot 与皮肤示例](../../../crates/zipzi-python/client/python/zipzi/docs/rig.md)
 
 **建议与验收。** 按动作、Slot 和时间写入或更新附件选择。明确“写入空选择以隐藏”和“删除关键帧、恢复前一键控制”的区别。先用一个脸部 Slot 在两个候选网格之间切换；再用两个剑 Slot 验证重叠。原工程第 8 帧两把剑均显示，第 9 帧只显示举起的剑。在副本将举剑起始键从第 8 帧移到第 9 帧，保存重开，逐帧核对结果及其他轨道和键的身份。
 
 ### P1 · 按动作局部帧求值、观察和诊断
 
-**问题。** 当前播放采样按全局时钟。实验中正时间采样需补偿首个 1/60 秒激活偏移；30 fps 循环动作还包含一个尾帧。第一次直接将 `idle.duration` 填为 3.33 秒，实际周期为约 3.3633 秒。这会影响临界帧的换图判断。[现行采样语义](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
+**问题。** 当前播放采样按全局时钟。实验中正时间采样需补偿首个 1/60 秒激活偏移；30 fps 循环动作还包含一个尾帧。第一次直接将 `idle.duration` 填为 3.33 秒，实际周期为约 3.3633 秒。这会影响临界帧的换图判断。[现行采样语义](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md)
 
 **建议与验收。** 给定动作和局部帧或局部秒数，在同一求值状态下读出骨姿势、Slot 占位符、活动皮肤解析出的最终网格、指定顶点位置，并可渲染。公开编辑时长、帧率和实际循环周期。测试首帧、附件切换前后、关键帧之间、循环边界及非循环末端。对照第 8、9 帧，SDK 状态、GPU 图像和 Editor 时间线须一致。
 
 ### P1 · 更名为 generate_mesh 并让自适应网格可发现、可应用
 
-**问题。** 现有生成器支持 Local 和具备相应 capability 的 Connected 主机。用真实 `hair_1` 的 alpha 已成功调用 `graded_poisson`、`simple_triangles`、`adaptive_quadtree`、`triangle_fractal` 和 `contour_paving`。当前 Python 调用接收通用 settings 字典，返回图像坐标系内的独立几何。要应用到 PSD mesh，用户还要处理 alpha 提取、坐标对齐和拓扑替换。此次规则网格来自脚本自己的行列求解器。[Python 入口](../../crates/zipzi-python/client/python/zipzi/_kernel.py) · [边缘布局、填充和坐标约定](../../crates/zipzi-sdk/src/adaptive_mesh/README.md)
+**问题。** 现有生成器支持 Local 和具备相应 capability 的 Connected 主机。用真实 `hair_1` 的 alpha 已成功调用 `graded_poisson`、`simple_triangles`、`adaptive_quadtree`、`triangle_fractal` 和 `contour_paving`。当前 Python 调用接收通用 settings 字典，返回图像坐标系内的独立几何。要应用到 PSD mesh，用户还要处理 alpha 提取、坐标对齐和拓扑替换。此次规则网格来自脚本自己的行列求解器。[Python 入口](../../../crates/zipzi-python/client/python/zipzi/_kernel.py) · [边缘布局、填充和坐标约定](../../../crates/zipzi-sdk/src/adaptive_mesh/README.md)
 
 **已定变更与验收。** 将 Python 公开方法更名为 `Runtime.generate_mesh()`，更新 `describe()`、参考文档、示例、调用方和测试。公开阶段、边缘布局、填充策略的合法选项，给出从选中图层取得 alpha、对齐预览和应用几何的示例。用发束比较两种候选拓扑并摆弯，检查轮廓覆盖、发梢截面和三角形拉伸；刚性剑刃也要能保留简单几何。Local 和 Connected 分别验证。原 Python 方法已移除，调用方改用新名。底层 capability 与 wire operation 均保留 `editor_mesh_generate`，已支持网格生成的宿主可继续使用。
 
@@ -133,7 +133,7 @@
 | --- | --- |
 | 普遍使用规则网格，生成算法选择由求解脚本的数据结构主导 | 先按部件的变形需求比较拓扑。用刚性剑、细长发束和会弯曲的袖子演示选择理由，用实际姿势检查轮廓与拉伸。 |
 | 大部分头发只跟随头骨，发根、发中、发梢缺少独立控制 | 在参考画面中辨认相对运动。为需要独立摆动的发束设置骨链，以转头和摆动发梢两个动作测试层级。 |
-| 20 个衣料网格主要使用一维渐变权重，缺少试摆与局部修权 | 自动绑权后做抬肩、弯肘和摆发梢测试，查看热图，采样锚点及邻近顶点，修权后重放同一姿势。[权重采样与拓扑诊断](../../crates/zipzi-python/client/python/zipzi/values/sampling.py) |
+| 20 个衣料网格主要使用一维渐变权重，缺少试摆与局部修权 | 自动绑权后做抬肩、弯肘和摆发梢测试，查看热图，采样锚点及邻近顶点，修权后重放同一姿势。[权重采样与拓扑诊断](../../../crates/zipzi-python/client/python/zipzi/values/sampling.py) |
 | 密集 Mesh Deform 同时补偿骨架、换图和匹配误差，局部贴图抖动 | 保存三个可对照的阶段：骨骼与 Slot、加入权重、加入局部变形。前两版先检查握点和固定点；最后为能指出具体用途的局部形变加键，并与关闭 Deform 的回放对照。 |
 | 全身均值掩盖局部缺陷，交付后才发现第 8 帧异常 | 放大看眼睛、手腕、剑柄、披风。比较相邻帧与插值帧，记录接触点漂移、可见性切换、三角形翻转和拉伸。保留 IoU、RGB 误差及表现最差的帧。 |
 | 重复导入 PSD；先密集拟合，后发现遮挡错误；局部修正触发全片重算 | 有现场观察需求时，在同一 Editor 会话导入、取图并分阶段提交。先核对关键姿势和显隐，再细化运动。局部修改先验证受影响部件和时间段，最终完整回放、保存重开并独立复建。 |

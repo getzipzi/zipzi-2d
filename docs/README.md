@@ -3,7 +3,7 @@
 - [Repository layout](../MONOREPO.md) and [licensing](../LICENSING.md)
 - [SDK boundaries](../MONOREPO.md#sdk-and-language-boundaries), [Python SDK](../crates/zipzi-python/README.md)
 - [Editor development](../crates/zipzi-editor/README.md) and [dependencies](../vendor/README.md#dependencies)
-- 从骨骼树或画布创建 IK、变换、路径和骨骼物理约束，在约束面板调整求解顺序，并在 Animation 编辑约束键。[骨骼约束的创建与编辑方案](plans/editor-skeletal-constraints.md)
+- 从骨骼树或画布创建 IK、变换、路径和骨骼物理约束，在约束面板调整求解顺序，并在 Animation 编辑约束键。[骨骼约束的创建与编辑方案](archive/plans/editor-skeletal-constraints.md)
 - [Test domains and CI](../tools/README.md#test-coverage)
 - [Source, wheel and app artifacts](../tools/README.md#local-distribution-artifacts)
 - [Versioning, Alpha releases and package publication preparation](RELEASING.md)

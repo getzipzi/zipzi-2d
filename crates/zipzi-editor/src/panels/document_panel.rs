@@ -117,7 +117,9 @@ impl DocumentPanel {
                 if let EditorCommand::Navigate(object) = &command {
                     let result =
                         owner.inspect_authoring_object(document, object.clone(), false, window, cx);
-                    if result.is_ok() {
+                    let clicked_constraint = self.kind == PanelKind::Constraints
+                        && object.kind == ObjectKind::RigConstraint;
+                    if result.is_ok() && !clicked_constraint {
                         let skin_content =
                             self.kind == PanelKind::Skins && object.kind != ObjectKind::Skin;
                         if skin_content && let Some(dock) = &owner.dock {
