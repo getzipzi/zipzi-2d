@@ -43,6 +43,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys)
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
+- [zipzi.values.MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
 - [zipzi.values.MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey)
 - [zipzi.values.MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys)
@@ -100,7 +101,11 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionRegistration](values-motion.md#zipzi-values-motionregistration)
 - [zipzi.values.MotionRetimeFixedEnd](values-motion.md#zipzi-values-motionretimefixedend)
 - [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
+- [zipzi.values.MotionSummary](values-motion.md#zipzi-values-motionsummary)
+- [zipzi.values.MotionTimeUnit](values-motion.md#zipzi-values-motiontimeunit)
 - [zipzi.values.MotionTrack](values-motion.md#zipzi-values-motiontrack)
+- [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind)
+- [zipzi.values.MotionTrackSummary](values-motion.md#zipzi-values-motiontracksummary)
 - [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 - [zipzi.values.MotionTrackTargetUnspecified](values-motion.md#zipzi-values-motiontracktargetunspecified)
 - [zipzi.values.MotionTrackTargetModel](values-motion.md#zipzi-values-motiontracktargetmodel)
@@ -614,7 +619,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -694,6 +699,27 @@ a track or key. A key already at this time keeps its identity.
 | `value` | `float \| None` | `null` (`None`) | Additive offset, or a multiplier on scale channels. None samples the current contribution. |
 
 Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
+
+<a id="zipzi-values-motioncurveeditwriteslotattachment"></a>
+
+## zipzi.values.MotionCurveEditWriteSlotAttachment
+
+```python
+class MotionCurveEditWriteSlotAttachment(MotionCurveEdit)
+```
+
+Select a Slot placeholder at clip-local seconds. None writes a hide key.
+An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `placeholder_id` | `str \| None` | `null` (`None`) |  |
+| `time` | `float` | Required |  |
+| `track_id` | `str \| None` | `null` (`None`) |  |
+| `key_id` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 
 <a id="zipzi-values-motioncurveeditwritemeshdeformkey"></a>
 
@@ -1698,6 +1724,42 @@ the outgoing interval of the preceding key, not to the endpoint identity.
 
 Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve), [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey)
 
+<a id="zipzi-values-motionsummary"></a>
+
+## zipzi.values.MotionSummary
+
+```python
+class MotionSummary(Value)
+```
+
+Clip metadata for discovery, in document order. Counts include skeletal tracks.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `duration` | `float` | Required |  |
+| `fps` | `float` | Required |  |
+| `looping` | `bool` | Required |  |
+| `loop_period` | `float \| None` | `null` (`None`) | Actual loop period including the final frame, in seconds. None for a one-shot clip. |
+| `track_count` | `int` | Required |  |
+| `event_count` | `int` | Required |  |
+
+<a id="zipzi-values-motiontimeunit"></a>
+
+## zipzi.values.MotionTimeUnit
+
+```python
+class MotionTimeUnit(StrEnum)
+```
+
+MotionTimeUnit choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `SECONDS` | `'seconds'` |  |
+| `FRAMES` | `'frames'` |  |
+
 <a id="zipzi-values-motiontrack"></a>
 
 ## zipzi.values.MotionTrack
@@ -1719,6 +1781,49 @@ Ordered motion curve targeting one channel, with persistent key identities.
 | `extensions` | `Mapping[str, object]` | Required | Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed. |
 
 Related: [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment), [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
+
+<a id="zipzi-values-motiontrackkind"></a>
+
+## zipzi.values.MotionTrackKind
+
+```python
+class MotionTrackKind(StrEnum)
+```
+
+MotionTrackKind choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `CURVE` | `'curve'` |  |
+| `SCALAR` | `'scalar'` |  |
+| `ATTACHMENT` | `'attachment'` |  |
+| `DRAW_ORDER` | `'draw_order'` |  |
+| `PHYSICS_RESET` | `'physics_reset'` |  |
+| `SEQUENCE` | `'sequence'` |  |
+| `MESH_DEFORM` | `'mesh_deform'` |  |
+| `SOURCE_DEFORM` | `'source_deform'` |  |
+
+<a id="zipzi-values-motiontracksummary"></a>
+
+## zipzi.values.MotionTrackSummary
+
+```python
+class MotionTrackSummary(Value)
+```
+
+Track identity and routing without key payloads.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `clip` | `str` | Required |  |
+| `kind` | `MotionTrackKind` | Required |  |
+| `target_id` | `str \| None` | `null` (`None`) | Stable target ID for a skeletal track with an owner, e.g. the Slot for an attachment. |
+| `curve_target` | `MotionTrackTarget \| None` | `null` (`None`) | Typed routing for an ordinary curve, including unresolved imported targets. |
+| `channel` | `Channel \| None` | `null` (`None`) | Authored channel of a skeletal scalar track. |
+| `key_count` | `int` | Required |  |
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind), [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 
 <a id="zipzi-values-motiontracktarget"></a>
 

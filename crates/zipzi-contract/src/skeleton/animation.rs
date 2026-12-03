@@ -102,6 +102,16 @@ pub struct AttachmentTrack {
     pub keys: Vec<AttachmentKey>,
 }
 
+impl AttachmentTrack {
+    /// Last authored selection at or before clip-local time, including an explicit hide.
+    pub fn key_at(&self, time: f32) -> Option<&AttachmentKey> {
+        self.keys
+            .partition_point(|k| k.time <= time)
+            .checked_sub(1)
+            .map(|i| &self.keys[i])
+    }
+}
+
 #[derive(
     Clone, Debug, PartialEq, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire,
 )]

@@ -471,31 +471,72 @@ impl ObservationInput {
                 asset_id: None,
             });
         }
-        let requested: PreviewValues = preview
-            .snapshot()
-            .parameters
-            .iter()
-            .map(|(id, value)| (id.clone(), *value))
-            .collect();
-        let mut frame = preview
+        let frame = preview
             .evaluate_observation(rig_pose.as_mut(), None)
             .map_err(|error| ObservationError {
                 code: "ANIMATION_EVALUATION".into(),
                 message: error.to_string(),
                 asset_id: None,
             })?;
-        zipzi_animation::apply_model_opacity(&mut frame, preview.snapshot().model_opacity)
-            .map_err(|error| ObservationError {
+        Self::capture_animation_frame(snapshot, frame, preview.snapshot(), quality, rig_pose)
+    }
+
+    /// Sample the clip from the captured document at an exact authoring time.
+    pub fn capture_clip(
+        snapshot: &SourcedSnapshot,
+        preview: &mut zipzi_animation::MotionEditingPreview,
+        clip: &str,
+        time: f32,
+        quality: bool,
+        bones: bool,
+    ) -> Result<Self, ObservationError> {
+        let evaluation_error = |e: zipzi_animation::AnimationError| ObservationError {
+            code: "ANIMATION_EVALUATION".into(),
+            message: e.to_string(),
+            asset_id: None,
+        };
+        if !preview.matches_document(snapshot.snapshot.document()) {
+            return Err(ObservationError {
+                code: "STALE_ANIMATION_PREVIEW".into(),
+                message: "Clip preview belongs to another content node".into(),
+                asset_id: None,
+            });
+        }
+        preview
+            .sample_elapsed(clip, time)
+            .map_err(evaluation_error)?;
+        let mut rig_pose = bones.then(EvaluatedRigPose::default);
+        let frame = preview
+            .evaluate_observation(rig_pose.as_mut(), None)
+            .map_err(evaluation_error)?;
+        Self::capture_animation_frame(snapshot, frame, preview.snapshot(), quality, rig_pose)
+    }
+
+    fn capture_animation_frame(
+        snapshot: &SourcedSnapshot,
+        mut frame: DrawableFrame,
+        animation: &MotionSnapshot,
+        quality: bool,
+        rig_pose: Option<EvaluatedRigPose>,
+    ) -> Result<Self, ObservationError> {
+        zipzi_animation::apply_model_opacity(&mut frame, animation.model_opacity).map_err(
+            |error| ObservationError {
                 code: "INVALID_MODEL_OPACITY".into(),
                 message: error.to_string(),
                 asset_id: None,
-            })?;
+            },
+        )?;
+        let requested = animation
+            .parameters
+            .iter()
+            .map(|(id, value)| (id.clone(), *value))
+            .collect();
         Self::capture_frame(
             snapshot,
             requested,
             frame,
             ObservationSource::Animation {
-                snapshot: Box::new(preview.snapshot().clone()),
+                snapshot: Box::new(animation.clone()),
             },
             quality,
             rig_pose,

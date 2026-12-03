@@ -29,6 +29,7 @@ Import from `zipzi.values.sampling` or `zipzi.values`; both expose the same clas
 - [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview)
 - [zipzi.values.ParameterActivation](values-sampling.md#zipzi-values-parameteractivation)
 - [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
+- [zipzi.values.SampleInputClip](values-sampling.md#zipzi-values-sampleinputclip)
 - [zipzi.values.SampleInputParameters](values-sampling.md#zipzi-values-sampleinputparameters)
 - [zipzi.values.SampleInputAnimation](values-sampling.md#zipzi-values-sampleinputanimation)
 - [zipzi.values.SampleRequest](values-sampling.md#zipzi-values-samplerequest)
@@ -391,7 +392,27 @@ class SampleInput(Value)
 
 SampleInput variants; inspect subclasses for constructors.
 
-Variants: [SampleInputParameters](values-sampling.md#zipzi-values-sampleinputparameters), [SampleInputAnimation](values-sampling.md#zipzi-values-sampleinputanimation)
+Variants: [SampleInputClip](values-sampling.md#zipzi-values-sampleinputclip), [SampleInputParameters](values-sampling.md#zipzi-values-sampleinputparameters), [SampleInputAnimation](values-sampling.md#zipzi-values-sampleinputanimation)
+
+<a id="zipzi-values-sampleinputclip"></a>
+
+## zipzi.values.SampleInputClip
+
+```python
+class SampleInputClip(SampleInput)
+```
+
+Sample one authored clip on its editing baseline without playback activation or fades.
+Fractional frames are supported. Looping clips wrap at duration + 1/fps and
+hold their last pose during the tail. One-shot clips hold their final pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `unit` | `motion.MotionTimeUnit` | Required |  |
+| `times` | `tuple[float, ...]` | Required |  |
+
+Related: [zipzi.values.MotionTimeUnit](values-motion.md#zipzi-values-motiontimeunit), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
 
 <a id="zipzi-values-sampleinputparameters"></a>
 

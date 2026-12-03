@@ -1,7 +1,7 @@
 //! Domain work consumes the exact captured source, with one pose per read quantum.
 use super::*;
 use std::io::Write;
-use zipzi_contract::kernel_tasks::{ExportFormat, SampleInput, SampleRequest};
+use zipzi_contract::kernel_tasks::{ExportFormat, MotionTimeUnit, SampleInput, SampleRequest};
 
 struct Bytes {
     data: Vec<u8>,
@@ -47,6 +47,15 @@ impl Write for Bytes {
 }
 fn validate(input: &SampleInput) -> Result<usize> {
     let count = match input {
+        SampleInput::Clip { times, .. } => {
+            if times.iter().any(|t| !t.is_finite() || *t < 0.) {
+                return Err(error(
+                    "INVALID_SAMPLES",
+                    "Expected finite nonnegative clip positions",
+                ));
+            }
+            times.len()
+        }
         SampleInput::Parameters { values } => {
             if values
                 .iter()
@@ -83,6 +92,70 @@ fn validate(input: &SampleInput) -> Result<usize> {
 }
 fn animation_error(e: zipzi_animation::AnimationError) -> zipzi_sdk::Status {
     error("ANIMATION_SAMPLE", &e.to_string())
+}
+
+fn clip_seconds(
+    document: &DocumentState,
+    id: &str,
+    unit: MotionTimeUnit,
+    position: f32,
+) -> Result<f32> {
+    let clip = document
+        .motion(id)
+        .ok_or_else(|| error("MISSING_MOTION", id))?;
+    let seconds = match unit {
+        MotionTimeUnit::Seconds => position,
+        MotionTimeUnit::Frames => position / clip.fps,
+    };
+    if seconds > 600. {
+        return Err(error(
+            "INVALID_SAMPLES",
+            "Clip sampling is limited to 600 seconds",
+        ));
+    }
+    Ok(seconds)
+}
+
+#[derive(serde::Serialize)]
+struct SampledSlot<'a> {
+    slot_id: &'a str,
+    placeholder_id: Option<&'a str>,
+    member_id: Option<&'a str>,
+    mesh_id: Option<&'a str>,
+}
+
+fn sampled_slots<'a>(
+    document: &'a DocumentState,
+    clip: &str,
+    time: f32,
+    members: &[Option<usize>],
+) -> Vec<SampledSlot<'a>> {
+    let Some(rig) = document.rig() else {
+        return Vec::new();
+    };
+    let overrides: HashMap<_, _> = document
+        .motion(clip)
+        .and_then(|c| c.skeletal.as_ref())
+        .into_iter()
+        .flat_map(|s| &s.channels.attachments)
+        .filter_map(|t| Some((t.slot.as_str(), t.key_at(time)?.placeholder_id.as_deref())))
+        .collect();
+    rig.slots
+        .iter()
+        .zip(members)
+        .map(|(slot, index)| {
+            let member = index.map(|i| &slot.members[i]);
+            SampledSlot {
+                slot_id: &slot.id,
+                placeholder_id: overrides
+                    .get(slot.id.as_str())
+                    .copied()
+                    .unwrap_or(slot.setup_placeholder_id.as_deref()),
+                member_id: member.map(|m| m.target_id()),
+                mesh_id: member.and_then(|m| m.mesh_id()),
+            }
+        })
+        .collect()
 }
 fn preview(
     source: &SourcedSnapshot,
@@ -172,6 +245,7 @@ impl Runtime {
         let mut output = Bytes::new(limit);
         let mut index = 0;
         let mut animation = None;
+        let mut clip_preview = None;
         let mut reference = None;
         self.request_read_steps(
             client,
@@ -231,6 +305,17 @@ impl Runtime {
                     .transpose()?;
                 let frame = if let Some(preview) = &mut animation {
                     seek(preview, &request.input, index, cancel)?;
+                    preview
+                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
+                        .map_err(animation_error)?
+                } else if let SampleInput::Clip { clip, times, unit } = &request.input {
+                    let doc = snapshot.snapshot.document();
+                    let seconds = clip_seconds(doc, clip, *unit, times[index])?;
+                    let preview = clip_preview
+                        .get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
+                    preview
+                        .sample_elapsed(clip, seconds)
+                        .map_err(animation_error)?;
                     preview
                         .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
                         .map_err(animation_error)?
@@ -298,7 +383,17 @@ impl Runtime {
                 output.raw(b",\"quality\":")?;
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
-                output.json(&animation.as_ref().map(|p| p.snapshot()))?;
+                let sampled = clip_preview.as_ref().map(|p| p.snapshot());
+                output.json(&animation.as_ref().map(|p| p.snapshot()).or(sampled))?;
+                if let (Some(pose), SampleInput::Clip { clip, .. }) = (sampled, &request.input) {
+                    output.raw(b",\"slots\":")?;
+                    output.json(&sampled_slots(
+                        snapshot.snapshot.document(),
+                        clip,
+                        pose.time,
+                        &frame.slot_members,
+                    ))?;
+                }
                 output.raw(b"}")?;
                 index += 1;
                 if index < count {
@@ -411,6 +506,7 @@ impl Runtime {
                 .saturating_add(view.width as usize * view.height as usize * 32);
             self.request_read(client, source, TaskBudget { workspace_bytes, result_bytes: limit }, move |snapshot, cancel| {
                 let mut animation = preview(&snapshot, &input)?;
+                let mut clip_preview = None;
                 check_animation_expansion(animation.as_ref(), workspace_bytes)?;
                 let mut observer = Observer::new(ObserverConfig { width: view.width, height: view.height }).map_err(observation_error)?;
                 let mut out = Bytes::new(limit);
@@ -419,6 +515,11 @@ impl Runtime {
                     let captured = if let Some(preview) = &mut animation {
                         seek(preview, &input, index, cancel)?;
                         ObservationInput::capture_motion(&snapshot, preview, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
+                    } else if let SampleInput::Clip { clip, times, unit } = &input {
+                        let doc = snapshot.snapshot.document();
+                        let seconds = clip_seconds(doc, clip, *unit, times[index])?;
+                        let raw = clip_preview.get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
+                        ObservationInput::capture_clip(&snapshot, raw, clip, seconds, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     } else {
                         let SampleInput::Parameters { values } = &input else { unreachable!() };
                         ObservationInput::capture_parameters(&snapshot, &values[index], request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
@@ -456,6 +557,10 @@ impl Runtime {
                     });
                     if let Some(preview) = &animation {
                         metadata["time"] = serde_json::json!(preview.snapshot().time);
+                    }
+                    if let Some(raw) = &clip_preview {
+                        metadata["time"] = serde_json::json!(raw.snapshot().time);
+                        metadata["motion_position"] = serde_json::json!(raw.snapshot().motion_positions[0]);
                     }
                     if let Some(topology) = &request.topology {
                         metadata["topology"] = serde_json::json!(topology);

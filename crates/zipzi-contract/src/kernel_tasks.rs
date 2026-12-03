@@ -13,6 +13,14 @@ pub struct ParameterActivation {
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SampleInput {
+    /// Sample one authored clip on its editing baseline without playback activation or fades.
+    /// Fractional frames are supported. Looping clips wrap at duration + 1/fps and
+    /// hold their last pose during the tail. One-shot clips hold their final pose.
+    Clip {
+        clip: String,
+        unit: MotionTimeUnit,
+        times: Vec<f32>,
+    },
     Parameters {
         values: Vec<crate::evaluation::PreviewValues>,
     },
@@ -38,6 +46,13 @@ pub enum SampleInput {
         #[serde(default)]
         stabilized_start: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionTimeUnit {
+    Seconds,
+    Frames,
 }
 /// Read full authored influences and evaluated positions of selected vertices in request order.
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]

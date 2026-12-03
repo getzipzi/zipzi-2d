@@ -59,3 +59,57 @@ and follows its selected path control, so switching a skin can change the path.
 
 To bend either sleeve at the elbow, give that mesh vertex weights.
 [Skinning and vertex weights](skinning.md) · [Rig value reference](reference/values-rig.md)
+
+## Read and edit Slot animation
+
+Discover clips with `QueryMotionSummaries` and tracks with `QueryMotionTracks`.
+These return metadata even for motions whose complete `MotionClip` exceeds a
+control response. A summary includes edit duration, fps, the loop period in
+seconds when looping, and the number of tracks and events. The following reads
+one Slot from a known clip, including switches on either end of the interval.
+
+```python
+source = session.source
+summary, = session.query(v.QueryMotionSummaries(clip=clip_id, offset=0, limit=1),
+                         source=source).records(v.MotionSummary)
+offset = 0
+while True:
+    page = session.query(v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.ATTACHMENT,
+                                             offset=offset, limit=64), source=source)
+    track = next((t for t in page.records(v.MotionTrackSummary) if t.target_id == slot_id), None)
+    offset = page.value["next_offset"]
+    if track is not None or offset is None:
+        break
+if track is not None:
+    page = session.query(v.QueryMotionKeys(clip=clip_id, track=track.id, start=8 / summary.fps,
+                                           end=9 / summary.fps, offset=0, limit=64), source=source)
+    for key in page.records(v.AttachmentKey):
+        print(key.id, key.time, key.placeholder_id)
+```
+
+Track pages follow stored order within the selected clip. Key pages follow stored
+time order and include all authored keys at equal timestamps. Offsets count
+filtered rows. Continue until `next_offset` is `None`. Each page takes 1–256
+records and shares the normal response byte limit. If a page exceeds the limit,
+reduce the page size. A single oversized key still exceeds the limit. Pass the
+original Published or Draft source on every page. After a stale-source error,
+restart the read at the new source.
+
+`QueryObjects` and `QueryCollection` retain complete motion and ordinary curve
+payloads. For skeletal tracks they return `MotionTrackSummary`. Both generic and
+scoped key reads return `MotionKey` for ordinary and scalar curves, and the
+native key type for timed tracks, such as `AttachmentKey` or `DeformKey`.
+
+```python
+with session.draft("Change expression") as draft:
+    draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditWriteSlotAttachment(
+        slot=slot_id, time=8 / summary.fps, placeholder_id=blink_placeholder)))
+```
+
+One Slot selects one placeholder at a time. Map open and closed eyes to two
+placeholders in the same Slot and skin for an exclusive switch. Use separate
+Slots for drawings that must overlap. Pass `placeholder_id=None` to hide a
+Slot. To restore the preceding key or setup selection, use
+`MotionCurveEditDeleteKeys` with its track and key IDs. To change the switch
+time while preserving identity, use `MotionCurveEditMoveKeys` with the same
+IDs, the new clip-local time and a point value of zero.

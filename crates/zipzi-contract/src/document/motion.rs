@@ -228,6 +228,15 @@ pub struct MotionClip {
 }
 
 impl MotionClip {
+    /// One playback cycle in seconds, including a looping clip's final held frame.
+    pub fn playback_period(&self) -> f32 {
+        if self.looping {
+            self.duration + 1. / self.fps
+        } else {
+            self.duration
+        }
+    }
+
     pub fn preview_events(&self) -> impl Iterator<Item = &MotionEvent> {
         self.events
             .iter()

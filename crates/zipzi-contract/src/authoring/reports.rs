@@ -8,6 +8,49 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
+
+/// Clip metadata for discovery, in document order. Counts include skeletal tracks.
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct MotionSummary {
+    pub id: String,
+    pub name: String,
+    pub duration: f32,
+    pub fps: f32,
+    pub looping: bool,
+    /// Actual loop period including the final frame, in seconds. None for a one-shot clip.
+    pub loop_period: Option<f32>,
+    pub track_count: usize,
+    pub event_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionTrackKind {
+    Curve,
+    Scalar,
+    Attachment,
+    DrawOrder,
+    PhysicsReset,
+    Sequence,
+    MeshDeform,
+    SourceDeform,
+}
+
+/// Track identity and routing without key payloads.
+#[derive(Debug, Serialize, Deserialize, ApiShape)]
+pub struct MotionTrackSummary {
+    pub id: String,
+    pub clip: String,
+    pub kind: MotionTrackKind,
+    /// Stable target ID for a skeletal track with an owner, e.g. the Slot for an attachment.
+    pub target_id: Option<String>,
+    /// Typed routing for an ordinary curve, including unresolved imported targets.
+    pub curve_target: Option<crate::document::MotionTrackTarget>,
+    /// Authored channel of a skeletal scalar track.
+    pub channel: Option<crate::skeleton::Channel>,
+    pub key_count: usize,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize, ApiShape)]
 pub struct AnimationRangeEvents {
     pub tail: Vec<MotionEvent>,

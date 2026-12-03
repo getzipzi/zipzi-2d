@@ -204,7 +204,7 @@ pub struct MotionPlaybackPosition {
     pub local_time: f32,
     /// SDK loop period in seconds, including the FPS tail.
     pub period: f32,
-    /// Canonical SDK loop index; exact seams belong to the preceding loop.
+    /// Cycle index. Playback assigns exact seams to the preceding loop. Explicit clip sampling starts the next cycle at its seam.
     pub loop_index: u64,
     /// Absolute preview-clock time at the start of this cycle.
     pub cycle_origin: f32,

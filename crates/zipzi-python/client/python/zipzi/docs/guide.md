@@ -232,6 +232,38 @@ zero shows the initial key. Compare curve values using each frame's
 `animation['motion_positions'][i]['local_time']`, not the requested time.
 This preserves the Editor playback behavior.
 
+For editing, `SampleInputClip` seeks directly in the named clip. Both
+`session.samples` and `session.observe` accept the same input and source.
+
+```python
+from zipzi.docs.recipes import read_all, observation_packets
+import json
+
+source = session.source
+pose = v.SampleInputClip(clip=clip_id, times=(8, 8.5, 9), unit=v.MotionTimeUnit.FRAMES)
+with session.samples(v.SampleRequest(input=pose, bones=v.BoneSelection(ids=(wrist_id,)),
+        skin_weights=v.SampleSkinWeights(mesh_id=sword_id, vertex_ids=(grip_vertex_id,))),
+        source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        for frame in json.loads(read_all(blob))["frames"]:
+            print(frame["animation"]["time"], frame["slots"], frame["bones"], frame["skin_weights"])
+with session.observe(pose, view, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        packets = observation_packets(read_all(blob))
+```
+
+Frames are zero-based. Fractional frames sample between keys. Use
+`v.MotionTimeUnit.SECONDS` for seconds. A request accepts 1–64 positions from
+zero through 600 seconds. A one-shot clip holds its final pose. A looping clip
+holds its final pose through the last frame, and time equal to its loop period
+samples the next cycle at zero. `animation.time` is the authored time sampled;
+`animation.motion_positions[0]` includes the local cursor, period and cycle.
+Each Slot row reports its placeholder, resolved member and mesh. A hide key
+clears all three. An unmapped placeholder can be selected with no member.
+The GPU header includes the same motion position.
+
 The `create_linear_motion` recipe shows all fields required for a real parameter
 track and clip, including fades and extension maps:
 

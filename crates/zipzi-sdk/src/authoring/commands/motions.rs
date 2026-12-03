@@ -127,6 +127,20 @@ impl Commands<'_> {
                     &key_id,
                     time,
                 )?,
+                E::WriteSlotAttachment {
+                    slot,
+                    placeholder_id,
+                    time,
+                    track_id,
+                    key_id,
+                } => workspace.write_slot_attachment(
+                    document,
+                    slot,
+                    placeholder_id,
+                    time,
+                    track_id,
+                    key_id,
+                )?,
                 E::WriteMeshDeformKey {
                     mesh,
                     vertex_id,

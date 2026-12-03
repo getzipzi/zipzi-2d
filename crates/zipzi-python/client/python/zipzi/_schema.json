@@ -11354,6 +11354,71 @@
           "rust_name": "WriteBoneKey"
         },
         {
+          "doc": "Select a Slot placeholder at clip-local seconds. None writes a hide key.\nAn existing key at this time keeps its ID. Omitted IDs are allocated on creation.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "placeholder_id",
+              "rust_name": "placeholder_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_slot_attachment",
+          "rust_name": "WriteSlotAttachment"
+        },
+        {
           "doc": "Write the XY contribution of a vertex in an ordinary Mesh. A key already\nat this time retains its identity and its offsets for other vertices.",
           "fields": [
             {
@@ -13397,6 +13462,111 @@
       "transparent": false,
       "tuple": false
     },
+    "MotionSummary": {
+      "doc": "Clip metadata for discovery, in document order. Counts include skeletal tracks.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "duration",
+          "rust_name": "duration",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "fps",
+          "rust_name": "fps",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "looping",
+          "rust_name": "looping",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Actual loop period including the final frame, in seconds. None for a one-shot clip.",
+          "name": "loop_period",
+          "rust_name": "loop_period",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "track_count",
+          "rust_name": "track_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "event_count",
+          "rust_name": "event_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::MotionSummary",
+      "transparent": false,
+      "tuple": false
+    },
+    "MotionTimeUnit": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_tasks::MotionTimeUnit",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "seconds",
+          "rust_name": "Seconds"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "frames",
+          "rust_name": "Frames"
+        }
+      ]
+    },
     "MotionTrack": {
       "doc": "Ordered motion curve targeting one channel, with persistent key identities.",
       "fields": [
@@ -13486,6 +13656,149 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::document::MotionTrack",
+      "transparent": false,
+      "tuple": false
+    },
+    "MotionTrackKind": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::reports::MotionTrackKind",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "curve",
+          "rust_name": "Curve"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "scalar",
+          "rust_name": "Scalar"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "attachment",
+          "rust_name": "Attachment"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "draw_order",
+          "rust_name": "DrawOrder"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "physics_reset",
+          "rust_name": "PhysicsReset"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "sequence",
+          "rust_name": "Sequence"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "mesh_deform",
+          "rust_name": "MeshDeform"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "source_deform",
+          "rust_name": "SourceDeform"
+        }
+      ]
+    },
+    "MotionTrackSummary": {
+      "doc": "Track identity and routing without key payloads.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "clip",
+          "rust_name": "clip",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "kind",
+          "rust_name": "kind",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionTrackKind"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Stable target ID for a skeletal track with an owner, e.g. the Slot for an attachment.",
+          "name": "target_id",
+          "rust_name": "target_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Typed routing for an ordinary curve, including unresolved imported targets.",
+          "name": "curve_target",
+          "rust_name": "curve_target",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionTrackTarget"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Authored channel of a skeletal scalar track.",
+          "name": "channel",
+          "rust_name": "channel",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Channel"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "key_count",
+          "rust_name": "key_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::reports::MotionTrackSummary",
       "transparent": false,
       "tuple": false
     },
@@ -20240,6 +20553,164 @@
           "rust_name": "Summary"
         },
         {
+          "doc": "Page lightweight MotionSummary records in document order, optionally for one clip ID.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_summaries",
+          "rust_name": "MotionSummaries"
+        },
+        {
+          "doc": "Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "kind",
+              "rust_name": "kind",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionTrackKind"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_tracks",
+          "rust_name": "MotionTracks"
+        },
+        {
+          "doc": "Page authored keys of one track in time order. Both optional bounds are inclusive\nclip-local seconds. Offset counts only matching keys. Reuse the original source.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "start",
+              "rust_name": "start",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "end",
+              "rust_name": "end",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_keys",
+          "rust_name": "MotionKeys"
+        },
+        {
           "doc": "Read a Mesh's Part, typed space parent and optional Slot without its geometry.",
           "fields": [
             {
@@ -22543,6 +23014,45 @@
       "name": "zipzi_contract::kernel_tasks::SampleInput",
       "tag": "kind",
       "variants": [
+        {
+          "doc": "Sample one authored clip on its editing baseline without playback activation or fades.\nFractional frames are supported. Looping clips wrap at duration + 1/fps and\nhold their last pose during the tail. One-shot clips hold their final pose.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionTimeUnit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "times",
+              "rust_name": "times",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "clip",
+          "rust_name": "Clip"
+        },
         {
           "fields": [
             {

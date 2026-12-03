@@ -289,7 +289,10 @@ class Session:
     ) -> Snapshot[r.Objects]: ...
     @overload
     def query(
-        self, query: v.QueryCollection, *, source: v.QuerySource | None = None
+        self,
+        query: v.QueryCollection | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys,
+        *,
+        source: v.QuerySource | None = None,
     ) -> Snapshot[r.Collection]: ...
     @overload
     def query(
@@ -596,7 +599,9 @@ class Draft:
     @overload
     def query(self, query: v.QueryObjects) -> Snapshot[r.Objects]: ...
     @overload
-    def query(self, query: v.QueryCollection) -> Snapshot[r.Collection]: ...
+    def query(
+        self, query: v.QueryCollection | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys
+    ) -> Snapshot[r.Collection]: ...
     @overload
     def query(self, query: v.QuerySummary) -> Snapshot[r.Summary]: ...
     @overload

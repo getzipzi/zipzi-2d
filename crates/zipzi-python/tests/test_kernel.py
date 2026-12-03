@@ -717,6 +717,166 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(channels(), keyed)
 
+    def test_motion_pages_and_local_slot_edits(self):
+        fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+            summary_query = v.QueryMotionSummaries(offset=0, limit=1)
+            summary, = session.query(summary_query).records(v.MotionSummary)
+            self.assertEqual(summary.name, 'shift')
+            clip = summary.id
+            tracks_query = v.QueryMotionTracks(clip=clip, offset=0, limit=256)
+            before = session.query(tracks_query)
+            tracks = before.records(v.MotionTrackSummary)
+            self.assertEqual(len(tracks), summary.track_count)
+            self.assertIn(v.MotionTrackKind.PHYSICS_RESET, {t.kind for t in tracks})
+            self.assertEqual(session.query(replace(summary_query, clip=clip)).records(v.MotionSummary), (summary,))
+            slots = session.query(v.QueryCollection(kind=v.ObjectKind.SLOT, offset=0, limit=16)).records(v.Slot)
+            slot = next(s for s in slots if s.setup_placeholder_id)
+            keys = [str(uuid4()) for _ in range(3)]
+
+            def write(time, placeholder, key_id=None):
+                return v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteSlotAttachment(
+                    slot=slot.id, time=time, key_id=key_id, placeholder_id=placeholder))
+
+            def delete(track_id, key_id):
+                return v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditDeleteKeys(value=(
+                    v.MotionKeyRef(track_id=track_id, key_id=key_id),)))
+
+            with session.draft() as draft:
+                draft.apply(write(1, None, keys[2]), write(0, slot.setup_placeholder_id, keys[0]),
+                            write(0.5, None, keys[1]))
+                track, = draft.query(replace(tracks_query, kind=v.MotionTrackKind.ATTACHMENT)).records(v.MotionTrackSummary)
+                self.assertEqual((track.clip, track.target_id, track.key_count), (clip, slot.id, 3))
+            with self.assertRaises(zipzi.SdkFailure) as stale:
+                session.query(tracks_query, source=before.source)
+            self.assertEqual(stale.exception.code, 'STALE_SOURCE')
+
+            # One time, both bounds inclusive. Changing the selection retains its ID.
+            key_query = v.QueryMotionKeys(clip=clip, track=track.id, start=0.5, end=0.5, offset=0, limit=1)
+            hidden, = session.query(key_query).records(v.AttachmentKey)
+            self.assertEqual((hidden.id, hidden.placeholder_id), (keys[1], None))
+            with session.draft() as draft:
+                draft.apply(write(0.5, slot.setup_placeholder_id, str(uuid4())))
+            shown, = session.query(key_query).records(v.AttachmentKey)
+            self.assertEqual(shown, replace(hidden, placeholder_id=slot.setup_placeholder_id))
+            for invalid, code in [(replace(key_query, start=1), 'INVALID_MOTION_TIME'),
+                                  (replace(key_query, track=str(uuid4())), 'MISSING_MOTION_TRACK'),
+                                  (replace(key_query, limit=257), 'RESOURCE_LIMIT')]:
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    session.query(invalid)
+                self.assertEqual(failure.exception.code, code)
+            self.assertEqual(session.query(replace(key_query, offset=10)).value,
+                             {'records': (), 'next_offset': None})
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(delete(track.id, keys[1]), write(0.5, str(uuid4())))
+            self.assertEqual(session.query(key_query).records(v.AttachmentKey), (shown,))
+
+            with session.draft() as draft:
+                draft.apply(delete(track.id, keys[1]))
+                self.assertEqual(draft.query(key_query).records(v.AttachmentKey), ())
+            session.undo()
+            path = Path(folder) / 'slot.zipzi'
+            with session.save(path) as job:
+                job.wait()
+            with session.open(path) as job:
+                job.wait()
+            all_keys = replace(key_query, start=None, end=None, limit=2)
+            page = session.query(all_keys)
+            self.assertEqual([k.id for k in page.records(v.AttachmentKey)], keys[:2])
+            last = session.query(replace(all_keys, offset=page.value['next_offset']), source=page.source)
+            self.assertEqual(last.value['next_offset'], None)
+            self.assertEqual([k.id for k in last.records(v.AttachmentKey)], keys[2:])
+            self.assertEqual(session.query(key_query).records(v.AttachmentKey), (shown,))
+            all_tracks = session.query(tracks_query).records(v.MotionTrackSummary)
+            self.assertEqual(tuple(t for t in all_tracks if t.id != track.id), tracks)
+            general = session.query(v.QueryCollection(kind=v.ObjectKind.MOTION_TRACK, offset=0, limit=256))
+            self.assertEqual({r['address']['id'] for r in general.value['records']}, {t.id for t in all_tracks})
+            general_keys = session.query(v.QueryCollection(kind=v.ObjectKind.MOTION_KEY, offset=0, limit=256))
+            self.assertEqual(len(general_keys.value['records']), sum(t.key_count for t in all_tracks))
+            direct = session.query(v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION_KEY, id=shown.id),)))
+            self.assertEqual(direct.records(v.AttachmentKey), (shown,))
+
+    def test_clip_frame_sampling_resolves_exclusive_slot_switches(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+            clip, = session.query(v.QueryCollection(kind=v.ObjectKind.MOTION, offset=0, limit=1)).records(v.MotionClip)
+            slots = session.query(v.QueryCollection(kind=v.ObjectKind.SLOT, offset=0, limit=16)).records(v.Slot)
+            slot = next(s for s in slots if s.setup_placeholder_id)
+            original, = slot.members
+            original_mesh, = session.query(v.QueryObjects(addresses=(
+                v.ObjectAddress(kind=v.ObjectKind.MESH, id=original.mesh_id),))).records(v.Mesh)
+            address = v.ObjectAddress(kind=v.ObjectKind.SLOT, id=slot.id)
+            with session.draft() as draft:
+                added, = draft.apply(v.CommandCreateMeshUnder(under=address, spec=v.MeshCreateSpec(
+                    name='Closed eyes', texture_asset_id=original_mesh.texture_asset_id.object_id,
+                    geometry=v.MeshGeometry(vertex_ids=original_mesh.vertex_ids, positions=original_mesh.base_positions,
+                                            uvs=original_mesh.uvs, triangles=original_mesh.triangles))))
+                alternate = added['created']
+                authored, = draft.query(v.QueryObjects(addresses=(address,))).records(v.Slot)
+                blink = next(p.id for p in authored.placeholders if p.id != slot.setup_placeholder_id)
+                draft.apply(v.CommandPutMotion(value=replace(clip, looping=False, fps=30)),
+                            v.CommandMotionCurve(clip=clip.id, edit=v.MotionCurveEditWriteSlotAttachment(
+                                slot=slot.id, time=9/30, placeholder_id=blink)),
+                            v.CommandMotionCurve(clip=clip.id, edit=v.MotionCurveEditWriteSlotAttachment(
+                                slot=slot.id, time=15/30, placeholder_id=None)))
+
+            def frames(times, unit):
+                sample = v.SampleInputClip(clip=clip.id, unit=unit, times=times)
+                with session.samples(v.SampleRequest(input=sample, bones=v.BoneSelection())) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        return json.loads(read_all(blob))['frames']
+
+            def selection(frame):
+                state = next(s for s in frame['slots'] if s['slot_id'] == slot.id)
+                visible = {d['id'] for d in frame['geometry']['drawables'] if d['visible']}
+                self.assertEqual(visible.intersection({original.mesh_id, alternate}),
+                                 {state['mesh_id']} if state['mesh_id'] else set())
+                self.assertEqual(state['member_id'], state['mesh_id'])
+                self.assertTrue(frame['bones'])
+                return state['placeholder_id'], state['mesh_id']
+
+            samples = frames((0, 8.5, 9, 14.5, 15, 60), v.MotionTimeUnit.FRAMES)
+            self.assertEqual([selection(f) for f in samples],
+                             [(slot.setup_placeholder_id, original.mesh_id)] * 2 + [(blink, alternate)] * 2 +
+                             [(None, None)] * 2)
+            self.assertEqual(samples[-1]['animation']['time'], clip.duration)
+            self.assertEqual(frames((0.3,), v.MotionTimeUnit.SECONDS)[0], samples[2])
+            if 'gpu_observation' in runtime.capabilities():
+                from zipzi.docs.recipes import observation_packets
+                pose = v.SampleInputClip(clip=clip.id, unit=v.MotionTimeUnit.FRAMES, times=(8.5, 9, 15))
+                view = v.ObservationView(width=64, height=64, roi=(-4, -4, 16, 4))
+                with session.observe(pose, view) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        packets = observation_packets(read_all(blob))
+                for (header, png), cpu in zip(packets, (samples[1], samples[2], samples[4]), strict=True):
+                    position = cpu['animation']['motion_positions'][0]
+                    self.assertEqual(header['motion_position']['motion_id'], position['motion_id'])
+                    self.assertEqual(header['motion_position']['loop_index'], position['loop_index'])
+                    for field in ('local_time', 'period', 'cycle_origin'):
+                        self.assertAlmostEqual(header['motion_position'][field], position[field], places=7)
+                    visible = {d['id'] for d in header['drawable_bounds'] if d['visible']}
+                    selected = selection(cpu)[1]
+                    self.assertEqual(visible.intersection({original.mesh_id, alternate}), {selected} if selected else set())
+                    self.assertTrue(png.startswith(b'\x89PNG'))
+            fresh, = session.query(v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip.id),))).records(v.MotionClip)
+            with session.draft() as draft:
+                draft.apply(v.CommandPutMotion(value=replace(fresh, looping=True)))
+            summary, = session.query(v.QueryMotionSummaries(clip=clip.id, offset=0, limit=1)).records(v.MotionSummary)
+            tail, seam = frames((summary.duration + 0.5/30, summary.loop_period), v.MotionTimeUnit.SECONDS)
+            self.assertEqual(selection(tail), (None, None))
+            self.assertEqual(selection(seam), (slot.setup_placeholder_id, original.mesh_id))
+            self.assertEqual(seam['animation']['motion_positions'][0]['loop_index'], 1)
+
     def test_constraint_keys_validate_physics_and_hold_ik_switches(self):
         import json
         from zipzi.docs.recipes import read_all

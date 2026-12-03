@@ -199,6 +199,9 @@ impl Protocol {
             "binary_blobs",
             "spatial_samples",
             "animation_samples",
+            "clip_samples",
+            "motion_track_queries",
+            "slot_attachment_keys",
             "project_export",
         ];
         if cfg!(feature = "gpu-observation") {

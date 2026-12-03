@@ -72,6 +72,9 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.Query](values-operations.md#zipzi-values-query)
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
+- [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries)
+- [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks)
+- [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
 - [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid)
 - [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget)
@@ -1063,7 +1066,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1090,6 +1093,65 @@ class QuerySummary(Query)
 ```
 
 Summary variant of Query.
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotionsummaries"></a>
+
+## zipzi.values.QueryMotionSummaries
+
+```python
+class QueryMotionSummaries(Query)
+```
+
+Page lightweight MotionSummary records in document order, optionally for one clip ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str \| None` | `null` (`None`) |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotiontracks"></a>
+
+## zipzi.values.QueryMotionTracks
+
+```python
+class QueryMotionTracks(Query)
+```
+
+Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `kind` | `motion.MotionTrackKind \| None` | `null` (`None`) |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotionkeys"></a>
+
+## zipzi.values.QueryMotionKeys
+
+```python
+class QueryMotionKeys(Query)
+```
+
+Page authored keys of one track in time order. Both optional bounds are inclusive
+clip-local seconds. Offset counts only matching keys. Reuse the original source.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `track` | `str` | Required |  |
+| `start` | `float \| None` | `null` (`None`) |  |
+| `end` | `float \| None` | `null` (`None`) |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 

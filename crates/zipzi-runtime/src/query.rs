@@ -1,5 +1,7 @@
 //! Bounded source-preserving reads of stable object identities.
+mod motion;
 use crate::types::error;
+use motion::QueryRecord;
 use serde::Serialize;
 use serde_json::{json, Value};
 use zipzi_contract::kernel::AssetRecord;
@@ -124,10 +126,10 @@ impl Record for SlotMember {
     }
 }
 
-fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn Record> + '_> {
+fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = QueryRecord<'_>> + '_> {
     macro_rules! iter {
         ($e:expr) => {
-            Box::new($e.map(|v| v as &dyn Record))
+            Box::new($e.map(|v| QueryRecord::Stored(v)))
         };
     }
     match kind {
@@ -197,14 +199,14 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
                 .filter_map(|id| s.binding(id))
                 .flat_map(|b| b.axes.iter())
                 .flat_map(|a| a.samples.iter())
-                .map(|v| v as &dyn Record)
+                .map(|v| QueryRecord::Stored(v))
                 .chain(
                     s.scene_binding_order()
                         .iter()
                         .filter_map(|id| s.scene_binding(id))
                         .flat_map(|b| b.axes.iter())
                         .flat_map(|a| a.samples.iter())
-                        .map(|v| v as &dyn Record),
+                        .map(|v| QueryRecord::Stored(v)),
                 )
                 .chain(
                     s.glue_order()
@@ -213,21 +215,21 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
                         .filter_map(|g| g.binding.as_ref())
                         .flat_map(|b| b.axes.iter())
                         .flat_map(|a| a.samples.iter())
-                        .map(|v| v as &dyn Record),
+                        .map(|v| QueryRecord::Stored(v)),
                 )
                 .chain(
                     s.blend_key_table_order()
                         .iter()
                         .filter_map(|id| s.blend_key_table(id))
                         .flat_map(|t| t.samples.iter())
-                        .map(|v| v as &dyn Record),
+                        .map(|v| QueryRecord::Stored(v)),
                 )
                 .chain(
                     s.blend_constraint_order()
                         .iter()
                         .filter_map(|id| s.blend_constraint(id))
                         .flat_map(|t| t.samples.iter())
-                        .map(|v| v as &dyn Record),
+                        .map(|v| QueryRecord::Stored(v)),
                 ),
         ),
         ObjectKind::GlueVertexPair => iter!(s
@@ -275,17 +277,17 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
             .iter()
             .flat_map(|v| v.entries.iter())
             .chain(s.motion_roots().iter())),
-        ObjectKind::MotionTrack => iter!(s
-            .motion_order()
-            .iter()
-            .filter_map(|id| s.motion(id))
-            .flat_map(|v| v.tracks.iter())),
-        ObjectKind::MotionKey => iter!(s
-            .motion_order()
-            .iter()
-            .filter_map(|id| s.motion(id))
-            .flat_map(|v| v.tracks.iter())
-            .flat_map(|v| v.keys())),
+        ObjectKind::MotionTrack => Box::new(motion::clips(s).flat_map(|clip| {
+            clip.all_tracks().map(|track| match track {
+                MotionTrackView::Curve(curve) => QueryRecord::Stored(curve),
+                _ => QueryRecord::Track(&clip.id, track),
+            })
+        })),
+        ObjectKind::MotionKey => Box::new(
+            motion::clips(s)
+                .flat_map(|clip| clip.all_tracks())
+                .flat_map(|t| motion::keys(t, None, None)),
+        ),
         ObjectKind::MotionEvent => iter!(s
             .motion_order()
             .iter()
@@ -329,6 +331,27 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = &dyn 
             .flat_map(|v| v.vertices.iter())),
     }
 }
+fn record_page<'a>(
+    records: impl Iterator<Item = QueryRecord<'a>>,
+    kind: ObjectKind,
+    offset: usize,
+    limit: usize,
+    remaining: &mut usize,
+) -> Result<Value, Status> {
+    if !(1..=256).contains(&limit) {
+        return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+    }
+    let mut iter = records.skip(offset);
+    let mut values = Vec::new();
+    for record in iter.by_ref().take(limit) {
+        values.push(
+            json!({"address":{"kind":kind,"id":record.id()},"value":record.value(remaining)?}),
+        );
+    }
+    let next = iter.next().map(|_| offset + values.len());
+    Ok(json!({"records":values,"next_offset":next}))
+}
+
 pub(crate) fn read(
     snapshot: &SourcedSnapshot,
     baseline: &DocumentState,
@@ -344,6 +367,63 @@ pub(crate) fn read(
         }
         Query::Summary => {
             json!({"id":s.id(),"setup":s.setup(),"meshes":s.mesh_order().len(),"parameters":s.parameter_order().len(),"assets":s.asset_order().len()})
+        }
+        Query::MotionSummaries {
+            clip,
+            offset,
+            limit,
+        } => {
+            let clips: Box<dyn Iterator<Item = &MotionClip>> = match clip {
+                Some(id) => Box::new(std::iter::once(motion::clip(s, &id)?)),
+                None => Box::new(motion::clips(s)),
+            };
+            record_page(
+                clips.map(QueryRecord::Summary),
+                ObjectKind::Motion,
+                offset,
+                limit,
+                &mut remaining,
+            )?
+        }
+        Query::MotionTracks {
+            clip,
+            kind,
+            offset,
+            limit,
+        } => record_page(
+            motion::tracks(motion::clip(s, &clip)?, kind),
+            ObjectKind::MotionTrack,
+            offset,
+            limit,
+            &mut remaining,
+        )?,
+        Query::MotionKeys {
+            clip,
+            track,
+            start,
+            end,
+            offset,
+            limit,
+        } => {
+            if start.into_iter().chain(end).any(|t| !t.is_finite())
+                || start.zip(end).is_some_and(|(a, b)| a > b)
+            {
+                return Err(error(
+                    "INVALID_MOTION_TIME",
+                    "Expected an ordered finite clip-local range",
+                ));
+            }
+            let track = motion::clip(s, &clip)?
+                .all_tracks()
+                .find(|t| t.id() == track)
+                .ok_or_else(|| error("MISSING_MOTION_TRACK", &track))?;
+            record_page(
+                motion::keys(track, start, end),
+                ObjectKind::MotionKey,
+                offset,
+                limit,
+                &mut remaining,
+            )?
         }
         Query::ObservationTextures { policy } => {
             let sources = zipzi_observe::planning::texture_sources(s)
@@ -514,19 +594,19 @@ pub(crate) fn read(
             let mut values = Vec::with_capacity(addresses.len());
             for address in addresses {
                 let record = match address.kind {
-                    ObjectKind::Bone => s.bone_record(&address.id).map(|r| r as &dyn Record),
-                    ObjectKind::Slot => s.slot(&address.id).map(|r| r as &dyn Record),
-                    ObjectKind::SkeletalConstraint => {
-                        s.skeletal_constraint(&address.id).map(|r| r as &dyn Record)
-                    }
-                    ObjectKind::Skin => s.skin_record(&address.id).map(|r| r as &dyn Record),
+                    ObjectKind::Bone => s.bone_record(&address.id).map(|r| QueryRecord::Stored(r)),
+                    ObjectKind::Slot => s.slot(&address.id).map(|r| QueryRecord::Stored(r)),
+                    ObjectKind::SkeletalConstraint => s
+                        .skeletal_constraint(&address.id)
+                        .map(|r| QueryRecord::Stored(r)),
+                    ObjectKind::Skin => s.skin_record(&address.id).map(|r| QueryRecord::Stored(r)),
                     ObjectKind::ControlShape => s
                         .slot_member(&address.id)
                         .map(|(_, m)| m)
                         .filter(|m| matches!(m, SlotMember::Control { .. }))
-                        .map(|r| r as &dyn Record),
+                        .map(|r| QueryRecord::Stored(r)),
                     ObjectKind::DrawOrderGroup => {
-                        s.drawing_group(&address.id).map(|r| r as &dyn Record)
+                        s.drawing_group(&address.id).map(|r| QueryRecord::Stored(r))
                     }
                     kind => records(s, kind).find(|r| r.id() == address.id),
                 }
@@ -544,26 +624,7 @@ pub(crate) fn read(
             kind,
             offset,
             limit,
-        } => {
-            if limit == 0 || limit > 256 {
-                return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
-            }
-            let mut iter = records(s, kind).skip(offset);
-            let mut values = vec![];
-            for record in iter.by_ref().take(limit) {
-                values.push(json!({"address":{"kind":kind,"id":record.id()},"value":record.value(&mut remaining)?}));
-            }
-            let next = if iter.next().is_some() {
-                Some(
-                    offset
-                        .checked_add(values.len())
-                        .ok_or_else(|| error("RESOURCE_LIMIT", "Page offset overflow"))?,
-                )
-            } else {
-                None
-            };
-            json!({"records":values,"next_offset":next})
-        }
+        } => record_page(records(s, kind), kind, offset, limit, &mut remaining)?,
     };
     Ok(json!({"source":snapshot.source,"content":snapshot.snapshot.content_id(),"value":value}))
 }

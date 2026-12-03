@@ -483,6 +483,38 @@ class QuerySummary(Query):
     _variant = 'summary'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionSummaries(Query):
+    """Page lightweight MotionSummary records in document order, optionally for one clip ID.
+    """
+    _variant = 'motion_summaries'
+    clip: str | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionTracks(Query):
+    """Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.
+    """
+    _variant = 'motion_tracks'
+    clip: str
+    kind: motion.MotionTrackKind | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionKeys(Query):
+    """Page authored keys of one track in time order. Both optional bounds are inclusive
+    clip-local seconds. Offset counts only matching keys. Reuse the original source.
+    """
+    _variant = 'motion_keys'
+    clip: str
+    track: str
+    start: float | None = None
+    end: float | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryMeshPlacement(Query):
     """Read a Mesh's Part, typed space parent and optional Slot without its geometry.
     """
@@ -640,9 +672,9 @@ __all__ = [
     'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
     'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshPlacement', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
+    'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents',
+    'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences',
+    'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings',
+    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]

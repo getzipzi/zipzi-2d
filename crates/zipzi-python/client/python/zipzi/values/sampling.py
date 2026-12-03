@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from .._value_codec import Value, default as _default
 from . import common as common
 from . import expressions as expressions
+from . import motion as motion
 from . import physics as physics
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -262,6 +263,17 @@ class SampleInput(Value):
     _type = 'SampleInput'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class SampleInputClip(SampleInput):
+    """Sample one authored clip on its editing baseline without playback activation or fades.
+    Fractional frames are supported. Looping clips wrap at duration + 1/fps and
+    hold their last pose during the tail. One-shot clips hold their final pose.
+    """
+    _variant = 'clip'
+    clip: str
+    unit: motion.MotionTimeUnit
+    times: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class SampleInputParameters(SampleInput):
     """Parameters variant of SampleInput.
     """
@@ -432,8 +444,8 @@ __all__ = [
     'ObservationTexturePlan', 'ObservationTexturePlanning', 'ObservationTexturePlanningReady', 'ObservationTexturePlanningInsufficientBudget',
     'ObservationTexturePolicy', 'ObservationTexturePolicyOriginal', 'ObservationTexturePolicyFitBudget', 'ObservationTextureSize',
     'ObservationTextureSource', 'ObservationTextureTarget', 'ObservationView', 'ParameterActivation',
-    'SampleInput', 'SampleInputParameters', 'SampleInputAnimation', 'SampleRequest',
-    'SampleSkinWeights', 'SpatialQuery', 'SpatialQueryBounds', 'SpatialQueryHits',
-    'SpatialQueryBoneBounds', 'SpatialQueryBoneConstraints', 'SpatialQueryBoneHits', 'TopologyOverlay',
-    'TopologyThresholds',
+    'SampleInput', 'SampleInputClip', 'SampleInputParameters', 'SampleInputAnimation',
+    'SampleRequest', 'SampleSkinWeights', 'SpatialQuery', 'SpatialQueryBounds',
+    'SpatialQueryHits', 'SpatialQueryBoneBounds', 'SpatialQueryBoneConstraints', 'SpatialQueryBoneHits',
+    'TopologyOverlay', 'TopologyThresholds',
 ]

@@ -232,6 +232,15 @@ pub enum MotionCurveEdit {
         /// Additive offset, or a multiplier on scale channels. None samples the current contribution.
         value: Option<f32>,
     },
+    /// Select a Slot placeholder at clip-local seconds. None writes a hide key.
+    /// An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
+    WriteSlotAttachment {
+        slot: String,
+        placeholder_id: Option<String>,
+        time: f32,
+        track_id: Option<String>,
+        key_id: Option<String>,
+    },
     /// Write the XY contribution of a vertex in an ordinary Mesh. A key already
     /// at this time retains its identity and its offsets for other vertices.
     WriteMeshDeformKey {

@@ -17,7 +17,7 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | Events | `session.subscribe()`, `session.events(cursor)` | Each reader keeps its own Version cursor and resubscribes after an event gap. |
 | Images and bulk transfer | `runtime.blob()`, `draft.replace_image_blob()`, `session.image_blob()`, `job.blob()` | Explicit owned handles transfer data in bounded binary chunks. |
 | Projects | `session.open/import_project/save/export` | Jobs capture a source and report their actual outcome. Supported imports are PSD, Model3 and Cubism. Exports target runtime packages or Cubism. |
-| Sampling and spatial queries | `session.samples()`, `SampleInputParameters`, `SampleInputAnimation` | Modeling and playback recipes can request spatial queries and mesh quality on frozen sources. Results include source identity. |
+| Sampling and spatial queries | `session.samples()`, `SampleInputParameters`, `SampleInputAnimation`, `SampleInputClip` | Modeling and playback recipes can request spatial queries and mesh quality on frozen sources. Results include source identity. |
 | Pose and vertex diagnostics | `session.samples()` | Sample evaluated bones, hits, constraints, per-vertex weights and deformation stages against a frozen source. |
 | Inspection helpers | `zipzi.inspection` | Frame fixed or moving targets, compare registered images and stable geometry, annotate vertices with weight pies and scan replay or parameter intervals with a sample budget. |
 | GPU observation | `session.observe()`, `ObservationView` | A GPU-capable host returns PNG packets and a texture report. Views support texture policy, topology and bone overlays, single-bone and whole-mesh weight surfaces, isolated targets, pixel attribution and quality metrics. |
@@ -31,6 +31,11 @@ stable vertex IDs. Local and Connected also advertise `editor_sdk_authoring` for
 posed displacement, Glue matching and painting, texture padding, parameter
 keyforms, bone creation, captured key paste and the related analysis queries.
 Query the current Draft to compare its candidate with its own publication baseline.
+
+Hosts advertising `motion_track_queries` provide paged clip summaries, track routing
+and time-ranged key records. `slot_attachment_keys` supports local selection and
+deletion in a Draft. `clip_samples` exposes clip-local frame and second sampling
+on CPU and on hosts advertising `gpu_observation`. [Slot animation](client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
 
 ## Manual UV mesh editing
 

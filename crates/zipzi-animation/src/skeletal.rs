@@ -480,10 +480,10 @@ impl SkeletalClip {
             .attachments
             .iter()
             .filter_map(|t| {
-                let i = at(&t.keys, time, |k| k.time)?;
+                let key = t.key_at(time)?;
                 Some(SlotSelection {
                     slot_id: &t.slot,
-                    placeholder_id: t.keys[i].placeholder_id.as_deref(),
+                    placeholder_id: key.placeholder_id.as_deref(),
                 })
             })
             .collect();

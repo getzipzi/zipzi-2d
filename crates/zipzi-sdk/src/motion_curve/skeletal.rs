@@ -80,6 +80,62 @@ pub(super) fn set_bone_interpolation(
 }
 
 impl CurveWorkspace {
+    pub(crate) fn write_slot_attachment(
+        &mut self,
+        document: &DocumentBuilder,
+        slot: String,
+        placeholder_id: Option<String>,
+        time: f32,
+        track_id: Option<String>,
+        key_id: Option<String>,
+    ) -> Result<(), Status> {
+        use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack};
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            let owner = document
+                .slot(&slot)
+                .ok_or_else(|| error("MISSING_SLOT", &slot))?;
+            if let Some(id) = &placeholder_id {
+                if !owner.placeholders.iter().any(|p| p.id == *id) {
+                    return Err(error("MISSING_SLOT_PLACEHOLDER", id));
+                }
+            }
+            if document.editor_state().get(&slot).locked {
+                return Err(error("OBJECT_LOCKED", &slot));
+            }
+            let tracks = &mut authored_channels(document, &clip.id, &mut clip.skeletal).attachments;
+            let track = match tracks.iter().position(|t| t.slot == slot) {
+                Some(index) => &mut tracks[index],
+                None => tracks.push_mut(AttachmentTrack {
+                    id: track_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                    slot,
+                    keys: Vec::new(),
+                }),
+            };
+            let i = track.keys.partition_point(|k| k.time < time);
+            if track.keys.get(i + 1).is_some_and(|k| k.time == time) {
+                return Err(collision(
+                    &track.id,
+                    &track.keys[i].id,
+                    &track.keys[i + 1].id,
+                ));
+            }
+            if let Some(key) = track.keys.get_mut(i).filter(|k| k.time == time) {
+                key.placeholder_id = placeholder_id;
+            } else {
+                track.keys.insert(
+                    i,
+                    AttachmentKey {
+                        id: key_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                        time,
+                        placeholder_id,
+                    },
+                );
+            }
+            Ok(())
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_bone_key(
         &mut self,
@@ -384,6 +440,18 @@ fn insert_bone_key(
     }
     segments.insert(index, incoming);
     Ok(())
+}
+
+/// The workspace discards the candidate on any missing reference.
+pub(super) fn delete_timed_keys(
+    keys: &mut Vec<impl SkeletalTimedKey>,
+    mut removed: HashSet<&str>,
+) -> Result<bool, Status> {
+    keys.retain(|key| !removed.remove(key.id()));
+    if let Some(missing) = removed.into_iter().next() {
+        return Err(error("MISSING_MOTION_KEY", missing));
+    }
+    Ok(keys.is_empty())
 }
 
 pub(super) fn delete_bone_keys(

@@ -597,17 +597,15 @@ impl CurveWorkspace {
                         .as_mut()
                         .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
                     let channels = Arc::make_mut(&mut skeletal.channels);
-                    if let Some((target, track)) =
+                    if let Some(i) = channels.attachments.iter().position(|t| t.id == id) {
+                        let track = &mut channels.attachments[i];
+                        if skeletal::delete_timed_keys(&mut track.keys, removed)? {
+                            channels.attachments.remove(i);
+                        }
+                    } else if let Some((target, track)) =
                         channels.physics_resets.iter_mut().find(|(_, t)| t.id == id)
                     {
-                        if let Some(key) = removed
-                            .iter()
-                            .find(|key| !track.keys.iter().any(|k| k.id == **key))
-                        {
-                            return Err(error("MISSING_MOTION_KEY", key));
-                        }
-                        track.keys.retain(|k| !removed.contains(k.id.as_str()));
-                        if track.keys.is_empty() {
+                        if skeletal::delete_timed_keys(&mut track.keys, removed)? {
                             let target = target.clone();
                             channels.physics_resets.remove(&target);
                         }

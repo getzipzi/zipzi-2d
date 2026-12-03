@@ -9,11 +9,7 @@ pub fn canonical_motion_seek_time(
     loop_index: u64,
     local: f32,
 ) -> Result<f32, crate::AnimationError> {
-    let period = if clip.looping {
-        clip.duration + 1. / clip.fps
-    } else {
-        clip.duration
-    };
+    let period = clip.playback_period();
     if !local.is_finite() || local < 0. || local > period || (!clip.looping && loop_index != 0) {
         return Err(crate::AnimationError::InvalidTime);
     }

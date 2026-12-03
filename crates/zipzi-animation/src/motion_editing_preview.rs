@@ -72,6 +72,10 @@ impl MotionEditingPreview {
         &self.snapshot
     }
 
+    pub fn matches_document(&self, document: &DocumentState) -> bool {
+        self.document.content_id() == document.content_id()
+    }
+
     /// Read the raw clip's parameters for an authoring calculation that only
     /// needs the parameter-driven shape.
     pub fn sample_parameters(
@@ -105,6 +109,38 @@ impl MotionEditingPreview {
             })
             .transpose()?;
         self.sample_clip(clip, time)
+    }
+
+    /// Seek directly on the authored clip. A loop repeats on a half-open cycle
+    /// and holds its last authored frame in the FPS tail.
+    pub fn sample_elapsed(
+        &mut self,
+        id: &str,
+        seconds: f32,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        if !seconds.is_finite() || seconds < 0. {
+            return Err(AnimationError::InvalidTime);
+        }
+        let document = self.document.clone();
+        let clip = document
+            .motion(id)
+            .ok_or_else(|| AnimationError::MissingMotion(id.into()))?;
+        let period = clip.playback_period();
+        let (cycle, local) = if clip.looping && period > 0. {
+            (
+                (f64::from(seconds) / f64::from(period)).floor() as u64,
+                seconds % period,
+            )
+        } else {
+            (0, seconds.min(clip.duration))
+        };
+        self.sample_clip(Some(clip), local.min(clip.duration))?;
+        let position = &mut self.snapshot.motion_positions[0];
+        position.local_time = local;
+        position.period = period;
+        position.loop_index = cycle;
+        position.cycle_origin = (cycle as f64 * f64::from(period)) as f32;
+        Ok(&self.snapshot)
     }
 
     /// Sample a validated clip overlay against this preview's immutable model.
@@ -217,7 +253,7 @@ impl MotionEditingPreview {
     }
 
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_geometry(None)
+        self.evaluate_geometry(None, false, None)
     }
 
     pub fn evaluate_drawables_with_pose(
@@ -227,13 +263,24 @@ impl MotionEditingPreview {
             paths: Some(Vec::new()),
             ..Default::default()
         };
-        let frame = self.evaluate_geometry(Some(&mut pose))?;
+        let frame = self.evaluate_geometry(Some(&mut pose), false, None)?;
         Ok((frame, pose))
+    }
+
+    /// Capture the authored pose, including hidden geometry for vertex inspection.
+    pub fn evaluate_observation(
+        &self,
+        capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
+        trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+    ) -> Result<DrawableFrame, AnimationError> {
+        self.evaluate_geometry(capture, true, trace)
     }
 
     fn evaluate_geometry(
         &self,
         capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
+        include_hidden: bool,
+        trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
         let mut workspace = self
             .geometry
@@ -261,7 +308,16 @@ impl MotionEditingPreview {
             .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
-        let status = if let Some(capture) = capture {
+        let status = if include_hidden {
+            evaluator.evaluate_observation_pose(
+                &self.document,
+                values,
+                &mut frame,
+                pose,
+                capture,
+                trace,
+            )
+        } else if let Some(capture) = capture {
             evaluator.evaluate_rig_with_pose(&self.document, values, pose, &mut frame, capture)
         } else {
             evaluator.evaluate_rig(&self.document, values, pose, &mut frame)

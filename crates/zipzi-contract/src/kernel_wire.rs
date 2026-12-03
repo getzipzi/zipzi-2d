@@ -78,6 +78,29 @@ pub enum Query {
         target: CollectionTarget,
     },
     Summary,
+    /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
+    MotionSummaries {
+        clip: Option<String>,
+        offset: usize,
+        limit: usize,
+    },
+    /// Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.
+    MotionTracks {
+        clip: String,
+        kind: Option<crate::authoring::reports::MotionTrackKind>,
+        offset: usize,
+        limit: usize,
+    },
+    /// Page authored keys of one track in time order. Both optional bounds are inclusive
+    /// clip-local seconds. Offset counts only matching keys. Reuse the original source.
+    MotionKeys {
+        clip: String,
+        track: String,
+        start: Option<f32>,
+        end: Option<f32>,
+        offset: usize,
+        limit: usize,
+    },
     /// Read a Mesh's Part, typed space parent and optional Slot without its geometry.
     MeshPlacement {
         mesh: String,
