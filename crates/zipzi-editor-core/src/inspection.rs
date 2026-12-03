@@ -102,6 +102,23 @@ impl Editor {
             source,
         })
     }
+    /// Timeline highlights never change the objects used by canvas handles or commands.
+    pub fn timeline_highlighted_objects(&self) -> std::collections::BTreeSet<ObjectRef> {
+        if self.editing_context() != Some(EditingContext::Animation)
+            || self.animation().is_none_or(|a| a.inspected.is_some())
+        {
+            return Default::default();
+        }
+        let (Some(view), Some(projection)) = (self.timeline_view(), self.timeline_projection())
+        else {
+            return Default::default();
+        };
+        view.keys
+            .iter()
+            .filter_map(|key| projection.tracks.get(&key.track_id)?.channel.object())
+            .collect()
+    }
+
     pub fn workspace_selection(&self) -> &[ObjectRef] {
         if self.editing_context() == Some(EditingContext::Animation) {
             self.animation()
@@ -128,6 +145,7 @@ impl Editor {
         );
         self.cancel_animation_weight_stroke();
         let session = self.active_session_mut().unwrap();
+        session.animation.playback.inspected_field = None;
         let tools = &mut session.animation.weight_tools;
         if session.animation.playback.canvas_tool == crate::AnimationCanvasTool::Weights {
             if let Some(object) = objects.last() {
@@ -140,7 +158,6 @@ impl Editor {
                     );
                     session.animation.playback.selected_objects =
                         vec![mesh.clone(), object.clone()];
-                    session.animation.playback.pose_selection = Some(mesh.clone());
                     session.animation.playback.inspected = Some(mesh);
                     return Ok(());
                 }
@@ -150,14 +167,18 @@ impl Editor {
             }
         }
         let playback = &mut session.animation.playback;
-        playback.pose_selection = objects.last().cloned();
-        playback.inspected = playback.pose_selection.clone();
+        playback.inspected = objects.last().cloned();
         playback.selected_objects = objects;
         Ok(())
     }
 
     pub fn inspect_timeline_selection(&mut self, document: DocumentId) -> anyhow::Result<()> {
         self.ensure_animation_target(document)?;
+        self.active_session_mut()
+            .unwrap()
+            .animation
+            .playback
+            .inspected_field = None;
         self.active_session_mut()
             .unwrap()
             .animation
@@ -184,7 +205,69 @@ impl Editor {
             .unwrap()
             .animation
             .playback
+            .inspected_field = None;
+        self.active_session_mut()
+            .unwrap()
+            .animation
+            .playback
             .inspected = Some(object);
+        Ok(())
+    }
+    pub fn inspect_timeline_row(
+        &mut self,
+        document: DocumentId,
+        row: &TimelineRowId,
+    ) -> anyhow::Result<()> {
+        self.ensure_animation_target(document)?;
+        let projection = self
+            .timeline_projection()
+            .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
+        let channel = projection
+            .rows
+            .iter()
+            .find(|r| &r.id == row)
+            .and_then(|r| r.channel.clone());
+        let object = match row {
+            TimelineRowId::Object(object) => Some(object.clone()),
+            _ => channel.as_ref().and_then(|c| c.object()),
+        };
+        if let Some(object) = object {
+            if object.kind == ObjectKind::Parameter {
+                self.inspect_animation_resource(document, object)?;
+            } else {
+                self.select_workspace_objects(document, vec![object])?;
+            }
+            self.active_session_mut()
+                .unwrap()
+                .animation
+                .playback
+                .inspected_field = channel;
+        } else {
+            self.inspect_timeline_selection(document)?;
+        }
+        Ok(())
+    }
+    pub fn locate_timeline_key(
+        &mut self,
+        document: DocumentId,
+        key: &TimelineKeyRef,
+    ) -> anyhow::Result<()> {
+        self.ensure_animation_target(document)?;
+        let p = self
+            .timeline_projection()
+            .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
+        let time = p
+            .key(key)
+            .ok_or_else(|| anyhow::anyhow!("Missing key"))?
+            .time;
+        let channel = p.tracks[&key.track_id].channel.clone();
+        self.seek_timeline(document, time as f32)?;
+        let a = &mut self.active_session_mut().unwrap().animation.playback;
+        if let Some(object) = channel.object().filter(|o| o.kind != ObjectKind::Parameter) {
+            a.selected_objects = vec![object];
+        }
+        a.inspected = None;
+        a.inspected_field = Some(channel);
         Ok(())
     }
     /// Generic inspection never invokes a resource's activation or playback action.

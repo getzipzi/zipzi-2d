@@ -28,7 +28,6 @@ impl Timeline {
         let view = owner.read(cx);
         let projection = view.editor.timeline_projection()?;
         let state = view.editor.timeline_view()?;
-        let time = view.editor.animation()?.edit_time as f64;
         match field {
             Field::RetimeDuration => {
                 let selection = self.retime_baseline(cx)?;
@@ -48,20 +47,13 @@ impl Timeline {
             }
             Field::RowValue(id) => {
                 let row = projection.rows.iter().find(|row| &row.id == id)?;
-                let selected_key = state
-                    .keys
-                    .iter()
-                    .find(|key| {
-                        row.keys.contains(key)
-                            && projection.key(key).is_some_and(|key| key.time == time)
-                    })
-                    .cloned();
-                Some(TimelineCommand::WriteValue {
-                    channel: row.channel.clone()?,
-                    track_id: row.track_id.clone(),
-                    selected_key,
-                    value: 0.,
-                })
+                view.editor
+                    .motion_field_command_for_track(
+                        row.channel.as_ref()?,
+                        row.track_id.as_deref(),
+                        Some(0.),
+                    )
+                    .ok()
             }
         }
     }

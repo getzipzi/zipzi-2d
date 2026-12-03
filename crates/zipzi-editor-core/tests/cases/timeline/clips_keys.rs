@@ -93,8 +93,7 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
         .iter()
         .find(|row| row.id == TimelineRowId::Parameters)
         .unwrap();
-    assert_eq!(root.summary.len(), 3);
-    assert_eq!(root.summary[0].keys.len(), 2); // Exact duplicate times, two tracks.
+    assert!(root.summary.is_empty()); // Parameters is an expansion group, with no aggregate keys.
     let collapsed = e.timeline_view().unwrap().collapsed.clone();
     e.update_timeline_view(d, |view| view.search = "paramy".into())?;
     assert!(

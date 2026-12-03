@@ -252,6 +252,10 @@ impl EditorView {
                                     .unwrap()
                                     .selection;
                                 self.editor.select_motion(document, selection)?;
+                                self.editor.set_animation_preview_mode(
+                                    document,
+                                    zipzi_editor_core::AnimationPreviewMode::Editing,
+                                )?;
                             }
                             ObjectKind::Expression => {
                                 self.editor.select_expression(document, object.id.clone())?

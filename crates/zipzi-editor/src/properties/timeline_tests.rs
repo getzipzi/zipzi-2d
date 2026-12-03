@@ -25,6 +25,9 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
     let row = zipzi_editor_core::TimelineRowId::Channel(
         zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.id.clone()),
     );
+    editor
+        .set_animation_canvas_tool(document, zipzi_editor_core::AnimationCanvasTool::Vertices)
+        .unwrap();
     let vertex = mesh.vertex_ids[1];
     editor.seek_timeline(document, 0.5).unwrap();
     editor
@@ -139,7 +142,6 @@ fn interval_form_preserves_mixed_fields_and_previews_integer_n_and_explicit_hand
     };
     let (mut editor, _assets) = fixture();
     let key = select_key(&mut editor);
-    let d = editor.active_id().unwrap();
     let apply = |editor: &mut Editor, spec: PropertySpec, value: PropertyValue| {
         let target = target(editor).unwrap();
         let mut form = PropertyForm::default();

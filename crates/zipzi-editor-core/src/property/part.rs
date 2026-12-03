@@ -47,6 +47,14 @@ pub const OFFSCREEN_ID: PropertySpec =
         .readonly();
 pub const COMPOSITE_VISIBLE: PropertySpec =
     offscreen_field("composite_visible", "offscreen.enabled", PropertyType::Bool);
+pub const MOTION_OPACITY: PropertySpec = PropertySpec::new(
+    ObjectKind::Part,
+    "motion_opacity",
+    "motion_opacity",
+    PropertyType::Float,
+)
+.range(0., 1., 0.01)
+.timeline_preview();
 pub const OPACITY: PropertySpec = offscreen_field(
     "offscreen_opacity",
     "offscreen.opacity",

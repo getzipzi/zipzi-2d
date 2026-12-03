@@ -78,7 +78,7 @@ pub struct PropertiesPanel {
 struct PropertySnapshot {
     target: PropertyTarget,
     model_generation: u64,
-    sample_time: Option<u32>,
+    sample_time: Option<(u32, u64)>,
     modeling_pose: Option<u64>,
     animation_pose: Option<zipzi_editor_core::TimelineCandidateIdentity>,
 }
@@ -360,6 +360,9 @@ impl PropertiesPanel {
             } => {
                 Some(SharedString::from(format!("binding-{}-{}", control.key(), object.id)).into())
             }
+            Row::Driver(object, _) => {
+                Some(SharedString::from(format!("motion-driver-{}", object.id)).into())
+            }
             Row::BindingNavigate { object, .. } => {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
@@ -467,6 +470,23 @@ impl PropertiesPanel {
                 control,
                 label,
             } => self.binding_action(object, *control, label, cx),
+            Row::Driver(object, label) => {
+                let owner = self.owner.clone();
+                let object = object.clone();
+                Button::new(SharedString::from(format!("motion-driver-{}", object.id)))
+                    .xsmall()
+                    .label(label.clone())
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |v, cx| {
+                            if let Some(doc) = v.editor.active_id() {
+                                let result =
+                                    v.editor.inspect_animation_resource(doc, object.clone());
+                                v.complete_edit(result, cx);
+                            }
+                        });
+                    })
+                    .into_any_element()
+            }
             Row::BindingNavigate { object, label } => self.binding_action(
                 object,
                 crate::authoring::binding::Control::Inspect,
@@ -487,7 +507,21 @@ impl PropertiesPanel {
             Row::Field(id) if id.object_kind() == zipzi_editor_core::ObjectKind::Slot => {
                 self.render_inline_field(*id, window, cx)
             }
-            Row::Field(id) => self.render_field(*id, window, cx),
+            Row::Field(id) => {
+                let focused = self
+                    .rows_key
+                    .as_ref()
+                    .is_some_and(|rows| rows.focused_field == Some(*id));
+                let field = self.render_field(*id, window, cx);
+                if focused {
+                    div()
+                        .bg(cx.theme().primary.opacity(0.15))
+                        .child(field)
+                        .into_any_element()
+                } else {
+                    field
+                }
+            }
             Row::Detail(row) => details::render(row, cx),
             Row::Group {
                 key,

@@ -141,10 +141,39 @@ impl Editor {
             return out;
         }
         if animation.canvas_tool == AnimationCanvasTool::Vertices {
-            if let (Some(scene), Some(object)) = (&geometry.meshes, &animation.pose_selection) {
+            if let (Some(scene), Some(object)) = (&geometry.meshes, animation.canvas_object()) {
                 self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
             }
         } else {
+            if let (Some(scene), Some(object)) = (&geometry.meshes, animation.canvas_object()) {
+                if object.kind == ObjectKind::Mesh {
+                    self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
+                }
+                if let Some(control) = scene.control(&object.id) {
+                    let points = control
+                        .points
+                        .iter()
+                        .map(|p| transform.to_viewport(*p))
+                        .collect::<Vec<_>>();
+                    let mut lines = control
+                        .edges
+                        .iter()
+                        .filter_map(|&(a, b)| Some((*points.get(a)?, *points.get(b)?)))
+                        .collect::<Vec<_>>();
+                    if let Some(gizmo) = scene.deformer_gizmo(control, *transform)
+                        && control.kind == crate::picking::ControlKind::Rotation
+                    {
+                        lines.extend(gizmo.outline.iter().copied());
+                    }
+                    out.deformers.push(OverlayDeformer {
+                        kind: control.kind,
+                        selected: true,
+                        hovered: false,
+                        outline_only: false,
+                        lines,
+                    });
+                }
+            }
             let hovered = viewport
                 .animation_bone_hover
                 .as_ref()
@@ -156,7 +185,7 @@ impl Editor {
                 });
             for bone in &geometry.skeleton.bones {
                 if states.state(&bone.object).visible() {
-                    let selected = animation.pose_selection.as_ref() == Some(&bone.object);
+                    let selected = animation.canvas_object() == Some(&bone.object);
                     out.bones.push(bone.overlay(
                         *transform,
                         selected,
@@ -193,7 +222,7 @@ impl Editor {
             let clip = document.motion_definition(&projection.clip_id);
             let name = clip.as_ref().map_or("Motion", |m| m.name.as_str());
             let view = self.timeline_view().unwrap();
-            let explicit_time = animation.pose_selection.as_ref().is_some_and(|object| {
+            let explicit_time = animation.canvas_object().is_some_and(|object| {
                 view.keys.iter().any(|key| {
                     let Some(track) = projection.tracks.get(&key.track_id) else {
                         return false;
@@ -226,8 +255,7 @@ impl Editor {
                 });
             let frame = f64::from(time) * f64::from(projection.fps);
             let selection = animation
-                .pose_selection
-                .as_ref()
+                .canvas_object()
                 .map(|object| {
                     let handle = self.pose_drag.as_ref().map_or_else(
                         || {
@@ -275,7 +303,7 @@ impl Editor {
             let (geometry, transform) = self.current_pose_geometry(binding)?;
             let frame = self.viewport_presentation(binding.viewport)?.animation?;
             let states = self.document()?.object_state_index();
-            let selection = self.animation()?.pose_selection.as_ref();
+            let selection = self.animation()?.canvas_object();
             let (bone, handle) =
                 animation_bone_at(&geometry.skeleton, *transform, point, &states, selection)?;
             let hint = handle

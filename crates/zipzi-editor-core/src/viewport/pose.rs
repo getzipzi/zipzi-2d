@@ -110,7 +110,7 @@ impl Editor {
     }
 
     pub fn animation_pose_selection(&self) -> Option<&ObjectRef> {
-        self.animation()?.pose_selection.as_ref()
+        self.animation()?.canvas_object()
     }
 
     pub fn select_animation_pose_bone(
@@ -132,7 +132,8 @@ impl Editor {
             "Bone no longer exists"
         );
         let session = self.active_session_mut().unwrap();
-        session.animation.playback.pose_selection = Some(object.clone());
+        session.animation.playback.inspected_field = None;
+
         session.animation.playback.inspected = Some(object.clone());
         session.animation.playback.selected_objects = vec![object];
         Ok(())
@@ -195,8 +196,7 @@ impl Editor {
             if let Some(mesh) = session
                 .animation
                 .playback
-                .pose_selection
-                .as_ref()
+                .canvas_object()
                 .filter(|o| o.kind == ObjectKind::Mesh)
             {
                 tools.animation_weight_mesh = Some(mesh.clone());
@@ -266,7 +266,7 @@ impl Editor {
                 return None;
             }
             let animation = self.animation()?;
-            let selected = animation.pose_selection.as_ref()?;
+            let selected = animation.canvas_object()?;
             let (binding, handle) =
                 self.visible_viewport_bindings()
                     .into_iter()
@@ -447,10 +447,30 @@ impl Editor {
             *transform,
             point,
             &states,
-            animation.pose_selection.as_ref(),
+            animation.canvas_object(),
         );
         let Some((bone, handle)) = picked else {
-            self.select_workspace_objects(binding.document, vec![])?;
+            let objects = geometry
+                .meshes
+                .as_ref()
+                .and_then(|scene| {
+                    scene.hit_with_state(
+                        point,
+                        *transform,
+                        self.workspace_selection(),
+                        ToolId::Select,
+                        DeformerVisibility {
+                            all: true,
+                            ..Default::default()
+                        },
+                        &states,
+                        None,
+                    )
+                })
+                .map(|hit| hit.object().clone())
+                .into_iter()
+                .collect();
+            self.select_workspace_objects(binding.document, objects)?;
             return Ok(Default::default());
         };
         let object = bone.object.clone();
@@ -482,7 +502,8 @@ impl Editor {
             }
         });
         let session = self.active_session_mut().unwrap();
-        session.animation.playback.pose_selection = Some(object.clone());
+        session.animation.playback.inspected_field = None;
+
         session.animation.playback.inspected = Some(object.clone());
         session.animation.playback.selected_objects = vec![object.clone()];
         let Some(handle) = handle else {
@@ -556,8 +577,7 @@ impl Editor {
         }
         let mesh = self
             .animation()?
-            .pose_selection
-            .as_ref()
+            .canvas_object()
             .filter(|object| object.kind == ObjectKind::Mesh)?;
         let vertex = self.timeline_view()?.mesh_deform_vertices.get(&mesh.id)?;
         Some((mesh.clone(), *vertex))
@@ -605,7 +625,7 @@ impl Editor {
         let states = document.object_state_index();
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.animation_pick");
-        let vertex = animation.pose_selection.as_ref().and_then(|object| {
+        let vertex = animation.canvas_object().and_then(|object| {
             scene
                 .mesh(&object.id)
                 .filter(|_| scene.mesh_visible(&object.id) && states.state(object).visible())?
@@ -672,7 +692,8 @@ impl Editor {
                 }
             });
         let session = self.active_session_mut().unwrap();
-        session.animation.playback.pose_selection = Some(object.clone());
+        session.animation.playback.inspected_field = None;
+
         session.animation.playback.inspected = Some(object.clone());
         session.animation.playback.selected_objects = vec![object.clone()];
         let timeline = session.animation.timeline.current_mut().unwrap();

@@ -14,6 +14,7 @@ pub(crate) struct CanvasSkeleton {
     pub(crate) path_inputs: HashMap<String, HashMap<String, zipzi_core::skeleton::BoneWorld>>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
+    pub(crate) hidden_locals: HashMap<String, zipzi_core::skeleton::BoneLocal>,
     /// Setup selection resolved by the same rig evaluator as the artwork.
     pub(crate) slots: HashMap<String, (ObjectRef, Option<String>)>,
 }
@@ -140,6 +141,7 @@ impl CanvasSkeleton {
         for (rank, &index) in prepared.bone_tree().preorder().iter().rev().enumerate() {
             icon_order[index] = rank;
         }
+        let mut hidden_locals = HashMap::new();
         let bones = rig
             .bones
             .iter()
@@ -148,6 +150,7 @@ impl CanvasSkeleton {
             .filter_map(|(body_order, (bone, world))| {
                 let display = rig.bone_display.get(&bone.id).cloned().unwrap_or_default();
                 if display.hidden {
+                    hidden_locals.insert(bone.id.clone(), locals[body_order]);
                     return None;
                 }
                 let local = locals[body_order];
@@ -245,6 +248,7 @@ impl CanvasSkeleton {
             paths,
             path_inputs,
             bones,
+            hidden_locals,
             slots,
             worlds,
         }

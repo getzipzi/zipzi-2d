@@ -114,8 +114,13 @@ impl EditorView {
                 if let Some(dock) = &this.dock
                     && !dock.displayed(PanelKind::Parameters, cx)
                 {
-                    dock.parameters
-                        .update(cx, |panel, cx| panel.cancel_parameter_drag(window, cx));
+                    if let Some((doc, token)) = dock
+                        .parameters
+                        .update(cx, |panel, cx| panel.take_parameter_drag(window, cx))
+                    {
+                        this.editor.cancel_timeline_edit_for(doc, token);
+                        this.redraw(cx);
+                    }
                 }
                 let has_empty_dock = [
                     DockPlacement::Left,

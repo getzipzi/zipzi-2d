@@ -16,6 +16,7 @@ impl TimelineChannelId {
                 BoneChannel::ShearY => property::bone::SHEAR_Y.key,
             },
             Self::Constraint { channel, .. } => property::constraint::channel_spec(*channel).key,
+            Self::PartOpacity(_) => property::part::MOTION_OPACITY.key,
             Self::Parameter(_) => property::parameter::MOTION_VALUE.key,
             _ => return None,
         })
@@ -38,6 +39,9 @@ impl Editor {
                 .find(|id| id.property_key() == Some(key))?,
             ObjectKind::Parameter if key == property::parameter::MOTION_VALUE.key => {
                 TimelineChannelId::Parameter(object.id.clone())
+            }
+            ObjectKind::Part if key == property::part::MOTION_OPACITY.key => {
+                TimelineChannelId::PartOpacity(object.id.clone())
             }
             ObjectKind::RigConstraint => self
                 .document()?
@@ -89,13 +93,59 @@ impl Editor {
         Ok(track)
     }
 
+    /// None denotes an unauthored channel. An authored channel may have no key at the edit head.
+    pub fn motion_field_key_at_head(&self, id: &TimelineChannelId) -> Option<bool> {
+        let projection = self.timeline_projection()?;
+        let channel = projection.channel(id)?;
+        if channel.tracks.is_empty() {
+            return None;
+        }
+        let source = self.field_track(channel).ok().flatten();
+        let time = f64::from(
+            timeline_time(
+                f64::from(self.animation()?.edit_time),
+                projection.fps,
+                self.timeline_view()?.snap,
+            )
+            .ok()?,
+        );
+        Some(
+            channel
+                .tracks
+                .iter()
+                .filter(|id| source.as_ref().is_none_or(|s| s == *id))
+                .any(|id| !projection.tracks[id].visible_keys(time, time).is_empty()),
+        )
+    }
+
     pub fn motion_field_value(&self, id: &TimelineChannelId) -> Option<f32> {
         let a = self.animation()?;
         if !self.motion_head_editable() {
-            let frame = a.presented.as_ref()?;
+            let (_, frame) = self.presented_motion_sample()?;
             match id {
                 TimelineChannelId::Parameter(id) => return frame.parameters.get(id).copied(),
                 TimelineChannelId::PartOpacity(id) => return frame.part_opacities.get(id).copied(),
+                TimelineChannelId::Constraint { id, channel } => {
+                    let geometry = &self
+                        .viewport_presentation(self.primary_viewport_id()?)?
+                        .animation_geometry
+                        .as_ref()?
+                        .0;
+                    return geometry
+                        .constraint_values
+                        .get(id)
+                        .and_then(|values| values.get(channel))
+                        .copied()
+                        .or_else(|| {
+                            geometry
+                                .model
+                                .skeletal_constraint(id)?
+                                .setup_channels()
+                                .into_iter()
+                                .find(|(c, _)| c == channel)
+                                .map(|(_, value)| value)
+                        });
+                }
                 TimelineChannelId::Bone { bone_id, channel } => {
                     let geometry = &self
                         .viewport_presentation(self.primary_viewport_id()?)?
@@ -107,7 +157,9 @@ impl Editor {
                         .bones
                         .iter()
                         .find(|b| &b.object.id == bone_id)
-                        .map(|b| channel.value(b.local));
+                        .map(|b| b.local)
+                        .or_else(|| geometry.skeleton.hidden_locals.get(bone_id).copied())
+                        .map(|local| channel.value(local));
                 }
                 _ => {}
             }
@@ -124,46 +176,101 @@ impl Editor {
         id: &TimelineChannelId,
         value: Option<f32>,
     ) -> Result<TimelineCommand> {
+        self.motion_field_command_for_track(id, None, value)
+    }
+
+    pub fn motion_field_command_for_track(
+        &self,
+        id: &TimelineChannelId,
+        source: Option<&str>,
+        value: Option<f32>,
+    ) -> Result<TimelineCommand> {
         ensure!(
             self.motion_head_editable(),
             "Pause in Motion only preview to edit"
         );
         let projection = self
-            .timeline_projection()
+            .timeline_baseline_projection()
             .ok_or_else(|| anyhow!("Select a motion"))?;
         let channel = projection
             .channel(id)
             .ok_or_else(|| anyhow!("Missing channel"))?;
-        ensure!(channel.editable, "This channel is read only");
+        ensure!(
+            channel.editable
+                && !self
+                    .document()
+                    .unwrap()
+                    .model()
+                    .editor_state()
+                    .get(&projection.clip_id)
+                    .locked,
+            "This channel is read only"
+        );
         if let Some(object) = id.object() {
             self.document().unwrap().ensure_editable(&[object])?;
         }
-        let track_id = self.field_track(channel)?;
+        let track_id = if let Some(source) = source {
+            ensure!(
+                channel.tracks.iter().any(|track| track == source),
+                "Source track changed"
+            );
+            Some(source.to_owned())
+        } else {
+            self.field_track(channel)?
+        };
         let time = f64::from(timeline_time(
             f64::from(self.animation().unwrap().edit_time),
             projection.fps,
             self.timeline_view().unwrap().snap,
         )?);
+        let mut selected_key = None;
         if let Some(track) = &track_id {
             let track = &projection.tracks[track];
             let keys = track.visible_keys(time, time);
+            if keys.len() > 1 {
+                let mut selected = keys
+                    .iter()
+                    .filter(|key| self.timeline_view().unwrap().keys.contains(&key.reference));
+                selected_key = selected.next().map(|key| key.reference.clone());
+                ensure!(
+                    selected_key.is_some() && selected.next().is_none(),
+                    "Choose a specific key in the Timeline"
+                );
+            }
             ensure!(
-                track.editable && keys.iter().all(|key| key.time_editable),
+                track.editable
+                    && keys
+                        .iter()
+                        .filter(|k| selected_key.as_ref().is_none_or(|r| r == &k.reference))
+                        .all(|key| key.time_editable),
                 "This track or key is locked"
             );
-            ensure!(keys.len() <= 1, "Choose a specific key in the Timeline");
+        }
+        if let TimelineChannelId::MeshDeform(mesh) = id {
+            ensure!(value.is_none(), "Choose a mesh coordinate to edit");
+            let (vertex, influence) = self
+                .mesh_deform_target(mesh, selected_key.as_ref())
+                .ok_or_else(|| anyhow!("Select a mesh vertex"))?;
+            return Ok(TimelineCommand::WriteMeshDeform {
+                mesh: mesh.clone(),
+                vertex,
+                influence,
+                selected_key,
+                x: None,
+                y: None,
+            });
         }
         Ok(match value {
             Some(value) => TimelineCommand::WriteValue {
                 channel: id.clone(),
                 track_id,
-                selected_key: None,
+                selected_key,
                 value,
             },
             None => TimelineCommand::InsertKey {
                 channel: id.clone(),
                 track_id,
-                selected_key: None,
+                selected_key,
             },
         })
     }

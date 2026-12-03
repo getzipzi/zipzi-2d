@@ -11,7 +11,7 @@ pub(super) struct ObservedState {
     blocked: bool,
     preview_owned: bool,
     playing: bool,
-    sample_time: Option<u32>,
+    sample_time: Option<(u32, u64)>,
     canvas_candidate: Option<zipzi_editor_core::TimelineCandidateIdentity>,
 }
 
@@ -28,7 +28,7 @@ impl PropertiesPanel {
             sample_time: target
                 .as_ref()
                 .and_then(|target| target.sample_time(&state.editor)),
-            canvas_candidate: state.editor.canvas_pose_candidate(),
+            canvas_candidate: state.editor.timeline_edit().map(|edit| edit.identity),
             target,
             preview_owned: self
                 .preview

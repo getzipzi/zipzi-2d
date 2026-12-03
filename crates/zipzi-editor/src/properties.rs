@@ -409,3 +409,23 @@ mod timeline_tests;
 
 #[cfg(test)]
 mod physics_tests;
+
+pub(crate) fn motion_key_symbol(
+    editor: &Editor,
+    channel: &zipzi_editor_core::TimelineChannelId,
+) -> &'static str {
+    match editor.motion_field_key_at_head(channel) {
+        None => "♢",
+        Some(false) => "◇",
+        Some(true) => "◆",
+    }
+}
+
+pub(crate) fn motion_key_hint(mark: &str) -> String {
+    t!(match mark {
+        "◆" => "timeline.key_at_head",
+        "◇" => "timeline.key_between",
+        _ => "timeline.key_first",
+    })
+    .into_owned()
+}

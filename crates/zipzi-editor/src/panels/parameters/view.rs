@@ -30,6 +30,7 @@ pub(super) struct ParameterRowView {
     pub(super) input: Entity<InputState>,
     pub(super) number_input: Entity<SlideNumberInput>,
     pub(super) disabled: bool,
+    pub(super) motion_mark: Option<(&'static str, bool)>,
     pub(super) summary: String,
     pub(super) directly_related: bool,
     pub(super) indirectly_related: bool,
@@ -48,7 +49,7 @@ impl Render for ParameterRowView {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameter_row_render");
         let parameter = &self.parameter;
         let slider = &self.slider;
-        let disabled = self.disabled;
+        let disabled = self.disabled || self.motion_mark.is_some_and(|(_, locked)| locked);
         let document_id = self.document_id;
         let value = match slider.read(cx).value() {
             SliderValue::Single(value) => value,
@@ -138,7 +139,7 @@ impl Render for ParameterRowView {
                             document,
                             SortItem::Parameter(parameter_id.clone()),
                             parameter.name.clone(),
-                            !disabled,
+                            !disabled && self.motion_mark.is_none(),
                         )
                     })
                     .test_support()
@@ -200,6 +201,37 @@ impl Render for ParameterRowView {
                         )
                     }),
             )
+            .when_some(self.motion_mark, |e, (mark, locked)| {
+                e.child(
+                    Button::new(SharedString::from(format!(
+                        "parameter-motion-key-{parameter_id}"
+                    )))
+                    .ghost()
+                    .xsmall()
+                    .label(mark)
+                    .tooltip(crate::properties::motion_key_hint(mark))
+                    .disabled(self.disabled || locked)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(doc) = this.document_id {
+                            let _ = this.panel.update(cx, |panel, cx| {
+                                let _ = panel.owner.update(cx, |owner, cx| {
+                                    let channel = zipzi_editor_core::TimelineChannelId::Parameter(
+                                        this.parameter.id.clone(),
+                                    );
+                                    let result = owner
+                                        .editor
+                                        .inspect_animation_resource(doc, channel.object().unwrap())
+                                        .and_then(|_| {
+                                            owner.editor.motion_field_command(&channel, None)
+                                        })
+                                        .and_then(|cmd| owner.editor.execute_timeline(doc, cmd));
+                                    owner.complete_edit(result, cx);
+                                });
+                            });
+                        }
+                    })),
+                )
+            })
             .child(row::track().child(if let Some(linked) = &self.linked {
                 let top_value = match linked.top_slider.read(cx).value() {
                     SliderValue::Single(value) => value,

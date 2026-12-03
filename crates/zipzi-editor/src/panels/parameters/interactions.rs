@@ -159,8 +159,7 @@ impl ParametersPanel {
                 && owner.mesh_generation.is_none()
                 && !owner.editor.is_busy()
                 && owner.editor.active_id() == self.document_id
-                && owner.editor.editing_context()
-                    == Some(zipzi_editor_core::EditingContext::Modeling)
+                && owner.editor.editing_context().is_some()
         })
     }
 
@@ -261,6 +260,41 @@ impl ParametersPanel {
                 || owner.editor.active_id() != Some(document_id)
             {
                 return false;
+            }
+            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
+                if !changed || values.len() != 1 {
+                    return false;
+                }
+                let (id, value) = &values[0];
+                let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
+                if let Some((doc, parameter, token)) = &mut self.number_edit {
+                    if *doc != document_id || parameter != id {
+                        return false;
+                    }
+                    let result = owner
+                        .editor
+                        .motion_field_command(&channel, Some(*value))
+                        .and_then(|cmd| owner.editor.update_timeline_edit(*doc, *token, cmd));
+                    return match result {
+                        Ok(next) => {
+                            *token = next;
+                            owner.refresh_motion_candidate(frame_trace::current_input(), cx);
+                            true
+                        }
+                        Err(e) => {
+                            owner.set_edit_error(e.to_string(), cx);
+                            false
+                        }
+                    };
+                }
+                let result = owner
+                    .editor
+                    .inspect_animation_resource(document_id, channel.object().unwrap())
+                    .and_then(|_| owner.editor.motion_field_command(&channel, Some(*value)))
+                    .and_then(|cmd| owner.editor.execute_timeline(document_id, cmd));
+                let applied = result.is_ok();
+                owner.complete_edit(result, cx);
+                return applied;
             }
             if values.len() == 1
                 && owner.editor.document().is_some_and(|d| {

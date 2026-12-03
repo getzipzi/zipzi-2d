@@ -170,11 +170,6 @@ impl AnimationViewport {
                                 window.focus(&focus, cx);
                                 let _ = owner.update(cx, |owner, cx| {
                                     if let Some(document) = owner.editor.active_id() {
-                                        let tool = if enabled {
-                                            AnimationCanvasTool::Navigate
-                                        } else {
-                                            tool
-                                        };
                                         match owner.editor.set_animation_canvas_tool(document, tool)
                                         {
                                             Ok(()) => owner.clear_edit_error(cx),
@@ -311,18 +306,20 @@ impl ViewportSurface {
                 ) && self
                     .interaction
                     .is_some_and(|t| t.kind == ViewportInteractionKind::Weights);
-                let continuing_bone_edit = if matches!(
+                let continuing_pose_edit = if matches!(
                     input,
                     CanvasInput::Move {
                         left_down: true,
                         ..
                     }
-                ) && owner.editor.animation_canvas_tool()
-                    == AnimationCanvasTool::Bones
+                ) && self
+                    .interaction
+                    .is_some_and(|capture| capture.kind == ViewportInteractionKind::Pose)
                 {
                     owner
                         .editor
-                        .canvas_pose_candidate()
+                        .timeline_edit()
+                        .map(|e| e.identity)
                         .map(|candidate| candidate.edit)
                 } else {
                     None
@@ -386,22 +383,15 @@ impl ViewportSurface {
                             }
                             return true;
                         }
-                        if let Some(edit) = continuing_bone_edit
+                        if let Some(edit) = continuing_pose_edit
                             && self.interaction.is_some()
                             && owner
                                 .editor
-                                .canvas_pose_candidate()
+                                .timeline_edit()
+                                .map(|e| e.identity)
                                 .is_some_and(|candidate| candidate.edit == edit)
-                            && let Some(worker) = &mut owner.animation_worker
-                            && let Some(request) = owner.editor.animation_request()
                         {
-                            // Only the clip candidate changed within this captured drag.
-                            // The worker notifies the canvas when the new pose is ready.
-                            worker.send_for_input(request, frame_trace::current_input());
-                            if let Some(dock) = &owner.dock {
-                                App::notify(cx, dock.timeline.entity_id());
-                                App::notify(cx, dock.properties.entity_id());
-                            }
+                            owner.refresh_motion_candidate(frame_trace::current_input(), cx);
                             return false;
                         }
                     }

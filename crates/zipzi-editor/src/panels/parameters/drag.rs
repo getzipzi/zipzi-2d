@@ -31,8 +31,13 @@ impl DragRows {
     }
 }
 
+enum DragSource {
+    Modeling(ParameterPreviewInput),
+    Motion(zipzi_editor_core::TimelineCandidateIdentity),
+}
+
 struct Drag {
-    source: ParameterPreviewInput,
+    source: DragSource,
     slider: Entity<SliderState>,
     bounds: Bounds<Pixels>,
     ui_scale: f32,
@@ -59,6 +64,14 @@ pub(super) struct ParameterDragState {
 }
 
 impl ParameterDragState {
+    pub(super) fn motion_row(&self) -> Option<usize> {
+        let drag = self.active.as_ref()?;
+        match (&drag.source, drag.rows) {
+            (DragSource::Motion(_), DragRows::Track(row)) => Some(row),
+            _ => None,
+        }
+    }
+
     pub(super) fn active(&self) -> bool {
         self.active.is_some()
     }
@@ -114,15 +127,21 @@ impl ParametersPanel {
                 let panel = panel.clone();
                 Some(CapturedInput::new(
                     LocalTarget::Panel(PanelKind::Parameters),
-                    editor.active_id() == Some(token.document) && !editor.editing_input_active(),
+                    editor.active_id() == Some(token.document)
+                        && (!editor.editing_input_active() || editor.motion_head_editable()),
                     CaptureCancelKey::Escape,
                     move |window, cx| {
-                        let _ = panel.update(cx, |panel, cx| {
-                            if panel.drag.owner.get() == Some(token) {
-                                panel.cancel_parameter_drag(window, cx);
-                            }
-                        });
-                        None
+                        let (document, draft) = panel
+                            .update(cx, |panel, cx| {
+                                (panel.drag.owner.get() == Some(token))
+                                    .then(|| panel.take_parameter_drag(window, cx))
+                                    .flatten()
+                            })
+                            .ok()
+                            .flatten()?;
+                        Some(Box::new(move |owner| {
+                            owner.editor.cancel_timeline_edit_for(document, draft);
+                        }))
                     },
                 ))
             },
@@ -229,12 +248,40 @@ impl ParametersPanel {
             if !owner.prepare_property_inputs(document, window, cx) {
                 return None;
             }
+            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
+                let channel = zipzi_editor_core::TimelineChannelId::Parameter(focused.clone());
+                let result = (|| {
+                    owner.editor.motion_field_command(&channel, None)?;
+                    owner.editor.inspect_animation_resource(
+                        document,
+                        zipzi_editor_core::ObjectRef::new(
+                            zipzi_editor_core::ObjectKind::Parameter,
+                            focused,
+                        ),
+                    )?;
+                    owner
+                        .editor
+                        .begin_timeline_edit(document, "Edit motion parameter")
+                })();
+                return match result {
+                    Ok(token) => {
+                        owner.redraw(cx);
+                        Some(DragSource::Motion(token))
+                    }
+                    Err(error) => {
+                        owner.set_edit_error(error.to_string(), cx);
+                        None
+                    }
+                };
+            }
             let result = owner
                 .editor
                 .execute_for(document, EditorCommand::FocusParameter(focused));
             let ok = result.is_ok();
             owner.complete_preview_edit(result, cx);
-            ok.then(|| owner.editor.parameter_preview_input()).flatten()
+            ok.then(|| owner.editor.parameter_preview_input())
+                .flatten()
+                .map(DragSource::Modeling)
         });
         let Some(source) = source else {
             return;
@@ -276,7 +323,16 @@ impl ParametersPanel {
                     .dock
                     .as_ref()
                     .is_some_and(|dock| dock.displayed(PanelKind::Parameters, cx))
-                    && drag.source.valid(&owner.editor)
+                    && match &drag.source {
+                        DragSource::Modeling(source) => source.valid(&owner.editor),
+                        DragSource::Motion(token) => {
+                            owner.editor.motion_head_editable()
+                                && owner
+                                    .editor
+                                    .timeline_edit()
+                                    .is_some_and(|e| e.identity.edit == token.edit)
+                        }
+                    }
             })
     }
 
@@ -346,19 +402,54 @@ impl ParametersPanel {
         if apply && let Some(target) = self.parameter_target(position, cx).or(pending) {
             self.apply_drag_target(target, window, cx);
         }
-        self.cancel_parameter_drag(window, cx);
+        let commit = self.parameter_drag_valid(window, cx)
+            && !self.drag.active.as_ref().is_some_and(|d| d.rejected);
+        self.end_parameter_drag(commit, window, cx);
         true
     }
 
     pub(crate) fn cancel_parameter_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.drag.frame.invalidate();
-        self.drag.owner.set(None);
-        if let Some(drag) = self.drag.active.take() {
-            for index in drag.rows.indices() {
-                let row = &mut self.rows[index];
-                row.desired = None;
-                row.sync_value_display(false, window, cx);
+        self.end_parameter_drag(false, window, cx)
+    }
+    fn end_parameter_drag(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((doc, token)) = self.take_parameter_drag(window, cx) else {
+            return;
+        };
+        let _ = self.owner.update(cx, |owner, cx| {
+            if owner.editor.active_id() != Some(doc)
+                || !owner
+                    .editor
+                    .timeline_edit()
+                    .is_some_and(|e| e.identity.edit == token.edit)
+            {
+                return;
             }
+            let result = if commit {
+                owner.editor.finish_timeline_edit(doc, token)
+            } else {
+                owner.editor.cancel_timeline_edit_for(doc, token);
+                Ok(())
+            };
+            owner.complete_edit(result, cx);
+        });
+    }
+
+    pub(crate) fn take_parameter_drag(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(DocumentId, zipzi_editor_core::TimelineCandidateIdentity)> {
+        self.drag.frame.invalidate();
+        let token = self.drag.owner.take()?;
+        let drag = self.drag.active.take()?;
+        for index in drag.rows.indices() {
+            let row = &mut self.rows[index];
+            row.desired = None;
+            row.sync_value_display(false, window, cx);
+        }
+        match drag.source {
+            DragSource::Motion(draft) => Some((token.document, draft)),
+            DragSource::Modeling(_) => None,
         }
     }
 
@@ -448,10 +539,38 @@ impl ParametersPanel {
                             ("axes", target.values.len() as u64),
                         ],
                     );
+                    if let DragSource::Motion(token) = &mut drag.source {
+                        let (id, value) = &target.values[0];
+                        let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
+                        let result = owner
+                            .editor
+                            .motion_field_command(&channel, Some(*value))
+                            .and_then(|command| {
+                                owner.editor.update_timeline_edit(
+                                    self.document_id.unwrap(),
+                                    *token,
+                                    command,
+                                )
+                            });
+                        return Some(match result {
+                            Ok(next) => {
+                                *token = next;
+                                owner.refresh_motion_candidate(trace, cx);
+                                true
+                            }
+                            Err(error) => {
+                                owner.set_edit_error(error.to_string(), cx);
+                                false
+                            }
+                        });
+                    }
+                    let DragSource::Modeling(source) = &mut drag.source else {
+                        unreachable!()
+                    };
                     let result = crate::benchmark::parameter_overlay::capture(5, || {
                         owner
                             .editor
-                            .apply_parameter_preview_input(&mut drag.source, target.values.clone())
+                            .apply_parameter_preview_input(source, target.values.clone())
                     });
                     frame_trace::emit(
                         trace,

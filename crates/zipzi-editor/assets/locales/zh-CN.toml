@@ -117,7 +117,7 @@ zoom_window = "缩放窗口"
 
 [editor]
 model_weights = "模型权重"
-pose_tool = "摆姿势"
+pose_tool = "选择"
 pose_vertices = "顶点"
 pose_choose_influence = "选择骨影响"
 draw_bone_chain = "创建骨骼"
@@ -724,6 +724,11 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+key_first = "在播放头处创建首键"
+key_between = "在播放头处添加键"
+key_at_head = "播放头处已有键"
+frame = "帧"
+part_opacity = "动作部件不透明度"
 skeleton = "骨架"
 mesh_deforms = "网格形变"
 mesh_vertex = "顶点 ID"

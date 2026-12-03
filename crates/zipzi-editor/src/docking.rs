@@ -195,7 +195,7 @@ impl DockWorkspace {
         for peer in PANELS.iter().filter(|peer| {
             peer.kind != kind
                 && peer.available(self.workspace)
-                && peer.region == spec.region
+                && peer.region_in(self.workspace) == spec.region_in(self.workspace)
                 && peer.group == spec.group
         }) {
             let id = self.panels[&peer.kind].panel_id(cx);
@@ -217,7 +217,7 @@ impl DockWorkspace {
             .expect("workspace contains a canvas");
         InsertTarget::Split {
             node,
-            placement: match spec.region {
+            placement: match spec.region_in(self.workspace) {
                 PanelRegion::Left => gpui_kit::base::Placement::Left,
                 PanelRegion::Bottom => gpui_kit::base::Placement::Bottom,
                 _ => gpui_kit::base::Placement::Right,

@@ -118,7 +118,7 @@ zoom_window = "Zoom Window"
 
 [editor]
 model_weights = "Model weights"
-pose_tool = "Pose"
+pose_tool = "Select"
 pose_vertices = "Vertices"
 pose_choose_influence = "Choose Influence"
 draw_bone_chain = "Create Bones"
@@ -725,6 +725,11 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+key_first = "Create the first key at the playhead"
+key_between = "Add a key at the playhead"
+key_at_head = "Key at the playhead"
+frame = "Frame"
+part_opacity = "Motion part opacity"
 skeleton = "Skeleton"
 mesh_deforms = "Mesh deforms"
 mesh_vertex = "Vertex ID"

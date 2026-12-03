@@ -817,6 +817,7 @@ pub(super) struct TracksLayer {
     input: Option<LayerInput>,
 }
 struct LayerInput {
+    weak_selection: bool,
     projection: Arc<TimelineProjection>,
     state: TimelineViewState,
     rows: Arc<[TimelineRow]>,
@@ -844,6 +845,7 @@ impl TracksLayer {
         range: (f64, f64),
         seconds: bool,
         bounds: Rc<Cell<Bounds<Pixels>>>,
+        weak_selection: bool,
         cx: &mut Context<Self>,
     ) {
         let theme = cx.theme();
@@ -867,6 +869,7 @@ impl TracksLayer {
                 && old.state.keys == state.keys
                 && old.state.events == state.events
                 && old.state.normalized == state.normalized
+                && old.weak_selection == weak_selection
                 && old.range == range
                 && old.seconds == seconds
                 && old.hint == hint.as_ref()
@@ -875,6 +878,7 @@ impl TracksLayer {
         });
         if !same {
             self.input = Some(LayerInput {
+                weak_selection,
                 projection,
                 state,
                 rows,
@@ -900,6 +904,7 @@ impl Render for TracksLayer {
         let rows = input.rows.clone();
         let range = input.range;
         let seconds = input.seconds;
+        let weak_selection = input.weak_selection;
         canvas(
             move |bounds, _, _| measuring.set(bounds),
             move |bounds, _, window, cx| {
@@ -911,6 +916,7 @@ impl Render for TracksLayer {
                     &rows,
                     range,
                     seconds,
+                    weak_selection,
                     window,
                     cx,
                 );
@@ -956,6 +962,7 @@ fn paint_scene(
     rows: &Arc<[TimelineRow]>,
     range: (f64, f64),
     seconds: bool,
+    weak_selection: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -1097,9 +1104,11 @@ fn paint_scene(
                 Hit::Key(key) => state.keys.contains(key),
                 Hit::Event(id) => state.events.contains(id),
                 Hit::Handle { .. } => true,
-                Hit::Summary(_) => false,
+                Hit::Summary(keys) => keys.iter().all(|key| state.keys.contains(key)),
             };
-            let color = if selected {
+            let color = if selected && weak_selection {
+                theme.primary.opacity(0.48)
+            } else if selected {
                 theme.primary
             } else {
                 theme.muted_foreground

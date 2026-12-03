@@ -225,10 +225,12 @@ impl PropertyForms {
                 key.document != target.document || key.has_object_details() || key == target
             });
         }
-        if matches!(
-            target.scope,
-            zipzi_editor_core::PropertyScope::Resource { .. }
-        ) {
+        if target.motion_object()
+            || matches!(
+                target.scope,
+                zipzi_editor_core::PropertyScope::Resource { .. }
+            )
+        {
             self.entries.retain(|key, _| {
                 key.document != target.document
                     || key.context != target.context

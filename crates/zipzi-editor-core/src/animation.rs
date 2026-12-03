@@ -57,6 +57,7 @@ pub struct AnimationSession {
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) cursor_physics: Option<crate::CursorPhysicsPreview>,
     pub(crate) physics_return: Option<(f32, f32)>,
+    pub inspected_field: Option<crate::TimelineChannelId>,
     pub(crate) inspected: Option<crate::ObjectRef>,
     pub motion: Option<MotionSelection>,
     pub expression: Option<String>,
@@ -67,7 +68,6 @@ pub struct AnimationSession {
     pub preview_mode: AnimationPreviewMode,
     pub(crate) canvas_tool: AnimationCanvasTool,
     pub(crate) selected_objects: Vec<crate::ObjectRef>,
-    pub(crate) pose_selection: Option<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.
     pub playback_speed: f32,

@@ -8,6 +8,7 @@ pub(super) struct FrameSequence {
     floor: u64,
     shown: u64,
     target_dirty: bool,
+    pub(super) captured_pose: bool,
 }
 impl FrameSequence {
     pub(super) fn latest(&self) -> Option<AnimationIdentity> {
@@ -135,6 +136,21 @@ impl AnimationSession {
 }
 
 impl Editor {
+    /// The visible frame remains the source of read-only fields while a seek is pending.
+    pub fn presented_motion_sample(&self) -> Option<(u64, &MotionSnapshot)> {
+        if let Some(viewport) = self
+            .primary_viewport_id()
+            .and_then(|id| self.viewport_presentation(id))
+            && let (Some(identity), Some(snapshot)) =
+                (viewport.animation, viewport.animation_snapshot.as_deref())
+            && self.viewport_binding_valid(identity.binding)
+        {
+            return Some((identity.content.request, snapshot));
+        }
+        let animation = self.animation()?;
+        Some((animation.frames.shown, animation.presented.as_deref()?))
+    }
+
     /// Keep the last presented image visible while a new recipe is evaluated.
     /// Incoming CPU/GPU results must still pass `accepts_animation` / `present_animation`.
     pub fn can_display_animation_image(&self, identity: AnimationIdentity) -> bool {
@@ -318,6 +334,7 @@ impl Editor {
         }
         let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
         presentation.animation = Some(identity);
+        presentation.animation_snapshot = Some(snapshot.clone());
         presentation.animation_geometry = geometry;
         // Inspectors follow the newest presented content, while each viewport
         // can continue consuming its own intermediate frame without starvation.

@@ -140,6 +140,7 @@ impl Editor {
             crate::ObjectKind::Motion,
             &selection.clip_id,
         ));
+        session.animation.playback.inspected_field = None;
         session.animation.playback.motion = Some(selection);
         // A newly registered entry may not exist in the ongoing run's snapshot.
         session.animation.playback.source = None;
@@ -169,6 +170,7 @@ impl Editor {
         } else {
             ExpressionTransition::Immediate
         };
+        animation.inspected_field = None;
         animation.inspected = Some(crate::ObjectRef::new(
             crate::ObjectKind::Expression,
             &expression_id,
@@ -636,6 +638,18 @@ impl Editor {
         };
         let animation = &mut session.animation.playback;
         let range_progress = animation.range_playback.as_ref().map(|run| run.progress);
+        let capture_pose = (animation.canvas_tool != AnimationCanvasTool::Navigate
+            && !animation.playing
+            && animation.preview_mode == AnimationPreviewMode::Editing)
+            || animation.inspected.as_ref().is_some_and(|o| {
+                matches!(
+                    o.kind,
+                    crate::ObjectKind::Bone | crate::ObjectKind::RigConstraint
+                )
+            });
+        if capture_pose && !animation.frames.captured_pose {
+            animation.frames.barrier();
+        }
         if !animation.frames.target_dirty()
             && animation.frames.latest().is_some_and(|previous| {
                 previous.time == animation.time
@@ -660,10 +674,10 @@ impl Editor {
             candidate: animation.candidate,
             range_progress,
         };
+        animation.frames.captured_pose = capture_pose;
         animation.frames.record(identity);
         Some(AnimationRequest {
-            capture_pose: animation.canvas_tool != AnimationCanvasTool::Navigate
-                && !animation.playing,
+            capture_pose,
             capture_meshes: !animation.playing
                 && animation.canvas_tool != AnimationCanvasTool::Navigate,
             physics: animation.physics_preview.clone(),

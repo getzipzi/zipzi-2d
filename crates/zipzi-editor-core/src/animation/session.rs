@@ -2,6 +2,18 @@
 use super::*;
 
 impl AnimationSession {
+    pub(crate) fn canvas_object(&self) -> Option<&crate::ObjectRef> {
+        if self.canvas_tool == AnimationCanvasTool::Weights {
+            self.selected_objects
+                .iter()
+                .rev()
+                .find(|o| o.kind == crate::ObjectKind::Mesh)
+                .or_else(|| self.selected_objects.last())
+        } else {
+            self.selected_objects.last()
+        }
+    }
+
     /// Expression selected for the current preview, including an interactive trial.
     pub fn preview_expression(&self) -> Option<&str> {
         match &self.cursor_physics {
@@ -32,6 +44,7 @@ impl AnimationSession {
             physics_preview: Default::default(),
             cursor_physics: None,
             physics_return: None,
+            inspected_field: None,
             inspected: None,
             motion: None,
             expression: None,
@@ -40,9 +53,8 @@ impl AnimationSession {
             edit_time: 0.,
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
-            canvas_tool: AnimationCanvasTool::Navigate,
+            canvas_tool: AnimationCanvasTool::Bones,
             selected_objects: vec![],
-            pose_selection: None,
             preview_loop: true,
             playback_speed: 1.,
             candidate: None,
@@ -153,10 +165,20 @@ impl AnimationSession {
         }
         self.document_revision = revision;
         self.reconcile_cursor_bindings(document);
+        let index = document.object_index();
+        self.selected_objects.retain(|o| index.get(o).is_some());
+        if self
+            .inspected_field
+            .as_ref()
+            .and_then(|c| c.object())
+            .is_some_and(|o| index.get(&o).is_none())
+        {
+            self.inspected_field = None;
+        }
         if self
             .inspected
             .as_ref()
-            .is_some_and(|object| document.object_index().get(object).is_none())
+            .is_some_and(|object| index.get(object).is_none())
         {
             self.inspected = None;
         }

@@ -43,7 +43,7 @@ panels! {
     (Constraints, Some(C::Constraints), Some(Modeling), Left, 0, false),
     (Properties, Some(C::Properties), None, Right, 0, true),
     (Relations, Some(C::Relations), Some(Modeling), Right, 0, true),
-    (Parameters, Some(C::Parameters), Some(Modeling), Right, 1, true),
+    (Parameters, Some(C::Parameters), None, Right, 1, true),
     (Keyforms, Some(C::Keyforms), Some(Modeling), Bottom, 0, false),
     (BlendShapes, Some(C::BlendShapes), Some(Modeling), Right, 0, false),
     (Glue, Some(C::Glue), Some(Modeling), Right, 0, false),
@@ -56,6 +56,13 @@ panels! {
     (AnimationPose, Some(C::Pose), Some(Animation), Right, 1, false),
 }
 impl PanelSpec {
+    pub fn region_in(&self, workspace: WorkspaceKind) -> PanelRegion {
+        if workspace == WorkspaceKind::Animation && self.kind == PanelKind::Parameters {
+            PanelRegion::Left
+        } else {
+            self.region
+        }
+    }
     pub fn available(&self, workspace: WorkspaceKind) -> bool {
         self.workspace.is_none_or(|kind| kind == workspace)
     }

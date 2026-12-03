@@ -46,7 +46,18 @@ impl TimelineProjection {
             || old_c.physics_resets != new_c.physics_resets
             || old_c.draw_order != new_c.draw_order
             || old_c.sequences != new_c.sequences
-            || old_c.deforms != new_c.deforms
+            || old_c.deforms.len() != new_c.deforms.len()
+            || old_c.deforms.iter().any(|(mesh, before)| {
+                new_c.deforms.get(mesh).is_none_or(|after| {
+                    before.id != after.id
+                        || before.keys.len() != after.keys.len()
+                        || !before
+                            .keys
+                            .iter()
+                            .zip(&after.keys)
+                            .all(|(a, b)| a.id == b.id && a.time == b.time)
+                })
+            })
             || old_c.source_deforms != new_c.source_deforms
         {
             return None;
@@ -319,8 +330,41 @@ impl TimelineProjection {
                 // Mesh deforms have their own rows, including empty authorable channels.
                 MotionTrackView::MeshDeform(..) | MotionTrackView::Curve(_) => continue,
             };
+            let owner = match track {
+                MotionTrackView::Scalar(s) => Some(crate::ObjectRef::new(
+                    if matches!(s.channel, Channel::Constraint(_)) {
+                        crate::ObjectKind::RigConstraint
+                    } else {
+                        crate::ObjectKind::Slot
+                    },
+                    &s.target,
+                )),
+                MotionTrackView::Attachment(a) => {
+                    Some(crate::ObjectRef::new(crate::ObjectKind::Slot, &a.slot))
+                }
+                MotionTrackView::Sequence(id, _) | MotionTrackView::SourceDeform(id, _) => {
+                    rig.slot_member(id).map(|(_, member)| {
+                        crate::ObjectRef::new(
+                            match member {
+                                zipzi_core::skeleton::SlotMember::Mesh { .. } => {
+                                    crate::ObjectKind::Mesh
+                                }
+                                zipzi_core::skeleton::SlotMember::Control { .. } => {
+                                    crate::ObjectKind::ControlShape
+                                }
+                            },
+                            id,
+                        )
+                    })
+                }
+                MotionTrackView::PhysicsReset(id, _) => {
+                    Some(crate::ObjectRef::new(crate::ObjectKind::RigConstraint, id))
+                }
+                _ => None,
+            };
             self.append_skeletal_track(
                 model,
+                owner,
                 track.id(),
                 name,
                 track.protects_adjacent_intervals(),
@@ -332,6 +376,7 @@ impl TimelineProjection {
     pub(super) fn append_skeletal_track<'a>(
         &mut self,
         model: &zipzi_core::state::DocumentState,
+        owner: Option<crate::ObjectRef>,
         id: &str,
         name: String,
         protect_adjacent_intervals: bool,
@@ -340,7 +385,13 @@ impl TimelineProjection {
         self.append_projected_skeletal_track(
             model,
             TimelineChannel {
-                id: TimelineChannelId::Skeletal(id.into()),
+                id: owner.map_or_else(
+                    || TimelineChannelId::Skeletal(id.into()),
+                    |owner| TimelineChannelId::ObjectTrack {
+                        owner,
+                        track_id: id.into(),
+                    },
+                ),
                 name,
                 runtime_id: String::new(),
                 range: None,

@@ -29,7 +29,7 @@ impl TimelineTrack {
                 _ => None,
             });
             key.frame_step = outgoing.map_or(Default::default(), |segment| segment.frame_step);
-            key.time_editable = self.editable && previous_monotonic && monotonic;
+            key.time_editable = self.editable && !key.locked && previous_monotonic && monotonic;
             key.outgoing_split_editable = self.editable && outgoing.is_some() && monotonic;
             all_monotonic &= monotonic;
             previous_monotonic = monotonic;
@@ -55,6 +55,7 @@ impl TimelineProjection {
                     point.time,
                     point.value,
                 );
+                key.locked = model.editor_state().get(&point.id).locked;
                 key.outgoing_locked = track.segments.get(index).is_some_and(|segment| {
                     zipzi_sdk::motion_interval_locked(
                         model.editor_state(),
@@ -75,7 +76,9 @@ impl TimelineProjection {
             channel,
             key_indices: TimelineTrack::index_keys(&keys),
             keys,
-            editable: self.channels[channel_index].editable,
+            editable: self.channels[channel_index].editable
+                && !model.editor_state().get(&self.clip_id).locked
+                && !model.editor_state().get(&track.id).locked,
             curve: None,
             bone_curve: None,
         };
@@ -119,8 +122,8 @@ impl TimelineProjection {
             if before.initial == track.initial && Arc::ptr_eq(&before.segments, &track.segments) {
                 continue;
             }
-            if self.bone_preview.is_some() {
-                return None;
+            if let Some(preview) = &self.bone_preview {
+                result.bone_preview = TimelineBonePreview::new(&preview.model, next).map(Arc::new);
             }
             let existing = self.tracks.get(&track.id)?;
             if !existing.has_key_layout(track.keys().map(|point| (point.id.as_str(), point.time))) {

@@ -6,9 +6,9 @@ use std::{
 };
 
 use zipzi_core::{
+    DrawableFrame, FrameEvaluator, PreviewValues,
     evaluation::{EvaluatedRigPose, EvaluationTimings},
     state::DocumentState,
-    DrawableFrame, FrameEvaluator, PreviewValues,
 };
 
 use crate::expression::{ExpressionRuntime, ExpressionTransition};
@@ -1030,6 +1030,14 @@ impl MotionPreview {
         self.evaluate_drawables_with_hidden_geometry(false, None, None, None)
     }
 
+    /// Capture the skeletal result from the same evaluation as the visible geometry.
+    pub fn evaluate_drawables_with_pose(
+        &self,
+        pose: &mut EvaluatedRigPose,
+    ) -> Result<DrawableFrame, AnimationError> {
+        self.evaluate_drawables_with_hidden_geometry(false, None, Some(pose), None)
+    }
+
     /// Evaluate the same frame while measuring its CPU stages.
     pub fn evaluate_drawables_timed(
         &self,
@@ -1113,13 +1121,13 @@ impl MotionPreview {
                 capture,
                 vertex_trace,
             )
-        } else if let Some(sample) = sampled {
+        } else if sampled.is_some() || capture.is_some() {
             evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,
                 &mut frame,
                 include_hidden,
-                sample.pose(None),
+                sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default(),
                 timings.as_deref_mut().map(|t| &mut t.core),
                 capture,
                 vertex_trace,

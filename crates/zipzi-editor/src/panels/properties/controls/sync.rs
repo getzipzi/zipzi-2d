@@ -95,7 +95,7 @@ impl PropertiesPanel {
                 )
                 || state.input_router.draw_order.is_some())
             .then(|| doc.properties_revision()),
-            animation_pose: state.editor.canvas_pose_candidate(),
+            animation_pose: state.editor.timeline_edit().map(|edit| edit.identity),
         });
         if snapshot == self.snapshot {
             if let Some(form) = state.property_forms.entries.get(&target) {
@@ -214,7 +214,7 @@ impl PropertiesPanel {
             modeling_pose: editor
                 .canvas_modeling_pose_preview()
                 .then(|| doc.properties_revision()),
-            animation_pose: editor.canvas_pose_candidate(),
+            animation_pose: editor.timeline_edit().map(|edit| edit.identity),
         });
         if snapshot == self.snapshot {
             return true;

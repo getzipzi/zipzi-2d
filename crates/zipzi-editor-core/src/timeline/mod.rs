@@ -36,6 +36,10 @@ pub enum TimelineChannelId {
     PhysicsReset(String),
     MeshDeform(String),
     Skeletal(String),
+    ObjectTrack {
+        owner: crate::ObjectRef,
+        track_id: String,
+    },
     Unresolved {
         category: String,
         runtime_id: String,
@@ -50,6 +54,7 @@ impl TimelineChannelId {
     pub fn object(&self) -> Option<crate::ObjectRef> {
         use crate::ObjectKind as K;
         let (kind, id) = match self {
+            Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
             Self::Bone { bone_id, .. } => (K::Bone, bone_id),
             Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
             Self::MeshDeform(id) => (K::Mesh, id),
@@ -63,7 +68,10 @@ impl TimelineChannelId {
     pub fn has_scalar_value(&self) -> bool {
         !matches!(
             self,
-            Self::Skeletal(_) | Self::MeshDeform(_) | Self::PhysicsReset(_)
+            Self::Skeletal(_)
+                | Self::ObjectTrack { .. }
+                | Self::MeshDeform(_)
+                | Self::PhysicsReset(_)
         )
     }
 
@@ -80,6 +88,7 @@ impl TimelineChannelId {
                 part_id: id.clone(),
             },
             Self::Bone { .. }
+            | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
             | Self::MeshDeform(_)
             | Self::Constraint { .. }
@@ -300,7 +309,15 @@ impl TimelineClipState {
             })
             .collect();
         self.view.keys.retain(|key| {
-            visible_tracks.contains(&key.track_id) && self.projection.key(key).is_some()
+            self.projection.key(key).is_some()
+                && (visible_tracks.contains(&key.track_id)
+                    || (self.view.search.trim().is_empty()
+                        && self.view.collapsed.contains(&TimelineRowId::Parameters)
+                        && self
+                            .projection
+                            .tracks
+                            .get(&key.track_id)
+                            .is_some_and(|t| matches!(t.channel, TimelineChannelId::Parameter(_)))))
         });
         self.view
             .events

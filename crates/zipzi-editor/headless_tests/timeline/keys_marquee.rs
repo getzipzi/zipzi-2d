@@ -5,54 +5,88 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px};
 use zipzi_editor_core::{CommandId, TimelineKeyRef};
 
 #[gpui_kit::test]
-fn empty_motion_inline_value_creates_one_key_at_the_head_and_can_cancel(cx: &mut TestAppContext) {
+fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
-        window.render_frame(cx);
-        super::super::create_panel_object(window, "animation-motion-create", 0, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
-            assert!(projection.tracks.is_empty());
-            let row = projection
-                .rows
-                .iter()
-                .find(|row| {
-                    matches!(
-                        row.channel,
-                        Some(zipzi_editor_core::TimelineChannelId::Parameter(_))
-                    )
-                })
-                .unwrap();
-            let field = format!("timeline-number-RowValue({:?})", row.id);
-            harness.view.update(cx, |view, cx| {
-                let id = view.editor.active_id().unwrap();
-                view.editor.seek_timeline(id, 0.5).unwrap();
-                view.redraw(cx);
+    let (before, origin, dest) = cx
+        .update_window(harness.window, |_, w, cx| {
+            w.click("workspace-animation", cx);
+            w.render_frame(cx);
+            super::super::create_panel_object(w, "animation-motion-create", 0, cx);
+            let (channel, id) = harness.view.update(cx, |v, cx| {
+                let id = v.editor.active_id().unwrap();
+                let p = v.editor.document().unwrap().parameters()[0].clone();
+                v.editor.seek_timeline(id, 0.5).unwrap();
+                assert!(v.editor.timeline_projection().unwrap().rows.is_empty());
+                v.dock.as_ref().unwrap().show(
+                    zipzi_editor_core::PanelKind::Parameters,
+                    None,
+                    w,
+                    cx,
+                );
+                v.redraw(cx);
+                (
+                    zipzi_editor_core::TimelineChannelId::Parameter(p.id.clone()),
+                    p.id,
+                )
             });
-            window.render_frame(cx);
-            let origin = window.find(field).bounds().center();
-            press(window, origin, cx);
-            slide(window, origin + point(px(80.), px(0.)), false, cx);
-            origin
+            w.render_frame(cx);
+            w.click(format!("parameter-motion-key-{id}"), cx);
+            w.render_frame(cx);
+            let row = zipzi_editor_core::TimelineRowId::Channel(channel);
+            let field = format!("timeline-number-RowValue({row:?})");
+            let origin = w.within(field).find("slide-number-input").bounds().center();
+            let before = harness
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths();
+            let dest = origin + point(px(80.), px(0.));
+            press(w, origin, cx);
+            slide(w, dest, false, cx);
+            (before, origin, dest)
         })
         .unwrap();
-    harness.view.read_with(cx, |view, _| {
-        let candidate = &view.editor.timeline_edit().unwrap().candidate;
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, w, cx| {
+        let candidate = &harness
+            .view
+            .read(cx)
+            .editor
+            .timeline_edit()
+            .unwrap()
+            .candidate;
         assert_eq!(candidate.tracks.len(), 1);
         assert_eq!(candidate.tracks[0].initial.time, 0.5);
-        assert!(candidate.tracks[0].segments.is_empty());
-        assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
-    });
-    cx.update_window(harness.window, |_, window, cx| {
-        window.press("escape", cx);
-        window.render_frame(cx);
-        assert!(
+        w.press("escape", cx);
+        release(w, origin, cx);
+        assert_eq!(
+            harness
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths(),
+            before
+        );
+        w.render_frame(cx);
+        press(w, origin, cx);
+        slide(w, dest, false, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, w, cx| {
+        assert!(harness.view.read(cx).editor.timeline_edit().is_some());
+        release(w, dest, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, _w, cx| {
+        assert!(harness.view.read(cx).editor.timeline_edit().is_none());
+        assert_eq!(
             harness
                 .view
                 .read(cx)
@@ -60,24 +94,22 @@ fn empty_motion_inline_value_creates_one_key_at_the_head_and_can_cancel(cx: &mut
                 .timeline_projection()
                 .unwrap()
                 .tracks
-                .is_empty()
+                .len(),
+            1
         );
-        slide(window, origin + point(px(120.), px(0.)), false, cx);
-        release(window, origin, cx);
-        assert!(harness.view.read(cx).editor.timeline_edit().is_none());
-        press(window, origin, cx);
-        slide(window, origin + point(px(80.), px(0.)), false, cx);
+        assert_eq!(
+            harness
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths()
+                .0,
+            before.0 + 1
+        );
     })
     .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        release(window, origin, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    harness.view.read_with(cx, |view, _| {
-        assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
-        assert_eq!(view.editor.timeline_projection().unwrap().tracks.len(), 1);
-    });
 }
 
 #[gpui_kit::test]

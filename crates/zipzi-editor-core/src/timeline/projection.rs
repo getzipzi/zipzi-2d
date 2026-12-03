@@ -57,6 +57,7 @@ pub struct TimelineKey {
     pub preset: Option<zipzi_core::document::MotionEasingPreset>,
     pub frame_step: zipzi_core::document::MotionFrameStep,
     pub outgoing_locked: bool,
+    pub locked: bool,
     pub time_editable: bool,
     pub outgoing_split_editable: bool,
 }
@@ -72,6 +73,7 @@ impl TimelineKey {
             preset: None,
             frame_step: Default::default(),
             outgoing_locked: false,
+            locked: false,
             time_editable: false,
             outgoing_split_editable: false,
         }
@@ -493,6 +495,7 @@ impl TimelineProjection {
         {
             result.append_skeletal_track(
                 &model,
+                None,
                 track.id(),
                 "Draw order".into(),
                 false,
@@ -599,6 +602,7 @@ impl TimelineProjection {
             TimelineChannelId::PartOpacity(_) => "Opacity".into(),
             TimelineChannelId::Bone { .. }
             | TimelineChannelId::Constraint { .. }
+            | TimelineChannelId::ObjectTrack { .. }
             | TimelineChannelId::PhysicsReset(_) => channel
                 .name
                 .rsplit_once(" · ")
@@ -846,6 +850,10 @@ impl TimelineProjection {
             let mut row = row.clone();
             if search.is_empty() && view.collapsed.contains(&row.id) {
                 hidden_depth = Some(row.depth);
+            }
+            if matches!(&row.id, TimelineRowId::Object(_))
+                || (hidden_depth.is_some() && row.id != TimelineRowId::Parameters)
+            {
                 let mut points: Vec<_> = self.rows[i + 1..]
                     .iter()
                     .enumerate()

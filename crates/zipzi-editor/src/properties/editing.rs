@@ -75,6 +75,33 @@ impl PropertyTarget {
                     | ObjectKind::Parameter
             )
     }
+    pub(crate) fn focused_motion_field(&self, editor: &Editor) -> Option<PropertyKey> {
+        let channel = editor.animation()?.inspected_field.as_ref()?;
+        if channel.object().as_ref() != Some(&self.object) {
+            return None;
+        }
+        match channel {
+            zipzi_editor_core::TimelineChannelId::MeshDeform(_) => Some(timeline::MESH_X.key),
+            _ => channel.property_key(),
+        }
+    }
+    pub(crate) fn motion_key_channel(
+        &self,
+        editor: &Editor,
+        key: PropertyKey,
+    ) -> Option<zipzi_editor_core::TimelineChannelId> {
+        if let Some(timeline::TimelineTarget::MeshDeform {
+            mesh, key: None, ..
+        }) = &self.timeline
+        {
+            return [timeline::MESH_X.key, timeline::MESH_Y.key]
+                .contains(&key)
+                .then(|| zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.clone()));
+        }
+        self.motion_object()
+            .then(|| editor.motion_field_channel(&self.object, key))
+            .flatten()
+    }
     fn motion_command(
         &self,
         editor: &Editor,
@@ -100,23 +127,21 @@ impl PropertyTarget {
         };
         editor.motion_field_command(&id, Some(value))
     }
-    pub(crate) fn sample_time(&self, editor: &Editor) -> Option<u32> {
-        if self.motion_object() {
-            return editor.animation().map(|a| {
-                a.presented
-                    .as_ref()
-                    .map_or(a.edit_time, |f| f.time)
-                    .to_bits()
-            });
+    pub(crate) fn sample_time(&self, editor: &Editor) -> Option<(u32, u64)> {
+        let animation = editor.animation()?;
+        if self.motion_object() && !editor.motion_head_editable() {
+            let (request, frame) = editor.presented_motion_sample()?;
+            return Some((frame.time.to_bits(), request));
         }
-        matches!(
-            self.timeline,
-            Some(
-                timeline::TimelineTarget::Channel { .. }
-                    | timeline::TimelineTarget::MeshDeform { key: None, .. }
-            )
-        )
-        .then(|| editor.animation().map_or(0., |a| a.edit_time).to_bits())
+        (self.motion_object()
+            || matches!(
+                self.timeline,
+                Some(
+                    timeline::TimelineTarget::Channel { .. }
+                        | timeline::TimelineTarget::MeshDeform { key: None, .. }
+                )
+            ))
+        .then_some((animation.edit_time.to_bits(), 0))
     }
     pub(crate) fn has_object_details(&self) -> bool {
         self.timeline.is_none() && !self.is_parameter_mapping()
@@ -146,7 +171,31 @@ impl PropertyTarget {
 
     pub(crate) fn definition(&self, editor: &Editor) -> FormDefinition {
         let mut form = self.object_definition(editor);
+        if self.object.kind == ObjectKind::Mesh
+            && matches!(
+                self.timeline,
+                Some(timeline::TimelineTarget::MeshDeform { key: None, .. })
+            )
+        {
+            let mut model_fields = mesh::fields(None).fields;
+            for field in &mut model_fields {
+                field.binding.readonly = true;
+                field.binding.keyframed = false;
+            }
+            form.fields.extend(model_fields);
+        }
         if self.motion_object() {
+            if self.object.kind == ObjectKind::Part {
+                form.fields.insert(
+                    0,
+                    FieldSpec::new(
+                        zipzi_editor_core::property::part::MOTION_OPACITY,
+                        "timeline.part_opacity",
+                        FieldEditor::Number,
+                    )
+                    .percent(),
+                );
+            }
             if self.object.kind == ObjectKind::Parameter {
                 form.fields.insert(
                     0,
@@ -245,7 +294,13 @@ impl PropertyTarget {
             "Document changed"
         );
         match &self.timeline {
-            Some(target) => target.values(editor),
+            Some(target) => {
+                let mut values = target.values(editor)?;
+                if self.object.kind == ObjectKind::Mesh {
+                    values.extend(editor.document().unwrap().property_values(&self.object)?);
+                }
+                Ok(values)
+            }
             None if self.is_parameter_mapping() => {
                 let doc = editor
                     .document()
@@ -295,6 +350,9 @@ impl PropertyTarget {
                         .object_definition(editor)
                         .fields()
                         .map(|f| f.binding)
+                        .chain(std::iter::once(
+                            zipzi_editor_core::property::part::MOTION_OPACITY,
+                        ))
                         .chain(std::iter::once(
                             zipzi_editor_core::property::parameter::MOTION_VALUE,
                         ))
@@ -376,8 +434,9 @@ impl PropertyTarget {
             return editor.active_id() == Some(self.document)
                 && editor.editing_context() == Some(self.context);
         }
-        if let Some(timeline::TimelineTarget::MeshDeform { mesh, .. }) = &self.timeline {
-            return editor.animation().is_some_and(|a| !a.playing)
+        if let Some(timeline::TimelineTarget::MeshDeform { mesh, key, .. }) = &self.timeline {
+            return (key.is_some() || editor.motion_head_editable())
+                && editor.animation().is_some_and(|a| !a.playing)
                 && editor.timeline_projection().is_some_and(|projection| {
                     projection
                         .channel(&zipzi_editor_core::TimelineChannelId::MeshDeform(

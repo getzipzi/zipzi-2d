@@ -438,6 +438,15 @@ impl Render for Timeline {
         });
         let primary = cx.theme().primary;
         let graph_bounds = self.graph.clone();
+        let weak_selection = owner.read(cx).editor.active_inspection().is_some_and(|i| {
+            matches!(
+                i.source,
+                zipzi_editor_core::InspectionSource::Animation {
+                    object: Some(_),
+                    ..
+                }
+            )
+        });
         self.tracks.update(cx, |tracks, cx| {
             tracks.configure(
                 projection.clone(),
@@ -446,6 +455,7 @@ impl Render for Timeline {
                 range,
                 seconds,
                 graph_bounds,
+                weak_selection,
                 cx,
             )
         });

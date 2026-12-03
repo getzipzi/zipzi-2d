@@ -390,6 +390,17 @@ impl EditorView {
         cx.notify();
     }
 
+    fn refresh_motion_candidate(&mut self, input: u64, cx: &mut Context<Self>) {
+        if let Some(worker) = &mut self.animation_worker
+            && let Some(request) = self.editor.animation_request()
+        {
+            worker.send_for_input(request, input);
+        }
+        if let Some(dock) = &self.dock {
+            App::notify(cx, dock.properties.entity_id());
+            App::notify(cx, dock.timeline.entity_id());
+        }
+    }
     fn notify_animation(&self, cx: &mut Context<Self>) {
         self.notify_canvas(cx);
         if let Some(dock) = &self.dock {
@@ -401,6 +412,28 @@ impl EditorView {
                         && a.error.is_none()
                         && a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
                 });
+            if !editing_candidate && dock.displayed(zipzi_editor_core::PanelKind::Parameters, cx) {
+                App::notify(cx, dock.parameters.entity_id());
+            }
+            if !editing_candidate
+                && dock.displayed(zipzi_editor_core::PanelKind::Properties, cx)
+                && !self.editor.motion_head_editable()
+                && self
+                    .editor
+                    .active_inspection()
+                    .and_then(|i| i.object())
+                    .is_some_and(|o| {
+                        matches!(
+                            o.kind,
+                            zipzi_editor_core::ObjectKind::Parameter
+                                | zipzi_editor_core::ObjectKind::Bone
+                                | zipzi_editor_core::ObjectKind::Part
+                                | zipzi_editor_core::ObjectKind::RigConstraint
+                        )
+                    })
+            {
+                App::notify(cx, dock.properties.entity_id());
+            }
             if !editing_candidate {
                 App::notify(cx, dock.timeline.entity_id());
             }

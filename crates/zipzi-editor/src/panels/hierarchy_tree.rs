@@ -27,7 +27,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
 };
-use zipzi_editor_core::{DocumentId, EditorCommand, HierarchyKind, TreeNode, TreeNodeKind};
+use zipzi_editor_core::{DocumentId, HierarchyKind, TreeNode, TreeNodeKind};
 
 fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
     use zipzi_editor_render::bone_icons::{self, ARTWORK_SIZE, MASK_SIZE};
@@ -624,7 +624,13 @@ impl Render for HierarchyTreePanel {
                 {
                     draft.highlighted_objects()
                 } else {
-                    state.editor.workspace_selection().to_vec()
+                    state
+                        .editor
+                        .workspace_selection()
+                        .iter()
+                        .cloned()
+                        .chain(state.editor.timeline_highlighted_objects())
+                        .collect()
                 },
                 state.modal || state.editor.is_busy(),
                 state.mesh_thumbnails.clone(),

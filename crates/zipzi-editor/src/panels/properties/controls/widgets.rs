@@ -701,54 +701,24 @@ impl PropertiesPanel {
             }
             body.into_any_element()
         };
-        let motion_field = self
-            .target
-            .as_ref()
-            .filter(|t| t.motion_object())
-            .and_then(|target| {
-                let owner = self.owner.upgrade()?;
-                let editor = &owner.read(cx).editor;
-                let channel = editor.motion_field_channel(&target.object, id)?;
-                let projection = editor.timeline_projection()?;
-                let tracks = &projection.channel(&channel)?.tracks;
-                let time = zipzi_editor_core::timeline_time(
-                    f64::from(editor.animation()?.edit_time),
-                    projection.fps,
-                    editor.timeline_view()?.snap,
-                )
-                .ok()?;
-                let keyed = tracks.iter().any(|track| {
-                    !projection.tracks[track]
-                        .visible_keys(f64::from(time), f64::from(time))
-                        .is_empty()
-                });
-                Some((
-                    target.clone(),
-                    channel,
-                    if keyed {
-                        "◆"
-                    } else if tracks.is_empty() {
-                        "♢"
-                    } else {
-                        "◇"
-                    },
-                    editor
-                        .motion_field_command(
-                            &editor.motion_field_channel(&target.object, id)?,
-                            None,
-                        )
-                        .err(),
-                ))
-            });
+        let motion_field = self.target.as_ref().and_then(|target| {
+            let owner = self.owner.upgrade()?;
+            let editor = &owner.read(cx).editor;
+            let channel = target.motion_key_channel(editor, id)?;
+            let symbol = properties::motion_key_symbol(editor, &channel);
+            let reason = editor.motion_field_command(&channel, None).err();
+            Some((target.clone(), channel, symbol, reason))
+        });
         let body = if let Some((target, channel, symbol, reason)) = motion_field {
+            let key_disabled = disabled || reason.is_some();
             let button = Button::new(SharedString::from(format!("motion-key-{}", id.identity())))
                 .ghost()
                 .xsmall()
                 .label(symbol)
                 .tooltip(
-                    reason.map_or_else(|| t!("timeline.insert").into_owned(), |e| e.to_string()),
+                    reason.map_or_else(|| properties::motion_key_hint(symbol), |e| e.to_string()),
                 )
-                .disabled(disabled)
+                .disabled(key_disabled)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.allowed(epoch, window, cx)
                         && let Some(owner) = this.owner.upgrade()
@@ -769,8 +739,8 @@ impl PropertiesPanel {
                 .flex()
                 .items_center()
                 .w_full()
-                .child(body)
                 .child(button)
+                .child(div().flex_1().min_w_0().child(body))
                 .into_any_element()
         } else {
             body

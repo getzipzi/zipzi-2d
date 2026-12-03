@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Row {
+    Driver(ObjectRef, String),
     TextureAction {
         object: ObjectRef,
         control: crate::authoring::texture::Control,
@@ -69,6 +70,7 @@ pub(super) struct RowProjectionKey {
     locale: String,
     fields: Vec<PropertyKey>,
     navigation: bool,
+    pub(super) focused_field: Option<PropertyKey>,
     folds: u64,
     row_height: Pixels,
     editable: bool,
@@ -85,8 +87,21 @@ impl PropertiesPanel {
         let Some(target) = self.target.as_ref() else {
             return;
         };
+        let focused_field = target.focused_motion_field(editor);
+        let locate_field = focused_field.is_some()
+            && self.rows_key.as_ref().is_none_or(|k| {
+                k.focused_field != focused_field || k.target.object != target.object
+            });
+        if locate_field
+            && let Some(section) = focused_field
+                .and_then(|key| self.definition.field(key))
+                .and_then(|f| f.section)
+        {
+            self.collapsed.remove(section);
+        }
         let details_expanded = !self.collapsed.contains("$details");
         let key = RowProjectionKey {
+            focused_field,
             texture_revision: (target.object.kind == zipzi_editor_core::ObjectKind::Texture)
                 .then(|| doc.model_generation()),
             texture_loading: self
@@ -142,6 +157,20 @@ impl PropertiesPanel {
         let index = doc.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
+        if target.motion_object() && inspected.kind == zipzi_editor_core::ObjectKind::Deformer {
+            let drivers = index
+                .bindings
+                .iter()
+                .filter(|b| b.target == inspected)
+                .flat_map(|b| &b.axes)
+                .map(|a| a.parameter_id.as_str())
+                .filter(|id| !id.is_empty())
+                .collect::<std::collections::BTreeSet<_>>();
+            for id in drivers {
+                let object = ObjectRef::new(zipzi_editor_core::ObjectKind::Parameter, id);
+                rows.push(Row::Driver(object.clone(), index.name(&object).to_owned()));
+            }
+        }
         if target.object.kind == zipzi_editor_core::ObjectKind::Glue {
             rows.push(Row::GlueActions(target.object.clone()));
             rows.push(Row::GlueFollow(target.object.clone()));
@@ -194,7 +223,8 @@ impl PropertiesPanel {
         let mut section_collapsed = false;
         for spec in &self.definition.fields {
             if !self.form.fields.contains_key(&spec.binding.key)
-                || (target.object.kind == zipzi_editor_core::ObjectKind::Deformer
+                || (target.context == zipzi_editor_core::EditingContext::Modeling
+                    && target.object.kind == zipzi_editor_core::ObjectKind::Deformer
                     && spec.section.is_some())
             {
                 continue;
@@ -378,6 +408,13 @@ impl PropertiesPanel {
                 .scroll
                 .clone()
                 .with_uniform_item_height(compact::scaled(compact::ROW + compact::GAP, cx));
+        }
+        if locate_field
+            && let Some(index) = rows
+                .iter()
+                .position(|r| matches!(r,Row::Field(key) if Some(*key)==focused_field))
+        {
+            self.scroll.scroll_to_reveal_item(index);
         }
         if changed {
             self.rows = rows.into();

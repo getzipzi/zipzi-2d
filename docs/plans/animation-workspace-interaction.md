@@ -1,6 +1,6 @@
 # Animation 工作区交互重构
 
-2026-12-03 · 交互设计与代码架构方案，待实施。
+2026-12-03 · 已按三个阶段实施。对象字段打键、动画帧配权和跨面板连续编辑的验证入口见下方验收场景。
 
 动画师可以停在走路动作的第 24 帧，直接在画布上摆前臂、拖袖口顶点，或在 Parameters 里调表情。三种操作都在当前 Motion 打键。如果袖口在多个动作中都跟随不当，动画师可以留在这个姿势上修正蒙皮绑定，随后拖动播放头检验其他姿势。
 
@@ -67,7 +67,7 @@ Tree 和画布共享动画对象选择。Timeline 另存当前 Motion 的字段�
 
 `ModelingViewport` 和 `AnimationViewport` 各自提供本工作区的呈现帧、工具列表和命令上下文。GPUI 面板负责输入、焦点与绘制，EditorCore 决定操作对象、编辑时间和写入目标。改 Motion 的入口共用 `TimelineEdit`，改蒙皮绑定的入口共用 `Document` 的模型草稿。现有骨骼拖动已经采用这种分工：`BoneDrag` 计算手柄变化，`PoseTarget` 决定更新模型属性还是 Motion 通道。[姿势手势与写入目标](../../crates/zipzi-editor-core/src/viewport/pose.rs)
 
-### 可直接复用的实现
+### 复用的实现
 
 | 已有实现 | 在重构中的用途 |
 | --- | --- |
@@ -77,7 +77,7 @@ Tree 和画布共享动画对象选择。Timeline 另存当前 Motion 的字段�
 | `TimelineProjection`、`TimelineChannelId` 和 `TimelineKeyRef` | 共用通道采样、骨骼局部值与 Motion 贡献值换算，以及按稳定引用编辑键的能力。Dope Sheet、Curves、汇总菱形、框选与重定时均指向同一组底层轨道和键。[投影与采样](../../crates/zipzi-editor-core/src/timeline/projection.rs) · [行与键的身份](../../crates/zipzi-editor-core/src/timeline/mod.rs) |
 | `WeightGesture` 中的笔刷计算、`assign_weight` 和现有蒙皮写入 | 共用起笔基线、笔刷覆盖、按骨分配权重以及 `set_mesh_skinning` 提交。工作区只需提供本次操作的 Mesh、可用顶点与呈现帧。[笔刷实现](../../crates/zipzi-editor-core/src/tools/bone_weights.rs) · [权重计算](../../crates/zipzi-core/src/skeleton/weights.rs) |
 
-### 需要拆开的耦合
+### 重构前的耦合与设计依据
 
 **1. 树行点击、Timeline 选区与 Properties 来源。** 面板目录把三棵树和 Parameters 限在 Modeling；树行点击也检查 Modeling，读取 `Document.context()` 后发出 `SelectObjects`。另一端，动画画布点骨会改写 `timeline.view.keys`，再调用可能展开祖先、切换过滤或清除搜索的 `reveal_channels()`。Properties 目前从 `inspected`、通道和键集合推断显示目标。将面板可见性与编辑权限分开：复用面板，结构编辑命令仍由 Core 校验。用户的显式选择在 Core 更新一次，面板根据以下状态绘制。[面板目录](../../crates/zipzi-editor-core/src/panels.rs) · [树行选择](../../crates/zipzi-editor/src/panels/hierarchy_tree/selection.rs) · [Timeline 定位](../../crates/zipzi-editor-core/src/timeline/mod.rs) · [现有属性目标推断](../../crates/zipzi-editor/src/properties/timeline.rs)
 
@@ -98,11 +98,17 @@ Tree 和画布共享动画对象选择。Timeline 另存当前 Motion 的字段�
 - `preview_bone_weights(mesh, …)` 已收到 Mesh ID，内部 `begin_gesture()` 却从 `Document.selected` 取原始 Mesh，并检查 Modeling 选区。改为在起笔时显式传入并验证目标 Mesh；随后整笔绑定这个对象。两边调用同一模型草稿入口，各自保有工作区选区。[模型草稿与蒙皮写入](../../crates/zipzi-editor-core/src/document/edits.rs)
 - `Document::animation_source()` 当前只为 Inspector 编辑取未提交模型快照，动画求值器则从 Timeline 候选取出 Motion。配权期间向同一求值器提供**候选模型、原 Motion、起笔时间**。把模型草稿的修订纳入请求和缓存校验，即使播放头停在原处，下一次移动也能按新权重求值。提交或取消时按版本拒绝迟到的旧结果。这样轮廓、权重叠色与呈现帧一致，历史中只有模型配权这一笔。[模型快照来源](../../crates/zipzi-editor-core/src/document.rs) · [动画求值与缓存](../../crates/zipzi-editor-core/src/animation/evaluation.rs) · [帧身份校验](../../crates/zipzi-editor-core/src/animation/provenance.rs)
 
-## 实施顺序建议
+## 实施阶段
 
 1. 打通一根骨的完整路径。Tree 选骨，Properties 给旋转打首键，Timeline 出现该行并能修改同一个键。撤销改值，再撤销首键，检查行消失而对象仍选中。隐藏 Timeline 再从 Properties 打键，验证写入独立于面板可见性。
 2. 尽早验证配权。让 Modeling 和 Animation 分别选中不同 Mesh，在同一动画帧对目标起笔并连续移动两次，逐次核对呈现的轮廓、权重叠色及键数。分别验证 Esc 恢复、松手提交及 Undo；切换 Motion 检查模型改动的影响范围。
 3. 将字段映射和同一 Motion 草稿推广到参数滑杆、网格顶点及其余可写字段。完成汇总行、多选、焦点路由和增量刷新，再通过下列真实 UI 场景验证。
+
+三个阶段分别验证了以下代码路径。
+
+- 对象字段可在 Timeline 关闭时创建首键。同帧修改、撤销改值和撤销首键使用同一组对象与通道身份。[字段写入](../../crates/zipzi-editor-core/src/animation/fields.rs)
+- 配权用例让两个工作区选中不同的 Mesh，检查同一笔的连续预览、取消、提交、Undo，以及保存重开后的绑定与两个 Motion 的加权变形键。[配权用例](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)
+- 滑杆、骨骼和顶点的连续输入通过真实面板与画布分发。选区用例覆盖字段定位、单键跳帧、汇总菱形成组移时和 Delete 焦点路由。播放用例在换帧前后核对 Parameters、Properties 与画布的读值。[动画交互用例](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)
 
 ## 验收场景
 
@@ -114,4 +120,4 @@ Tree 和画布共享动画对象选择。Timeline 另存当前 Motion 的字段�
 | 连续输入、播放与取消 | 通过真实 UI 入口分别覆盖拖骨、拖顶点、拖参数滑杆和刷权重。检查起笔、连续两次移动、松手、Esc 和 Undo。移动时草稿、呈现画面和受影响控件逐次更新，避免重建无关投影或通知整个编辑器。播放、完整效果预览和快速换帧时核对只读显示与实际呈现帧。 |
 | 导入与边界 | 同目标多轨、锁定字段、仅有事件的 Motion 及未解析轨道均可定位。根据具体轨道决定可用操作。删除最后一键后核对行消失及对象选择；保存重开后核对写入的键和模型权重。 |
 
-连续输入用例放入 `headless_tests::ui_performance`，从实际面板和画布分发输入。已有姿势、配权和移时用例可分别作为手势与选区回归的起点。[画布姿势测试](../../crates/zipzi-editor/headless_tests/canvas/pose.rs) · [配权性能测试](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) · [Timeline 移时测试](../../crates/zipzi-editor/headless_tests/timeline/retiming.rs) · [UI 性能验收](../references/ui-performance.md)
+连续输入用例放入 `headless_tests::ui_performance`，从实际面板和画布分发输入。已有姿势、配权和移时用例可分别作为手势与选区回归的起点。[动画画布与选区测试](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs) · [参数滑杆测试](../../crates/zipzi-editor/headless_tests/ui_performance.rs) · [配权性能测试](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) · [Timeline 移时测试](../../crates/zipzi-editor/headless_tests/timeline/retiming.rs) · [UI 性能验收](../references/ui-performance.md)

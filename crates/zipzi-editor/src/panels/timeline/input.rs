@@ -17,7 +17,9 @@ pub(super) enum Gesture {
         events: Vec<String>,
     },
     Keys {
-        token: TimelineCandidateIdentity,
+        token: Option<TimelineCandidateIdentity>,
+        click: bool,
+        dragged: bool,
         origin: Point<f32>,
         keys: Vec<TimelineKeyRef>,
         anchor: TimelineKeyRef,
@@ -52,9 +54,8 @@ impl Gesture {
     }
     pub fn token(&self) -> Option<TimelineCandidateIdentity> {
         match self {
-            Self::Keys { token, .. } | Self::Handle { token, .. } | Self::Event { token, .. } => {
-                Some(*token)
-            }
+            Self::Keys { token, .. } => *token,
+            Self::Handle { token, .. } | Self::Event { token, .. } => Some(*token),
             Self::Retime(drag) => Some(drag.token),
             _ => None,
         }
@@ -181,32 +182,31 @@ impl Timeline {
                 cx.notify();
                 return;
             }
-            Some(Ok(Some(Hit::Summary(keys)))) => {
-                self.select_keys(keys, additive, true, cx);
-                return;
-            }
-            Some(Ok(Some(Hit::Key(anchor)))) => {
-                if projection.key(&anchor).is_none() {
+            Some(Ok(Some(hit @ (Hit::Summary(_) | Hit::Key(_))))) => {
+                let (points, single) = match hit {
+                    Hit::Summary(keys) => (keys, false),
+                    Hit::Key(key) => (vec![key], true),
+                    _ => unreachable!(),
+                };
+                let Some(anchor) = points.first().cloned() else {
                     return;
-                }
-                if additive && state.keys.contains(&anchor) {
-                    let anchor = anchor.clone();
+                };
+                if additive && points.iter().all(|key| state.keys.contains(key)) {
                     self.change_view(
                         move |view| {
-                            view.keys.remove(&anchor);
+                            for key in points {
+                                view.keys.remove(&key);
+                            }
                         },
                         cx,
                     );
                     return;
                 }
-                if !state.keys.contains(&anchor) {
-                    self.select_keys(vec![anchor.clone()], additive, false, cx);
+                if !single || !state.keys.contains(&anchor) {
+                    self.select_keys(points, additive, false, cx);
                 }
                 let channel = projection.tracks[&anchor.track_id].channel.clone();
                 self.change_view(move |view| view.curve_focus = Some(channel), cx);
-                if !self.editable(window, cx) {
-                    return;
-                }
                 let keys: Vec<_> = owner
                     .read(cx)
                     .editor
@@ -222,13 +222,18 @@ impl Timeline {
                 let value_editable = state.mode == TimelineDisplayMode::Curves
                     && keys.iter().all(|key| key.track_id == anchor.track_id)
                     && projection.tracks[&anchor.track_id].editable;
-                if !time_editable && !value_editable {
-                    return;
-                }
+
                 let scale = track_range(&projection, &anchor.track_id);
-                if let Some(token) = self.begin(cx) {
+                {
+                    let token = if self.editable(window, cx) && (time_editable || value_editable) {
+                        self.begin(cx)
+                    } else {
+                        None
+                    };
                     self.gesture = Some(Gesture::Keys {
                         token,
+                        click: single && !additive,
+                        dragged: false,
                         origin: local,
                         keys,
                         anchor,
@@ -458,23 +463,36 @@ impl Timeline {
                 time_editable,
                 value_editable,
                 scale,
-            } => Some((
-                *token,
-                TimelineCommand::MoveKeys {
-                    keys: keys.clone(),
-                    anchor: anchor.clone(),
-                    time_delta: if *time_editable {
-                        time_delta(origin.x)
-                    } else {
-                        0.
+                dragged,
+                ..
+            } => {
+                if (local.x - origin.x).abs().max((local.y - origin.y).abs()) >= 3. {
+                    *dragged = true;
+                }
+                let Some(token) = *token else {
+                    return;
+                };
+                if !*dragged {
+                    return;
+                }
+                Some((
+                    token,
+                    TimelineCommand::MoveKeys {
+                        keys: keys.clone(),
+                        anchor: anchor.clone(),
+                        time_delta: if *time_editable {
+                            time_delta(origin.x)
+                        } else {
+                            0.
+                        },
+                        value_delta: if *value_editable {
+                            value_delta(origin.y, *scale)
+                        } else {
+                            0.
+                        },
                     },
-                    value_delta: if *value_editable {
-                        value_delta(origin.y, *scale)
-                    } else {
-                        0.
-                    },
-                },
-            )),
+                ))
+            }
             Gesture::Handle {
                 token,
                 origin,
@@ -575,6 +593,39 @@ impl Timeline {
             }
             if let Some(token) = gesture.token() {
                 self.finish_token(token, cx);
+            }
+            if let Gesture::Keys {
+                click: true,
+                dragged: false,
+                anchor,
+                origin,
+                ..
+            } = gesture
+            {
+                let local = self.local(event.position);
+                if (local.x - origin.x).abs().max((local.y - origin.y).abs()) < 3. {
+                    self.select_keys(vec![anchor.clone()], false, false, cx);
+                    if let Some(target) = self.target(cx) {
+                        let _ = self.owner.update(cx, |owner, cx| {
+                            let result = owner.editor.locate_timeline_key(target.document, &anchor);
+                            if result.is_ok()
+                                && let Some(object) = owner
+                                    .editor
+                                    .animation()
+                                    .and_then(|a| a.inspected_field.as_ref())
+                                    .and_then(|c| c.object())
+                            {
+                                owner.reveal_animation_channel_owner(
+                                    target.document,
+                                    object,
+                                    window,
+                                    cx,
+                                );
+                            }
+                            owner.complete_edit(result, cx);
+                        });
+                    }
+                }
             }
             self.sync_status_bar(cx);
             cx.notify();

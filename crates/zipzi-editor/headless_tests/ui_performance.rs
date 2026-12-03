@@ -1,5 +1,6 @@
 //! Fast work-count regressions, using synthetic data and no wall-clock budgets.
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
+mod animation_pose;
 mod bone_keyform;
 mod bone_weights;
 mod constraint_workflow;
@@ -553,6 +554,17 @@ fn timeline_channel_scrubs_reuse_overview_and_do_not_notify_the_editor_owner(
             window.click("workspace-animation", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
+            window.render_frame(cx);
+            harness.view.update(cx, |v, cx| {
+                let doc = v.editor.active_id().unwrap();
+                v.editor
+                    .set_animation_preview_mode(
+                        doc,
+                        zipzi_editor_core::AnimationPreviewMode::Editing,
+                    )
+                    .unwrap();
+                v.redraw(cx);
+            });
             window.render_frame(cx);
             let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
             let row = projection
@@ -1790,6 +1802,123 @@ fn draw_order_keyboard_preview_crosses_neighbor_and_commits_or_cancels(cx: &mut 
             Some(0.)
         );
         assert_eq!(doc.history_lengths().0, history.0);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
+    cx: &mut TestAppContext,
+) {
+    use super::canvas::common::present_motion;
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use zipzi_editor_core::{AnimationEvaluator, EditorCommand, TimelineChannelId};
+    let (doc, assets) = super::document_fixture::sample_document_with_parameters(2).unwrap();
+    let id = doc.parameters()[0].id.clone();
+    let h = setup_with_document(cx, doc, assets);
+    let mut evaluator = AnimationEvaluator::default();
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::Parameters, None, w, cx);
+        });
+        w.click("parameters-filter-related", cx);
+        w.click("workspace-animation", cx);
+        let (document, history) = h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor.seek_timeline(doc, 0.4).unwrap();
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::Parameters, None, w, cx);
+            v.redraw(cx);
+            (doc, v.editor.document().unwrap().history_lengths())
+        });
+        w.render_frame(cx);
+        let panel = h.view.read(cx).dock.as_ref().unwrap().parameters.clone();
+        let channel = TimelineChannelId::Parameter(id.clone());
+        let bounds = w
+            .within(format!("parameter-row-{id}"))
+            .find("slider-bar-container")
+            .bounds();
+        let position = |fraction: f32| {
+            point(
+                bounds.left() + bounds.size.width * fraction,
+                bounds.center().y,
+            )
+        };
+        let start = point(bounds.left() + px(2.), bounds.center().y);
+        for cancel in [true, false] {
+            press(w, start, cx);
+            assert!(
+                panel.read(cx).benchmark_slider_dragging(),
+                "head editable: {}, error: {:?}, channel: {:?}",
+                h.view.read(cx).editor.motion_head_editable(),
+                h.view.read(cx).edit_error,
+                h.view.read(cx).editor.motion_field_command(&channel, None)
+            );
+            let mut previous = None;
+            for fraction in [0.4, 0.8] {
+                slide(w, position(fraction), false, cx);
+                w.simulate_next_frame(cx);
+                h.view.update(cx, |v, cx| {
+                    let sampled = v.editor.motion_field_value(&channel).unwrap();
+                    assert!((sampled - fraction).abs() < 0.06, "{sampled} vs {fraction}");
+                    let rows = v.editor.timeline_projection().unwrap().rows.clone();
+                    if let Some(previous) = previous.as_ref() {
+                        assert!(std::sync::Arc::ptr_eq(previous, &rows));
+                    }
+                    previous = Some(rows);
+                    assert!(v.editor.timeline_edit().is_some());
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), history);
+                    present_motion(v, cx, &mut evaluator);
+                    assert_eq!(
+                        v.editor
+                            .animation()
+                            .unwrap()
+                            .presented
+                            .as_ref()
+                            .unwrap()
+                            .parameters[&id],
+                        sampled
+                    );
+                    assert_eq!(panel.read(cx).parameter_display_in_test(&id, cx).0, sampled);
+                });
+            }
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, position(0.8), cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(editor.timeline_edit().is_none());
+            if cancel {
+                assert!(editor.timeline_projection().unwrap().rows.is_empty());
+                assert_eq!(editor.document().unwrap().history_lengths(), history);
+            } else {
+                assert_eq!(
+                    editor.document().unwrap().history_lengths().0,
+                    history.0 + 1
+                );
+                let p = editor.timeline_projection().unwrap();
+                let track = &p.tracks[&p.channel(&channel).unwrap().tracks[0]];
+                assert!(
+                    track
+                        .keys
+                        .iter()
+                        .any(|key| (key.time - 0.4).abs() < 1e-5 && key.value > 0.7)
+                );
+                h.view.update(cx, |v, cx| {
+                    v.editor.execute_for(document, EditorCommand::Undo).unwrap();
+                    assert!(v.editor.timeline_projection().unwrap().rows.is_empty());
+                    v.redraw(cx);
+                });
+            }
+        }
     })
     .unwrap();
 }

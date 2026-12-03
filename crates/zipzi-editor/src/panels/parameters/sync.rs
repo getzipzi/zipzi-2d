@@ -12,6 +12,13 @@ impl ParametersPanel {
         }
         let (document_id, parameters, revision, link_revision, selection) = {
             let owner = owner.read(cx);
+            let animation = owner.editor.editing_context()
+                == Some(zipzi_editor_core::EditingContext::Animation);
+            if animation != self.animation {
+                self.link_revision = None;
+                self.visual_revision = None;
+            }
+            self.animation = animation;
             self.owner_disabled = owner.modal || owner.editor.is_busy();
             if owner.editor.is_busy() && self.document_id == owner.editor.active_id() {
                 return;
@@ -19,7 +26,20 @@ impl ParametersPanel {
             let doc = owner.editor.document();
             (
                 owner.editor.active_id(),
-                doc.map_or_else(Vec::new, |doc| doc.parameters()),
+                doc.map_or_else(Vec::new, |doc| {
+                    let mut params = doc.parameters();
+                    if self.animation {
+                        for p in &mut params {
+                            p.value = owner
+                                .editor
+                                .motion_field_value(
+                                    &zipzi_editor_core::TimelineChannelId::Parameter(p.id.clone()),
+                                )
+                                .unwrap_or(p.default_value);
+                        }
+                    }
+                    params
+                }),
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
                 doc.map(|doc| {
@@ -65,6 +85,7 @@ impl ParametersPanel {
                 .read(cx)
                 .editor
                 .document()
+                .filter(|_| !self.animation)
                 .map_or_else(Vec::new, |doc| doc.parameter_links());
             links_changed = links != self.links;
             self.links = links;
@@ -74,6 +95,21 @@ impl ParametersPanel {
             || self.visual_revision != revision
             || self.visual_selection != selection;
         let visuals = visuals_changed.then(|| {
+            if self.animation {
+                return parameters
+                    .iter()
+                    .map(|p| {
+                        (
+                            p.id.clone(),
+                            ParameterVisual {
+                                kind: Default::default(),
+                                repeat: false,
+                                keys: vec![],
+                            },
+                        )
+                    })
+                    .collect();
+            }
             owner
                 .read(cx)
                 .editor
@@ -126,9 +162,47 @@ impl ParametersPanel {
         } else if visuals_changed {
             self.refresh_linked_rows(cx);
         }
+        if !self.animation {
+            for row in &self.rows {
+                if row.view.read(cx).motion_mark.is_some() {
+                    row.view.update(cx, |v, cx| {
+                        v.motion_mark = None;
+                        cx.notify();
+                    });
+                }
+            }
+        }
         self.sync_navigation(cx);
     }
 
+    pub(super) fn sync_motion_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let rows = match self.drag.motion_row() {
+            Some(index) => self.rows.get_mut(index..=index).unwrap_or_default(),
+            None => self.rows.as_mut_slice(),
+        };
+        for row in rows {
+            let editor = &owner.read(cx).editor;
+            let channel = zipzi_editor_core::TimelineChannelId::Parameter(row.parameter.id.clone());
+            let value = editor
+                .motion_field_value(&channel)
+                .unwrap_or(row.parameter.default_value);
+            let mark = crate::properties::motion_key_symbol(editor, &channel);
+            let disabled = editor.motion_field_command(&channel, None).is_err();
+            if value != row.parameter.value {
+                row.parameter.value = value;
+                row.sync_value_display(true, window, cx);
+            }
+            if row.view.read(cx).motion_mark != Some((mark, disabled)) {
+                row.view.update(cx, |v, cx| {
+                    v.motion_mark = Some((mark, disabled));
+                    cx.notify();
+                });
+            }
+        }
+    }
     fn create_row(
         &self,
         parameter: ParameterValue,
@@ -180,6 +254,7 @@ impl ParametersPanel {
             input: input.clone(),
             number_input: number_input.clone(),
             disabled: self.rows_disabled,
+            motion_mark: None,
             summary: String::new(),
             directly_related: false,
             indirectly_related: false,
@@ -215,6 +290,60 @@ impl ParametersPanel {
             },
         );
         let parameter_id = parameter.id.clone();
+        let gesture_id = parameter_id.clone();
+        let gesture_subscription = cx.subscribe_in(
+            &number_input,
+            window,
+            move |this: &mut Self,
+                  _,
+                  event: &crate::ui::slide_number_input::SlideNumberGesture,
+                  _,
+                  cx| {
+                use crate::ui::slide_number_input::SlideNumberGesture;
+                let Some(document) = document_id.filter(|_| this.animation) else {
+                    return;
+                };
+                let _ = this.owner.update(cx, |owner, cx| match event {
+                    SlideNumberGesture::Begin => {
+                        let channel =
+                            zipzi_editor_core::TimelineChannelId::Parameter(gesture_id.clone());
+                        let result = owner
+                            .editor
+                            .motion_field_command(&channel, None)
+                            .and_then(|_| {
+                                owner
+                                    .editor
+                                    .inspect_animation_resource(document, channel.object().unwrap())
+                            })
+                            .and_then(|_| {
+                                owner
+                                    .editor
+                                    .begin_timeline_edit(document, "Edit motion parameter")
+                            });
+                        if let Ok(token) = result {
+                            this.number_edit = Some((document, gesture_id.clone(), token));
+                        }
+                    }
+                    SlideNumberGesture::End | SlideNumberGesture::Cancel => {
+                        if let Some((doc, id, token)) = this.number_edit.take()
+                            && id == gesture_id
+                            && owner
+                                .editor
+                                .timeline_edit()
+                                .is_some_and(|e| e.identity.edit == token.edit)
+                        {
+                            let result = if matches!(event, SlideNumberGesture::End) {
+                                owner.editor.finish_timeline_edit(doc, token)
+                            } else {
+                                owner.editor.cancel_timeline_edit_for(doc, token);
+                                Ok(())
+                            };
+                            owner.complete_edit(result, cx);
+                        }
+                    }
+                });
+            },
+        );
         let input_subscription = cx.subscribe_in(
             &input,
             window,
@@ -250,7 +379,7 @@ impl ParametersPanel {
             number_input,
             input_dirty: false,
             desired: None,
-            _subscriptions: [slide_subscription, input_subscription],
+            _subscriptions: [slide_subscription, input_subscription, gesture_subscription],
         }
     }
 

@@ -18,7 +18,7 @@ pub(super) fn layout_version(workspace: WorkspaceKind) -> usize {
     match workspace {
         WorkspaceKind::Modeling => 5,
         // Three columns above a full-width timeline.
-        WorkspaceKind::Animation => 10,
+        WorkspaceKind::Animation => 11,
     }
 }
 
@@ -42,7 +42,9 @@ impl DockWorkspace {
             let mut specs: Vec<_> = PANELS
                 .iter()
                 .filter(|spec| {
-                    spec.available(self.workspace) && spec.default_visible && spec.region == region
+                    spec.available(self.workspace)
+                        && spec.default_visible
+                        && spec.region_in(self.workspace) == region
                 })
                 .collect();
             specs.sort_by_key(|spec| {
@@ -100,7 +102,7 @@ impl DockWorkspace {
             .any(|spec| {
                 spec.available(self.workspace)
                     && spec.default_visible
-                    && spec.region == PanelRegion::Bottom
+                    && spec.region_in(self.workspace) == PanelRegion::Bottom
             })
             .then(|| column(PanelRegion::Bottom, cx));
         let version = layout_version(self.workspace);

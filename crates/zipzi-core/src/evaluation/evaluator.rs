@@ -49,6 +49,11 @@ pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constraint_effects: Vec<crate::skeleton::BoneConstraintEffect>,
+    /// Animated overrides supplied to the constraint solver for this frame.
+    pub constraint_values: std::collections::HashMap<
+        String,
+        std::collections::BTreeMap<crate::skeleton::ConstraintChannel, f32>,
+    >,
     /// Set to Some to capture the geometry consumed by each path solver.
     pub paths: Option<Vec<crate::skeleton::PosedControlPath>>,
     /// Set to Some before evaluation to capture the executed constraint sequence.
@@ -537,6 +542,10 @@ fn evaluate_into(
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
                 constraint_effects,
+                constraint_values: pose
+                    .channels
+                    .map(|c| c.constraints.clone())
+                    .unwrap_or_default(),
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
             }

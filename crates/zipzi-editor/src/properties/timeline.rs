@@ -763,16 +763,57 @@ impl TimelineTarget {
     }
     pub(crate) fn title(&self, editor: &Editor) -> SharedString {
         match self {
-            Self::MeshDeform { mesh, .. } => self
-                .projection(editor)
-                .and_then(|projection| {
-                    projection
-                        .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
-                        .map(|channel| channel.name.clone())
-                })
-                .unwrap_or_else(|| t!("timeline.mesh_deforms").into_owned())
-                .into(),
-            Self::Keys(keys) => t!("timeline.selected_keys", count = keys.len()).into(),
+            Self::MeshDeform { mesh, key, .. } => {
+                let projection = self.projection(editor);
+                let name = projection
+                    .as_ref()
+                    .and_then(|p| p.channel(&TimelineChannelId::MeshDeform(mesh.clone())))
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| t!("timeline.mesh_deforms").into_owned());
+                if let Some((p, key)) = projection.as_ref().zip(key.as_ref())
+                    && let Some(point) = p.key(key)
+                {
+                    format!(
+                        "{name} · {} {}",
+                        t!("timeline.frame"),
+                        (point.time * f64::from(p.fps)).round()
+                    )
+                    .into()
+                } else {
+                    name.into()
+                }
+            }
+            Self::Keys(keys) => {
+                let Some(p) = self.projection(editor) else {
+                    return t!("timeline.selected_keys", count = keys.len()).into();
+                };
+                let mut fields = keys
+                    .iter()
+                    .filter_map(|k| p.tracks.get(&k.track_id))
+                    .filter_map(|track| p.channel(&track.channel))
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>();
+                fields.sort_unstable();
+                fields.dedup();
+                if let [key] = keys.as_slice()
+                    && let Some(point) = p.key(key)
+                {
+                    format!(
+                        "{} · {} {}",
+                        fields.join(", "),
+                        t!("timeline.frame"),
+                        (point.time * f64::from(p.fps)).round()
+                    )
+                    .into()
+                } else {
+                    format!(
+                        "{} · {}",
+                        t!("timeline.selected_keys", count = keys.len()),
+                        fields.join(", ")
+                    )
+                    .into()
+                }
+            }
             Self::Events(events) => t!("properties.selected_events", count = events.len()).into(),
             Self::Channel { row, .. } => self
                 .projection(editor)

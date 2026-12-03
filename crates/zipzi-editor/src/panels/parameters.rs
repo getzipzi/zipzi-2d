@@ -56,7 +56,7 @@ struct ParameterRow {
     input_dirty: bool,
     desired: Option<(u64, f32)>,
     view: Entity<ParameterRowView>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 struct KeyformToolbarState {
@@ -168,6 +168,12 @@ pub struct ParametersPanel {
     navigation_focused: bool,
     _focus_events: Vec<Subscription>,
     rows: Vec<ParameterRow>,
+    animation: bool,
+    number_edit: Option<(
+        DocumentId,
+        String,
+        zipzi_editor_core::TimelineCandidateIdentity,
+    )>,
     rows_disabled: bool,
     owner_disabled: bool,
     scroll: UniformListScrollHandle,
@@ -226,6 +232,8 @@ impl ParametersPanel {
                 navigation: ParameterNavigation::default(),
                 navigation_focused: false,
                 rows: Vec::new(),
+                animation: false,
+                number_edit: None,
                 rows_disabled: false,
                 owner_disabled: false,
                 scroll: UniformListScrollHandle::new(),
@@ -658,7 +666,7 @@ impl ParametersPanel {
 
     fn refresh_visible_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_parameter_drag(window, cx);
-        let related = self.only_related.then(|| {
+        let related = (self.only_related && !self.animation).then(|| {
             self.rows
                 .iter()
                 .enumerate()
@@ -788,6 +796,11 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.owner.upgrade().is_some_and(|o| {
+            o.read(cx).editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation
+        }) {
+            return div().into_any_element();
+        }
         let dialog = window.has_active_dialog(cx);
         let (interaction_reason, create_disabled) = self.owner.upgrade().map_or(
             (Some(t!("parameter.keyform_unavailable").into_owned()), true),
@@ -813,6 +826,15 @@ impl Render for ParametersPanel {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameters_render");
         // Owner notifications reconcile availability; preview value writes do not
         // change it and must not subscribe this panel to the entire editor.
+        if self.owner.upgrade().is_some_and(|o| {
+            (o.read(cx).editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation)
+                != self.animation
+        }) {
+            self.sync_with_editor(window, cx);
+        }
+        if self.animation {
+            self.sync_motion_values(window, cx);
+        }
         let disabled = self.owner_disabled || window.has_active_dialog(cx);
         if disabled {
             self.cancel_parameter_drag(window, cx);
@@ -828,7 +850,7 @@ impl Render for ParametersPanel {
             }
         }
         self.sorting.update(cx, |state, cx| {
-            state.reconcile(self.document_id, !disabled, window, cx)
+            state.reconcile(self.document_id, !disabled && !self.animation, window, cx)
         });
         let row_count = self.visible_rows.len();
         let panel = cx.entity();
@@ -915,7 +937,7 @@ impl Render for ParametersPanel {
                     .p_3()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(t!(if self.only_related {
+                    .child(t!(if self.only_related && !self.animation {
                         "parameter.no_related"
                     } else {
                         "editor.no_parameters"

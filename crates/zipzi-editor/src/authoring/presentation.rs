@@ -208,6 +208,23 @@ impl EditorView {
         );
         Ok(Some(object))
     }
+    pub(crate) fn reveal_animation_channel_owner(
+        &mut self,
+        document: DocumentId,
+        object: ObjectRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = panel(&object, true, None);
+        if let Some(dock) = &self.dock
+            && kind != PanelKind::Properties
+            && !dock.displayed(kind, cx)
+        {
+            dock.show(kind, None, window, cx);
+        }
+        self.defer_authoring_location(document, object, None, false, false, window, cx);
+    }
+
     pub(crate) fn defer_authoring_location(
         &self,
         document: DocumentId,

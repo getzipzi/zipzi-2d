@@ -914,6 +914,7 @@ impl Editor {
                 entry: None,
             },
         )?;
+        self.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
         Ok(result)
     }
     pub fn begin_timeline_edit(
@@ -1098,7 +1099,9 @@ impl Editor {
             });
             let incremental = matches!(
                 command,
-                TimelineCommand::WriteValue { .. } | TimelineCommand::WriteBoneTranslation { .. }
+                TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::WriteBoneTranslation { .. }
+                    | TimelineCommand::WriteMeshDeform { .. }
             )
             .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
             .flatten();

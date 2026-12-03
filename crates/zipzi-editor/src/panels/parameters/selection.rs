@@ -22,6 +22,7 @@ pub(super) struct ParameterNavigation {
     context: Option<EditingContextToken>,
     pub cursor: Option<ParameterCursor>,
     pub inspected: Option<ObjectRef>,
+    highlighted: std::collections::BTreeSet<ObjectRef>,
 }
 
 impl ParametersPanel {
@@ -52,23 +53,39 @@ impl ParametersPanel {
     }
 
     pub(super) fn sync_navigation(&mut self, cx: &mut Context<Self>) {
-        let (context, inspected) = self.owner.upgrade().map_or((None, None), |owner| {
-            let editor = &owner.read(cx).editor;
-            (
-                editor.editing_context_token(),
-                editor
-                    .document()
-                    .and_then(|doc| doc.context().inspected.clone())
-                    .filter(|r| {
-                        matches!(r.kind, ObjectKind::Parameter | ObjectKind::ParameterGroup)
-                    }),
-            )
-        });
-        if self.navigation.context != context || self.navigation.inspected != inspected {
+        let (context, inspected, highlighted) =
+            self.owner
+                .upgrade()
+                .map_or((None, None, Default::default()), |owner| {
+                    let editor = &owner.read(cx).editor;
+                    (
+                        editor.editing_context_token(),
+                        editor
+                            .active_inspection()
+                            .and_then(|i| i.object())
+                            .filter(|r| {
+                                matches!(r.kind, ObjectKind::Parameter | ObjectKind::ParameterGroup)
+                            })
+                            .or_else(|| {
+                                editor
+                                    .animation()?
+                                    .inspected_field
+                                    .as_ref()?
+                                    .object()
+                                    .filter(|r| r.kind == ObjectKind::Parameter)
+                            }),
+                        editor.timeline_highlighted_objects(),
+                    )
+                });
+        if self.navigation.context != context
+            || self.navigation.inspected != inspected
+            || self.navigation.highlighted != highlighted
+        {
             self.navigation = ParameterNavigation {
                 context,
                 cursor: inspected.clone().map(ParameterCursor::Object),
                 inspected,
+                highlighted,
             };
             self.reconcile_navigation(cx);
         }
@@ -97,7 +114,8 @@ impl ParametersPanel {
     pub(super) fn refresh_navigation_styles(&self, cx: &mut Context<Self>) {
         for row in &self.rows {
             let object = ObjectRef::new(ObjectKind::Parameter, &row.parameter.id);
-            let selected = self.navigation.inspected.as_ref() == Some(&object);
+            let selected = self.navigation.inspected.as_ref() == Some(&object)
+                || self.navigation.highlighted.contains(&object);
             let cursor = self.navigation_focused
                 && self.navigation.cursor.as_ref() == Some(&ParameterCursor::Object(object));
             let view = row.view.read(cx);
@@ -133,6 +151,9 @@ impl ParametersPanel {
                 return false;
             }
             let result = match cursor.object() {
+                Some(object) if self.animation => {
+                    owner.editor.inspect_animation_resource(document, object)
+                }
                 Some(object) if object.kind == ObjectKind::Parameter => owner
                     .editor
                     .execute_for(document, EditorCommand::FocusParameter(object.id)),

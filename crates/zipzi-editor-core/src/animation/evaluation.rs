@@ -12,6 +12,10 @@ pub struct AnimationEvaluated {
 /// Model-space controls shared by every projection of an editing frame.
 pub struct AnimationCanvasGeometry {
     pub(crate) model: zipzi_core::state::DocumentState,
+    pub(crate) constraint_values: std::collections::HashMap<
+        String,
+        std::collections::BTreeMap<zipzi_core::skeleton::ConstraintChannel, f32>,
+    >,
     pub(crate) skeleton: Arc<crate::picking::CanvasSkeleton>,
     pub(crate) meshes: Option<Arc<crate::CanvasScene>>,
 }
@@ -130,10 +134,11 @@ impl AnimationEvaluator {
                 textures: request.source.textures.clone(),
                 model_opacity: snapshot.model_opacity,
             };
-            let geometry = pose.map(|pose| {
+            let geometry = pose.map(|mut pose| {
                 #[cfg(feature = "bench-instrumentation")]
                 let _span = zipzi_core::benchmark::span("editor.animation_geometry");
                 let model = request.source.document();
+                let constraint_values = std::mem::take(&mut pose.constraint_values);
                 let skeleton =
                     Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose));
                 let meshes = request.capture_meshes.then(|| {
@@ -148,6 +153,7 @@ impl AnimationEvaluator {
                 });
                 Arc::new(AnimationCanvasGeometry {
                     model: model.clone(),
+                    constraint_values,
                     skeleton,
                     meshes,
                 })
@@ -279,7 +285,21 @@ impl AnimationEvaluator {
         let mut snapshot = preview.snapshot().clone();
         snapshot.physics = preview.physics_snapshot();
         let snapshot = Arc::new(snapshot);
-        let frame = Arc::new(preview.evaluate_drawables()?);
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let frame = Arc::new(if request.capture_pose {
+            preview.evaluate_drawables_with_pose(&mut pose)?
+        } else {
+            preview.evaluate_drawables()?
+        });
+        let geometry = request.capture_pose.then(|| {
+            let model = request.source.document();
+            Arc::new(AnimationCanvasGeometry {
+                model: model.clone(),
+                constraint_values: std::mem::take(&mut pose.constraint_values),
+                skeleton: Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose)),
+                meshes: None,
+            })
+        });
         Ok(AnimationEvaluated {
             identity: AnimationIdentity {
                 time: snapshot.time,
@@ -292,7 +312,7 @@ impl AnimationEvaluator {
                 model_opacity: snapshot.model_opacity,
             },
             snapshot,
-            geometry: None,
+            geometry,
         })
     }
 }

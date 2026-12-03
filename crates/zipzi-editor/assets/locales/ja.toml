@@ -119,7 +119,7 @@ import_psd = "PSD…"
 
 [editor]
 model_weights = "モデルのウェイト"
-pose_tool = "ポーズ"
+pose_tool = "選択"
 pose_vertices = "頂点"
 pose_choose_influence = "ボーンの影響を選択"
 draw_bone_chain = "ボーンを作成"
@@ -710,6 +710,11 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+key_first = "再生ヘッドの位置に最初のキーを作成"
+key_between = "再生ヘッドの位置にキーを追加"
+key_at_head = "再生ヘッドの位置にキーがあります"
+frame = "フレーム"
+part_opacity = "モーションのパーツ不透明度"
 skeleton = "スケルトン"
 mesh_deforms = "メッシュ変形"
 mesh_vertex = "頂点 ID"
