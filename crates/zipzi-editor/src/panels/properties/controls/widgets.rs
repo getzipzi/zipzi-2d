@@ -706,7 +706,7 @@ impl PropertiesPanel {
             let editor = &owner.read(cx).editor;
             let channel = target.motion_key_channel(editor, id)?;
             let symbol = properties::motion_key_symbol(editor, &channel);
-            let reason = editor.motion_field_command(&channel, None).err();
+            let reason = editor.selection_field_command(&channel, None).err();
             Some((target.clone(), channel, symbol, reason))
         });
         let body = if let Some((target, channel, symbol, reason)) = motion_field {
@@ -729,7 +729,7 @@ impl PropertiesPanel {
                             }
                             let result = view
                                 .editor
-                                .motion_field_command(&channel, None)
+                                .selection_field_command(&channel, None)
                                 .and_then(|cmd| view.editor.execute_timeline(target.document, cmd));
                             view.complete_edit(result, cx);
                         });

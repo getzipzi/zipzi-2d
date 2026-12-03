@@ -179,22 +179,25 @@ impl EditorView {
                 .brush_size_trigger
                 .replace(Some(event.keystroke.key.to_string()));
         }
-        if matches!(
-            (&decision, self.editor.active_tool()),
-            (
-                KeyDecision::Invoke {
-                    id: zipzi_editor_core::CommandId::BrushSelectTool,
-                    ..
-                },
-                zipzi_editor_core::ToolId::BrushSelect | zipzi_editor_core::ToolId::BoneWeights
-            ) | (
-                KeyDecision::Invoke {
-                    id: zipzi_editor_core::CommandId::GlueTool,
-                    ..
-                },
-                zipzi_editor_core::ToolId::Glue
+        if matches!(&decision, KeyDecision::Invoke { target: Some(LocalTarget::Viewport(binding)), .. }
+            if binding.kind == zipzi_editor_core::ViewportKind::Modeling)
+            && matches!(
+                (&decision, self.editor.active_tool()),
+                (
+                    KeyDecision::Invoke {
+                        id: zipzi_editor_core::CommandId::BrushSelectTool,
+                        ..
+                    },
+                    zipzi_editor_core::ToolId::BrushSelect | zipzi_editor_core::ToolId::BoneWeights
+                ) | (
+                    KeyDecision::Invoke {
+                        id: zipzi_editor_core::CommandId::GlueTool,
+                        ..
+                    },
+                    zipzi_editor_core::ToolId::Glue
+                )
             )
-        ) {
+        {
             cx.stop_propagation();
             return;
         }

@@ -84,7 +84,9 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         })
     };
     if let Some(object) = object {
+        let selection = editor.workspace_selection();
         return (object.kind == ObjectKind::Mesh
+            && (selection.len() <= 1 || !selection.contains(object))
             && editor.animation_canvas_tool() != zipzi_editor_core::AnimationCanvasTool::Weights)
             .then(|| mesh_target(&object.id, None))
             .flatten();
@@ -249,6 +251,10 @@ impl TimelineTarget {
                 };
                 for (mut spec, label) in [MESH_X, MESH_Y].into_iter().zip(labels) {
                     spec.readonly = !editable
+                        || (key.is_none()
+                            && editor
+                                .animation_vertex_selection(mesh)
+                                .is_some_and(|s| s.is_empty()))
                         || key
                             .as_ref()
                             .and_then(|key| projection.key(key))
@@ -568,20 +574,20 @@ impl TimelineTarget {
                 influence,
                 key,
                 ..
-            } if [MESH_X.key, MESH_Y.key].contains(&id) => TimelineCommand::WriteMeshDeform {
-                mesh: mesh.clone(),
-                vertex: *vertex,
-                influence: *influence,
-                selected_key: key.clone(),
-                x: changes
+            } if [MESH_X.key, MESH_Y.key].contains(&id) => editor.mesh_deform_field_command(
+                mesh,
+                *vertex,
+                *influence,
+                key.as_ref(),
+                changes
                     .get(&MESH_X.key)
                     .and_then(PropertyValue::number)
-                    .map(|value| value as f32),
-                y: changes
+                    .map(|v| v as f32),
+                changes
                     .get(&MESH_Y.key)
                     .and_then(PropertyValue::number)
-                    .map(|value| value as f32),
-            },
+                    .map(|v| v as f32),
+            )?,
             Self::Keys(keys) if id == INTERPOLATION.key => {
                 let PropertyValue::Text(kind) = value else {
                     anyhow::bail!("Invalid interpolation")
@@ -780,7 +786,18 @@ impl TimelineTarget {
                     )
                     .into()
                 } else {
-                    name.into()
+                    let count = editor
+                        .animation_vertex_selection(mesh)
+                        .map_or(0, |s| s.len());
+                    if count > 1 {
+                        format!(
+                            "{name} · {}",
+                            t!("timeline.selected_vertices", count = count)
+                        )
+                        .into()
+                    } else {
+                        name.into()
+                    }
                 }
             }
             Self::Keys(keys) => {

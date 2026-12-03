@@ -1381,7 +1381,7 @@ fn animation_weight_strokes_use_presented_vertices_and_publish_only_the_model(
             clips
         });
         w.render_frame(cx);
-        w.click("animation-weights-tool", cx);
+        w.click("tool_bone_weights", cx);
         let inspect = |v: &mut crate::EditorView,
                        cx: &mut gpui_kit::Context<_>,
                        eval: &mut AnimationEvaluator| {

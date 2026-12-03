@@ -85,6 +85,8 @@ impl Editor {
             "Vertex no longer exists"
         );
         self.update_timeline_view(document, |view| {
+            view.mesh_vertex_selections
+                .insert(mesh.into(), [(vertex, 1.)].into());
             view.mesh_deform_vertices.insert(mesh.into(), vertex);
         })
     }
@@ -96,23 +98,74 @@ impl Editor {
         vertex: VertexId,
         influence: u32,
     ) -> Result<()> {
-        ensure!(
-            self.document().and_then(|doc| {
-                let model = doc.skeletal_document();
-                let vertex = model.mesh(mesh)?.skinning.as_ref()?.vertex(vertex)?;
-                Some(
-                    vertex
-                        .influences
-                        .iter()
-                        .any(|weight| weight.id == influence),
-                )
-            }) == Some(true),
-            "Bone influence no longer exists"
-        );
+        let model = self
+            .document()
+            .ok_or_else(|| anyhow::anyhow!("Document closed"))?
+            .skeletal_document();
+        let skin = model
+            .mesh(mesh)
+            .and_then(|m| m.skinning.as_ref())
+            .ok_or_else(|| anyhow::anyhow!("Mesh has no bone influences"))?;
+        let bone = &skin
+            .vertex(vertex)
+            .and_then(|v| v.influences.iter().find(|i| i.id == influence))
+            .ok_or_else(|| anyhow::anyhow!("Bone influence no longer exists"))?
+            .bind
+            .bone_id;
+        let mut choices = vec![(vertex, influence)];
+        if let Some(selection) = self
+            .timeline_view()
+            .and_then(|v| v.mesh_vertex_selections.get(mesh))
+            .filter(|s| s.contains_key(&vertex))
+        {
+            for &id in selection.keys().filter(|&&id| id != vertex) {
+                if let Some(input) = skin
+                    .vertex(id)
+                    .and_then(|v| v.influences.iter().find(|i| i.bind.bone_id == *bone))
+                {
+                    choices.push((id, input.id));
+                }
+            }
+        }
         self.update_timeline_view(document, |view| {
-            view.mesh_deform_influences
-                .insert((mesh.into(), vertex), influence);
+            for (id, influence) in choices {
+                view.mesh_deform_influences
+                    .insert((mesh.to_owned(), id), influence);
+            }
         })
+    }
+
+    pub fn mesh_deform_field_command(
+        &self,
+        mesh: &str,
+        vertex: VertexId,
+        influence: Option<u32>,
+        selected_key: Option<&TimelineKeyRef>,
+        x: Option<f32>,
+        y: Option<f32>,
+    ) -> Result<TimelineCommand> {
+        let write = |vertex, influence| TimelineCommand::WriteMeshDeform {
+            mesh: mesh.to_owned(),
+            vertex,
+            influence,
+            selected_key: selected_key.cloned(),
+            x,
+            y,
+        };
+        if selected_key.is_none()
+            && let Some(selection) = self.animation_vertex_selection(mesh)
+        {
+            ensure!(!selection.is_empty(), "Select a mesh vertex");
+            if selection.len() < 2 || !selection.contains_key(&vertex) {
+                return Ok(write(vertex, influence));
+            }
+            let writes = selection
+                .keys()
+                .map(|&id| Ok(write(id, self.selected_deform_influence(mesh, id)?)))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(TimelineCommand::WriteSelection(writes));
+        }
+        Ok(write(vertex, influence))
     }
 
     pub fn mesh_deform_position(

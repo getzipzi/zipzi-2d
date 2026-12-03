@@ -6,49 +6,57 @@ use zipzi_core::skeleton::{
 use zipzi_core::{Vec2, VertexId};
 
 impl CurveWorkspace {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_mesh_deform_key(
         &mut self,
         document: &DocumentBuilder,
         mesh: &str,
-        vertex_id: VertexId,
-        influence_id: Option<u32>,
         new_track: &str,
         new_key: &str,
         time: f32,
-        offset: Vec2,
+        changes: &[(VertexId, Option<u32>, Vec2)],
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
             time_in_clip(clip, time)?;
             let geometry = document
                 .mesh(mesh)
                 .ok_or_else(|| error("MISSING_MESH", mesh))?;
-            if !geometry.vertex_ids.contains(&vertex_id) {
-                return Err(error(
-                    "MISSING_DEFORM_VERTEX",
-                    format!("{mesh}: {vertex_id}"),
-                ));
-            }
-            match (influence_id, &geometry.skinning) {
-                (Some(id), Some(binding))
-                    if binding.vertex(vertex_id).is_some_and(|vertex| {
-                        vertex.influences.iter().any(|influence| influence.id == id)
-                    }) =>
-                {
-                    ()
-                }
-                (None, None) => (),
-                (Some(id), _) => {
+            let vertex_ids = (changes.len() > 1)
+                .then(|| geometry.vertex_ids.iter().copied().collect::<HashSet<_>>());
+            let contains_vertex = |id| {
+                vertex_ids.as_ref().map_or_else(
+                    || geometry.vertex_ids.contains(&id),
+                    |ids| ids.contains(&id),
+                )
+            };
+            for &(vertex_id, influence_id, offset) in changes {
+                if !contains_vertex(vertex_id) {
                     return Err(error(
-                        "MISSING_DEFORM_INFLUENCE",
-                        format!("{mesh}: {vertex_id}/{id}"),
-                    ))
+                        "MISSING_DEFORM_VERTEX",
+                        format!("{mesh}: {vertex_id}"),
+                    ));
                 }
-                (None, Some(_)) => return Err(error("DEFORM_INFLUENCE_REQUIRED", mesh)),
+                match (influence_id, &geometry.skinning) {
+                    (Some(id), Some(binding))
+                        if binding.vertex(vertex_id).is_some_and(|vertex| {
+                            vertex.influences.iter().any(|influence| influence.id == id)
+                        }) =>
+                    {
+                        ()
+                    }
+                    (None, None) => (),
+                    (Some(id), _) => {
+                        return Err(error(
+                            "MISSING_DEFORM_INFLUENCE",
+                            format!("{mesh}: {vertex_id}/{id}"),
+                        ))
+                    }
+                    (None, Some(_)) => return Err(error("DEFORM_INFLUENCE_REQUIRED", mesh)),
+                }
+                if !offset.x.is_finite() || !offset.y.is_finite() {
+                    return Err(error("INVALID_MOTION_VALUE", mesh));
+                }
             }
-            if !offset.x.is_finite() || !offset.y.is_finite() {
-                return Err(error("INVALID_MOTION_VALUE", mesh));
-            }
+            let weighted = geometry.skinning.is_some();
             let track = skeletal::authored_channels(document, &clip.id, &mut clip.skeletal)
                 .deforms
                 .entry(mesh.into())
@@ -69,7 +77,7 @@ impl CurveWorkspace {
                 value.x += point.x * weight;
                 value.y += point.y * weight;
             };
-            if influence_id.is_some() {
+            if weighted {
                 zipzi_animation::skeletal::visit_mesh_influence_offsets(
                     &track.keys,
                     time,
@@ -90,7 +98,9 @@ impl CurveWorkspace {
                     },
                 );
             }
-            offsets.insert((vertex_id, influence_id), offset);
+            for &(vertex_id, influence_id, offset) in changes {
+                offsets.insert((vertex_id, influence_id), offset);
+            }
             let mut key = DeformKey {
                 id: insertion.map_or_else(|_| new_key.into(), |index| track.keys[index].id.clone()),
                 time,
@@ -100,7 +110,7 @@ impl CurveWorkspace {
                 vertex_offsets: None,
                 influence_offsets: None,
             };
-            if influence_id.is_some() {
+            if weighted {
                 key.influence_offsets = Some(
                     offsets
                         .into_iter()

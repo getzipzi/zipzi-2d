@@ -118,7 +118,11 @@ impl MeshPoseDrag {
         Ok(drag)
     }
 
-    pub(super) fn target(&mut self, point: ViewportPoint) -> Result<Option<(Vec2, ModelPoint)>> {
+    pub(super) fn target(
+        &mut self,
+        point: ViewportPoint,
+        weight: f32,
+    ) -> Result<Option<(Vec2, ModelPoint)>> {
         ensure!(
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
@@ -130,8 +134,8 @@ impl MeshPoseDrag {
             return Ok(None);
         }
         let desired = ModelPoint {
-            x: self.center.x + dx / self.transform.scale,
-            y: self.center.y - dy / self.transform.scale,
+            x: self.center.x + dx * weight / self.transform.scale,
+            y: self.center.y - dy * weight / self.transform.scale,
         };
         let (local, reproduced) = match &self.mapping {
             MeshMapping::Ordinary { space, warp } => {
@@ -181,19 +185,21 @@ impl MeshPoseDrag {
 
     /// Settle release through the ordinary animation evaluator. This also
     /// catches downstream or imported contributions the local inverse did not model.
-    pub(super) fn verify_candidate(
-        &self,
-        editor: &Editor,
-        mesh: &str,
-        desired: ModelPoint,
-    ) -> Result<()> {
+    pub(super) fn candidate_frame(editor: &Editor) -> Result<zipzi_core::DrawableFrame> {
         let edit = editor
             .timeline_edit()
             .ok_or_else(|| anyhow!("The deform draft ended"))?;
         let model = editor.document().unwrap().skeletal_document();
         let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
         preview.sample_clip(Some(&edit.candidate), edit.local_time as f32)?;
-        let frame = preview.evaluate_drawables()?;
+        Ok(preview.evaluate_drawables()?)
+    }
+    pub(super) fn verify_candidate(
+        &self,
+        frame: &zipzi_core::DrawableFrame,
+        mesh: &str,
+        desired: ModelPoint,
+    ) -> Result<()> {
         let vertex = frame
             .drawables
             .iter()

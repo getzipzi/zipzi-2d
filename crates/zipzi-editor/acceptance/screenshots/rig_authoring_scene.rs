@@ -335,9 +335,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })??;
     h.wait_for_frame()?;
     center_rig(&mut h, 1.)?;
-    h.cx.update_window(h.window, |_, window, cx| {
-        window.click("animation-pose-tool", cx)
-    })?;
+    h.cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))?;
     h.wait_for_frame()?;
     let (bone_frame, origin) = h.view.read_with(&h.cx, |view, _| {
         let frame = view.animation_frame().unwrap();
@@ -400,12 +398,10 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.wait_for_frame()?;
     h.capture()?
         .save(directory.join("rig-animation-transform.png"))?;
-    h.cx.update_window(h.window, |_, window, cx| {
-        window.click("animation-vertices-tool", cx)
-    })?;
+    h.cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))?;
     h.wait_for_frame()?;
     let position = h.view.read_with(&h.cx, |view, _| -> anyhow::Result<_> {
-        ensure!(view.editor.animation_canvas_tool() == AnimationCanvasTool::Vertices);
+        ensure!(view.editor.animation_canvas_tool() == AnimationCanvasTool::Select);
         let shown = view.animation_frame().unwrap();
         let vertices = shown
             .state

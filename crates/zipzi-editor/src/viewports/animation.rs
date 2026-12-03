@@ -25,7 +25,7 @@ impl AnimationViewport {
             zipzi_editor_core::ViewportKind::Animation,
             Self::content,
             ViewportSurface::animation_input,
-            toolbar::ToolbarRegistry::navigation(),
+            toolbar::ToolbarRegistry::animation(),
             window,
             cx,
         );
@@ -85,7 +85,8 @@ impl AnimationViewport {
             .upgrade()
             .map(|owner| owner.read(cx).editor.animation_mesh_influences())
             .unwrap_or_default();
-        let influence_button = (influences.len() > 1).then(|| {
+        let has_influences = influences.len() > 1;
+        let influence_button = has_influences.then(|| {
             let owner = owner.clone();
             let label = influences.iter().find(|i| i.selected).map_or_else(
                 || t!("editor.pose_choose_influence").into_owned(),
@@ -129,60 +130,11 @@ impl AnimationViewport {
                 menu
             })
         });
-        div()
-            .absolute()
-            .top_2()
-            .left_2()
-            .occlude()
+        let bar = div()
             .flex()
+            .flex_wrap()
+            .items_center()
             .gap_1()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-            .children(
-                [
-                    (
-                        "animation-pose-tool",
-                        t!("editor.pose_tool"),
-                        AnimationCanvasTool::Bones,
-                    ),
-                    (
-                        "animation-weights-tool",
-                        t!("editor.tool_bone_weights"),
-                        AnimationCanvasTool::Weights,
-                    ),
-                    (
-                        "animation-vertices-tool",
-                        t!("editor.pose_vertices"),
-                        AnimationCanvasTool::Vertices,
-                    ),
-                ]
-                .into_iter()
-                .map(|(id, label, tool)| {
-                    let enabled = active == tool;
-                    let owner = owner.clone();
-                    let focus = surface.focus.clone();
-                    toolbar::button_style(
-                        crate::ui::compact::toggle(Button::new(id), enabled)
-                            .xsmall()
-                            .label(label)
-                            .disabled(modal)
-                            .on_click(move |_, window, cx| {
-                                window.focus(&focus, cx);
-                                let _ = owner.update(cx, |owner, cx| {
-                                    if let Some(document) = owner.editor.active_id() {
-                                        match owner.editor.set_animation_canvas_tool(document, tool)
-                                        {
-                                            Ok(()) => owner.clear_edit_error(cx),
-                                            Err(err) => owner.set_edit_error(err.to_string(), cx),
-                                        }
-                                        owner.redraw(cx);
-                                    }
-                                });
-                            }),
-                        cx,
-                    )
-                }),
-            )
             .children(influence_button)
             .when(active == AnimationCanvasTool::Weights, |bar| {
                 let editor_owner = surface.owner.upgrade().unwrap();
@@ -237,8 +189,17 @@ impl AnimationViewport {
                     );
                 }
                 bar
-            })
-            .into_any_element()
+            });
+        if active == AnimationCanvasTool::Weights || has_influences {
+            toolbar::secondary_bar(
+                "animation-tool-options",
+                bar,
+                Some(toolbar::PrimarySide::Right),
+                cx,
+            )
+        } else {
+            div().into_any_element()
+        }
     }
 
     fn cursor_preview_hint(
@@ -341,7 +302,9 @@ impl ViewportSurface {
                         if self.interaction.is_some_and(|token| {
                             matches!(
                                 token.kind,
-                                ViewportInteractionKind::Pose | ViewportInteractionKind::Weights
+                                ViewportInteractionKind::Pose
+                                    | ViewportInteractionKind::Weights
+                                    | ViewportInteractionKind::Selection
                             )
                         }) =>
                     {
@@ -357,7 +320,12 @@ impl ViewportSurface {
                             CanvasInput::Move { point, .. } => Some(point),
                             _ => None,
                         };
-                        let changed = owner.editor.hover_animation_bone(binding, point);
+                        let changed = owner.editor.hover_animation_canvas(
+                            binding,
+                            point,
+                            window.modifiers().shift,
+                            window.modifiers().alt,
+                        );
                         if changed {
                             crate::workspace::status_bar::StatusBar::sync(
                                 &owner.status_bar,
@@ -372,6 +340,12 @@ impl ViewportSurface {
                 match result {
                     Ok(update) => {
                         self.interaction = update.capture;
+                        if update
+                            .capture
+                            .is_some_and(|t| t.kind == ViewportInteractionKind::Selection)
+                        {
+                            return true;
+                        }
                         if weight_move && update.capture.is_some() {
                             if let Some(worker) = &mut owner.animation_worker
                                 && let Some(request) = owner.editor.animation_request()

@@ -63,6 +63,27 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
         }
         Ok(())
     });
+    // Rewriting several points at an existing time must preserve the key's ID and
+    // untouched coordinates, including when callers propose different new IDs.
+    let before_batch = session
+        .snapshot()
+        .document()
+        .motion(&id(10))
+        .unwrap()
+        .clone();
+    edit(&mut session, |commands| {
+        commands.edit_motion_curves(
+            &id(10),
+            vec![
+                write(1, 0.5, Vec2::new(2., 0.), 24),
+                write(2, 0.5, Vec2::new(0., 1.), 25),
+            ],
+        )
+    });
+    assert_eq!(
+        session.snapshot().document().motion(&id(10)),
+        Some(&before_batch)
+    );
     let first = session.snapshot().document().clone();
     assert!(first.rig().is_none() && first.parameter_order().is_empty());
     let error = zipzi_project::export_motion3(&first, &id(10)).unwrap_err();

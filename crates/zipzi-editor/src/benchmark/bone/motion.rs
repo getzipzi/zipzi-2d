@@ -175,7 +175,7 @@ pub(in crate::benchmark) async fn run_animation(
         view.editor
             .set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)?;
         view.editor
-            .set_animation_canvas_tool(doc, zipzi_editor_core::AnimationCanvasTool::Bones)?;
+            .set_animation_canvas_tool(doc, zipzi_editor_core::AnimationCanvasTool::Select)?;
         if let Some(time) = requested_time {
             view.editor.seek_timeline(doc, time)?;
         }

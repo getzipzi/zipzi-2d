@@ -12,6 +12,8 @@ pub struct TimelineCandidateIdentity {
 
 #[derive(Debug, Clone)]
 pub enum TimelineCommand {
+    /// Absolute field values and vertex positions evaluated against one gesture baseline.
+    WriteSelection(Vec<TimelineCommand>),
     WriteValue {
         channel: TimelineChannelId,
         track_id: Option<String>,
@@ -101,6 +103,10 @@ pub enum TimelineCommand {
 impl TimelineCommand {
     fn target(&self) -> String {
         match self {
+            Self::WriteSelection(writes) => format!(
+                "selection:{:?}",
+                writes.iter().map(Self::target).collect::<Vec<_>>()
+            ),
             Self::WriteValue {
                 channel,
                 track_id,
@@ -164,16 +170,54 @@ pub struct TimelineEdit {
     track_id: String,
     key_id: String,
     secondary_bone_ids: [String; 2],
+    selection_ids: Vec<[String; 2]>,
     event_id: String,
 }
 impl TimelineEdit {
     fn prepare(
-        &self,
+        &mut self,
         command: &TimelineCommand,
         snap: bool,
     ) -> Result<(zipzi_core::document::MotionClip, Vec<MotionCurveEdit>)> {
         let mut clip = self.original_candidate.clone();
         let mut curves = Vec::new();
+        if let TimelineCommand::WriteSelection(writes) = command {
+            ensure!(!writes.is_empty(), "Select at least one field or vertex");
+            self.selection_ids.resize_with(writes.len(), || {
+                std::array::from_fn(|_| uuid::Uuid::new_v4().to_string())
+            });
+            let mut mesh_ids = std::collections::HashMap::new();
+            for (i, write) in writes.iter().enumerate() {
+                let index = match write {
+                    TimelineCommand::WriteMeshDeform { mesh, .. } => {
+                        *mesh_ids.entry(mesh.as_str()).or_insert(i)
+                    }
+                    TimelineCommand::WriteValue { .. } | TimelineCommand::InsertKey { .. } => i,
+                    _ => anyhow::bail!("Invalid selection edit"),
+                };
+                let [track, key] = &self.selection_ids[index];
+                self.prepare_command(write, snap, (track, key), &mut clip, &mut curves)?;
+            }
+        } else {
+            self.prepare_command(
+                command,
+                snap,
+                (&self.track_id, &self.key_id),
+                &mut clip,
+                &mut curves,
+            )?;
+        }
+        Ok((clip, curves))
+    }
+
+    fn prepare_command(
+        &self,
+        command: &TimelineCommand,
+        snap: bool,
+        ids: (&str, &str),
+        clip: &mut zipzi_core::document::MotionClip,
+        curves: &mut Vec<MotionCurveEdit>,
+    ) -> Result<()> {
         let projection = &self.original_projection;
         let validate_key = |key: &TimelineKeyRef| -> Result<()> {
             ensure!(
@@ -192,6 +236,9 @@ impl TimelineEdit {
             Ok(settings.keys.iter().map(TimelineKeyRef::sdk).collect())
         };
         match command {
+            TimelineCommand::WriteSelection(_) => {
+                unreachable!("selection is expanded before preparation")
+            }
             TimelineCommand::WriteBoneTranslation {
                 bone,
                 selected_keys,
@@ -205,9 +252,10 @@ impl TimelineEdit {
                 {
                     if let Some(value) = value {
                         self.write(
+                            ids,
                             projection,
-                            &mut clip,
-                            &mut curves,
+                            clip,
+                            curves,
                             &TimelineChannelId::Bone {
                                 bone_id: bone.clone(),
                                 channel,
@@ -268,8 +316,8 @@ impl TimelineEdit {
                         mesh: mesh.clone(),
                         vertex_id: *vertex,
                         influence_id: *influence_id,
-                        track_id: self.track_id.clone(),
-                        key_id: self.key_id.clone(),
+                        track_id: ids.0.to_owned(),
+                        key_id: ids.1.to_owned(),
                         time,
                         offset,
                     });
@@ -277,8 +325,8 @@ impl TimelineEdit {
                     curves.push(MotionCurveEdit::WriteMeshDeformKey {
                         mesh: mesh.clone(),
                         vertex_id: *vertex,
-                        track_id: self.track_id.clone(),
-                        key_id: self.key_id.clone(),
+                        track_id: ids.0.to_owned(),
+                        key_id: ids.1.to_owned(),
                         time,
                         offset,
                     });
@@ -290,9 +338,10 @@ impl TimelineEdit {
                 selected_key,
                 value,
             } => self.write(
+                ids,
                 &projection,
-                &mut clip,
-                &mut curves,
+                clip,
+                curves,
                 channel,
                 track_id.as_deref(),
                 selected_key.as_ref(),
@@ -304,9 +353,10 @@ impl TimelineEdit {
                 track_id,
                 selected_key,
             } => self.write(
+                ids,
                 &projection,
-                &mut clip,
-                &mut curves,
+                clip,
+                curves,
                 channel,
                 track_id.as_deref(),
                 selected_key.as_ref(),
@@ -333,7 +383,7 @@ impl TimelineEdit {
                     );
                 }
                 if *time_delta == 0. && *value_delta == 0. {
-                    return Ok((clip, curves));
+                    return Ok(());
                 }
                 ensure!(
                     *value_delta == 0. || keys.iter().all(|key| key.track_id == anchor.track_id),
@@ -525,12 +575,13 @@ impl TimelineEdit {
                 clip.fade_out = *fade_out;
             }
         }
-        Ok((clip, curves))
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
     fn write(
         &self,
+        ids: (&str, &str),
         projection: &TimelineProjection,
         clip: &mut zipzi_core::document::MotionClip,
         curves: &mut Vec<MotionCurveEdit>,
@@ -589,8 +640,8 @@ impl TimelineEdit {
                 curves.push(MotionCurveEdit::WriteConstraintKey {
                     constraint: id.clone(),
                     channel: *channel,
-                    track_id: self.track_id.clone(),
-                    key_id: self.key_id.clone(),
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
                     time,
                     value,
                 });
@@ -600,8 +651,8 @@ impl TimelineEdit {
                 ensure!(value.is_none(), "A physics reset has no scalar value");
                 curves.push(MotionCurveEdit::InsertPhysicsReset {
                     constraint: id.clone(),
-                    track_id: self.track_id.clone(),
-                    key_id: self.key_id.clone(),
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
                     time,
                 });
                 return Ok(());
@@ -624,16 +675,21 @@ impl TimelineEdit {
                     }]));
                 }
             } else {
-                let (track_id, key_id) = if *component == zipzi_core::skeleton::BoneChannel::Y {
-                    (&self.secondary_bone_ids[0], &self.secondary_bone_ids[1])
+                let (track_id, key_id) = if *component == zipzi_core::skeleton::BoneChannel::Y
+                    && ids.0 == self.track_id
+                {
+                    (
+                        self.secondary_bone_ids[0].as_str(),
+                        self.secondary_bone_ids[1].as_str(),
+                    )
                 } else {
-                    (&self.track_id, &self.key_id)
+                    ids
                 };
                 curves.push(MotionCurveEdit::WriteBoneKey {
                     bone: bone_id.clone(),
                     channel: *component,
-                    track_id: track_id.clone(),
-                    key_id: key_id.clone(),
+                    track_id: track_id.to_owned(),
+                    key_id: key_id.to_owned(),
                     time,
                     value,
                 });
@@ -654,19 +710,19 @@ impl TimelineEdit {
             } else {
                 curves.push(MotionCurveEdit::InsertKey {
                     track: track_id.into(),
-                    id: self.key_id.clone(),
+                    id: ids.1.to_owned(),
                     time,
                     value,
                 });
             }
         } else {
             clip.push_curve_track(MotionTrack {
-                id: self.track_id.clone(),
+                id: ids.0.to_owned(),
                 target: channel_id
                     .target()
                     .ok_or_else(|| anyhow::anyhow!("Channel has no scalar target"))?,
                 initial: MotionKey {
-                    id: self.key_id.clone(),
+                    id: ids.1.to_owned(),
                     time,
                     value: value.unwrap_or(channel.default_value),
                 },
@@ -1004,6 +1060,7 @@ impl Editor {
             target: None,
             track_id: uuid::Uuid::new_v4().to_string(),
             key_id: uuid::Uuid::new_v4().to_string(),
+            selection_ids: Vec::new(),
             secondary_bone_ids: std::array::from_fn(|_| uuid::Uuid::new_v4().to_string()),
             event_id: uuid::Uuid::new_v4().to_string(),
         });
@@ -1100,6 +1157,7 @@ impl Editor {
             let incremental = matches!(
                 command,
                 TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::WriteSelection(_)
                     | TimelineCommand::WriteBoneTranslation { .. }
                     | TimelineCommand::WriteMeshDeform { .. }
             )
@@ -1113,6 +1171,7 @@ impl Editor {
             let may_insert = matches!(
                 command,
                 TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::WriteSelection(_)
                     | TimelineCommand::WriteBoneTranslation { .. }
                     | TimelineCommand::InsertKey { .. }
                     | TimelineCommand::WriteMeshDeform { .. }

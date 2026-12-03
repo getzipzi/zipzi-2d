@@ -140,12 +140,15 @@ impl Editor {
             }
             return out;
         }
-        if animation.canvas_tool == AnimationCanvasTool::Vertices {
-            if let (Some(scene), Some(object)) = (&geometry.meshes, animation.canvas_object()) {
-                self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
-            }
-        } else {
-            if let (Some(scene), Some(object)) = (&geometry.meshes, animation.canvas_object()) {
+        let selection = self
+            .active_session()
+            .and_then(|s| s.animation.selection_gesture.as_ref())
+            .filter(|g| g.frame.binding == identity.binding);
+        {
+            let mesh = selection
+                .and_then(|g| g.mesh.as_ref())
+                .or_else(|| animation.canvas_object());
+            if let (Some(scene), Some(object)) = (&geometry.meshes, mesh) {
                 if object.kind == ObjectKind::Mesh {
                     self.add_animation_mesh_overlay(scene, *transform, object, &mut out);
                 }
@@ -188,7 +191,7 @@ impl Editor {
                     let selected = animation.canvas_object() == Some(&bone.object);
                     out.bones.push(bone.overlay(
                         *transform,
-                        selected,
+                        animation.selected_objects.contains(&bone.object),
                         hovered.is_some_and(|(o, _)| o == &bone.object),
                     ));
                     if selected {
@@ -217,6 +220,20 @@ impl Editor {
                     }
                 }
             }
+        }
+        if let Some(g) = selection {
+            g.overlay(&mut out);
+        } else if animation.canvas_tool == AnimationCanvasTool::Brush
+            && let Some((position, operation)) = viewport.animation_brush_hover
+        {
+            let brush = self.brush_selection_settings();
+            out.selection_brush = Some(OverlaySelectionBrush {
+                position,
+                operation,
+                radius: brush.diameter / 2.,
+                shape: brush.shape,
+                angle: brush.angle,
+            });
         }
         if let Some(projection) = self.timeline_projection() {
             let clip = document.motion_definition(&projection.clip_id);
@@ -285,6 +302,33 @@ impl Editor {
         out
     }
 
+    pub fn hover_animation_canvas(
+        &mut self,
+        binding: ViewportBinding,
+        point: Option<ViewportPoint>,
+        shift: bool,
+        alt: bool,
+    ) -> bool {
+        let bone_changed = self.hover_animation_bone(binding, point);
+        let brush = point
+            .filter(|_| {
+                self.animation_canvas_tool() == AnimationCanvasTool::Brush
+                    && self.current_pose_geometry(binding).is_some()
+            })
+            .map(|p| {
+                (
+                    p,
+                    crate::tools::region::SelectionOperation::from_modifiers(shift, alt).into(),
+                )
+            });
+        let Some(view) = self.viewport_presentation_mut(binding.viewport) else {
+            return bone_changed;
+        };
+        let changed = view.animation_brush_hover != brush;
+        view.animation_brush_hover = brush;
+        changed || bone_changed
+    }
+
     /// Refresh the bone highlight for this viewport without requesting a pose evaluation.
     pub fn hover_animation_bone(
         &mut self,
@@ -295,7 +339,7 @@ impl Editor {
             return false;
         }
         let hit = point.and_then(|point| {
-            if self.animation_canvas_tool() != AnimationCanvasTool::Bones
+            if self.animation_canvas_tool() != AnimationCanvasTool::Select
                 || self.viewport_interaction_active()
             {
                 return None;
@@ -356,12 +400,26 @@ impl Editor {
             };
             out.pose_handle_label = label.map(|label| (transform.to_viewport(*position), label));
         }
+        let selection = self.animation_selected_vertices(&object.id);
+        if self.animation_canvas_tool() == AnimationCanvasTool::Brush
+            && let Some(selection) = selection.filter(|s| !s.is_empty())
+        {
+            let mut weights = OverlaySelectionWeights {
+                color: self.brush_selection_settings().color,
+                points: Vec::new(),
+                triangles: Vec::new(),
+            };
+            weights.add_mesh(mesh, transform, |id| {
+                selection.get(&id).copied().unwrap_or(0.)
+            });
+            out.selection_weights = Some(weights);
+        }
         let driven: std::collections::HashSet<_> = scene.glue_driven_vertices(&object.id).collect();
         out.vertices
             .extend(mesh.vertices.iter().map(|&(id, position)| OverlayVertex {
                 id,
                 position: transform.to_viewport(position),
-                selected: selected == Some(id),
+                selected: selection.map_or(selected == Some(id), |s| s.contains_key(&id)),
                 hovered: false,
                 kind: OverlayVertexKind::Mesh,
                 editable: !state.locked() && !driven.contains(&id),

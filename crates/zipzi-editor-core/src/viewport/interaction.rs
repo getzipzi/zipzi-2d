@@ -9,6 +9,7 @@ pub enum ViewportInteractionKind {
     Modeling,
     Pose,
     Weights,
+    Selection,
     CursorPreview,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +118,10 @@ impl Editor {
                                 .is_some_and(|f| f.version.binding == token.binding)
                         })
                 }
+                ViewportInteractionKind::Selection => self
+                    .active_session()
+                    .and_then(|s| s.animation.selection_gesture.as_ref())
+                    .is_some_and(|g| g.valid(self)),
                 ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
             }
@@ -126,6 +131,11 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
+        if token.kind == ViewportInteractionKind::Selection
+            && let Some(session) = self.active_session_mut()
+        {
+            session.animation.selection_gesture = None;
+        }
         if token.kind == ViewportInteractionKind::CreateBone {
             self.cancel_bone_stroke();
         }
@@ -166,6 +176,7 @@ impl Editor {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
             ViewportInteractionKind::CreateBone
             | ViewportInteractionKind::CursorPreview
+            | ViewportInteractionKind::Selection
             | ViewportInteractionKind::Weights
             | ViewportInteractionKind::Pose => &[],
             ViewportInteractionKind::Modeling => self
@@ -226,7 +237,13 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.sync_runtime()?;
-        if let CanvasInput::Down { point, .. } = input {
+        if let CanvasInput::Down {
+            point,
+            shift,
+            alt,
+            primary,
+        } = input
+        {
             ensure!(
                 point.x.is_finite() && point.y.is_finite(),
                 "Invalid pointer position"
@@ -235,7 +252,7 @@ impl Editor {
                 if self.animation_canvas_tool() == crate::AnimationCanvasTool::Weights {
                     return self.begin_animation_weights(binding, input);
                 }
-                return self.begin_animation_pose(binding, point);
+                return self.begin_animation_pose(binding, point, shift, alt, primary);
             }
         }
         self.validate_modeling_binding(binding)?;
@@ -278,6 +295,9 @@ impl Editor {
             self.sync_runtime()?;
             return self.update_animation_weights(token, input);
         }
+        if token.kind == ViewportInteractionKind::Selection {
+            return self.update_animation_selection(token, input);
+        }
         if token.kind == ViewportInteractionKind::Pose {
             self.sync_runtime()?;
             return self.update_pose_gesture(token, input);
@@ -305,7 +325,9 @@ impl Editor {
         }
         if matches!(
             token.kind,
-            ViewportInteractionKind::Pose | ViewportInteractionKind::Weights
+            ViewportInteractionKind::Pose
+                | ViewportInteractionKind::Weights
+                | ViewportInteractionKind::Selection
         ) {
             return self.update_canvas_gesture(token, input);
         }

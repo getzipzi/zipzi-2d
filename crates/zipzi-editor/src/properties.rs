@@ -36,6 +36,8 @@ pub(crate) struct PropertyTarget {
     pub context: EditingContext,
     pub object: ObjectRef,
     pub scope: zipzi_editor_core::PropertyScope,
+    pub selection: Vec<ObjectRef>,
+    pub vertices: Vec<zipzi_core::VertexId>,
     pub edit_head: Option<u32>,
     pub timeline: Option<timeline::TimelineTarget>,
     pub motion: Option<zipzi_editor_core::MotionSelection>,
@@ -351,6 +353,20 @@ pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {
                 | ObjectKind::Slot
         );
     Some(PropertyTarget {
+        selection: if motion_object && editor.workspace_selection().contains(&object) {
+            editor.workspace_selection().to_vec()
+        } else {
+            Vec::new()
+        },
+        vertices: match &timeline {
+            Some(timeline::TimelineTarget::MeshDeform {
+                mesh, key: None, ..
+            }) => editor
+                .animation_vertex_selection(mesh)
+                .map(|s| s.keys().copied().collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        },
         edit_head: (motion_object && editor.motion_head_editable())
             .then(|| editor.animation().unwrap().edit_time.to_bits()),
         motion: if motion_object {

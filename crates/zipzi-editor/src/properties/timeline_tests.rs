@@ -26,7 +26,7 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
         zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.id.clone()),
     );
     editor
-        .set_animation_canvas_tool(document, zipzi_editor_core::AnimationCanvasTool::Vertices)
+        .set_animation_canvas_tool(document, zipzi_editor_core::AnimationCanvasTool::Select)
         .unwrap();
     let vertex = mesh.vertex_ids[1];
     editor.seek_timeline(document, 0.5).unwrap();

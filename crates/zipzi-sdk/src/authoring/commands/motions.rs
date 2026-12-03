@@ -12,6 +12,55 @@ impl Commands<'_> {
     }
 }
 
+struct MeshKeyWrite<'a> {
+    mesh: &'a str,
+    track: &'a str,
+    key: &'a str,
+    time: f32,
+    change: (zipzi_core::VertexId, Option<u32>, zipzi_core::Vec2),
+}
+
+impl<'a> MeshKeyWrite<'a> {
+    fn from_edit(edit: &'a crate::MotionCurveEdit) -> Option<Self> {
+        use crate::MotionCurveEdit::*;
+        let (mesh, track, key, time, vertex, influence, offset) = match edit {
+            WriteMeshDeformKey {
+                mesh,
+                track_id,
+                key_id,
+                time,
+                vertex_id,
+                offset,
+            } => (mesh, track_id, key_id, time, vertex_id, None, offset),
+            WriteMeshInfluenceDeformKey {
+                mesh,
+                track_id,
+                key_id,
+                time,
+                vertex_id,
+                influence_id,
+                offset,
+            } => (
+                mesh,
+                track_id,
+                key_id,
+                time,
+                vertex_id,
+                Some(*influence_id),
+                offset,
+            ),
+            _ => return None,
+        };
+        Some(Self {
+            mesh,
+            track,
+            key,
+            time: *time,
+            change: (*vertex, influence, *offset),
+        })
+    }
+}
+
 impl Commands<'_> {
     /// Apply a batch of curve edits to one clip in a single workspace pass so
     /// multi-channel operations (such as 2D bone translation) detach and
@@ -23,6 +72,35 @@ impl Commands<'_> {
     ) -> Result<(), Status> {
         if intents.is_empty() {
             return Ok(());
+        }
+        let mesh_batch = MeshKeyWrite::from_edit(&intents[0]).and_then(|first| {
+            let changes = intents
+                .iter()
+                .map(|edit| {
+                    let write = MeshKeyWrite::from_edit(edit)?;
+                    (write.mesh == first.mesh && write.time == first.time).then_some(write.change)
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some((first, changes))
+        });
+        if let Some((first, changes)) = mesh_batch {
+            return self.run(|this| {
+                let document = &*this.builder;
+                let original = document
+                    .motion(id)
+                    .cloned()
+                    .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
+                let mut workspace = crate::motion_curve::CurveWorkspace::new(document, original)?;
+                workspace.write_mesh_deform_key(
+                    document,
+                    first.mesh,
+                    first.track,
+                    first.key,
+                    first.time,
+                    &changes,
+                )?;
+                this.builder.replace_authored_motion(workspace.into_clip())
+            });
         }
         if intents
             .iter()
@@ -141,34 +219,18 @@ impl Commands<'_> {
                     track_id,
                     key_id,
                 )?,
-                E::WriteMeshDeformKey {
-                    mesh,
-                    vertex_id,
-                    track_id,
-                    key_id,
-                    time,
-                    offset,
-                } => workspace.write_mesh_deform_key(
-                    document, &mesh, vertex_id, None, &track_id, &key_id, time, offset,
-                )?,
-                E::WriteMeshInfluenceDeformKey {
-                    mesh,
-                    vertex_id,
-                    influence_id,
-                    track_id,
-                    key_id,
-                    time,
-                    offset,
-                } => workspace.write_mesh_deform_key(
-                    document,
-                    &mesh,
-                    vertex_id,
-                    Some(influence_id),
-                    &track_id,
-                    &key_id,
-                    time,
-                    offset,
-                )?,
+                ref
+                edit @ (E::WriteMeshDeformKey { .. } | E::WriteMeshInfluenceDeformKey { .. }) => {
+                    let write = MeshKeyWrite::from_edit(edit).expect("mesh deform write");
+                    workspace.write_mesh_deform_key(
+                        document,
+                        write.mesh,
+                        write.track,
+                        write.key,
+                        write.time,
+                        &[write.change],
+                    )?;
+                }
                 E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
                 E::Interpolation { keys, kind } => {
                     workspace.set_interpolation(document, &keys, kind)?

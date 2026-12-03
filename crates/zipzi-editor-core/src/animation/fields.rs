@@ -171,6 +171,33 @@ impl Editor {
             .ok()
     }
 
+    pub fn selection_field_command(
+        &self,
+        id: &TimelineChannelId,
+        value: Option<f32>,
+    ) -> Result<TimelineCommand> {
+        let selection = self.workspace_selection();
+        if selection.len() > 1
+            && let Some(object) = id.object()
+            && selection.contains(&object)
+        {
+            let key = id
+                .property_key()
+                .ok_or_else(|| anyhow!("Select objects with a shared motion field"))?;
+            let writes = selection
+                .iter()
+                .map(|object| {
+                    let channel = self.motion_field_channel(object, key).ok_or_else(|| {
+                        anyhow!("This field is unavailable on part of the selection")
+                    })?;
+                    self.motion_field_command(&channel, value)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(TimelineCommand::WriteSelection(writes));
+        }
+        self.motion_field_command(id, value)
+    }
+
     pub fn motion_field_command(
         &self,
         id: &TimelineChannelId,
@@ -251,14 +278,14 @@ impl Editor {
             let (vertex, influence) = self
                 .mesh_deform_target(mesh, selected_key.as_ref())
                 .ok_or_else(|| anyhow!("Select a mesh vertex"))?;
-            return Ok(TimelineCommand::WriteMeshDeform {
-                mesh: mesh.clone(),
+            return self.mesh_deform_field_command(
+                mesh,
                 vertex,
                 influence,
-                selected_key,
-                x: None,
-                y: None,
-            });
+                selected_key.as_ref(),
+                None,
+                None,
+            );
         }
         Ok(match value {
             Some(value) => TimelineCommand::WriteValue {

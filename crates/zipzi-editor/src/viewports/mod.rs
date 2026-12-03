@@ -374,7 +374,11 @@ impl Render for ViewportSurface {
         let modal = state.modal || dialog;
         let mut cursor_feedback = crate::tool_cursors::resolve(crate::tool_cursors::CursorInput {
             overlay: &overlay,
-            tool: state.editor.active_tool(),
+            tool: if self.kind == zipzi_editor_core::ViewportKind::Animation {
+                state.editor.animation_canvas_tool().tool_id()
+            } else {
+                state.editor.active_tool()
+            },
             manual_tool: state
                 .editor
                 .manual_for_viewport(self.viewport)

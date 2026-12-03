@@ -6,6 +6,7 @@ use gpui_kit::{prelude::*, *};
 #[derive(Clone, Copy, Debug)]
 enum Edge {
     Left,
+    Right,
     Top,
 }
 
@@ -26,6 +27,11 @@ pub(in crate::viewports) const PRIMARY: Notch = Notch {
     button_radius: 5.,
     inset: 2.,
     shoulder: 4.,
+};
+
+pub(in crate::viewports) const PRIMARY_RIGHT: Notch = Notch {
+    edge: Edge::Right,
+    ..PRIMARY
 };
 
 pub(in crate::viewports) const SECONDARY: Notch = Notch {
@@ -49,8 +55,9 @@ impl Notch {
                 let width = bounds.size.width.as_f32() / scale;
                 let height = bounds.size.height.as_f32() / scale;
                 let (depth, length, transform) = match self.edge {
-                    Edge::Left => (width, height, ""),
-                    Edge::Top => (height, width, " transform=\"matrix(0 1 1 0 0 0)\""),
+                    Edge::Left => (width, height, String::new()),
+                    Edge::Right => (width, height, format!(r#" transform="translate({width} 0) scale(-1 1)""#)),
+                    Edge::Top => (height, width, " transform=\"matrix(0 1 1 0 0 0)\"".to_owned()),
                 };
                 let shoulder = self.shoulder;
                 let radius = self.button_radius + self.inset;

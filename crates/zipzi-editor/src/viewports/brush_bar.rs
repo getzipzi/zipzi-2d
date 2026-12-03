@@ -866,6 +866,11 @@ impl Render for BrushSelectionBar {
                 .child(div().flex_shrink_0().child(popover))
                 .into_any_element()
         };
-        super::toolbar::secondary_bar("brush-selection-settings", content, true, cx)
+        super::toolbar::secondary_bar(
+            "brush-selection-settings",
+            content,
+            Some(super::toolbar::PrimarySide::Left),
+            cx,
+        )
     }
 }

@@ -3,6 +3,7 @@
 mod access;
 mod bone_weights;
 mod brush_select;
+pub(crate) use brush_select::SelectionStroke;
 mod controls;
 mod gesture;
 mod glue;

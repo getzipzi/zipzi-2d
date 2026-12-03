@@ -70,7 +70,7 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
                 view.redraw(cx);
             });
             window.render_frame(cx);
-            window.click("animation-pose-tool", cx);
+            window.click("tool_select", cx);
             assert!(h.view.read(cx).editor.animation_pose_active());
             window.render_frame(cx);
 
@@ -94,7 +94,11 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
                 ViewportInteractionKind::Pose
             );
             window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
-            assert!(h.view.read(cx).editor.timeline_edit().is_some());
+            assert!(
+                h.view.read(cx).editor.timeline_edit().is_some(),
+                "move: {:?}",
+                h.view.read(cx).edit_error
+            );
             let editor = &h.view.read(cx).editor;
             let properties = crate::properties::target(editor)
                 .unwrap()
@@ -188,7 +192,11 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 
         window.dispatch_event(press(origin + point(px(0.), px(-24.))), cx);
         window.dispatch_event(move_to(shaft), cx);
-        assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        assert!(
+            h.view.read(cx).editor.timeline_edit().is_some(),
+            "move: {:?}",
+            h.view.read(cx).edit_error
+        );
         window.dispatch_event(
             KeyDownEvent {
                 keystroke: Keystroke::parse("escape").unwrap(),
@@ -226,16 +234,29 @@ fn animation_pose_button_routes_drag_release_and_escape_through_viewport(cx: &mu
 }
 
 #[gpui_kit::test]
-fn animation_vertices_tool_picks_the_presented_mesh_and_writes_deform(cx: &mut TestAppContext) {
-    animation_vertices_with_optional_weights(cx, false);
+fn animation_select_picks_the_presented_mesh_and_writes_deform(cx: &mut TestAppContext) {
+    exercise_animation_mesh(cx, MeshFixture::Single);
 }
 
 #[gpui_kit::test]
-fn animation_vertices_tool_chooses_one_weighted_influence(cx: &mut TestAppContext) {
-    animation_vertices_with_optional_weights(cx, true);
+fn animation_select_chooses_one_weighted_influence(cx: &mut TestAppContext) {
+    exercise_animation_mesh(cx, MeshFixture::Skinned);
 }
 
-fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: bool) {
+#[gpui_kit::test]
+fn animation_lasso_brush_and_vertex_selection_share_one_motion_edit(cx: &mut TestAppContext) {
+    exercise_animation_mesh(cx, MeshFixture::Multiple);
+}
+
+enum MeshFixture {
+    Single,
+    Skinned,
+    Multiple,
+}
+
+fn exercise_animation_mesh(cx: &mut TestAppContext, fixture: MeshFixture) {
+    let weighted = matches!(fixture, MeshFixture::Skinned);
+    let multiple = matches!(fixture, MeshFixture::Multiple);
     use zipzi_editor_core::{AnimationCanvasTool, ModelPoint, TimelineChannelId};
     let (document, assets) = document_fixture::cropped_alpha_document().unwrap();
     let h = setup_with_document(cx, document, assets);
@@ -312,10 +333,10 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
             view.redraw(cx);
         });
         window.render_frame(cx);
-        window.click("animation-vertices-tool", cx);
+        window.click("tool_select", cx);
         assert_eq!(
             h.view.read(cx).editor.animation_canvas_tool(),
-            AnimationCanvasTool::Vertices
+            AnimationCanvasTool::Select
         );
         let mut evaluator = AnimationEvaluator::default();
         let (identity, transform, frame) = h
@@ -354,10 +375,21 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
         window.dispatch_event(press(select), cx);
         window.dispatch_event(release(select), cx);
         let overlay = h.view.read(cx).editor.animation_pose_overlay(identity);
+        let original_vertices = overlay.vertices.clone();
         let grip = overlay.vertices[0].position;
         let from = canvas + point(px(grip.x), px(grip.y));
         let to = from + point(px(9.), px(-7.));
         window.render_frame(cx);
+        if multiple {
+            exercise_selection_tools(
+                &h,
+                window,
+                cx,
+                &mut evaluator,
+                &target.id,
+                &original_vertices,
+            );
+        }
         if weighted {
             window.dispatch_event(press(from), cx);
             window.dispatch_event(release(from), cx);
@@ -384,6 +416,16 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
             assert!(window.try_find("pose-handle-label").is_some());
         }
         window.dispatch_event(press(from), cx);
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .current_viewport_interaction()
+                .map(|t| t.kind),
+            Some(ViewportInteractionKind::Pose),
+            "press: {:?}",
+            h.view.read(cx).edit_error
+        );
         window.dispatch_event(
             MouseMoveEvent {
                 position: from + point(px(4.), px(-3.)),
@@ -393,7 +435,11 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
             .to_platform_input(),
             cx,
         );
-        assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        assert!(
+            h.view.read(cx).editor.timeline_edit().is_some(),
+            "move: {:?}",
+            h.view.read(cx).edit_error
+        );
         let editor = &h.view.read(cx).editor;
         let properties = crate::properties::target(editor)
             .unwrap()
@@ -434,7 +480,18 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
                 &rows,
                 &editor.timeline_projection().unwrap().rows
             ));
-            let shown = editor.animation_pose_overlay(id).vertices[0].position;
+            let vertices = editor.animation_pose_overlay(id).vertices;
+            if multiple {
+                for (start, moved) in original_vertices.iter().zip(&vertices) {
+                    assert!(moved.selected);
+                    assert!(
+                        (moved.position.x - start.position.x - dx)
+                            .hypot(moved.position.y - start.position.y - dy)
+                            < 0.001
+                    );
+                }
+            }
+            let shown = vertices[0].position;
             assert!((shown.x - grip.x - dx).hypot(shown.y - grip.y - dy) < 0.001);
         }
         window.dispatch_event(release(to), cx);
@@ -468,7 +525,11 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
             .to_platform_input(),
             cx,
         );
-        assert!(h.view.read(cx).editor.timeline_edit().is_some());
+        assert!(
+            h.view.read(cx).editor.timeline_edit().is_some(),
+            "move: {:?}",
+            h.view.read(cx).edit_error
+        );
         window.press("escape", cx);
         window.dispatch_event(release(from), cx);
         assert_eq!(
@@ -490,6 +551,374 @@ fn animation_vertices_with_optional_weights(cx: &mut TestAppContext, weighted: b
                 .rows
                 .is_empty()
         );
+    })
+    .unwrap();
+    if weighted {
+        check_animation_weight_multiedit(&h, cx);
+        check_selected_bone_fields(&h, cx);
+    }
+    if multiple {
+        check_selected_vertex_fields(&h, cx);
+    }
+}
+
+fn exercise_selection_tools(
+    h: &super::super::Harness,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+    evaluator: &mut AnimationEvaluator,
+    mesh: &str,
+    vertices: &[zipzi_editor_core::OverlayVertex],
+) {
+    use super::super::slide_number_input::{press, release};
+    use zipzi_editor_core::AnimationCanvasTool;
+    let canvas = window.find("canvas-body").bounds().origin;
+    let grip = vertices[0].position;
+    let from = canvas + point(px(grip.x), px(grip.y));
+    let motion = |position| {
+        MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Default::default(),
+        }
+        .to_platform_input()
+    };
+    let x_min = vertices
+        .iter()
+        .map(|v| v.position.x)
+        .reduce(f32::min)
+        .unwrap()
+        - 3.;
+    let x_max = vertices
+        .iter()
+        .map(|v| v.position.x)
+        .reduce(f32::max)
+        .unwrap()
+        + 3.;
+    let y_min = vertices
+        .iter()
+        .map(|v| v.position.y)
+        .reduce(f32::min)
+        .unwrap()
+        - 3.;
+    let y_max = vertices
+        .iter()
+        .map(|v| v.position.y)
+        .reduce(f32::max)
+        .unwrap()
+        + 3.;
+    let corner = |x, y| canvas + point(px(x), px(y));
+    let history = h.view.read(cx).editor.document().unwrap().history_lengths();
+    assert!(window.try_find("tool_manual_mesh").is_none());
+    window.click("tool_brush_select", cx);
+    h.view.update(cx, |v, cx| present_motion(v, cx, evaluator));
+    window.render_frame(cx);
+    let next = vertices[1].position;
+    let next = canvas + point(px(next.x), px(next.y));
+    press(window, from, cx);
+    window.dispatch_event(motion(next), cx);
+    release(window, next, cx);
+    let weights = h
+        .view
+        .read(cx)
+        .editor
+        .animation_vertex_selection(mesh)
+        .unwrap()
+        .clone();
+    assert!(weights.len() >= 2 && weights.values().any(|w| *w < 1.));
+    window.render_frame(cx);
+    let modifiers = gpui_kit::Modifiers {
+        platform: cfg!(target_os = "macos"),
+        control: !cfg!(target_os = "macos"),
+        ..Default::default()
+    };
+    window.dispatch_event(
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    let mut previous_rows = None;
+    for dx in [5., 12.] {
+        window.dispatch_event(motion(from + point(px(dx), px(0.))), cx);
+        let (id, _, _) = h.view.update(cx, |v, cx| present_motion(v, cx, evaluator));
+        let ed = &h.view.read(cx).editor;
+        let rows = ed.timeline_projection().unwrap().rows.clone();
+        if let Some(previous) = previous_rows.replace(rows.clone()) {
+            assert!(std::sync::Arc::ptr_eq(&previous, &rows));
+        }
+        let moved = ed.animation_pose_overlay(id);
+        for (start, end) in vertices.iter().zip(moved.vertices) {
+            let expected = dx * weights.get(&start.id).copied().unwrap_or_default();
+            assert!((end.position.x - start.position.x - expected).abs() < 0.001);
+        }
+    }
+    window.press("escape", cx);
+    release(window, from, cx);
+    assert_eq!(
+        h.view.read(cx).editor.document().unwrap().history_lengths(),
+        history
+    );
+    assert!(h.view.read(cx).editor.timeline_edit().is_none());
+    window.render_frame(cx);
+    window.click("tool_lasso", cx);
+    let (id, _, _) = h.view.update(cx, |v, cx| present_motion(v, cx, evaluator));
+    window.render_frame(cx);
+    press(window, corner(x_min, y_min), cx);
+    for (x, y) in [(x_max, y_min), (x_max, y_max), (x_min, y_max)] {
+        window.dispatch_event(motion(corner(x, y)), cx);
+    }
+    let preview = h.view.read(cx).editor.animation_pose_overlay(id);
+    assert!(preview.lasso.len() >= 4);
+    assert!(preview.vertices.iter().all(|v| v.selected));
+    release(window, corner(x_min, y_min), cx);
+    let count = vertices.len();
+    assert!(count >= 2);
+    assert_eq!(
+        h.view
+            .read(cx)
+            .editor
+            .animation_vertex_selection(mesh)
+            .unwrap()
+            .len(),
+        count
+    );
+
+    window.click("tool_brush_select", cx);
+    let (id, _, _) = h.view.update(cx, |v, cx| present_motion(v, cx, evaluator));
+    window.render_frame(cx);
+    press(window, from, cx);
+    window.dispatch_event(motion(from + point(px(2.), px(1.))), cx);
+    let painted = h.view.read(cx).editor.animation_pose_overlay(id);
+    assert!(painted.selection_brush.is_some());
+    assert!(painted.vertices.iter().filter(|v| v.selected).count() < count);
+    window.press("escape", cx);
+    release(window, from, cx);
+    assert_eq!(
+        h.view
+            .read(cx)
+            .editor
+            .animation_vertex_selection(mesh)
+            .unwrap()
+            .len(),
+        count
+    );
+    window.click("tool_bone_weights", cx);
+    window.render_frame(cx);
+    window.click("tool_select", cx);
+    let (latest, _, _) = h.view.update(cx, |v, cx| present_motion(v, cx, evaluator));
+    window.render_frame(cx);
+    let ed = &h.view.read(cx).editor;
+    assert_eq!(ed.animation_canvas_tool(), AnimationCanvasTool::Select);
+    assert_eq!(ed.animation_pose_overlay(latest).vertices[0].position, grip);
+    assert_eq!(window.find("canvas-body").bounds().origin, canvas);
+    assert_eq!(
+        h.view
+            .read(cx)
+            .editor
+            .animation_vertex_selection(mesh)
+            .unwrap()
+            .len(),
+        count
+    );
+    assert_eq!(
+        h.view.read(cx).editor.document().unwrap().history_lengths(),
+        history
+    );
+}
+
+fn check_selected_bone_fields(h: &super::super::Harness, cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, property::bone::ROTATION};
+    let bones = h.view.update(cx, |v, cx| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        let bones: Vec<_> = model
+            .bone_order()
+            .iter()
+            .map(|id| ObjectRef::new(ObjectKind::Bone, id))
+            .collect();
+        assert_eq!(bones.len(), 2);
+        v.editor
+            .select_workspace_objects(v.editor.active_id().unwrap(), bones.clone())
+            .unwrap();
+        v.redraw(cx);
+        bones
+    });
+    super::super::properties::show(h, "property-input-rotation", cx);
+    cx.update_window(h.window, |_, window, cx| {
+        let before = h.view.read(cx).editor.document().unwrap().history_lengths();
+        window.click("property-input-rotation", cx);
+        super::super::properties::select_all(window, cx);
+        window.input("27", cx);
+        window.press("enter", cx);
+        let ed = &h.view.read(cx).editor;
+        for bone in &bones {
+            let channel = ed.motion_field_channel(bone, ROTATION.key).unwrap();
+            assert_eq!(ed.motion_field_value(&channel), Some(27.));
+        }
+        assert_eq!(ed.document().unwrap().history_lengths().0, before.0 + 1);
+        h.view.update(cx, |v, _| {
+            v.editor
+                .execute(zipzi_editor_core::EditorCommand::Undo)
+                .unwrap()
+        });
+        assert!(
+            h.view
+                .read(cx)
+                .editor
+                .timeline_projection()
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+    })
+    .unwrap();
+}
+
+fn check_selected_vertex_fields(h: &super::super::Harness, cx: &mut TestAppContext) {
+    super::super::properties::show(h, "property-input-mesh_local_x", cx);
+    cx.update_window(h.window, |_, window, cx| {
+        let mesh = h
+            .view
+            .read(cx)
+            .editor
+            .animation_pose_selection()
+            .unwrap()
+            .id
+            .clone();
+        let editor = &h.view.read(cx).editor;
+        let previous: Vec<_> = editor
+            .animation_vertex_selection(&mesh)
+            .unwrap()
+            .keys()
+            .map(|&id| {
+                (
+                    id,
+                    editor.mesh_deform_position(&mesh, id, None, 0.).unwrap(),
+                )
+            })
+            .collect();
+        let before = editor.document().unwrap().history_lengths();
+        window.click("property-input-mesh_local_x", cx);
+        super::super::properties::select_all(window, cx);
+        window.input("103", cx);
+        window.press("enter", cx);
+        let editor = &h.view.read(cx).editor;
+        for (id, start) in &previous {
+            let pos = editor.mesh_deform_position(&mesh, *id, None, 0.).unwrap();
+            assert_eq!((pos.x, pos.y), (103., start.y));
+        }
+        assert_eq!(editor.document().unwrap().history_lengths().0, before.0 + 1);
+        h.view.update(cx, |view, _| {
+            view.editor
+                .execute(zipzi_editor_core::EditorCommand::Undo)
+                .unwrap()
+        });
+        let editor = &h.view.read(cx).editor;
+        for (id, start) in previous {
+            assert_eq!(
+                editor.mesh_deform_position(&mesh, id, None, 0.).unwrap(),
+                start
+            );
+        }
+    })
+    .unwrap();
+}
+
+fn check_animation_weight_multiedit(h: &super::super::Harness, cx: &mut TestAppContext) {
+    let mut evaluator = AnimationEvaluator::default();
+    cx.update_window(h.window, |_, w, cx| {
+        let (id, _, _) = h
+            .view
+            .update(cx, |v, cx| present_motion(v, cx, &mut evaluator));
+        w.render_frame(cx);
+        let vertices = h.view.read(cx).editor.animation_pose_overlay(id).vertices;
+        let p = vertices.iter().find(|v| !v.selected).unwrap().position;
+        let position = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+        let modifiers = gpui_kit::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("tool_bone_weights", cx);
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .animation_weight_controls()
+                .unwrap()
+                .selected,
+            2
+        );
+    })
+    .unwrap();
+    super::super::properties::show(h, "property-input-vertex_weight", cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let ed = &h.view.read(cx).editor;
+        let mesh = ed.animation_pose_selection().unwrap().clone();
+        let zipzi_editor_core::PropertyScope::WeightSelection { bone, vertices } =
+            ed.animation_weight_scope(&mesh).unwrap()
+        else {
+            panic!("missing weight selection")
+        };
+        let before = ed.document().unwrap().history_lengths();
+        w.click("property-input-vertex_weight", cx);
+        super::super::properties::select_all(w, cx);
+        w.input("65", cx);
+        w.press("enter", cx);
+        let ed = &h.view.read(cx).editor;
+        let model = ed.document().unwrap().skeletal_document();
+        let skin = model.mesh(&mesh.id).unwrap().skinning.as_ref().unwrap();
+        for v in &skin.vertices {
+            let weight = v
+                .influences
+                .iter()
+                .find(|i| i.bind.bone_id == bone)
+                .unwrap()
+                .bind
+                .weight;
+            let expected = if vertices.contains(&v.vertex_id) {
+                0.65
+            } else {
+                0.5
+            };
+            assert!((weight - expected).abs() < 1e-5);
+        }
+        assert_eq!(ed.document().unwrap().history_lengths().0, before.0 + 1);
+        assert!(ed.timeline_projection().unwrap().rows.is_empty());
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .execute(zipzi_editor_core::EditorCommand::Undo)
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("tool_select", cx);
     })
     .unwrap();
 }

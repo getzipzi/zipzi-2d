@@ -53,7 +53,7 @@ impl AnimationSession {
             edit_time: 0.,
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
-            canvas_tool: AnimationCanvasTool::Bones,
+            canvas_tool: AnimationCanvasTool::Select,
             selected_objects: vec![],
             preview_loop: true,
             playback_speed: 1.,

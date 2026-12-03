@@ -719,7 +719,7 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
             .unwrap()
             .tracks[0]
             .clone();
-        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
         let mut evaluator = AnimationEvaluator::default();
         let mut show = |editor: &mut Editor| -> anyhow::Result<_> {
             editor.invalidate_animation_requests();
@@ -945,7 +945,15 @@ fn canvas_mesh_deform_matches_timeline_in_root_bone_and_warp_spaces() -> anyhow:
                     .all(|draw| draw.id != mesh_id || !draw.visible)
             );
             assert!(editor.animation_pose_overlay(identity).vertices.is_empty());
-            assert!(down(&mut editor, grip)?.capture.is_none());
+            let input = down(&mut editor, grip)?;
+            if let Some(token) = input.capture {
+                assert_eq!(
+                    token.kind,
+                    zipzi_editor_core::ViewportInteractionKind::Selection
+                );
+                editor.cancel_viewport_interaction(token);
+            }
+            assert!(editor.timeline_edit().is_none());
         }
     }
     Ok(())
@@ -1136,7 +1144,7 @@ fn canvas_weighted_mesh_moves_only_the_selected_influence_in_native_and_imported
         )?;
         editor.seek_timeline(document, 12. / 30.)?;
         editor.execute_timeline(document, rotate(180.))?;
-        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+        editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
         let saved_baseline = editor.document().unwrap().skeletal_document();
         let saved_motion = saved_baseline.motion(&wave).unwrap();
         let imported_before = saved_motion
@@ -1168,23 +1176,16 @@ fn canvas_weighted_mesh_moves_only_the_selected_influence_in_native_and_imported
         };
         for (time, expected) in [(0., Vec2::new(0., -2.)), (0.4, Vec2::new(-2., 0.))] {
             editor.seek_timeline(document, time)?;
-            let (identity, transform, frame) = show(&mut editor)?;
-            let draw = frame.drawables.iter().find(|d| d.id == mesh_id).unwrap();
+            let (identity, transform, _) = show(&mut editor)?;
             let choose = |editor: &mut Editor, point| {
                 editor.begin_canvas_gesture(binding, point, false, false, false)
             };
             if editor.animation_pose_overlay(identity).vertices.is_empty() {
-                let (a, b, c) = (
-                    draw.positions[draw.indices[0] as usize],
-                    draw.positions[draw.indices[1] as usize],
-                    draw.positions[draw.indices[2] as usize],
-                );
-                choose(
-                    &mut editor,
-                    transform.to_viewport(ModelPoint {
-                        x: (a.x + b.x + c.x) / 3.,
-                        y: (a.y + b.y + c.y) / 3.,
-                    }),
+                // This fixture puts its bones over the cuff. Choose the mesh in the tree
+                // before picking its individual influences with the shared Select tool.
+                editor.select_workspace_objects(
+                    document,
+                    vec![ObjectRef::new(ObjectKind::Mesh, &mesh_id)],
                 )?;
             }
             let presented = editor.animation_pose_overlay(identity);

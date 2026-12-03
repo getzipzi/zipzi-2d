@@ -23,6 +23,7 @@ pub(crate) struct ModelingContext {
 }
 pub(crate) struct AnimationContext {
     pub(crate) weight_tools: ToolController,
+    pub(crate) selection_gesture: Option<crate::viewport::AnimationSelectionGesture>,
     pub(crate) weight_frame: Option<crate::CanvasFrame>,
     pub(crate) playback: AnimationSession,
     pub(crate) timeline: crate::timeline::TimelineSession,

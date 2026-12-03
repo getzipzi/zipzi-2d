@@ -235,7 +235,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
             .unwrap();
         release(&mut editor, token, grip(origin, degrees))?;
     }
-    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
     let (identity, transform, frame) =
         present_animation(&mut editor, &mut evaluator, &[animation, peer])?;
     let drawable = frame
@@ -365,7 +365,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
             entry: None,
         },
     )?;
-    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Vertices)?;
+    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
     editor.seek_timeline(document, 12. / 30.)?;
     let (identity, transform, frame) = present_animation(&mut editor, &mut evaluator, &[binding])?;
     let drawable = frame

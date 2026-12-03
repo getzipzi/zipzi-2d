@@ -241,6 +241,35 @@ pub struct OverlaySelectionWeights {
     pub points: Vec<(ViewportPoint, f32, OverlayVertexKind)>,
     pub triangles: Vec<([ViewportPoint; 3], [f32; 3])>,
 }
+impl OverlaySelectionWeights {
+    pub(crate) fn add_mesh(
+        &mut self,
+        mesh: &crate::picking::MeshGeometry,
+        t: crate::ViewportTransform,
+        weight: impl Fn(u32) -> f32,
+    ) {
+        let positions: std::collections::HashMap<_, _> = mesh
+            .vertices
+            .iter()
+            .map(|(id, p)| (*id, t.to_viewport(*p)))
+            .collect();
+        for &(id, model_position) in &mesh.vertices {
+            let position = t.to_viewport(model_position);
+            let w = weight(id);
+            if w > 0. {
+                self.points.push((position, w, OverlayVertexKind::Mesh));
+            }
+        }
+        for ids in mesh.triangles.iter() {
+            let w = ids.map(|id| weight(id));
+            if w.iter().any(|w| *w > 0.) {
+                if let [Some(a), Some(b), Some(c)] = ids.map(|id| positions.get(&id).copied()) {
+                    self.triangles.push(([a, b, c], w));
+                }
+            }
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayHandle {
     pub movement: bool,
@@ -1166,28 +1195,7 @@ impl ToolController {
             for object in selection {
                 if object.kind == ObjectKind::Mesh && scene.mesh_visible(&object.id) {
                     if let Some(mesh) = scene.mesh(&object.id) {
-                        let positions: std::collections::HashMap<_, _> = mesh
-                            .vertices
-                            .iter()
-                            .map(|(id, p)| (*id, t.to_viewport(*p)))
-                            .collect();
-                        for &(id, model_position) in &mesh.vertices {
-                            let position = t.to_viewport(model_position);
-                            let w = weight(object, id);
-                            if w > 0. {
-                                weights.points.push((position, w, OverlayVertexKind::Mesh));
-                            }
-                        }
-                        for ids in mesh.triangles.iter() {
-                            let w = ids.map(|id| weight(object, id));
-                            if w.iter().any(|w| *w > 0.) {
-                                if let [Some(a), Some(b), Some(c)] =
-                                    ids.map(|id| positions.get(&id).copied())
-                                {
-                                    weights.triangles.push(([a, b, c], w));
-                                }
-                            }
-                        }
+                        weights.add_mesh(mesh, t, |id| weight(object, id));
                     }
                 } else if let Some(control) = scene
                     .control(&object.id)

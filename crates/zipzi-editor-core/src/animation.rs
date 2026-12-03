@@ -48,9 +48,33 @@ impl AnimationSource {
 pub enum AnimationCanvasTool {
     #[default]
     Navigate,
-    Bones,
-    Vertices,
+    Select,
+    Lasso,
+    Brush,
     Weights,
+}
+
+impl AnimationCanvasTool {
+    pub fn tool_id(self) -> crate::ToolId {
+        match self {
+            Self::Navigate => crate::ToolId::Hand,
+            Self::Select => crate::ToolId::Select,
+            Self::Lasso => crate::ToolId::Lasso,
+            Self::Brush => crate::ToolId::BrushSelect,
+            Self::Weights => crate::ToolId::BoneWeights,
+        }
+    }
+    pub fn command(id: crate::CommandId) -> Option<Self> {
+        use crate::CommandId::*;
+        Some(match id {
+            SelectTool => Self::Select,
+            LassoTool => Self::Lasso,
+            BrushSelectTool => Self::Brush,
+            BoneWeightsTool => Self::Weights,
+            HandTool => Self::Navigate,
+            _ => return None,
+        })
+    }
 }
 
 pub struct AnimationSession {

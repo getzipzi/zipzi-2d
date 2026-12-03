@@ -219,13 +219,74 @@ impl StrokeSamples {
     }
 }
 
+/// Distance-based brush sampling shared by Modeling and Animation selections.
+pub(crate) struct SelectionStroke {
+    previous: ViewportPoint,
+    distance_to_next: f64,
+    started: bool,
+}
+
+impl SelectionStroke {
+    pub(crate) fn new(press: ViewportPoint, settings: BrushSelectionSettings) -> Self {
+        Self {
+            previous: press,
+            distance_to_next: settings.sample_spacing(),
+            started: false,
+        }
+    }
+
+    pub(crate) fn sample(
+        &mut self,
+        point: ViewportPoint,
+        settings: BrushSelectionSettings,
+        operation: super::region::SelectionOperation,
+    ) -> Option<impl Fn(ViewportPoint, f32) -> Option<f32> + use<>> {
+        let previous = self.previous;
+        let samples = StrokeSamples::between(
+            previous,
+            point,
+            self.distance_to_next,
+            settings.sample_spacing(),
+        );
+        if self.started && samples.is_none() {
+            return None;
+        }
+        if let Some(samples) = &samples {
+            self.distance_to_next = samples.next_distance();
+        }
+        self.previous = point;
+        self.started = true;
+        Some(move |position, old| {
+            let influence = samples.as_ref().map_or_else(
+                || settings.influence(position, previous, previous),
+                |samples| samples.influence(settings, position),
+            );
+            if influence <= 0. {
+                return None;
+            }
+            let erasing = operation == super::region::SelectionOperation::Remove;
+            let value = if erasing {
+                old * (1. - influence)
+            } else {
+                old + (1. - old) * influence
+            };
+            // Reach exact endpoints after repeated low-strength passes.
+            Some(if erasing && value < 1e-4 {
+                0.
+            } else if !erasing && value >= 1. - 1e-4 {
+                1.
+            } else {
+                value
+            })
+        })
+    }
+}
+
 pub(super) struct BrushSelectionGesture {
     pub press: Press,
     settings: BrushSelectionSettings,
-    previous: ViewportPoint,
+    stroke: SelectionStroke,
     candidates: Vec<(ComponentRef, ViewportPoint)>,
-    started: bool,
-    distance_to_next: f64,
     pub resizing: bool,
     adjustment: BrushAdjustment,
 }
@@ -254,12 +315,10 @@ impl BrushSelectionGesture {
             return None;
         }
         Some(Self {
-            previous: press.point,
+            stroke: SelectionStroke::new(press.point, settings),
             press,
             settings,
             candidates,
-            started: false,
-            distance_to_next: settings.sample_spacing(),
             resizing,
             adjustment: BrushAdjustment::default(),
         })
@@ -295,49 +354,29 @@ impl BrushSelectionGesture {
             }
             return;
         }
-        if !self.started && self.press.operation == super::region::SelectionOperation::Replace {
+        if !self.stroke.started
+            && self.press.operation == super::region::SelectionOperation::Replace
+        {
             // Reset once on ordinary press; the captured snapshot still owns cancellation.
             components.clear();
             weights.clear();
         }
-        let samples = StrokeSamples::between(
-            self.previous,
-            self.press.current,
-            self.distance_to_next,
-            self.settings.sample_spacing(),
-        );
-        if self.started && samples.is_none() {
+        let Some(weight_at) =
+            self.stroke
+                .sample(self.press.current, self.settings, self.press.operation)
+        else {
             return;
-        }
+        };
         let mut selected: HashSet<_> = components.iter().cloned().collect();
         for (component, position) in &self.candidates {
-            let influence = samples.as_ref().map_or_else(
-                || {
-                    self.settings
-                        .influence(*position, self.previous, self.previous)
-                },
-                |samples| samples.influence(self.settings, *position),
-            );
-            if influence <= 0. {
-                continue;
-            }
             let old = if selected.contains(component) {
                 *weights.get(component).unwrap_or(&1.)
             } else {
                 0.
             };
-            let erasing = self.press.operation == super::region::SelectionOperation::Remove;
-            let mut value = match self.press.operation {
-                super::region::SelectionOperation::Replace
-                | super::region::SelectionOperation::Add => old + (1. - old) * influence,
-                super::region::SelectionOperation::Remove => old * (1. - influence),
+            let Some(value) = weight_at(*position, old) else {
+                continue;
             };
-            // Reach exact endpoints after repeated low-strength passes.
-            if erasing && value < 1e-4 {
-                value = 0.;
-            } else if !erasing && value >= 1. - 1e-4 {
-                value = 1.;
-            }
             if value > 0. {
                 selected.insert(component.clone());
                 weights.insert(component.clone(), value);
@@ -352,11 +391,6 @@ impl BrushSelectionGesture {
                 components.push(component.clone());
             }
         }
-        if let Some(samples) = samples {
-            self.distance_to_next = samples.next_distance();
-        }
-        self.started = true;
-        self.previous = self.press.current;
     }
 
     pub fn cancel(

@@ -125,7 +125,7 @@ impl PropertyTarget {
                 .number()
                 .ok_or_else(|| anyhow::anyhow!("Invalid motion value"))? as f32,
         };
-        editor.motion_field_command(&id, Some(value))
+        editor.selection_field_command(&id, Some(value))
     }
     pub(crate) fn sample_time(&self, editor: &Editor) -> Option<(u32, u64)> {
         let animation = editor.animation()?;
@@ -161,6 +161,8 @@ impl PropertyTarget {
         Some((
             if self.is_parameter_mapping() {
                 t!("physics.parameter_mapping").into_owned()
+            } else if self.motion_object() && self.selection.len() > 1 {
+                t!("timeline.selected_objects", count = self.selection.len()).into_owned()
             } else {
                 document.object_index().name(&self.object).to_owned()
             },
@@ -224,7 +226,7 @@ impl PropertyTarget {
                 }
                 if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key) {
                     field.binding = field.binding.timeline_preview();
-                    field.binding.readonly = editor.motion_field_command(&id, None).is_err();
+                    field.binding.readonly = editor.selection_field_command(&id, None).is_err();
                 } else {
                     field.binding.readonly = true;
                 }
