@@ -63,7 +63,7 @@ pub(super) fn modeling_bone_surface_at<'a>(
     (bone.object == object).then_some((bone, bone_surface_handle(class)))
 }
 
-fn bone_surface_handle(class: u8) -> BoneHandle {
+pub(super) fn bone_surface_handle(class: u8) -> BoneHandle {
     if class == 0 {
         BoneHandle::Joint
     } else {

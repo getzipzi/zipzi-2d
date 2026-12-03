@@ -218,8 +218,20 @@ impl Editor {
                     .and_then(|view| view.animation)
                     .filter(|id| id.binding == binding)
                     .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
-                self.select_animation_object_at(identity, point)
-                    .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))??;
+                let frame = self
+                    .animation_object_frame(identity)
+                    .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
+                if let CanvasInput::Down {
+                    shift: false,
+                    alt: false,
+                    primary: false,
+                    ..
+                } = input
+                    && let Some(update) = self.begin_animation_bone(&frame, point)?
+                {
+                    return Ok(update);
+                }
+                self.select_animation_object_at(&frame, point)?;
                 return Ok(ViewportInputUpdate::default());
             }
         }

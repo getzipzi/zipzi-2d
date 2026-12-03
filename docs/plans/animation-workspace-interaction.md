@@ -2,9 +2,9 @@
 
 ## 视口
 
-Animation 画布只用于预览、导航和对象单选。单击当前帧中的对象替换选区，单击空白清空。右键使用 Modeling 的重叠对象列表，前三项直接显示，其余收在「更多对象」中。选择只更新 Animation 的 Tree 和 Properties。
+Animation 画布支持预览、导航、对象单选和骨骼姿势编辑。单击当前帧中的对象替换选区，单击空白清空。右键使用 Modeling 的重叠对象列表，前三项直接显示，其余收在「更多对象」中。选择只更新 Animation 的 Tree 和 Properties。
 
-标题栏复用 Modeling 的 Warp、骨骼与旋转变形器、透明背景网格、原点十字四个显示开关。各视口独立保存显示状态。画布没有一级工具栏。骨姿势、网格变形和参数值通过 Properties、Parameters 和 Timeline 编辑。建模配权使用 Modeling 工作区。
+标题栏复用 Modeling 的 Warp、骨骼与旋转变形器、透明背景网格、原点十字四个显示开关。各视口独立保存显示状态。画布没有一级工具栏。暂停在当前 Motion 的编辑帧时，拖动骨关节可平移，拖骨身或旋转环可旋转，拖缩放边可改局部缩放。松手写入当前 Motion，Esc 取消本次拖动。网格变形和参数值通过 Properties、Parameters 和 Timeline 编辑。建模配权使用 Modeling 工作区。
 
 Properties、Parameters 和 Timeline 继续承担字段编辑与打键。切回 Modeling 后仍可使用其一级工具栏和配权工具。
 

@@ -1,11 +1,12 @@
-//! Modeling bone handles and pointer-owned property edits.
+//! Bone handles and pointer-owned edits in Modeling and Animation.
+mod animation;
 mod hit_test;
 mod overlay;
 use super::bone_handles::{BoneDrag, BoneHandle};
 use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
-use anyhow::{Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 use hit_test::modeling_bone_surface_at;
 use zipzi_core::SceneTrackEvaluation;
 use zipzi_sdk::Version;
@@ -16,16 +17,30 @@ pub(crate) struct PoseDrag {
     preview_revision: u64,
     object: ObjectRef,
     handle: BoneHandle,
-    drag: BoneDrag,
-    patch: PropertyPatch,
-    draft: Option<PropertyEditToken>,
+    press: ViewportPoint,
+    drag: Option<BoneDrag>,
+    target: PoseTarget,
+}
+
+enum PoseTarget {
+    Modeling {
+        patch: PropertyPatch,
+        draft: Option<PropertyEditToken>,
+    },
+    Animation {
+        motion: String,
+        time: f32,
+        keys: [Option<TimelineKeyRef>; 2],
+        draft: Option<TimelineCandidateIdentity>,
+    },
 }
 
 impl Editor {
     pub fn canvas_modeling_pose_preview(&self) -> bool {
-        self.pose_drag
-            .as_ref()
-            .is_some_and(|drag| self.viewport_interaction_valid(drag.owner) && drag.draft.is_some())
+        self.pose_drag.as_ref().is_some_and(|drag| {
+            self.viewport_interaction_valid(drag.owner)
+                && matches!(drag.target, PoseTarget::Modeling { draft: Some(_), .. })
+        })
     }
 
     pub fn canvas_pose_properties(&self, object: &ObjectRef) -> Option<Result<PropertyValues>> {
@@ -71,10 +86,32 @@ impl Editor {
         }
         let session = self.active_session()?;
         let document = session.document();
-        if self.editing_context() != Some(EditingContext::Modeling) {
-            return None;
-        }
-        let result = {
+        let result = if self.editing_context() == Some(EditingContext::Animation) {
+            if !self.motion_head_editable() {
+                return None;
+            }
+            let animation = self.animation()?;
+            let selected = self.workspace_selection().last()?;
+            let (binding, handle) =
+                self.visible_viewport_bindings()
+                    .into_iter()
+                    .find_map(|binding| {
+                        let v = self.viewport_presentation(binding.viewport)?;
+                        let (frame, object, hint) = v.animation_bone_hover.as_ref()?;
+                        (v.animation == Some(*frame) && object == selected)
+                            .then_some((binding, hint.as_ref()?.0))
+                    })?;
+            let (geometry, _) = self.current_pose_geometry(binding)?;
+            let bone = geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| &b.object == selected)?;
+            bone.handle_access(&geometry.skeleton, document)(handle).and_then(|_| {
+                self.bone_write_target(selected, handle, animation.edit_time)
+                    .map(|_| ())
+            })
+        } else {
             let selected = document.context().selection.as_ref()?;
             if selected.kind != ObjectKind::Bone
                 || session.active_tool() != ToolId::Select
@@ -194,21 +231,42 @@ impl Editor {
             }
         }
         let (patch, drag) = prepared?;
+        self.start_pose_drag(
+            binding,
+            object,
+            point,
+            handle,
+            Some(drag),
+            PoseTarget::Modeling { patch, draft: None },
+        )
+        .map(Some)
+    }
+
+    fn start_pose_drag(
+        &mut self,
+        binding: ViewportBinding,
+        object: ObjectRef,
+        press: ViewportPoint,
+        handle: BoneHandle,
+        drag: Option<BoneDrag>,
+        target: PoseTarget,
+    ) -> Result<ViewportInputUpdate> {
+        ensure!(self.pose_drag.is_none(), "Finish the captured pose gesture");
         let owner = self.acquire_viewport_interaction(binding, ViewportInteractionKind::Pose)?;
         self.pose_drag = Some(PoseDrag {
             owner,
             version: self.document().unwrap().session.version(),
             preview_revision: self.document().unwrap().preview_revision(),
             object,
+            press,
             handle,
             drag,
-            patch,
-            draft: None,
+            target,
         });
-        Ok(Some(ViewportInputUpdate {
+        Ok(ViewportInputUpdate {
             model_changed: false,
             capture: Some(owner),
-        }))
+        })
     }
 
     pub(crate) fn pose_interaction_valid(&self, owner: ViewportInteractionToken) -> bool {
@@ -217,12 +275,28 @@ impl Editor {
                 && self
                     .document()
                     .is_some_and(|document| document.session.version() == drag.version)
-                && self.document().unwrap().preview_revision() == drag.preview_revision
-                && self.active_tool() == ToolId::Select
-                && drag
-                    .draft
-                    .as_ref()
-                    .is_none_or(|token| self.property_edit_owned(token))
+                && match &drag.target {
+                    PoseTarget::Modeling { draft, .. } => {
+                        self.document().unwrap().preview_revision() == drag.preview_revision
+                            && self.active_tool() == ToolId::Select
+                            && draft
+                                .as_ref()
+                                .is_none_or(|token| self.property_edit_owned(token))
+                    }
+                    PoseTarget::Animation {
+                        motion,
+                        time,
+                        draft,
+                        ..
+                    } => {
+                        self.motion_head_editable()
+                            && self.animation().is_some_and(|a| {
+                                a.edit_time == *time
+                                    && a.motion.as_ref().is_some_and(|m| m.clip_id == *motion)
+                                    && a.candidate.map(|id| id.edit) == draft.map(|id| id.edit)
+                            })
+                    }
+                }
         })
     }
 
@@ -293,35 +367,100 @@ impl Editor {
 
 impl PoseDrag {
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
-        let values = self.drag.changes(point)?;
+        if self.drag.is_none() {
+            let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding)
+            else {
+                return Ok(false);
+            };
+            let bone = geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| b.object == self.object)
+                .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
+            self.drag = Some(BoneDrag::new(
+                self.handle,
+                self.press,
+                *transform,
+                bone,
+                &geometry.skeleton,
+                &geometry.model,
+            )?);
+        }
+        let values = self.drag.as_mut().unwrap().changes(point)?;
         if values.iter().all(Option::is_none) {
             return Ok(self.cancel(editor));
         }
-        self.patch.changes = self
-            .handle
-            .properties()
-            .iter()
-            .zip(values)
-            .filter_map(|(spec, value)| Some((spec.key, PropertyValue::Float(value?))))
-            .collect();
-        if self.draft.is_none() {
-            self.draft = Some(editor.begin_property_edit(
-                editor.editing_context_token().unwrap(),
-                self.object.clone(),
-                &self.patch,
-            )?);
-        }
-        editor.update_property_edit(self.draft.as_ref().unwrap(), &self.patch)?;
-        if finish {
-            editor.finish_property_edit(self.draft.as_ref().unwrap())?;
-            self.draft = None;
+        match &mut self.target {
+            PoseTarget::Modeling { patch, draft } => {
+                patch.changes = self
+                    .handle
+                    .properties()
+                    .iter()
+                    .zip(values)
+                    .filter_map(|(spec, value)| Some((spec.key, PropertyValue::Float(value?))))
+                    .collect();
+                if draft.is_none() {
+                    *draft = Some(editor.begin_property_edit(
+                        editor.editing_context_token().unwrap(),
+                        self.object.clone(),
+                        patch,
+                    )?);
+                }
+                editor.update_property_edit(draft.as_ref().unwrap(), patch)?;
+                if finish {
+                    editor.finish_property_edit(draft.as_ref().unwrap())?;
+                    *draft = None;
+                }
+            }
+            PoseTarget::Animation { keys, draft, .. } => {
+                let command = if self.handle == BoneHandle::Joint {
+                    TimelineCommand::WriteBoneTranslation {
+                        bone: self.object.id.clone(),
+                        selected_keys: keys.clone(),
+                        values,
+                    }
+                } else {
+                    TimelineCommand::WriteValue {
+                        channel: TimelineChannelId::Bone {
+                            bone_id: self.object.id.clone(),
+                            channel: self.handle.channels()[0],
+                        },
+                        track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
+                        selected_key: keys[0].clone(),
+                        value: values[0].unwrap(),
+                    }
+                };
+                let document = self.owner.binding.document;
+                let token = match *draft {
+                    Some(token) => token,
+                    None => {
+                        let token = editor.begin_timeline_edit(document, "Pose bone")?;
+                        *draft = Some(token);
+                        token
+                    }
+                };
+                editor.update_timeline_edit(document, token, command)?;
+                if finish {
+                    editor.finish_timeline_edit(document, token)?;
+                    *draft = None;
+                }
+            }
         }
         Ok(true)
     }
     fn cancel(&mut self, editor: &mut Editor) -> bool {
-        self.draft.take().is_some_and(|token| {
-            editor.cancel_property_edit(&token);
-            true
-        })
+        match &mut self.target {
+            PoseTarget::Modeling { draft, .. } => {
+                let Some(token) = draft.take() else {
+                    return false;
+                };
+                editor.cancel_property_edit(&token);
+                true
+            }
+            PoseTarget::Animation { draft, .. } => draft.take().is_some_and(|token| {
+                editor.cancel_timeline_edit_for(self.owner.binding.document, token)
+            }),
+        }
     }
 }

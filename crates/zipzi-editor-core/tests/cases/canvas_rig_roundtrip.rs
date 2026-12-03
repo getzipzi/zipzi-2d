@@ -226,19 +226,12 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         editor.seek_timeline(document, time)?;
         let (identity, _, _) = present_animation(&mut editor, &mut evaluator, &[animation, peer])?;
         let origin = editor.animation_object_overlay(identity).bones[1].origin;
-        assert!(press(&mut editor, animation, origin)?.capture.is_none());
-        editor.execute_timeline(
-            document,
-            TimelineCommand::WriteValue {
-                channel: TimelineChannelId::Bone {
-                    bone_id: forearm.id.clone(),
-                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
-                },
-                track_id: None,
-                selected_key: None,
-                value: degrees,
-            },
-        )?;
+        let token = press(&mut editor, animation, origin)?.capture.unwrap();
+        release(&mut editor, token, origin)?;
+        let token = press(&mut editor, animation, grip(origin, 0.))?
+            .capture
+            .unwrap();
+        release(&mut editor, token, grip(origin, degrees))?;
     }
     let (vertex, influence) = editor.mesh_deform_target(&mesh_id, None).unwrap();
     let write_vertex = |x| TimelineCommand::WriteMeshDeform {

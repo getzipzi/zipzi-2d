@@ -8,14 +8,68 @@ impl PoseDrag {
         out: &mut OverlaySnapshot,
     ) {
         self.handle.hint(
-            self.handle
-                .cursor_angle(bone, transform, self.drag.cursor_point()),
+            self.handle.cursor_angle(
+                bone,
+                transform,
+                self.drag
+                    .as_ref()
+                    .map_or(self.press, BoneDrag::cursor_point),
+            ),
             out,
         );
     }
 }
 
 impl Editor {
+    pub(in crate::viewport) fn add_animation_bone_overlay(
+        &self,
+        identity: AnimationViewportIdentity,
+        geometry: &AnimationCanvasGeometry,
+        transform: ViewportTransform,
+        out: &mut OverlaySnapshot,
+    ) {
+        let document = self.document().unwrap();
+        let states = document.object_state_index();
+        let selection = self.workspace_selection();
+        let editable = self.motion_head_editable();
+        let hovered = self
+            .viewport_presentation(identity.binding.viewport)
+            .and_then(|v| v.animation_bone_hover.as_ref())
+            .filter(|(id, _, _)| {
+                *id == identity && editable && !self.viewport_interaction_active()
+            });
+        let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
+        for bone in &geometry.skeleton.bones {
+            let selected = selection.contains(&bone.object);
+            if !states.state(&bone.object).visible() || (!show_bones && !selected) {
+                continue;
+            }
+            let hover = hovered.filter(|(_, object, _)| object == &bone.object);
+            out.bones
+                .push(bone.overlay(transform, selected, hover.is_some()));
+            if editable && selection.last() == Some(&bone.object) {
+                let time = self.animation().unwrap().edit_time;
+                bone.transform_overlay(
+                    transform,
+                    &geometry.skeleton,
+                    document,
+                    |h| self.bone_write_target(&bone.object, h, time).map(|_| ()),
+                    out,
+                );
+                if let Some(drag) = self
+                    .pose_drag
+                    .as_ref()
+                    .filter(|d| d.owner.binding == identity.binding && d.object == bone.object)
+                {
+                    out.active_gesture = Some(drag.handle.gesture());
+                    drag.bone_cursor(bone, transform, out);
+                } else if let Some((_, _, Some((handle, angle)))) = hover {
+                    handle.hint(*angle, out);
+                }
+            }
+        }
+    }
+
     pub(crate) fn add_modeling_pose_overlay(&self, frame: &CanvasFrame, out: &mut OverlaySnapshot) {
         let Some(session) = self.active_session() else {
             return;

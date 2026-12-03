@@ -33,7 +33,7 @@ impl Editor {
         })
     }
 
-    fn animation_visibility(&self, binding: ViewportBinding) -> DeformerVisibility {
+    pub(super) fn animation_visibility(&self, binding: ViewportBinding) -> DeformerVisibility {
         DeformerVisibility {
             hide_unselected_warps: !self.regular_deformers_visible(binding, ControlKind::Warp),
             hide_unselected_bone_controls: !self
@@ -64,25 +64,24 @@ impl Editor {
         )
     }
 
-    pub fn select_animation_object_at(
+    pub(super) fn select_animation_object_at(
         &mut self,
-        identity: AnimationViewportIdentity,
+        frame: &CanvasFrame,
         point: ViewportPoint,
-    ) -> Option<Result<()>> {
-        let frame = self.animation_object_frame(identity)?;
+    ) -> Result<()> {
         let hit = frame.geometry.hit_with_state(
             point,
             frame.transform,
             self.workspace_selection(),
             ToolId::Select,
-            self.animation_visibility(identity.binding),
-            &self.document()?.object_state_index(),
+            self.animation_visibility(frame.version.binding),
+            &self.document().unwrap().object_state_index(),
             None,
         );
-        Some(self.select_workspace_objects(
-            identity.binding.document,
+        self.select_workspace_objects(
+            frame.version.binding.document,
             hit.map(|h| h.object().clone()).into_iter().collect(),
-        ))
+        )
     }
 
     pub fn animation_object_overlay(&self, identity: AnimationViewportIdentity) -> OverlaySnapshot {
@@ -100,14 +99,7 @@ impl Editor {
         let visibility = self.animation_visibility(identity.binding);
         let selection = self.workspace_selection();
         let states = self.document().unwrap().object_state_index();
-        for bone in &geometry.skeleton.bones {
-            let selected = selection.contains(&bone.object);
-            if states.state(&bone.object).visible()
-                && (selected || !visibility.hide_unselected_bone_controls)
-            {
-                out.bones.push(bone.overlay(*transform, selected, false));
-            }
-        }
+        self.add_animation_bone_overlay(identity, geometry, *transform, &mut out);
         if let Some(scene) = &geometry.meshes {
             for control in &scene.controls {
                 if !scene.control_visible(control, selection, ToolId::Select, visibility)

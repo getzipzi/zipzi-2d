@@ -338,11 +338,39 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         view.editor.animation_object_overlay(identity).bones[1].origin
     });
     click(&mut h, origin)?;
+    let (ring, history) = h.view.read_with(&h.cx, |view, _| -> anyhow::Result<_> {
+        ensure!(
+            matches!(view.editor.workspace_selection(),[object] if object.kind==ObjectKind::Bone)
+        );
+        let frame = view.animation_frame().unwrap().state.viewport;
+        let ring = view
+            .editor
+            .animation_object_overlay(frame)
+            .bone_ring
+            .ok_or_else(|| anyhow::anyhow!("Selected bone has no rotation ring"))?;
+        Ok((ring, view.editor.document().unwrap().history_lengths()))
+    })?;
+    let grip = ViewportPoint {
+        x: ring.origin.x + ring.radius,
+        y: ring.origin.y,
+    };
+    let end = ViewportPoint {
+        x: ring.origin.x,
+        y: ring.origin.y - ring.radius,
+    };
+    pointer(&mut h, Pointer::Down, grip)?;
+    pointer(&mut h, Pointer::Drag, end)?;
+    h.wait_for_frame()?;
     ensure!(
         h.view
-            .read_with(&h.cx, |view, _| view.editor.workspace_selection().len()
-                == 1)
+            .read_with(&h.cx, |view, _| view.editor.timeline_edit().is_some())
     );
+    pointer(&mut h, Pointer::Up, end)?;
+    h.wait_for_frame()?;
+    ensure!(h.view.read_with(
+        &h.cx,
+        |view, _| view.editor.document().unwrap().history_lengths().0 == history.0 + 1
+    ));
     h.capture()?.save(directory.join("rig-authoring.png"))?;
     Ok(())
 }

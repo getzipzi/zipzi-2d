@@ -108,23 +108,98 @@ impl ViewportSurface {
             self.cancel(cx);
             return;
         }
-        let CanvasInput::Down { point, .. } = input else {
-            return;
-        };
-        let _ = self.owner.update(cx, |owner, cx| {
-            if owner.modal || owner.editor.is_busy() || owner.editor.cursor_physics_active() {
-                return;
-            }
-            let Some(frame) = owner
-                .animation_frame_for(self.viewport)
-                .map(|f| f.state.viewport)
-            else {
-                return;
-            };
-            if let Some(result) = owner.editor.select_animation_object_at(frame, point) {
-                owner.complete_edit(result, cx);
-            }
-        });
+        let hover_changed = self
+            .owner
+            .clone()
+            .update(cx, |owner, cx| {
+                if owner.modal || owner.editor.is_busy() || owner.editor.cursor_physics_active() {
+                    return false;
+                }
+                let Some(binding) = self.binding(&owner.editor) else {
+                    return false;
+                };
+                let continuing = matches!(
+                    input,
+                    CanvasInput::Move {
+                        left_down: true,
+                        ..
+                    }
+                ) && self.interaction.is_some()
+                    && owner.editor.timeline_edit().is_some();
+                let result = match input {
+                    CanvasInput::Down {
+                        point,
+                        shift,
+                        alt,
+                        primary,
+                    } => {
+                        let Some(id) = owner
+                            .animation_frame_for(self.viewport)
+                            .map(|f| f.state.viewport)
+                        else {
+                            return false;
+                        };
+                        if owner.editor.animation_object_frame(id).is_none() {
+                            return false;
+                        }
+                        self.navigation.wheel_zoom = None;
+                        owner.clear_edit_error(cx);
+                        owner
+                            .editor
+                            .begin_canvas_gesture(binding, point, shift, alt, primary)
+                    }
+                    input
+                        if self.interaction.is_some_and(|t| {
+                            t.kind == zipzi_editor_core::ViewportInteractionKind::Pose
+                        }) =>
+                    {
+                        owner
+                            .editor
+                            .update_canvas_gesture(self.interaction.unwrap(), input)
+                    }
+                    CanvasInput::Move {
+                        left_down: false, ..
+                    }
+                    | CanvasInput::Leave => {
+                        let point = match input {
+                            CanvasInput::Move { point, .. } => Some(point),
+                            _ => None,
+                        };
+                        let changed = owner.editor.hover_animation_bone(binding, point);
+                        if changed {
+                            crate::workspace::status_bar::StatusBar::sync(
+                                &owner.status_bar,
+                                owner,
+                                cx,
+                            );
+                        }
+                        return changed;
+                    }
+                    _ => return false,
+                };
+                match result {
+                    Ok(update) => {
+                        self.interaction = update.capture;
+                        if continuing
+                            && update.capture.is_some()
+                            && owner.editor.timeline_edit().is_some()
+                        {
+                            owner.refresh_motion_candidate(frame_trace::current_input(), cx);
+                            return false;
+                        }
+                    }
+                    Err(error) => {
+                        self.interaction = None;
+                        owner.set_edit_error(error.to_string(), cx);
+                    }
+                }
+                owner.redraw(cx);
+                false
+            })
+            .unwrap_or(false);
+        if hover_changed {
+            cx.notify();
+        }
     }
 }
 viewport_panel!(AnimationViewport, "dock.animation_viewport", 204.);
