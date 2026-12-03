@@ -1,6 +1,7 @@
 """V4 Local/Connected parity and recovery against a real Runtime process."""
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, replace
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -535,6 +536,64 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(session.query(scope['query']).records(v.Mesh), (original,))
 
+    def test_remesh_preserves_hole_and_separate_island(self):
+        from zipzi.docs.recipes import psd_layer_remesh
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            layer, = session.query(v.QueryCollection(kind=v.ObjectKind.MESH, offset=0, limit=1)).records(v.Mesh)
+            other = str(uuid4())
+            size = 128
+            rgba = bytearray()
+            for y in range(size):
+                for x in range(size):
+                    ring = 24 < math.hypot(x-48, y-64) < 41
+                    island = 99 < x < 118 and 54 < y < 75
+                    rgba.extend((255, 255, 255, 255 if ring or island else 0))
+            with session.draft() as draft, runtime.blob(len(rgba)) as upload:
+                upload.append(0, bytes(rgba))
+                upload.seal()
+                draft.replace_image_blob(layer.texture_asset_id.object_id, upload, width=size, height=size)
+                draft.apply(v.CommandCreateMesh(spec=v.MeshCreateSpec(id=other, name='Second layer',
+                    geometry=v.MeshGeometry(vertex_ids=layer.vertex_ids, positions=layer.base_positions,
+                                            uvs=layer.uvs, triangles=layer.triangles))))
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=layer.id),))
+            path = Path(folder).resolve() / 'ring.zipzi'
+            for stage in ('full', 'interior'):
+                command = psd_layer_remesh(session, layer.id, source=session.source, stage=stage,
+                    settings=dict(fill_algorithm='simple_triangles', edge_spacing=6, interior_spacing=10))
+                if stage == 'full':
+                    before = session.source
+                    invalid = replace(command.geometry, triangles=((1, 1, 1),))
+                    with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                        draft.apply(command, v.CommandRemesh(mesh=other, geometry=invalid))
+                    self.assertEqual(session.source, before)
+                    self.assertEqual(session.query(query).records(v.Mesh), (layer,))
+                with session.draft() as draft:
+                    draft.apply(command)
+                with session.save(path if stage == 'full' else None) as job:
+                    job.wait()
+                with session.open(path) as job:
+                    job.wait()
+                mesh, = session.query(query).records(v.Mesh)
+                self.assertEqual(mesh.triangles, command.geometry.triangles)
+                self.assertEqual(mesh.uvs, command.geometry.uvs)
+                points = dict(zip(mesh.vertex_ids, mesh.uvs))
+                def covered(x, y):
+                    for triangle in mesh.triangles:
+                        sides = []
+                        for i in range(3):
+                            a, b = points[triangle[i-1]], points[triangle[i]]
+                            sides.append((b.x-a.x)*(y/size-a.y) - (b.y-a.y)*(x/size-a.x))
+                        if min(sides) >= 0 or max(sides) <= 0:
+                            return True
+                    return False
+                self.assertFalse(covered(48, 64))
+                self.assertTrue(covered(17, 64))
+                self.assertTrue(covered(108, 64))
+                self.assertFalse(covered(94, 64))
+
     def test_interior_remesh_keeps_animated_vertices(self):
         import json
         from zipzi.docs.recipes import psd_layer_remesh, read_all
@@ -602,6 +661,20 @@ class Lifecycle(ObservationCases):
             with session.draft('Sparse fixture') as draft:
                 draft.apply(*(v.Command.from_wire(c) for c in case['setup']))
             original = binding()
+            sole, pair = original.vertices[:2]
+            brush = v.CommandAdjustMeshWeights(mesh=case['mesh'], bone=pair.influences[0].bind.bone_id,
+                                               updates=((pair.vertex_id, 0.75),))
+            with session.draft('Release pinned vertex') as draft:
+                draft.apply(brush)
+                skin = draft.query(query).records(v.Mesh)[0].skinning
+                expected = tuple(replace(i, bind=replace(i.bind, weight=w))
+                                 for i, w in zip(pair.influences, (0.75, 0.25), strict=True))
+                self.assertEqual(skin.vertices[1].influences, expected)
+                draft.cancel()
+            with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                draft.apply(replace(brush, updates=(*brush.updates, (sole.vertex_id, 0.5))))
+            self.assertEqual(failure.exception.code, 'WEIGHT_REMAINDER_UNASSIGNED')
+            self.assertEqual(binding(), original)
             with session.draft('Paint') as draft:
                 draft.apply(v.Command.from_wire(case['paint']))
             painted = binding()

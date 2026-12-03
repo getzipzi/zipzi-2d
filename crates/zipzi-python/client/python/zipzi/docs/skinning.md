@@ -61,6 +61,12 @@ artwork, set `RigEditSetSkinMapping` explicitly. Use `RigEditSetSlotDrawOrder`
 for the Slot's draw order. These commands can share the binding Draft.
 [Slot and skin example](rig.md) · [Batch binding](reference/values-commands.md#zipzi-values-commandbindmeshes)
 
+Lowering a fully weighted bone on a vertex with one other bound bone gives
+that bone the remaining weight. If there is no other bound bone, or several
+zero-weight bones could receive the remainder, the command reports
+`WEIGHT_REMAINDER_UNASSIGNED` and leaves the batch unapplied. Set a positive weight
+on the intended receiving bone to start the transition.
+
 ## Author individual bind points
 
 Take the arm from [Bones, slots and skins](rig.md). In setup the upper arm is

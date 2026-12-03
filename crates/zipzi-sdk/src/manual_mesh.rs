@@ -5,7 +5,7 @@ use crate::{MeshGeometry, Status};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use zipzi_core::{
-    geometry::{validate_mesh_meshing, validate_render_mesh},
+    geometry::{validate_render_mesh, validate_uv_triangulation},
     MeshConstraint, MeshConstraintKind, MeshMeshing, Vec2, VertexId,
 };
 
@@ -398,7 +398,7 @@ impl AffineUvMap {
 /// Establish editable topology without modifying or reordering the input faces.
 pub fn extract_manual_meshing(g: &MeshGeometry) -> Result<MeshMeshing, Status> {
     if let Some(m) = &g.meshing {
-        validate(g, m)?;
+        validate(g, Some(m))?;
         return Ok(m.clone());
     }
     let mut boundary = zipzi_core::geometry::triangle_boundary(&g.triangles).map_err(|s| bad(s.message))?;
@@ -407,12 +407,16 @@ pub fn extract_manual_meshing(g: &MeshGeometry) -> Result<MeshMeshing, Status> {
         boundary,
         constraints: Vec::new(),
     };
-    validate(g, &meshing)?;
+    validate(g, Some(&meshing))?;
     Ok(meshing)
 }
 
-fn validate(g: &MeshGeometry, m: &MeshMeshing) -> Result<(), Status> {
-    let status = validate_mesh_meshing(&g.vertex_ids, &g.uvs, &g.triangles, m);
+pub(crate) fn validate_transfer_surface(g: &MeshGeometry) -> Result<(), Status> {
+    validate(g, g.meshing.as_ref())
+}
+
+fn validate(g: &MeshGeometry, meshing: Option<&MeshMeshing>) -> Result<(), Status> {
+    let status = validate_uv_triangulation(&g.vertex_ids, &g.uvs, &g.triangles, meshing);
     if !status.is_ok() {
         return Err(bad(status.message));
     }
@@ -554,7 +558,7 @@ pub(crate) fn edit_manual_uv_topology(
     let result = edit_manual_uv_candidate(source, original.clone(), operation)?;
     validate(
         &result.geometry,
-        result.geometry.meshing.as_ref().unwrap_or(&original),
+        result.geometry.meshing.as_ref().or(Some(&original)),
     )?;
     Ok(result)
 }
@@ -646,7 +650,7 @@ pub(crate) fn edit_manual_uv_candidate(
                         let mut trial = g.clone();
                         if let Ok(faces) = triangulate(&trial, &candidate, &preserved, winding) {
                             trial.triangles = faces;
-                            if validate(&trial, &candidate).is_ok() {
+                            if validate(&trial, Some(&candidate)).is_ok() {
                                 accepted = Some((candidate, trial.triangles));
                                 break;
                             }
@@ -913,7 +917,7 @@ pub fn add_manual_interior_sites(
     }
     geometry.meshing = Some(meshing.clone());
     geometry.triangles = triangulate(&geometry, &meshing, &BTreeSet::new(), uv_winding(source))?;
-    validate(&geometry, &meshing)?;
+    validate(&geometry, Some(&meshing))?;
     let new_edges = mesh_edges(&geometry.triangles);
     Ok(ManualMeshResult {
         vertex_mapping: source.vertex_ids.iter().map(|&id| (id, Some(id))).collect(),

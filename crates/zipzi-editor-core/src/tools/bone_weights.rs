@@ -641,7 +641,10 @@ mod tests {
         assert_eq!(bone_weight(&vertex, "a"), 1.);
         assert_eq!(bone_weight(&vertex, "d"), 0.);
         let sole = vertex.clone();
-        assign_weight(&mut vertex, "a", 0.).unwrap();
+        assert_eq!(
+            assign_weight(&mut vertex, "a", 0.).unwrap_err().code,
+            "WEIGHT_REMAINDER_UNASSIGNED"
+        );
         assert_eq!(vertex, sole);
     }
 

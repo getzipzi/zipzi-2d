@@ -26,8 +26,7 @@ impl Commands<'_> {
             let clip = doc
                 .motion(clip_id)
                 .ok_or_else(|| Status::error("MISSING_MOTION", clip_id))?;
-            let time = frame / clip.fps;
-            crate::motion_curve::time_in_clip(clip, time)?;
+            let time = crate::motion_curve::frame_to_key_time(clip, frame)?;
             if targets.is_empty() {
                 return Err(Status::error(
                     "EMPTY_BONE_POSE",

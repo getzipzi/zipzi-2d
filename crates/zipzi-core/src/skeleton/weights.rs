@@ -108,8 +108,8 @@ pub fn bind_unbound_bone(
     Ok(())
 }
 
-/// Absolute per-bone weight. Existing influence IDs, local coordinates and
-/// intra-bone proportions survive painting to zero and back.
+/// Set an absolute per-bone weight, keeping influence IDs and bind coordinates.
+/// A bone with positive total weight retains its intra-bone proportions.
 pub fn assign_weight(v: &mut MeshSkinVertex, bone: &str, target: f32) -> Result<(), Status> {
     if !target.is_finite() {
         return Err(Status::error("NON_FINITE", "Bone weight must be finite"));
@@ -122,9 +122,27 @@ pub fn assign_weight(v: &mut MeshSkinVertex, bone: &str, target: f32) -> Result<
         .filter(|i| i.bind.bone_id != bone)
         .map(|i| i.bind.weight)
         .sum();
-    if previous == target || (remainder == 0. && target < 1.) {
+    if previous == target {
         return Ok(());
     }
+    // With no positive remainder, redistribution is unambiguous only when
+    // all other bind points belong to one bone.
+    let recipient = if remainder == 0. && target < 1. {
+        let mut others = v
+            .influences
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.bind.bone_id != bone);
+        match others.next() {
+            Some((index, first)) if others.all(|(_, i)| i.bind.bone_id == first.bind.bone_id) => Some(index),
+            _ => return Err(Status::error("WEIGHT_REMAINDER_UNASSIGNED", format!(
+                "Vertex {}: set a receiving bone's weight before lowering the full weight of {bone}",
+                v.vertex_id
+            ))),
+        }
+    } else {
+        None
+    };
     let first = match v.influences.iter().position(|i| i.bind.bone_id == bone) {
         Some(i) => i,
         None => {
@@ -136,7 +154,7 @@ pub fn assign_weight(v: &mut MeshSkinVertex, bone: &str, target: f32) -> Result<
         i.bind.weight = if i.bind.bone_id == bone {
             proportion(i.bind.weight, previous, index == first) * target
         } else {
-            proportion(i.bind.weight, remainder, false) * (1. - target)
+            proportion(i.bind.weight, remainder, recipient == Some(index)) * (1. - target)
         };
     }
     Ok(())

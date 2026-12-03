@@ -64,6 +64,10 @@ This keeps the source contour and all existing vertex IDs. New vertices sample
 the authored surface, weights and offsets by UV. Check the bent pose before
 publishing the candidate.
 
+Full and interior remesh commands can preserve holes and disconnected islands.
+For these surfaces the triangles encode every boundary in the saved mesh.
+Manual outline editing still requires a single boundary.
+
 `generate_mesh` accepts `edges`, `interior` and `full` stages. The edge layouts
 are `single`, `double` and `triple`. Fill choices are `graded_poisson`,
 `simple_triangles`, `adaptive_quadtree`, `triangle_fractal` and `contour_paving`.

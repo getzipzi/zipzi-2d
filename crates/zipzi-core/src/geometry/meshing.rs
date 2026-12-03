@@ -61,6 +61,17 @@ pub fn validate_mesh_meshing(
     triangles: &[[VertexId; 3]],
     meshing: &MeshMeshing,
 ) -> Status {
+    validate_uv_triangulation(vertex_ids, uvs, triangles, Some(meshing))
+}
+
+/// Validate a planar UV surface for topology transfer. Without manual topology
+/// metadata the faces themselves define all boundaries, including holes and islands.
+pub fn validate_uv_triangulation(
+    vertex_ids: &[VertexId],
+    uvs: &[Vec2],
+    triangles: &[[VertexId; 3]],
+    meshing: Option<&MeshMeshing>,
+) -> Status {
     #[cfg(feature = "bench-instrumentation")]
     let _span = crate::benchmark::span("core.validate_mesh_meshing");
     if vertex_ids.len() != uvs.len() || uvs.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
@@ -73,16 +84,6 @@ pub fn validate_mesh_meshing(
         .collect();
     if points.len() != vertex_ids.len() {
         return invalid("meshing requires unique vertex IDs");
-    }
-    let boundary = &meshing.boundary;
-    if boundary.len() < 3
-        || boundary.iter().collect::<BTreeSet<_>>().len() != boundary.len()
-        || boundary.first() != boundary.iter().min()
-        || boundary.iter().any(|v| !points.contains_key(v))
-    {
-        return invalid(
-            "boundary requires at least three distinct existing IDs, starting with the smallest ID",
-        );
     }
     let scale = points
         .values()
@@ -105,24 +106,6 @@ pub fn validate_mesh_meshing(
             ));
         }
     }
-    let boundary_edges: BTreeSet<_> = (0..boundary.len())
-        .map(|i| edge(boundary[i], boundary[(i + 1) % boundary.len()]))
-        .collect();
-    let origin = points[&boundary[0]];
-    let area: f64 = (1..boundary.len() - 1)
-        .map(|i| orient(origin, points[&boundary[i]], points[&boundary[i + 1]]))
-        .sum();
-    if area
-        <= tolerance
-            * boundary
-                .iter()
-                .enumerate()
-                .map(|(i, id)| length(points[id], points[&boundary[(i + 1) % boundary.len()]]))
-                .sum::<f64>()
-    {
-        return invalid("boundary must have a reliable nonzero counterclockwise UV area");
-    }
-
     // A coherent oriented two-manifold must use internal edges in opposite directions.
     let mut edges = BTreeMap::<Edge, (usize, i32)>::new();
     let mut faces = BTreeSet::new();
@@ -162,37 +145,41 @@ pub fn validate_mesh_meshing(
     if used.len() != vertex_ids.len() || triangles.is_empty() {
         return invalid("every meshing vertex must participate in a nondegenerate triangle");
     }
-    for (&e, &(count, direction)) in &edges {
-        if (boundary_edges.contains(&e) && count != 1)
-            || (!boundary_edges.contains(&e) && (count != 2 || direction != 0))
-        {
-            return invalid(format!(
-                "edge {e:?}: triangle adjacency does not match the boundary"
-            ));
+    if let Some(meshing) = meshing {
+        let status = validate_authored_boundary(meshing, &points, tolerance, &edges, winding);
+        if !status.is_ok() {
+            return status;
         }
-    }
-    for i in 0..boundary.len() {
-        let (a, b) = (boundary[i], boundary[(i + 1) % boundary.len()]);
-        if edges.get(&edge(a, b)) != Some(&(1, winding * if a < b { 1 } else { -1 })) {
-            return invalid(format!(
-                "boundary edge {:?}: missing or inconsistent face",
-                edge(a, b)
-            ));
+    } else {
+        let mut boundary_degree = HashMap::new();
+        for (&[a, b], &(count, direction)) in &edges {
+            if count == 1 {
+                *boundary_degree.entry(a).or_insert(0usize) += 1;
+                *boundary_degree.entry(b).or_insert(0usize) += 1;
+            } else if count != 2 || direction != 0 {
+                return invalid(format!("edge [{a}, {b}]: nonmanifold triangle adjacency"));
+            }
         }
-    }
-    let mut previous = None;
-    for constraint in &meshing.constraints {
-        let e = constraint.endpoints;
-        if e[0] >= e[1]
-            || previous.is_some_and(|p| p >= e)
-            || boundary_edges.contains(&e)
-            || !edges.contains_key(&e)
-        {
-            return invalid(format!(
-                "constraint {e:?}: expected a unique, sorted internal triangle edge"
-            ));
+        if boundary_degree.is_empty() || boundary_degree.values().any(|&n| n != 2) {
+            return invalid("surface boundaries must be disjoint closed loops");
         }
-        previous = Some(e);
+        // Disconnected faces can overlap by containment without crossing any edge.
+        for triangle in triangles {
+            let [a, b, c] = triangle.map(|v| points[&v]);
+            let envelope = AABB::from_points(&[a, b, c]);
+            if point_tree
+                .locate_in_envelope_intersecting(&envelope)
+                .any(|&p| {
+                    [(a, b), (b, c), (c, a)]
+                        .iter()
+                        .all(|&(u, v)| orient(u, v, p) * f64::from(winding) > 0.)
+                })
+            {
+                return invalid(format!(
+                    "triangle {triangle:?}: overlaps another mesh vertex"
+                ));
+            }
+        }
     }
 
     let segments: Vec<_> = edges
@@ -233,6 +220,77 @@ pub fn validate_mesh_meshing(
             }
         }
     }
+    Status::ok()
+}
+
+fn validate_authored_boundary(
+    meshing: &MeshMeshing,
+    points: &HashMap<VertexId, Point>,
+    tolerance: f64,
+    edges: &BTreeMap<Edge, (usize, i32)>,
+    winding: i32,
+) -> Status {
+    let boundary = &meshing.boundary;
+    if boundary.len() < 3
+        || boundary.iter().collect::<BTreeSet<_>>().len() != boundary.len()
+        || boundary.first() != boundary.iter().min()
+        || boundary.iter().any(|v| !points.contains_key(v))
+    {
+        return invalid(
+            "boundary requires at least three distinct existing IDs, starting with the smallest ID",
+        );
+    }
+    let boundary_edges: BTreeSet<_> = (0..boundary.len())
+        .map(|i| edge(boundary[i], boundary[(i + 1) % boundary.len()]))
+        .collect();
+    let origin = points[&boundary[0]];
+    let area: f64 = (1..boundary.len() - 1)
+        .map(|i| orient(origin, points[&boundary[i]], points[&boundary[i + 1]]))
+        .sum();
+    if area
+        <= tolerance
+            * boundary
+                .iter()
+                .enumerate()
+                .map(|(i, id)| length(points[id], points[&boundary[(i + 1) % boundary.len()]]))
+                .sum::<f64>()
+    {
+        return invalid("boundary must have a reliable nonzero counterclockwise UV area");
+    }
+
+    for (&e, &(count, direction)) in edges {
+        if (boundary_edges.contains(&e) && count != 1)
+            || (!boundary_edges.contains(&e) && (count != 2 || direction != 0))
+        {
+            return invalid(format!(
+                "edge {e:?}: triangle adjacency does not match the boundary"
+            ));
+        }
+    }
+    for i in 0..boundary.len() {
+        let (a, b) = (boundary[i], boundary[(i + 1) % boundary.len()]);
+        if edges.get(&edge(a, b)) != Some(&(1, winding * if a < b { 1 } else { -1 })) {
+            return invalid(format!(
+                "boundary edge {:?}: missing or inconsistent face",
+                edge(a, b)
+            ));
+        }
+    }
+    let mut previous = None;
+    for constraint in &meshing.constraints {
+        let e = constraint.endpoints;
+        if e[0] >= e[1]
+            || previous.is_some_and(|p| p >= e)
+            || boundary_edges.contains(&e)
+            || !edges.contains_key(&e)
+        {
+            return invalid(format!(
+                "constraint {e:?}: expected a unique, sorted internal triangle edge"
+            ));
+        }
+        previous = Some(e);
+    }
+
     Status::ok()
 }
 

@@ -1,7 +1,7 @@
 use crate::types::{Canvas, Status, Vec2};
 
 mod meshing;
-pub use meshing::{triangle_boundary, validate_mesh_meshing};
+pub use meshing::{triangle_boundary, validate_mesh_meshing, validate_uv_triangulation};
 
 pub fn validate_positions(positions: &[Vec2]) -> Status {
     for p in positions {

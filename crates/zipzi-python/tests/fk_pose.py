@@ -109,4 +109,20 @@ def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     with test.assertRaises(zipzi.SdkFailure) as failure:
         write(local_set, frame=30.5)
     test.assertEqual(failure.exception.code, 'INVALID_MOTION_KEY_TIME')
+
+    short = replace(clip, id=str(uuid4()), name='Fractional endpoint', duration=0.49, tracks=())
+    with session.draft() as draft:
+        draft.apply(v.CommandCreateMotion(value=short))
+    summary, = session.query(v.QueryMotionSummaries(clip=short.id, offset=0, limit=1)).records(v.MotionSummary)
+    last = summary.duration * summary.fps
+    target = replace(local_set, x=None, y=None)
+    command = v.CommandWriteBonePose(clip=short.id, frame=last, targets=(target,))
+    with session.draft() as draft:
+        draft.apply(command)
+    track, = session.query(v.QueryMotionTracks(clip=short.id, offset=0, limit=1)).records(v.MotionTrackSummary)
+    keys = session.query(v.QueryMotionKeys(clip=short.id, track=track.id, offset=0, limit=4)).records(v.MotionKey)
+    test.assertEqual(keys[-1].time, summary.duration)
+    with test.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+        draft.apply(replace(command, frame=last + 1))
+    test.assertEqual(failure.exception.code, 'INVALID_MOTION_KEY_TIME')
     return sample

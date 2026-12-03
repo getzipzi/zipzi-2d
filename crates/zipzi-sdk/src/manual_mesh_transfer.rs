@@ -1,5 +1,8 @@
 //! Source-bound UV sampling and complete, atomic dependency transfer.
-use crate::{manual_mesh::edit_manual_uv_candidate, *};
+use crate::{
+    manual_mesh::{edit_manual_uv_candidate, validate_transfer_surface},
+    *,
+};
 use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::state::{DocumentState, MeshTransferSource};
@@ -382,7 +385,6 @@ pub(crate) struct ManualMeshSource<'a> {
     geometry: MeshGeometry,
     slots: HashMap<VertexId, usize>,
     sampler: UvSampler,
-    meshing: zipzi_core::MeshMeshing,
     workspace_bytes: usize,
     affine_extension: Option<AffineUvMap>,
     pub referenced_vertices: Vec<VertexId>,
@@ -411,7 +413,7 @@ impl<'a> ManualMeshSource<'a> {
             triangles: mesh.triangles.clone(),
             meshing: mesh.meshing.clone(),
         };
-        let meshing = extract_manual_meshing(&geometry)?;
+        validate_transfer_surface(&geometry)?;
         image_domain(&geometry, mesh_id)?;
         let mut referenced_vertices: Vec<_> = source
             .glues
@@ -434,18 +436,8 @@ impl<'a> ManualMeshSource<'a> {
             || source.binding.is_some()
             || !source.blends.is_empty()
             || !source.glues.is_empty();
-        let workspace_bytes = geometry
-            .vertex_ids
-            .len()
-            .saturating_mul(128)
-            .saturating_add(geometry.triangles.len() * 160)
-            .saturating_add(meshing.boundary.len() * std::mem::size_of::<VertexId>())
-            .saturating_add(
-                meshing.constraints.len() * std::mem::size_of::<zipzi_core::MeshConstraint>(),
-            );
         Ok(Self {
-            workspace_bytes,
-            meshing,
+            workspace_bytes: workspace,
             source,
             sampler: UvSampler::new(&geometry),
             slots: geometry
@@ -500,7 +492,7 @@ impl<'a> ManualMeshSource<'a> {
     ) -> Result<MeshTransfer, Status> {
         let mut final_geometry = geometry.clone();
         final_geometry.uvs = texture_uvs;
-        extract_manual_meshing(&final_geometry)?;
+        validate_transfer_surface(&final_geometry)?;
         image_domain(&final_geometry, &self.source.mesh.id)?;
         let mut plan = self.build_geometry(geometry, limits, control)?;
         plan.mesh.uvs = final_geometry.uvs;
@@ -513,7 +505,7 @@ impl<'a> ManualMeshSource<'a> {
         control: &ConversionControl,
     ) -> Result<MeshTransfer, Status> {
         control.check().map_err(status)?;
-        extract_manual_meshing(&geometry)?;
+        validate_transfer_surface(&geometry)?;
         self.build_replacement(geometry, limits, control, false)
     }
     fn build_replacement(
@@ -782,7 +774,11 @@ impl<'a> ManualMeshSource<'a> {
                 .saturating_mul(256),
             limits,
         )?;
-        let result = edit_manual_uv_candidate(&self.geometry, self.meshing.clone(), operation)?;
+        let meshing = match &self.geometry.meshing {
+            Some(authored) => authored.clone(), // validated on capture
+            None => extract_manual_meshing(&self.geometry)?,
+        };
+        let result = edit_manual_uv_candidate(&self.geometry, meshing, operation)?;
         let mut plan = self
             .build_replacement(result.geometry, limits, control, true)
             .map_err(|e| {

@@ -87,7 +87,22 @@ fn key_index(track: &MotionTrack, id: &str) -> Result<usize, Status> {
 }
 
 pub(crate) fn time_in_clip(clip: &MotionClip, time: f32) -> Result<(), Status> {
-    if time.is_finite() && time >= 0.0 && time <= clip.duration {
+    key_time_in_range(time, clip.duration)
+}
+
+pub(crate) fn frame_to_key_time(clip: &MotionClip, frame: f32) -> Result<f32, Status> {
+    let last = clip.duration * clip.fps;
+    key_time_in_range(frame, last)?;
+    // The rounded last frame need not divide back to the stored duration.
+    Ok(if frame == last && frame != 0. {
+        clip.duration
+    } else {
+        frame / clip.fps
+    })
+}
+
+fn key_time_in_range(value: f32, end: f32) -> Result<(), Status> {
+    if value.is_finite() && (0.0..=end).contains(&value) {
         Ok(())
     } else {
         Err(error(

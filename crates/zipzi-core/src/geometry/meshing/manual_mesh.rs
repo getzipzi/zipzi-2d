@@ -19,6 +19,26 @@ fn square() -> (Vec<u32>, Vec<Vec2>, Vec<[u32; 3]>, MeshMeshing) {
 }
 
 #[test]
+fn detached_islands_allow_separate_faces_but_not_overlapping_interiors() {
+    let ids = [0, 1, 2, 3, 4, 5];
+    let mut uvs = [
+        Vec2::new(0., 0.),
+        Vec2::new(1., 0.),
+        Vec2::new(0., 1.),
+        Vec2::new(0.6, 0.6),
+        Vec2::new(0.7, 0.6),
+        Vec2::new(0.6, 0.7),
+    ];
+    let faces = [[0, 1, 2], [3, 4, 5]];
+    assert!(validate_uv_triangulation(&ids, &uvs, &faces, None).is_ok());
+    for p in &mut uvs[3..] {
+        p.x -= 0.5;
+        p.y -= 0.5;
+    }
+    assert!(!validate_uv_triangulation(&ids, &uvs, &faces, None).is_ok());
+}
+
+#[test]
 fn canonical_boundary_and_both_triangle_windings() {
     let (ids, uvs, mut faces, mut meshing) = square();
     meshing.constraints.push(MeshConstraint {
