@@ -1788,6 +1788,8 @@ class Lifecycle(ObservationCases):
 
     def test_import_psd_replaces_content_and_captures_resources(self):
         import shutil
+        from zipzi.docs.recipes import export_psd_with_model_sampling, read_all
+
         with self.factory() as runtime, tempfile.TemporaryDirectory(prefix='zipzi-import-') as directory:
             source=Path(directory)/'input.psd'
             shutil.copyfile(ROOT/'crates/zipzi-psd/tests/fixtures/layered.psd',source)
@@ -1803,13 +1805,41 @@ class Lifecycle(ObservationCases):
             with self.assertRaises(zipzi.SdkFailure) as failure:
                 session.save(source)
             self.assertEqual(failure.exception.code,'INVALID_DESTINATION')
-            with session.export(Path(directory)/'runtime', v.ExportFormat.RUNTIME) as job:
-                exported = job.wait(timeout=30)
-            self.assertTrue(exported['receipt']['published'])
-            self.assertTrue((Path(directory)/'runtime').is_dir())
             source.unlink()
+            meshes = v.QueryCollection(kind=v.ObjectKind.MESH, offset=0, limit=16)
+            layer, = session.query(meshes).records(v.Mesh)
+            self.assertIs(layer.texture_repeat, False)
+            original = session.info()
+            destination = Path(directory) / 'runtime'
+            with self.assertRaises(zipzi.SdkFailure) as failure:
+                session.export(destination, v.ExportFormat.RUNTIME)
+            self.assertEqual(failure.exception.code, 'TEXTURE_SAMPLING_NOT_REPRESENTABLE')
+            self.assertFalse(destination.exists())
+
+            exported = export_psd_with_model_sampling(session, destination)
+            self.assertTrue(exported['receipt']['published'])
+            self.assertEqual(session.info(), original)
+            self.assertEqual(session.query(meshes).records(v.Mesh), (layer,))
             with session.save(Path(directory)/'imported.zipzi') as job:
                 self.assertTrue(job.wait(timeout=10)['published'])
+
+            playback = runtime.sessions.create()
+            with playback.import_project(destination / 'model.model3.json', v.ImportFormat.MODEL3) as job:
+                job.wait(timeout=10)
+            restored, = playback.query(meshes).records(v.Mesh)
+            self.assertEqual(restored.runtime_id, layer.runtime_id)
+            with playback.image_blob(restored.texture_asset_id.object_id) as pixels:
+                self.assertEqual((pixels.info['width'], pixels.info['height']), (2, 2))
+                self.assertEqual(read_all(pixels), bytes((255, 20, 30, 255)) * 4)
+
+            with session.draft('Tile the artwork') as draft:
+                draft.apply(v.CommandPutMesh(value=replace(layer, texture_repeat=True)))
+            tiled = session.info()
+            with self.assertRaises(zipzi.SdkFailure) as failure:
+                export_psd_with_model_sampling(session, Path(directory) / 'tiled')
+            self.assertEqual(failure.exception.code, 'TEXTURE_SAMPLING_NOT_REPRESENTABLE')
+            self.assertFalse((Path(directory) / 'tiled').exists())
+            self.assertEqual(session.info(), tiled)
 
     def test_collection_capabilities_share_exact_published_and_draft_sources(self):
         with self.factory() as runtime:

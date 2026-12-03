@@ -274,6 +274,23 @@ output directory. Open the published `skeleton.json` using **Import Data** in Sp
 Read the job receipt for durability and conversion notices. Use `allow_loss=True`
 only when the intended conversion may discard unsupported data.
 
+PSD layers explicitly clamp texture sampling to their edges. MOC3 has no
+per-mesh addressing field, so a direct runtime export of these layers reports
+`TEXTURE_SAMPLING_NOT_REPRESENTABLE`. If the target player's sampling is
+appropriate for the artwork, use the installed recipe with an absolute output
+directory:
+
+```python
+from zipzi.docs.recipes import export_psd_with_model_sampling
+
+result = export_psd_with_model_sampling(session, destination)
+```
+
+The recipe clears the clamp overrides in a temporary Draft, exports that
+snapshot, then discards the Draft. The native project keeps its PSD settings
+and undo history. Meshes explicitly set to repeat still require a separate
+authoring decision. Check layer edges in the target player.
+
 ## Own jobs and bulk bytes
 
 Use context managers for Jobs and Blobs. Each `append` or `read` transfers at most

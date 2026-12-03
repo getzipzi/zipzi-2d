@@ -48,6 +48,30 @@ def read_all(blob: zipzi.Blob) -> bytes:
     return b"".join(chunks)
 
 
+def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) -> Mapping[str, Any]:
+    """Export PSD cutouts using the Cubism player's texture addressing at layer edges."""
+    version = session.version
+    source = v.QuerySourcePublished(value=version)
+    with session.draft("Use model sampling for PSD export", expected=version) as draft:
+        offset = 0
+        while True:
+            page = session.query(v.QueryCollection(kind=v.ObjectKind.MESH, offset=offset, limit=16),
+                                 source=source)
+            edits = [v.CommandPutMesh(value=replace(mesh, texture_repeat=None))
+                     for mesh in page.records(v.Mesh) if mesh.texture_repeat is False]
+            if edits:
+                draft.apply(*edits)
+            next_offset = page.value["next_offset"]
+            if next_offset is None:
+                break
+            offset = next_offset
+
+        with session.export(destination, v.ExportFormat.RUNTIME, source=v.QuerySourceDraft(value=draft.source)) as job:
+            result = job.wait()
+        draft.cancel()
+    return result
+
+
 def psd_layer_remesh(
     session: zipzi.Session, mesh_id: str, *, source: v.QuerySource, settings: Mapping[str, object],
     stage: Literal["edges", "interior", "full"] = "full",
