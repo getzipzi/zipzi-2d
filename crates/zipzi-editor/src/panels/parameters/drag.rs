@@ -251,6 +251,10 @@ impl ParametersPanel {
             if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
                 let channel = zipzi_editor_core::TimelineChannelId::Parameter(focused.clone());
                 let result = (|| {
+                    anyhow::ensure!(
+                        owner.editor.motion_head_editable(),
+                        "Pause in Motion only preview to edit values"
+                    );
                     owner.editor.motion_field_command(&channel, None)?;
                     owner.editor.inspect_animation_resource(
                         document,

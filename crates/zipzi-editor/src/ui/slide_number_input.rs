@@ -79,10 +79,17 @@ impl RenderOnce for NumberTextInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.input.read(cx).focus_handle(cx);
         let raw = self.input.read(cx).value();
-        if !self.full_precision
+        if !self.disabled
+            && !self.full_precision
             && !focus.is_focused(window)
             && let Some(text) = resting_text(&raw)
         {
+            // The compact readout still uses the editor's focus handle.
+            // Re-enable the underlying state when leaving the disabled Input.
+            if self.input.read(cx).presentation().is_disabled() {
+                self.input
+                    .update(cx, |state, cx| state.set_disabled(false, cx));
+            }
             let theme = cx.theme();
             let input = self.input.clone();
             let focus_input = move |window: &mut Window, cx: &mut App| {
@@ -111,29 +118,24 @@ impl RenderOnce for NumberTextInput {
                 .border_color(theme.input)
                 .text_size(compact::rem(compact::BODY))
                 .font_family(".AppleSystemUIFontMonospaced")
-                .text_color(if self.disabled {
-                    theme.muted_foreground
-                } else {
-                    theme.foreground
-                })
+                .text_color(theme.foreground)
                 .overflow_hidden()
                 .child(text)
                 .children(self.suffix)
-                .when(!self.disabled, |el| {
+                .on_mouse_down(MouseButton::Left, {
                     let click = focus_input.clone();
-                    let input = self.input.clone();
-                    el.on_mouse_down(MouseButton::Left, move |_, window, cx| click(window, cx))
-                        .on_a11y_action(AccessibleAction::Focus, move |_, window, cx| {
-                            focus_input(window, cx)
-                        })
-                        .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
-                            if let Some(gpui_kit::accesskit::ActionData::Value(value)) = data {
-                                input.update(cx, |input, cx| {
-                                    input.focus(window, cx);
-                                    input.replace_all(value.to_string(), window, cx);
-                                });
-                            }
-                        })
+                    move |_, window, cx| click(window, cx)
+                })
+                .on_a11y_action(AccessibleAction::Focus, move |_, window, cx| {
+                    focus_input(window, cx)
+                })
+                .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                    if let Some(gpui_kit::accesskit::ActionData::Value(value)) = data {
+                        self.input.update(cx, |input, cx| {
+                            input.focus(window, cx);
+                            input.replace_all(value.to_string(), window, cx);
+                        });
+                    }
                 })
                 .into_any_element();
         }

@@ -461,9 +461,30 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
                 v.redraw(cx);
             });
             w.render_frame(cx);
+            let length = w.find("property-input-length").bounds();
+            let rotation = w.find("property-input-rotation").bounds();
+            assert_eq!(rotation.left(), length.left());
+            assert_eq!(rotation.right(), length.right());
+            assert!(w.find("motion-key-rotation").bounds().right() <= rotation.left());
             w.click("motion-key-rotation", cx);
             w.render_frame(cx);
+            assert_eq!(
+                h.view.read(cx).editor.motion_field_key_at_head(&channel),
+                Some(true)
+            );
+            w.click("motion-key-rotation", cx);
+            w.render_frame(cx);
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .timeline_projection()
+                    .unwrap()
+                    .rows
+                    .is_empty()
+            );
             h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
                 assert_eq!(v.editor.timeline_projection().unwrap().rows.len(), 2);
                 v.dock
                     .as_ref()
@@ -607,10 +628,13 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
 }
 
 #[gpui_kit::test]
-fn animation_result_fields_follow_the_presented_frame_through_seek_and_playback(
+fn animation_result_fields_follow_playback_and_key_buttons_toggle_after_pause(
     cx: &mut TestAppContext,
 ) {
-    use zipzi_editor_core::{AnimationPreviewMode, PanelKind, TimelineChannelId, property};
+    use zipzi_editor_core::{
+        AnimationPreviewMode, EditorCommand, PanelKind, TimelineChannelId, TimelineRowId, property,
+        timeline_time,
+    };
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
     let channel = TimelineChannelId::Parameter(parameter.clone());
@@ -624,6 +648,18 @@ fn animation_result_fields_follow_the_presented_frame_through_seek_and_playback(
             v.editor
                 .set_animation_preview_mode(doc, AnimationPreviewMode::Result)
                 .unwrap();
+            let expression = v
+                .editor
+                .document()
+                .unwrap()
+                .animation_catalog()
+                .expressions
+                .iter()
+                .find(|expression| expression.name == "Add")
+                .unwrap()
+                .id
+                .clone();
+            v.editor.select_expression(doc, expression).unwrap();
             v.dock
                 .as_ref()
                 .unwrap()
@@ -655,26 +691,101 @@ fn animation_result_fields_follow_the_presented_frame_through_seek_and_playback(
                 .read(cx)
                 .parameter_display_in_test(&parameter, cx)
                 .0;
-            let value = dock
+            let field = dock
                 .properties
                 .read(cx)
-                .field_input(property::parameter::MOTION_VALUE.key)
-                .read(cx)
-                .value()
-                .parse::<f32>()
-                .unwrap();
+                .field_input(property::parameter::MOTION_VALUE.key);
+            let field = field.read(cx);
+            let value = field.value().parse::<f32>().unwrap();
             assert_eq!(slider, shown);
             assert!((value - shown).abs() < 0.001);
-            let history = v.editor.document().unwrap().history_lengths();
-            assert!(v.editor.motion_field_command(&channel, None).is_err());
-            w.click(format!("parameter-motion-key-{parameter}"), cx);
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                history
-            );
+            assert!(field.presentation().is_disabled());
+            if playing {
+                let history = v.editor.document().unwrap().history_lengths();
+                assert!(v.editor.toggle_motion_key(&channel, None).is_err());
+                w.click(format!("parameter-motion-key-{parameter}"), cx);
+                assert_eq!(
+                    h.view.read(cx).editor.document().unwrap().history_lengths(),
+                    history
+                );
+            }
             assert!(last.is_none_or(|last| (last - shown).abs() > 0.01));
             last = Some(shown);
         }
+
+        w.click("animation-play-pause", cx);
+        w.render_frame(cx);
+        assert!(!h.view.read(cx).editor.animation().unwrap().playing);
+        let shown = last.unwrap();
+        let row = TimelineRowId::Channel(channel.clone());
+        for (seek, button) in [
+            (None, "motion-key-motion_value".to_owned()),
+            (Some(0.7), format!("parameter-motion-key-{parameter}")),
+            (Some(0.9), format!("timeline-insert-{row:?}")),
+        ] {
+            if let Some(time) = seek {
+                h.view.update(cx, |v, cx| {
+                    v.editor.seek_timeline(document, time).unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+            }
+            let editor = &h.view.read(cx).editor;
+            let projection = editor.timeline_projection().unwrap();
+            let track = &projection.channel(&channel).unwrap().tracks[0];
+            let animation = editor.animation().unwrap();
+            let time = timeline_time(
+                f64::from(animation.edit_time),
+                projection.fps,
+                editor.timeline_view().unwrap().snap,
+            )
+            .unwrap();
+            let raw = projection
+                .raw_value(&channel, Some(track), f64::from(time))
+                .unwrap();
+            if seek.is_none() {
+                assert!((shown - raw).abs() > 0.01);
+            }
+            let history = editor.document().unwrap().history_lengths().0;
+            assert_eq!(editor.motion_field_key_at_head(&channel), Some(false));
+            assert_ne!(w.find(button.clone()).disabled(), Some(true));
+            w.click(button.clone(), cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(
+                editor.animation().unwrap().preview_mode,
+                AnimationPreviewMode::Result
+            );
+            assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
+            assert_eq!(editor.motion_field_key_at_head(&channel), Some(true));
+            let projection = editor.timeline_projection().unwrap();
+            let keys = projection.tracks[track].visible_keys(f64::from(time), f64::from(time));
+            assert_eq!(keys.len(), 1);
+            assert!((keys[0].value - raw).abs() < 1e-5);
+            assert_eq!(
+                w.find(button.clone()).label(),
+                Some(rust_i18n::t!("timeline.key_remove").as_ref())
+            );
+            w.click(button, cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.motion_field_key_at_head(&channel), Some(false));
+            assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
+            assert_eq!(
+                editor.timeline_projection().unwrap().tracks[track]
+                    .keys
+                    .len(),
+                2
+            );
+        }
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        assert_eq!(
+            h.view.read(cx).editor.motion_field_key_at_head(&channel),
+            Some(true)
+        );
     })
     .unwrap();
 }

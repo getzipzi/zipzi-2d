@@ -61,6 +61,61 @@ fn arm_with(
 }
 
 #[gpui_kit::test]
+fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    use zipzi_editor_core::TimelineChannelId;
+
+    let (h, _, _) = arm(cx, true);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("workspace-animation", cx);
+        let channel = h.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            let model = view.editor.document().unwrap().skeletal_document();
+            let id = model.skeletal_constraint_order()[0].clone();
+            view.editor
+                .select_workspace_objects(
+                    document,
+                    vec![ObjectRef::new(ObjectKind::RigConstraint, &id)],
+                )
+                .unwrap();
+            view.redraw(cx);
+            TimelineChannelId::Constraint {
+                id,
+                channel: ConstraintChannel::BendPositive,
+            }
+        });
+        w.render_frame(cx);
+        let checkbox = "property-toggle-bend_positive";
+        let button = "motion-key-bend_positive";
+        let original = w.find(checkbox).bounds();
+        assert!(w.try_find(button).is_none());
+
+        h.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor.create_timeline_motion(document).unwrap();
+            view.editor
+                .select_workspace_objects(document, vec![channel.object().unwrap()])
+                .unwrap();
+            view.redraw(cx);
+        });
+        w.render_frame(cx);
+        let bounds = w.find(checkbox).bounds();
+        assert_eq!(bounds.left(), original.left());
+        assert_eq!(bounds.size, original.size);
+        assert!(w.find(button).bounds().right() <= bounds.left());
+        for expected in [Some(true), None] {
+            w.click(button, cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.motion_field_key_at_head(&channel), expected);
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn constraint_workflow_skin_and_referenced_delete_are_undoable(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

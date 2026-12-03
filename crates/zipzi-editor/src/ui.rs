@@ -5,6 +5,7 @@ pub(crate) mod color_picker;
 pub(crate) mod compact;
 pub(crate) mod export;
 pub(crate) mod form_dialog;
+pub(crate) mod keyframe_mark;
 pub(crate) mod manual_mesh;
 pub(crate) mod mesh_generation;
 pub(crate) mod object_identity;

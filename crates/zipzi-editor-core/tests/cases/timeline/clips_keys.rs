@@ -2,6 +2,79 @@ use super::common::*;
 use zipzi_editor_core::*;
 
 #[test]
+fn key_toggle_fills_a_mixed_selection_then_removes_its_keys_together() -> anyhow::Result<()> {
+    let (mut editor, _temp) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    let x = TimelineChannelId::Parameter(id(2));
+    let y = TimelineChannelId::Parameter(id(3));
+    editor.select_workspace_objects(document, vec![x.object().unwrap(), y.object().unwrap()])?;
+    editor.seek_timeline(document, 0.6)?;
+
+    assert_eq!(editor.selection_motion_key_at_head(&x), Some(false));
+    let fill = editor.toggle_selection_motion_key(&x)?;
+    editor.execute_timeline(document, fill)?;
+    assert_eq!(editor.selection_motion_key_at_head(&x), Some(true));
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&key(11))
+            .is_some()
+    );
+
+    let remove = editor.toggle_selection_motion_key(&x)?;
+    editor.execute_timeline(document, remove)?;
+    assert_eq!(editor.motion_field_key_at_head(&x), Some(false));
+    assert_eq!(editor.motion_field_key_at_head(&y), None);
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&key(12))
+            .is_some()
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(editor.selection_motion_key_at_head(&x), Some(true));
+    Ok(())
+}
+
+#[test]
+fn key_toggle_prefers_exact_imported_time_and_uses_the_chosen_source() -> anyhow::Result<()> {
+    let (mut editor, _temp) = fixture(true, false)?;
+    let document = editor.active_id().unwrap();
+    let channel = TimelineChannelId::Parameter(id(2));
+    editor.update_timeline_view(document, |view| view.snap = true)?;
+    editor.seek_timeline(document, 0.1137)?;
+
+    assert!(editor.toggle_motion_key(&channel, None).is_err());
+    let first = id(8);
+    let second = id(9);
+    assert_eq!(
+        editor.motion_field_key_at_head_for_track(&channel, Some(&first)),
+        Some(true)
+    );
+    let remove = editor.toggle_motion_key(&channel, Some(&first))?;
+    editor.execute_timeline(document, remove)?;
+    assert!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&key(10))
+            .is_none()
+    );
+    assert_eq!(
+        editor.motion_field_key_at_head_for_track(&channel, Some(&first)),
+        Some(false)
+    );
+    assert_eq!(
+        editor.motion_field_key_at_head_for_track(&channel, Some(&second)),
+        Some(true)
+    );
+    Ok(())
+}
+
+#[test]
 fn writing_or_pasting_the_first_key_after_reordering_appends_to_both_orders() -> anyhow::Result<()>
 {
     use zipzi_core::document::MotionEdit;

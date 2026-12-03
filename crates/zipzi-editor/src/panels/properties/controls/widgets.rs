@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::keyframe_mark::KeyframeMark;
 use crate::ui::slide_number_input::{SlideNumberChange, SlideNumberGesture, SlideNumberOptions};
 use gpui_kit::component::{
     IndexPath,
@@ -103,11 +104,12 @@ impl PropertiesPanel {
             FieldEditor::Number | FieldEditor::OptionalNumber
         )
         .then(|| {
+            let disabled = self.field_disabled(spec.binding, window, cx);
             let number = cx.new(|cx| {
                 let mut control = SlideNumberInput::new(
                     input.clone(),
                     t!(spec.label).into_owned(),
-                    self.number_options(id),
+                    self.number_options(id, disabled),
                     window,
                     cx,
                 );
@@ -489,7 +491,16 @@ impl PropertiesPanel {
         .into_any_element()
     }
 
-    fn number_options(&self, id: PropertyKey) -> SlideNumberOptions {
+    fn field_disabled(
+        &self,
+        spec: zipzi_editor_core::PropertySpec,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        self.disabled || spec.readonly || window.has_active_dialog(cx)
+    }
+
+    fn number_options(&self, id: PropertyKey, disabled: bool) -> SlideNumberOptions {
         let field = self.field_spec(id);
         let spec = field.binding;
         let (min, max) = self
@@ -511,7 +522,7 @@ impl PropertiesPanel {
                 spec.step * field.scale
             },
             drag_distance: field.drag_distance,
-            disabled: self.disabled || spec.readonly,
+            disabled,
         }
     }
 
@@ -556,8 +567,7 @@ impl PropertiesPanel {
                 .target
                 .as_ref()
                 .is_some_and(|target| !target.scope.shape_editable());
-        let disabled =
-            self.disabled || spec.binding.readonly || unavailable || window.has_active_dialog(cx);
+        let disabled = unavailable || self.field_disabled(spec.binding, window, cx);
         let body = if unavailable {
             use zipzi_editor_core::PropertyScope;
             let reason = match self.target.as_ref().map(|target| &target.scope) {
@@ -625,7 +635,7 @@ impl PropertiesPanel {
             self.render_bone_inheritance(id, &field.raw, disabled, cx)
         } else {
             self.ensure_control(id, window, cx);
-            let mut options = self.number_options(id);
+            let mut options = self.number_options(id, disabled);
             if id == zipzi_editor_core::property::constraint::POSITION.key
                 && let Some(owner) = self.owner.upgrade()
                 && let Some(drag) = &owner.read(cx).path_position
@@ -703,48 +713,40 @@ impl PropertiesPanel {
         };
         let motion_field = self.target.as_ref().and_then(|target| {
             let owner = self.owner.upgrade()?;
-            let editor = &owner.read(cx).editor;
+            let state = owner.read(cx);
+            let editor = &state.editor;
             let channel = target.motion_key_channel(editor, id)?;
-            let symbol = properties::motion_key_symbol(editor, &channel);
-            let reason = editor.selection_field_command(&channel, None).err();
-            Some((target.clone(), channel, symbol, reason))
+            let mark = KeyframeMark::from(editor.selection_motion_key_at_head(&channel));
+            let reason = editor
+                .toggle_selection_motion_key(&channel)
+                .err()
+                .map(|error| error.to_string());
+            let blocked = state.modal || editor.is_busy() || editor.exiting();
+            Some((target.clone(), channel, mark, blocked, reason))
         });
-        let body = if let Some((target, channel, symbol, reason)) = motion_field {
-            let key_disabled = disabled || reason.is_some();
-            let button = Button::new(SharedString::from(format!("motion-key-{}", id.identity())))
-                .ghost()
-                .xsmall()
-                .label(symbol)
-                .tooltip(
-                    reason.map_or_else(|| properties::motion_key_hint(symbol), |e| e.to_string()),
-                )
-                .disabled(key_disabled)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if this.allowed(epoch, window, cx)
-                        && let Some(owner) = this.owner.upgrade()
-                    {
-                        owner.update(cx, |view, cx| {
-                            if properties::target(&view.editor).as_ref() != Some(&target) {
-                                return;
-                            }
-                            let result = view
-                                .editor
-                                .selection_field_command(&channel, None)
-                                .and_then(|cmd| view.editor.execute_timeline(target.document, cmd));
-                            view.complete_edit(result, cx);
-                        });
-                    }
-                }));
-            div()
-                .flex()
-                .items_center()
-                .w_full()
-                .child(button)
-                .child(div().flex_1().min_w_0().child(body))
-                .into_any_element()
-        } else {
-            body
-        };
+        let key_button = motion_field.map(|(target, channel, mark, blocked, reason)| {
+            mark.button(
+                SharedString::from(format!("motion-key-{}", id.identity())),
+                blocked || window.has_active_dialog(cx),
+                reason.as_deref(),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if this.target_allowed(epoch, window, cx)
+                    && let Some(owner) = this.owner.upgrade()
+                {
+                    owner.update(cx, |view, cx| {
+                        if properties::target(&view.editor).as_ref() != Some(&target) {
+                            return;
+                        }
+                        let result = view
+                            .editor
+                            .toggle_selection_motion_key(&channel)
+                            .and_then(|cmd| view.editor.execute_timeline(target.document, cmd));
+                        view.complete_edit(result, cx);
+                    });
+                }
+            }))
+        });
         let label = t!(spec.label).into_owned();
         let label = match (id.object_kind(), id.index()) {
             (zipzi_editor_core::ObjectKind::RigConstraint, Some(i)) if id.name() == "offset" => {
@@ -756,8 +758,12 @@ impl PropertiesPanel {
             _ => label,
         };
         let row = match layout {
-            FieldLayout::Row => compact::property_row(label, body, cx),
-            FieldLayout::Inline => compact::inline_property_row(label, body, cx),
+            FieldLayout::Row => {
+                compact::property_row_with_label_action(label, body, key_button, cx)
+            }
+            FieldLayout::Inline => {
+                compact::inline_property_row_with_label_action(label, body, key_button, cx)
+            }
             FieldLayout::Cell => div().min_w_0().w_full().child(body),
         };
         row.id(SharedString::from(format!(

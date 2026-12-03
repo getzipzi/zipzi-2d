@@ -11,6 +11,7 @@ pub(super) struct ObservedState {
     blocked: bool,
     preview_owned: bool,
     playing: bool,
+    key_head: Option<(u32, bool, bool)>,
     sample_time: Option<(u32, u64)>,
     canvas_candidate: Option<zipzi_editor_core::TimelineCandidateIdentity>,
 }
@@ -25,6 +26,29 @@ impl PropertiesPanel {
             locale: rust_i18n::locale().to_string(),
             blocked: state.modal || state.editor.is_busy() || state.editor.exiting(),
             playing: state.editor.animation().is_some_and(|a| a.playing),
+            key_head: state
+                .editor
+                .animation()
+                .zip(state.editor.timeline_view())
+                .filter(|_| {
+                    target.as_ref().is_some_and(|target| {
+                        target.motion_object()
+                            || matches!(
+                                target.timeline,
+                                Some(properties::timeline::TimelineTarget::MeshDeform {
+                                    key: None,
+                                    ..
+                                })
+                            )
+                    })
+                })
+                .map(|(animation, view)| {
+                    (
+                        animation.edit_time.to_bits(),
+                        view.snap,
+                        state.editor.motion_key_head_editable(),
+                    )
+                }),
             sample_time: target
                 .as_ref()
                 .and_then(|target| target.sample_time(&state.editor)),

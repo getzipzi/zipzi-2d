@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::keyframe_mark::KeyframeMark;
 
 impl Timeline {
     pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -621,26 +622,21 @@ impl Timeline {
             })
             .and_then(|id| projection.channel(id))
         {
-            if row.track_id.is_some() || channel.tracks.len() <= 1 {
-                let editable = self.editable(window, cx)
-                    && self.owner.upgrade().is_some_and(|owner| {
-                        owner
-                            .read(cx)
-                            .editor
-                            .motion_field_command_for_track(
-                                &channel.id,
-                                row.track_id.as_deref(),
-                                None,
-                            )
-                            .is_ok()
-                    });
+            if (row.track_id.is_some() || channel.tracks.len() <= 1)
+                && let Some(owner) = self.owner.upgrade()
+            {
+                let blocked = !self.editable(window, cx);
+                let editor = &owner.read(cx).editor;
+                let source = row.track_id.as_deref();
+                let reason = editor
+                    .toggle_motion_key(&channel.id, source)
+                    .err()
+                    .map(|error| error.to_string());
                 if channel.id.has_scalar_value() {
-                    let presented = self.owner.upgrade().and_then(|owner| {
-                        let editor = &owner.read(cx).editor;
-                        (!editor.motion_head_editable())
-                            .then(|| editor.motion_field_value(&channel.id))
-                            .flatten()
-                    });
+                    let head_editable = editor.motion_head_editable();
+                    let presented = (!head_editable)
+                        .then(|| editor.motion_field_value(&channel.id))
+                        .flatten();
                     let value = presented
                         .or_else(|| {
                             projection
@@ -657,47 +653,39 @@ impl Timeline {
                                     .input_range()
                                     .map(|(a, b)| (a as f64, b as f64))
                                     .unwrap_or((-1e9, 1e9)),
-                                !editable,
+                                !head_editable || blocked || reason.is_some(),
                                 window,
                                 cx,
                             ),
                         ),
                     );
                 }
+                let mark = KeyframeMark::from(
+                    owner
+                        .read(cx)
+                        .editor
+                        .motion_field_key_at_head_for_track(&channel.id, source),
+                );
                 let row = row.clone();
-                let current = row
-                    .keys
-                    .iter()
-                    .find(|key| {
-                        projection
-                            .key(key)
-                            .is_some_and(|key| key.time == f64::from(time as f32))
-                    })
-                    .cloned();
                 element = element.child(
-                    Button::new(SharedString::from(format!("timeline-insert-{:?}", row.id)))
-                        .xsmall()
-                        .ghost()
-                        .label(if current.is_some() { "◆" } else { "◇" })
-                        .disabled(!editable)
-                        .tooltip(t!("timeline.insert"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let channel = row.channel.clone().unwrap();
-                            let Some(command) = this.owner.upgrade().and_then(|owner| {
-                                owner
-                                    .read(cx)
-                                    .editor
-                                    .motion_field_command_for_track(
-                                        &channel,
-                                        row.track_id.as_deref(),
-                                        None,
-                                    )
-                                    .ok()
-                            }) else {
-                                return;
-                            };
-                            this.execute(command, window, cx);
-                        })),
+                    mark.button(
+                        SharedString::from(format!("timeline-insert-{:?}", row.id)),
+                        blocked,
+                        reason.as_deref(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let channel = row.channel.clone().unwrap();
+                        let Some(command) = this.owner.upgrade().and_then(|owner| {
+                            owner
+                                .read(cx)
+                                .editor
+                                .toggle_motion_key(&channel, row.track_id.as_deref())
+                                .ok()
+                        }) else {
+                            return;
+                        };
+                        this.execute(command, window, cx);
+                    })),
                 );
             }
             if !channel.diagnostics.is_empty() {

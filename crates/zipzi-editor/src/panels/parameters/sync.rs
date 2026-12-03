@@ -1,6 +1,8 @@
 //! Reconcile document changes without rebuilding unchanged row entities.
 //! Each row owns the controls and subscriptions for one parameter in one document.
+use super::view::MotionRowState;
 use super::*;
+use crate::ui::keyframe_mark::KeyframeMark;
 
 impl ParametersPanel {
     pub(super) fn sync_with_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -164,9 +166,9 @@ impl ParametersPanel {
         }
         if !self.animation {
             for row in &self.rows {
-                if row.view.read(cx).motion_mark.is_some() {
+                if row.view.read(cx).motion.is_some() {
                     row.view.update(cx, |v, cx| {
-                        v.motion_mark = None;
+                        v.motion = None;
                         cx.notify();
                     });
                 }
@@ -189,15 +191,22 @@ impl ParametersPanel {
             let value = editor
                 .motion_field_value(&channel)
                 .unwrap_or(row.parameter.default_value);
-            let mark = crate::properties::motion_key_symbol(editor, &channel);
-            let disabled = editor.motion_field_command(&channel, None).is_err();
+            let key_error = editor
+                .toggle_motion_key(&channel, None)
+                .err()
+                .map(|error| error.to_string());
+            let motion = MotionRowState {
+                mark: KeyframeMark::from(editor.motion_field_key_at_head(&channel)),
+                value_disabled: !editor.motion_head_editable() || key_error.is_some(),
+                key_error,
+            };
             if value != row.parameter.value {
                 row.parameter.value = value;
                 row.sync_value_display(true, window, cx);
             }
-            if row.view.read(cx).motion_mark != Some((mark, disabled)) {
+            if row.view.read(cx).motion.as_ref() != Some(&motion) {
                 row.view.update(cx, |v, cx| {
-                    v.motion_mark = Some((mark, disabled));
+                    v.motion = Some(motion);
                     cx.notify();
                 });
             }
@@ -254,7 +263,7 @@ impl ParametersPanel {
             input: input.clone(),
             number_input: number_input.clone(),
             disabled: self.rows_disabled,
-            motion_mark: None,
+            motion: None,
             summary: String::new(),
             directly_related: false,
             indirectly_related: false,
@@ -305,6 +314,9 @@ impl ParametersPanel {
                 };
                 let _ = this.owner.update(cx, |owner, cx| match event {
                     SlideNumberGesture::Begin => {
+                        if !owner.editor.motion_head_editable() {
+                            return;
+                        }
                         let channel =
                             zipzi_editor_core::TimelineChannelId::Parameter(gesture_id.clone());
                         let result = owner

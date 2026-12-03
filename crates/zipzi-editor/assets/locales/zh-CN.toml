@@ -722,7 +722,7 @@ evaluation_failed = "求值失败：%{detail}"
 [timeline]
 key_first = "在播放头处创建首键"
 key_between = "在播放头处添加键"
-key_at_head = "播放头处已有键"
+key_remove = "删除播放头处的键"
 frame = "帧"
 part_opacity = "动作部件不透明度"
 skeleton = "骨架"

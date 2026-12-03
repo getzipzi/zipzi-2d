@@ -121,8 +121,11 @@ impl PropertiesPanel {
     }
 
     pub(super) fn allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
+        !self.disabled && self.target_allowed(epoch, window, cx)
+    }
+
+    fn target_allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
         self.visible
-            && !self.disabled
             && self.epoch == epoch
             && !window.has_active_dialog(cx)
             && self.owner.upgrade().is_some_and(|owner| {

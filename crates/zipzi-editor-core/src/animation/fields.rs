@@ -3,6 +3,21 @@ use crate::{property, *};
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::skeleton::BoneChannel;
 
+enum MotionFieldEdit {
+    Write(f32),
+    InsertKey,
+    ToggleKey,
+}
+
+fn keys_at_playhead(track: &TimelineTrack, playhead: f64, snapped: f64) -> &[TimelineKey] {
+    let exact = track.visible_keys(playhead, playhead);
+    if exact.is_empty() {
+        track.visible_keys(snapped, snapped)
+    } else {
+        exact
+    }
+}
+
 impl TimelineChannelId {
     pub fn property_key(&self) -> Option<PropertyKey> {
         Some(match self {
@@ -60,15 +75,16 @@ impl Editor {
         Some(channel)
     }
 
-    pub fn motion_head_editable(&self) -> bool {
+    pub fn motion_key_head_editable(&self) -> bool {
         self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
-                a.motion.is_some()
-                    && !a.playing
-                    && !a.is_scrubbing()
-                    && !a.physics_preview.manual
-                    && a.preview_mode == AnimationPreviewMode::Editing
+                a.motion.is_some() && !a.playing && !a.is_scrubbing() && !a.physics_preview.manual
             })
+    }
+
+    pub fn motion_head_editable(&self) -> bool {
+        self.motion_key_head_editable()
+            && self.animation().unwrap().preview_mode == AnimationPreviewMode::Editing
     }
 
     fn field_track(&self, channel: &TimelineChannel) -> Result<Option<String>> {
@@ -95,26 +111,34 @@ impl Editor {
 
     /// None denotes an unauthored channel. An authored channel may have no key at the edit head.
     pub fn motion_field_key_at_head(&self, id: &TimelineChannelId) -> Option<bool> {
+        self.motion_field_key_at_head_for_track(id, None)
+    }
+
+    pub fn motion_field_key_at_head_for_track(
+        &self,
+        id: &TimelineChannelId,
+        source: Option<&str>,
+    ) -> Option<bool> {
         let projection = self.timeline_projection()?;
         let channel = projection.channel(id)?;
         if channel.tracks.is_empty() {
             return None;
         }
-        let source = self.field_track(channel).ok().flatten();
-        let time = f64::from(
-            timeline_time(
-                f64::from(self.animation()?.edit_time),
-                projection.fps,
-                self.timeline_view()?.snap,
-            )
-            .ok()?,
-        );
+        let selected = if source.is_none() {
+            self.field_track(channel).ok().flatten()
+        } else {
+            None
+        };
+        let source = source.or(selected.as_deref());
+        let playhead = f64::from(self.animation()?.edit_time);
+        let snapped =
+            f64::from(timeline_time(playhead, projection.fps, self.timeline_view()?.snap).ok()?);
         Some(
             channel
                 .tracks
                 .iter()
-                .filter(|id| source.as_ref().is_none_or(|s| s == *id))
-                .any(|id| !projection.tracks[id].visible_keys(time, time).is_empty()),
+                .filter(|id| source.is_none_or(|s| s == *id))
+                .any(|id| !keys_at_playhead(&projection.tracks[id], playhead, snapped).is_empty()),
         )
     }
 
@@ -176,26 +200,84 @@ impl Editor {
         id: &TimelineChannelId,
         value: Option<f32>,
     ) -> Result<TimelineCommand> {
+        let Some(channels) = self.selected_motion_fields(id)? else {
+            return self.motion_field_command(id, value);
+        };
+        let writes = channels
+            .iter()
+            .map(|channel| self.motion_field_command(channel, value))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(TimelineCommand::WriteSelection(writes))
+    }
+
+    fn selected_motion_fields(
+        &self,
+        id: &TimelineChannelId,
+    ) -> Result<Option<Vec<TimelineChannelId>>> {
         let selection = self.workspace_selection();
-        if selection.len() > 1
-            && let Some(object) = id.object()
-            && selection.contains(&object)
+        if selection.len() <= 1
+            || id
+                .object()
+                .is_none_or(|object| !selection.contains(&object))
         {
-            let key = id
-                .property_key()
-                .ok_or_else(|| anyhow!("Select objects with a shared motion field"))?;
-            let writes = selection
-                .iter()
-                .map(|object| {
-                    let channel = self.motion_field_channel(object, key).ok_or_else(|| {
-                        anyhow!("This field is unavailable on part of the selection")
-                    })?;
-                    self.motion_field_command(&channel, value)
-                })
-                .collect::<Result<Vec<_>>>()?;
-            return Ok(TimelineCommand::WriteSelection(writes));
+            return Ok(None);
         }
-        self.motion_field_command(id, value)
+        let key = id
+            .property_key()
+            .ok_or_else(|| anyhow!("Select objects with a shared motion field"))?;
+        selection
+            .iter()
+            .map(|object| {
+                self.motion_field_channel(object, key)
+                    .ok_or_else(|| anyhow!("This field is unavailable on part of the selection"))
+            })
+            .collect::<Result<_>>()
+            .map(Some)
+    }
+
+    pub fn selection_motion_key_at_head(&self, id: &TimelineChannelId) -> Option<bool> {
+        let Ok(Some(channels)) = self.selected_motion_fields(id) else {
+            return self.motion_field_key_at_head(id);
+        };
+        let mut any_track = false;
+        let mut all_keyed = true;
+        for channel in &channels {
+            let key = self.motion_field_key_at_head(channel);
+            any_track |= key.is_some();
+            all_keyed &= key == Some(true);
+        }
+        any_track.then_some(all_keyed)
+    }
+
+    /// Fill gaps in a mixed selection. Remove keys once every selected field is keyed.
+    pub fn toggle_selection_motion_key(&self, id: &TimelineChannelId) -> Result<TimelineCommand> {
+        let Some(channels) = self.selected_motion_fields(id)? else {
+            return self.toggle_motion_key(id, None);
+        };
+        let mut insertions = Vec::new();
+        let mut deletions = Vec::new();
+        for channel in &channels {
+            match self.toggle_motion_key(channel, None)? {
+                TimelineCommand::Delete { keys, .. } => deletions.extend(keys),
+                insert => insertions.push(insert),
+            }
+        }
+        Ok(if insertions.is_empty() {
+            TimelineCommand::Delete {
+                keys: deletions,
+                events: vec![],
+            }
+        } else {
+            TimelineCommand::WriteSelection(insertions)
+        })
+    }
+
+    pub fn toggle_motion_key(
+        &self,
+        id: &TimelineChannelId,
+        source: Option<&str>,
+    ) -> Result<TimelineCommand> {
+        self.motion_field_edit(id, source, MotionFieldEdit::ToggleKey)
     }
 
     pub fn motion_field_command(
@@ -212,9 +294,20 @@ impl Editor {
         source: Option<&str>,
         value: Option<f32>,
     ) -> Result<TimelineCommand> {
+        let edit = value.map_or(MotionFieldEdit::InsertKey, MotionFieldEdit::Write);
+        self.motion_field_edit(id, source, edit)
+    }
+
+    fn motion_field_edit(
+        &self,
+        id: &TimelineChannelId,
+        source: Option<&str>,
+        edit: MotionFieldEdit,
+    ) -> Result<TimelineCommand> {
+        // Timeline edits address the authored channel in either preview mode.
         ensure!(
-            self.motion_head_editable(),
-            "Pause in Motion only preview to edit"
+            self.motion_key_head_editable(),
+            "Select a motion and pause playback or interactive preview before editing"
         );
         let projection = self
             .timeline_baseline_projection()
@@ -245,15 +338,17 @@ impl Editor {
         } else {
             self.field_track(channel)?
         };
-        let time = f64::from(timeline_time(
-            f64::from(self.animation().unwrap().edit_time),
-            projection.fps,
-            self.timeline_view().unwrap().snap,
-        )?);
+        let playhead = f64::from(self.animation().unwrap().edit_time);
+        let snap = self.timeline_view().unwrap().snap;
+        let time = f64::from(timeline_time(playhead, projection.fps, snap)?);
         let mut selected_key = None;
         if let Some(track) = &track_id {
             let track = &projection.tracks[track];
-            let keys = track.visible_keys(time, time);
+            let keys = if matches!(edit, MotionFieldEdit::ToggleKey) {
+                keys_at_playhead(track, playhead, time)
+            } else {
+                track.visible_keys(time, time)
+            };
             if keys.len() > 1 {
                 let mut selected = keys
                     .iter()
@@ -272,9 +367,26 @@ impl Editor {
                         .all(|key| key.time_editable),
                 "This track or key is locked"
             );
+            if matches!(edit, MotionFieldEdit::ToggleKey)
+                && let Some(key) = selected_key
+                    .as_ref()
+                    .or_else(|| keys.first().map(|key| &key.reference))
+            {
+                return Ok(TimelineCommand::Delete {
+                    keys: vec![key.clone()],
+                    events: vec![],
+                });
+            }
         }
+        ensure!(
+            (0. ..=projection.duration).contains(&time),
+            "Move the playhead within the motion to edit"
+        );
         if let TimelineChannelId::MeshDeform(mesh) = id {
-            ensure!(value.is_none(), "Choose a mesh coordinate to edit");
+            ensure!(
+                !matches!(edit, MotionFieldEdit::Write(_)),
+                "Choose a mesh coordinate to edit"
+            );
             let (vertex, influence) = self
                 .mesh_deform_target(mesh, selected_key.as_ref())
                 .ok_or_else(|| anyhow!("Select a mesh vertex"))?;
@@ -287,14 +399,14 @@ impl Editor {
                 None,
             );
         }
-        Ok(match value {
-            Some(value) => TimelineCommand::WriteValue {
+        Ok(match edit {
+            MotionFieldEdit::Write(value) => TimelineCommand::WriteValue {
                 channel: id.clone(),
                 track_id,
                 selected_key,
                 value,
             },
-            None => TimelineCommand::InsertKey {
+            MotionFieldEdit::InsertKey | MotionFieldEdit::ToggleKey => TimelineCommand::InsertKey {
                 channel: id.clone(),
                 track_id,
                 selected_key,

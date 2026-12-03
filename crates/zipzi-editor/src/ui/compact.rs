@@ -253,8 +253,15 @@ pub fn property_value(value: impl Into<SharedString>) -> impl IntoElement {
 /// Read-only values stay plain; editable controls can use the same aligned row.
 /// Wrapping moves the value below its label when the panel becomes narrow.
 pub fn property_row(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -> Div {
-    let label = label.into();
-    let tooltip = label.clone();
+    property_row_with_label_action(label, value, None, cx)
+}
+
+pub fn property_row_with_label_action(
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+    action: Option<Button>,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .flex_wrap()
@@ -265,18 +272,9 @@ pub fn property_row(label: impl Into<SharedString>, value: impl IntoElement, cx:
         .text_size(rem(BODY))
         .line_height(rem(16.))
         .child(
-            div()
-                .id(SharedString::from(format!("property-label-{label}")))
-                .test_support()
+            property_label(label.into(), action, cx)
                 .w(rem(132.))
-                .min_w_0()
-                .py(rem(3.))
-                .truncate()
-                .text_color(cx.theme().muted_foreground)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                })
-                .child(label),
+                .min_h(rem(ROW)),
         )
         .child(
             div()
@@ -296,8 +294,15 @@ pub fn inline_property_row(
     value: impl IntoElement,
     cx: &App,
 ) -> Div {
-    let label = label.into();
-    let tooltip = label.clone();
+    inline_property_row_with_label_action(label, value, None, cx)
+}
+
+pub fn inline_property_row_with_label_action(
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+    action: Option<Button>,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -306,18 +311,38 @@ pub fn inline_property_row(
         .gap(rem(GAP))
         .text_size(rem(BODY))
         .child(
-            div()
-                .id(SharedString::from(format!("property-label-{label}")))
-                .test_support()
+            property_label(label.into(), action, cx)
                 .w(rem(80.))
                 .max_w(relative(0.55))
-                .flex_shrink_0()
+                .flex_shrink_0(),
+        )
+        .child(div().flex_1().min_w_0().child(value))
+}
+
+fn property_label(
+    label: SharedString,
+    action: Option<Button>,
+    cx: &App,
+) -> impl Styled + IntoElement {
+    let tooltip = label.clone();
+    div()
+        .id(SharedString::from(format!("property-label-{label}")))
+        .test_support()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .gap(rem(GAP))
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            div()
+                .id("label")
+                .flex_1()
+                .min_w_0()
                 .truncate()
-                .text_color(cx.theme().muted_foreground)
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                 })
                 .child(label),
         )
-        .child(div().flex_1().min_w_0().child(value))
+        .children(action)
 }

@@ -708,7 +708,7 @@ evaluation_failed = "評価に失敗しました: %{detail}"
 [timeline]
 key_first = "再生ヘッドの位置に最初のキーを作成"
 key_between = "再生ヘッドの位置にキーを追加"
-key_at_head = "再生ヘッドの位置にキーがあります"
+key_remove = "再生ヘッドの位置にあるキーを削除"
 frame = "フレーム"
 part_opacity = "モーションのパーツ不透明度"
 skeleton = "スケルトン"

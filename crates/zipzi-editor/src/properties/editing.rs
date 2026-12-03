@@ -206,7 +206,8 @@ impl PropertyTarget {
                 field.binding.keyframed = false;
                 if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key) {
                     field.binding = field.binding.timeline_preview();
-                    field.binding.readonly = editor.selection_field_command(&id, None).is_err();
+                    field.binding.readonly = !editor.motion_head_editable()
+                        || editor.selection_field_command(&id, None).is_err();
                 } else {
                     field.binding.readonly = true;
                 }
