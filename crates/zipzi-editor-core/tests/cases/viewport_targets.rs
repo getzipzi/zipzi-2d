@@ -337,6 +337,7 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
     editor.set_workspace(WorkspaceKind::Animation)?;
     let binding = editor.viewport_binding(animation).unwrap();
     for id in [
+        CommandId::HandTool,
         CommandId::SelectTool,
         CommandId::LassoTool,
         CommandId::GlueTool,
@@ -362,11 +363,6 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
         )
         .is_err()
     );
-    editor.dispatch(editor.command_for_viewport(
-        CommandId::HandTool,
-        binding,
-        CommandSource::Toolbar,
-    ))?;
     editor.set_workspace(WorkspaceKind::Modeling)?;
     assert_eq!(editor.active_tool(), ToolId::Glue);
     Ok(())

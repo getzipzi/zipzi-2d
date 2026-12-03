@@ -244,11 +244,6 @@ impl Editor {
         let drawing_bones = matches!(command.target,
             CommandTarget::Viewport(binding) if self.bone_chain_active_for(binding));
         let checked = match command.id {
-            id if animation_navigation
-                && let Some(tool) = crate::AnimationCanvasTool::command(id) =>
-            {
-                self.animation_canvas_tool() == tool
-            }
             ModelingWorkspace => self.workspace() == crate::WorkspaceKind::Modeling,
             AnimationWorkspace => self.workspace() == crate::WorkspaceKind::Animation,
             PlayPause => self
@@ -284,7 +279,7 @@ impl Editor {
             GlueWeights => self.glue_editing_weights(),
             GlueInsertPoint => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.manual_glue_controls(binding).is_some_and(|controls| controls.add_glue_point)),
-            HandTool => animation_navigation || self.active_tool() == crate::ToolId::Hand,
+            HandTool => !animation_navigation && self.active_tool() == crate::ToolId::Hand,
             ManualMesh => self.manual_active(),
             ManualSelect => self.manual_tool() == Some(crate::ManualTool::Select),
             ManualLasso => self.manual_tool() == Some(crate::ManualTool::Lasso),
@@ -359,8 +354,7 @@ impl Editor {
             }
             _ => self.editing_context() == Some(crate::EditingContext::Modeling),
         };
-        let animation_navigation = matches!(command.target,
-            CommandTarget::Viewport(binding) if binding.kind == crate::ViewportKind::Animation);
+
         let view = match command.target {
             CommandTarget::Viewport(binding) => self.viewport_view(binding).unwrap_or_default(),
             _ => self.view(),
@@ -584,21 +578,13 @@ impl Editor {
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
-            id if animation_navigation && crate::AnimationCanvasTool::command(id).is_some() => {
-                target
-                    && !self.is_busy()
-                    && (id == HandTool
-                        || self
-                            .animation()
-                            .is_some_and(|a| a.motion.is_some() && !a.physics_preview.manual))
-            }
             BoneWeightsTool => {
                 modeling && target && !self.is_busy() && self.can_bind_selected_mesh()
             }
             LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
-            HandTool => target && !self.is_busy() && (modeling || animation_navigation),
+            HandTool => modeling && target && !self.is_busy(),
             _ => modeling && target && !self.is_busy(),
         }
     }
@@ -677,11 +663,6 @@ impl Editor {
             ResetView => self.reset_viewport(viewport.unwrap())?,
             FitView => self.fit_viewport(viewport.unwrap())?,
             ToggleViewportIsolation => self.toggle_viewport_isolation(viewport.unwrap())?,
-            id if viewport.is_some_and(|v| v.kind == crate::ViewportKind::Animation)
-                && let Some(tool) = crate::AnimationCanvasTool::command(id) =>
-            {
-                self.set_animation_canvas_tool(viewport.unwrap().document, tool)?;
-            }
             SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | GlueTool | HandTool => {
                 let tool = match command.id {
                     SelectTool => crate::ToolId::Select,

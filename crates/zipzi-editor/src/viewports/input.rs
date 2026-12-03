@@ -88,14 +88,12 @@ impl ViewportSurface {
             return;
         }
         // A secondary drag event does not release the left button's pose capture.
-        if self.interaction.is_some_and(|t| {
-            matches!(
-                t.kind,
-                ViewportInteractionKind::Pose | ViewportInteractionKind::Weights
-            )
-        }) && event
-            .pressed_button
-            .is_some_and(|button| button != MouseButton::Left)
+        if self
+            .interaction
+            .is_some_and(|t| t.kind == ViewportInteractionKind::Pose)
+            && event
+                .pressed_button
+                .is_some_and(|button| button != MouseButton::Left)
         {
             return;
         }
@@ -302,17 +300,18 @@ impl ViewportSurface {
                     return;
                 }
             }
-            let resize_brush = self.owner.upgrade().is_some_and(|owner| {
-                let state = owner.read(cx);
-                matches!(
-                    state.editor.active_tool(),
-                    ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
-                ) && !state.editor.manual_active()
-                    && !crate::settings::primary_modifier(event.modifiers)
-                    && self.binding(&state.editor).is_some_and(|binding| {
-                        state.input_router.brush_size_key.get() == Some(binding)
-                    })
-            });
+            let resize_brush = self.kind == zipzi_editor_core::ViewportKind::Modeling
+                && self.owner.upgrade().is_some_and(|owner| {
+                    let state = owner.read(cx);
+                    matches!(
+                        state.editor.active_tool(),
+                        ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
+                    ) && !state.editor.manual_active()
+                        && !crate::settings::primary_modifier(event.modifiers)
+                        && self.binding(&state.editor).is_some_and(|binding| {
+                            state.input_router.brush_size_key.get() == Some(binding)
+                        })
+                });
             self.input(
                 if resize_brush {
                     CanvasInput::BrushResizeDown {

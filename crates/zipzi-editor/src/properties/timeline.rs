@@ -70,7 +70,7 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         return None;
     };
     let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
-        let projection = inspector_projection(editor)?;
+        let projection = editor.timeline_baseline_projection()?;
         projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
         let (vertex, influence) = editor.mesh_deform_target(mesh, key.as_ref())?;
         let animation = editor.animation()?;
@@ -86,10 +86,9 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     if let Some(object) = object {
         let selection = editor.workspace_selection();
         return (object.kind == ObjectKind::Mesh
-            && (selection.len() <= 1 || !selection.contains(object))
-            && editor.animation_canvas_tool() != zipzi_editor_core::AnimationCanvasTool::Weights)
-            .then(|| mesh_target(&object.id, None))
-            .flatten();
+            && (selection.len() <= 1 || !selection.contains(object)))
+        .then(|| mesh_target(&object.id, None))
+        .flatten();
     }
     if !keys.is_empty() && !events.is_empty() {
         return Some(TimelineTarget::Mixed {
@@ -99,7 +98,7 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     }
     if !keys.is_empty() {
         if let [key] = keys.as_slice()
-            && let Some(projection) = inspector_projection(editor)
+            && let Some(projection) = editor.timeline_baseline_projection()
             && let Some(track) = projection.tracks.get(&key.track_id)
             && let TimelineChannelId::MeshDeform(mesh) = &track.channel
         {
@@ -122,16 +121,6 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         });
     }
     (!channels.is_empty()).then(|| TimelineTarget::Rows(channels.clone()))
-}
-
-fn inspector_projection(
-    editor: &Editor,
-) -> Option<std::sync::Arc<zipzi_editor_core::TimelineProjection>> {
-    if editor.canvas_pose_candidate().is_some() {
-        editor.timeline_projection()
-    } else {
-        editor.timeline_baseline_projection()
-    }
 }
 
 fn interpolations(supports: impl Fn(MotionInterpolation) -> bool) -> Vec<Choice> {
@@ -210,7 +199,7 @@ impl TimelineTarget {
         &self,
         editor: &Editor,
     ) -> Option<std::sync::Arc<zipzi_editor_core::TimelineProjection>> {
-        inspector_projection(editor)
+        editor.timeline_baseline_projection()
     }
     pub(super) fn definition(&self, editor: &Editor) -> FormDefinition {
         let mut fields = Vec::new();
@@ -251,10 +240,6 @@ impl TimelineTarget {
                 };
                 for (mut spec, label) in [MESH_X, MESH_Y].into_iter().zip(labels) {
                     spec.readonly = !editable
-                        || (key.is_none()
-                            && editor
-                                .animation_vertex_selection(mesh)
-                                .is_some_and(|s| s.is_empty()))
                         || key
                             .as_ref()
                             .and_then(|key| projection.key(key))
@@ -786,18 +771,7 @@ impl TimelineTarget {
                     )
                     .into()
                 } else {
-                    let count = editor
-                        .animation_vertex_selection(mesh)
-                        .map_or(0, |s| s.len());
-                    if count > 1 {
-                        format!(
-                            "{name} · {}",
-                            t!("timeline.selected_vertices", count = count)
-                        )
-                        .into()
-                    } else {
-                        name.into()
-                    }
+                    name.into()
                 }
             }
             Self::Keys(keys) => {

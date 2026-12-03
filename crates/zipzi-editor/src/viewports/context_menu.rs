@@ -127,11 +127,21 @@ impl ViewportSurface {
             return menu;
         }
         let point = canvas.read(cx).local(window.mouse_position());
-        let frame = owner
-            .read(cx)
-            .modeling_frame_for(canvas.read(cx).viewport)
-            .map(|f| f.canvas.clone());
-        if let Some(draft) = owner.read(cx).constraint_draft() {
+        let viewport = canvas.read(cx).viewport;
+        let state = owner.read(cx);
+        let Some(binding) = canvas.read(cx).binding(&state.editor) else {
+            return menu;
+        };
+        let animation = binding.kind == zipzi_editor_core::ViewportKind::Animation;
+        let identity = state
+            .animation_frame_for(viewport)
+            .map(|f| f.state.viewport);
+        let frame = if animation {
+            identity.and_then(|id| state.editor.animation_object_frame(id))
+        } else {
+            state.modeling_frame_for(viewport).map(|f| f.canvas.clone())
+        };
+        if !animation && let Some(draft) = owner.read(cx).constraint_draft() {
             let Some(frame) = frame else { return menu };
             let Some(context) = crate::authoring::AuthoringContext::capture(&owner.read(cx).editor)
             else {
@@ -166,7 +176,7 @@ impl ViewportSurface {
             }
             return append_object_choices(menu, items, window, cx);
         }
-        if let Some(frame) = &frame {
+        if !animation && let Some(frame) = &frame {
             owner.update(cx, |view, cx| {
                 if !view.modal
                     && !view.editor.is_busy()
@@ -177,22 +187,20 @@ impl ViewportSurface {
             });
         }
         let state = owner.read(cx);
-        if state.modal
-            || state.editor.is_busy()
-            || state.editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling)
-        {
+        if state.modal || state.editor.is_busy() {
             return menu;
         }
-        let candidates = state.editor.pick_candidates(
-            point,
+        let candidates = if animation {
+            frame
+                .as_ref()
+                .map(|f| state.editor.animation_object_candidates(f, point))
+                .unwrap_or_default()
+        } else {
             state
-                .modeling_frame_for(canvas.read(cx).viewport)
-                .map(|f| f.canvas.version),
-        );
-        let Some(binding) = canvas.read(cx).binding(&state.editor) else {
-            return menu;
+                .editor
+                .pick_candidates(point, frame.as_ref().map(|f| f.version))
         };
-        if state.editor.manual_active() {
+        if !animation && state.editor.manual_active() {
             let edge = state
                 .modeling_frame_for(canvas.read(cx).viewport)
                 .and_then(|frame| state.editor.manual_edge_at(&frame.canvas, point));
@@ -278,19 +286,23 @@ impl ViewportSurface {
                         };
                         owner.update(cx, |owner, cx| {
                             if !owner.editor.viewport_binding_valid(binding)
-                                || owner.editor.editing_context()
-                                    != Some(zipzi_editor_core::EditingContext::Modeling)
+                                || (animation
+                                    && !identity.is_some_and(|id| {
+                                        owner.editor.animation_content_valid(id.content)
+                                    }))
                                 || owner.modal
                                 || owner.editor.is_busy()
                             {
                                 return;
                             }
-                            let result =
+                            let objects = vec![candidate.object.clone()];
+                            let result = if animation {
+                                owner.editor.select_workspace_objects(document, objects)
+                            } else {
                                 owner
                                     .editor
-                                    .execute(EditorCommand::SelectCanvasObjects(vec![
-                                        candidate.object.clone(),
-                                    ]));
+                                    .execute(EditorCommand::SelectCanvasObjects(objects))
+                            };
                             owner.complete_edit(result, cx);
                         });
                         if let Some(canvas) = canvas.upgrade() {
@@ -301,7 +313,11 @@ impl ViewportSurface {
                     }),
             );
         }
-        menu = append_object_choices(menu, candidate_items, window, cx).separator();
+        menu = append_object_choices(menu, candidate_items, window, cx);
+        if animation {
+            return menu;
+        }
+        menu = menu.separator();
         let state = owner.read(cx);
         if state.editor.original_points()
             || state.editor.document().is_some_and(|d| {

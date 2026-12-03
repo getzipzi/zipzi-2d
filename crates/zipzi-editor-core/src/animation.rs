@@ -44,39 +44,6 @@ impl AnimationSource {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AnimationCanvasTool {
-    #[default]
-    Navigate,
-    Select,
-    Lasso,
-    Brush,
-    Weights,
-}
-
-impl AnimationCanvasTool {
-    pub fn tool_id(self) -> crate::ToolId {
-        match self {
-            Self::Navigate => crate::ToolId::Hand,
-            Self::Select => crate::ToolId::Select,
-            Self::Lasso => crate::ToolId::Lasso,
-            Self::Brush => crate::ToolId::BrushSelect,
-            Self::Weights => crate::ToolId::BoneWeights,
-        }
-    }
-    pub fn command(id: crate::CommandId) -> Option<Self> {
-        use crate::CommandId::*;
-        Some(match id {
-            SelectTool => Self::Select,
-            LassoTool => Self::Lasso,
-            BrushSelectTool => Self::Brush,
-            BoneWeightsTool => Self::Weights,
-            HandTool => Self::Navigate,
-            _ => return None,
-        })
-    }
-}
-
 pub struct AnimationSession {
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) cursor_physics: Option<crate::CursorPhysicsPreview>,
@@ -90,7 +57,6 @@ pub struct AnimationSession {
     pub edit_time: f32,
     pub(crate) head_located: bool,
     pub preview_mode: AnimationPreviewMode,
-    pub(crate) canvas_tool: AnimationCanvasTool,
     pub(crate) selected_objects: Vec<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.

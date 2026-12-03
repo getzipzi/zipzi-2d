@@ -81,11 +81,9 @@ impl ToolController {
         let locks = document.object_state_index();
         let scene = &frame.geometry;
         let t = frame.transform;
-        let selection: Vec<_> = self
-            .animation_weight_mesh
-            .as_ref()
-            .map(std::slice::from_ref)
-            .unwrap_or(&document.context().selections)
+        let selection: Vec<_> = document
+            .context()
+            .selections
             .iter()
             .filter(|object| scene.in_isolation_scope(object))
             .cloned()

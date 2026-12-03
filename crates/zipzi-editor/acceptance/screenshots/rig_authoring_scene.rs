@@ -9,9 +9,7 @@ use gpui_kit::{
     test::TestWindowExt,
 };
 use zipzi_core::skeleton::{BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning};
-use zipzi_editor_core::{
-    AnimationCanvasTool, Editor, EditorCommand, ModelPoint, ObjectKind, ObjectRef, ViewportPoint,
-};
+use zipzi_editor_core::{Editor, EditorCommand, ModelPoint, ObjectKind, ObjectRef, ViewportPoint};
 
 #[derive(Clone, Copy)]
 enum Pointer {
@@ -335,189 +333,16 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })??;
     h.wait_for_frame()?;
     center_rig(&mut h, 1.)?;
-    h.cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))?;
-    h.wait_for_frame()?;
-    let (bone_frame, origin) = h.view.read_with(&h.cx, |view, _| {
-        let frame = view.animation_frame().unwrap();
-        let identity = frame.state.viewport;
-        (
-            identity,
-            view.editor.animation_pose_overlay(identity).bones[1].origin,
-        )
+    let origin = h.view.read_with(&h.cx, |view, _| {
+        let identity = view.animation_frame().unwrap().state.viewport;
+        view.editor.animation_object_overlay(identity).bones[1].origin
     });
-    let before_hover = h.capture()?;
-    pointer(&mut h, Pointer::Hover, origin)?;
-    ensure!(h.view.read_with(&h.cx, |view, _| {
-        view.animation_frame().unwrap().state.viewport == bone_frame
-            && view.editor.animation_pose_overlay(bone_frame).bones[1].hovered
-    }));
-    let hovered = h.capture()?;
-    ensure!(h.canvas_image(&before_hover)? != h.canvas_image(&hovered)?);
-    hovered.save(directory.join("rig-authoring-bone-hover.png"))?;
-    pointer(
-        &mut h,
-        Pointer::Hover,
-        ViewportPoint {
-            x: -20.,
-            y: origin.y,
-        },
-    )?;
-    ensure!(h.view.read_with(&h.cx, |view, _| {
-        view.editor
-            .animation_pose_overlay(bone_frame)
-            .bones
-            .iter()
-            .all(|bone| !bone.hovered)
-    }));
     click(&mut h, origin)?;
-    pointer(
-        &mut h,
-        Pointer::Down,
-        ViewportPoint {
-            x: origin.x + 24.,
-            y: origin.y,
-        },
-    )?;
-    pointer(
-        &mut h,
-        Pointer::Drag,
-        ViewportPoint {
-            x: origin.x + 24.,
-            y: origin.y - 12.,
-        },
-    )?;
-    h.wait_for_frame()?;
-    pointer(
-        &mut h,
-        Pointer::Up,
-        ViewportPoint {
-            x: origin.x + 24.,
-            y: origin.y - 18.,
-        },
-    )?;
-    h.wait_for_frame()?;
-    h.capture()?
-        .save(directory.join("rig-animation-transform.png"))?;
-    h.cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))?;
-    h.wait_for_frame()?;
-    let position = h.view.read_with(&h.cx, |view, _| -> anyhow::Result<_> {
-        ensure!(view.editor.animation_canvas_tool() == AnimationCanvasTool::Select);
-        let shown = view.animation_frame().unwrap();
-        let vertices = shown
-            .state
-            .geometry
-            .as_ref()
-            .and_then(|geometry| geometry.mesh_vertices(&mesh.id))
-            .ok_or_else(|| anyhow::anyhow!("Wait for the shown mesh geometry"))?;
-        let (a, b, c) = (vertices[0].1, vertices[1].1, vertices[2].1);
-        Ok(shown.state.transform.to_viewport(ModelPoint {
-            x: (a.x + b.x + c.x) / 3.,
-            y: (a.y + b.y + c.y) / 3.,
-        }))
-    })?;
-    click(&mut h, position)?;
-    let vertex_id = h.view.read_with(&h.cx, |view, _| -> anyhow::Result<_> {
-        let frame = view.animation_frame().unwrap();
-        let metrics = frame.state.transform.metrics;
-        let overlay = view.editor.animation_pose_overlay(frame.state.viewport);
-        let margin = |p: ViewportPoint| {
-            p.x.min(metrics.width - p.x)
-                .min(p.y)
-                .min(metrics.height - p.y)
-        };
-        overlay
-            .vertices
-            .iter()
-            .filter(|v| margin(v.position) > 38.)
-            .max_by(|a, b| margin(a.position).total_cmp(&margin(b.position)))
-            .map(|v| v.id)
-            .ok_or_else(|| anyhow::anyhow!("No cuff vertex within the viewport margins"))
-    })?;
-    let vertex = |h: &Harness| {
-        h.view.read_with(&h.cx, |view, _| {
-            let frame = view.animation_frame().unwrap();
-            view.editor
-                .animation_pose_overlay(frame.state.viewport)
-                .vertices
-                .iter()
-                .find(|vertex| vertex.id == vertex_id)
-                .unwrap()
-                .position
-        })
-    };
-    let from = vertex(&h);
-    click(&mut h, from)?;
     ensure!(
-        h.view.read_with(&h.cx, |view, _| view
-            .editor
-            .animation_mesh_influences()
-            .len())
-            == 2,
-        "Could not select the shown cuff vertex"
-    );
-    h.cx.update_window(h.window, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("animation-mesh-influence", cx);
-        window.press("down", cx);
-        window.press("enter", cx);
-    })?;
-    ensure!(h.view.read_with(&h.cx, |view, _| {
-        view.editor
-            .animation_mesh_influences()
-            .iter()
-            .any(|i| i.selected)
-    }));
-    pointer(&mut h, Pointer::Down, from)?;
-    let mut input_times = Vec::new();
-    for i in 1..=8 {
-        let start = std::time::Instant::now();
-        pointer(
-            &mut h,
-            Pointer::Drag,
-            ViewportPoint {
-                x: from.x + 3. * i as f32,
-                y: from.y - 2.,
-            },
-        )?;
-        h.wait_for_frame()?;
-        input_times.push(start.elapsed());
-    }
-    let target = ViewportPoint {
-        x: from.x + 25.,
-        y: from.y - 3.,
-    };
-    pointer(&mut h, Pointer::Up, target)?;
-    h.wait_for_frame()?;
-    let shown = vertex(&h);
-    ensure!((shown.x - target.x).hypot(shown.y - target.y) < 0.01);
-    let history = h.view.read_with(&h.cx, |view, _| {
-        view.editor.document().unwrap().history_lengths()
-    });
-    pointer(&mut h, Pointer::Down, shown)?;
-    pointer(
-        &mut h,
-        Pointer::Drag,
-        ViewportPoint {
-            x: shown.x + 14.,
-            y: shown.y,
-        },
-    )?;
-    h.wait_for_frame()?;
-    h.cx.update_window(h.window, |_, window, cx| window.press("escape", cx))?;
-    h.wait_for_frame()?;
-    ensure!(
-        vertex(&h) == shown,
-        "Escape did not restore the shown vertex"
-    );
-    ensure!(
-        h.view.read_with(&h.cx, |view, _| view
-            .editor
-            .document()
-            .unwrap()
-            .history_lengths())
-            == history
+        h.view
+            .read_with(&h.cx, |view, _| view.editor.workspace_selection().len()
+                == 1)
     );
     h.capture()?.save(directory.join("rig-authoring.png"))?;
-    println!("Rig authoring Metal input-to-presentation: {input_times:?}");
     Ok(())
 }

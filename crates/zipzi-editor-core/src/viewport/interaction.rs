@@ -8,8 +8,6 @@ pub enum ViewportInteractionKind {
     CreateBone,
     Modeling,
     Pose,
-    Weights,
-    Selection,
     CursorPreview,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,19 +107,6 @@ impl Editor {
                 ViewportInteractionKind::Navigation => true,
                 ViewportInteractionKind::CreateBone => self.bone_chain_active_for(token.binding),
                 ViewportInteractionKind::Modeling => self.gesture_active_for(token.binding),
-                ViewportInteractionKind::Weights => {
-                    self.animation_pose_active()
-                        && self.active_session().is_some_and(|s| {
-                            s.animation
-                                .weight_frame
-                                .as_ref()
-                                .is_some_and(|f| f.version.binding == token.binding)
-                        })
-                }
-                ViewportInteractionKind::Selection => self
-                    .active_session()
-                    .and_then(|s| s.animation.selection_gesture.as_ref())
-                    .is_some_and(|g| g.valid(self)),
                 ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
             }
@@ -131,21 +116,8 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
-        if token.kind == ViewportInteractionKind::Selection
-            && let Some(session) = self.active_session_mut()
-        {
-            session.animation.selection_gesture = None;
-        }
         if token.kind == ViewportInteractionKind::CreateBone {
             self.cancel_bone_stroke();
-        }
-        if token.kind == ViewportInteractionKind::Weights
-            && let Some(s) = self.active_session_mut()
-        {
-            s.animation.weight_frame = None;
-            if s.animation.weight_tools.cancel(&mut s.document) {
-                s.animation.playback.property_preview_changed();
-            }
         }
         if token.kind == ViewportInteractionKind::Pose {
             self.cancel_pose_drag(token);
@@ -176,8 +148,6 @@ impl Editor {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
             ViewportInteractionKind::CreateBone
             | ViewportInteractionKind::CursorPreview
-            | ViewportInteractionKind::Selection
-            | ViewportInteractionKind::Weights
             | ViewportInteractionKind::Pose => &[],
             ViewportInteractionKind::Modeling => self
                 .active_session()
@@ -237,22 +207,20 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.sync_runtime()?;
-        if let CanvasInput::Down {
-            point,
-            shift,
-            alt,
-            primary,
-        } = input
-        {
+        if let CanvasInput::Down { point, .. } = input {
             ensure!(
                 point.x.is_finite() && point.y.is_finite(),
                 "Invalid pointer position"
             );
             if binding.kind == ViewportKind::Animation {
-                if self.animation_canvas_tool() == crate::AnimationCanvasTool::Weights {
-                    return self.begin_animation_weights(binding, input);
-                }
-                return self.begin_animation_pose(binding, point, shift, alt, primary);
+                let identity = self
+                    .viewport_presentation(binding.viewport)
+                    .and_then(|view| view.animation)
+                    .filter(|id| id.binding == binding)
+                    .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
+                self.select_animation_object_at(identity, point)
+                    .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))??;
+                return Ok(ViewportInputUpdate::default());
             }
         }
         self.validate_modeling_binding(binding)?;
@@ -291,13 +259,6 @@ impl Editor {
         if token.kind == ViewportInteractionKind::CreateBone {
             return self.update_bone_stroke(token, input, None);
         }
-        if token.kind == ViewportInteractionKind::Weights {
-            self.sync_runtime()?;
-            return self.update_animation_weights(token, input);
-        }
-        if token.kind == ViewportInteractionKind::Selection {
-            return self.update_animation_selection(token, input);
-        }
         if token.kind == ViewportInteractionKind::Pose {
             self.sync_runtime()?;
             return self.update_pose_gesture(token, input);
@@ -318,17 +279,7 @@ impl Editor {
         if token.kind == ViewportInteractionKind::CreateBone {
             return self.update_bone_stroke(token, input, Some((shift, alt)));
         }
-        if token.kind == ViewportInteractionKind::Weights
-            && let Some(s) = self.active_session_mut()
-        {
-            s.animation.weight_tools.set_gesture_modifiers(shift, alt);
-        }
-        if matches!(
-            token.kind,
-            ViewportInteractionKind::Pose
-                | ViewportInteractionKind::Weights
-                | ViewportInteractionKind::Selection
-        ) {
+        if token.kind == ViewportInteractionKind::Pose {
             return self.update_canvas_gesture(token, input);
         }
         self.validate_canvas_gesture_update(token, input)?;

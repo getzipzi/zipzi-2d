@@ -89,10 +89,6 @@ impl PropertiesPanel {
             model_generation: doc.model_generation(),
             sample_time: target.sample_time(&state.editor),
             modeling_pose: (state.editor.canvas_modeling_pose_preview()
-                || matches!(
-                    target.scope,
-                    zipzi_editor_core::PropertyScope::WeightSelection { .. }
-                )
                 || state.input_router.draw_order.is_some())
             .then(|| doc.properties_revision()),
             animation_pose: state.editor.timeline_edit().map(|edit| edit.identity),

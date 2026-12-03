@@ -3,7 +3,6 @@
 mod access;
 mod bone_weights;
 mod brush_select;
-pub(crate) use brush_select::SelectionStroke;
 mod controls;
 mod gesture;
 mod glue;
@@ -102,7 +101,6 @@ pub struct ToolController {
     pub(crate) brushes: BrushPresets,
     pub(crate) brush_mode: BrushMode,
     pub(crate) bone_weight_mode: BoneWeightMode,
-    pub(crate) animation_weight_mesh: Option<ObjectRef>,
     weight_bone: Option<String>,
     // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
     pending_weight_mesh: Option<String>,

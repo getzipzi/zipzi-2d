@@ -93,6 +93,58 @@ fn root_labels(window: &mut gpui_kit::Window) -> Vec<String> {
 }
 
 #[gpui_kit::test]
+fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext) {
+    let h = fixture(cx, 2);
+    let transform = cx
+        .update_window(h.window, |_, window, cx| {
+            window.click("workspace-animation", cx);
+            window.render_frame(cx);
+            let (_, transform, _) = h.view.update(cx, |view, cx| {
+                let binding = view.editor.primary_viewport_binding().unwrap();
+                view.editor.reset_viewport(binding).unwrap();
+                super::canvas::common::present_motion(view, cx, &mut Default::default())
+            });
+            window.render_frame(cx);
+            let p = transform.to_viewport(ModelPoint { x: 128., y: 128. });
+            window.click_with_options(
+                "canvas-body",
+                ClickOptions::new()
+                    .with_offset(point(px(p.x), px(p.y)))
+                    .with_button(MouseButton::Right),
+                cx,
+            );
+            window.render_frame(cx);
+            transform
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        let labels = root_labels(window);
+        assert_eq!(labels.len(), 3, "{labels:?}");
+        let index = labels.iter().position(|name| name == "Mesh 0").unwrap();
+        window.within("popup-menu").click(index, cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(
+            editor.workspace_selection(),
+            &[ObjectRef::new(ObjectKind::Mesh, id(100))]
+        );
+        assert_eq!(
+            editor.document().unwrap().context().selection,
+            Some(ObjectRef::new(ObjectKind::Mesh, id(101)))
+        );
+        let empty = transform.to_viewport(ModelPoint { x: 128., y: 10. });
+        window.click_at("canvas-body", point(px(empty.x), px(empty.y)), cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert!(editor.workspace_selection().is_empty());
+        assert_eq!(editor.document().unwrap().history_lengths().0, 0);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn canvas_context_menu_keeps_three_candidates_inline(cx: &mut TestAppContext) {
     let h = fixture(cx, 2);
     open(&h, ModelPoint { x: 128., y: 128. }, cx);

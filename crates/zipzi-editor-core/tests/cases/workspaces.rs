@@ -209,7 +209,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     );
     assert!(!editor.command_available(editor.command(CommandId::GenerateMesh)));
     assert!(!editor.command_available(editor.command(CommandId::SelectTool)));
-    assert!(!editor.command_available(editor.command(CommandId::Parameters)));
+    assert!(editor.command_available(editor.command(CommandId::Parameters)));
     for (command, kind) in [
         (CommandId::Properties, PanelKind::Properties),
         (CommandId::Physics, PanelKind::AnimationPhysics),
@@ -222,10 +222,9 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
             Some(kind)
         );
     }
-    assert!(editor.command_available(editor.command(CommandId::HandTool)));
+    assert!(!editor.command_available(editor.command(CommandId::HandTool)));
     assert!(editor.command_available(editor.command(CommandId::Save)));
     assert!(editor.command_available(editor.command(CommandId::SaveAs)));
-    editor.dispatch(editor.command(CommandId::HandTool))?;
 
     let second = editor.new_document()?;
     assert_eq!(editor.workspace(), WorkspaceKind::Animation);

@@ -1,4 +1,15 @@
-# Animation 工作区交互重构
+# Animation 工作区交互
+
+## 视口
+
+Animation 画布只用于预览、导航和对象单选。单击当前帧中的对象替换选区，单击空白清空。右键使用 Modeling 的重叠对象列表，前三项直接显示，其余收在「更多对象」中。选择只更新 Animation 的 Tree 和 Properties。
+
+标题栏复用 Modeling 的 Warp、骨骼与旋转变形器、透明背景网格、原点十字四个显示开关。各视口独立保存显示状态。画布没有一级工具栏。骨姿势、网格变形和参数值通过 Properties、Parameters 和 Timeline 编辑。建模配权使用 Modeling 工作区。
+
+Properties、Parameters 和 Timeline 继续承担字段编辑与打键。切回 Modeling 后仍可使用其一级工具栏和配权工具。
+
+<details>
+<summary>前三阶段的原始设计与验收记录（含已移除的画布工具）</summary>
 
 2026-12-03 · 已按三个阶段实施。对象字段打键、动画帧配权和跨面板连续编辑的验证入口见下方验收场景。
 
@@ -124,3 +135,5 @@ Tree 和画布共享动画对象选择。Timeline 另存当前 Motion 的字段�
 | 导入与边界 | 同目标多轨、锁定字段、仅有事件的 Motion 及未解析轨道均可定位。根据具体轨道决定可用操作。删除最后一键后核对行消失及对象选择；保存重开后核对写入的键和模型权重。 |
 
 连续输入用例放入 `headless_tests::ui_performance`，从实际面板和画布分发输入。已有姿势、配权和移时用例可分别作为手势与选区回归的起点。[动画画布与选区测试](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs) · [参数滑杆测试](../../crates/zipzi-editor/headless_tests/ui_performance.rs) · [配权性能测试](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) · [Timeline 移时测试](../../crates/zipzi-editor/headless_tests/timeline/retiming.rs) · [UI 性能验收](../references/ui-performance.md)
+
+</details>

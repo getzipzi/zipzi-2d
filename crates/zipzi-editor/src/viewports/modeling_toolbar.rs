@@ -98,12 +98,7 @@ fn render_constraint_bar(
                 .child(hint),
         )
         .children(action.map(|button| compact::button(button).disabled(modal).flex_shrink_0()));
-    super::toolbar::secondary_bar(
-        "constraint-workflow-bar",
-        content,
-        Some(super::toolbar::PrimarySide::Left),
-        cx,
-    )
+    super::toolbar::secondary_bar("constraint-workflow-bar", content, true, cx)
 }
 
 fn render_mesh_edit_bar(
@@ -299,12 +294,7 @@ fn render_mesh_edit_bar(
             .content(Separator::vertical().h(compact::rem(16.)))
             .content(glue);
     }
-    super::toolbar::secondary_bar(
-        "mesh-edit-actions",
-        content,
-        (targets.len() == 2).then_some(super::toolbar::PrimarySide::Left),
-        cx,
-    )
+    super::toolbar::secondary_bar("mesh-edit-actions", content, targets.len() == 2, cx)
 }
 
 /// Weight editing can return directly to Mesh Edit.

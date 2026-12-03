@@ -371,10 +371,7 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
             "btn_bone_rotation",
             "btn_origin_crosshair",
         ] {
-            assert!(
-                window.try_find(button).is_none(),
-                "{button} is Modeling-only"
-            );
+            assert!(window.find(button).visible());
         }
         window.click("workspace-modeling", cx);
     })

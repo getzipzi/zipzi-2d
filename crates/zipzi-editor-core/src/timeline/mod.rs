@@ -195,8 +195,6 @@ pub struct TimelineViewState {
     pub keys: BTreeSet<TimelineKeyRef>,
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
-    pub(crate) mesh_vertex_selections:
-        HashMap<String, std::collections::BTreeMap<zipzi_core::VertexId, f32>>,
     pub(crate) mesh_deform_vertices: HashMap<String, zipzi_core::VertexId>,
     pub(crate) mesh_deform_influences: HashMap<(String, zipzi_core::VertexId), u32>,
 }
@@ -218,7 +216,6 @@ impl Default for TimelineViewState {
             keys: BTreeSet::new(),
             events: BTreeSet::new(),
             reveal_row: None,
-            mesh_vertex_selections: HashMap::default(),
             mesh_deform_vertices: HashMap::default(),
             mesh_deform_influences: HashMap::default(),
         }

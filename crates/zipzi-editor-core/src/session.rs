@@ -26,9 +26,6 @@ impl DocumentSession {
     pub fn from_document(document: Document) -> Self {
         Self {
             animation: AnimationContext {
-                weight_tools: Default::default(),
-                selection_gesture: None,
-                weight_frame: None,
                 playback: crate::AnimationSession::new(&document),
                 timeline: Default::default(),
             },

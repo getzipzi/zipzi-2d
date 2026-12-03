@@ -229,7 +229,9 @@ fn project_select_restores_mode_tools_and_layout(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn middle_button_trackpad_and_hand_navigation_work_in_both_workspaces(cx: &mut TestAppContext) {
+fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeling(
+    cx: &mut TestAppContext,
+) {
     let harness = setup(cx);
     for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
         cx.update_window(harness.window, |_, window, cx| {
@@ -280,6 +282,11 @@ fn middle_button_trackpad_and_hand_navigation_work_in_both_workspaces(cx: &mut T
                 .to_platform_input(),
                 cx,
             );
+            let navigated = zipzi_editor_core::ViewportPoint {
+                x: initial_pan.x + 50.,
+                y: initial_pan.y + 15.,
+            };
+            assert_eq!(harness.view.read(cx).editor.view().pan, navigated);
             window.hover("canvas-body", cx);
             window.press("h", cx);
             window.render_frame(cx);
@@ -288,9 +295,13 @@ fn middle_button_trackpad_and_hand_navigation_work_in_both_workspaces(cx: &mut T
             harness.view.read_with(cx, |view, _| {
                 assert_eq!(
                     view.editor.view().pan,
-                    zipzi_editor_core::ViewportPoint {
-                        x: initial_pan.x + 62.,
-                        y: initial_pan.y + 23.
+                    if workspace == WorkspaceKind::Modeling {
+                        zipzi_editor_core::ViewportPoint {
+                            x: navigated.x + 12.,
+                            y: navigated.y + 8.,
+                        }
+                    } else {
+                        navigated
                     }
                 );
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));

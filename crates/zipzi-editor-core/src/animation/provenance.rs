@@ -8,7 +8,6 @@ pub(super) struct FrameSequence {
     floor: u64,
     shown: u64,
     target_dirty: bool,
-    pub(super) captured_pose: bool,
 }
 impl FrameSequence {
     pub(super) fn latest(&self) -> Option<AnimationIdentity> {

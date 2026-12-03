@@ -51,6 +51,35 @@ impl AnimationEvaluator {
     pub fn seek_cache_stats(&self) -> Option<zipzi_animation::SeekCacheStats> {
         self.preview.as_ref().map(MotionPreview::seek_cache_stats)
     }
+    fn object_geometry(
+        &mut self,
+        request: &AnimationRequest,
+        scene: &SceneSnapshot,
+        mut pose: zipzi_core::evaluation::EvaluatedRigPose,
+    ) -> Arc<AnimationCanvasGeometry> {
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.animation_geometry");
+        let model = request.source.document();
+        let constraint_values = std::mem::take(&mut pose.constraint_values);
+        let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose));
+        let meshes = request.capture_meshes.then(|| {
+            let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
+                model,
+                scene.clone(),
+                skeleton.clone(),
+                self.mesh_geometry.as_deref(),
+            ));
+            self.mesh_geometry = Some(meshes.clone());
+            meshes
+        });
+        Arc::new(AnimationCanvasGeometry {
+            model: model.clone(),
+            constraint_values,
+            skeleton,
+            meshes,
+        })
+    }
+
     pub fn evaluate(
         &mut self,
         request: &AnimationRequest,
@@ -120,7 +149,7 @@ impl AnimationEvaluator {
                 })
                 .transpose()?;
             preview.sample_clip(clip, id.time)?;
-            let (frame, pose) = if request.capture_pose && clip.is_some() {
+            let (frame, pose) = if request.capture_pose {
                 let (frame, pose) = preview.evaluate_drawables_with_pose()?;
                 (frame, Some(pose))
             } else {
@@ -134,30 +163,7 @@ impl AnimationEvaluator {
                 textures: request.source.textures.clone(),
                 model_opacity: snapshot.model_opacity,
             };
-            let geometry = pose.map(|mut pose| {
-                #[cfg(feature = "bench-instrumentation")]
-                let _span = zipzi_core::benchmark::span("editor.animation_geometry");
-                let model = request.source.document();
-                let constraint_values = std::mem::take(&mut pose.constraint_values);
-                let skeleton =
-                    Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose));
-                let meshes = request.capture_meshes.then(|| {
-                    let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
-                        model,
-                        scene.clone(),
-                        skeleton.clone(),
-                        self.mesh_geometry.as_deref(),
-                    ));
-                    self.mesh_geometry = Some(meshes.clone());
-                    meshes
-                });
-                Arc::new(AnimationCanvasGeometry {
-                    model: model.clone(),
-                    constraint_values,
-                    skeleton,
-                    meshes,
-                })
-            });
+            let geometry = pose.map(|pose| self.object_geometry(request, &scene, pose));
             if !progress(1, 1) {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
@@ -174,7 +180,13 @@ impl AnimationEvaluator {
         // Runtime/manual evaluation updates the shared source identity. Any
         // editing cache retained here would no longer have its own provenance.
         self.editing = None;
-        self.mesh_geometry = None;
+        if self
+            .source
+            .as_ref()
+            .is_none_or(|old| !old.same_document(&request.source))
+        {
+            self.mesh_geometry = None;
+        }
         let same_recipe = self.identity.is_some_and(|previous| {
             self.preview.is_some()
                 && previous.document == id.document
@@ -291,26 +303,21 @@ impl AnimationEvaluator {
         } else {
             preview.evaluate_drawables()?
         });
-        let geometry = request.capture_pose.then(|| {
-            let model = request.source.document();
-            Arc::new(AnimationCanvasGeometry {
-                model: model.clone(),
-                constraint_values: std::mem::take(&mut pose.constraint_values),
-                skeleton: Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose)),
-                meshes: None,
-            })
-        });
+        let scene = SceneSnapshot {
+            runtime_frame: frame.clone(),
+            viewport_frame: frame,
+            textures: request.source.textures.clone(),
+            model_opacity: snapshot.model_opacity,
+        };
+        let geometry = request
+            .capture_pose
+            .then(|| self.object_geometry(request, &scene, pose));
         Ok(AnimationEvaluated {
             identity: AnimationIdentity {
                 time: snapshot.time,
                 ..id
             },
-            scene: SceneSnapshot {
-                runtime_frame: frame.clone(),
-                viewport_frame: frame,
-                textures: request.source.textures.clone(),
-                model_opacity: snapshot.model_opacity,
-            },
+            scene,
             snapshot,
             geometry,
         })

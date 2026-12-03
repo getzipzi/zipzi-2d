@@ -70,25 +70,3 @@ fn bone_surface_handle(class: u8) -> BoneHandle {
         BoneHandle::Rotation
     }
 }
-
-pub(super) fn animation_bone_at<'a>(
-    skeleton: &'a CanvasSkeleton,
-    transform: ViewportTransform,
-    point: ViewportPoint,
-    states: &ObjectStateIndex,
-    selection: Option<&ObjectRef>,
-) -> Option<(&'a CanvasBone, Option<BoneHandle>)> {
-    let selected =
-        |bone: &CanvasBone| selection == Some(&bone.object) && states.state(&bone.object).visible();
-    if let Some(bone) = skeleton.bones.iter().find(|bone| selected(bone))
-        && let Some(handle) = bone.transform_hit(transform, point)
-    {
-        return Some((bone, Some(handle)));
-    }
-    let (bone, class, _, _) = skeleton
-        .hits(point, transform, states, |_| true, true)
-        .next()?;
-    let handle =
-        (class == 1 || !states.is_locked(&bone.object)).then(|| bone_surface_handle(class));
-    Some((bone, handle))
-}

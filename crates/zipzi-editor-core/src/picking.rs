@@ -149,22 +149,6 @@ impl CanvasScene {
     pub fn mesh_visible(&self, id: &str) -> bool {
         self.visible_meshes.contains(id)
     }
-    pub(crate) fn glue_driven_vertices<'a>(
-        &'a self,
-        mesh: &'a str,
-    ) -> impl Iterator<Item = u32> + 'a {
-        self.glue_operations
-            .iter()
-            .filter(|op| op.mesh_a != op.mesh_b || op.vertex_a != op.vertex_b)
-            .flat_map(move |op| {
-                [
-                    (op.mesh_a == mesh && op.amount_a != 0.).then_some(op.vertex_a),
-                    (op.mesh_b == mesh && op.amount_b != 0.).then_some(op.vertex_b),
-                ]
-                .into_iter()
-                .flatten()
-            })
-    }
     pub fn ancestors(&self, object: &ObjectRef) -> &[ObjectRef] {
         self.index.ancestors.get(object).map_or(&[], Vec::as_slice)
     }

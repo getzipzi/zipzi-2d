@@ -121,14 +121,6 @@ impl ToolbarRegistry {
         registry
     }
 
-    pub(crate) fn animation() -> Self {
-        let mut registry = Self::with_defaults();
-        registry
-            .items
-            .retain(|item| zipzi_editor_core::AnimationCanvasTool::command(item.command).is_some());
-        registry
-    }
-
     pub(crate) fn navigation() -> Self {
         Self::default()
     }
@@ -181,12 +173,6 @@ impl RenderOnce for CanvasToolbar {
             items,
         } = self;
         let view = owner.read(cx);
-        let animation = canvas.read(cx).kind == zipzi_editor_core::ViewportKind::Animation;
-        let shape = if animation {
-            notch::PRIMARY_RIGHT
-        } else {
-            PRIMARY
-        };
         let mut tools = gpui_kit::component::toolbar::ToolbarGroup::new("canvas-tools")
             .label(t!("editor.panel_toolbar_actions"))
             .flex_col()
@@ -215,7 +201,6 @@ impl RenderOnce for CanvasToolbar {
             let hint = crate::i18n::shortcut_hint(match command {
                 CommandId::SelectTool => "editor.tool_select_hint",
                 CommandId::LassoTool => "editor.tool_lasso_hint",
-                CommandId::BrushSelectTool if animation => "editor.animation_brush_hint",
                 CommandId::BrushSelectTool => "editor.tool_brush_select_hint",
                 CommandId::DrawBoneChain if !state.enabled => "editor.draw_bone_chain_unavailable",
                 CommandId::DrawBoneChain => "editor.draw_bone_chain_hint",
@@ -226,7 +211,6 @@ impl RenderOnce for CanvasToolbar {
                     "editor.glue_select_two_meshes"
                 }
                 CommandId::GlueStitch => "editor.glue_stitch_intro",
-                CommandId::BoneWeightsTool if animation => "editor.animation_bone_weights_hint",
                 CommandId::BoneWeightsTool => "editor.tool_bone_weights_hint",
                 CommandId::GlueTool => "editor.tool_glue_hint",
                 CommandId::ManualMesh => "editor.manual_mesh_edit_hint",
@@ -269,14 +253,8 @@ impl RenderOnce for CanvasToolbar {
             .test_support()
             .absolute()
             .top(compact::rem(8.))
-            .map(|bar| {
-                if animation {
-                    bar.right_0()
-                } else {
-                    bar.left_0()
-                }
-            })
-            .px(compact::rem(shape.inset))
+            .left_0()
+            .px(compact::rem(PRIMARY.inset))
             .py(compact::rem(PRIMARY.end_padding()))
             .occlude()
             .flex()
@@ -285,36 +263,27 @@ impl RenderOnce for CanvasToolbar {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-            .child(shape.background(cx))
+            .child(PRIMARY.background(cx))
             .child(tools)
     }
-}
-
-pub(super) enum PrimarySide {
-    Left,
-    Right,
 }
 
 /// The shared top-attached secondary toolbar, used by each editing context.
 pub(super) fn secondary_bar(
     id: &'static str,
     content: impl IntoElement,
-    primary: Option<PrimarySide>,
+    beside_primary: bool,
     cx: &App,
 ) -> AnyElement {
     div()
         .absolute()
         .top_0()
-        .left(if matches!(primary, Some(PrimarySide::Left)) {
+        .left(if beside_primary {
             compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.)
         } else {
             compact::rem(0.)
         })
-        .right(if matches!(primary, Some(PrimarySide::Right)) {
-            compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.)
-        } else {
-            compact::rem(0.)
-        })
+        .right_0()
         .flex()
         .justify_center()
         .child(

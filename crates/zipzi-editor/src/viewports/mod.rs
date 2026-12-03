@@ -268,12 +268,14 @@ impl ViewportSurface {
             .filter(|binding| binding.kind == self.kind)
     }
     pub(super) fn origin_crosshair_available(&self, owner: &EditorView) -> bool {
-        self.kind == zipzi_editor_core::ViewportKind::Modeling
-            && owner.editor.has_presented_frame(
-                owner
-                    .modeling_frame_for(self.viewport)
-                    .map(|frame| frame.canvas.version),
-            )
+        if self.kind == zipzi_editor_core::ViewportKind::Animation {
+            return owner.animation_frame_for(self.viewport).is_some();
+        }
+        owner.editor.has_presented_frame(
+            owner
+                .modeling_frame_for(self.viewport)
+                .map(|frame| frame.canvas.version),
+        )
     }
     pub(crate) fn command(
         &self,
@@ -299,7 +301,7 @@ impl ViewportSurface {
     pub fn hand_tool(&self, cx: &App) -> bool {
         self.owner.upgrade().is_some_and(|owner| {
             if self.kind == zipzi_editor_core::ViewportKind::Animation {
-                !owner.read(cx).editor.animation_pose_active()
+                false
             } else {
                 benchmark::parameter_overlay::animation_viewport_style()
                     || owner.read(cx).editor.active_tool() == ToolId::Hand
@@ -375,7 +377,7 @@ impl Render for ViewportSurface {
         let mut cursor_feedback = crate::tool_cursors::resolve(crate::tool_cursors::CursorInput {
             overlay: &overlay,
             tool: if self.kind == zipzi_editor_core::ViewportKind::Animation {
-                state.editor.animation_canvas_tool().tool_id()
+                ToolId::Select
             } else {
                 state.editor.active_tool()
             },
@@ -429,6 +431,10 @@ impl Render for ViewportSurface {
             || overlay.constraint_captured;
         let palette = crate::canvas_overlay::Palette::new(cx.theme().is_dark());
         let muted = cx.theme().muted_foreground;
+        let object_menu = self.object_menu.filter(|_| {
+            self.kind != zipzi_editor_core::ViewportKind::Animation
+                || !state.editor.cursor_physics_active()
+        });
         let menu_owner = owner.downgrade();
         let menu_canvas = cx.weak_entity();
         let hover_name = overlay
@@ -570,7 +576,7 @@ impl Render for ViewportSurface {
             // Later popup layers can still occlude the entire region.
             .child(self.input_region.marker())
             .map(|e| {
-                if let Some(handler) = self.object_menu {
+                if let Some(handler) = object_menu {
                     e.context_menu(move |menu, window, cx| {
                         handler(&menu_owner, &menu_canvas, menu, window, cx)
                     })

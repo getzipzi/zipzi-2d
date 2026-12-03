@@ -4,7 +4,7 @@ use crate::picking::{CanvasBone, CanvasSkeleton, distance2, segment_distance2};
 use crate::property::bone;
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::skeleton::{Bone, BoneChannel, BoneRotationBasis, BoneWorld};
+use zipzi_core::skeleton::{Bone, BoneRotationBasis, BoneWorld};
 
 const ROTATION_RING: f32 = 22.;
 const RING_OUTER_RADIUS: f32 = 28.;
@@ -363,16 +363,6 @@ impl BoneHandle {
             Self::Length => &[bone::LENGTH],
             Self::ScaleX => &[bone::SCALE_X],
             Self::ScaleY(_) => &[bone::SCALE_Y],
-        }
-    }
-
-    pub(super) fn channels(self) -> &'static [BoneChannel] {
-        match self {
-            Self::Rotation => &[BoneChannel::Rotation],
-            Self::Joint => &[BoneChannel::X, BoneChannel::Y],
-            Self::Length => &[],
-            Self::ScaleX => &[BoneChannel::ScaleX],
-            Self::ScaleY(_) => &[BoneChannel::ScaleY],
         }
     }
 

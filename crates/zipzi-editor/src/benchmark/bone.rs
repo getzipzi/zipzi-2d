@@ -4,17 +4,12 @@ use std::collections::HashMap;
 use zipzi_core::{Drawable, skeleton::BoneLocal};
 use zipzi_editor_core::{CanvasGestureKind, ObjectKind, ObjectRef, PropertyScope, ViewportPoint};
 
-mod motion;
 mod parameter;
-pub(super) use motion::run_animation;
 pub(super) use parameter::run_parameter_bound;
 
 const TRANSLATE: u64 = 11;
 const ROTATE: u64 = 12;
 const SCALE_X: u64 = 13;
-const ANIM_TRANSLATE: u64 = 17;
-const ANIM_ROTATE: u64 = 18;
-const ANIM_SCALE_X: u64 = 19;
 const KEYFORM_TRANSLATE: u64 = 20;
 const KEYFORM_ROTATE: u64 = 21;
 const KEYFORM_SCALE_X: u64 = 22;
@@ -31,10 +26,6 @@ pub(super) fn parameter_workloads() -> Vec<u64> {
         KEYFORM_SCALE_X,
         PARAM_SLIDER,
     ]
-}
-
-pub(super) fn animation_workloads() -> Vec<u64> {
-    vec![ANIM_TRANSLATE, ANIM_ROTATE, ANIM_SCALE_X]
 }
 
 struct Drag {
@@ -139,15 +130,13 @@ impl Drag {
         let phase = (sample % 40).abs_diff(20) as f32 / 20.;
         let distance = 6. + 12. * phase;
         match self.mode {
-            TRANSLATE | ANIM_TRANSLATE | KEYFORM_TRANSLATE => {
-                self.grip + point(px(distance), px(-distance * 0.5))
-            }
-            ROTATE | ANIM_ROTATE | KEYFORM_ROTATE => {
+            TRANSLATE | KEYFORM_TRANSLATE => self.grip + point(px(distance), px(-distance * 0.5)),
+            ROTATE | KEYFORM_ROTATE => {
                 let (sin, cos) = (0.2 + 0.5 * phase).sin_cos();
                 let radius = self.grip.x - self.origin.x;
                 self.origin + point(radius * cos, radius * sin)
             }
-            SCALE_X | ANIM_SCALE_X | KEYFORM_SCALE_X => {
+            SCALE_X | KEYFORM_SCALE_X => {
                 self.grip + point(px(self.axis[0] * distance), px(self.axis[1] * distance))
             }
             _ => unreachable!(),

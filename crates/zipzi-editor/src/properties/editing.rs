@@ -53,13 +53,6 @@ impl PreviewToken {
         }
     }
 }
-const VERTEX_WEIGHT: PropertySpec = PropertySpec::new(
-    ObjectKind::Mesh,
-    "vertex_weight",
-    "vertex_weight",
-    PropertyType::Float,
-)
-.range(0., 1., 0.001);
 impl PropertyTarget {
     pub(crate) fn motion_object(&self) -> bool {
         self.context == EditingContext::Animation
@@ -208,22 +201,9 @@ impl PropertyTarget {
                     ),
                 );
             }
-            if let zipzi_editor_core::PropertyScope::WeightSelection { .. } = &self.scope {
-                form.fields.insert(
-                    0,
-                    FieldSpec::new(VERTEX_WEIGHT, "editor.model_weights", FieldEditor::Number)
-                        .percent(),
-                );
-            }
             form.navigation = None;
             for field in &mut form.fields {
                 field.binding.keyframed = false;
-                if field.binding.key == VERTEX_WEIGHT.key {
-                    field.binding.readonly = editor
-                        .animation_weight_controls()
-                        .is_none_or(|c| c.selected == 0);
-                    continue;
-                }
                 if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key) {
                     field.binding = field.binding.timeline_preview();
                     field.binding.readonly = editor.selection_field_command(&id, None).is_err();
@@ -337,17 +317,6 @@ impl PropertyTarget {
                     }
                 }
                 if self.motion_object() {
-                    if matches!(
-                        self.scope,
-                        zipzi_editor_core::PropertyScope::WeightSelection { .. }
-                    ) && let Some(controls) = editor.animation_weight_controls()
-                    {
-                        if let Some(weight) = controls.uniform {
-                            values.insert(VERTEX_WEIGHT.key, PropertyValue::Float(weight));
-                        } else if controls.selected > 0 {
-                            values.insert(VERTEX_WEIGHT.key, PropertyValue::OptionalFloat(None));
-                        }
-                    }
                     for field in self
                         .object_definition(editor)
                         .fields()
@@ -378,18 +347,6 @@ impl PropertyTarget {
         }
     }
     pub(crate) fn commit(&self, editor: &mut Editor, patch: PropertyPatch) -> anyhow::Result<()> {
-        if let Some(value) = patch
-            .changes
-            .get(&VERTEX_WEIGHT.key)
-            .and_then(PropertyValue::number)
-        {
-            return editor.set_animation_vertex_weight(
-                self.document,
-                &self.object,
-                &self.scope,
-                value as f32,
-            );
-        }
         if self.motion_object() {
             let command = self.motion_command(editor, &patch.changes)?;
             return editor.execute_timeline(self.document, command);

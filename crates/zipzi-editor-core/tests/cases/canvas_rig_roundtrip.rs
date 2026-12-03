@@ -61,7 +61,7 @@ fn present_animation(
                     .map(|geometry| (geometry, transform)),
             )
         );
-        std::hint::black_box(editor.animation_pose_overlay(identity));
+        std::hint::black_box(editor.animation_object_overlay(identity));
         first.get_or_insert((identity, transform, evaluated.scene.viewport_frame.clone()));
     }
     assert!(
@@ -221,77 +221,35 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let peer = editor.viewport_binding(peer).unwrap();
     editor.set_viewport_zoom(peer, 1.4, None)?;
     let clip = editor.create_timeline_motion(document)?;
-    editor.set_animation_pose_enabled(document, true)?;
     let mut evaluator = AnimationEvaluator::default();
     for (time, degrees) in [(0., 12.), (12. / 30., -20.)] {
         editor.seek_timeline(document, time)?;
         let (identity, _, _) = present_animation(&mut editor, &mut evaluator, &[animation, peer])?;
-        let origin = editor.animation_pose_overlay(identity).bones[1].origin;
-        if let Some(token) = press(&mut editor, animation, origin)?.capture {
-            release(&mut editor, token, origin)?;
-        }
-        let token = press(&mut editor, animation, grip(origin, 0.))?
-            .capture
-            .unwrap();
-        release(&mut editor, token, grip(origin, degrees))?;
-    }
-    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
-    let (identity, transform, frame) =
-        present_animation(&mut editor, &mut evaluator, &[animation, peer])?;
-    let drawable = frame
-        .drawables
-        .iter()
-        .find(|draw| draw.id == mesh_id)
-        .unwrap();
-    let (a, b, c) = (
-        drawable.positions[0],
-        drawable.positions[1],
-        drawable.positions[2],
-    );
-    press(
-        &mut editor,
-        animation,
-        transform.to_viewport(ModelPoint {
-            x: (a.x + b.x + c.x) / 3.,
-            y: (a.y + b.y + c.y) / 3.,
-        }),
-    )?;
-    let grip = editor.animation_pose_overlay(identity).vertices[0].position;
-    #[cfg(feature = "bench-instrumentation")]
-    let capture = zipzi_core::benchmark::Capture::start();
-    let token = press(&mut editor, animation, grip)?.capture.unwrap();
-    let mut input_to_present = Vec::new();
-    for i in 1..=8 {
-        let start = std::time::Instant::now();
-        editor.update_canvas_gesture(
-            token,
-            CanvasInput::Move {
-                point: ViewportPoint {
-                    x: grip.x + i as f32 * 3.,
-                    y: grip.y - 2.,
+        let origin = editor.animation_object_overlay(identity).bones[1].origin;
+        assert!(press(&mut editor, animation, origin)?.capture.is_none());
+        editor.execute_timeline(
+            document,
+            TimelineCommand::WriteValue {
+                channel: TimelineChannelId::Bone {
+                    bone_id: forearm.id.clone(),
+                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
                 },
-                left_down: true,
+                track_id: None,
+                selected_key: None,
+                value: degrees,
             },
         )?;
-        present_animation(&mut editor, &mut evaluator, &[animation, peer])?;
-        input_to_present.push(start.elapsed());
     }
-    #[cfg(feature = "bench-instrumentation")]
-    {
-        let stages = capture.finish();
-        assert_eq!(stages["core.evaluate"].calls, 8);
-        assert_eq!(stages["editor.animation_geometry"].calls, 8);
-        assert_eq!(stages["editor.animation_pose_overlay"].calls, 16);
-        eprintln!("rig canvas two-view input-to-presentation {input_to_present:?}; {stages:?}");
-    }
-    release(
-        &mut editor,
-        token,
-        ViewportPoint {
-            x: grip.x + 26.,
-            y: grip.y - 2.,
-        },
-    )?;
+    let (vertex, influence) = editor.mesh_deform_target(&mesh_id, None).unwrap();
+    let write_vertex = |x| TimelineCommand::WriteMeshDeform {
+        mesh: mesh_id.clone(),
+        vertex,
+        influence,
+        selected_key: None,
+        x: Some(x),
+        y: None,
+    };
+    editor.execute_timeline(document, write_vertex(26.))?;
     let baseline = editor.document().unwrap().skeletal_document();
     let before = baseline.motion(&clip).unwrap();
     let channels = &before.skeletal.as_ref().unwrap().channels;
@@ -365,37 +323,8 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
             entry: None,
         },
     )?;
-    editor.set_animation_canvas_tool(document, AnimationCanvasTool::Select)?;
     editor.seek_timeline(document, 12. / 30.)?;
-    let (identity, transform, frame) = present_animation(&mut editor, &mut evaluator, &[binding])?;
-    let drawable = frame
-        .drawables
-        .iter()
-        .find(|draw| draw.id == mesh_id)
-        .unwrap();
-    let (a, b, c) = (
-        drawable.positions[0],
-        drawable.positions[1],
-        drawable.positions[2],
-    );
-    press(
-        &mut editor,
-        binding,
-        transform.to_viewport(ModelPoint {
-            x: (a.x + b.x + c.x) / 3.,
-            y: (a.y + b.y + c.y) / 3.,
-        }),
-    )?;
-    let grip = editor.animation_pose_overlay(identity).vertices[0].position;
-    let token = press(&mut editor, binding, grip)?.capture.unwrap();
-    release(
-        &mut editor,
-        token,
-        ViewportPoint {
-            x: grip.x + 4.,
-            y: grip.y - 3.,
-        },
-    )?;
+    editor.execute_timeline(document, write_vertex(30.))?;
     let edited = editor.document().unwrap().skeletal_document();
     let keys = &edited
         .motion(&clip)

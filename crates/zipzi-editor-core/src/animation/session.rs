@@ -2,18 +2,6 @@
 use super::*;
 
 impl AnimationSession {
-    pub(crate) fn canvas_object(&self) -> Option<&crate::ObjectRef> {
-        if self.canvas_tool == AnimationCanvasTool::Weights {
-            self.selected_objects
-                .iter()
-                .rev()
-                .find(|o| o.kind == crate::ObjectKind::Mesh)
-                .or_else(|| self.selected_objects.last())
-        } else {
-            self.selected_objects.last()
-        }
-    }
-
     /// Expression selected for the current preview, including an interactive trial.
     pub fn preview_expression(&self) -> Option<&str> {
         match &self.cursor_physics {
@@ -53,7 +41,6 @@ impl AnimationSession {
             edit_time: 0.,
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
-            canvas_tool: AnimationCanvasTool::Select,
             selected_objects: vec![],
             preview_loop: true,
             playback_speed: 1.,

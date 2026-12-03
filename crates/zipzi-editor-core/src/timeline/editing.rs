@@ -844,7 +844,6 @@ impl Editor {
         true
     }
     pub fn cancel_timeline_edit(&mut self) {
-        self.cancel_animation_pose_interaction();
         if let Some(session) = self.active_session_mut() {
             session.cancel_timeline_edit();
         }

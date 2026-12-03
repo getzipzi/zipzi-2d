@@ -11,7 +11,6 @@ impl Editor {
         kind: crate::ControlKind,
     ) -> bool {
         self.viewport_binding_valid(binding)
-            && binding.kind == ViewportKind::Modeling
             && kind != crate::ControlKind::Glue
             && self.active_session().is_some_and(|s| {
                 !s.modeling
@@ -26,15 +25,14 @@ impl Editor {
         kind: crate::ControlKind,
         visible: bool,
     ) {
-        if !self.viewport_binding_valid(binding)
-            || binding.kind != ViewportKind::Modeling
-            || kind == crate::ControlKind::Glue
-        {
+        if !self.viewport_binding_valid(binding) || kind == crate::ControlKind::Glue {
             return;
         }
         self.cancel_gesture_for(binding);
         if let Some(s) = self.active_session_mut() {
-            s.modeling.tools.clear_hover();
+            if binding.kind == ViewportKind::Modeling {
+                s.modeling.tools.clear_hover();
+            }
             if visible {
                 s.modeling
                     .tools
