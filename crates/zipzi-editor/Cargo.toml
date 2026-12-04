@@ -52,7 +52,7 @@ libc = "0.2"
 
 [dev-dependencies]
 zipzi-core = { workspace = true, features = ["bench-instrumentation"] }
-zipzi-observe = { version = "=0.7.0-alpha.1", path = "../zipzi-observe" }
+zipzi-observe = { version = "=0.8.0-alpha.1", path = "../zipzi-observe" }
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 uuid.workspace = true
