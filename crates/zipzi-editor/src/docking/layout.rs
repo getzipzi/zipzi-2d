@@ -1,10 +1,23 @@
 //! Default layouts, restoration, switching and structural validation.
 use super::*;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct LayoutConfig {
     pub workspace: WorkspaceKind,
     pub layout: DockAreaState,
+    /// User-adjusted Timeline item width in unscaled logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline_item_width: Option<f32>,
+}
+
+impl LayoutConfig {
+    fn from_preset(preset: LayoutPreset, workspace: WorkspaceKind, viewport: Size<Pixels>) -> Self {
+        Self {
+            workspace,
+            layout: default_layout(preset, workspace, viewport),
+            timeline_item_width: None,
+        }
+    }
 }
 
 pub(super) fn layout_file(workspace: WorkspaceKind) -> &'static str {
@@ -31,6 +44,18 @@ pub(crate) enum LayoutPreset {
 }
 
 impl LayoutPreset {
+    pub(crate) fn timeline_item_width(self, compact: bool) -> f32 {
+        match self {
+            Self::Live2d | Self::Spine => {
+                if compact {
+                    160.
+                } else {
+                    248.
+                }
+            }
+        }
+    }
+
     fn hierarchy_panel(self) -> PanelKind {
         match self {
             Self::Live2d => PanelKind::Deformers,
@@ -165,8 +190,20 @@ fn default_layout(
 }
 
 impl DockWorkspace {
+    pub(super) fn layout_config(&self, layout: DockAreaState, cx: &App) -> LayoutConfig {
+        LayoutConfig {
+            workspace: self.workspace,
+            layout,
+            timeline_item_width: if self.workspace == WorkspaceKind::Animation {
+                self.timeline.read(cx).saved_item_column_width()
+            } else {
+                None
+            },
+        }
+    }
+
     pub(super) fn reset(&mut self, preset: LayoutPreset, window: &mut Window, cx: &mut App) {
-        let layout = default_layout(preset, self.workspace, window.viewport_size());
+        let layout = LayoutConfig::from_preset(preset, self.workspace, window.viewport_size());
         self.load(layout, window, cx).expect("valid preset layout");
     }
 
@@ -182,34 +219,36 @@ impl DockWorkspace {
         self.reset(preset, window, cx);
         for workspace in WorkspaceKind::ALL {
             let layout = if workspace == self.workspace {
-                self.last_valid.clone()
+                self.layout_config(self.last_valid.clone(), cx)
             } else {
-                default_layout(preset, workspace, window.viewport_size())
+                LayoutConfig::from_preset(preset, workspace, window.viewport_size())
             };
             self.layouts.insert(workspace, layout.clone());
-            self.writer.save(workspace, layout)?;
+            self.writer.save(layout)?;
         }
         Ok(())
     }
 
     fn load(
         &mut self,
-        layout: DockAreaState,
+        config: LayoutConfig,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<()> {
         self.area
-            .update(cx, |area, cx| area.load(layout, window, cx))?;
+            .update(cx, |area, cx| area.load(config.layout, window, cx))?;
         self.last_valid = self.area.read(cx).dump(cx);
+        if self.workspace == WorkspaceKind::Animation {
+            self.timeline.update(cx, |timeline, cx| {
+                timeline.restore_item_column_layout(self.preset, config.timeline_item_width, cx);
+            });
+        }
         Ok(())
     }
 
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
         let saved = if let Some(layout) = self.layouts.get(&self.workspace) {
-            Some(LayoutConfig {
-                workspace: self.workspace,
-                layout: layout.clone(),
-            })
+            Some(layout.clone())
         } else {
             cx.global::<settings::Settings>()
                 .store
@@ -224,7 +263,7 @@ impl DockWorkspace {
             "Layout workspace does not match"
         );
         validate_layout(&saved.layout, self.workspace)?;
-        self.load(saved.layout, window, cx)
+        self.load(saved, window, cx)
     }
 
     pub(super) fn switch(
@@ -245,10 +284,11 @@ impl DockWorkspace {
         } else {
             self.last_valid.clone()
         };
+        let previous = self.layout_config(previous, cx);
         self.layouts.insert(self.workspace, previous.clone());
         // Preserve accepted structure even if switching again before the
         // measurement callback. DockArea::dump supplies valid fallback sizes.
-        let saved = self.writer.save(self.workspace, previous);
+        let saved = self.writer.save(previous);
         self.workspace = workspace;
         self.layout_epoch += 1;
         self.pending_layout_measurement = true;

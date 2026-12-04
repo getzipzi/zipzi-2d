@@ -801,6 +801,7 @@ expression_key_at_start = "表情キーを追加するには、一時停止し�
 more_tools = "タイムラインツール"
 title = "タイムライン"
 search = "チャンネルを検索"
+resize_items = "タイムラインの項目列の幅を調整"
 select_motion = "モーションを選択"
 new_motion = "新規モーション"
 overview = "概要"

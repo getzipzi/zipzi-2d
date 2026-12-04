@@ -62,19 +62,15 @@ impl LayoutWriter {
             error_receiver,
         )
     }
-    pub(super) fn save(
-        &self,
-        workspace: WorkspaceKind,
-        layout: DockAreaState,
-    ) -> anyhow::Result<()> {
+    pub(super) fn save(&self, config: LayoutConfig) -> anyhow::Result<()> {
         #[cfg(test)]
         if let Some(store) = &self.test_store {
-            return store.write(layout_file(workspace), &LayoutConfig { workspace, layout });
+            return store.write(layout_file(config.workspace), &config);
         }
         self.sender
             .as_ref()
             .unwrap()
-            .send(LayoutConfig { workspace, layout })
+            .send(config)
             .map_err(|_| anyhow::anyhow!("Layout persistence worker stopped"))
     }
 }

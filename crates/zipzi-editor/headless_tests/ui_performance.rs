@@ -6,6 +6,7 @@ mod bone_weights;
 mod constraint_workflow;
 mod create_bones;
 mod skinned_mesh;
+mod timeline_item_column;
 
 use super::{setup, setup_with_document};
 use gpui_kit::test::TestWindowExt;

@@ -35,7 +35,13 @@ impl Timeline {
                     cx.stop_propagation();
                 }
             }))
-            .capture_key_down(cx.listener(Self::escape))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
+                    cx.stop_propagation();
+                } else {
+                    this.escape(event, window, cx);
+                }
+            }))
             .capture_action(
                 cx.listener(|this, action: &crate::actions::RunCommand, window, cx| {
                     if !this.allowed(window, cx) {
@@ -205,7 +211,7 @@ impl Render for Timeline {
             }
         });
         let panel_entity = cx.weak_entity();
-        let left_width = (if self.compact { COMPACT_LEFT } else { LEFT }) * self.ui_scale;
+        let left_width = self.item_column.width(self.compact, self.ui_scale);
         let panel = div()
             .id("animation-timeline")
             .test_support()
@@ -240,10 +246,14 @@ impl Render for Timeline {
         let mut panel = self.interactive_frame(panel, cx);
         panel = panel.child(self.input_region.marker());
         let weak = cx.weak_entity();
+        let resizing_items = self.item_column.is_resizing();
         panel = panel.child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
+                    if resizing_items {
+                        window.set_window_cursor_style(CursorStyle::ResizeColumn);
+                    }
                     let pressing = weak.clone();
                     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture
@@ -260,8 +270,11 @@ impl Render for Timeline {
                     let moving = weak.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture {
-                            let _ =
-                                moving.update(cx, |this, cx| this.move_pointer(event, window, cx));
+                            let _ = moving.update(cx, |this, cx| {
+                                if !this.move_item_divider(event, window, cx) {
+                                    this.move_pointer(event, window, cx);
+                                }
+                            });
                         }
                     });
                     let releasing = weak.clone();
@@ -269,8 +282,11 @@ impl Render for Timeline {
                         if phase == DispatchPhase::Capture
                             && matches!(event.button, MouseButton::Left | MouseButton::Middle)
                         {
-                            let _ = releasing
-                                .update(cx, |this, cx| this.release_pointer(event, window, cx));
+                            let _ = releasing.update(cx, |this, cx| {
+                                if !this.release_item_divider(event, window, cx) {
+                                    this.release_pointer(event, window, cx);
+                                }
+                            });
                         }
                     });
                 },
@@ -364,9 +380,7 @@ impl Render for Timeline {
             .h_full()
             .relative()
             .overflow_hidden()
-            .flex_shrink_0()
-            .border_r_1()
-            .border_color(cx.theme().border);
+            .flex_shrink_0();
         let first = (state.scroll as f32 / self.row_height()).floor() as usize;
         let count = (self.body_height / self.row_height()).ceil() as usize + 2;
         let axis_channels = axis::channels(&projection, &state);
@@ -510,6 +524,7 @@ impl Render for Timeline {
                     )
                     .children(curve_popup),
             );
+        let item_column_bounds = self.item_column.bounds.clone();
         let body = div()
             .relative()
             .flex_1()
@@ -518,8 +533,10 @@ impl Render for Timeline {
             .overflow_hidden()
             .child(
                 div()
-                    .w(px(left_width))
-                    .max_w(relative(0.42))
+                    .relative()
+                    .w(left_width)
+                    .max_w(relative(self.item_column.max_share()))
+                    .on_prepaint(move |bounds, _, _| item_column_bounds.set(bounds))
                     .min_w_0()
                     .flex_shrink_0()
                     .flex()
@@ -545,7 +562,8 @@ impl Render for Timeline {
                             .min_h_0()
                             .on_scroll_wheel(cx.listener(Self::wheel))
                             .child(left),
-                    ),
+                    )
+                    .child(self.item_column_divider(cx)),
             )
             .child(graph);
         panel = panel.child(body);

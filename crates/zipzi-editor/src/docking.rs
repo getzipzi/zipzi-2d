@@ -53,7 +53,7 @@ pub struct DockWorkspace {
     pub(crate) preset: LayoutPreset,
     pending_layout_measurement: bool,
     workspace: WorkspaceKind,
-    layouts: HashMap<WorkspaceKind, DockAreaState>,
+    layouts: HashMap<WorkspaceKind, LayoutConfig>,
     layout_epoch: u64,
     writer: LayoutWriter,
     errors: Option<async_channel::Receiver<String>>,
@@ -457,6 +457,7 @@ mod tests {
             &LayoutConfig {
                 workspace: WorkspaceKind::Modeling,
                 layout: edited.clone(),
+                timeline_item_width: None,
             },
         )?;
         assert_eq!(
@@ -471,6 +472,7 @@ mod tests {
             &LayoutConfig {
                 workspace: WorkspaceKind::Modeling,
                 layout: default.clone(),
+                timeline_item_width: None,
             },
         )?;
         assert_eq!(
@@ -532,39 +534,48 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
         let (writer, errors) = super::LayoutWriter::new(store.clone());
-        writer.save(WorkspaceKind::Modeling, layout())?;
-        let mut latest = layout();
-        latest.center.children.remove(0);
-        writer.save(WorkspaceKind::Modeling, latest.clone())?;
-        let animation = DockAreaState {
-            version: Some(5),
-            center: PanelState::new("ModelingViewport"),
-            ..Default::default()
+        let modeling = LayoutConfig {
+            workspace: WorkspaceKind::Modeling,
+            layout: layout(),
+            timeline_item_width: None,
         };
-        writer.save(WorkspaceKind::Animation, animation.clone())?;
-        writer.save(WorkspaceKind::Modeling, latest.clone())?;
+        writer.save(modeling.clone())?;
+        let mut latest = modeling.clone();
+        latest.layout.center.children.remove(0);
+        writer.save(latest.clone())?;
+        let mut animation = LayoutConfig {
+            workspace: WorkspaceKind::Animation,
+            layout: DockAreaState {
+                version: Some(super::layout_version(WorkspaceKind::Animation)),
+                center: PanelState::new("AnimationViewport"),
+                ..Default::default()
+            },
+            timeline_item_width: Some(275.),
+        };
+        writer.save(animation.clone())?;
+        animation.timeline_item_width = Some(325.);
+        writer.save(animation.clone())?;
+        writer.save(latest.clone())?;
         drop(writer);
         assert_eq!(
             store
                 .read::<LayoutConfig>("layout-modeling.json")?
                 .unwrap()
                 .layout,
-            latest
+            latest.layout
         );
         assert!(errors.try_recv().is_err());
-        assert_eq!(
-            store
-                .read::<LayoutConfig>("layout-animation.json")?
-                .unwrap()
-                .layout,
-            animation
-        );
-        assert!(validate_layout(&latest, WorkspaceKind::Animation).is_err());
+        let persisted = store
+            .read::<LayoutConfig>("layout-animation.json")?
+            .unwrap();
+        assert_eq!(persisted.layout, animation.layout);
+        assert_eq!(persisted.timeline_item_width, animation.timeline_item_width);
+        assert!(validate_layout(&latest.layout, WorkspaceKind::Animation).is_err());
 
         let blocked = dir.path().join("not-a-directory");
         std::fs::write(&blocked, "blocked")?;
         let (writer, errors) = super::LayoutWriter::new(ConfigStore::new(blocked));
-        writer.save(WorkspaceKind::Modeling, layout())?;
+        writer.save(modeling)?;
         drop(writer);
         assert!(errors.try_recv().is_ok());
         Ok(())

@@ -141,6 +141,9 @@ impl Timeline {
         }
         self.reconcile_target(window, cx);
         self.discard_stale_interactions(window, cx);
+        if window.has_active_dialog(cx) {
+            self.cancel_item_divider(cx);
+        }
         if window.has_active_dialog(cx)
             && (self.gesture.is_some()
                 || self.number_edit.is_some()
@@ -271,6 +274,7 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> InteractionCancellation {
         let cancellation = InteractionCancellation(self.operation());
+        self.item_column.cancel();
         if let Some(edit) = self.expression_edit.take()
             && let Some(control) = self.expression_inputs.get(&edit.token.object.id)
         {

@@ -7,6 +7,8 @@ mod effects;
 mod expressions;
 mod hints;
 mod input;
+mod item_column;
+pub(crate) use item_column::ItemColumnResized;
 #[cfg(test)]
 pub(crate) use hints::PAN_HINTS;
 pub(crate) use hints::{TimelineCaptureKind, TimelineHints};
@@ -41,10 +43,8 @@ use zipzi_editor_core::{
 };
 
 const ROW: f32 = 24.;
-const LEFT: f32 = 248.;
 const RULER: f32 = 32.;
 const COMPACT_WIDTH: f32 = 780.;
-const COMPACT_LEFT: f32 = 160.;
 
 pub struct Timeline {
     pub(crate) id: zipzi_editor_core::TimelineId,
@@ -68,6 +68,7 @@ pub struct Timeline {
     playback_speed: Option<playback_speed::Control>,
     context: Option<Target>,
     graph: Rc<Cell<Bounds<Pixels>>>,
+    item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
@@ -214,11 +215,15 @@ impl Timeline {
                     cx.notify();
                 }),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
+                    this.cancel_item_divider(cx);
                     if this.seek_token().is_some() {
                         this.deactivate(window, cx);
                     }
                 }),
                 _seek_activation: cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() {
+                        this.cancel_item_divider(cx);
+                    }
                     if !window.is_window_active() && this.seek_token().is_some() {
                         this.deactivate(window, cx);
                     }
@@ -232,6 +237,7 @@ impl Timeline {
                 playback_speed: None,
                 context: None,
                 graph: Rc::new(Cell::new(Bounds::default())),
+                item_column: Default::default(),
                 ruler: Rc::new(Cell::new(Bounds::default())),
                 loop_range: Default::default(),
                 body_height: 180.,

@@ -815,6 +815,7 @@ expression_key_at_start = "Pause and move the playhead to 0 seconds to add an ex
 more_tools = "Timeline tools"
 title = "Timeline"
 search = "Search channels"
+resize_items = "Resize Timeline item column"
 select_motion = "Select Motion"
 new_motion = "New Motion"
 overview = "Overview"

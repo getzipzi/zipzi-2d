@@ -814,6 +814,7 @@ expression_key_at_start = "暂停并将播放头移到 0 秒，即可添加表�
 more_tools = "时间轴工具"
 title = "时间轴"
 search = "搜索通道"
+resize_items = "调整时间轴项目列宽"
 select_motion = "选择动作"
 new_motion = "新建动作"
 overview = "总览"

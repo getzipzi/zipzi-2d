@@ -1,5 +1,6 @@
 //! Editor integration and measured-layout reconciliation.
 use super::*;
+use crate::panels::timeline::ItemColumnResized;
 
 impl EditorView {
     pub(crate) fn switch_workspace(
@@ -100,6 +101,20 @@ impl EditorView {
             self.set_status_message(error.to_string(), cx);
             dock.reset(dock.preset, window, cx);
         }
+        self.ui_subscriptions.push(cx.subscribe(
+            &dock.timeline,
+            |this, _, _: &ItemColumnResized, cx| {
+                let Some(dock) = &this.dock else { return };
+                if dock.workspace == WorkspaceKind::Animation {
+                    // Include the latest accepted dock tree even when the divider
+                    // moves without a DockArea layout event.
+                    let config = dock.layout_config(dock.last_valid.clone(), cx);
+                    if let Err(error) = dock.writer.save(config) {
+                        this.set_edit_error(error.to_string(), cx);
+                    }
+                }
+            },
+        ));
         self.ui_subscriptions.push(cx.subscribe_in(
             &dock.area,
             window,
@@ -172,12 +187,9 @@ impl EditorView {
                     let _ = area.update(cx, |area, cx| area.load(previous, window, cx));
                     return;
                 }
-                dock.last_valid = state.clone();
-                let save_error = dock
-                    .writer
-                    .save(dock.workspace, state)
-                    .err()
-                    .map(|e| e.to_string());
+                let config = dock.layout_config(state.clone(), cx);
+                dock.last_valid = state;
+                let save_error = dock.writer.save(config).err().map(|e| e.to_string());
                 if let Some(error) = save_error {
                     this.set_edit_error(error, cx);
                 } else {
@@ -209,13 +221,10 @@ impl EditorView {
                     dock.pending_layout_measurement = false;
                     return;
                 }
-                dock.last_valid = state.clone();
+                let config = dock.layout_config(state.clone(), cx);
+                dock.last_valid = state;
                 dock.pending_layout_measurement = false;
-                let save_error = dock
-                    .writer
-                    .save(dock.workspace, state)
-                    .err()
-                    .map(|e| e.to_string());
+                let save_error = dock.writer.save(config).err().map(|e| e.to_string());
                 if let Some(error) = save_error {
                     view.set_edit_error(error, cx);
                 }
