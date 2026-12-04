@@ -106,7 +106,9 @@ def main():
             assert (client/relative).read_bytes()==source.read_bytes(),relative
             assert (archived/'client'/relative).read_bytes()==source.read_bytes(),relative
         run('client-wheel',['uv','build','--wheel','--out-dir',output/'wheels',client])
-        run('native-wheel',['uv','build','--wheel','--config-setting','build-args=--profile release --locked','--out-dir',output/'wheels',native])
+        run('native-wheel',['uv','build','--wheel','--config-setting',
+            'build-args=--profile release --locked --compatibility pypi',
+            '--out-dir',output/'wheels',native])
         pure=next((output/'wheels').glob(f'zipzi-{version}-*.whl'))
         extension=next((output/'wheels').glob(f'zipzi_native-{version}-*.whl'))
         with zipfile.ZipFile(pure) as wheel:
