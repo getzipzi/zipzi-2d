@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::keyframe_mark::KeyframeMark;
+use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
 
 impl Timeline {
     pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -10,11 +10,6 @@ impl Timeline {
             .timeline_view()
             .cloned()
             .unwrap_or_default();
-        let preview_mode = owner
-            .read(cx)
-            .editor
-            .animation()
-            .map_or(AnimationPreviewMode::default(), |a| a.preview_mode);
         let looping = owner
             .read(cx)
             .editor
@@ -76,20 +71,6 @@ impl Timeline {
                 state.normalized,
                 allowed && state.mode == TimelineDisplayMode::Curves,
             ),
-            (
-                "timeline-add-event",
-                IconName::MessageSquarePlus,
-                t!("timeline.add_event").into_owned(),
-                false,
-                editable,
-            ),
-            (
-                "timeline-retime",
-                IconName::ArrowLeftRight,
-                t!("timeline.retime").into_owned(),
-                self.retime.open,
-                allowed && owner.read(cx).editor.timeline_projection().is_some(),
-            ),
         ];
         for (id, _, _, _, enabled) in &mut actions {
             if let Some(command) = tool_command(id) {
@@ -101,7 +82,6 @@ impl Timeline {
                         .enabled;
             }
         }
-        let mut edit_buttons = Vec::new();
         let mut view_buttons = Vec::new();
         let mut curve_button = None;
         let mut tools = div()
@@ -125,10 +105,7 @@ impl Timeline {
             let button = compact::header_button(Button::new(id).selected(*selected).when(
                 !matches!(
                     id,
-                    "timeline-previous-frame"
-                        | "timeline-next-frame"
-                        | "timeline-fit"
-                        | "timeline-add-event"
+                    "timeline-previous-frame" | "timeline-next-frame" | "timeline-fit"
                 ),
                 |button| button.toggled(*selected),
             ))
@@ -140,23 +117,12 @@ impl Timeline {
             .on_click(cx.listener(move |this, _, window, cx| this.activate_tool(id, window, cx)));
             if id == "timeline-view" {
                 curve_button = Some(button);
-            } else if matches!(
-                id,
-                "timeline-snap" | "timeline-add-event" | "timeline-retime"
-            ) {
-                edit_buttons.push(button);
             } else {
                 view_buttons.push(button);
             }
         }
         let settings = self.current_curve_settings(cx);
         self.sync_curve_settings(settings.as_ref(), editable, window, cx);
-        tools = tools.child(compact::group(
-            "timeline-edit-tools",
-            t!("timeline.edit_group"),
-            Axis::Horizontal,
-            edit_buttons,
-        ));
         if let Some(curve_button) = curve_button {
             let settings_enabled = editable
                 && settings
@@ -246,11 +212,6 @@ impl Timeline {
                                 t!("timeline.loop_playback"),
                                 "loop",
                             ),
-                            (
-                                "animation-preview-mode",
-                                t!("timeline.preview_effect"),
-                                "preview",
-                            ),
                         ] {
                             let weak = weak.clone();
                             let label = label.into_owned();
@@ -258,11 +219,7 @@ impl Timeline {
                                 PopupMenuItem::element(move |_, _| {
                                     div().id(id).test_support().child(label.clone())
                                 })
-                                .checked(
-                                    (command == "loop" && looping)
-                                        || (command == "preview"
-                                            && preview_mode == AnimationPreviewMode::Result),
-                                )
+                                .checked(command == "loop" && looping)
                                 .disabled(
                                     !allowed
                                         || tool_command(command).is_some_and(|id| {
@@ -304,8 +261,7 @@ impl Timeline {
             return;
         }
         match id {
-            "timeline-retime" => self.toggle_retime_controls(cx),
-            "loop" | "preview" => {
+            "loop" => {
                 _ = self.owner.update(cx, |owner, cx| {
                     let Some(document) = owner.editor.active_id() else {
                         return;
@@ -313,18 +269,9 @@ impl Timeline {
                     let Some(animation) = owner.editor.animation() else {
                         return;
                     };
-                    let result = if id == "loop" {
-                        owner
-                            .editor
-                            .set_animation_preview_loop(document, !animation.preview_loop)
-                    } else {
-                        let mode = if animation.preview_mode == AnimationPreviewMode::Editing {
-                            AnimationPreviewMode::Result
-                        } else {
-                            AnimationPreviewMode::Editing
-                        };
-                        owner.editor.set_animation_preview_mode(document, mode)
-                    };
+                    let result = owner
+                        .editor
+                        .set_animation_preview_loop(document, !animation.preview_loop);
                     owner.animation_anchor = None;
                     owner.complete_edit(result, cx);
                 });
@@ -353,7 +300,6 @@ impl Timeline {
             "timeline-normalized" => {
                 self.change_view(|view| view.normalized = !view.normalized, cx)
             }
-            "timeline-add-event" => self.add_event(window, cx),
             _ => unreachable!(),
         }
         cx.notify();
@@ -370,6 +316,15 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let TimelineRowId::Object(object) = &row.id
+            && matches!(
+                object.kind,
+                zipzi_editor_core::ObjectKind::Expression
+                    | zipzi_editor_core::ObjectKind::ExpressionEntry
+            )
+        {
+            return self.expression_row(row, object, top, window, cx);
+        }
         let id = row.id.clone();
         let related = self.owner.upgrade().is_some_and(|owner| {
             let editor = &owner.read(cx).editor;
@@ -452,6 +407,31 @@ impl Timeline {
                     })),
             );
         }
+        let label = div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_xs()
+            .when(
+                state.mode == TimelineDisplayMode::Curves && selected,
+                |title| title.line_height(compact::rem(12.)),
+            )
+            .when(focused, |title| {
+                title.text_color(drawing::channel_color(
+                    projection,
+                    row.channel.as_ref().unwrap(),
+                ))
+            })
+            .child(name);
+        let label = match &row.id {
+            TimelineRowId::Object(object) => div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(object_reference::prefix(object.kind))
+                .child(label),
+            _ => label,
+        };
         let mut title = div()
             .id(SharedString::from(format!("timeline-label-{:?}", row.id)))
             .test_support()
@@ -528,23 +508,7 @@ impl Timeline {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .text_xs()
-                    .when(
-                        state.mode == TimelineDisplayMode::Curves && selected,
-                        |title| title.line_height(compact::rem(12.)),
-                    )
-                    .when(focused, |title| {
-                        title.text_color(drawing::channel_color(
-                            projection,
-                            row.channel.as_ref().unwrap(),
-                        ))
-                    })
-                    .child(name),
-            );
+            .child(label);
         if state.mode == TimelineDisplayMode::Curves && selected {
             if let Some((min, max)) = row
                 .channel
@@ -633,17 +597,13 @@ impl Timeline {
                     .err()
                     .map(|error| error.to_string());
                 if channel.id.has_scalar_value() {
-                    let head_editable = editor.motion_head_editable();
-                    let presented = (!head_editable)
-                        .then(|| editor.motion_field_value(&channel.id))
-                        .flatten();
-                    let value = presented
-                        .or_else(|| {
-                            projection
-                                .raw_value(&channel.id, row.track_id.as_deref(), time)
-                                .ok()
-                        })
+                    let value = projection
+                        .raw_value(&channel.id, source, time)
                         .unwrap_or(channel.default_value);
+                    let value_blocked = blocked
+                        || editor
+                            .motion_field_command_for_track(&channel.id, source, Some(value))
+                            .is_err();
                     element = element.child(
                         div().w(compact::rem(62.)).flex_shrink_0().child(
                             self.number(
@@ -653,7 +613,7 @@ impl Timeline {
                                     .input_range()
                                     .map(|(a, b)| (a as f64, b as f64))
                                     .unwrap_or((-1e9, 1e9)),
-                                !head_editable || blocked || reason.is_some(),
+                                value_blocked,
                                 window,
                                 cx,
                             ),

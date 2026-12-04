@@ -14,16 +14,7 @@ fn range_playback_wraps_on_the_represented_frame_boundary() -> anyhow::Result<()
     let binding = bind(&mut editor);
     editor.update_timeline_view(document, |view| view.snap = true)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
-    for (frame, value) in [(2., "start"), (3., "end")] {
-        editor.execute_timeline(
-            document,
-            TimelineCommand::Event {
-                id: None,
-                time: frame / 30.,
-                value: value.into(),
-            },
-        )?;
-    }
+    crate::support::add_fixture_events(&mut editor, &[(2. / 30., "start"), (3. / 30., "end")])?;
     editor.set_timeline_loop_range(binding, 2. / 30., 3. / 30.)?;
     editor.toggle_animation()?;
     let mut evaluator = AnimationEvaluator::default();
@@ -168,16 +159,10 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
     let (mut editor, _temp) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
     let binding = bind(&mut editor);
-    for (time, value) in [(24. / 30., "24"), (26. / 30., "26"), (28. / 30., "28")] {
-        editor.execute_timeline(
-            document,
-            TimelineCommand::Event {
-                id: None,
-                time,
-                value: value.into(),
-            },
-        )?;
-    }
+    crate::support::add_fixture_events(
+        &mut editor,
+        &[(24. / 30., "24"), (26. / 30., "26"), (28. / 30., "28")],
+    )?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
     editor.update_timeline_view(document, |view| view.snap = true)?;
     editor.toggle_animation()?;

@@ -314,7 +314,6 @@ fn build_hints(state: &StatusBarState) -> Vec<ShortcutHint> {
             HintAction::SetLoopRange => "status.hint_set_loop_range",
             HintAction::BoxSelect => "status.hint_box_select",
             HintAction::MoveKeys => "status.hint_move_keys",
-            HintAction::RetimeSelection => "status.hint_retime_selection",
             HintAction::AdjustCurve => "status.hint_adjust_curve",
             HintAction::MoveEvent => "status.hint_move_event",
             HintAction::Value => "timeline.value",

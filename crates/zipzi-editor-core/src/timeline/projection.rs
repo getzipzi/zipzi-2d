@@ -799,18 +799,14 @@ impl TimelineProjection {
     }
     pub fn visible_rows(&self, view: &TimelineViewState) -> Vec<TimelineRow> {
         let search = view.search.trim().to_lowercase();
-        let empty = self.tracks.is_empty();
         let matches: HashSet<_> = self
             .channels
             .iter()
             .filter(|channel| channel.id.visible_in(view.mode))
             .filter(|channel| {
-                if !search.is_empty() {
-                    channel.name.to_lowercase().contains(&search)
-                        || channel.runtime_id.to_lowercase().contains(&search)
-                } else {
-                    empty || view.filter == TimelineFilter::All || !channel.tracks.is_empty()
-                }
+                search.is_empty()
+                    || channel.name.to_lowercase().contains(&search)
+                    || channel.runtime_id.to_lowercase().contains(&search)
             })
             .map(|channel| &channel.id)
             .collect();

@@ -445,7 +445,7 @@ fn inspector_value_and_event_text_edits_preserve_subframe_times() -> anyhow::Res
     e.execute_timeline(
         d,
         TimelineCommand::Event {
-            id: Some(id(40)),
+            id: id(40),
             time: f64::from(0.1137_f32),
             value: "Original".into(),
         },
@@ -474,7 +474,7 @@ fn inspector_value_and_event_text_edits_preserve_subframe_times() -> anyhow::Res
     e.execute_timeline(
         d,
         TimelineCommand::Event {
-            id: Some(id(40)),
+            id: id(40),
             time: f64::from(original.events[0].time),
             value: "Renamed".into(),
         },
@@ -495,7 +495,7 @@ fn inspector_value_and_event_text_edits_preserve_subframe_times() -> anyhow::Res
     e.execute_timeline(
         d,
         TimelineCommand::Event {
-            id: Some(id(40)),
+            id: id(40),
             time: 0.24,
             value: "Renamed".into(),
         },

@@ -854,6 +854,33 @@ pub fn publish_host(
 }
 
 #[allow(dead_code)]
+pub fn add_fixture_events(
+    editor: &mut zipzi_editor_core::Editor,
+    events: &[(f32, &str)],
+) -> anyhow::Result<()> {
+    let document = editor.document().unwrap();
+    let session = document.runtime_session_id();
+    let motion = &editor.animation().unwrap().motion.as_ref().unwrap().clip_id;
+    let mut clip = document.motion_definition(motion).unwrap().as_ref().clone();
+    for (time, value) in events {
+        clip.events.push(zipzi_core::document::MotionEvent {
+            id: Uuid::new_v4().to_string(),
+            time: *time,
+            value: (*value).into(),
+            extensions: Default::default(),
+            skeletal: None,
+        });
+    }
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    publish_host(&host, client, session, "Seed fixture events", |commands| {
+        commands.replace_motion(clip)
+    })?;
+    editor.sync_runtime()?;
+    Ok(())
+}
+
+#[allow(dead_code)]
 pub fn import_model3_fixture(
     path: &std::path::Path,
 ) -> anyhow::Result<(
@@ -886,19 +913,21 @@ pub fn transfer_fixture(
 /// Three channels and a cue with frame-aligned timing. The first channel also
 /// drives the fixture's mesh, physics and expressions for preview comparisons.
 #[allow(dead_code)]
-pub fn retiming_document() -> anyhow::Result<(Document, TempDir)> {
+pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
     use std::sync::Arc;
     use zipzi_core::document::{
         MotionClip, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
         MotionTrackTarget,
     };
     let (mut document, assets) = combined_animation_document()?;
-    let path = document.save(&assets.path().join("retiming.zipzi"))?.path;
+    let path = document
+        .save(&assets.path().join("timeline-range.zipzi"))?
+        .path;
     let mut session = open_fixture(&path)?;
     let parameter = session.snapshot().document().parameter_order()[0].clone();
     let mut parameters = vec![parameter];
     let id = || Uuid::new_v4().to_string();
-    publish_fixture(&mut session, "Retime fixture", |edit| {
+    publish_fixture(&mut session, "Timeline range fixture", |edit| {
         for name in ["Eyes", "Body"] {
             let parameter = id();
             insert_fixture_parameter(
@@ -962,7 +991,7 @@ pub fn retiming_document() -> anyhow::Result<(Document, TempDir)> {
             .collect();
         edit.create_motion(MotionClip {
             id: id(),
-            name: "Retime".into(),
+            name: "Range".into(),
             duration: 2.,
             fps: 30.,
             looping: true,

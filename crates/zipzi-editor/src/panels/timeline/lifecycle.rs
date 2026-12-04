@@ -6,7 +6,7 @@ use super::*;
 
 /// The domain operation behind local pointer/number state. This is the common
 /// source for capture validity, reconciliation and delayed cancellation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TimelineOperation {
     Navigation(zipzi_editor_core::TimelineBinding),
     Scrub(zipzi_editor_core::TimelineScrubToken),
@@ -14,19 +14,33 @@ pub(crate) enum TimelineOperation {
         zipzi_editor_core::TimelineBinding,
         TimelineCandidateIdentity,
     ),
+    Expression(
+        zipzi_editor_core::TimelineBinding,
+        zipzi_editor_core::PropertyEditToken,
+        String,
+    ),
 }
 impl TimelineOperation {
-    pub(super) fn binding(self) -> zipzi_editor_core::TimelineBinding {
+    pub(super) fn binding(&self) -> zipzi_editor_core::TimelineBinding {
         match self {
-            Self::Navigation(binding) | Self::Edit(binding, _) => binding,
+            Self::Navigation(binding) | Self::Edit(binding, _) | Self::Expression(binding, ..) => {
+                *binding
+            }
             Self::Scrub(token) => token.binding,
         }
     }
-    pub(crate) fn valid(self, editor: &zipzi_editor_core::Editor) -> bool {
+    pub(crate) fn valid(&self, editor: &zipzi_editor_core::Editor) -> bool {
         match self {
-            Self::Navigation(binding) => editor.timeline_binding_valid(binding),
-            Self::Scrub(token) => editor.timeline_scrub_valid(token),
-            Self::Edit(binding, token) => editor.timeline_edit_owned(binding, token),
+            Self::Navigation(binding) => editor.timeline_binding_valid(*binding),
+            Self::Scrub(token) => editor.timeline_scrub_valid(*token),
+            Self::Edit(binding, token) => editor.timeline_edit_owned(*binding, *token),
+            Self::Expression(binding, token, expression) => {
+                editor.timeline_binding_valid(*binding)
+                    && editor.property_edit_owned(token)
+                    && expressions::at_expression_key(editor)
+                    && editor.animation().and_then(|a| a.preview_expression())
+                        == Some(expression.as_str())
+            }
         }
     }
     fn cancel(self, owner: &mut EditorView) {
@@ -39,6 +53,7 @@ impl TimelineOperation {
             Self::Scrub(token) if owner.editor.cancel_timeline_scrub(token) => {
                 owner.animation_anchor = None;
             }
+            Self::Expression(_, token, _) => owner.editor.cancel_property_edit(&token),
             _ => {}
         }
     }
@@ -49,6 +64,15 @@ impl InteractionCancellation {
         if let Some(operation) = self.0 {
             operation.cancel(owner);
         }
+    }
+
+    fn defer(self, owner: WeakEntity<EditorView>, cx: &mut App) {
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |owner, cx| {
+                self.apply(owner);
+                owner.redraw(cx);
+            });
+        });
     }
 }
 
@@ -117,7 +141,11 @@ impl Timeline {
         }
         self.reconcile_target(window, cx);
         self.discard_stale_interactions(window, cx);
-        if window.has_active_dialog(cx) && (self.gesture.is_some() || self.number_edit.is_some()) {
+        if window.has_active_dialog(cx)
+            && (self.gesture.is_some()
+                || self.number_edit.is_some()
+                || self.expression_edit.is_some())
+        {
             self.cancel(window, cx);
         }
         self.sync_search(window, cx);
@@ -130,7 +158,10 @@ impl Timeline {
             if self.seek_token().is_some() {
                 self.deactivate(window, cx);
             } else {
-                self.cancel_local(window, cx);
+                let cancellation = self.cancel_local(window, cx);
+                if matches!(cancellation.0, Some(TimelineOperation::Expression(..))) {
+                    cancellation.defer(self.owner.clone(), cx);
+                }
             }
             // A commit changes the model revision, but surviving field entities
             // must retain focus (including a field just focused by a blur).
@@ -159,7 +190,6 @@ impl Timeline {
             } else {
                 self.curve_popover = None;
                 self.loop_range.reset();
-                self.retime = Default::default();
                 self.fields.clear();
                 self.range_key = None;
                 self.error = None;
@@ -183,8 +213,11 @@ impl Timeline {
                 .is_some_and(|owner| operation.valid(&owner.read(cx).editor))
         });
         if !valid {
-            let editing_number = self.number_edit.is_some();
-            self.cancel_local(window, cx);
+            let editing_number = self.number_edit.is_some() || self.expression_edit.is_some();
+            let cancellation = self.cancel_local(window, cx);
+            if matches!(cancellation.0, Some(TimelineOperation::Expression(..))) {
+                cancellation.defer(self.owner.clone(), cx);
+            }
             if editing_number {
                 window.focus(&self.focus, cx);
             }
@@ -195,6 +228,13 @@ impl Timeline {
             return Some(TimelineOperation::Scrub(*token));
         }
         let binding = self.context.as_ref()?.binding;
+        if let Some(edit) = &self.expression_edit {
+            return Some(TimelineOperation::Expression(
+                binding,
+                edit.token.clone(),
+                edit.expression.clone(),
+            ));
+        }
         if let Some(token) = self
             .gesture
             .as_ref()
@@ -231,6 +271,13 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> InteractionCancellation {
         let cancellation = InteractionCancellation(self.operation());
+        if let Some(edit) = self.expression_edit.take()
+            && let Some(control) = self.expression_inputs.get(&edit.token.object.id)
+        {
+            control
+                .number
+                .update(cx, |number, cx| number.reset_drag(cx));
+        }
         if let Some(edit) = self.number_edit.take() {
             if let Some(drag) = edit.drag {
                 cx.stop_drag(&drag, window);
@@ -265,18 +312,16 @@ impl Timeline {
         let cancellation = self.cancel_local(window, cx);
         if !matches!(
             cancellation.0,
-            Some(TimelineOperation::Scrub(_) | TimelineOperation::Edit(..))
+            Some(
+                TimelineOperation::Scrub(_)
+                    | TimelineOperation::Edit(..)
+                    | TimelineOperation::Expression(..)
+            )
         ) {
             return;
         }
-        let owner = self.owner.clone();
         // Dock callbacks may run inside an EditorView update. Resolve the owner
         // after it is released, and never cancel a newer gesture or another tab.
-        cx.defer(move |cx| {
-            let _ = owner.update(cx, |owner, cx| {
-                cancellation.apply(owner);
-                owner.redraw(cx);
-            });
-        });
+        cancellation.defer(self.owner.clone(), cx);
     }
 }

@@ -3,12 +3,7 @@ use gpui_kit::component::Icon;
 use zipzi_editor_core::CommandId;
 
 impl Timeline {
-    pub(super) fn toolbar(
-        &mut self,
-        add_channel: Option<AnyElement>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let allowed = self.allowed(window, cx);
         let owner = self.owner.upgrade().unwrap();
         let view = owner.read(cx);
@@ -162,81 +157,6 @@ impl Timeline {
                 })),
             );
         }
-        let weak = self.owner.clone();
-        let preview = (!self.header_tiny).then(|| {
-            compact::header_button(
-                Button::new("animation-preview-mode")
-                    .selected(mode == AnimationPreviewMode::Result),
-            )
-            .icon(if mode == AnimationPreviewMode::Editing {
-                IconName::EyeOff
-            } else {
-                IconName::Eye
-            })
-            .selected(mode == AnimationPreviewMode::Result)
-            .accessibility_label(t!("timeline.preview_effect").into_owned())
-            .tooltip(format!(
-                "{}\n{}",
-                t!("timeline.preview_effect"),
-                t!(if mode == AnimationPreviewMode::Editing {
-                    "timeline.editing_hint"
-                } else {
-                    "timeline.result_hint"
-                })
-            ))
-            .disabled(!allowed || document.is_none())
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = crate::ui::compact::menu(menu);
-                for (id, choice, label) in [
-                    (
-                        "animation-edit-preview",
-                        AnimationPreviewMode::Editing,
-                        t!("timeline.editing_effect"),
-                    ),
-                    (
-                        "animation-result-preview",
-                        AnimationPreviewMode::Result,
-                        t!("timeline.result_effect"),
-                    ),
-                ] {
-                    let label = label.into_owned();
-                    let weak = weak.clone();
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
-                            div().id(id).test_support().child(label.clone())
-                        })
-                        .checked(mode == choice)
-                        .on_click(move |_, window, cx| {
-                            if window.has_active_dialog(cx) {
-                                return;
-                            }
-                            let _ = weak.update(cx, |owner, cx| {
-                                let result = owner
-                                    .editor
-                                    .set_animation_preview_mode(document.unwrap(), choice);
-                                owner.animation_anchor = None;
-                                owner.complete_edit(result, cx);
-                            });
-                        }),
-                    );
-                }
-                let weak = weak.clone();
-                menu.item(
-                    PopupMenuItem::element(|_, _| {
-                        div()
-                            .id("animation-reset")
-                            .test_support()
-                            .child(t!("workspace.reset_preview"))
-                    })
-                    .on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |owner, cx| {
-                            owner.run_command(CommandId::ResetAnimation, window, cx)
-                        });
-                    }),
-                )
-            })
-            .into_any_element()
-        });
         let transport = compact::group(
             "timeline-transport",
             t!("timeline.playback_group"),
@@ -264,7 +184,6 @@ impl Timeline {
             .flex()
             .items_center()
             .gap(compact::rem(6.))
-            .children(add_channel)
             .when(!self.header_compact, |left| {
                 left.child(
                     div()
@@ -290,7 +209,6 @@ impl Timeline {
                         .child(Icon::new(IconName::TriangleAlert).xsmall()),
                 )
             })
-            .children(preview)
             .child(time_display)
             .child(self.render_playback_speed(allowed));
         let center = div()

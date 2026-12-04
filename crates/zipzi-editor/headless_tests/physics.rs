@@ -495,11 +495,22 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
                 .show(PanelKind::AnimationPhysics, None, window, cx);
         });
         window.render_frame(cx);
-        let mut toolbar = window.within("canvas-zoom-toolbar");
+        let toolbar = window.within("canvas-zoom-toolbar");
         assert_eq!(toolbar.find("physics-manual").checked(), Some(false));
-        toolbar.click("physics-bypass", cx);
-        assert_eq!(toolbar.find("physics-bypass").checked(), Some(false));
-        toolbar.click("physics-manual", cx);
+        super::animation::toggle_preview_effect(window, "animation-preview-physics", cx);
+        assert!(
+            harness
+                .view
+                .read(cx)
+                .editor
+                .animation()
+                .unwrap()
+                .preview_effects()
+                .physics
+        );
+        window
+            .within("canvas-zoom-toolbar")
+            .click("physics-manual", cx);
         window.render_frame(cx);
         let mut toolbar = window.within("canvas-zoom-toolbar");
         assert_eq!(toolbar.find("physics-manual").checked(), Some(true));
@@ -576,17 +587,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         assert!(settle.top() >= canvas.top() && settle.top() <= canvas.top() + px(6.));
         window.click("physics-stabilize", cx);
         window.render_frame(cx);
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-bypass", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window
-                .within("canvas-zoom-toolbar")
-                .find("physics-bypass")
-                .checked(),
-            Some(true)
-        );
+        super::animation::toggle_preview_effect(window, "animation-preview-physics", cx);
         harness.view.read_with(cx, |view, _| {
             let animation = view.editor.animation().unwrap();
             assert!(animation.physics_preview.manual);
@@ -600,7 +601,13 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
             .click("physics-manual", cx);
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
-            assert!(!view.editor.animation().unwrap().physics_preview.manual)
+            let animation = view.editor.animation().unwrap();
+            assert!(!animation.physics_preview.manual);
+            assert!(!animation.preview_effects().is_enabled());
+            assert_eq!(
+                animation.preview_mode,
+                zipzi_editor_core::AnimationPreviewMode::Editing
+            );
         });
     })
     .unwrap();

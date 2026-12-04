@@ -1866,9 +1866,7 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn constraint_workflow_adds_timeline_channel_from_toolbar_and_locates_modeling(
-    cx: &mut TestAppContext,
-) {
+fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut TestAppContext) {
     let (h, _, _) = arm(cx, true);
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
@@ -1878,35 +1876,48 @@ fn constraint_workflow_adds_timeline_channel_from_toolbar_and_locates_modeling(
                 .set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)
                 .unwrap();
             v.editor.create_timeline_motion(doc).unwrap();
+            let model = v.editor.document().unwrap().skeletal_document();
+            let id = &model.skeletal_constraint_order()[0];
+            v.editor
+                .select_workspace_objects(doc, vec![ObjectRef::new(ObjectKind::RigConstraint, id)])
+                .unwrap();
             v.redraw(cx);
         });
         w.render_frame(cx);
     })
     .unwrap();
     show(&h, PanelKind::AnimationTimeline, cx);
+    super::super::properties::show(&h, "motion-key-mix", cx);
     cx.update_window(h.window, |_, w, cx| {
         let header = w.find("timeline-header").bounds();
         let toolbar = w.find("timeline-toolbar").bounds();
         assert!(toolbar.right() <= header.right() + px(1.));
-        w.click("timeline-add-constraint-channel", cx);
-        w.within("popup-menu").hover(0usize, cx);
-        w.within("submenu").within("popup-menu").click(0usize, cx);
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .timeline_projection()
-                .unwrap()
+        assert!(w.try_find("timeline-add-constraint-channel").is_none());
+        w.click("motion-key-mix", cx);
+        w.render_frame(cx);
+        let position = {
+            let view = h.view.read(cx);
+            let projection = view.editor.timeline_projection().unwrap();
+            let track = projection
                 .tracks
                 .values()
-                .any(|t| matches!(
-                    t.channel,
-                    zipzi_editor_core::TimelineChannelId::Constraint {
-                        channel: zipzi_core::skeleton::ConstraintChannel::Mix,
-                        ..
-                    }
-                ))
-        );
+                .find(|t| {
+                    matches!(
+                        t.channel,
+                        zipzi_editor_core::TimelineChannelId::Constraint {
+                            channel: zipzi_core::skeleton::ConstraintChannel::Mix,
+                            ..
+                        }
+                    )
+                })
+                .unwrap();
+            let timeline = view.dock.as_ref().unwrap().timeline.read(cx);
+            timeline.key_position(&track.keys[0].reference).unwrap()
+        };
+        let position = position + point(px(2.), px(0.));
+        press(w, position, cx);
+        release(w, position, cx);
+        w.render_frame(cx);
     })
     .unwrap();
     show(&h, PanelKind::Properties, cx);

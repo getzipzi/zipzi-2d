@@ -470,15 +470,13 @@ fn side_dock_keeps_graph_and_tools_accessible(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.find("timeline-graph").bounds().size.width >= px(150.));
         assert!(window.find("timeline-graph").bounds().size.height >= px(50.));
-        if window.try_find("animation-preview-mode").is_none() {
-            window.click("timeline-more", cx);
-            window.render_frame(cx);
-            assert!(window.find("animation-preview-mode").visible());
-            window.press("escape", cx);
-            window.render_frame(cx);
-        } else {
-            assert!(window.find("animation-preview-mode").visible());
-        }
+        assert!(
+            window
+                .within("canvas-zoom-toolbar")
+                .find("animation-preview-effects")
+                .visible()
+        );
+        assert!(window.try_find("animation-preview-mode").is_none());
         assert!(window.find("timeline-more").visible());
         assert!(window.try_find("timeline-inspector").is_none());
     })
@@ -683,7 +681,7 @@ fn shared_header_preserves_control_focus_without_an_implicit_timeline_target(
         for _ in 0..64 {
             window.focus_next(cx);
             window.render_frame(cx);
-            if window.find("animation-preview-mode").focused() == Some(true) {
+            if window.find("animation-preview-loop").focused() == Some(true) {
                 found = true;
                 break;
             }
@@ -692,12 +690,12 @@ fn shared_header_preserves_control_focus_without_an_implicit_timeline_target(
             found,
             "transport remains reachable by keyboard in the shared header"
         );
-        window.hover("animation-preview-mode", cx);
+        window.hover("animation-preview-loop", cx);
         let before = harness.view.read(cx).editor.animation().unwrap().edit_time;
         window.press("right", cx);
         let after = harness.view.read(cx).editor.animation().unwrap().edit_time;
         assert_eq!(after, before);
-        assert_eq!(window.find("animation-preview-mode").focused(), Some(true));
+        assert_eq!(window.find("animation-preview-loop").focused(), Some(true));
     })
     .unwrap();
 }

@@ -69,7 +69,9 @@ fn hiding_animation_during_evaluation_reissues_content_when_shown(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn preview_modes_and_preview_loop_are_session_controls(cx: &mut TestAppContext) {
+fn viewport_preview_effects_are_independent_session_controls(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{AnimationPreviewEffects, AnimationPreviewMode};
+    cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
@@ -112,31 +114,37 @@ fn preview_modes_and_preview_loop_are_session_controls(cx: &mut TestAppContext) 
                 .unwrap()
                 .preview_loop
         );
-        window.render_frame(cx);
-        window.click("animation-preview-mode", cx);
-        window.render_frame(cx);
-        window.click("animation-result-preview", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .animation()
-                .unwrap()
-                .preview_mode,
-            zipzi_editor_core::AnimationPreviewMode::Result
-        );
+        assert!(window.try_find("animation-preview-mode").is_none());
     })
     .unwrap();
-    cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("animation-preview-mode", cx);
-        window.render_frame(cx);
-        window.click("animation-edit-preview", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    for (id, expressions, motion_fades, physics) in [
+        ("animation-preview-physics", true, true, false),
+        ("animation-preview-expressions", false, true, false),
+        ("animation-preview-motion-fades", false, false, false),
+        ("animation-preview-physics", false, false, true),
+        ("animation-preview-expressions", true, false, true),
+    ] {
+        cx.run_until_parked();
+        cx.update_window(harness.window, |_, window, cx| {
+            toggle_preview_effect(window, id, cx);
+            let state = harness.view.read(cx).editor.animation().unwrap();
+            assert_eq!(
+                state.preview_effects(),
+                AnimationPreviewEffects {
+                    expressions,
+                    motion_fades,
+                    physics
+                }
+            );
+            let mode = if expressions || motion_fades || physics {
+                AnimationPreviewMode::Result
+            } else {
+                AnimationPreviewMode::Editing
+            };
+            assert_eq!(state.preview_mode, mode);
+        })
+        .unwrap();
+    }
     cx.run_until_parked();
     cx.update_window(harness.window, |_, window, cx| {
         assert_eq!(window.find("animation-preview-loop").checked(), Some(false));
@@ -375,7 +383,7 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
         window.click(("animation-motion", 0usize), cx);
         super::animation::click_expression(window, 0, cx);
         window.render_frame(cx);
-        window.click("animation-preview-mode", cx);
+        window.click("animation-preview-effects", cx);
         window.render_frame(cx);
         window.click("animation-reset", cx);
         let animation = harness.view.read(cx).editor.animation().unwrap();
@@ -974,6 +982,20 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
 }
 
 // Timeline reduces the resource pane's height; center a resource before clicking.
+pub(super) fn toggle_preview_effect(
+    window: &mut gpui_kit::Window,
+    id: &'static str,
+    cx: &mut gpui_kit::App,
+) {
+    window.render_frame(cx);
+    window
+        .within("canvas-zoom-toolbar")
+        .click("animation-preview-effects", cx);
+    window.render_frame(cx);
+    window.click(id, cx);
+    window.render_frame(cx);
+}
+
 pub(super) fn click_expression(
     window: &mut gpui_kit::Window,
     index: usize,

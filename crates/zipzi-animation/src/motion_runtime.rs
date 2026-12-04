@@ -3,8 +3,8 @@ use crate::eye_blink::AutoEyeBlink;
 use crate::motion_tracks::apply_motion_tracks;
 use crate::parameter_values::{copy_values, set_value};
 use crate::{
-    sample_motion_curve, AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition,
-    MotionSnapshot,
+    AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
+    sample_motion_curve,
 };
 use std::collections::BTreeMap;
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
@@ -237,6 +237,7 @@ impl MotionRuntime {
         curves: &BTreeMap<String, CompiledCurve>,
         time: f32,
         apply_skeletal_resets: bool,
+        fades_enabled: bool,
         snapshot: &mut MotionSnapshot,
     ) -> Result<(), AnimationError> {
         // Bound event expansion before mutating state. Empty-event loops can
@@ -280,7 +281,7 @@ impl MotionRuntime {
             && self.activations[self.next_activation].time <= time
         {
             for old in &mut self.playing {
-                let fade_out = old.fades.1;
+                let fade_out = if fades_enabled { old.fades.1 } else { 0. };
                 old.end_time = Some(
                     old.end_time
                         .map_or(time + fade_out, |end| end.min(time + fade_out)),
@@ -310,11 +311,7 @@ impl MotionRuntime {
             let offset = if clip.looping && elapsed > cycle {
                 let remainder = elapsed % cycle;
                 // Framework samples the end of a cycle at exact multiples.
-                if remainder == 0.0 {
-                    cycle
-                } else {
-                    remainder
-                }
+                if remainder == 0.0 { cycle } else { remainder }
             } else {
                 elapsed
             };
@@ -330,13 +327,13 @@ impl MotionRuntime {
                 loop_index: playing.loop_index.saturating_add(completed),
                 cycle_origin: time - offset,
             });
-            let in_weight = if fade_in <= 0.0 {
+            let in_weight = if !fades_enabled || fade_in <= 0.0 {
                 1.0
             } else {
                 ease((time - playing.fade_in_start) / fade_in)
             };
             let out_weight = match playing.end_time {
-                Some(end) if fade_out > 0.0 => ease((end - time) / fade_out),
+                Some(end) if fades_enabled && fade_out > 0.0 => ease((end - time) / fade_out),
                 _ => 1.0,
             };
             let weight = in_weight * out_weight;
@@ -347,6 +344,9 @@ impl MotionRuntime {
                 |track| sample_track(track, &curves[&track.id], offset, clip),
                 weight,
                 |track| {
+                    if !fades_enabled {
+                        return 1.0;
+                    }
                     let in_weight = match track.fade_in {
                         Some(fade) if fade > 0.0 => ease((time - playing.fade_in_start) / fade),
                         Some(_) => 1.0,

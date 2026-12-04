@@ -266,6 +266,7 @@ fn model(
                 capture_pose: false,
                 capture_meshes: false,
                 physics: Default::default(),
+                motion_fades: request.motion_fades,
                 eye_blink_seed: None,
                 identity: request.identity,
                 source: request.source.clone(),

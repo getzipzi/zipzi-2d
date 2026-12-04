@@ -20,7 +20,6 @@ pub enum HintAction {
     SetLoopRange,
     BoxSelect,
     MoveKeys,
-    RetimeSelection,
     AdjustCurve,
     MoveEvent,
     Value,

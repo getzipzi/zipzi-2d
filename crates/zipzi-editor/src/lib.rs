@@ -404,13 +404,15 @@ impl EditorView {
     fn notify_animation(&self, cx: &mut Context<Self>) {
         self.notify_canvas(cx);
         if let Some(dock) = &self.dock {
-            // A paused raw candidate is already shown by the editing controls.
-            // Adopting its canvas texture does not change the Timeline UI.
-            let editing_candidate = self.editor.timeline_edit().is_some()
+            // Timeline controls already show the pending motion values.
+            let timeline_candidate = self.editor.timeline_edit().is_some()
+                && self
+                    .editor
+                    .animation()
+                    .is_some_and(|a| !a.playing && a.error.is_none());
+            let editing_candidate = timeline_candidate
                 && self.editor.animation().is_some_and(|a| {
-                    !a.playing
-                        && a.error.is_none()
-                        && a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
+                    a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
                 });
             if !editing_candidate && dock.displayed(zipzi_editor_core::PanelKind::Parameters, cx) {
                 App::notify(cx, dock.parameters.entity_id());
@@ -434,7 +436,7 @@ impl EditorView {
             {
                 App::notify(cx, dock.properties.entity_id());
             }
-            if !editing_candidate {
+            if !timeline_candidate {
                 App::notify(cx, dock.timeline.entity_id());
             }
             if dock.displayed(zipzi_editor_core::PanelKind::Properties, cx)

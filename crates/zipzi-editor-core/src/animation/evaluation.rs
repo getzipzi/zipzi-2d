@@ -1,6 +1,129 @@
 //! Background-owned SDK evaluation and completed-pose reuse.
 use super::*;
 
+fn expression_activations(
+    expressions: &[ExpressionTrigger],
+) -> impl Iterator<Item = (&str, f32, ExpressionTransition)> {
+    expressions.iter().map(|trigger| {
+        (
+            trigger.expression_id.as_str(),
+            trigger.time,
+            trigger.transition,
+        )
+    })
+}
+
+fn result_preview(
+    document: &zipzi_core::state::DocumentState,
+    motion: Option<&MotionSelection>,
+    expressions: &[ExpressionTrigger],
+    physics: &crate::PhysicsPreviewSettings,
+    motion_fades: bool,
+    eye_blink_seed: Option<u32>,
+) -> Result<MotionPreview> {
+    let mut preview = match eye_blink_seed {
+        Some(seed) => MotionPreview::interactive(document, seed),
+        None => MotionPreview::new(document),
+    };
+    preview.set_physics_enabled(!physics.bypass);
+    preview.set_motion_fades_enabled(motion_fades);
+    for (id, value) in &physics.baseline {
+        preview.set_base_parameter(id, *value)?;
+    }
+    preview.set_physics_stabilized_start(physics.stabilized);
+    if let Some(motion) = motion.filter(|_| !physics.manual) {
+        if let Some(id) = &motion.entry {
+            ensure!(
+                document
+                    .motion_registration(id)
+                    .is_some_and(|(_, entry)| entry.clip_id == motion.clip_id),
+                "Motion registration changed"
+            );
+            preview.schedule_motion_registration(id, 0.)?;
+        } else {
+            preview.schedule_motion(&motion.clip_id, 0.)?;
+        }
+    }
+    if !physics.manual || eye_blink_seed.is_some() {
+        preview
+            .replace_expression_schedule_with_transitions(expression_activations(expressions))?;
+    }
+    for input in &physics.inputs {
+        input.schedule(&mut preview)?;
+    }
+    Ok(preview)
+}
+
+/// Inputs for sampling the same parameter results as the animation viewport,
+/// without evaluating drawable geometry or changing the playback clock.
+pub struct TimelineEffectsSource {
+    document: zipzi_core::state::DocumentState,
+    motion: MotionSelection,
+    expressions: Vec<ExpressionTrigger>,
+    physics: crate::PhysicsPreviewSettings,
+    motion_fades: bool,
+    loop_index: u64,
+}
+
+impl TimelineEffectsSource {
+    pub fn sample(
+        self,
+        local_times: impl IntoIterator<Item = f32>,
+        mut running: impl FnMut() -> bool,
+        mut record: impl FnMut(f32, &MotionSnapshot),
+    ) -> Result<()> {
+        let clip = self
+            .document
+            .motion(&self.motion.clip_id)
+            .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
+        let mut preview = result_preview(
+            &self.document,
+            Some(&self.motion),
+            &self.expressions,
+            &self.physics,
+            self.motion_fades,
+            None,
+        )?;
+        let loop_index = if clip.looping { self.loop_index } else { 0 };
+        for local in local_times {
+            let time = zipzi_animation::canonical_motion_seek_time(clip, loop_index, local)?;
+            let frame = preview.advance_to_with_progress(time, |_, _| running())?;
+            record(local, frame);
+        }
+        Ok(())
+    }
+}
+
+impl Editor {
+    pub fn timeline_effects_source(&self) -> Option<TimelineEffectsSource> {
+        let animation = self.animation()?;
+        if animation.preview_mode != AnimationPreviewMode::Result
+            || animation.physics_preview.manual
+        {
+            return None;
+        }
+        let document = animation
+            .source
+            .as_ref()
+            .map(|source| source.evaluation_snapshot().document().clone())
+            .or_else(|| self.document().map(Document::skeletal_document))?;
+        Some(TimelineEffectsSource {
+            document,
+            motion: animation.motion.clone()?,
+            expressions: if animation.expressions_enabled {
+                animation.expression_schedule().to_vec()
+            } else {
+                vec![]
+            },
+            physics: animation.physics_preview.clone(),
+            motion_fades: animation.motion_fades_enabled,
+            loop_index: animation
+                .result_playback_position()
+                .map_or(0, |position| position.loop_index),
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct AnimationEvaluated {
     pub identity: AnimationIdentity,
@@ -44,6 +167,7 @@ pub struct AnimationEvaluator {
     mesh_geometry: Option<Arc<crate::CanvasScene>>,
     completed: Option<(AnimationRequest, AnimationEvaluated)>,
     physics: crate::PhysicsPreviewSettings,
+    motion_fades: bool,
     eye_blink_seed: Option<u32>,
 }
 impl AnimationEvaluator {
@@ -192,6 +316,7 @@ impl AnimationEvaluator {
                 && previous.document == id.document
                 && self.motion == request.motion
                 && self.physics.manual == request.physics.manual
+                && self.motion_fades == request.motion_fades
                 && self.eye_blink_seed == request.eye_blink_seed
                 && self.physics.bypass == request.physics.bypass
                 && self.physics.baseline == request.physics.baseline
@@ -230,47 +355,17 @@ impl AnimationEvaluator {
                     .retarget_interactive_physics(request.source.document(), id.time)?;
             }
         }
-        let expressions = || {
-            request.expressions.iter().map(|trigger| {
-                (
-                    trigger.expression_id.as_str(),
-                    trigger.time,
-                    trigger.transition,
-                )
-            })
-        };
         let apply_expressions = !request.physics.manual || request.eye_blink_seed.is_some();
         if !reusable {
             let document = request.source.evaluation_snapshot().document();
-            let mut preview = match request.eye_blink_seed {
-                Some(seed) => MotionPreview::interactive(document, seed),
-                None => MotionPreview::new(document),
-            };
-            preview.set_physics_enabled(!request.physics.bypass);
-            for (id, value) in &request.physics.baseline {
-                preview.set_base_parameter(id, *value)?;
-            }
-            preview.set_physics_stabilized_start(request.physics.stabilized);
-            if let Some(motion) = &request.motion.as_ref().filter(|_| !request.physics.manual) {
-                if let Some(id) = &motion.entry {
-                    ensure!(
-                        document
-                            .motion_registration(id)
-                            .is_some_and(|(_, e)| e.clip_id == motion.clip_id),
-                        "Motion registration changed"
-                    );
-                    preview.schedule_motion_registration(id, 0.)?;
-                } else {
-                    preview.schedule_motion(&motion.clip_id, 0.)?;
-                }
-            }
-            if apply_expressions {
-                preview.replace_expression_schedule_with_transitions(expressions())?;
-            }
-            for input in &request.physics.inputs {
-                input.schedule(&mut preview)?;
-            }
-            self.preview = Some(preview);
+            self.preview = Some(result_preview(
+                document,
+                request.motion.as_ref(),
+                &request.expressions,
+                &request.physics,
+                request.motion_fades,
+                request.eye_blink_seed,
+            )?);
             self.motion.clone_from(&request.motion);
         } else if apply_expressions
             && self
@@ -280,7 +375,9 @@ impl AnimationEvaluator {
             self.preview
                 .as_mut()
                 .unwrap()
-                .replace_expression_schedule_with_transitions(expressions())?;
+                .replace_expression_schedule_with_transitions(expression_activations(
+                    &request.expressions,
+                ))?;
         }
         if reusable && request.physics.manual {
             let preview = self.preview.as_mut().unwrap();
@@ -289,6 +386,7 @@ impl AnimationEvaluator {
             }
         }
         self.physics = request.physics.clone();
+        self.motion_fades = request.motion_fades;
         self.eye_blink_seed = request.eye_blink_seed;
         self.identity = Some(id);
         self.source = Some(request.source.clone());

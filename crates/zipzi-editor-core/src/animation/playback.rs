@@ -2,6 +2,41 @@
 use super::*;
 
 impl Editor {
+    pub fn set_animation_preview_effects(
+        &mut self,
+        document: DocumentId,
+        effects: AnimationPreviewEffects,
+    ) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        let animation = self.animation().unwrap();
+        if animation.preview_effects() == effects {
+            return Ok(());
+        }
+        let manual = animation.physics_preview.manual;
+        let mode_changed = if manual {
+            false
+        } else {
+            self.cancel_timeline_edit();
+            self.apply_animation_preview_mode(if effects.is_enabled() {
+                AnimationPreviewMode::Result
+            } else {
+                AnimationPreviewMode::Editing
+            })?
+        };
+        let animation = &mut self.active_session_mut().unwrap().animation.playback;
+        if !manual || animation.cursor_physics.is_some() {
+            animation.expressions_enabled = effects.expressions;
+        }
+        if !manual {
+            animation.motion_fades_enabled = effects.motion_fades;
+        }
+        animation.physics_preview.bypass = !effects.physics;
+        if !mode_changed {
+            animation.rebuild();
+        }
+        Ok(())
+    }
+
     pub fn set_animation_preview_mode(
         &mut self,
         document: DocumentId,
@@ -10,10 +45,18 @@ impl Editor {
         self.ensure_animation_target(document)?;
         self.set_physics_manual(document, false)?;
         self.cancel_timeline_edit();
+        self.apply_animation_preview_mode(mode)?;
+        Ok(())
+    }
+
+    pub(crate) fn apply_animation_preview_mode(
+        &mut self,
+        mode: AnimationPreviewMode,
+    ) -> Result<bool> {
         let session = self.active_session_mut().unwrap();
         let animation = &mut session.animation.playback;
         if animation.preview_mode == mode {
-            return Ok(());
+            return Ok(false);
         }
         let local = animation.edit_time;
         let time = if mode == AnimationPreviewMode::Result {
@@ -42,7 +85,7 @@ impl Editor {
         animation.time = time;
         animation.rebuild();
         animation.source = None;
-        Ok(())
+        Ok(true)
     }
     pub fn set_animation_preview_loop(
         &mut self,
@@ -667,6 +710,7 @@ impl Editor {
             capture_pose: true,
             capture_meshes: true,
             physics: animation.physics_preview.clone(),
+            motion_fades: animation.motion_fades_enabled,
             eye_blink_seed: animation
                 .cursor_physics
                 .as_ref()
@@ -674,7 +718,11 @@ impl Editor {
             identity,
             source,
             motion: animation.motion.clone(),
-            expressions: animation.expression_schedule().to_vec(),
+            expressions: if animation.expressions_enabled {
+                animation.expression_schedule().to_vec()
+            } else {
+                vec![]
+            },
         })
     }
 }

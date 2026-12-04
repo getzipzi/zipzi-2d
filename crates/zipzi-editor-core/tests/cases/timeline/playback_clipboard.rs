@@ -232,14 +232,7 @@ fn event_order_is_stable_and_invalid_edit_keeps_last_legal_candidate() -> anyhow
             .collect::<Vec<_>>(),
         vec!["B", "A"]
     );
-    e.execute_timeline(
-        d,
-        TimelineCommand::Event {
-            id: None,
-            time: 0.5,
-            value: "C".into(),
-        },
-    )?;
+    crate::support::add_fixture_events(&mut e, &[(0.5, "C")])?;
     let events = &e
         .document()
         .unwrap()
@@ -258,7 +251,7 @@ fn event_order_is_stable_and_invalid_edit_keeps_last_legal_candidate() -> anyhow
         d,
         e.timeline_edit().unwrap().identity,
         TimelineCommand::Event {
-            id: Some(id(40)),
+            id: id(40),
             time: 0.7,
             value: "B2".into(),
         },
@@ -269,7 +262,7 @@ fn event_order_is_stable_and_invalid_edit_keeps_last_legal_candidate() -> anyhow
             d,
             e.timeline_edit().unwrap().identity,
             TimelineCommand::Event {
-                id: Some(id(40)),
+                id: id(40),
                 time: 3.,
                 value: "Bad".into()
             }

@@ -19,6 +19,7 @@ pub(crate) struct PoseDrag {
     press: ViewportPoint,
     drag: Option<BoneDrag>,
     target: PoseTarget,
+    restore_result_preview: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -258,6 +259,7 @@ impl Editor {
             handle,
             drag,
             target,
+            restore_result_preview: false,
         });
         Ok(ViewportInputUpdate {
             model_changed: false,
@@ -415,6 +417,7 @@ impl PoseDrag {
                 self.owner.binding.document,
                 AnimationPreviewMode::Editing,
             )?;
+            self.restore_result_preview = true;
             if press.local_time != *time {
                 editor.seek_timeline(self.owner.binding.document, *time)?;
             }
@@ -511,9 +514,19 @@ impl PoseDrag {
                 editor.cancel_property_edit(&token);
                 true
             }
-            PoseTarget::Animation { draft, .. } => draft.take().is_some_and(|token| {
-                editor.cancel_timeline_edit_for(self.owner.binding.document, token)
-            }),
+            PoseTarget::Animation { draft, .. } => {
+                let document = self.owner.binding.document;
+                let changed = draft
+                    .take()
+                    .is_some_and(|token| editor.cancel_timeline_edit_for(document, token));
+                if std::mem::take(&mut self.restore_result_preview) {
+                    let _ =
+                        editor.set_animation_preview_mode(document, AnimationPreviewMode::Result);
+                    true
+                } else {
+                    changed
+                }
+            }
         }
     }
 }

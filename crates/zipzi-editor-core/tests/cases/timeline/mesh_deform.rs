@@ -64,7 +64,6 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
             .tracks
             .is_empty()
     );
-    editor.update_timeline_view(document, |view| view.filter = TimelineFilter::All)?;
     assert!(!editor.timeline_rows().unwrap().iter().any(|r| r.id == row));
     let parameter_key = |value| TimelineCommand::WriteValue {
         channel: TimelineChannelId::Parameter(parameter.clone()),

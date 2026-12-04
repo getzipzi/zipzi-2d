@@ -9,13 +9,11 @@ use crate::ui::slide_number_input::{
 pub(super) enum Field {
     RowValue(TimelineRowId),
     FrameStep,
-    RetimeDuration,
 }
 impl Field {
     fn label(&self) -> String {
         t!(match self {
             Self::FrameStep => "timeline.frame_step_n",
-            Self::RetimeDuration => "timeline.retime_target",
             _ => "timeline.value",
         })
         .into_owned()
@@ -44,7 +42,7 @@ impl Field {
     pub(super) fn exists(&self, projection: &TimelineProjection) -> bool {
         match self {
             Self::RowValue(id) => projection.rows.iter().any(|row| &row.id == id),
-            Self::FrameStep | Self::RetimeDuration => true,
+            Self::FrameStep => true,
         }
     }
 }
@@ -61,50 +59,4 @@ pub(super) struct NumberEdit {
     command: TimelineCommand,
     pub sliding: bool,
     pub drag: Option<gpui_kit::ActiveDragToken>,
-}
-impl Timeline {
-    pub(super) fn add_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(owner) = self.owner.upgrade() else {
-            return;
-        };
-        let time = owner
-            .read(cx)
-            .editor
-            .animation()
-            .map_or(0., |a| a.edit_time as f64);
-        let before = owner
-            .read(cx)
-            .editor
-            .timeline_projection()
-            .map(|p| p.events.iter().map(|e| e.id.clone()).collect::<Vec<_>>())
-            .unwrap_or_default();
-        self.execute(
-            TimelineCommand::Event {
-                id: None,
-                time,
-                value: String::new(),
-            },
-            window,
-            cx,
-        );
-        let added = owner.read(cx).editor.timeline_projection().and_then(|p| {
-            p.events
-                .iter()
-                .find(|e| !before.contains(&e.id))
-                .map(|e| e.id.clone())
-        });
-        if let Some(id) = added {
-            self.change_view(
-                move |view| {
-                    view.keys.clear();
-                    view.events.clear();
-                    view.events.insert(id);
-                    view.channels.clear();
-                    view.channels.insert(TimelineRowId::Events);
-                    view.reveal_row = Some(TimelineRowId::Events);
-                },
-                cx,
-            );
-        }
-    }
 }

@@ -66,6 +66,7 @@ pub struct AnimationRequest {
     pub capture_pose: bool,
     pub capture_meshes: bool,
     pub physics: crate::PhysicsPreviewSettings,
+    pub motion_fades: bool,
     pub eye_blink_seed: Option<u32>,
     pub identity: AnimationIdentity,
     pub source: Arc<AnimationSource>,
@@ -90,6 +91,7 @@ impl AnimationRequest {
             && self.motion == other.motion
             && self.expressions == other.expressions
             && self.physics == other.physics
+            && self.motion_fades == other.motion_fades
             && self.eye_blink_seed == other.eye_blink_seed
     }
 }

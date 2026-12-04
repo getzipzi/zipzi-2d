@@ -88,7 +88,10 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        super::timeline::tool(window, "timeline-add-event", cx);
+        h.view.update(cx, |view, cx| {
+            document_fixture::add_fixture_events(&mut view.editor, &[(0., "")]).unwrap();
+            super::timeline::select_fixture_event(view, 0, cx);
+        });
         window.render_frame(cx);
         let (focus, binding) = {
             let view = h.view.read(cx);
@@ -669,7 +672,10 @@ fn status_bar_hints_stay_quiet_until_modal_tools_or_active_captures(cx: &mut Tes
             status_bar.read(cx).hint_context(),
             Some(ToolId::Glue.idle_hints())
         );
-        assert_eq!(status_bar.read(cx).hints().len(), 2);
+        assert_eq!(
+            status_bar.read(cx).hints().len(),
+            ToolId::Glue.idle_hints().len()
+        );
 
         // 3. Active viewport capture overrides tool hints and reflects custom keybindings.
         for binding in &mut cx.global_mut::<crate::settings::Settings>().bindings {

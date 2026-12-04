@@ -327,7 +327,7 @@ impl AnimationPanel {
             }
             object
         });
-        let preview_mode = animation.preview_mode;
+        let expressions_visible = animation.preview_effects().expressions;
         let disabled = state.modal || state.editor.is_busy() || dialog;
         let motion_panel = matches!(self.kind, PanelKind::AnimationMotions);
         let prefix = if motion_panel {
@@ -794,19 +794,16 @@ impl AnimationPanel {
             .flex()
             .flex_col()
             .text_xs()
-            .when(
-                !motion_panel && preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing,
-                |panel| {
-                    panel.child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t!("timeline.expression_hint")),
-                    )
-                },
-            )
+            .when(!motion_panel && !expressions_visible, |panel| {
+                panel.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("timeline.expression_hint")),
+                )
+            })
             .child(crate::ui::compact::scroll_frame(
                 list,
                 &self.resources.view.scroll,

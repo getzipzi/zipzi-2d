@@ -22,7 +22,7 @@ use zipzi_core::{
     document::{PhysicsAsset, PhysicsEdit, PhysicsSetting},
     physics::PhysicsAxis,
 };
-use zipzi_editor_core::{AnimationPreviewMode, DocumentId, EditingContextToken};
+use zipzi_editor_core::{DocumentId, EditingContextToken};
 
 #[derive(Default)]
 pub(super) struct PhysicsState {
@@ -286,9 +286,7 @@ impl PropertiesPanel {
         let animation = owner.read(cx).editor.animation().unwrap();
         let manual =
             animation.physics_preview.manual && !owner.read(cx).editor.cursor_physics_active();
-        let bypass = animation.physics_preview.bypass;
-        let editing = animation.preview_mode == AnimationPreviewMode::Editing
-            && !animation.physics_preview.manual;
+        let physics_enabled = animation.preview_effects().physics;
         let settings = animation.physics_preview.clone();
         // Parameter ranges and defaults are only used by manual input controls.
         let parameters = if manual {
@@ -305,27 +303,15 @@ impl PropertiesPanel {
         // as current-configuration observations while a replacement is pending.
         let current = animation.presented.is_some();
         let trace = snapshot
-            .filter(|_| current && !editing && !bypass)
+            .filter(|_| current && physics_enabled)
             .and_then(|s| s.physics.iter().find(|r| r.id == self.physics.group))
             .cloned();
         let final_values = snapshot
             .filter(|_| current)
             .map(|s| s.parameters.clone())
             .unwrap_or_default();
-        if editing {
-            body = body
-                .child(self.physics_note(t!("physics.editing_hint").into_owned(), cx))
-                .child(
-                    compact::header_button(
-                        Button::new("physics-result").label(t!("physics.result")),
-                    )
-                    .disabled(disabled)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.physics_session(window, cx, |editor, id| {
-                            editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)
-                        })
-                    })),
-                );
+        if !physics_enabled {
+            body = body.child(self.physics_note(t!("physics.preview_disabled").into_owned(), cx));
         }
         body = body.child(
             div()

@@ -318,7 +318,11 @@ fn curve_authoring_terminal_mixed_and_event_selection_explain_disabled_state(
                 .unwrap()
                 .contains("1 intervals")
         );
-        super::tool(w, "timeline-add-event", c);
+        h.view.update(c, |view, cx| {
+            document_fixture::add_fixture_events(&mut view.editor, &[(0., "")]).unwrap();
+            super::select_fixture_event(view, 0, cx);
+        });
+        w.render_frame(c);
         w.click("timeline-curve-menu", c);
         w.render_frame(c);
         assert!(w.try_find("timeline-curve-settings-popover").is_none());
@@ -363,6 +367,8 @@ fn curve_authoring_narrow_panel_keeps_a_labeled_menu_and_custom_n(cx: &mut TestA
         assert!(w.try_find("timeline-curve-menu").is_none());
         w.click("timeline-more", c);
         w.render_frame(c);
+        assert!(w.try_find("timeline-menu-retime").is_none());
+        assert!(w.try_find("timeline-menu-add-event").is_none());
         assert!(w.find("timeline-menu-view").visible());
         assert_eq!(
             w.find("timeline-menu-curve-settings").label(),

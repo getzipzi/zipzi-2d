@@ -7,7 +7,7 @@ use gpui_kit::{
 use zipzi_editor_core::{NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
 
 #[gpui_kit::test]
-fn parameter_ranges_normalize_independently_and_axis_ticks_pan_with_curves(
+fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_curves(
     cx: &mut TestAppContext,
 ) {
     let (mut document, assets) = document_fixture::animation_document().unwrap();
@@ -383,6 +383,7 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_with_curves(
         }
     }
     cx.update_window(harness.window, |_, window, cx| {
+        let position = window.find("timeline-graph").bounds().center();
         let timeline = harness
             .view
             .read(cx)
@@ -390,29 +391,44 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_with_curves(
             .as_ref()
             .unwrap()
             .timeline
-            .read(cx);
-        let before = timeline.key_position(&keys[0].1).unwrap();
-        let position = window.find("timeline-graph").bounds().center();
-        window.dispatch_event(
-            ScrollWheelEvent {
-                position,
-                delta: ScrollDelta::Pixels(point(px(0.), px(8.))),
-                ..Default::default()
+            .clone();
+        let key_positions = |cx: &gpui_kit::App| {
+            let timeline = timeline.read(cx);
+            [&keys[0].0, &keys[0].1].map(|key| timeline.key_position(key).unwrap())
+        };
+        let state = harness.view.read(cx).editor.timeline_view().unwrap();
+        let time_range = state.time_range;
+        let scroll = state.scroll;
+        let mut before = key_positions(cx);
+        for (delta, zoom_in) in [
+            (ScrollDelta::Lines(point(0., 1.)), true),
+            (ScrollDelta::Lines(point(0., -1.)), false),
+            (ScrollDelta::Pixels(point(px(0.), px(8.))), true),
+        ] {
+            window.dispatch_event(
+                ScrollWheelEvent {
+                    position,
+                    delta,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            let after = key_positions(cx);
+            let scale = (after[0].y - after[1].y) / (before[0].y - before[1].y);
+            assert_eq!(scale > 1., zoom_in);
+            assert_ne!(scale, 1.);
+            for (before, after) in before.into_iter().zip(after) {
+                assert_eq!(before.x, after.x);
+                assert!((after.y - position.y - (before.y - position.y) * scale).abs() < px(0.01));
             }
-            .to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
+            before = after;
+        }
         let view = harness.view.read(cx);
-        let after = view
-            .dock
-            .as_ref()
-            .unwrap()
-            .timeline
-            .read(cx)
-            .key_position(&keys[0].1)
-            .unwrap();
-        assert!((after.y - before.y - px(8.)).abs() < px(0.01));
+        let state = view.editor.timeline_view().unwrap();
+        assert_eq!(state.time_range, time_range);
+        assert_eq!(state.scroll, scroll);
         assert!(view.editor.timeline_edit().is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         assert_eq!(

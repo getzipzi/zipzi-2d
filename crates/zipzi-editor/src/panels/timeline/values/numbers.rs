@@ -29,15 +29,6 @@ impl Timeline {
         let projection = view.editor.timeline_projection()?;
         let state = view.editor.timeline_view()?;
         match field {
-            Field::RetimeDuration => {
-                let selection = self.retime_baseline(cx)?;
-                let fixed_end = self.retime_fixed_end();
-                let moving = match fixed_end {
-                    zipzi_editor_core::MotionRetimeFixedEnd::Earliest => selection.last,
-                    zipzi_editor_core::MotionRetimeFixedEnd::Latest => selection.first,
-                };
-                Some(selection.command(fixed_end, moving))
-            }
             Field::FrameStep => {
                 let settings = projection.curve_settings(&state.keys, !state.events.is_empty());
                 settings.enabled().then_some(TimelineCommand::FrameStep {
@@ -242,26 +233,16 @@ impl Timeline {
         sliding: bool,
         cx: &mut Context<Self>,
     ) {
-        let retime_input = if field == Field::RetimeDuration {
-            self.retime_baseline(cx).and_then(|selection| {
-                let owner = self.owner.upgrade()?;
-                let fps = owner.read(cx).editor.timeline_projection()?.fps;
-                Some((selection, (!self.seconds).then_some(fps)))
-            })
-        } else {
-            None
-        };
         let numeric = match value.parse::<f64>() {
             Ok(value)
                 if value.is_finite()
-                    && (field != Field::RetimeDuration || value > 0.)
                     && (!matches!(field, Field::FrameStep)
                         || (value.fract() == 0. && (1. ..=u32::MAX as f64).contains(&value))) =>
             {
                 value
             }
             _ => {
-                if !sliding || field == Field::RetimeDuration {
+                if !sliding {
                     self.cancel_number_candidate(&field, cx);
                 }
                 self.error = Some(t!("timeline.invalid_number").into_owned());
@@ -313,24 +294,13 @@ impl Timeline {
             *frame_step =
                 zipzi_contract::motion_curve::MotionFrameStep::from_frames(numeric as u32).unwrap();
         }
-        if let TimelineCommand::RetimeSelection {
-            fixed_end,
-            moving_time,
-            ..
-        } = &mut command
-        {
-            let Some((selection, frame_rate)) = retime_input else {
-                return;
-            };
-            *moving_time = selection.moving_time_for_duration(*fixed_end, numeric, frame_rate);
-        }
         let token = edit.token;
         let valid = self.update_candidate(token, command, cx);
-        if !valid && (!sliding || field == Field::RetimeDuration) {
+        if !valid && (!sliding) {
             self.cancel_number_candidate(&field, cx);
         }
     }
-    // Invalid text and duration drags discard the candidate so a later commit
+    // Invalid text discards the candidate so a later commit
     // cannot publish the last valid intermediate value.
     fn cancel_number_candidate(&mut self, field: &Field, cx: &mut Context<Self>) {
         if self

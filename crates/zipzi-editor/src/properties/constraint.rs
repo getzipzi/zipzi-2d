@@ -105,12 +105,6 @@ pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
     }
 }
 
-pub(crate) fn channel_label(channel: zipzi_core::skeleton::ConstraintChannel) -> SharedString {
-    let key = schema::channel_spec(channel).key.name();
-    let label = format!("constraint_fields.{key}");
-    t!(label.as_str()).into_owned().into()
-}
-
 pub(super) fn choices(key: PropertyKey) -> Option<Vec<Choice>> {
     let choices: &[(&str, &str)] = match key.name() {
         "from" | "to" => &[

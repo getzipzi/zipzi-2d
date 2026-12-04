@@ -46,7 +46,7 @@ impl PropertiesPanel {
                     (
                         animation.edit_time.to_bits(),
                         view.snap,
-                        state.editor.motion_key_head_editable(),
+                        state.editor.motion_head_editable(),
                     )
                 }),
             sample_time: target

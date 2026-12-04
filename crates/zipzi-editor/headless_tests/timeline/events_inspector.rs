@@ -13,10 +13,11 @@ fn overlapping_events_can_be_selected_and_edited_individually(cx: &mut TestAppCo
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        for _ in 0..2 {
-            crate::headless_tests::timeline::tool(window, "timeline-add-event", cx);
-            window.render_frame(cx);
-        }
+        harness.view.update(cx, |view, cx| {
+            document_fixture::add_fixture_events(&mut view.editor, &[(0., ""), (0., "")]).unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
         window.click("timeline-row-Events", cx);
         window.render_frame(cx);
         assert!(
@@ -50,7 +51,7 @@ fn overlapping_events_can_be_selected_and_edited_individually(cx: &mut TestAppCo
             );
             assert_eq!(
                 view.editor.document().unwrap().history_lengths(),
-                (2 + index, 0)
+                (1 + index, 0)
             );
             window.click("property-input-event_value", cx);
             window.input(text, cx);
@@ -66,7 +67,7 @@ fn overlapping_events_can_be_selected_and_edited_individually(cx: &mut TestAppCo
             assert_eq!(projection.events[0].time, projection.events[1].time);
             assert_eq!(
                 view.editor.document().unwrap().history_lengths(),
-                (3 + index, 0)
+                (2 + index, 0)
             );
             window.click("timeline-row-Events", cx);
             window.render_frame(cx);
@@ -112,7 +113,10 @@ fn event_editing_resize_and_view_controls_preserve_history_boundaries(cx: &mut T
                 .history_lengths(),
             (0, 0)
         );
-        crate::headless_tests::timeline::tool(window, "timeline-add-event", cx);
+        harness.view.update(cx, |view, cx| {
+            document_fixture::add_fixture_events(&mut view.editor, &[(0., "")]).unwrap();
+            super::select_fixture_event(view, 0, cx);
+        });
         window.render_frame(cx);
         let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
         assert_eq!(projection.events.len(), 1);
@@ -177,7 +181,10 @@ fn event_text_enter_commits_once_and_same_time_events_remain_distinct(cx: &mut T
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        crate::headless_tests::timeline::tool(window, "timeline-add-event", cx);
+        harness.view.update(cx, |view, cx| {
+            document_fixture::add_fixture_events(&mut view.editor, &[(0., ""), (0., "")]).unwrap();
+            super::select_fixture_event(view, 0, cx);
+        });
         window.render_frame(cx);
     })
     .unwrap();
@@ -218,30 +225,13 @@ fn event_text_enter_commits_once_and_same_time_events_remain_distinct(cx: &mut T
         assert!(view.editor.timeline_edit().is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
-        window.scroll(
-            "object-properties",
-            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-10000.))),
-            cx,
-        );
-        crate::headless_tests::timeline::tool(window, "timeline-add-event", cx);
-        window.render_frame(cx);
-        let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
+    harness.view.read_with(cx, |view, _| {
+        let projection = view.editor.timeline_projection().unwrap();
         assert_eq!(projection.events.len(), 2);
         assert_eq!(projection.events[0].time, projection.events[1].time);
         assert_ne!(projection.events[0].id, projection.events[1].id);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (3, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
+    });
 }
 
 #[gpui_kit::test]

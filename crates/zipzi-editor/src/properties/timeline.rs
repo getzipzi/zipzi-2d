@@ -701,7 +701,7 @@ impl TimelineTarget {
                     .find(|event| event.id == events[0])
                     .ok_or_else(|| anyhow::anyhow!("Event no longer exists"))?;
                 TimelineCommand::Event {
-                    id: Some(event.id.clone()),
+                    id: event.id.clone(),
                     time: if id == TIME.key {
                         value.number().unwrap()
                     } else {

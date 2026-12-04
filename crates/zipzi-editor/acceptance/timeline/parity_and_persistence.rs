@@ -39,6 +39,7 @@ pub(crate) fn result_parity(h: &mut Harness) -> anyhow::Result<()> {
         let mut sdk =
             zipzi_animation::MotionPreview::new(request.source.evaluation_snapshot().document());
         sdk.set_physics_enabled(!request.physics.bypass);
+        sdk.set_motion_fades_enabled(request.motion_fades);
         for (id, value) in &request.physics.baseline {
             sdk.set_base_parameter(id, *value)?;
         }

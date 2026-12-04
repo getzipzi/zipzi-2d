@@ -14,8 +14,6 @@ mod clipboard;
 pub use clipboard::TimelinePasteTarget;
 mod loop_range;
 pub use loop_range::*;
-mod retiming;
-pub use retiming::*;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -164,12 +162,6 @@ pub enum TimelineDisplayMode {
     Overview,
     Curves,
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum TimelineFilter {
-    #[default]
-    Animated,
-    All,
-}
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum AnimationPreviewMode {
     Editing,
@@ -182,7 +174,6 @@ pub struct TimelineViewState {
     loop_range: Option<TimelineLoopRange>,
     pub collapsed: HashSet<TimelineRowId>,
     pub search: String,
-    pub filter: TimelineFilter,
     pub mode: TimelineDisplayMode,
     pub time_range: (f64, f64),
     pub scroll: f64,
@@ -204,7 +195,6 @@ impl Default for TimelineViewState {
             loop_range: None,
             collapsed: HashSet::new(),
             search: String::new(),
-            filter: TimelineFilter::Animated,
             mode: TimelineDisplayMode::Overview,
             time_range: (0., 2.),
             scroll: 0.,

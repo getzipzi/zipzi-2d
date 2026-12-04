@@ -142,6 +142,17 @@ impl PropertiesPanel {
         let state = owner.read(cx);
         let values = target.values(&state.editor).ok();
         if let Some(mut values) = values {
+            // A Timeline gesture reads its own candidate. Keep the edited
+            // field's committed value until release so it can accept more input.
+            if let Some((id, properties::PreviewToken::Timeline { .. })) = &self.preview
+                && let Some(baseline) = state
+                    .property_forms
+                    .entries
+                    .get(&target)
+                    .and_then(|form| form.committed_values().get(id))
+            {
+                values.insert(*id, baseline.clone());
+            }
             if let Some(held) = state.input_router.draw_order.as_ref()
                 && let Some(doc) = state.editor.document()
                 && doc.draw_order_owner(&target.object) == held.nudge.token.object

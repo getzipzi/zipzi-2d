@@ -44,4 +44,27 @@ pub(super) fn toggle_pan_tool(
     window.render_frame(cx);
 }
 mod loop_range;
-mod retiming;
+
+pub(super) fn select_fixture_event(
+    view: &mut crate::EditorView,
+    index: usize,
+    cx: &mut gpui_kit::Context<crate::EditorView>,
+) {
+    use zipzi_editor_core::TimelineRowId;
+    let editor = &mut view.editor;
+    let document = editor.active_id().unwrap();
+    let id = editor.timeline_projection().unwrap().events[index]
+        .id
+        .clone();
+    editor
+        .update_timeline_view(document, |state| {
+            state.keys.clear();
+            state.events = [id].into();
+            state.channels = [TimelineRowId::Events].into();
+            state.curve_focus = None;
+            state.reveal_row = Some(TimelineRowId::Events);
+        })
+        .unwrap();
+    editor.inspect_timeline_selection(document).unwrap();
+    view.redraw(cx);
+}

@@ -6,7 +6,7 @@ use gpui_kit::{
     MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, point, px,
 };
 use std::time::Duration;
-use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand, TimelineFilter};
+use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand};
 
 fn animation(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
@@ -14,8 +14,15 @@ fn animation(cx: &mut TestAppContext) -> Harness {
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        window.click("animation-preview-mode", cx);
-        window.click("animation-edit-preview", cx);
+        harness.view.update(cx, |view, cx| {
+            view.editor
+                .set_animation_preview_mode(
+                    view.editor.active_id().unwrap(),
+                    AnimationPreviewMode::Editing,
+                )
+                .unwrap();
+            view.redraw(cx);
+        });
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
     })
@@ -581,7 +588,6 @@ fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContex
                 view.editor
                     .update_timeline_view(d, |state| {
                         state.time_range = (0., 0.5);
-                        state.filter = TimelineFilter::All;
                         state.keys.clear();
                         state.channels.clear();
                         state.reveal_row = None;
@@ -702,8 +708,7 @@ fn search_clear_restores_channels_and_expression_selection_keeps_preview_mode(
                 .expression
                 .is_some()
         );
-        window.click("animation-preview-mode", cx);
-        window.click("animation-result-preview", cx);
+        super::animation::toggle_preview_effect(window, "animation-preview-expressions", cx);
         assert_eq!(
             harness
                 .view

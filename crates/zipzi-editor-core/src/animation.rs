@@ -11,7 +11,9 @@ use crate::{
     SceneTexture, TimelineCandidateIdentity, WorkspaceKind,
 };
 use anyhow::{Result, ensure};
-pub use evaluation::{AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator};
+pub use evaluation::{
+    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, TimelineEffectsSource,
+};
 pub use provenance::{AnimationIdentity, AnimationRequest};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};
 pub use resources::{ExpressionResource, ExpressionTrigger, MotionResource, MotionSelection};
@@ -44,6 +46,19 @@ impl AnimationSource {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnimationPreviewEffects {
+    pub expressions: bool,
+    pub motion_fades: bool,
+    pub physics: bool,
+}
+
+impl AnimationPreviewEffects {
+    pub fn is_enabled(self) -> bool {
+        self.expressions || self.motion_fades || self.physics
+    }
+}
+
 pub struct AnimationSession {
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) cursor_physics: Option<crate::CursorPhysicsPreview>,
@@ -57,6 +72,8 @@ pub struct AnimationSession {
     pub edit_time: f32,
     pub(crate) head_located: bool,
     pub preview_mode: AnimationPreviewMode,
+    expressions_enabled: bool,
+    motion_fades_enabled: bool,
     pub(crate) selected_objects: Vec<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.

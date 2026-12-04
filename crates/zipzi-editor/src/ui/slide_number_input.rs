@@ -212,6 +212,7 @@ pub(crate) struct SlideNumberInput {
     integer: bool,
     snap_to_step: bool,
     write_text_on_release: bool,
+    readout_format: Option<fn(f64) -> String>,
     xsmall: bool,
     ignore_mouse_move: Option<fn() -> bool>,
     _observe: Subscription,
@@ -222,7 +223,7 @@ impl EventEmitter<SlideNumberChange> for SlideNumberInput {}
 impl EventEmitter<SlideNumberGesture> for SlideNumberInput {}
 
 impl SlideNumberInput {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn benchmark_value(&self) -> f64 {
         self.options.value
     }
@@ -256,6 +257,7 @@ impl SlideNumberInput {
             integer: false,
             snap_to_step: false,
             write_text_on_release: false,
+            readout_format: None,
             xsmall: false,
             ignore_mouse_move: None,
         }
@@ -318,6 +320,11 @@ impl SlideNumberInput {
 
     pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
         self.suffix = Some(suffix.into());
+        self
+    }
+
+    pub fn readout_format(mut self, format: fn(f64) -> String) -> Self {
+        self.readout_format = Some(format);
         self
     }
 
@@ -395,12 +402,14 @@ impl SlideNumberInput {
 
     /// Fine-step text fields (such as proof tolerances) must also show fine changes at rest.
     fn full_precision(&self) -> bool {
-        self.write_text_on_release && self.options.step < 0.1
+        self.readout_format.is_some() || (self.write_text_on_release && self.options.step < 0.1)
     }
 
     fn sliding_text(&self, value: f64) -> String {
         if self.integer {
             value.trunc().to_string()
+        } else if let Some(format) = self.readout_format {
+            format(value)
         } else if self.full_precision() {
             value.to_string()
         } else {

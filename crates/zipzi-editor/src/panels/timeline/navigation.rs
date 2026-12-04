@@ -52,14 +52,8 @@ impl Timeline {
         let span = state.time_range.1 - state.time_range.0;
         let left = (state.time_range.0 + f64::from(dx / width) * span).max(0.);
         let horizontal = ((left - state.time_range.0) / span * f64::from(width)) as f32;
-        let max_scroll = (owner
-            .read(cx)
-            .editor
-            .timeline_rows()
-            .map_or(0, |rows| rows.len()) as f64
-            * self.row_height() as f64
-            - f64::from(height))
-        .max(0.);
+        let max_scroll =
+            (self.visible_rows.len() as f64 * self.row_height() as f64 - f64::from(height)).max(0.);
         let scroll = if curve_pan {
             state.scroll
         } else {

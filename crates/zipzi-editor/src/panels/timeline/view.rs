@@ -42,6 +42,17 @@ impl Timeline {
                         cx.propagate();
                         return;
                     }
+                    use zipzi_editor_core::CommandId::{CancelProperty, CommitProperty};
+                    if matches!(action.id, CommitProperty | CancelProperty)
+                        && this.finish_focused_expression_input(
+                            action.id == CommitProperty,
+                            window,
+                            cx,
+                        )
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if let Some(command) = action.invocation {
                         if this
                             .owner
@@ -130,100 +141,7 @@ impl crate::docking::header::PanelHeader for Timeline {
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.sync(window, cx);
-        let owner = self.owner.upgrade();
-        let has_constraints = owner
-            .as_ref()
-            .and_then(|o| o.read(cx).editor.document())
-            .is_some_and(|d| !d.skeletal_document().skeletal_constraint_order().is_empty());
-        let weak = cx.weak_entity();
-        let target = self.target(cx);
-        let add = Button::new("timeline-add-constraint-channel")
-            .xsmall()
-            .ghost()
-            .icon(IconName::Plus)
-            .tooltip(t!("skeletal.add_channel"))
-            .accessibility_label(t!("skeletal.add_channel"))
-            .disabled(!self.editable(window, cx))
-            .dropdown_menu(move |mut menu, window, cx| {
-                let Some(owner) = owner.as_ref() else {
-                    return menu;
-                };
-                let Some(doc) = owner.read(cx).editor.document() else {
-                    return menu;
-                };
-                let model = doc.skeletal_document();
-                for c in model
-                    .skeletal_constraint_order()
-                    .iter()
-                    .filter_map(|id| model.skeletal_constraint(id))
-                {
-                    use zipzi_editor_core::TimelineChannelId;
-                    let mut items: Vec<_> = c
-                        .setup_channels()
-                        .into_iter()
-                        .map(|(channel, _)| {
-                            (
-                                crate::properties::constraint::channel_label(channel).to_string(),
-                                TimelineChannelId::Constraint {
-                                    id: c.id.clone(),
-                                    channel,
-                                },
-                            )
-                        })
-                        .collect();
-                    if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)) {
-                        items.push((
-                            t!("skeletal.insert_reset").into_owned(),
-                            TimelineChannelId::PhysicsReset(c.id.clone()),
-                        ));
-                    }
-                    let weak = weak.clone();
-                    let target = target.clone();
-                    let sub = PopupMenu::build(window, cx, move |mut sub, _, _| {
-                        for (label, channel) in items {
-                            let weak = weak.clone();
-                            let target = target.clone();
-                            sub = sub.item(PopupMenuItem::new(label).on_click(
-                                move |_, window, cx| {
-                                    _ = weak.update(cx, |this, cx| {
-                                        if this.target(cx) == target {
-                                            this.execute(
-                                                TimelineCommand::InsertKey {
-                                                    channel: channel.clone(),
-                                                    track_id: None,
-                                                    selected_key: None,
-                                                },
-                                                window,
-                                                cx,
-                                            );
-                                            if this.error.is_none() {
-                                                this.change_view(
-                                                    |v| {
-                                                        let row =
-                                                            TimelineRowId::Channel(channel.clone());
-                                                        v.keys.clear();
-                                                        v.events.clear();
-                                                        v.channels =
-                                                            std::collections::BTreeSet::from([
-                                                                row.clone()
-                                                            ]);
-                                                        v.reveal_row = Some(row);
-                                                    },
-                                                    cx,
-                                                );
-                                            }
-                                        }
-                                    });
-                                },
-                            ));
-                        }
-                        sub
-                    });
-                    menu = menu.item(PopupMenuItem::submenu(c.name.clone(), sub));
-                }
-                menu
-            });
-        let toolbar = self.toolbar(has_constraints.then(|| add.into_any_element()), window, cx);
+        let toolbar = self.toolbar(window, cx);
         self.interactive_frame(
             div()
                 .id("timeline-header")
@@ -266,6 +184,8 @@ impl Render for Timeline {
             .editor
             .timeline_visible_rows()
             .unwrap_or_else(|| Arc::from([]));
+        let rows = self.rows_with_expression(rows, &state, &owner.read(cx).editor);
+        self.visible_rows = rows.clone();
         state.scroll = state
             .scroll
             .min((rows.len() as f64 * self.row_height() as f64 - self.body_height as f64).max(0.));
@@ -360,6 +280,7 @@ impl Render for Timeline {
             .size_full(),
         );
         let Some(projection) = projection else {
+            self.effects = effects::Plot::default();
             return panel
                 .child(
                     div()
@@ -372,9 +293,6 @@ impl Render for Timeline {
                 .into_any_element();
         };
         self.update_range(&projection, &state);
-        if let Some(controls) = self.retime_controls(&projection, &state, window, cx) {
-            panel = panel.child(controls);
-        }
         if let Some(reveal) = &state.reveal_row {
             if let Some(index) = rows.iter().position(|row| &row.id == reveal) {
                 let top = index as f64 * self.row_height() as f64;
@@ -447,11 +365,13 @@ impl Render for Timeline {
                 }
             )
         });
+        let composed = self.composed_curves(&owner, &projection, &state, cx);
         self.tracks.update(cx, |tracks, cx| {
             tracks.configure(
                 projection.clone(),
                 state.clone(),
                 rows.clone(),
+                composed,
                 range,
                 seconds,
                 graph_bounds,
@@ -473,8 +393,6 @@ impl Render for Timeline {
             drawing::channel_color(&projection, &channel.id)
         });
         let context_panel = cx.weak_entity();
-        let retime_handles = self.retime_handles(&projection, &state, window, cx);
-        let retime_lane = !retime_handles.is_empty();
         let graph = div()
             .flex_1()
             .min_w_0()
@@ -491,19 +409,6 @@ impl Render for Timeline {
                     .border_color(cx.theme().border)
                     .child(self.time_ruler(projection.clone(), &state, head, window, cx)),
             )
-            .when(retime_lane, |graph| {
-                graph.child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .flex_shrink_0()
-                        .h(compact::rem(retiming::HANDLE_LANE))
-                        .border_b_1()
-                        .border_color(cx.theme().border)
-                        .on_scroll_wheel(cx.listener(Self::wheel))
-                        .children(retime_handles),
-                )
-            })
             .child(
                 div()
                     .id("timeline-graph")
@@ -582,7 +487,6 @@ impl Render for Timeline {
                             .flex_shrink_0()
                             .flex()
                             .items_center()
-                            .gap_1()
                             .px_1()
                             .border_b_1()
                             .border_color(cx.theme().border)
@@ -590,38 +494,8 @@ impl Render for Timeline {
                                 crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
                                     .id("timeline-search")
                                     .label(t!("timeline.search").into_owned()),
-                            )
-                            .child(
-                                Button::new("timeline-filter")
-                                    .small()
-                                    .ghost()
-                                    .icon(IconName::ListFilter)
-                                    .selected(state.filter == TimelineFilter::Animated)
-                                    .tooltip(if state.filter == TimelineFilter::Animated {
-                                        t!("timeline.animated")
-                                    } else {
-                                        t!("timeline.all")
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.allowed(window, cx) {
-                                            this.change_view(
-                                                |view| {
-                                                    view.filter =
-                                                        if view.filter == TimelineFilter::Animated {
-                                                            TimelineFilter::All
-                                                        } else {
-                                                            TimelineFilter::Animated
-                                                        }
-                                                },
-                                                cx,
-                                            );
-                                        }
-                                    })),
                             ),
                     )
-                    .when(retime_lane, |left| {
-                        left.child(div().h(compact::rem(retiming::HANDLE_LANE)).flex_shrink_0())
-                    })
                     .child(
                         div()
                             .flex_1()

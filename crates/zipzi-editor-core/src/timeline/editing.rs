@@ -1,7 +1,7 @@
 use super::*;
 use crate::{AnimationSource, DocumentId, DocumentSession, Editor, MotionSelection};
 use anyhow::{Result, ensure};
-use zipzi_core::document::{MotionEvent, MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::document::{MotionKey, MotionPoint, MotionTrack};
 use zipzi_sdk::{MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -81,17 +81,11 @@ pub enum TimelineCommand {
         value: f32,
     },
     Event {
-        id: Option<String>,
+        id: String,
         time: f64,
         value: String,
     },
     ScaleTime(f64),
-    RetimeSelection {
-        keys: Vec<TimelineKeyRef>,
-        events: Vec<String>,
-        fixed_end: MotionRetimeFixedEnd,
-        moving_time: f64,
-    },
     Timing {
         duration: f32,
         fps: f32,
@@ -145,12 +139,6 @@ impl TimelineCommand {
             Self::Handle { end, handle, .. } => format!("handle:{end:?}:{handle:?}"),
             Self::Event { id, .. } => format!("event:{id:?}"),
             Self::ScaleTime(_) => "scale".into(),
-            Self::RetimeSelection {
-                keys,
-                events,
-                fixed_end,
-                ..
-            } => format!("retime:{keys:?}:{events:?}:{fixed_end:?}"),
             Self::Timing { .. } => "timing".into(),
         }
     }
@@ -171,7 +159,6 @@ pub struct TimelineEdit {
     key_id: String,
     secondary_bone_ids: [String; 2],
     selection_ids: Vec<[String; 2]>,
-    event_id: String,
 }
 impl TimelineEdit {
     fn prepare(
@@ -532,34 +519,21 @@ impl TimelineEdit {
                 );
             }
             TimelineCommand::Event { id, time, value } => {
-                if let Some(id) = id {
-                    let event = clip
-                        .events
-                        .iter_mut()
-                        .find(|event| &event.id == id)
-                        .ok_or_else(|| anyhow::anyhow!("Event no longer exists"))?;
-                    if *time != f64::from(event.time) {
-                        event.time = timeline_time(*time, projection.fps, snap)?;
-                    }
-                    event.value = value.clone();
-                } else {
-                    clip.events.push(MotionEvent {
-                        id: self.event_id.clone(),
-                        time: timeline_time(*time, projection.fps, snap)?,
-                        value: value.clone(),
-                        extensions: Default::default(),
-                        skeletal: None,
-                    });
+                let event = clip
+                    .events
+                    .iter_mut()
+                    .find(|event| &event.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("Event no longer exists"))?;
+                if *time != f64::from(event.time) {
+                    event.time = timeline_time(*time, projection.fps, snap)?;
                 }
+                event.value = value.clone();
             }
             TimelineCommand::ScaleTime(duration) => {
                 ensure!(duration.is_finite(), "Invalid duration");
                 curves.push(MotionCurveEdit::ScaleTime {
                     duration: *duration as f32,
                 });
-            }
-            TimelineCommand::RetimeSelection { .. } => {
-                unreachable!("retiming uses the Draft baseline")
             }
             TimelineCommand::Timing {
                 duration,
@@ -898,7 +872,6 @@ impl Editor {
             .unwrap();
         let visibility_changed = state.view.collapsed != view.collapsed
             || state.view.search != view.search
-            || state.view.filter != view.filter
             || (state.view.mode != view.mode
                 && state.projection.channels.iter().any(|channel| {
                     channel.id.visible_in(state.view.mode) != channel.id.visible_in(view.mode)
@@ -976,7 +949,6 @@ impl Editor {
                 entry: None,
             },
         )?;
-        self.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
         Ok(result)
     }
     pub fn begin_timeline_edit(
@@ -1068,7 +1040,6 @@ impl Editor {
             key_id: uuid::Uuid::new_v4().to_string(),
             selection_ids: Vec::new(),
             secondary_bone_ids: std::array::from_fn(|_| uuid::Uuid::new_v4().to_string()),
-            event_id: uuid::Uuid::new_v4().to_string(),
         });
         session.animation.playback.set_candidate(Some(identity));
         Ok(identity)
@@ -1119,33 +1090,15 @@ impl Editor {
             "Gesture target changed"
         );
         let clip_id = edit.original_candidate.id.clone();
-        if let TimelineCommand::RetimeSelection {
-            keys,
-            events,
-            fixed_end,
-            moving_time,
-        } = &command
-        {
-            let curve = edit.original_projection.retime_command(
-                keys,
-                events,
-                *fixed_end,
-                *moving_time,
-                snap,
-            )?;
-            edit.draft
-                .preview_from_baseline(|commands| commands.edit_motion_curve(&clip_id, curve))?;
-        } else {
-            let (clip, curves) = edit.prepare(&command, snap)?;
-            let replace = clip != edit.original_candidate;
-            edit.draft.preview_from_baseline(|commands| {
-                if replace {
-                    commands.replace_motion(clip)?;
-                }
-                commands.edit_motion_curves(&clip_id, curves)?;
-                Ok(())
-            })?;
-        }
+        let (clip, curves) = edit.prepare(&command, snap)?;
+        let replace = clip != edit.original_candidate;
+        edit.draft.preview_from_baseline(|commands| {
+            if replace {
+                commands.replace_motion(clip)?;
+            }
+            commands.edit_motion_curves(&clip_id, curves)?;
+            Ok(())
+        })?;
         let snapshot = edit.draft.read_snapshot()?;
         let candidate = snapshot
             .snapshot

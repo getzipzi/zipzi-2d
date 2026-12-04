@@ -51,11 +51,11 @@ impl Editor {
         }
         self.cancel_cursor_preview_drag();
         self.cancel_timeline_edit();
-        self.active_session_mut()
-            .unwrap()
-            .animation
-            .playback
-            .set_manual_physics(manual);
+        let animation = &mut self.active_session_mut().unwrap().animation.playback;
+        animation.set_manual_physics(manual);
+        if !manual && !animation.preview_effects().is_enabled() {
+            self.apply_animation_preview_mode(AnimationPreviewMode::Editing)?;
+        }
         Ok(())
     }
     pub fn set_physics_bypass(&mut self, document: DocumentId, bypass: bool) -> Result<()> {

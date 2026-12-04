@@ -30,8 +30,10 @@ pub(crate) fn object_icon(kind: K) -> Icon {
         K::Slot => IconName::CircleDot,
         K::Part | K::ParameterGroup => IconName::Folder,
         K::Mesh => IconName::Grid2x2,
+        K::RigConstraint => IconName::Link,
         K::Placeholder => IconName::SquareDashed,
-        K::Parameter => IconName::SlidersHorizontal,
+        K::Parameter | K::ExpressionEntry => IconName::SlidersHorizontal,
+        K::Expression => IconName::Shapes,
         K::Texture => IconName::Image,
         K::Deformer => {
             return Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg"));

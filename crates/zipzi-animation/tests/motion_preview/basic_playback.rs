@@ -24,6 +24,33 @@ fn canonical_sampling_reports_playback_local_time_distinct_from_raw_curve() {
 }
 
 #[test]
+fn bypassing_motion_fades_preserves_expression_blending_across_seeks() {
+    let mut source: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    source["Curves"][0]["FadeInTime"] = 1.into();
+    let state = import_motion3(&document(), MOTION, "Faded", &source.to_string())
+        .unwrap()
+        .candidate;
+    let expression = "00000000-0000-4000-8000-000000000d04";
+    let state = import_expression3(&state, expression, "Add", r#"{"Type":"Live2D Expression","FadeInTime":0,"Parameters":[{"Id":"ParamX","Value":0.2,"Blend":"Add"}]}"#).unwrap().candidate;
+    let mut preview = MotionPreview::new(&state);
+    preview.schedule_motion(MOTION, 0.).unwrap();
+    preview.schedule_expression(expression, 0.).unwrap();
+    let faded = preview.seek(0.15).unwrap().parameters[PARAM];
+    preview.set_motion_fades_enabled(false);
+    for time in [0.15, 0.5, 0.15] {
+        let frame = preview.seek(time).unwrap();
+        let raw = frame.motion_positions[0].local_time;
+        assert!((frame.parameters[PARAM] - (raw + 0.2)).abs() < 1e-5);
+        if time == 0.15 {
+            let unfaded = frame.parameters[PARAM];
+            assert!(unfaded > faded + 0.05, "faded {faded}, unfaded {unfaded}");
+        }
+    }
+    preview.set_motion_fades_enabled(true);
+    assert_eq!(preview.seek(0.15).unwrap().parameters[PARAM], faded);
+}
+
+#[test]
 fn operation_identity_distinguishes_zero_time_actions_and_failed_seek() {
     let mut preview = MotionPreview::new(&document());
     let preview_id = preview.operation().preview_id.clone();

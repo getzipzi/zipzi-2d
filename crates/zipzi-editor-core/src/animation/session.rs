@@ -2,6 +2,18 @@
 use super::*;
 
 impl AnimationSession {
+    pub fn preview_effects(&self) -> AnimationPreviewEffects {
+        let result = self.preview_mode == AnimationPreviewMode::Result;
+        let manual = self.physics_preview.manual;
+        AnimationPreviewEffects {
+            expressions: self.expressions_enabled
+                && (result || manual)
+                && (!manual || self.cursor_physics.is_some()),
+            motion_fades: result && !manual && self.motion_fades_enabled,
+            physics: (result || manual) && !self.physics_preview.bypass,
+        }
+    }
+
     /// Expression selected for the current preview, including an interactive trial.
     pub fn preview_expression(&self) -> Option<&str> {
         match &self.cursor_physics {
@@ -41,6 +53,8 @@ impl AnimationSession {
             edit_time: 0.,
             head_located: true,
             preview_mode: AnimationPreviewMode::default(),
+            expressions_enabled: true,
+            motion_fades_enabled: true,
             selected_objects: vec![],
             preview_loop: true,
             playback_speed: 1.,

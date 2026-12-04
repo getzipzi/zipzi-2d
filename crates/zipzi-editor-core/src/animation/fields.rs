@@ -75,16 +75,11 @@ impl Editor {
         Some(channel)
     }
 
-    pub fn motion_key_head_editable(&self) -> bool {
+    pub fn motion_head_editable(&self) -> bool {
         self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.motion.is_some() && !a.playing && !a.is_scrubbing() && !a.physics_preview.manual
             })
-    }
-
-    pub fn motion_head_editable(&self) -> bool {
-        self.motion_key_head_editable()
-            && self.animation().unwrap().preview_mode == AnimationPreviewMode::Editing
     }
 
     fn field_track(&self, channel: &TimelineChannel) -> Result<Option<String>> {
@@ -306,7 +301,7 @@ impl Editor {
     ) -> Result<TimelineCommand> {
         // Timeline edits address the authored channel in either preview mode.
         ensure!(
-            self.motion_key_head_editable(),
+            self.motion_head_editable(),
             "Select a motion and pause playback or interactive preview before editing"
         );
         let projection = self

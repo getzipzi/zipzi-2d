@@ -33,6 +33,9 @@ pub struct MotionOperation {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum MotionOperationKind {
+    SetMotionFadesEnabled {
+        enabled: bool,
+    },
     SetPhysicsEnabled {
         enabled: bool,
     },
@@ -111,6 +114,7 @@ pub struct MotionPreview {
     pose: PoseRuntime,
     physics: PhysicsRuntime,
     physics_enabled: bool,
+    motion_fades_enabled: bool,
     skeletal_physics: bool,
     physics_stabilized_start: bool,
     expressions: ExpressionRuntime,
@@ -196,6 +200,7 @@ impl MotionPreview {
                     .any(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_)))
             }),
             physics_enabled: true,
+            motion_fades_enabled: true,
             physics_stabilized_start: false,
             expressions: ExpressionRuntime::default(),
             breath_targets: Arc::default(),
@@ -235,6 +240,15 @@ impl MotionPreview {
             self.physics_enabled = enabled;
             self.reset_state();
             self.commit_operation(MotionOperationKind::SetPhysicsEnabled { enabled });
+        }
+    }
+
+    /// Replay with or without the authored clip and track fades.
+    pub fn set_motion_fades_enabled(&mut self, enabled: bool) {
+        if self.motion_fades_enabled != enabled {
+            self.motion_fades_enabled = enabled;
+            self.reset_state();
+            self.commit_operation(MotionOperationKind::SetMotionFadesEnabled { enabled });
         }
     }
 
@@ -709,6 +723,7 @@ impl MotionPreview {
             &self.curves,
             time,
             skeletal_physics,
+            self.motion_fades_enabled,
             &mut self.snapshot,
         )?;
         self.expressions
@@ -871,6 +886,7 @@ impl MotionPreview {
         let mut candidate = Self::from_shared(Arc::clone(&self.document), Arc::clone(&self.curves));
         candidate.breath_targets = Arc::clone(&self.breath_targets);
         candidate.physics_enabled = self.physics_enabled;
+        candidate.motion_fades_enabled = self.motion_fades_enabled;
         candidate.physics_stabilized_start = self.physics_stabilized_start;
         candidate.source_identity = self.source_identity;
         candidate

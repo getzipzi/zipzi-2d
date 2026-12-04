@@ -3,6 +3,8 @@ mod axis;
 mod controls;
 mod curve_settings;
 mod drawing;
+mod effects;
+mod expressions;
 mod hints;
 mod input;
 #[cfg(test)]
@@ -11,7 +13,6 @@ pub(crate) use hints::{TimelineCaptureKind, TimelineHints};
 mod lifecycle;
 mod loop_range;
 mod playback_speed;
-mod retiming;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
@@ -34,9 +35,8 @@ use gpui_kit::{prelude::*, *};
 use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc};
 use zipzi_editor_core::{
     AnimationPreviewMode, DocumentId, TimelineCandidateIdentity, TimelineCategory, TimelineChannel,
-    TimelineCommand, TimelineDiagnostic, TimelineDisplayMode, TimelineFilter, TimelineKeyRef,
-    TimelineProjection, TimelineRow, TimelineRowId, TimelineTrack, TimelineViewState,
-    timeline_time,
+    TimelineCommand, TimelineDiagnostic, TimelineDisplayMode, TimelineKeyRef, TimelineProjection,
+    TimelineRow, TimelineRowId, TimelineTrack, TimelineViewState, timeline_time,
 };
 
 const ROW: f32 = 24.;
@@ -57,6 +57,11 @@ pub struct Timeline {
     curve_focus: FocusHandle,
     curve_popover: Option<curve_settings::CurvePopover>,
     tracks: Entity<drawing::TracksLayer>,
+    visible_rows: Arc<[TimelineRow]>,
+    expression_rows: Option<expressions::Rows>,
+    expression_inputs: HashMap<String, expressions::ValueInput>,
+    expression_edit: Option<expressions::ValueEdit>,
+    effects: effects::Plot,
     search: Entity<InputState>,
     search_placeholder: String,
     playback_speed: Option<playback_speed::Control>,
@@ -64,7 +69,6 @@ pub struct Timeline {
     graph: Rc<Cell<Bounds<Pixels>>>,
     ruler: Rc<Cell<Bounds<Pixels>>>,
     loop_range: loop_range::LoopRuler,
-    retime: retiming::Controls,
     body_height: f32,
     gesture: Option<input::Gesture>,
     seek: seek::SeekInput,
@@ -95,7 +99,6 @@ impl Timeline {
                     input::Gesture::Pan { .. } => TimelineCaptureKind::Pan,
                     input::Gesture::Seek(_) => TimelineCaptureKind::Seek,
                     input::Gesture::LoopRange(_) => TimelineCaptureKind::LoopRange,
-                    input::Gesture::Retime(_) => TimelineCaptureKind::Retime,
                     input::Gesture::Marquee { .. } => TimelineCaptureKind::Marquee,
                     input::Gesture::Keys { .. } => TimelineCaptureKind::Keys,
                     input::Gesture::Handle { .. } => TimelineCaptureKind::Handle,
@@ -103,7 +106,7 @@ impl Timeline {
                 };
                 return Some((op, kind));
             }
-            if self.number_edit.is_some() {
+            if self.number_edit.is_some() || self.expression_edit.is_some() {
                 return Some((op, TimelineCaptureKind::Number));
             }
             None
@@ -132,8 +135,12 @@ impl Timeline {
                 this.hints.clear();
                 let panel = this.id;
                 let owner = this.owner.clone();
+                let expression = this.expression_edit.take();
                 cx.defer(move |cx| {
                     let _ = owner.update(cx, |owner, cx| {
+                        if let Some(edit) = expression {
+                            owner.editor.cancel_property_edit(&edit.token);
+                        }
                         owner.editor.unregister_timeline(panel);
                         owner.redraw(cx);
                     });
@@ -164,7 +171,7 @@ impl Timeline {
                         move |window, cx| {
                             timeline
                                 .update(cx, |timeline, cx| {
-                                    if timeline.operation() != Some(operation) {
+                                    if timeline.operation().as_ref() != Some(&operation) {
                                         return None;
                                     }
                                     let cancellation = timeline.cancel_local(window, cx);
@@ -186,6 +193,11 @@ impl Timeline {
                 renders: 0,
                 ui_scale: compact::scale(cx),
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
+                visible_rows: Arc::from([]),
+                expression_rows: None,
+                expression_inputs: HashMap::new(),
+                expression_edit: None,
+                effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,
                     window,
@@ -221,7 +233,6 @@ impl Timeline {
                 graph: Rc::new(Cell::new(Bounds::default())),
                 ruler: Rc::new(Cell::new(Bounds::default())),
                 loop_range: Default::default(),
-                retime: Default::default(),
                 body_height: 180.,
                 gesture: None,
                 seek: Default::default(),
@@ -395,7 +406,18 @@ impl Timeline {
 
     #[cfg(test)]
     pub(crate) fn row_value_text(&self, row: &TimelineRowId, cx: &App) -> SharedString {
-        self.fields[&values::Field::RowValue(row.clone())].input.read(cx).value()
+        self.fields[&values::Field::RowValue(row.clone())]
+            .input
+            .read(cx)
+            .value()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn row_display_value(&self, row: &TimelineRowId, cx: &App) -> f64 {
+        self.fields[&values::Field::RowValue(row.clone())]
+            .number
+            .read(cx)
+            .benchmark_value()
     }
 
     #[cfg(test)]

@@ -10,6 +10,7 @@ pub(super) enum Hit {
     Key(TimelineKeyRef),
     Summary(Vec<TimelineKeyRef>),
     Event(String),
+    ExpressionEntry(zipzi_editor_core::ObjectRef),
     Handle {
         end: TimelineKeyRef,
         handle: MotionBezierHandle,
@@ -412,6 +413,15 @@ fn build_scene(
                         });
                     }
                 }
+            }
+            if state.time_range.0 == 0.
+                && let TimelineRowId::Object(object) = &row.id
+                && object.kind == zipzi_editor_core::ObjectKind::ExpressionEntry
+            {
+                scene.markers.push(Marker {
+                    position: point(x(0.), y),
+                    hit: Hit::ExpressionEntry(object.clone()),
+                });
             }
         }
     } else {
@@ -821,6 +831,7 @@ struct LayerInput {
     projection: Arc<TimelineProjection>,
     state: TimelineViewState,
     rows: Arc<[TimelineRow]>,
+    composed: Arc<[effects::Curve]>,
     range: (f64, f64),
     seconds: bool,
     hint: String,
@@ -842,6 +853,7 @@ impl TracksLayer {
         projection: Arc<TimelineProjection>,
         state: TimelineViewState,
         rows: Arc<[TimelineRow]>,
+        composed: Arc<[effects::Curve]>,
         range: (f64, f64),
         seconds: bool,
         bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -875,6 +887,7 @@ impl TracksLayer {
                 && old.hint == hint.as_ref()
                 && old.colors == colors
                 && Arc::ptr_eq(&old.rows, &rows)
+                && Arc::ptr_eq(&old.composed, &composed)
         });
         if !same {
             self.input = Some(LayerInput {
@@ -882,6 +895,7 @@ impl TracksLayer {
                 projection,
                 state,
                 rows,
+                composed,
                 range,
                 seconds,
                 hint: hint.into_owned(),
@@ -902,6 +916,7 @@ impl Render for TracksLayer {
         let projection = input.projection.clone();
         let state = input.state.clone();
         let rows = input.rows.clone();
+        let composed = input.composed.clone();
         let range = input.range;
         let seconds = input.seconds;
         let weak_selection = input.weak_selection;
@@ -914,6 +929,7 @@ impl Render for TracksLayer {
                     &projection,
                     &state,
                     &rows,
+                    &composed,
                     range,
                     seconds,
                     weak_selection,
@@ -960,6 +976,7 @@ fn paint_scene(
     projection: &Arc<TimelineProjection>,
     state: &TimelineViewState,
     rows: &Arc<[TimelineRow]>,
+    composed: &[effects::Curve],
     range: (f64, f64),
     seconds: bool,
     weak_selection: bool,
@@ -1086,6 +1103,27 @@ fn paint_scene(
                 );
             }
         }
+        for curve in composed {
+            let Some(channel) = projection.channel(&curve.channel) else {
+                continue;
+            };
+            let scale = channel_range(channel);
+            let mut path = PathBuilder::stroke(px(1.5));
+            for (index, &(time, value)) in curve.points.iter().enumerate() {
+                let x = time_x(f64::from(time), state.time_range, width);
+                let value = display_value(f64::from(value), state.normalized, scale);
+                let y = value_y(value, range, height, row_height);
+                let point = bounds.origin + point(px(x), px(y));
+                if index == 0 {
+                    path.move_to(point);
+                } else {
+                    path.line_to(point);
+                }
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, theme.muted_foreground.opacity(0.72));
+            }
+        }
         for stroke in &scene.strokes {
             let mut path = PathBuilder::stroke(px(1.5));
             if let Some(first) = stroke.points.first() {
@@ -1100,7 +1138,7 @@ fn paint_scene(
         }
         for marker in &scene.markers {
             let selected = match &marker.hit {
-                Hit::Curve(..) => false,
+                Hit::Curve(..) | Hit::ExpressionEntry(_) => false,
                 Hit::Key(key) => state.keys.contains(key),
                 Hit::Event(id) => state.events.contains(id),
                 Hit::Handle { .. } => true,
