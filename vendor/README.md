@@ -43,6 +43,7 @@ upstream README and files needed by relative test paths are also retained.
 | [kit-workspace.patch](kit-workspace.patch) | Defines the reduced Kit workspace and pinned sibling dependencies. |
 | [compact-menu.patch](compact-menu.patch) | Adds compact menu sizing and inherits the parent size in submenus. |
 | [compact-tooltip.patch](compact-tooltip.patch) | Adjusts tooltip sizing, wrapping and per-window identity handling. |
+| [disabled-input-display.patch](disabled-input-display.patch) | Lets a disabled single-line input display formatted text while preserving its editing buffer. |
 | [dock-handle-line.patch](dock-handle-line.patch) | Allows persistent dock resize lines to be hidden without disabling resizing. |
 | [select-invalidation.patch](select-invalidation.patch) | Avoids redundant searchable-list invalidation and exposes Select open state. |
 

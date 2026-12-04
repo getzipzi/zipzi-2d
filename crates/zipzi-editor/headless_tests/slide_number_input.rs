@@ -1,4 +1,5 @@
 use super::{Harness, document_fixture, setup_with_document};
+use crate::ui::slide_number_input::{SlideNumberInput, SlideNumberOptions};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     App, AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -69,6 +70,69 @@ fn value(harness: &Harness, cx: &mut TestAppContext) -> f32 {
     harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().parameters()[0].value
     })
+}
+
+#[gpui_kit::test]
+fn number_input_uses_the_same_resting_precision_when_disabled(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable as _;
+    use gpui_kit::component::input::InputState;
+
+    cx.update(gpui_kit::init);
+    let mut input = None;
+    let options = SlideNumberOptions {
+        value: 1.299,
+        min: 0.,
+        max: 2.,
+        step: 0.1,
+        drag_distance: None,
+        disabled: false,
+    };
+    let (number, cx) = cx.add_window_view(|window, cx| {
+        let state = cx.new(|cx| InputState::new(window, cx).default_value("1.299"));
+        input = Some(state.clone());
+        SlideNumberInput::new(state, "Value", options, window, cx)
+    });
+    let input = input.unwrap();
+    let id = ("input", input.entity_id());
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(id).value(), Some("1.2"));
+
+        number.update(cx, |number, cx| {
+            number.configure(
+                "Value",
+                SlideNumberOptions {
+                    disabled: true,
+                    ..options
+                },
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        let disabled = window.find(id);
+        assert_eq!(disabled.role(), Some(gpui_kit::Role::SpinButton));
+        assert_eq!(disabled.value(), Some("1.2"));
+        assert!(input.read(cx).presentation().is_disabled());
+        let focus = input.read(cx).focus_handle(cx);
+        let origin = disabled.bounds().center();
+        press(window, origin, cx);
+        release(window, origin, cx);
+        assert!(!focus.is_focused(window));
+        window.focus_next(cx);
+        window.render_frame(cx);
+        assert!(!focus.is_focused(window));
+        window.press("0", cx);
+        assert_eq!(input.read(cx).value().as_ref(), "1.299");
+
+        number.update(cx, |number, cx| number.configure("Value", options, cx));
+        window.render_frame(cx);
+        assert_eq!(window.find(id).value(), Some("1.2"));
+        window.click(id, cx);
+        window.render_frame(cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(window.find(id).value(), Some("1.299"));
+    });
 }
 
 #[gpui_kit::test]

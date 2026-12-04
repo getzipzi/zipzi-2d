@@ -79,10 +79,13 @@ impl RenderOnce for NumberTextInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.input.read(cx).focus_handle(cx);
         let raw = self.input.read(cx).value();
+        let readout = if !self.full_precision && (self.disabled || !focus.is_focused(window)) {
+            resting_text(&raw).map(SharedString::from)
+        } else {
+            None
+        };
         if !self.disabled
-            && !self.full_precision
-            && !focus.is_focused(window)
-            && let Some(text) = resting_text(&raw)
+            && let Some(text) = &readout
         {
             // The compact readout still uses the editor's focus handle.
             // Re-enable the underlying state when leaving the disabled Input.
@@ -120,7 +123,7 @@ impl RenderOnce for NumberTextInput {
                 .font_family(".AppleSystemUIFontMonospaced")
                 .text_color(theme.foreground)
                 .overflow_hidden()
-                .child(text)
+                .child(text.clone())
                 .children(self.suffix)
                 .on_mouse_down(MouseButton::Left, {
                     let click = focus_input.clone();
@@ -148,6 +151,8 @@ impl RenderOnce for NumberTextInput {
             .font_family(".AppleSystemUIFontMonospaced")
             .when_some(self.suffix, |input, suffix| input.suffix(suffix))
             .disabled(self.disabled)
+            .when(self.disabled, |input| input.role(Role::SpinButton))
+            .when_some(readout, |input, text| input.disabled_display_text(text))
             .aria_label(self.label)
             .into_any_element()
     }
@@ -719,23 +724,28 @@ impl Render for SlideNumberInput {
             // The drag surface replaces the editor: its translucent background
             // cannot hide the editor's text underneath it.
             .when(!sliding, |element| {
-                element.child(
-                    NumberInput::new(&self.input)
-                        .w_full()
-                        .h_full()
-                        .disabled(disabled)
-                        .decrement_button(|button| button.hidden())
-                        .increment_button(|button| button.hidden())
-                        .input(NumberTextInput {
-                            full_precision: self.full_precision(),
-                            input: self.input.clone(),
-                            id: ("input", self.input.entity_id()).into(),
-                            label: self.label.clone(),
-                            suffix: self.suffix.clone(),
-                            disabled,
-                            xsmall: self.xsmall,
-                        }),
-                )
+                let input = NumberTextInput {
+                    full_precision: self.full_precision(),
+                    input: self.input.clone(),
+                    id: ("input", self.input.entity_id()).into(),
+                    label: self.label.clone(),
+                    suffix: self.suffix.clone(),
+                    disabled,
+                    xsmall: self.xsmall,
+                };
+                if disabled {
+                    // NumberInput registers the editable focus handle as a tab stop.
+                    element.child(input)
+                } else {
+                    element.child(
+                        NumberInput::new(&self.input)
+                            .w_full()
+                            .h_full()
+                            .decrement_button(|button| button.hidden())
+                            .increment_button(|button| button.hidden())
+                            .input(input),
+                    )
+                }
             })
             .when(!editing, |element| {
                 element.child(

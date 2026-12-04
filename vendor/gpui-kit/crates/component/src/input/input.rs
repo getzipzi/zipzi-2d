@@ -123,6 +123,7 @@ pub struct Input {
     cleanable: bool,
     mask_toggle: bool,
     disabled: bool,
+    disabled_display_text: Option<SharedString>,
     readonly: bool,
     bordered: bool,
     focus_bordered: bool,
@@ -235,6 +236,7 @@ impl Input {
             cleanable: false,
             mask_toggle: false,
             disabled: false,
+            disabled_display_text: None,
             readonly: false,
             bordered: true,
             focus_bordered: true,
@@ -345,6 +347,13 @@ impl Input {
     /// Set to disable the input field.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Override the visible and accessible text of a disabled single-line input.
+    /// The bound input state retains its original text.
+    pub fn disabled_display_text(mut self, text: impl Into<SharedString>) -> Self {
+        self.disabled_display_text = Some(text.into());
         self
     }
 
@@ -676,13 +685,20 @@ impl RenderOnce for Input {
         let content_type = self.content_type;
         let disabled = self.disabled;
         let is_multi_line = presentation.is_multi_line();
+        let display_text = self
+            .disabled_display_text
+            .filter(|_| disabled && !is_multi_line && !presentation.is_masked());
         let accessibility_role = accessibility_role(is_multi_line, content_type, self.role);
         let accessibility_state = state.clone();
         // Tests read the same accessibility value as assistive technology.
         // Avoid materializing the rope in normal builds without a client.
         let accessibility_value = ((window.is_a11y_active() || cfg!(feature = "test-support"))
             && exposes_accessibility_value(presentation.is_masked(), content_type))
-        .then(|| state.text(cx).to_string());
+        .then(|| {
+            display_text
+                .clone()
+                .unwrap_or_else(|| state.text(cx).to_string().into())
+        });
         let input_focused =
             presentation.focus_handle().is_focused(window) && !presentation.is_disabled();
         if input_focused {
@@ -813,8 +829,20 @@ impl RenderOnce for Input {
             .when(presentation.is_multi_line(), |this| {
                 this.child(Self::render_editor(state.clone(), overlays.search, window))
             })
-            .when(!presentation.is_multi_line(), |this| {
+            .when(!is_multi_line && display_text.is_none(), |this| {
                 this.child(state.clone().into_any_element())
+            })
+            .when_some(display_text, |this, text| {
+                this.child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .text_align(text_align)
+                        .text_color(cx.theme().muted_foreground)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(text),
+                )
             })
             .when(has_suffix, |this| {
                 this.pr(self.size.input_px()).child(
