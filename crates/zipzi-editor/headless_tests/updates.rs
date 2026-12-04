@@ -6,6 +6,7 @@ use gpui_kit::{AppContext, TestAppContext, px, test::TestWindowExt};
 #[gpui_kit::test]
 fn updates_from_about_do_not_leave_a_dialog_blocking_restart(cx: &mut TestAppContext) {
     let harness = setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(harness.window, |_, window, cx| {
         crate::ui::about::show(window, cx);
         window.render_frame(cx);
@@ -121,6 +122,7 @@ fn restart_update_refuses_a_loading_workspace(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn checking_updates_from_menu_opens_the_shared_panel(cx: &mut TestAppContext) {
     let harness = setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(harness.window, |_, window, cx| {
         window.dispatch_action(Box::new(crate::actions::CheckUpdates), cx);
     })
@@ -139,6 +141,7 @@ fn checking_updates_from_menu_opens_the_shared_panel(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn release_notes_stay_visible_through_download_and_link_to_the_target(cx: &mut TestAppContext) {
     let harness = setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let updater = cx.update(updates::init);
     let target = "0.8.0-alpha.1";
     cx.update(|cx| {
