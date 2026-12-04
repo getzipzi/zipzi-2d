@@ -41,44 +41,74 @@ fn select(h: &Harness, w: &mut Window, c: &mut App) -> TimelineKeyRef {
     w.render_frame(c);
     key
 }
-fn open(w: &mut Window, c: &mut App) {
-    w.click("timeline-curve-menu", c);
-    w.render_frame(c);
-    assert!(w.find("timeline-curve-settings-popover").visible());
+fn assert_curve_buttons_inactive(h: &Harness, w: &mut Window, c: &mut App) {
+    let history = h.view.read(c).editor.document().unwrap().history_lengths();
+    for id in ["timeline-interpolation-bezier", "timeline-frame-step-4"] {
+        assert!(w.within("timeline-header").find(id).visible());
+        w.click(id, c);
+        w.render_frame(c);
+        assert_ne!(w.find(id).focused(), Some(true));
+    }
+    assert!(w.try_find("timeline-curve-settings-popover").is_none());
+    assert_eq!(
+        h.view.read(c).editor.document().unwrap().history_lengths(),
+        history
+    );
 }
 
 #[gpui_kit::test]
-fn curve_authoring_toolbar_inspector_and_menu_share_real_selection_and_one_undo(
-    cx: &mut TestAppContext,
-) {
+fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &mut TestAppContext) {
     let h = setup(cx);
     let key = cx
         .update_window(h.window, |_, w, c| {
-            assert!(w.try_find("timeline-curve-settings").is_none());
-            w.click("timeline-curve-menu", c);
-            w.render_frame(c);
-            assert!(w.try_find("timeline-curve-settings-popover").is_none());
+            assert_curve_buttons_inactive(&h, w, c);
+            let tools = w.within("timeline-curve-tools");
+            let overview = tools.find("timeline-view-overview");
+            let curves = tools.find("timeline-view");
+            let interpolation = tools.find("timeline-interpolation-linear");
+            let step = tools.find("timeline-frame-step-1");
+            assert_eq!(overview.label(), Some("Overview"));
+            assert_eq!(curves.label(), Some("Curves"));
+            assert_eq!(overview.checked(), Some(true));
+            assert!(curves.bounds().right() <= interpolation.bounds().left());
+            assert!(interpolation.bounds().right() <= step.bounds().left());
             let key = select(&h, w, c);
             let graph = w.find("timeline-graph").bounds();
-            open(w, c);
+            for id in [
+                "timeline-interpolation-auto_smooth",
+                "timeline-interpolation-bezier",
+            ] {
+                w.click(id, c);
+                w.render_frame(c);
+                assert_eq!(w.find(id).checked(), Some(true));
+            }
+            assert_eq!(
+                w.find("timeline-interpolation-auto_smooth").checked(),
+                Some(false)
+            );
+            assert!(w.try_find("timeline-curve-menu").is_none());
+            assert!(w.try_find("timeline-easing").is_none());
             assert_eq!(w.find("timeline-graph").bounds(), graph);
             assert_eq!(
                 h.view.read(c).editor.timeline_view().unwrap().mode,
                 zipzi_editor_core::TimelineDisplayMode::Overview
+            );
+            w.click_with_options(
+                "timeline-graph",
+                ClickOptions::new().with_button(MouseButton::Right),
+                c,
             );
             key
         })
         .unwrap();
     cx.run_until_parked();
     for item in [
-        "timeline-interpolation-auto_smooth",
-        "timeline-interpolation-bezier",
+        "timeline-menu-curve-settings",
         "timeline-easing",
         "timeline-easing-family-sine",
         "timeline-easing-family-cubic",
         "timeline-easing-cubic_out",
         "timeline-easing-cubic_out",
-        "timeline-frame-step-3",
     ] {
         cx.update_window(h.window, |_, w, c| {
             w.render_frame(c);
@@ -95,24 +125,29 @@ fn curve_authoring_toolbar_inspector_and_menu_share_real_selection_and_one_undo(
         cx.run_until_parked();
     }
     cx.update_window(h.window, |_, w, c| {
+        assert_eq!(
+            w.find("timeline-aligned-handles").role(),
+            Some(gpui_kit::Role::CheckBox)
+        );
+        assert_eq!(w.find("timeline-easing-cubic_out").checked(), Some(true));
+        w.press("escape", c);
+        w.render_frame(c);
+        assert!(w.try_find("timeline-easing").is_none());
+        w.click("timeline-frame-step-3", c);
+        w.render_frame(c);
         for (checked, unchecked) in [
             (
                 "timeline-interpolation-bezier",
                 "timeline-interpolation-auto_smooth",
             ),
-            ("timeline-easing-cubic_out", "timeline-easing-cubic_in"),
             ("timeline-frame-step-3", "timeline-frame-step-1"),
         ] {
             assert_eq!(w.find(checked).role(), Some(gpui_kit::Role::RadioButton));
             assert_eq!(w.find(checked).checked(), Some(true));
             assert_eq!(w.find(unchecked).checked(), Some(false));
         }
-        assert_eq!(
-            w.find("timeline-aligned-handles").role(),
-            Some(gpui_kit::Role::CheckBox)
-        );
         let p = h.view.read(c).editor.timeline_projection().unwrap();
-        let s = p.curve_settings(&[key.clone()], false);
+        let s = p.curve_settings([&key], false);
         assert_eq!(
             s.preset,
             zipzi_editor_core::TimelineMixed::Uniform(Some(MotionEasingPreset::CubicOut))
@@ -130,46 +165,25 @@ fn curve_authoring_toolbar_inspector_and_menu_share_real_selection_and_one_undo(
         h.view
             .update(c, |v, c| v.run_command(CommandId::Undo, w, c));
         w.render_frame(c);
-        assert_eq!(
-            h.view
-                .read(c)
-                .editor
-                .timeline_projection()
-                .unwrap()
-                .key(&key)
-                .unwrap()
-                .frame_step,
-            MotionFrameStep::Off {}
-        );
+        assert_eq!(w.find("timeline-frame-step-1").checked(), Some(true));
         h.view
             .update(c, |v, c| v.run_command(CommandId::Redo, w, c));
         w.render_frame(c);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(h.window, |_, w, c| {
-        w.render_frame(c);
-        w.click_with_options(
-            "timeline-graph",
-            ClickOptions::new().with_button(MouseButton::Right),
-            c,
-        );
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(h.window, |_, w, c| {
-        w.render_frame(c);
-        w.click("timeline-menu-curve-settings", c);
-        w.render_frame(c);
-        assert!(w.find("timeline-curve-settings-popover").visible());
+        assert_eq!(w.find("timeline-frame-step-3").checked(), Some(true));
         w.click("timeline-view", c);
         w.render_frame(c);
-        assert!(w.try_find("timeline-curve-settings-popover").is_none());
         let state = h.view.read(c).editor.timeline_view().unwrap();
         assert_eq!(state.mode, zipzi_editor_core::TimelineDisplayMode::Curves);
         assert!(state.keys.contains(&key));
-        open(w, c);
-        assert!(w.find("timeline-easing").visible());
+        assert_eq!(w.find("timeline-view").checked(), Some(true));
+        assert_eq!(w.find("timeline-view-overview").checked(), Some(false));
+        assert_eq!(w.find("timeline-frame-step-3").checked(), Some(true));
+        w.click("timeline-view", c);
+        w.render_frame(c);
+        assert_eq!(w.find("timeline-view").checked(), Some(true));
+        w.click("timeline-view-overview", c);
+        w.render_frame(c);
+        assert_eq!(w.find("timeline-view-overview").checked(), Some(true));
     })
     .unwrap();
 }
@@ -182,7 +196,6 @@ fn curve_authoring_n_uses_draft_cancel_single_commit_and_integer_validation(
     let key = cx
         .update_window(h.window, |_, w, c| {
             let key = select(&h, w, c);
-            open(w, c);
             assert!(w.try_find("timeline-frame-step-number").is_none());
             w.click("timeline-frame-step-4", c);
             w.render_frame(c);
@@ -275,9 +288,7 @@ fn curve_authoring_n_uses_draft_cancel_single_commit_and_integer_validation(
 }
 
 #[gpui_kit::test]
-fn curve_authoring_terminal_mixed_and_event_selection_explain_disabled_state(
-    cx: &mut TestAppContext,
-) {
+fn curve_authoring_disables_toolbar_for_terminal_events_and_playback(cx: &mut TestAppContext) {
     let h = setup(cx);
     cx.update_window(h.window, |_, w, c| {
         let first = select(&h, w, c);
@@ -295,9 +306,7 @@ fn curve_authoring_terminal_mixed_and_event_selection_explain_disabled_state(
             v.redraw(c);
         });
         w.render_frame(c);
-        w.click("timeline-curve-menu", c);
-        w.render_frame(c);
-        assert!(w.try_find("timeline-curve-settings-popover").is_none());
+        assert_curve_buttons_inactive(&h, w, c);
         w.click("timeline-view", c);
         w.render_frame(c);
         assert_eq!(
@@ -311,21 +320,24 @@ fn curve_authoring_terminal_mixed_and_event_selection_explain_disabled_state(
             v.redraw(c);
         });
         w.render_frame(c);
-        open(w, c);
-        assert!(
-            w.find("timeline-curve-status")
-                .label()
-                .unwrap()
-                .contains("1 intervals")
+        w.click("timeline-interpolation-auto_smooth", c);
+        w.render_frame(c);
+        assert_eq!(
+            w.find("timeline-interpolation-auto_smooth").checked(),
+            Some(true)
         );
+        w.click("animation-play-pause", c);
+        w.render_frame(c);
+        assert!(h.view.read(c).editor.animation().unwrap().playing);
+        assert_curve_buttons_inactive(&h, w, c);
+        w.click("animation-play-pause", c);
+        w.render_frame(c);
         h.view.update(c, |view, cx| {
             document_fixture::add_fixture_events(&mut view.editor, &[(0., "")]).unwrap();
             super::select_fixture_event(view, 0, cx);
         });
         w.render_frame(c);
-        w.click("timeline-curve-menu", c);
-        w.render_frame(c);
-        assert!(w.try_find("timeline-curve-settings-popover").is_none());
+        assert_curve_buttons_inactive(&h, w, c);
     })
     .unwrap();
 }
@@ -364,15 +376,25 @@ fn curve_authoring_narrow_panel_keeps_a_labeled_menu_and_custom_n(cx: &mut TestA
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, c| {
         w.render_frame(c);
-        assert!(w.try_find("timeline-curve-menu").is_none());
+        let tools = w.within("timeline-curve-tools");
+        let curves = tools.find("timeline-view");
+        assert_eq!(curves.label(), Some("Curves"));
+        assert!(curves.bounds().right() <= tools.find("timeline-more").bounds().left());
+        assert!(tools.try_find("timeline-view-overview").is_none());
+        w.click("timeline-view", c);
+        w.render_frame(c);
+        assert_eq!(w.find("timeline-view").checked(), Some(true));
+        w.click("timeline-view", c);
+        w.render_frame(c);
+        assert_eq!(w.find("timeline-view").checked(), Some(false));
         w.click("timeline-more", c);
         w.render_frame(c);
         assert!(w.try_find("timeline-menu-retime").is_none());
         assert!(w.try_find("timeline-menu-add-event").is_none());
-        assert!(w.find("timeline-menu-view").visible());
+        assert!(w.try_find("timeline-menu-view").is_none());
         assert_eq!(
             w.find("timeline-menu-curve-settings").label(),
-            Some("Interval Curve Settings…")
+            Some("Interpolation / Frame Step")
         );
         w.click("timeline-menu-curve-settings", c);
         w.render_frame(c);
@@ -382,12 +404,14 @@ fn curve_authoring_narrow_panel_keeps_a_labeled_menu_and_custom_n(cx: &mut TestA
         w.render_frame(c);
         assert!(w.find("timeline-frame-step-number").visible());
         w.click("timeline-interpolation-auto_smooth", c);
+        w.click("timeline-interpolation-bezier", c);
         w.render_frame(c);
+        assert!(w.try_find("timeline-easing").is_none());
         let p = h.view.read(c).editor.timeline_projection().unwrap();
         let s = p.curve_settings(&h.view.read(c).editor.timeline_view().unwrap().keys, false);
         assert_eq!(
             s.interpolation,
-            zipzi_editor_core::TimelineMixed::Uniform(MotionInterpolation::AutoSmooth)
+            zipzi_editor_core::TimelineMixed::Uniform(MotionInterpolation::Bezier)
         );
     })
     .unwrap();

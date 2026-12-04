@@ -222,7 +222,7 @@ fn curve_view_draws_handles_and_restricted_handle_drag_only_changes_value(cx: &m
         .unwrap();
     cx.run_until_parked();
     cx.update_window(harness.window, |_, window, cx| {
-        crate::headless_tests::timeline::tool(window, "timeline-view", cx);
+        window.click("timeline-view-overview", cx);
         window.render_frame(cx);
         assert_eq!(
             harness.view.read(cx).editor.timeline_view().unwrap().keys,
@@ -292,7 +292,7 @@ fn seek_reuses_static_curve_geometry_and_marquee_selects_real_keys(cx: &mut Test
                 .scene_builds(),
             builds
         );
-        crate::headless_tests::timeline::tool(window, "timeline-view", cx);
+        window.click("timeline-view-overview", cx);
         window.render_frame(cx);
         let origin = harness
             .view

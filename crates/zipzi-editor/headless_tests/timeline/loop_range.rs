@@ -180,9 +180,10 @@ fn timeline_ruler_routes_loop_and_playhead_gestures_and_switches_playing_clocks(
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, c| {
         w.render_frame(c);
+        assert_eq!(w.find("timeline-view").checked(), Some(true));
         w.click("timeline-more", c);
         w.render_frame(c);
-        assert!(w.find("timeline-menu-view").visible());
+        assert!(w.find("timeline-menu-curve-settings").visible());
         assert!(w.try_find("timeline-menu-loop-range").is_none());
         w.press("escape", c);
     })

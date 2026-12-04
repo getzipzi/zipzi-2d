@@ -126,13 +126,7 @@ pub(crate) fn timeline_screenshots(directory: &std::path::Path) -> anyhow::Resul
     })?;
     harness.capture()?;
     harness.cx.update_window(harness.window, |_, window, cx| {
-        if window.try_find("timeline-view").is_some() {
-            window.click("timeline-view", cx);
-        } else {
-            window.click("timeline-more", cx);
-            window.render_frame(cx);
-            window.click("timeline-menu-view", cx);
-        }
+        window.click("timeline-view", cx);
         window.render_frame(cx);
     })?;
     let curves = harness.capture()?;

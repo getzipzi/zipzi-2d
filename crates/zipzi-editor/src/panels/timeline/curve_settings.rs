@@ -16,7 +16,14 @@ struct Selection {
     keys: Vec<TimelineKeyRef>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CurvePopoverTarget {
+    Header,
+    Graph,
+}
+
 pub(super) struct CurvePopover {
+    target: CurvePopoverTarget,
     selection: Selection,
     custom_step: bool,
     preset_family: Option<usize>,
@@ -282,6 +289,42 @@ fn easing_presets(
         )
 }
 
+fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let at = |x: f32, y: f32| {
+                bounds.origin + point(bounds.size.width * x, bounds.size.height * y)
+            };
+            let mut path = PathBuilder::stroke(px(1.2));
+            let start = at(0.1, 0.85);
+            let end = at(0.9, 0.15);
+            path.move_to(start);
+            match kind {
+                MotionInterpolation::Linear => path.line_to(end),
+                MotionInterpolation::AutoSmooth => {
+                    path.cubic_bezier_to(end, at(0.58, 0.85), at(0.42, 0.15));
+                }
+                MotionInterpolation::Bezier => {
+                    path.cubic_bezier_to(end, at(0.15, 0.2), at(0.62, 0.8));
+                }
+                MotionInterpolation::Stepped => {
+                    path.line_to(at(0.9, 0.85));
+                    path.line_to(end);
+                }
+                MotionInterpolation::InverseStepped => {
+                    path.line_to(at(0.1, 0.15));
+                    path.line_to(end);
+                }
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .size(compact::rem(13.))
+}
+
 impl Timeline {
     pub(super) fn current_curve_settings(&self, cx: &App) -> Option<TimelineCurveSettings> {
         let owner = self.owner.upgrade()?;
@@ -319,14 +362,133 @@ impl Timeline {
         )
     }
 
-    pub(super) fn show_curve_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn header_curve_groups(
+        &self,
+        settings: Option<&TimelineCurveSettings>,
+        editable: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let selection = settings.and_then(|settings| self.curve_selection(settings, cx));
+        let enabled = editable && settings.is_some_and(TimelineCurveSettings::enabled);
+        let hint = self.curve_settings_hint(settings, cx);
+        let choice = |id, label: String, selected, available, choice| {
+            let button = compact::header_button(compact::toggle(Button::new(id), selected))
+                .role(Role::RadioButton)
+                .accessibility_label(label.clone())
+                .tooltip(if available {
+                    label
+                } else {
+                    format!("{label} · {hint}")
+                })
+                .disabled(!available);
+            if let Some(selection) = &selection {
+                let apply = apply_choice(selection, choice, cx);
+                button.on_click(move |_, window, cx| apply(window, cx))
+            } else {
+                button
+            }
+        };
+        let kinds = labels::INTERPOLATIONS
+            .into_iter()
+            .map(|(kind, id)| {
+                let available = enabled && settings.is_some_and(|s| s.supports_interpolation(kind));
+                let selected =
+                    settings.is_some_and(|s| s.interpolation == TimelineMixed::Uniform(kind));
+                let color = if !available {
+                    cx.theme().muted_foreground
+                } else if selected {
+                    cx.theme().primary_foreground
+                } else {
+                    cx.theme().foreground
+                };
+                choice(
+                    SharedString::from(format!("timeline-interpolation-{id}")),
+                    labels::kind_label(kind),
+                    selected,
+                    available,
+                    Choice::Interpolation(kind),
+                )
+                .child(interpolation_icon(kind, color))
+            })
+            .collect();
+        let step_enabled = enabled && settings.is_some_and(|s| !s.includes_bone);
+        let custom_open = self
+            .curve_popover
+            .as_ref()
+            .is_some_and(|open| open.target == CurvePopoverTarget::Header && open.custom_step);
+        let mut steps: Vec<_> = [1, 2, 3]
+            .into_iter()
+            .map(|n| {
+                let step = MotionFrameStep::from_frames(n).unwrap();
+                choice(
+                    SharedString::from(format!("timeline-frame-step-{n}")),
+                    labels::step_label(step),
+                    !custom_open
+                        && settings.is_some_and(|s| s.frame_step == TimelineMixed::Uniform(step)),
+                    step_enabled,
+                    Choice::FrameStep(n),
+                )
+                .label(if n == 1 {
+                    t!("timeline.step_off").into_owned()
+                } else {
+                    n.to_string()
+                })
+            })
+            .collect();
+        let custom = settings.and_then(|s| match s.frame_step {
+            TimelineMixed::Uniform(step @ MotionFrameStep::EveryFrames { frames: 4.. }) => {
+                Some(step)
+            }
+            _ => None,
+        });
+        let custom_label = custom.map_or_else(
+            || t!("timeline.custom_step").into_owned(),
+            labels::step_label,
+        );
+        steps.push(
+            choice(
+                "timeline-frame-step-4".into(),
+                custom_label,
+                custom_open || custom.is_some(),
+                step_enabled,
+                Choice::CustomFrameStep,
+            )
+            .label("N"),
+        );
+        div()
+            .flex()
+            .items_center()
+            .gap(compact::rem(compact::GAP * 3.))
+            .child(compact::group(
+                "timeline-interpolation-options",
+                t!("timeline.interpolation_short"),
+                Axis::Horizontal,
+                kinds,
+            ))
+            .child(compact::group(
+                "timeline-frame-step-options",
+                t!("timeline.frame_step"),
+                Axis::Horizontal,
+                steps,
+            ))
+    }
+
+    fn show_curve_settings(
+        &mut self,
+        target: CurvePopoverTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(settings) = self
             .current_curve_settings(cx)
             .filter(TimelineCurveSettings::enabled)
         else {
             return;
         };
-        if !self.editable(window, cx) {
+        if !self.editable(window, cx)
+            || (target == CurvePopoverTarget::Graph
+                && (settings.includes_bone || !settings.handles()))
+        {
             return;
         }
         let Some(selection) = self.curve_selection(&settings, cx) else {
@@ -334,6 +496,7 @@ impl Timeline {
         };
         self.finish_number(cx);
         self.curve_popover = Some(CurvePopover {
+            target,
             selection,
             custom_step: matches!(
                 settings.frame_step,
@@ -359,15 +522,22 @@ impl Timeline {
         &mut self,
         trigger: impl IntoElement,
         settings: Option<TimelineCurveSettings>,
-        toggle_trigger: bool,
+        target: CurvePopoverTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut popup = Popup::new("timeline-curve-popup", trigger)
+        let id = match target {
+            CurvePopoverTarget::Header => "timeline-header-curve-popup",
+            CurvePopoverTarget::Graph => "timeline-graph-curve-popup",
+        };
+        let mut popup = Popup::new(id, trigger)
             .anchor(Anchor::BottomRight)
             .offset(compact::scaled(4., cx));
         if let Some(settings) = settings
-            && self.curve_popover.is_some()
+            && self
+                .curve_popover
+                .as_ref()
+                .is_some_and(|open| open.target == target)
         {
             let trigger_bounds = Rc::new(Cell::new(Bounds::default()));
             popup = popup
@@ -379,7 +549,8 @@ impl Timeline {
                     self.render_curve_settings(settings, window, cx)
                         .on_mouse_down_out(cx.listener(
                             move |this, event: &MouseDownEvent, window, cx| {
-                                if !toggle_trigger
+                                if target == CurvePopoverTarget::Graph
+                                    || this.header_compact
                                     || !trigger_bounds.get().contains(&event.position)
                                 {
                                     this.close_curve_settings(window, cx);
@@ -400,48 +571,20 @@ impl Timeline {
     ) -> Stateful<Div> {
         let open = self.curve_popover.as_ref().unwrap();
         let selection = open.selection.clone();
+        let target = open.target;
         let custom_step = open.custom_step;
         let preset_family = open.preset_family;
         let action = |button: Button, choice| {
             let apply = apply_choice(&selection, choice, cx);
             button.on_click(move |_, window, cx| apply(window, cx))
         };
-        let choose = |radio, choice| radio_choice(radio, &selection, choice, cx);
-        let kinds = labels::INTERPOLATIONS
-            .into_iter()
-            .filter(|(kind, _)| settings.supports_interpolation(*kind))
-            .map(|(kind, id)| {
-                choose(
-                    radio(
-                        SharedString::from(format!("timeline-interpolation-{id}")),
-                        labels::kind_label(kind),
-                        settings.interpolation == TimelineMixed::Uniform(kind),
-                    ),
-                    Choice::Interpolation(kind),
-                )
-            });
-        let steps = [1, 2, 3].into_iter().map(|n| {
-            let step = MotionFrameStep::from_frames(n).unwrap();
-            choose(
-                radio(
-                    SharedString::from(format!("timeline-frame-step-{n}")),
-                    labels::step_label(step),
-                    settings.frame_step == TimelineMixed::Uniform(step) && !custom_step,
-                ),
-                Choice::FrameStep(n),
-            )
-        });
-        let custom = choose(
-            radio(
-                "timeline-frame-step-4",
-                t!("timeline.custom_curve").into_owned(),
-                custom_step,
-            )
-            .tooltip(t!("timeline.custom_step")),
-            Choice::CustomFrameStep,
-        );
         let hint = labels::settings_hint(&settings);
-        let width = compact::scaled(356., cx).min(window.viewport_size().width - px(16.));
+        let width = if target == CurvePopoverTarget::Graph || self.header_compact {
+            356.
+        } else {
+            184.
+        };
+        let width = compact::scaled(width, cx).min(window.viewport_size().width - px(16.));
         let mut popover = div()
             .id("timeline-curve-settings-popover")
             .role(Role::Dialog)
@@ -462,47 +605,34 @@ impl Timeline {
             .flex()
             .flex_col()
             .gap(compact::rem(5.))
-            .text_size(compact::rem(compact::BODY))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(div().font_semibold().child(t!("timeline.interval_curve")))
-                    .child(
-                        div()
-                            .id("timeline-curve-status")
-                            .test_support()
-                            .aria_label(hint.clone())
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
-                                    .build(window, cx)
-                            })
-                            .text_size(compact::rem(compact::CAPTION))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!(
-                                "timeline.intervals_selected",
-                                count = settings.keys.len()
-                            )),
-                    ),
-            )
-            .child(setting_row(
-                t!("timeline.interpolation_short").into_owned(),
-                settings.interpolation == TimelineMixed::Mixed,
-                RadioGroup::new("timeline-interpolation-options")
-                    .aria_label(t!("timeline.interpolation_short").into_owned())
-                    .axis(Axis::Horizontal)
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(compact::rem(9.))
-                    .gap_y(compact::rem(2.))
-                    .children(kinds),
-                cx,
-            ));
-        if settings.includes_bone {
+            .text_size(compact::rem(compact::BODY));
+        if target == CurvePopoverTarget::Header {
+            if self.header_compact {
+                popover = popover.child(self.header_curve_groups(Some(&settings), true, cx));
+            }
+            if custom_step {
+                self.prepare_frame_step(&settings, window, cx);
+                popover = popover.child(setting_row(
+                    t!("timeline.frame_step_short").into_owned(),
+                    false,
+                    div()
+                        .id("timeline-frame-step-number")
+                        .test_support()
+                        .w(compact::rem(64.))
+                        .child(self.fields[&values::Field::FrameStep].number.clone()),
+                    cx,
+                ));
+            }
             return popover;
         }
+        popover = popover.child(
+            div()
+                .id("timeline-curve-status")
+                .test_support()
+                .aria_label(hint)
+                .font_semibold()
+                .child(t!("timeline.interval_curve")),
+        );
         if settings.bezier() {
             let current = match settings.preset {
                 TimelineMixed::Uniform(Some(preset)) => labels::preset_label(preset),
@@ -546,24 +676,6 @@ impl Timeline {
                 popover = popover.child(easing_presets(family, &settings, &selection, width, cx));
             }
         }
-        let steps = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(compact::rem(9.))
-            .gap_y(compact::rem(2.))
-            .child(
-                RadioGroup::new("timeline-frame-step-options")
-                    .aria_label(t!("timeline.frame_step").into_owned())
-                    .axis(Axis::Horizontal)
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(compact::rem(9.))
-                    .gap_y(compact::rem(2.))
-                    .children(steps)
-                    .child(custom),
-            );
         let handles = settings.handles().then(|| {
             let aligned = self.owner.upgrade().is_some_and(|owner| {
                 owner
@@ -601,34 +713,33 @@ impl Timeline {
                 cx,
             )
         });
-        // Prepare the retained field before Custom moves keyboard focus into it.
+        popover.children(handles)
+    }
+
+    fn prepare_frame_step(
+        &mut self,
+        settings: &TimelineCurveSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let n = match settings.frame_step {
             TimelineMixed::Uniform(MotionFrameStep::EveryFrames { frames }) => f64::from(frames),
             _ => 1.,
         };
-        let field = values::Field::FrameStep;
         let text = if settings.frame_step == TimelineMixed::Mixed {
             t!("properties.mixed").into_owned()
         } else {
             format!("{n:.0}")
         };
-        self.ensure_field(&field, text, n, (1., u32::MAX as f64), false, window, cx);
-        let steps = steps.when(custom_step, |steps| {
-            steps.child(
-                div()
-                    .id("timeline-frame-step-number")
-                    .test_support()
-                    .w(compact::rem(64.))
-                    .child(self.fields[&field].number.clone()),
-            )
-        });
-        popover = popover.child(setting_row(
-            t!("timeline.frame_step_short").into_owned(),
-            settings.frame_step == TimelineMixed::Mixed && !custom_step,
-            steps,
+        self.ensure_field(
+            &values::Field::FrameStep,
+            text,
+            n,
+            (1., u32::MAX as f64),
+            false,
+            window,
             cx,
-        ));
-        popover.children(handles)
+        );
     }
 
     fn apply_curve_choice(
@@ -649,62 +760,76 @@ impl Timeline {
         {
             return;
         }
-        let Some(open) = self
-            .curve_popover
-            .as_mut()
-            .filter(|open| &open.selection == selection)
-        else {
-            return;
-        };
-        let keys = settings.keys;
+        let keys = settings.keys.clone();
         let command = match choice {
-            Choice::Interpolation(kind) => {
-                if kind != MotionInterpolation::Bezier {
-                    open.preset_family = None;
-                }
+            Choice::Interpolation(kind) if settings.supports_interpolation(kind) => {
                 TimelineCommand::Interpolation { keys, kind }
             }
-            Choice::Preset(preset) => TimelineCommand::EasingPreset { keys, preset },
-            Choice::FrameStep(n) => {
-                open.custom_step = false;
+            Choice::FrameStep(n) if !settings.includes_bone => {
+                if self.curve_popover.as_ref().is_some_and(|open| {
+                    open.target == CurvePopoverTarget::Header && open.custom_step
+                }) {
+                    if self.header_compact {
+                        self.curve_popover.as_mut().unwrap().custom_step = false;
+                    } else {
+                        self.close_curve_settings(window, cx);
+                    }
+                }
                 TimelineCommand::FrameStep {
                     keys,
                     frame_step: MotionFrameStep::from_frames(n).unwrap(),
                 }
             }
-            Choice::Tidy => TimelineCommand::TidyHandles { keys },
-            Choice::Aligned => {
-                self.change_view(|view| view.aligned_handles = !view.aligned_handles, cx);
-                return;
-            }
-            Choice::TogglePresets => {
-                open.preset_family = match (open.preset_family, settings.preset) {
-                    (Some(_), _) => None,
-                    (None, TimelineMixed::Uniform(Some(preset))) => Some(
-                        (0..PRESET_FAMILIES.len())
-                            .find(|&family| family_presets(family).contains(&preset))
-                            .unwrap_or(0),
-                    ),
-                    (None, _) => Some(0),
-                };
-                cx.notify();
-                return;
-            }
-            Choice::PresetFamily(family) => {
-                open.preset_family = Some(family);
-                cx.notify();
-                return;
-            }
-            Choice::CustomFrameStep => {
-                open.custom_step = true;
-                if let Some(control) = self.fields.get(&values::Field::FrameStep) {
-                    window.focus(&control.input.read(cx).focus_handle(cx), cx);
-                    control
-                        .input
-                        .update(cx, |input, cx| input.select_all(window, cx));
+            Choice::CustomFrameStep if !settings.includes_bone => {
+                if !self.curve_popover.as_ref().is_some_and(|open| {
+                    open.target == CurvePopoverTarget::Header && &open.selection == selection
+                }) {
+                    self.show_curve_settings(CurvePopoverTarget::Header, window, cx);
                 }
+                let Some(open) = self.curve_popover.as_mut() else {
+                    return;
+                };
+                open.custom_step = true;
+                self.prepare_frame_step(&settings, window, cx);
+                let input = self.fields[&values::Field::FrameStep].input.clone();
+                window.focus(&input.read(cx).focus_handle(cx), cx);
+                input.update(cx, |input, cx| input.select_all(window, cx));
                 cx.notify();
                 return;
+            }
+            choice => {
+                let Some(open) = self.curve_popover.as_mut().filter(|open| {
+                    open.target == CurvePopoverTarget::Graph && &open.selection == selection
+                }) else {
+                    return;
+                };
+                match choice {
+                    Choice::Preset(preset) => TimelineCommand::EasingPreset { keys, preset },
+                    Choice::Tidy => TimelineCommand::TidyHandles { keys },
+                    Choice::Aligned => {
+                        self.change_view(|view| view.aligned_handles = !view.aligned_handles, cx);
+                        return;
+                    }
+                    Choice::TogglePresets => {
+                        open.preset_family = match (open.preset_family, settings.preset) {
+                            (Some(_), _) => None,
+                            (None, TimelineMixed::Uniform(Some(preset))) => Some(
+                                (0..PRESET_FAMILIES.len())
+                                    .find(|&family| family_presets(family).contains(&preset))
+                                    .unwrap_or(0),
+                            ),
+                            (None, _) => Some(0),
+                        };
+                        cx.notify();
+                        return;
+                    }
+                    Choice::PresetFamily(family) => {
+                        open.preset_family = Some(family);
+                        cx.notify();
+                        return;
+                    }
+                    _ => return,
+                }
             }
         };
         self.execute(command, window, cx);
@@ -712,6 +837,7 @@ impl Timeline {
 
     pub(super) fn curve_settings_menu_item(
         panel: WeakEntity<Self>,
+        target: CurvePopoverTarget,
         window: &mut Window,
         cx: &mut App,
     ) -> PopupMenuItem {
@@ -719,16 +845,28 @@ impl Timeline {
         let selection = panel.upgrade().and_then(|panel| {
             let panel = panel.read(cx);
             let settings = panel.current_curve_settings(cx)?;
-            (settings.enabled() && !dialog && panel.can_edit(cx))
-                .then(|| panel.curve_selection(&settings, cx))
-                .flatten()
+            (settings.enabled()
+                && !dialog
+                && panel.can_edit(cx)
+                && (target == CurvePopoverTarget::Header
+                    || (!settings.includes_bone && settings.handles())))
+            .then(|| panel.curve_selection(&settings, cx))
+            .flatten()
         });
-        PopupMenuItem::element(|_, _| {
-            let label = t!("timeline.interval_curve_settings");
+        PopupMenuItem::element(move |_, _| {
+            let label = if target == CurvePopoverTarget::Header {
+                format!(
+                    "{} / {}",
+                    t!("timeline.interpolation_short"),
+                    t!("timeline.frame_step_short")
+                )
+            } else {
+                t!("timeline.interval_curve_settings").into_owned()
+            };
             div()
                 .id("timeline-menu-curve-settings")
                 .test_support()
-                .aria_label(label.clone().into_owned())
+                .aria_label(label.clone())
                 .child(label)
         })
         .disabled(selection.is_none())
@@ -738,7 +876,7 @@ impl Timeline {
                     .current_curve_settings(cx)
                     .and_then(|settings| this.curve_selection(&settings, cx));
                 if selection.is_some() && current == selection {
-                    this.show_curve_settings(window, cx);
+                    this.show_curve_settings(target, window, cx);
                 }
             });
         })
@@ -750,7 +888,38 @@ impl Timeline {
         cx: &mut Context<PopupMenu>,
         panel: WeakEntity<Self>,
     ) -> PopupMenu {
-        compact::menu(m).item(Self::curve_settings_menu_item(panel, window, cx))
+        compact::menu(m).item(Self::curve_settings_menu_item(
+            panel,
+            CurvePopoverTarget::Graph,
+            window,
+            cx,
+        ))
+    }
+
+    pub(super) fn graph_curve_popup(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.curve_popover.as_ref()?.target != CurvePopoverTarget::Graph {
+            return None;
+        }
+        let settings = self.current_curve_settings(cx);
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .size_0()
+                .child(self.curve_settings_popup(
+                    div().size_0(),
+                    settings,
+                    CurvePopoverTarget::Graph,
+                    window,
+                    cx,
+                ))
+                .into_any_element(),
+        )
     }
 
     pub(super) fn sync_curve_settings(
@@ -764,6 +933,8 @@ impl Timeline {
             && !(editable
                 && settings.is_some_and(|settings| {
                     settings.enabled()
+                        && (open.target == CurvePopoverTarget::Header
+                            || (!settings.includes_bone && settings.handles()))
                         && self.curve_selection(settings, cx).as_ref() == Some(&open.selection)
                 }))
         {

@@ -7,7 +7,7 @@ use super::common::save;
 use crate::i18n;
 use gpui_kit::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px,
-    test::TestWindowExt,
+    test::{ClickOptions, TestWindowExt},
 };
 use zipzi_core::document::{MotionCurve, MotionEasingPreset, MotionFrameStep};
 use zipzi_editor_core::{CommandId, Editor};
@@ -71,13 +71,24 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             );
         })?;
         h.capture()?;
+        h.cx.update_window(h.window, |_, w, c| {
+            w.click("timeline-interpolation-bezier", c);
+            w.render_frame(c);
+            w.click("timeline-frame-step-3", c);
+            w.render_frame(c);
+            w.click_with_options(
+                "timeline-graph",
+                ClickOptions::new().with_button(MouseButton::Right),
+                c,
+            );
+            w.render_frame(c);
+        })?;
+        h.capture()?;
         for item in [
-            "timeline-curve-menu",
-            "timeline-interpolation-bezier",
+            "timeline-menu-curve-settings",
             "timeline-easing",
             "timeline-easing-family-cubic",
             "timeline-easing-cubic_out",
-            "timeline-frame-step-3",
         ] {
             h.cx.update_window(h.window, |_, w, c| {
                 w.click(item, c);
@@ -86,7 +97,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             h.capture()?;
         }
         h.cx.update_window(h.window, |_, w, c| {
-            w.click("timeline-curve-menu", c);
+            w.press("escape", c);
             w.render_frame(c);
         })?;
         h.view.read_with(&h.cx, |view, _| {
@@ -150,7 +161,16 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             &format!("curve-authoring-{locale}-stairs.png"),
         )?;
         h.cx.update_window(h.window, |_, w, c| {
-            w.click("timeline-curve-menu", c);
+            w.click_with_options(
+                "timeline-graph",
+                ClickOptions::new().with_button(MouseButton::Right),
+                c,
+            );
+            w.render_frame(c);
+        })?;
+        h.capture()?;
+        h.cx.update_window(h.window, |_, w, c| {
+            w.click("timeline-menu-curve-settings", c);
             w.render_frame(c);
             w.click("timeline-easing", c);
             w.render_frame(c);

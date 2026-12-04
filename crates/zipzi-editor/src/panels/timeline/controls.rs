@@ -1,5 +1,6 @@
-use super::*;
+use super::{curve_settings::CurvePopoverTarget, *};
 use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
+use gpui_kit::base::StyledExt as _;
 
 impl Timeline {
     pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -30,13 +31,6 @@ impl Timeline {
                 IconName::ChevronRight,
                 t!("timeline.next_frame").into_owned(),
                 false,
-                allowed,
-            ),
-            (
-                "timeline-view",
-                IconName::ChartLine,
-                t!("timeline.curves").into_owned(),
-                state.mode == TimelineDisplayMode::Curves,
                 allowed,
             ),
             (
@@ -83,13 +77,12 @@ impl Timeline {
             }
         }
         let mut view_buttons = Vec::new();
-        let mut curve_button = None;
         let mut tools = div()
             .id("timeline-tools")
             .test_support()
             .flex()
             .items_center()
-            .gap(compact::rem(compact::GAP * 3.))
+            .gap(compact::rem(12.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex_shrink_0();
         for (id, icon, label, selected, enabled) in &actions {
@@ -109,58 +102,84 @@ impl Timeline {
                 ),
                 |button| button.toggled(*selected),
             ))
-            .icon(tool_icon(id, *icon))
+            .icon(*icon)
             .accessibility_label(label.clone())
             .tooltip(label.clone())
             .selected(*selected)
             .disabled(!enabled)
             .on_click(cx.listener(move |this, _, window, cx| this.activate_tool(id, window, cx)));
-            if id == "timeline-view" {
-                curve_button = Some(button);
-            } else {
-                view_buttons.push(button);
-            }
+            view_buttons.push(button);
         }
         let settings = self.current_curve_settings(cx);
         self.sync_curve_settings(settings.as_ref(), editable, window, cx);
-        if let Some(curve_button) = curve_button {
-            let settings_enabled = editable
-                && settings
-                    .as_ref()
-                    .is_some_and(zipzi_editor_core::TimelineCurveSettings::enabled);
-            let hint = self.curve_settings_hint(settings.as_ref(), cx);
-            let label = t!("timeline.interval_curve_settings").into_owned();
-            let open = settings_enabled && self.curve_popover.is_some();
-            let arrow = compact::header_button(Button::new("timeline-curve-menu"))
-                .icon(IconName::ChevronDown)
-                .accessibility_label(label.clone())
-                .tooltip(format!("{label} · {hint}"))
-                .open(open)
-                .disabled(!settings_enabled)
-                .rounded_tl(px(0.))
-                .rounded_bl(px(0.))
-                .ml(-px(1.))
+        let curves = state.mode == TimelineDisplayMode::Curves;
+        let curve_tools = div()
+            .id("timeline-curve-tools")
+            .test_support()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(compact::rem(4.))
+            .px(compact::rem(3.))
+            .rounded(compact::rem(compact::RADIUS))
+            .bg(cx.theme().muted.opacity(0.6));
+        let curves_label = t!("timeline.curves");
+        let curves_button =
+            compact::header_button(compact::toggle(Button::new("timeline-view"), curves))
+                .child(
+                    div()
+                        .font_semibold()
+                        .whitespace_nowrap()
+                        .child(curves_label.clone()),
+                )
+                .accessibility_label(curves_label)
+                .disabled(!allowed);
+        if !self.header_compact {
+            let overview_label = t!("timeline.overview");
+            let overview_button = compact::header_button(compact::toggle(
+                Button::new("timeline-view-overview"),
+                !curves,
+            ))
+            .label(overview_label.clone().into_owned())
+            .accessibility_label(overview_label)
+            .role(Role::RadioButton)
+            .disabled(!allowed)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.select_display_mode(TimelineDisplayMode::Overview, window, cx);
+            }));
+            let curves_button = curves_button
+                .role(Role::RadioButton)
+                .icon(
+                    gpui_kit::component::Icon::default()
+                        .data(include_bytes!("../../../assets/icons/bezier-curve.svg")),
+                )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    if this.curve_popover.is_some() {
-                        this.close_curve_settings(window, cx);
-                    } else {
-                        this.show_curve_settings(window, cx);
-                    }
+                    this.select_display_mode(TimelineDisplayMode::Curves, window, cx);
                 }));
-            tools = tools.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(curve_button.rounded_tr(px(0.)).rounded_br(px(0.)))
-                    .child(self.curve_settings_popup(arrow, settings, true, window, cx)),
-            );
-            tools = tools.child(compact::group(
-                "timeline-view-tools",
-                t!("timeline.view_group"),
-                Axis::Horizontal,
-                view_buttons,
-            ));
-        } else if self.header_compact {
+            tools = tools
+                .child(
+                    curve_tools
+                        .child(compact::group(
+                            "timeline-display-modes",
+                            t!("timeline.view_group"),
+                            Axis::Horizontal,
+                            vec![overview_button, curves_button],
+                        ))
+                        .child(self.curve_settings_popup(
+                            self.header_curve_groups(settings.as_ref(), editable, cx),
+                            settings,
+                            CurvePopoverTarget::Header,
+                            window,
+                            cx,
+                        )),
+                )
+                .child(compact::group(
+                    "timeline-view-tools",
+                    t!("timeline.view_group"),
+                    Axis::Horizontal,
+                    view_buttons,
+                ));
+        } else {
             let weak = cx.weak_entity();
             let tiny = self.header_tiny;
             let more = compact::header_button(Button::new("timeline-more"))
@@ -169,7 +188,14 @@ impl Timeline {
                 .tooltip(t!("timeline.more_tools"))
                 .disabled(!allowed)
                 .dropdown_menu(move |mut menu, window, cx| {
-                    menu = crate::ui::compact::menu(menu);
+                    menu = compact::menu(menu)
+                        .item(Self::curve_settings_menu_item(
+                            weak.clone(),
+                            CurvePopoverTarget::Header,
+                            window,
+                            cx,
+                        ))
+                        .separator();
                     for (id, icon, label, selected, enabled) in &actions {
                         let id = *id;
                         let label = label.clone();
@@ -184,7 +210,7 @@ impl Timeline {
                                     .test_support()
                                     .child(label.clone())
                             })
-                            .icon(tool_icon(id, *icon))
+                            .icon(*icon)
                             .checked(*selected)
                             .disabled(!enabled)
                             .on_click(move |_, window, cx| {
@@ -192,10 +218,6 @@ impl Timeline {
                                     .update(cx, |this, cx| this.activate_tool(id, window, cx));
                             }),
                         );
-                        if id == "timeline-view" {
-                            menu =
-                                menu.item(Self::curve_settings_menu_item(weak.clone(), window, cx));
-                        }
                     }
                     if tiny {
                         for (id, label, command) in [
@@ -240,9 +262,54 @@ impl Timeline {
                     }
                     menu
                 });
-            tools = tools.child(self.curve_settings_popup(more, settings, false, window, cx));
+            let next = if curves {
+                TimelineDisplayMode::Overview
+            } else {
+                TimelineDisplayMode::Curves
+            };
+            tools = tools.child(
+                curve_tools
+                    .child(
+                        curves_button.on_click(cx.listener(move |this, _, window, cx| {
+                            this.select_display_mode(next, window, cx);
+                        })),
+                    )
+                    .child(self.curve_settings_popup(
+                        more,
+                        settings,
+                        CurvePopoverTarget::Header,
+                        window,
+                        cx,
+                    )),
+            );
         }
         tools.into_any_element()
+    }
+
+    fn select_display_mode(
+        &mut self,
+        mode: TimelineDisplayMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.allowed(window, cx) {
+            return;
+        }
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        if owner
+            .read(cx)
+            .editor
+            .timeline_view()
+            .is_none_or(|view| view.mode == mode)
+        {
+            return;
+        }
+        self.finish_number(cx);
+        self.close_curve_settings(window, cx);
+        window.focus(&self.focus, cx);
+        self.change_view(|view| view.mode = mode, cx);
     }
 
     #[cfg(test)]
@@ -275,19 +342,6 @@ impl Timeline {
                     owner.animation_anchor = None;
                     owner.complete_edit(result, cx);
                 });
-            }
-            "timeline-view" => {
-                self.close_curve_settings(window, cx);
-                self.change_view(
-                    |view| {
-                        view.mode = if view.mode == TimelineDisplayMode::Curves {
-                            TimelineDisplayMode::Overview
-                        } else {
-                            TimelineDisplayMode::Curves
-                        }
-                    },
-                    cx,
-                );
             }
             "timeline-pan" => {
                 self.cancel(window, cx);
@@ -687,15 +741,6 @@ impl Timeline {
             }
         }
         element.into_any_element()
-    }
-}
-
-fn tool_icon(id: &str, fallback: IconName) -> gpui_kit::component::Icon {
-    if id == "timeline-view" {
-        gpui_kit::component::Icon::default()
-            .data(include_bytes!("../../../assets/icons/bezier-curve.svg"))
-    } else {
-        gpui_kit::component::Icon::new(fallback)
     }
 }
 

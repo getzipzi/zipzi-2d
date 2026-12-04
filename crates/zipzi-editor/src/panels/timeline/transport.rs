@@ -167,7 +167,8 @@ impl Timeline {
         let time_display = div()
             .id("timeline-time")
             .test_support()
-            .flex_shrink_0()
+            .min_w_0()
+            .truncate()
             .text_size(compact::rem(compact::CAPTION))
             .font_family(".AppleSystemUIFontMonospaced")
             .tooltip(move |window, cx| {

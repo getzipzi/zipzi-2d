@@ -126,7 +126,7 @@ impl crate::docking::header::PanelHeader for Timeline {
     }
 
     fn header_min_width(&self) -> Pixels {
-        px(120.)
+        px(184.)
     }
 
     fn header_resized(&mut self, width: Pixels, cx: &mut Context<Self>) {
@@ -432,6 +432,7 @@ impl Render for Timeline {
             drawing::channel_color(&projection, &channel.id)
         });
         let context_panel = cx.weak_entity();
+        let curve_popup = self.graph_curve_popup(window, cx);
         let graph = div()
             .flex_1()
             .min_w_0()
@@ -506,7 +507,8 @@ impl Render for Timeline {
                                 )
                                 .size_full(),
                             ),
-                    ),
+                    )
+                    .children(curve_popup),
             );
         let body = div()
             .relative()
