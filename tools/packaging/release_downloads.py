@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare desktop downloads and automatic installation links for GitHub Releases."""
+"""Prepare desktop downloads and the release page body for GitHub Releases."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 from urllib.parse import quote
 
-from release import versions
+from release import release_notes, versions
 
 START = '<!-- zipzi-downloads:start -->'
 END = '<!-- zipzi-downloads:end -->'
@@ -99,9 +99,11 @@ def main():
     parser.add_argument('--repository', required=True)
     parser.add_argument('--tag', required=True)
     args = parser.parse_args()
+    full_notes, _ = release_notes(args.tag, required=True)
     installer = prepare_downloads(args.input, args.output, args.tag)
     args.notes.parent.mkdir(parents=True, exist_ok=True)
-    args.notes.write_text(download_notes(args.repository, args.tag, installer), encoding='utf-8')
+    notes = download_notes(args.repository, args.tag, installer)
+    args.notes.write_text(f'{full_notes}\n\n{notes}', encoding='utf-8')
 
 
 if __name__ == '__main__':

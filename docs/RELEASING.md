@@ -37,6 +37,18 @@ currently trigger Alpha publication. Project-file schemas, native ABI contracts
 and IPC protocol versions are separate compatibility contracts; do not change
 them merely to bump a release version.
 
+## Release notes
+
+Start with `## Before you update` when there are compatibility or migration
+steps. State which old versions or projects are affected, including users who
+skip a version. Add `## Highlights` with a short list of user-visible changes.
+Use the names people see in the Editor and tell them what each change lets them
+do or what it fixes. Put longer Editor and SDK details under later headings.
+
+The warning and highlights are displayed in the Editor. Keep them within 4,096
+characters combined and use headings, bullets, and emphasis. Write the file in
+the language of the release audience.
+
 ## Alpha publication
 
 The **Alpha release** workflow (`.github/workflows/release-alpha.yml`) builds
@@ -85,7 +97,9 @@ Before the first PyPI publication:
 
 For each release:
 
-1. Set and check the version, then review and commit all source changes.
+1. Set the version and write `docs/releases/<tag>.md`. Check both with
+   `uv run --locked python tools/packaging/release.py check --tag <tag> --require-notes`,
+   then review and commit the changes.
 2. Push the intended release commit to `main`. Relevant source/tool changes
    automatically start **Alpha release** without publishing. Wait for it to pass
    to enable the fast tag path. For commits without a matching automatic build,
@@ -109,8 +123,8 @@ For each release:
    Actions artifacts for verified reuse; they are not duplicated on the release
    page. GitHub's built-in Source code links are generated separately and are not
    installers. A generated download section links directly to the two desktop
-   downloads and provides the matching Python installation command. GitHub still
-   automatically generates the changelog; no per-version notes file is maintained.
+   downloads and provides the matching Python installation command. The release
+   page opens with the authored Markdown and includes GitHub's generated changelog.
    Separate PyPI jobs then publish `zipzi` followed by `zipzi-native` using the
    configured API token.
 

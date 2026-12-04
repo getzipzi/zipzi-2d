@@ -77,6 +77,25 @@ zipzi-core = { version = "=0.1.0-alpha.1", path = "crates/zipzi-core" }
         with self.assertRaisesRegex(ValueError, 'exact release version'):
             release.check(root)
 
+    def test_release_notes_include_only_the_upgrade_warning_and_highlights_in_the_app(self):
+        root = self.fixture()
+        tag = 'v0.1.0-alpha.2'
+        self.assertEqual(release.release_notes(tag, root), ('', ''))
+        with self.assertRaisesRegex(ValueError, 'Missing release notes'):
+            release.release_notes(tag, root, required=True)
+        path = root / 'docs/releases' / f'{tag}.md'
+        path.parent.mkdir(parents=True)
+        warning = '## Before you update\n\nSave a backup of projects from Alpha 1.'
+        highlights = '## Highlights\n\n- **改进时间轴。**'
+        details = '## Details\n\nSDK reference edits.'
+        full = f'{warning}\n\n{highlights}\n\n{details}'
+        path.write_text(full, encoding='utf-8')
+        self.assertEqual(release.release_notes(tag, root, required=True),
+                         (full, f'{warning}\n\n{highlights}'))
+        path.write_text(details, encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Highlights'):
+            release.release_notes(tag, root, required=True)
+
     def test_bundle_uses_numeric_apple_versions_and_preserves_full_alpha_identity(self):
         root = self.fixture()
         with patch.dict(os.environ, ZIPZI_BUILD_NUMBER='12.2', GITHUB_SHA='a' * 40):

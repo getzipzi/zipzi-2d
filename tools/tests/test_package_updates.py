@@ -32,6 +32,7 @@ class UpdatePackages(unittest.TestCase):
         public_key = key.public_key().public_bytes_raw().hex()
         update_url = 'https://example.com/updates'
         info = updates.metadata()
+        summary = '## Highlights\n\n- **改进时间轴。**'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             app = root / 'Zipzi Editor.app'
@@ -55,6 +56,8 @@ class UpdatePackages(unittest.TestCase):
                     self.assertIn('--signDisableDeep', command)
                     self.assertIn('--yes', command)
                     self.assertIn('--skip-updates', command)
+                    notes = Path(command[command.index('--releaseNotes') + 1])
+                    self.assertEqual(notes.read_text(encoding='utf-8').strip(), summary)
                     if not expected_trust:
                         self.assertEqual(command[command.index('--signAppIdentity') + 1], '-')
                     target = Path(command[command.index('--outputDir') + 1])
@@ -63,6 +66,7 @@ class UpdatePackages(unittest.TestCase):
                     package = target / 'Zipzi.Editor-test-full.nupkg'
                     package.write_bytes(b'packaged app')
                     asset = dict(PackageId=updates.PACKAGE_ID, FileName=package.name,
+                                 NotesMarkdown=notes.read_text(encoding='utf-8'),
                                  Size=package.stat().st_size,
                                  SHA256=hashlib.sha256(package.read_bytes()).hexdigest())
                     (target / f'releases.{channel}.json').write_text(json.dumps({'Assets': [asset]}))
@@ -85,6 +89,7 @@ class UpdatePackages(unittest.TestCase):
             if trusted:
                 env.update(VPK_SIGN_APP_IDENTITY='test identity', VPK_NOTARY_PROFILE='test profile')
             with (patch.dict(updates.os.environ, env, clear=True), patch.object(updates.sys, 'platform', 'darwin'),
+                  patch.object(updates, 'release_notes', return_value=(summary + '\n\n## Details', summary)),
                   patch.object(updates.subprocess, 'check_output', return_value=f'Velopack CLI {updates.VELOPACK_VERSION},'),
                   patch.object(updates.subprocess, 'run', side_effect=run),
                   patch.object(package_macos, 'package', side_effect=dmg)):
@@ -93,6 +98,8 @@ class UpdatePackages(unittest.TestCase):
             self.assertEqual(len(feeds), 1)
             signature = bytes.fromhex(feeds[0].with_suffix('.json.sig').read_text().strip())
             key.public_key().verify(signature, feeds[0].read_bytes())
+            self.assertEqual(json.loads(feeds[0].read_bytes())['Assets'][0]['NotesMarkdown'].strip(),
+                             summary)
             self.assertEqual((output / 'Zipzi.Editor-test-full.nupkg').read_bytes(), b'packaged app')
             self.assertTrue((output / f'Zipzi-Editor-{info["tag"]}-macos-arm64.dmg').is_file())
 

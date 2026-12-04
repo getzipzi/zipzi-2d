@@ -13,7 +13,7 @@ import tempfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from release import metadata
+from release import metadata, release_notes
 
 ROOT = Path(__file__).resolve().parents[2]
 VELOPACK_VERSION = '1.2.161'
@@ -59,6 +59,7 @@ def sign_feed(feed, key):
 
 def package(args):
     info = metadata()
+    _, summary = release_notes(info['tag'])
     if args.allow_unsigned and '-alpha.' not in info['version']:
         raise ValueError('--allow-unsigned is restricted to Alpha releases')
     key = private_key(os.environ.get('ZIPZI_UPDATE_SIGNING_KEY', ''))
@@ -117,6 +118,10 @@ def package(args):
                    '--packVersion', info['version'], '--packTitle', 'Zipzi Editor',
                    '--packDir', str(content), '--outputDir', str(output),
                    '--channel', channel, '--yes', '--skip-updates', *extra]
+        if summary:
+            notes = temporary / 'release-notes.md'
+            notes.write_text(summary + '\n', encoding='utf-8', newline='\n')
+            command.extend(['--releaseNotes', str(notes)])
         subprocess.run(command, cwd=ROOT, check=True, env=child_env)
         feed = output / f'releases.{channel}.json'
         sign_feed(feed, key)

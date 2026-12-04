@@ -6,6 +6,7 @@ on:
       - 'v[0-9]*-alpha.*'
     paths:
       - 'crates/**'
+      - 'docs/releases/**'
       - 'vendor/**'
       - 'tools/**'
       - 'native/**'
@@ -77,7 +78,7 @@ jobs:
         shell: bash
         run: |
           args=()
-          if [[ -n "$RELEASE_TAG" ]]; then args+=(--tag "$RELEASE_TAG"); fi
+          if [[ -n "$RELEASE_TAG" ]]; then args+=(--tag "$RELEASE_TAG" --require-notes); fi
           python tools/packaging/release.py check "${args[@]}" --github-output "$GITHUB_OUTPUT"
       - name: Find a validated build for this exact commit
         id: reuse
@@ -483,9 +484,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           (cd release && sha256sum --check SHA256SUMS)
-          python tools/packaging/release_downloads.py --input release --output public-release --notes target/download-notes.md --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG"
+          python tools/packaging/release_downloads.py --input release --output public-release --notes target/release-notes.md --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG"
           (cd public-release && sha256sum --check SHA256SUMS)
-          gh release create "$RELEASE_TAG" public-release/* --verify-tag --title "Zipzi $RELEASE_TAG" --notes-file target/download-notes.md --generate-notes --prerelease --latest=false
+          gh release create "$RELEASE_TAG" public-release/* --verify-tag --title "Zipzi $RELEASE_TAG" --notes-file target/release-notes.md --generate-notes --prerelease --latest=false
 
   desktop-update-feed:
     needs: [prepare, github-release]

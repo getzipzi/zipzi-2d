@@ -35,6 +35,31 @@ def metadata(root=ROOT, tag=None):
     return result
 
 
+def release_notes(tag, root=ROOT, *, required=False):
+    if not tag.startswith('v'):
+        raise ValueError('Expected a version tag starting with v')
+    versions(tag[1:])
+    path = root / 'docs/releases' / f'{tag}.md'
+    if not path.is_file():
+        if required:
+            raise ValueError(f'Missing release notes: {path.relative_to(root)}')
+        return '', ''
+
+    full = path.read_text(encoding='utf-8').strip()
+
+    def section(title):
+        match = re.search(rf'^## {title}\n(.*?)(?=^## |\Z)', full, re.MULTILINE | re.DOTALL)
+        return match[0].strip() if match and match[1].strip() else ''
+
+    highlights = section('Highlights')
+    if not highlights:
+        raise ValueError(f'{path.relative_to(root)} needs a nonempty "## Highlights" section')
+    summary = '\n\n'.join(filter(None, (section('Before you update'), highlights)))
+    if len(summary) > 4096:
+        raise ValueError(f'{path.relative_to(root)} exceeds the 4096-character update summary limit')
+    return full, summary
+
+
 def members(root=ROOT):
     return {tomllib.loads((root / path / 'Cargo.toml').read_text())['package']['name']:
             root / path / 'Cargo.toml' for path in workspace(root)['members']}
@@ -151,6 +176,8 @@ def main():
         command = commands.add_parser(name)
         command.add_argument('--tag')
         command.add_argument('--github-output', type=Path)
+        if name == 'check':
+            command.add_argument('--require-notes', action='store_true')
     commands.add_parser('set').add_argument('version')
     commands.add_parser('cargo-plan')
     commands.add_parser('app-plist').add_argument('output', type=Path)
@@ -167,6 +194,8 @@ def main():
             info = set_version(args.version)
         else:
             info = (check if args.command == 'check' else metadata)(tag=args.tag)
+            if args.command == 'check' and args.require_notes:
+                release_notes(info['tag'], required=True)
             if args.github_output:
                 with args.github_output.open('a') as output:
                     for key, value in info.items():

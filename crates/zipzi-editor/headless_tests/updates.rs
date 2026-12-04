@@ -136,6 +136,74 @@ fn checking_updates_from_menu_opens_the_shared_panel(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some(updates::DOWNLOADS));
 }
 
+#[gpui_kit::test]
+fn release_notes_stay_visible_through_download_and_link_to_the_target(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    let updater = cx.update(updates::init);
+    let target = "0.8.0-alpha.1";
+    cx.update(|cx| {
+        updater.update(cx, |updater, cx| {
+            updater.phase = Phase::Available;
+            updater.release = Some(velopack::UpdateInfo {
+                TargetFullRelease: velopack::VelopackAsset {
+                    Version: target.into(),
+                    NotesMarkdown: format!(
+                        "## Highlights\n\n{}",
+                        "- **Edit keys** from the timeline.\n".repeat(16)
+                    ),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            cx.notify();
+        });
+    });
+    cx.update_window(harness.window, |_, window, cx| {
+        window.dispatch_action(Box::new(crate::actions::CheckUpdates), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    for phase in [Phase::Available, Phase::Downloading(42), Phase::Ready] {
+        cx.update(|cx| {
+            updater.update(cx, |updater, cx| {
+                updater.phase = phase;
+                cx.notify();
+            });
+        });
+        cx.update_window(harness.window, |_, window, cx| {
+            window.render_frame(cx);
+            let notes = window.find("updates-release-notes").bounds();
+            let footer = window.find("updates-release-page").bounds();
+            assert_eq!(notes.size.height, px(200.));
+            assert!(notes.bottom() <= footer.top());
+        })
+        .unwrap();
+    }
+
+    cx.update(|cx| {
+        updater.update(cx, |updater, cx| {
+            updater
+                .release
+                .as_mut()
+                .unwrap()
+                .TargetFullRelease
+                .NotesMarkdown = " ".into();
+            cx.notify();
+        });
+    });
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("updates-release-notes").is_none());
+        window.click("updates-release-page", cx);
+    })
+    .unwrap();
+    assert_eq!(
+        cx.opened_url(),
+        Some(format!("{}/tag/v{target}", updates::DOWNLOADS))
+    );
+}
+
 fn hosted(cx: &mut TestAppContext) -> (super::Harness, crate::host::DesktopHost) {
     let harness = setup(cx);
     let host = cx.update(|cx| crate::host::DesktopHost::new(false, cx));

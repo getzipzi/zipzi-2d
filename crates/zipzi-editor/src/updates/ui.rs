@@ -1,10 +1,12 @@
 //! Quiet window chrome; progress, release notes and failures live in this panel.
 use super::{Phase, Updater};
 use crate::{t, ui::compact};
+use gpui_kit::base::Link;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
+    text::{TextView, TextViewStyle},
 };
 use gpui_kit::{prelude::*, *};
 
@@ -39,36 +41,35 @@ impl Render for UpdatePanel {
         let phase = updater.phase.clone();
         let automatic = updater.automatic;
         let detail = updater.detail.clone();
-        let version = updater
+        let candidate = updater
             .release
             .as_ref()
-            .map(|release| release.TargetFullRelease.Version.clone());
-        let notes = updater
-            .release
-            .as_ref()
-            .map(|release| {
-                release
-                    .TargetFullRelease
-                    .NotesMarkdown
-                    .chars()
-                    .take(4096)
-                    .collect::<String>()
-            })
-            .filter(|notes| !notes.trim().is_empty());
+            .filter(|_| phase != Phase::Checking)
+            .map(|release| &release.TargetFullRelease);
+        let installed = env!("CARGO_PKG_VERSION");
+        let version = match candidate {
+            Some(release) => t!(
+                "updates.version_transition",
+                current = installed,
+                target = release.Version.as_str()
+            ),
+            None => t!("updates.installed", version = installed),
+        }
+        .into_owned();
+        let release_url =
+            candidate.map(|release| format!("{}/tag/v{}", super::DOWNLOADS, release.Version));
+        let notes = candidate
+            .map(|release| release.NotesMarkdown.trim())
+            .filter(|notes| !notes.is_empty())
+            .map(|notes| notes.chars().take(4096).collect::<String>());
         let status = match phase {
             Phase::Unavailable => t!("updates.unavailable"),
             Phase::Idle => t!("updates.idle"),
             Phase::Checking => t!("updates.checking"),
             Phase::Current => t!("updates.current"),
-            Phase::Available => t!(
-                "updates.available",
-                version = version.as_deref().unwrap_or_default()
-            ),
+            Phase::Available => t!("updates.available"),
             Phase::Downloading(progress) => t!("updates.downloading", progress = progress),
-            Phase::Ready => t!(
-                "updates.ready",
-                version = version.as_deref().unwrap_or_default()
-            ),
+            Phase::Ready => t!("updates.ready"),
             Phase::Applying => t!("updates.applying"),
             Phase::Failed => t!("updates.failed"),
         }
@@ -88,11 +89,7 @@ impl Render for UpdatePanel {
             .flex_col()
             .gap_3()
             .text_size(compact::rem(compact::BODY))
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("updates.installed", version = env!("CARGO_PKG_VERSION"))),
-            )
+            .child(div().text_color(cx.theme().muted_foreground).child(version))
             .child(div().id("updates-status").test_support().child(status))
             .when_some(detail, |panel, detail| {
                 panel.child(
@@ -107,9 +104,18 @@ impl Render for UpdatePanel {
                 panel.child(
                     div()
                         .id("updates-release-notes")
+                        .test_support()
                         .max_h(px(200.))
                         .overflow_y_scroll()
-                        .child(notes),
+                        .child(
+                            TextView::markdown("updates-notes-content", notes)
+                                .style(TextViewStyle::default().paragraph_gap(rems(0.45)))
+                                .on_link_click(|url, _, _, cx| {
+                                    if url.starts_with("https://") {
+                                        cx.open_url(url);
+                                    }
+                                }),
+                        ),
                 )
             })
             .child(
@@ -131,24 +137,40 @@ impl Render for UpdatePanel {
                     .child(t!("updates.safe_exit")),
             )
             .child(
-                div().flex().justify_end().child(
-                    Button::new("updates-primary")
-                        .small()
-                        .primary()
-                        .label(label.into_owned())
-                        .disabled(!enabled)
-                        .on_click(move |_, window, cx| {
-                            let phase = action_updater.read(cx).phase.clone();
-                            match phase {
-                                Phase::Unavailable => cx.open_url(super::DOWNLOADS),
-                                Phase::Ready => super::restart(window, cx),
-                                Phase::Available => {
-                                    action_updater.update(cx, |updater, cx| updater.download(cx))
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .justify_end()
+                    .when_some(release_url, |footer, release_url| {
+                        footer.justify_between().child(
+                            div().id("updates-release-page").test_support().child(
+                                Link::new("updates-release-link")
+                                    .href(release_url)
+                                    .open_with(|href, _, _, cx| cx.open_url(href))
+                                    .text_color(cx.theme().link)
+                                    .underline()
+                                    .child(t!("updates.full_release_notes")),
+                            ),
+                        )
+                    })
+                    .child(
+                        Button::new("updates-primary")
+                            .small()
+                            .primary()
+                            .label(label.into_owned())
+                            .disabled(!enabled)
+                            .on_click(move |_, window, cx| {
+                                let phase = action_updater.read(cx).phase.clone();
+                                match phase {
+                                    Phase::Unavailable => cx.open_url(super::DOWNLOADS),
+                                    Phase::Ready => super::restart(window, cx),
+                                    Phase::Available => action_updater
+                                        .update(cx, |updater, cx| updater.download(cx)),
+                                    _ => action_updater.update(cx, |updater, cx| updater.check(cx)),
                                 }
-                                _ => action_updater.update(cx, |updater, cx| updater.check(cx)),
-                            }
-                        }),
-                ),
+                            }),
+                    ),
             )
     }
 }

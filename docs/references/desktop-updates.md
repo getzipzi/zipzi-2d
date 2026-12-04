@@ -140,7 +140,11 @@ package filenames, versions and SHA-256 hashes to Velopack. Velopack verifies
 the downloaded package's size and hash. Existing cache entries are checked before
 reuse; corrupt entries are removed under the updater lock and downloaded again.
 The resulting archive is verified before the ready icon appears and checked again
-immediately before installation. HTML release notes are not rendered.
+immediately before installation. Velopack includes the warning and highlights
+from the version's Markdown file in `NotesMarkdown` before the feed is signed.
+Software Update renders those sections from the authenticated feed while the
+package downloads and after it is ready. The full release notes link opens the
+target's versioned GitHub release and also works for older feeds without notes.
 Do not rotate the pinned key without a separately designed transition release.
 
 Windows keeps the `.zipzi` ProgID and preview CLSID fixed. Open With points at
