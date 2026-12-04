@@ -79,8 +79,7 @@ pub(super) fn lines(rows: Rc<Vec<VisibleRow>>, index: usize) -> impl IntoElement
     )
     .absolute()
     .left_0()
-    // Rows have a one-pixel focus border. Meet the next row across that border.
-    .top(-px(1.))
-    .bottom(-px(1.))
+    .top_0()
+    .bottom_0()
     .w(indent(depth) + rem(DISCLOSURE))
 }

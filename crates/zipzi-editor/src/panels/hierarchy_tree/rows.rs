@@ -9,11 +9,13 @@ use std::{ops::Range, sync::Arc};
 use zipzi_editor_core::ObjectRef;
 
 const TOOL_GUTTER: Pixels = px(16.);
+const ROW_BORDER: Pixels = px(1.);
 
 pub(super) fn link_capacity(width: Pixels, rem: Pixels) -> usize {
     // Leave space for the name, the two state buttons, the border and the vertical scrollbar.
-    let fixed =
-        TOOL_GUTTER + px(2.) + compact::rem(24. + 2. * compact::HEADER_CONTROL).to_pixels(rem);
+    let fixed = TOOL_GUTTER
+        + ROW_BORDER * 2.
+        + compact::rem(24. + 2. * compact::HEADER_CONTROL).to_pixels(rem);
     ((width - fixed) / compact::rem(TREE_LINK_WIDTH).to_pixels(rem))
         .floor()
         .clamp(1., MAX_TREE_LINK_COLUMNS as f32) as usize
@@ -163,7 +165,7 @@ impl TreeRows {
                     cx,
                 )
             })
-            .border_1()
+            .border(ROW_BORDER)
             .border_color(if cursor {
                 theme.primary
             } else {
@@ -180,7 +182,10 @@ impl TreeRows {
             .child(
                 div()
                     .relative()
-                    .h_full()
+                    // Let guides reach the row edges and keep the controls inside the border.
+                    .self_stretch()
+                    .my(-ROW_BORDER)
+                    .py(ROW_BORDER)
                     .flex()
                     .items_center()
                     .flex_auto()
