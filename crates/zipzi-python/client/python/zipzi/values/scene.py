@@ -148,7 +148,7 @@ class EditorState(Value):
     """Persistent Editor preferences, independent of runtime deformation.
 
     Fields:
-    objects: Explicit flags only, keyed by globally unique object ID. Defaults are omitted.
+    objects: Explicit editor state keyed by globally unique object ID. Defaults are omitted.
     rotation_bone_lengths: Rotation control lengths in model pixels at their display reference scale, keyed by transform ID.
     rotation_bone_reference_scales: Evaluated Rotation scale at the display baseline, including inherited coordinate conversion.
     rotation_bone_angle_offsets: Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.
@@ -198,15 +198,17 @@ class ModelSetup(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ObjectEditorState(Value):
-    """Editor visibility and lock flags for one document object.
+    """Editor presentation and lock state for one document object.
 
     Fields:
     hidden_in_editor: Editor-only hiding flag; does not replace the model enabled/visibility state.
     locked: Authoring lock state; native edit admission and capabilities enforce the lock.
+    display_color: Editor-only RGB override for the object's tree and viewport presentation.
     """
     _type = 'ObjectEditorState'
     hidden_in_editor: bool = field(default_factory=lambda: _default(ObjectEditorState, 'hidden_in_editor'))
     locked: bool = field(default_factory=lambda: _default(ObjectEditorState, 'locked'))
+    display_color: tuple[int, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Part(Value):

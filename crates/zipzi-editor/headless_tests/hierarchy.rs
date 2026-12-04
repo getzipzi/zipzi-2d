@@ -62,6 +62,137 @@ fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tree_guides_use_parent_and_child_display_colors(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{Hsla, Window, point, px, solid_background};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, property::display_color};
+
+    let (mut doc, assets) = super::document_fixture::sample_document_with_scene_objects().unwrap();
+    let part = super::document_fixture::object(ObjectKind::Part, 101);
+    let rotation = super::document_fixture::object(ObjectKind::Deformer, 501);
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    let part_color = [241, 139, 24];
+    let rotation_color = [104, 111, 245];
+    let mesh_color = [28, 193, 127];
+    for (object, color) in [(&part, part_color), (&mesh, mesh_color)] {
+        doc.set_object_property(object, display_color::PATH, serde_json::json!(color))
+            .unwrap();
+    }
+    doc.navigate(mesh.clone()).unwrap();
+    let h = super::setup_with_document(cx, doc, assets);
+    cx.update(|cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .set_object_color(
+                crate::theme::ObjectColorKind::Rotation,
+                Some(rotation_color),
+            )
+            .unwrap();
+    });
+    let assert_lines = |window: &mut Window, mesh_color| {
+        let background =
+            |color| solid_background(Hsla::from(crate::theme::rgb8(color)).opacity(0.8));
+        let quads = window.painted_quads();
+        let scale = window.scale_factor();
+        for (prefix, parent, parent_color) in [
+            ("parts", format!("Part:{}", part.id), part_color),
+            (
+                "deformer",
+                format!("RotationDeformer:{}", rotation.id),
+                rotation_color,
+            ),
+        ] {
+            let tree = window.within(format!("{prefix}-tree-panel"));
+            let parent = tree.find(format!("tree-expand-{parent}")).bounds().center();
+            let child = tree
+                .find(format!("tree-expand-Mesh:{}", mesh.id))
+                .bounds()
+                .center();
+            let spine = point(parent.x + px(0.5), child.y - px(2.)).scale(scale);
+            let elbow = point((parent.x + child.x) / 2., child.y + px(0.5)).scale(scale);
+            assert!(
+                quads.iter().any(|quad| {
+                    quad.background == background(parent_color) && quad.bounds.contains(&spine)
+                }),
+                "{prefix} uses the parent's color for the vertical connector"
+            );
+            assert!(
+                quads.iter().any(|quad| {
+                    quad.background == background(mesh_color) && quad.bounds.contains(&elbow)
+                }),
+                "{prefix} uses the child's color for the horizontal connector"
+            );
+        }
+    };
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_lines(window, mesh_color);
+    })
+    .unwrap();
+
+    let field = "property-color-display_color";
+    super::properties::show(&h, field, cx);
+    for commit in [false, true] {
+        let track = cx
+            .update_window(h.window, |_, window, cx| {
+                window.click(field, cx);
+                window.render_frame(cx);
+                let track = window.find("color-picker-sv").bounds();
+                press(window, track.center(), cx);
+                track
+            })
+            .unwrap();
+        let position = |x| point(track.left() + track.size.width * x, track.center().y);
+        let mut previous = mesh_color;
+        for x in [0.39, 0.51] {
+            cx.update_window(h.window, |_, window, cx| {
+                slide(window, position(x), false, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(h.window, |_, window, cx| {
+                window.render_frame(cx);
+                let color = h
+                    .view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .display_color(&mesh)
+                    .unwrap();
+                assert_ne!(color, previous);
+                assert_lines(window, color);
+                previous = color;
+            })
+            .unwrap();
+        }
+        cx.update_window(h.window, |_, window, cx| {
+            release(window, position(0.51), cx);
+            if commit {
+                window.click(field, cx);
+            } else {
+                window.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_lines(window, if commit { previous } else { mesh_color });
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.editor.execute(EditorCommand::Undo).unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        assert_lines(window, mesh_color);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn titlebar_fold_and_unfold_all_preserve_document_and_independent_tree_states(
     cx: &mut TestAppContext,
 ) {

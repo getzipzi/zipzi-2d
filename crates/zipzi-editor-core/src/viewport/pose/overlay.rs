@@ -30,6 +30,7 @@ impl Editor {
         out: &mut OverlaySnapshot,
     ) {
         let document = self.document().unwrap();
+        let model = document.model();
         let states = document.object_state_index();
         let selection = self.workspace_selection();
         let animation = self.animation().unwrap();
@@ -41,8 +42,10 @@ impl Editor {
                 continue;
             }
             let hover = hovered.filter(|hit| hit.object == bone.object);
-            out.bones
-                .push(bone.overlay(transform, selected, hover.is_some()));
+            let mut shape = bone.overlay(transform, selected, hover.is_some());
+            shape.display_color =
+                crate::property::display_color::read(&model, bone.object.kind, &bone.object.id);
+            out.bones.push(shape);
             if show_handles && selection.last() == Some(&bone.object) {
                 let time = animation.edit_time;
                 bone.transform_overlay(

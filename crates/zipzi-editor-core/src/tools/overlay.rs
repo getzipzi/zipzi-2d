@@ -26,6 +26,7 @@ pub enum OverlayVertexKind {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayDeformer {
+    pub display_color: Option<[u8; 3]>,
     pub outline_only: bool,
     pub kind: ControlKind,
     pub lines: Vec<(ViewportPoint, ViewportPoint)>,
@@ -47,6 +48,7 @@ pub struct OverlayBone {
     /// IK targets and IK icons are drawn above the other scene controls.
     pub foreground: bool,
     pub color: Option<u32>,
+    pub display_color: Option<[u8; 3]>,
     pub icon: String,
     pub origin: ViewportPoint,
     pub tip: ViewportPoint,
@@ -55,6 +57,7 @@ pub struct OverlayBone {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayRotationBone {
+    pub display_color: Option<[u8; 3]>,
     pub points: [ViewportPoint; 4],
     pub scale: f32,
     pub selected: bool,
@@ -286,12 +289,28 @@ pub struct OverlayHandle {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayMeshStyle {
     pub object: ObjectRef,
-    pub color_index: usize,
+    pub color_index: Option<usize>,
+    pub display_color: Option<[u8; 3]>,
     pub vertices: std::ops::Range<usize>,
     pub lines: std::ops::Range<usize>,
     pub automatic_lines: std::ops::Range<usize>,
     pub accent_lines: std::ops::Range<usize>,
     pub hover_lines: std::ops::Range<usize>,
+}
+
+impl OverlayMeshStyle {
+    fn for_display_color(object: &ObjectRef, color: [u8; 3]) -> Self {
+        Self {
+            object: object.clone(),
+            color_index: None,
+            display_color: Some(color),
+            vertices: 0..0,
+            lines: 0..0,
+            automatic_lines: 0..0,
+            accent_lines: 0..0,
+            hover_lines: 0..0,
+        }
+    }
 }
 impl ToolController {
     pub(super) fn brush_footprint(
@@ -429,6 +448,10 @@ impl ToolController {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("overlay.total");
         let scene = &frame.geometry;
+        let model = document.model();
+        let display_color = |object: &ObjectRef| {
+            crate::property::display_color::read(&model, object.kind, &object.id)
+        };
         let t = frame.transform;
         let weight_controls = (self.active == super::ToolId::BoneWeights
             && self.binding_bones.is_none())
@@ -512,6 +535,7 @@ impl ToolController {
                 {
                     let mut shape =
                         bone.overlay(t, selected, hovered_bone.as_ref() == Some(object));
+                    shape.display_color = display_color(object);
                     if let Some(controls) = &weight_controls
                         && let Some(&rgb) = controls.colors.get(&object.id)
                     {
@@ -627,6 +651,7 @@ impl ToolController {
             None
         };
         out.highlight_object(
+            &model,
             scene,
             t,
             hovered_target.as_ref().map(HitTarget::object),
@@ -756,6 +781,8 @@ impl ToolController {
             let _span = zipzi_core::benchmark::span("overlay.selected_geometry");
             if r.kind == ObjectKind::Mesh {
                 if let Some(m) = scene.mesh(&r.id).filter(|_| scene.mesh_visible(&r.id)) {
+                    let line_start = out.lines.len();
+                    let accent_start = out.accent_lines.len();
                     projected_vertices.clear();
                     projected_vertices.extend(m.vertices.iter().map(|(_, p)| t.to_viewport(*p)));
                     out.accent_lines.extend(
@@ -765,6 +792,12 @@ impl ToolController {
                     out.lines.extend(m.edges.iter().filter_map(|&(a, b)| {
                         Some((*projected_vertices.get(a)?, *projected_vertices.get(b)?))
                     }));
+                    if let Some(color) = display_color(r) {
+                        let mut style = OverlayMeshStyle::for_display_color(r, color);
+                        style.lines = line_start..out.lines.len();
+                        style.accent_lines = accent_start..out.accent_lines.len();
+                        out.mesh_styles.push(style);
+                    }
                     let uniform = access.uniform_editable(r);
                     let object = access.object(r).unwrap();
                     let hovered_id = hovered_target.as_ref().and_then(|hit| match hit {
@@ -903,7 +936,9 @@ impl ToolController {
                 }
                 continue;
             }
+            let color = display_color(&control.object);
             let mut deformer = OverlayDeformer {
+                display_color: color,
                 outline_only: control.kind == ControlKind::Warp && !detail,
                 kind: control.kind,
                 lines: Vec::new(),
@@ -973,6 +1008,7 @@ impl ToolController {
                 if control.kind == ControlKind::Rotation && !selected {
                     if let Some(gizmo) = scene.deformer_gizmo(control, t) {
                         out.rotation_bones.push(OverlayRotationBone {
+                            display_color: color,
                             points: std::array::from_fn(|i| gizmo.outline[i].0),
                             scale: scene.rotation_screen_length(control, t)
                                 / control.rotation_bone_length,
@@ -1044,6 +1080,7 @@ impl ToolController {
                 {
                     if control.kind == ControlKind::Rotation {
                         out.rotation_bones.push(OverlayRotationBone {
+                            display_color: color,
                             points: std::array::from_fn(|i| gizmo.outline[i].0),
                             scale: scene.rotation_screen_length(control, t)
                                 / control.rotation_bone_length,
@@ -1242,6 +1279,7 @@ fn add_rect(lines: &mut Vec<(ViewportPoint, ViewportPoint)>, a: ViewportPoint, b
 impl OverlaySnapshot {
     pub(crate) fn highlight_object(
         &mut self,
+        model: &zipzi_core::state::DocumentState,
         scene: &crate::CanvasScene,
         transform: crate::ViewportTransform,
         hovered: Option<&ObjectRef>,
@@ -1265,10 +1303,33 @@ impl OverlaySnapshot {
         if object.kind == ObjectKind::Mesh
             && let Some(mesh) = scene.mesh(&object.id)
         {
+            let start = self.hover_lines.len();
             self.hover_lines.extend(
                 mesh.boundary()
                     .map(|(a, b)| (transform.to_viewport(a), transform.to_viewport(b))),
             );
+            if let Some(color) =
+                crate::property::display_color::read(model, object.kind, &object.id)
+            {
+                let mut style = OverlayMeshStyle::for_display_color(object, color);
+                style.hover_lines = start..self.hover_lines.len();
+                self.mesh_styles.push(style);
+            }
+        }
+    }
+
+    pub(crate) fn animation_mesh_outline(
+        &mut self,
+        object: &ObjectRef,
+        lines: impl Iterator<Item = (ViewportPoint, ViewportPoint)>,
+        color: Option<[u8; 3]>,
+    ) {
+        let start = self.lines.len();
+        self.lines.extend(lines);
+        if let Some(color) = color {
+            let mut style = OverlayMeshStyle::for_display_color(object, color);
+            style.lines = start..self.lines.len();
+            self.mesh_styles.push(style);
         }
     }
 }

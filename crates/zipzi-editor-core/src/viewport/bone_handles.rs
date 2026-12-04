@@ -271,6 +271,7 @@ impl CanvasBone {
             zoom: transform.scale,
             foreground: self.foreground,
             color: self.display.color,
+            display_color: None,
             icon: self.display.icon.clone(),
             origin: transform.to_viewport(self.origin),
             tip: transform.to_viewport(self.tip),

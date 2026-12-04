@@ -30,6 +30,7 @@ fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()
     let unit = BoneScreenSize::for_pose("ik", 1., zoom, 0., 1.).glyph_scale;
     let snapshot = OverlaySnapshot {
         bones: vec![OverlayBone {
+            display_color: None,
             origin: center,
             tip: center,
             icon: "ik".into(),
@@ -167,6 +168,7 @@ fn active_weight_bone_matches_normal_bone_hover() -> anyhow::Result<()> {
             &OverlaySnapshot {
                 editing_bone_weights,
                 bones: vec![zipzi_editor_core::OverlayBone {
+                    display_color: None,
                     origin: pivot,
                     tip: p(76.5, 24.5),
                     icon: icon.into(),
@@ -213,6 +215,7 @@ fn selected_pivot_and_rotation_grip_keep_their_colors_at_fractional_dpi() -> any
     let center = p(20.5, 30.5);
     let mut overlay = OverlaySnapshot {
         bones: vec![OverlayBone {
+            display_color: None,
             origin: center,
             tip: p(85.5, center.y),
             selected: true,
@@ -290,6 +293,7 @@ fn skeletal_shaft_retains_fill_and_outline_at_a_subpixel_tip() -> anyhow::Result
     let mut render = super::bone_renderer()?;
     let snapshot = OverlaySnapshot {
         bones: vec![zipzi_editor_core::OverlayBone {
+            display_color: None,
             origin: p(10., 20.5),
             tip: p(90., 20.5),
             icon_angle: 0.,
@@ -362,6 +366,7 @@ fn skeletal_shaft_retains_fill_and_outline_at_a_subpixel_tip() -> anyhow::Result
 fn shaft_reaches_its_own_pivot_when_another_pivot_overlaps_the_origin() -> anyhow::Result<()> {
     let mut render = super::bone_renderer()?;
     let selected = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(40.5, 68.5),
         tip: p(150.5, 93.5),
         icon_angle: 0.,
@@ -377,6 +382,7 @@ fn shaft_reaches_its_own_pivot_when_another_pivot_overlaps_the_origin() -> anyho
         hovered: false,
     };
     let neighbor = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(48.5, 46.5),
         tip: p(10.5, -2400.5),
         selected: false,
@@ -414,6 +420,7 @@ fn translucent_joints_exclude_both_shaft_ends_and_glyph_notches_point_right() ->
 {
     let mut render = super::bone_renderer()?;
     let parent = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(15., 25.),
         tip: p(74., 25.),
         zoom: 3.,
@@ -430,12 +437,14 @@ fn translucent_joints_exclude_both_shaft_ends_and_glyph_notches_point_right() ->
     };
     // Child is slightly offset from the tip, as in an authored FK chain.
     let child = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(75., 26.),
         tip: p(75., 50.),
         color: Some(0x40ff4080),
         ..parent.clone()
     };
     let glyph = |x, name: &str| zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(x, 74.),
         tip: p(x, 74.),
         icon: name.into(),
@@ -501,6 +510,7 @@ fn circle_bone_rim_stays_round_at_maximum_zoom() -> anyhow::Result<()> {
     let extent = [640, 640];
     let overlay = OverlaySnapshot {
         bones: vec![OverlayBone {
+            display_color: None,
             origin: p(center, center),
             tip: p(center, center),
             zoom: MAX_ZOOM,
@@ -554,6 +564,7 @@ fn circle_bone_rim_stays_round_at_maximum_zoom() -> anyhow::Result<()> {
 fn outlined_constrained_shaft_leaves_the_center_open() -> anyhow::Result<()> {
     let mut render = super::bone_renderer()?;
     let shaft = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(12., 24.5),
         tip: p(132., 24.5),
         icon_angle: 0.,
@@ -569,6 +580,7 @@ fn outlined_constrained_shaft_leaves_the_center_open() -> anyhow::Result<()> {
         hovered: false,
     };
     let solid = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(12., 70.5),
         tip: p(132., 70.5),
         constrained: false,
@@ -617,6 +629,7 @@ fn translucent_bone_centers_match_and_cross_ticks_are_uniform() -> anyhow::Resul
     let mut render = super::bone_renderer()?;
     let center = p(40.5, 40.5);
     let cross = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: center,
         tip: center,
         icon: String::new(),
@@ -632,6 +645,7 @@ fn translucent_bone_centers_match_and_cross_ticks_are_uniform() -> anyhow::Resul
         hovered: false,
     };
     let shaft = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(20.5, 20.5),
         tip: p(25.5, 80.5),
         ..cross.clone()
@@ -678,6 +692,7 @@ fn cross_outlines_follow_thin_strokes_symmetrically() -> anyhow::Result<()> {
         for icon_angle in [0., std::f32::consts::FRAC_PI_2] {
             let snapshot = OverlaySnapshot {
                 bones: vec![zipzi_editor_core::OverlayBone {
+                    display_color: None,
                     origin: center,
                     tip: center,
                     zoom: 3.,
@@ -741,6 +756,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
     let mut render = super::bone_renderer()?;
     let center = p(30., 30.);
     let ik = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: center,
         tip: center,
         icon: "arrowRight".into(),
@@ -756,12 +772,14 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         hovered: false,
     };
     let other = zipzi_editor_core::OverlayBone {
+        display_color: None,
         foreground: false,
         icon_angle: 0.,
         color: Some(0x0000ffff),
         ..ik.clone()
     };
     let parent = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(13., 48.),
         tip: p(13., 48.),
         icon_order: 2,
@@ -769,6 +787,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         ..other.clone()
     };
     let child = zipzi_editor_core::OverlayBone {
+        display_color: None,
         tip: p(43., 48.),
         icon: String::new(),
         icon_order: 1,
@@ -776,6 +795,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         ..parent.clone()
     };
     let sleeve = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(4., 8.5),
         tip: p(56., 8.5),
         icon: String::new(),
@@ -783,6 +803,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         ..parent.clone()
     };
     let cloak = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(18., 8.5),
         tip: p(48., 8.5),
         icon_order: 3,
@@ -790,6 +811,7 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         ..sleeve.clone()
     };
     let arrow = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(40., 8.5),
         tip: p(40., 8.5),
         icon_order: 1,
@@ -854,6 +876,7 @@ fn square_face_rotates_and_outline_tracks_its_perimeter() -> anyhow::Result<()> 
     for angle in [0., std::f32::consts::FRAC_PI_2] {
         let overlay = OverlaySnapshot {
             bones: vec![zipzi_editor_core::OverlayBone {
+                display_color: None,
                 origin: p(60.5, 52.5),
                 tip: p(60.5, 52.5),
                 zoom: 6.,
@@ -927,6 +950,7 @@ fn icon_outline_stays_half_a_logical_pixel_at_maximum_zoom() -> anyhow::Result<(
     for zoom in [3., MAX_ZOOM] {
         let overlay = OverlaySnapshot {
             bones: vec![OverlayBone {
+                display_color: None,
                 origin: p(center, center),
                 tip: p(center, center),
                 zoom,

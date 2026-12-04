@@ -273,7 +273,7 @@ Persistent Editor preferences, independent of runtime deformation.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `objects` | `Mapping[str, ObjectEditorState]` | `{}` | Explicit flags only, keyed by globally unique object ID. Defaults are omitted. |
+| `objects` | `Mapping[str, ObjectEditorState]` | `{}` | Explicit editor state keyed by globally unique object ID. Defaults are omitted. |
 | `rotation_bone_lengths` | `Mapping[str, float]` | `{}` | Rotation control lengths in model pixels at their display reference scale, keyed by transform ID. |
 | `rotation_bone_reference_scales` | `Mapping[str, float]` | `{}` | Evaluated Rotation scale at the display baseline, including inherited coordinate conversion. |
 | `rotation_bone_angle_offsets` | `Mapping[str, float]` | `{}` | Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0. |
@@ -326,12 +326,13 @@ Related: [zipzi.values.Canvas](values-scene.md#zipzi-values-canvas), [zipzi.valu
 class ObjectEditorState(Value)
 ```
 
-Editor visibility and lock flags for one document object.
+Editor presentation and lock state for one document object.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `hidden_in_editor` | `bool` | `false` | Editor-only hiding flag; does not replace the model enabled/visibility state. |
 | `locked` | `bool` | `false` | Authoring lock state; native edit admission and capabilities enforce the lock. |
+| `display_color` | `tuple[int, ...] \| None` | `null` (`None`) | Editor-only RGB override for the object's tree and viewport presentation. |
 
 <a id="zipzi-values-part"></a>
 

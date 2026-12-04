@@ -347,6 +347,16 @@ impl DocumentSession {
         };
         let had_pending = self.document.has_pending_edit();
         let had_property = self.document.has_inspector_edit();
+        let display_only = match &command {
+            EditorCommand::FinishEdit | EditorCommand::CancelEdit => {
+                self.document.previews_display_color()
+            }
+            EditorCommand::SetObjectProperties { patch, .. } => {
+                !had_pending
+                    && patch.preview_write() == Some(crate::property::PropertyWrite::DisplayColor)
+            }
+            _ => false,
+        };
         let evaluation_before = self.document.evaluation_revision();
         let history_model = matches!(&command, EditorCommand::Undo | EditorCommand::Redo)
             .then(|| self.document.model());
@@ -727,7 +737,7 @@ impl DocumentSession {
             EditorCommand::FinishEdit => self.document.finish_edit(),
             EditorCommand::CancelEdit => {
                 self.document.cancel_edit();
-                if had_property {
+                if had_property && !display_only {
                     self.animation.playback.property_preview_changed();
                 }
                 Ok(())
@@ -751,6 +761,7 @@ impl DocumentSession {
         }
         self.modeling.tools.reconcile(&mut self.document);
         if invalidate
+            && !display_only
             && (!(is_lock || lock_history)
                 || had_pending
                 || self.document.evaluation_revision() != evaluation_before)

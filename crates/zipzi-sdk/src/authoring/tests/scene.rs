@@ -216,6 +216,7 @@ fn organization_copy_remaps_owned_bindings_and_delete_cleans_metadata() {
         zipzi_core::document::ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     edit(&mut s, |c| c.replace_editor_state(state));

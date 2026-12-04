@@ -336,6 +336,7 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                 })
                 .collect(),
                 deformers: vec![OverlayDeformer {
+                    display_color: None,
                     outline_only: false,
                     kind: zipzi_editor_core::ControlKind::Rotation,
                     lines: vec![(pt(8., 50.), pt(210., 50.))],
@@ -694,6 +695,7 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
             }),
         );
         overlay.deformers = vec![OverlayDeformer {
+            display_color: None,
             outline_only: true,
             kind: ControlKind::Warp,
             lines: vec![
@@ -710,6 +712,7 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
         overlay.bezier_tangents = vec![(pt(100., 52.), pt(140., 20.))];
         overlay.warp_frame_lines = vec![(pt(6., 6.), pt(225., 6.)), (pt(6., 6.), pt(6., 145.))];
         overlay.rotation_bones = vec![OverlayRotationBone {
+            display_color: None,
             points: [pt(20., 45.), pt(45., 38.), pt(180., 45.), pt(45., 52.)],
             scale: 1.,
             selected: false,
@@ -878,6 +881,7 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
             for i in 0..count {
                 let (x, y) = ((i % 32) as f32 * 15. + 6., (i / 32 % 32) as f32 * 15. + 6.);
                 overlay.deformers.push(OverlayDeformer {
+                    display_color: None,
                     kind: ControlKind::Warp,
                     outline_only: false,
                     selected: true,

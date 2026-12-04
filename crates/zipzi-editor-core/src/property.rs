@@ -17,6 +17,9 @@ pub struct PropertyKey {
     entity: Option<uuid::Uuid>,
 }
 impl PropertyKey {
+    pub(crate) fn is_display_color(self) -> bool {
+        self.name == display_color::PATH
+    }
     pub fn is_mesh_appearance(self) -> bool {
         [mesh::OPACITY.key, mesh::MULTIPLY.key, mesh::SCREEN.key].contains(&self)
     }
@@ -68,6 +71,7 @@ pub enum PropertyType {
     Double,
     OptionalFloat,
     Color,
+    DisplayColor,
     References,
 }
 
@@ -80,6 +84,7 @@ pub enum PropertyValue {
     Double(f64),
     OptionalFloat(Option<f32>),
     Color([f32; 3]),
+    DisplayColor(Option<[u8; 3]>),
     References(Vec<String>),
 }
 impl PropertyValue {
@@ -92,6 +97,7 @@ impl PropertyValue {
             Self::Double(v) => serde_json::json!(v),
             Self::OptionalFloat(v) => serde_json::json!(v),
             Self::Color(v) => serde_json::json!(v),
+            Self::DisplayColor(v) => serde_json::json!(v),
             Self::References(v) => serde_json::json!(v),
         }
     }
@@ -110,6 +116,9 @@ impl PropertyValue {
                 (v[2] * 255.).round() as u8
             ),
             Self::References(v) => serde_json::to_string(v).unwrap(),
+            Self::DisplayColor(v) => {
+                v.map_or_else(String::new, |[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}"))
+            }
         }
     }
     pub fn number(&self) -> Option<f64> {
@@ -132,6 +141,7 @@ pub enum PropertyPreview {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PropertyWrite {
     FromBaseline,
+    DisplayColor,
     BoneKeyformPose,
     ScalarPatch,
     MotionRegistration,
@@ -145,6 +155,7 @@ pub enum PreviewRefresh {
     Panels(&'static [crate::PanelKind]),
     /// The selected keyform and bone tree icons have distinct consumers.
     Bone,
+    DisplayColor,
 }
 
 /// Effects on editor structural projections. Core edits independently own
@@ -303,18 +314,19 @@ impl PropertySpec {
                 raw.to_owned()
             }),
             PropertyType::Bool => PropertyValue::Bool(raw.parse()?),
-            PropertyType::Color => {
+            PropertyType::Color | PropertyType::DisplayColor => {
                 let hex = raw.trim().strip_prefix('#').unwrap_or(raw.trim());
                 ensure!(
                     hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
                     "Enter a color as #RRGGBB"
                 );
                 let color = u32::from_str_radix(hex, 16)?;
-                PropertyValue::Color([
-                    ((color >> 16) & 255) as f32 / 255.,
-                    ((color >> 8) & 255) as f32 / 255.,
-                    (color & 255) as f32 / 255.,
-                ])
+                let [_, r, g, b] = color.to_be_bytes();
+                if self.value_type == PropertyType::DisplayColor {
+                    PropertyValue::DisplayColor(Some([r, g, b]))
+                } else {
+                    PropertyValue::Color([r, g, b].map(|v| f32::from(v) / 255.))
+                }
             }
             PropertyType::References => PropertyValue::References(serde_json::from_str(raw)?),
             PropertyType::Integer => PropertyValue::Integer(raw.trim().parse()?),
@@ -358,6 +370,9 @@ impl PropertySpec {
             (PropertyType::Color, Value::Array(_)) => {
                 PropertyValue::Color(serde_json::from_value(value.clone())?)
             }
+            (PropertyType::DisplayColor, Value::Null | Value::Array(_)) => {
+                PropertyValue::DisplayColor(serde_json::from_value(value.clone())?)
+            }
             (PropertyType::References, Value::Array(_)) => {
                 PropertyValue::References(serde_json::from_value(value.clone())?)
             }
@@ -377,6 +392,7 @@ impl PropertySpec {
                     | (PropertyType::Double, PropertyValue::Double(_))
                     | (PropertyType::OptionalFloat, PropertyValue::OptionalFloat(_))
                     | (PropertyType::Color, PropertyValue::Color(_))
+                    | (PropertyType::DisplayColor, PropertyValue::DisplayColor(_))
                     | (PropertyType::References, PropertyValue::References(_))
             ),
             "Invalid property type"
@@ -499,8 +515,10 @@ pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
 }
 
 pub fn property_spec(key: PropertyKey) -> Option<PropertySpec> {
-    let mut spec = *property_specs(key.object_kind())
+    let mut spec = property_specs(key.object_kind())
         .iter()
+        .copied()
+        .chain(display_color::spec(key.object_kind()))
         .find(|spec| spec.accepts(key))?;
     spec.key = key;
     Some(spec)
@@ -669,6 +687,8 @@ impl PropertyPatch {
             })
     }
 }
+
+pub mod display_color;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PropertyEditToken {
@@ -899,6 +919,9 @@ impl crate::Editor {
         session
             .document
             .update_property_edit(&token.object, token.serial, patch)?;
+        if token.property.is_display_color() {
+            return Ok(());
+        }
         if token.property.is_mesh_appearance() {
             session.invalidate_scene_appearance();
         } else {
@@ -911,6 +934,9 @@ impl crate::Editor {
     pub fn finish_property_edit(&mut self, token: &PropertyEditToken) -> Result<()> {
         ensure!(self.property_edit_owned(token), "Property edit ended");
         self.execute_for(token.document, crate::EditorCommand::FinishEdit)?;
+        if token.property.is_display_color() {
+            return Ok(());
+        }
         self.active_session_mut()
             .unwrap()
             .animation
@@ -922,6 +948,9 @@ impl crate::Editor {
     pub fn cancel_property_edit(&mut self, token: &PropertyEditToken) {
         if self.property_edit_owned(token) {
             let _ = self.execute_for(token.document, crate::EditorCommand::CancelEdit);
+            if token.property.is_display_color() {
+                return;
+            }
             self.active_session_mut()
                 .unwrap()
                 .animation

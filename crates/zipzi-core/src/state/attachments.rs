@@ -36,7 +36,9 @@ impl DocumentBuilder {
             {
                 return Err(issue.status);
             }
-            state.objects.retain(|_, f| f.hidden_in_editor || f.locked);
+            state
+                .objects
+                .retain(|_, state| *state != Default::default());
             this.set_editor_state(state)
         })
     }

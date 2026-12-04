@@ -580,6 +580,7 @@ fn curve_command_honors_owned_key_locks_and_deletion_cleans_editor_flags() {
             ObjectEditorState {
                 locked,
                 hidden_in_editor: true,
+                display_color: None,
             },
         );
         b.set_editor_state(editor).unwrap();
@@ -948,6 +949,7 @@ fn authoring_curve_commands_have_atomic_locks_history_and_canonical_frame_steps(
         ObjectEditorState {
             locked: true,
             hidden_in_editor: false,
+            display_color: None,
         },
     );
     b.set_editor_state(editor).unwrap();

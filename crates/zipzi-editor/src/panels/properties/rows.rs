@@ -225,7 +225,8 @@ impl PropertiesPanel {
             if !self.form.fields.contains_key(&spec.binding.key)
                 || (target.context == zipzi_editor_core::EditingContext::Modeling
                     && target.object.kind == zipzi_editor_core::ObjectKind::Deformer
-                    && spec.section.is_some())
+                    && spec.section.is_some()
+                    && spec.binding.value_type != zipzi_editor_core::PropertyType::DisplayColor)
             {
                 continue;
             }

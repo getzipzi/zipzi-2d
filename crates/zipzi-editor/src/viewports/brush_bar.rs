@@ -243,6 +243,7 @@ impl BrushSelectionBar {
                             this.apply(s, cx);
                         }
                     }
+                    ColorPickerEvent::Reset => {}
                 },
             ));
             subscriptions.push(cx.observe(&color, |_, _, cx| cx.notify()));

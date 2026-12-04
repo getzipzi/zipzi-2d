@@ -13,6 +13,256 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
 #[gpui_kit::test]
+fn parameter_group_display_color_previews_on_the_full_header_row(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{Hsla, point, solid_background};
+    use std::sync::Arc;
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
+
+    let (doc, assets) = super::document_fixture::sample_document_with_parameter_groups().unwrap();
+    let groups = doc.parameter_groups();
+    let object = ObjectRef::new(ObjectKind::ParameterGroup, &groups[0].id);
+    let group = format!("parameter-group-{}", object.id);
+    let peer = format!("parameter-group-{}", groups[1].id);
+    let h = setup_with_document(cx, doc, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        window.click(format!("parameter-group-name-{}", object.id), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let field = "property-color-display_color";
+    super::properties::show(&h, field, cx);
+    let (index, evaluations, history) = h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        (
+            doc.object_index(),
+            view.editor.evaluation_count(),
+            doc.history_lengths(),
+        )
+    });
+    let is_tinted = |window: &mut gpui_kit::Window, id: &str, color| {
+        let bounds = window
+            .find(id.to_owned())
+            .bounds()
+            .scale(window.scale_factor());
+        let tint = Hsla::from(crate::theme::rgb8(color));
+        let background = solid_background(tint.opacity(0.42));
+        window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.bounds == bounds && quad.background == background)
+    };
+    for commit in [false, true] {
+        let track = cx
+            .update_window(h.window, |_, window, cx| {
+                window.click(field, cx);
+                window.render_frame(cx);
+                let track = window.find("color-picker-sv").bounds();
+                press(window, track.center(), cx);
+                track
+            })
+            .unwrap();
+        let position = |x| point(track.left() + track.size.width * x, track.center().y);
+        let mut last = None;
+        for x in [0.39, 0.45, 0.51] {
+            cx.update_window(h.window, |_, window, cx| {
+                slide(window, position(x), false, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(h.window, |_, window, cx| {
+                window.render_frame(cx);
+                let editor = &h.view.read(cx).editor;
+                let doc = editor.document().unwrap();
+                let color = doc.display_color(&object).unwrap();
+                assert_ne!(last, Some(color));
+                assert!(is_tinted(window, &group, color));
+                assert!(!is_tinted(window, &peer, color));
+                assert!(Arc::ptr_eq(&doc.object_index(), &index));
+                assert_eq!(editor.evaluation_count(), evaluations);
+                assert_eq!(doc.history_lengths(), history);
+                last = Some(color);
+            })
+            .unwrap();
+        }
+        cx.update_window(h.window, |_, window, cx| {
+            release(window, position(0.51), cx);
+            if commit {
+                window.click(field, cx);
+            } else {
+                window.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            let doc = h.view.read(cx).editor.document().unwrap();
+            assert_eq!(doc.display_color(&object), if commit { last } else { None });
+            assert_eq!(is_tinted(window, &group, last.unwrap()), commit);
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.editor.execute(EditorCommand::Undo).unwrap();
+            view.redraw(cx);
+            assert_eq!(view.editor.document().unwrap().display_color(&object), None);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn object_display_color_previews_in_tree_and_viewport_without_evaluating_model(
+    cx: &mut TestAppContext,
+) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::point;
+    use std::{cell::Cell, rc::Rc, sync::Arc};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
+
+    let (mut doc, assets) = super::document_fixture::rectangle_document(true).unwrap();
+    let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    doc.navigate(object.clone()).unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view._frames = None;
+            view.requests = Some(crate::preview::RequestSender::deferred());
+            let preview = view.editor.preview().unwrap();
+            let binding = preview.canvas.as_ref().unwrap().version.binding;
+            view.receive_viewport_frame_in(
+                crate::preview::Frame {
+                    binding: Some(binding),
+                    trace_id: 0,
+                    revision: preview.revision,
+                    canvas: preview.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                Some(window),
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    let field = "property-color-display_color";
+    super::properties::show(&h, field, cx);
+    let key = schema::display_color::spec(object.kind).unwrap().key;
+    let (index, evaluations) = h.view.read_with(cx, |view, _| {
+        (
+            view.editor.document().unwrap().object_index(),
+            view.editor.evaluation_count(),
+        )
+    });
+    let history = h.view.read_with(cx, |view, _| {
+        view.editor.document().unwrap().history_lengths()
+    });
+    for cancel in [true, false] {
+        let track = cx
+            .update_window(h.window, |_, window, cx| {
+                window.click(field, cx);
+                window.render_frame(cx);
+                let track = window.find("color-picker-sv").bounds();
+                press(window, track.center(), cx);
+                track
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let notifications = Rc::new(Cell::new(0));
+        let notified = notifications.clone();
+        let _subscription =
+            cx.update(|cx| cx.observe(&h.view, move |_, _| notified.set(notified.get() + 1)));
+        let position = |x| point(track.left() + track.size.width * x, track.center().y);
+        let mut last = None;
+        for x in [0.39, 0.45, 0.51] {
+            cx.update_window(h.window, |_, window, cx| {
+                slide(window, position(x), false, cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            last = Some(h.view.read_with(cx, |view, cx| {
+                let doc = view.editor.document().unwrap();
+                let color = doc.display_color(&object).unwrap();
+                assert_ne!(Some(color), last);
+                let overlay = view.editor.overlay();
+                assert!(overlay.mesh_styles.iter().any(|style| {
+                    style.object == object
+                        && style.display_color == Some(color)
+                        && !style.lines.is_empty()
+                }));
+                fn tree_color(nodes: &[zipzi_editor_core::TreeNode], id: &str) -> Option<[u8; 3]> {
+                    nodes.iter().find_map(|node| {
+                        if node.id == id {
+                            node.display_color
+                        } else {
+                            tree_color(&node.children, id)
+                        }
+                    })
+                }
+                assert_eq!(tree_color(&doc.part_tree(), &object.id), Some(color));
+                let panel = view.dock.as_ref().unwrap().properties.read(cx);
+                assert_eq!(
+                    panel.color_value(key, cx).map(crate::theme::to_rgb8),
+                    Some(color)
+                );
+                assert!(Arc::ptr_eq(&doc.object_index(), &index));
+                assert_eq!(view.editor.evaluation_count(), evaluations);
+                assert_eq!(doc.history_lengths(), history);
+                assert!(view.requests.as_ref().unwrap().take_pending().is_none());
+                color
+            }));
+        }
+        assert_eq!(notifications.get(), 0);
+        cx.update_window(h.window, |_, window, cx| {
+            release(window, position(0.51), cx);
+            if cancel {
+                window.press("escape", cx);
+            } else {
+                window.click(field, cx);
+            }
+            window.render_frame(cx);
+        })
+        .unwrap();
+        h.view.read_with(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.display_color(&object), if cancel { None } else { last });
+            assert_eq!(doc.history_lengths(), (history.0 + usize::from(!cancel), 0));
+        });
+    }
+    super::properties::show(&h, "property-color-display_color-reset", cx);
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("property-color-display_color-reset", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(view.editor.document().unwrap().display_color(&object), None);
+    });
+    for has_color in [true, false] {
+        h.view.update(cx, |view, cx| {
+            view.editor.execute(EditorCommand::Undo).unwrap();
+            view.redraw(cx);
+            assert_eq!(
+                view.editor
+                    .document()
+                    .unwrap()
+                    .display_color(&object)
+                    .is_some(),
+                has_color
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};

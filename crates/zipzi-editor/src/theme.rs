@@ -1,12 +1,14 @@
 //! Editor accents: blue for interaction, type colors on icons, amber for unsaved work.
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Hsla, rgb};
+use gpui_kit::{App, Hsla, Rgba, rgb};
 use gpui_kit::{BorrowAppContext as _, Global, component::ActiveTheme};
 use serde::{Deserialize, Serialize};
 use zipzi_editor_core::TreeNodeKind;
 
 mod palette;
 pub(crate) use palette::ToolbarPalette;
+mod object_colors;
+pub(crate) use object_colors::{ObjectColorKind, rgb8, to_rgb8, tree_object_color};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]

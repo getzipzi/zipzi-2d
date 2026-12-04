@@ -84,7 +84,7 @@ impl Document {
         let _benchmark_span = zipzi_core::benchmark::span("editor.property_values");
         let model = self.session.document();
         let scope = self.property_scope(object);
-        if scope == PropertyScope::InterpolatedBone {
+        let mut values = if scope == PropertyScope::InterpolatedBone {
             let pose = zipzi_core::evaluation::sample_bone_base(&*model, |id| {
                 self.session.preview_values().get(id).copied()
             })?;
@@ -93,12 +93,14 @@ impl Document {
                 .iter()
                 .position(|id| id == &object.id)
                 .ok_or_else(|| anyhow!("Bone no longer exists"))?;
-            return crate::property::bone::values(
+            crate::property::bone::values(
                 crate::property::bone::scoped_payload(&model, &object.id, &scope)?,
                 Some(pose[index]),
-            );
-        }
-        let mut values = Self::property_values_in(&model, object, &scope)?;
+            )?
+        } else {
+            Self::domain_property_values(&model, object, &scope)?
+        };
+        Self::read_display_color(&model, object, &mut values);
         if matches!(
             scope,
             PropertyScope::InterpolatedGlue | PropertyScope::UnavailableGlueBlendShape { .. }
@@ -237,6 +239,46 @@ impl Document {
         object: &ObjectRef,
         scope: &PropertyScope,
     ) -> Result<PropertyValues> {
+        let mut values = Self::domain_property_values(model, object, scope)?;
+        Self::read_display_color(model, object, &mut values);
+        Ok(values)
+    }
+
+    fn read_display_color(
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+        values: &mut PropertyValues,
+    ) {
+        if let Some(spec) = display_color::spec(object.kind) {
+            let value = display_color::read(model, object.kind, &object.id);
+            values.insert(spec.key, crate::PropertyValue::DisplayColor(value));
+        }
+    }
+
+    fn domain_property_values(
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+        scope: &PropertyScope,
+    ) -> Result<PropertyValues> {
+        if object.kind == ObjectKind::Placeholder {
+            ensure!(
+                model
+                    .rig()
+                    .is_some_and(|rig| rig.slots.iter().any(|slot| slot
+                        .placeholders
+                        .iter()
+                        .any(|placeholder| placeholder.id == object.id))),
+                "Placeholder no longer exists"
+            );
+            return Ok(PropertyValues::new());
+        }
+        if object.kind == ObjectKind::ControlShape {
+            ensure!(
+                model.control_shape(&object.id).is_some(),
+                "Control shape no longer exists"
+            );
+            return Ok(PropertyValues::new());
+        }
         if object.kind == ObjectKind::Deformer {
             return crate::property::deformer::values(model, &object.id, scope);
         }

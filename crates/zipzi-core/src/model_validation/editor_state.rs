@@ -32,7 +32,13 @@ impl Model<'_> {
                     || self.pose().is_some_and(|a| a.entity_ids().any(|v| v == id))
                     || self.reference_identity(id).is_some()
                     || self.binding_identity(id).is_some()
-                    || self.get_glue_pair(id).is_some();
+                    || self.get_glue_pair(id).is_some()
+                    || self.content.slots.values().any(|slot| {
+                        slot.placeholders.iter().any(|placeholder| placeholder.id == *id)
+                            || slot.members.iter().any(|member| {
+                                member.control().is_some() && member.target_id() == id
+                            })
+                    });
                 (!valid).then(|| StructureIssue {
                     object_id: id.clone(),
                     status: Status::error(

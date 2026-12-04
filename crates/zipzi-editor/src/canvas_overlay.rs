@@ -40,6 +40,7 @@ impl Painter for Window {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Palette {
+    object_colors: zipzi_editor_render::canvas_overlay::ObjectOverlayColors,
     pub mesh: Hsla,
     pub image_bounds: Hsla,
     pub deformer: Hsla,
@@ -55,6 +56,7 @@ impl Palette {
     pub fn new(dark: bool) -> Self {
         let p = zipzi_editor_render::canvas_overlay::CanvasPalette::new(dark);
         Self {
+            object_colors: Default::default(),
             mesh: color(p.mesh),
             image_bounds: color(p.image_bounds),
             deformer: color(p.deformer),
@@ -67,8 +69,23 @@ impl Palette {
             restricted_border: color(p.restricted_border),
         }
     }
+    pub fn with_object_colors(mut self, cx: &gpui_kit::App) -> Self {
+        use crate::theme::ObjectColorKind as Kind;
+        let color = |kind: Kind| {
+            kind.preference(cx)
+                .map(|color| rgba_components(crate::theme::rgb8(color).into()))
+        };
+        self.object_colors = zipzi_editor_render::canvas_overlay::ObjectOverlayColors {
+            mesh: color(Kind::Mesh),
+            warp: color(Kind::Warp),
+            rotation: color(Kind::Rotation),
+            bone: color(Kind::Bone),
+        };
+        self
+    }
     pub fn canvas(self) -> zipzi_editor_render::canvas_overlay::CanvasPalette {
         zipzi_editor_render::canvas_overlay::CanvasPalette {
+            object_colors: self.object_colors,
             mesh: rgba_components(self.mesh),
             image_bounds: rgba_components(self.image_bounds),
             deformer: rgba_components(self.deformer),

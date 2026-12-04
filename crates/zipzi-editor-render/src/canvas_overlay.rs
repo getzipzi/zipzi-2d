@@ -77,6 +77,7 @@ const MAX_PRIMITIVES: usize = 128 * 1024 * 1024 / size_of::<CanvasPrimitive>();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanvasPalette {
+    pub object_colors: ObjectOverlayColors,
     pub mesh: Color,
     pub image_bounds: Color,
     pub deformer: Color,
@@ -88,6 +89,24 @@ pub struct CanvasPalette {
     pub restricted_border: Color,
     pub selection_region: Color,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectOverlayColors {
+    pub mesh: Option<Color>,
+    pub warp: Option<Color>,
+    pub rotation: Option<Color>,
+    pub bone: Option<Color>,
+}
+
+fn object_rgb([r, g, b]: [u8; 3]) -> Color {
+    [
+        f32::from(r) / 255.,
+        f32::from(g) / 255.,
+        f32::from(b) / 255.,
+        1.,
+    ]
+}
+
 impl CanvasPalette {
     pub fn new(dark: bool) -> Self {
         let rgb = |v: u32| {
@@ -99,6 +118,7 @@ impl CanvasPalette {
             ]
         };
         Self {
+            object_colors: ObjectOverlayColors::default(),
             mesh: rgb(0x909090),
             image_bounds: rgb(if dark { 0x6b91b5 } else { 0x476b8e }),
             deformer: rgb(0x62c878),
@@ -330,7 +350,7 @@ impl CanvasDrawList {
         }
         // IK controls stay above scene geometry. Transient selection feedback follows.
         if options.lines {
-            b.bones(&bones, BoneLayer::Ik);
+            b.bones(&bones, BoneLayer::Ik, p.object_colors.bone);
         }
         b.bone_handles(overlay, p, &bones, options);
         b.selection_feedback(overlay, p)?;
@@ -396,15 +416,30 @@ impl Builder {
                 self.lines(lines, width, color);
             }
         };
-        if styles.is_empty() {
-            paint(lines, fallback);
-        } else {
-            for style in styles {
-                if let Some(lines) = lines.get(range(style).clone()) {
-                    paint(lines, alpha(mesh_edit_color(style.color_index), opacity));
-                }
+        let mut end = 0;
+        for style in styles {
+            let range = range(style).clone();
+            if range.is_empty() || range.start < end || range.end > lines.len() {
+                continue;
             }
+            paint(&lines[end..range.start], fallback);
+            let color = style.display_color.map_or_else(
+                || {
+                    style
+                        .color_index
+                        .map_or(fallback, |index| alpha(mesh_edit_color(index), opacity))
+                },
+                |color| {
+                    alpha(
+                        object_rgb(color),
+                        style.color_index.map_or(fallback[3], |_| opacity),
+                    )
+                },
+            );
+            end = range.end;
+            paint(&lines[range], color);
         }
+        paint(&lines[end..], fallback);
     }
 
     fn push(&mut self, p: CanvasPrimitive) {
@@ -509,7 +544,12 @@ impl Builder {
             BONE_PARENT_LINK_COLOR,
         );
     }
-    fn bones(&mut self, bones: &[BoneGeometry<'_>], layer: BoneLayer) {
+    fn bones(
+        &mut self,
+        bones: &[BoneGeometry<'_>],
+        layer: BoneLayer,
+        default_color: Option<Color>,
+    ) {
         let mut controls = Vec::new();
         for shape in bones
             .iter()
@@ -517,11 +557,24 @@ impl Builder {
         {
             let bone = shape.bone;
             let o = pt(bone.origin);
-            let [r, g, b, a] = bone
+            let [mut r, mut g, mut b, a] = bone
                 .color
                 .unwrap_or(zipzi_core::skeleton::BoneDisplay::DEFAULT_RGBA)
                 .to_be_bytes()
                 .map(|v| f32::from(v) / 255.);
+            if !self.editing_bone_weights {
+                let color = bone.display_color.map(object_rgb).or_else(|| {
+                    bone.color
+                        .is_none_or(|rgba| {
+                            rgba >> 8 == zipzi_core::skeleton::BoneDisplay::DEFAULT_RGBA >> 8
+                        })
+                        .then_some(default_color)
+                        .flatten()
+                });
+                if let Some([red, green, blue, _]) = color {
+                    [r, g, b] = [red, green, blue];
+                }
+            }
             let opacity = if shape.length > 0. {
                 a * BONE_SHAFT_OPACITY
             } else {

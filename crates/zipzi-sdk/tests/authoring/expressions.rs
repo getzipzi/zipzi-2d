@@ -54,6 +54,7 @@ fn session() -> AuthoringSession {
         ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     AuthoringSession::new(

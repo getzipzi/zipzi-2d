@@ -417,15 +417,16 @@ impl Document {
         let mut nodes = cached.as_ref().unwrap().nodes.clone();
         drop(cache);
         let model = self.model();
-        fn refresh(nodes: &mut [TreeNode], state: &zipzi_core::document::EditorState) {
+        fn refresh(nodes: &mut [TreeNode], model: &zipzi_core::state::DocumentState) {
             for node in nodes {
                 if node.visible.is_some() {
-                    node.visible = Some(!state.get(&node.id).hidden_in_editor);
+                    node.visible = Some(!model.editor_state().get(&node.id).hidden_in_editor);
                 }
-                refresh(&mut node.children, state);
+                (node.display_color, node.display_opacity) = node.display_color_and_opacity(model);
+                refresh(&mut node.children, model);
             }
         }
-        refresh(&mut nodes, model.editor_state());
+        refresh(&mut nodes, &model);
         nodes
     }
 
@@ -507,7 +508,6 @@ impl Document {
                         })
                         .to_owned(),
                 );
-                node.bone_color = display.and_then(|d| d.color);
             }
             node.offscreen =
                 kind == TreeNodeKind::Part && self.model().offscreen_for_part(&node.id).is_some();

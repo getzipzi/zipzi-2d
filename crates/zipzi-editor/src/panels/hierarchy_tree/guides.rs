@@ -10,7 +10,11 @@ pub(super) fn indent(depth: usize) -> Rems {
     rem(4. + 8. * depth as f32)
 }
 
-pub(super) fn lines(rows: Rc<Vec<VisibleRow>>, index: usize) -> impl IntoElement {
+pub(super) fn lines(
+    rows: Rc<Vec<VisibleRow>>,
+    index: usize,
+    model: Option<Rc<zipzi_core::state::DocumentState>>,
+) -> impl IntoElement {
     let depth = rows[index].depth;
     canvas(
         |_, _, _| (),
@@ -23,17 +27,16 @@ pub(super) fn lines(rows: Rc<Vec<VisibleRow>>, index: usize) -> impl IntoElement
                     + rem(DISCLOSURE / 2.).to_pixels(rem_size)
             };
             let color = |row: &VisibleRow| {
-                if row.node.kind == TreeNodeKind::Skeletal(ObjectKind::Bone) {
-                    row.node
-                        .bone_color
-                        .map_or_else(
-                            || crate::theme::object_icon(row.node.kind, theme),
-                            |color| rgba(color).into(),
-                        )
-                        .opacity(0.8)
-                } else {
-                    theme.muted_foreground.opacity(0.6)
-                }
+                let kind = row.node.kind;
+                crate::theme::tree_object_color(&row.node, model.as_deref(), cx)
+                    .or_else(|| {
+                        (kind == TreeNodeKind::Skeletal(ObjectKind::Bone))
+                            .then(|| crate::theme::object_icon(kind, theme))
+                    })
+                    .map_or_else(
+                        || theme.muted_foreground.opacity(0.6),
+                        |color| color.opacity(0.8),
+                    )
             };
             let mid = bounds.center().y;
             let stroke = px(1.);

@@ -10,6 +10,7 @@ mod read;
 #[cfg(test)]
 mod tests;
 use super::*;
+use crate::property::display_color;
 use crate::property::document as document_properties;
 use crate::{ObjectKind, ObjectRef, PropertyPatch, PropertyScope, PropertyValues};
 use anyhow::bail;
@@ -31,6 +32,7 @@ impl PreparedProperties {
 
 enum PropertyPayload {
     Unchanged,
+    DisplayColor(Option<[u8; 3]>),
     Object(serde_json::Value),
     DeformationParent(crate::PaletteMovePlan),
     Physics(zipzi_core::document::PhysicsPatch),
@@ -81,6 +83,8 @@ impl Document {
     ) -> Result<PropertyPatch> {
         let spec = crate::property_specs(object.kind)
             .iter()
+            .copied()
+            .chain(display_color::spec(object.kind))
             .find(|s| s.path == field)
             .ok_or_else(|| anyhow!("This property is read only"))?;
         let current = self.property_values(object)?;
@@ -90,7 +94,9 @@ impl Document {
         );
         let expected = crate::property_specs(object.kind)
             .iter()
-            .filter(|s| s.same_group(spec))
+            .copied()
+            .chain(display_color::spec(object.kind))
+            .filter(|s| s.same_group(&spec))
             .map(|s| (s.key, current[&s.key].clone()))
             .collect();
         Ok(PropertyPatch {
@@ -125,7 +131,26 @@ impl Document {
             );
         }
         let specs = crate::property_specs(object.kind);
-        let current = self.property_values(object)?;
+        let current = if let Some(spec) = display_color::spec(object.kind)
+            && patch.expected.len() == 1
+            && patch.expected.contains_key(&spec.key)
+        {
+            let model = self.session.document();
+            let exists = if object.kind == ObjectKind::ParameterGroup {
+                ensure!(
+                    !model.editor_state().get(&object.id).locked,
+                    "Parameter group is locked"
+                );
+                model.parameter_group(&object.id).is_some()
+            } else {
+                self.object_state_index().contains(object)
+            };
+            ensure!(exists, "Object no longer exists");
+            let color = display_color::read(&model, object.kind, &object.id);
+            [(spec.key, crate::PropertyValue::DisplayColor(color))].into()
+        } else {
+            self.property_values(object)?
+        };
         for (id, value) in &patch.expected {
             ensure!(
                 current.get(id) == Some(value),
@@ -173,6 +198,15 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.checked_payload");
         self.validate_property_baseline(object, patch)?;
+        if let Some(spec) = display_color::spec(object.kind)
+            && let Some(crate::PropertyValue::DisplayColor(color)) = patch.changes.get(&spec.key)
+        {
+            ensure!(
+                patch.changes.len() == 1,
+                "Display color changes must be independent"
+            );
+            return Ok(PropertyPayload::DisplayColor(*color));
+        }
         if object.kind == ObjectKind::RigConstraint {
             let model = self.session.document();
             let record = model
@@ -299,6 +333,9 @@ impl Document {
         }
         let mut payload = match payload {
             PropertyPayload::Unchanged => return Ok(()),
+            PropertyPayload::DisplayColor(color) => {
+                return display_color::apply(edit, object, color);
+            }
             PropertyPayload::DeformationParent(plan) => {
                 let _ = plan;
                 anyhow::bail!("Parent changes must publish their prepared candidate");
@@ -678,10 +715,12 @@ impl Document {
                 .prepare_parameter_update(&object.id, &draft)
                 .map(|draft| Some(PreparedProperties::Draft(draft)));
         }
-        if object.kind == ObjectKind::ParameterGroup {
+        if object.kind == ObjectKind::ParameterGroup
+            && let PropertyPayload::Object(ref payload) = payload
+        {
             self.validate_parameter_group(
                 Some(&object.id),
-                &self.parameter_group_from_payload(&object.id, payload.json_ref()?)?,
+                &self.parameter_group_from_payload(&object.id, payload)?,
             )?;
             return Ok(None);
         }

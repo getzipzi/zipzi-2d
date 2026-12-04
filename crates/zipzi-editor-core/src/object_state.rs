@@ -35,6 +35,7 @@ impl ObjectStateIndex {
             explicit: ObjectEditorState {
                 locked: false,
                 hidden_in_editor: false,
+                display_color: None,
             },
             locked_by: Vec::new(),
             hidden_by: Vec::new(),

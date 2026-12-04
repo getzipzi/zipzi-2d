@@ -1,4 +1,4 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 46;
+pub const CURRENT_DOCUMENT_VERSION: u64 = 47;
 
 mod decode;
 mod encode;
@@ -13,4 +13,4 @@ pub use validation::validate_json_syntax;
 mod state_decode;
 mod view;
 pub(crate) use encode::encode_state;
-pub(crate) use state_decode::{decode_state, DecodedState};
+pub(crate) use state_decode::{DecodedState, decode_state};

@@ -128,6 +128,18 @@ pub(super) fn decode_wire<
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 47
+        && input
+            .editor_state
+            .objects
+            .values()
+            .any(|state| state.display_color.is_some())
+    {
+        return Err(Status::error(
+            "INVALID_EDITOR_STATE",
+            "Object display colors require document v47",
+        ));
+    }
     if version < 43 {
         let slots = input
             .rig

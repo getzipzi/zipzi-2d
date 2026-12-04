@@ -56,7 +56,12 @@ impl Document {
         let _benchmark_span = zipzi_core::benchmark::span("editor.begin_property_candidate");
         self.validate_property_preview(object, patch)?;
         self.finish_edit()?;
-        let original = Self::property_values_in(&self.session.document(), object, &patch.scope)?;
+        let original =
+            if patch.preview_write() == Some(crate::property::PropertyWrite::DisplayColor) {
+                patch.expected.clone()
+            } else {
+                Self::property_values_in(&self.session.document(), object, &patch.scope)?
+            };
         self.next_property_edit += 1;
         let serial = self.next_property_edit;
         self.pending = Some(PendingEdit {
@@ -105,6 +110,24 @@ impl Document {
         };
         let previous_revision = self.projection_revision;
         let pending = self.pending.as_mut().unwrap();
+        if write == PropertyWrite::DisplayColor {
+            let color = match payload {
+                PropertyPayload::DisplayColor(color) => Some(color),
+                PropertyPayload::Unchanged => None,
+                _ => bail!("Invalid display color candidate"),
+            };
+            pending.edit.preview_from_baseline(|commands| {
+                if let Some(color) = color {
+                    display_color::apply(commands, object, color).map_err(|error| {
+                        zipzi_core::Status::error("DISPLAY_COLOR", error.to_string())
+                    })?;
+                }
+                Ok(())
+            })?;
+            pending.changed.take();
+            self.invalidate_editor_state_projection();
+            return Ok(());
+        }
         match (write, payload) {
             // Returning to the baseline restores the captured snapshot, including
             // absent keyforms and neutral sentinels. No field write is needed.

@@ -23,6 +23,7 @@ pub(super) fn link_capacity(width: Pixels, rem: Pixels) -> usize {
 
 pub(super) struct TreeRows {
     pub(super) rows: Rc<Vec<VisibleRow>>,
+    pub(super) model: Option<Rc<zipzi_core::state::DocumentState>>,
     pub(super) document: Option<DocumentId>,
     pub(super) selections: Vec<ObjectRef>,
     pub(super) disabled: bool,
@@ -128,7 +129,10 @@ impl TreeRows {
         let is_collapsed = this.collapsed().contains(&key);
         let id = node.id.clone();
         let cursor = this.focus.is_focused(window) && this.selection.cursor.as_ref() == Some(&key);
-        let icon_color = crate::theme::object_icon(node.kind, theme);
+        let display_color = crate::theme::tree_object_color(node, self.model.as_deref(), cx);
+        let icon_color =
+            display_color.unwrap_or_else(|| crate::theme::object_icon(node.kind, theme));
+        let thumbnail_color = thumbnail.is_some().then_some(display_color).flatten();
         let icon = row_icon(node, thumbnail, icon_color, window);
         let (label, highlights) = row_label(node, query);
 
@@ -191,7 +195,7 @@ impl TreeRows {
                     .flex_auto()
                     .min_w_0()
                     .overflow_x_hidden()
-                    .child(guides::lines(rows.clone(), index))
+                    .child(guides::lines(rows.clone(), index, self.model.clone()))
                     .child(div().w(guides::indent(row.depth)).flex_shrink_0())
                     .child(
                         div()
@@ -243,6 +247,7 @@ impl TreeRows {
                                 div()
                                     .id(SharedString::from(format!("{}-icon-{id}", prefix)))
                                     .test_support()
+                                    .relative()
                                     .mr_1p5()
                                     .size(crate::ui::compact::rem(20.))
                                     .flex_shrink_0()
@@ -250,7 +255,25 @@ impl TreeRows {
                                     .items_center()
                                     .justify_center()
                                     .text_color(icon_color)
-                                    .child(icon),
+                                    .child(icon)
+                                    .when_some(thumbnail_color, |icon, color| {
+                                        icon.child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "{}-color-{id}",
+                                                    prefix
+                                                )))
+                                                .test_support()
+                                                .absolute()
+                                                .bottom_0()
+                                                .right_0()
+                                                .size(crate::ui::compact::rem(7.))
+                                                .rounded_full()
+                                                .border_1()
+                                                .border_color(theme.background)
+                                                .bg(color),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
@@ -496,12 +519,7 @@ fn row_icon(
     if let Some(image) = thumbnail {
         img(image).size_full().into_any_element()
     } else if node.kind == TreeNodeKind::Skeletal(zipzi_editor_core::ObjectKind::Bone) {
-        bone_icon(
-            node.bone_icon.as_deref(),
-            node.bone_color
-                .map_or(icon_color, |color| rgba(color).into()),
-            window,
-        )
+        bone_icon(node.bone_icon.as_deref(), icon_color, window)
     } else {
         match node.kind {
             TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),

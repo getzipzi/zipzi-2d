@@ -1,7 +1,7 @@
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
-/// Editor visibility and lock flags for one document object.
+/// Editor presentation and lock state for one document object.
 pub struct ObjectEditorState {
     #[serde(default, skip_serializing_if = "is_false")]
     /// Editor-only hiding flag; does not replace the model enabled/visibility state.
@@ -9,6 +9,9 @@ pub struct ObjectEditorState {
     #[serde(default, skip_serializing_if = "is_false")]
     /// Authoring lock state; native edit admission and capabilities enforce the lock.
     pub locked: bool,
+    /// Editor-only RGB override for the object's tree and viewport presentation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_color: Option<[u8; 3]>,
 }
 fn is_false(value: &bool) -> bool {
     !value
@@ -62,7 +65,7 @@ impl CursorPreviewBinding {
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 /// Persistent Editor preferences, independent of runtime deformation.
 pub struct EditorState {
-    /// Explicit flags only, keyed by globally unique object ID. Defaults are omitted.
+    /// Explicit editor state keyed by globally unique object ID. Defaults are omitted.
     #[serde(default)]
     pub objects: BTreeMap<String, ObjectEditorState>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -1,5 +1,6 @@
 use gpui_kit::{App, Global, KeybindingKeystroke, Keystroke, PlatformKeyboardMapper};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 use zipzi_editor_core::{
     ConfigStore, EffectiveBinding, RecentFiles, ShortcutOverrides, WorkspaceKind,
@@ -41,11 +42,13 @@ impl UiScale {
         }
     }
 }
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct AppearancePreference {
     ui_scale: UiScale,
     color_theme: crate::theme::ColorTheme,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    object_colors: BTreeMap<crate::theme::ObjectColorKind, [u8; 3]>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -63,6 +66,7 @@ pub struct Settings {
     pub workspace: WorkspaceKind,
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
+    pub object_colors: BTreeMap<crate::theme::ObjectColorKind, [u8; 3]>,
     pub mesh: MeshPreferences,
     pub import: zipzi_editor_core::ImportSettings,
     pub notices: Vec<String>,
@@ -165,6 +169,7 @@ impl Settings {
             workspace,
             ui_scale: appearance.ui_scale,
             color_theme: appearance.color_theme,
+            object_colors: appearance.object_colors,
             notices,
         }
     }
@@ -189,7 +194,7 @@ impl Settings {
             "appearance.json",
             &AppearancePreference {
                 ui_scale,
-                color_theme: self.color_theme,
+                ..self.appearance()
             },
         )?;
         self.ui_scale = ui_scale;
@@ -200,11 +205,35 @@ impl Settings {
         self.store.write(
             "appearance.json",
             &AppearancePreference {
-                ui_scale: self.ui_scale,
                 color_theme,
+                ..self.appearance()
             },
         )?;
         self.color_theme = color_theme;
+        Ok(())
+    }
+
+    fn appearance(&self) -> AppearancePreference {
+        AppearancePreference {
+            ui_scale: self.ui_scale,
+            color_theme: self.color_theme,
+            object_colors: self.object_colors.clone(),
+        }
+    }
+
+    pub fn set_object_color(
+        &mut self,
+        kind: crate::theme::ObjectColorKind,
+        color: Option<[u8; 3]>,
+    ) -> anyhow::Result<()> {
+        let mut appearance = self.appearance();
+        if let Some(color) = color {
+            appearance.object_colors.insert(kind, color);
+        } else {
+            appearance.object_colors.remove(&kind);
+        }
+        self.store.write("appearance.json", &appearance)?;
+        self.object_colors = appearance.object_colors;
         Ok(())
     }
 
@@ -358,20 +387,32 @@ mod tests {
     fn appearance_preferences_preserve_each_other_and_default_missing_fields() -> anyhow::Result<()>
     {
         use super::UiScale;
-        use crate::theme::ColorTheme;
+        use crate::theme::{ColorTheme, ObjectColorKind};
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
         store.write("appearance.json", &serde_json::json!({"ui_scale": "110"}))?;
         let mut settings = Settings::from_store(store.clone(), &DummyKeyboardMapper);
         assert_eq!(settings.color_theme, ColorTheme::Dark);
         assert_eq!(settings.ui_scale, UiScale::Large);
+        assert!(settings.object_colors.is_empty());
+        settings.set_object_color(ObjectColorKind::Mesh, Some([90, 120, 200]))?;
         for theme in ColorTheme::ALL {
             settings.set_color_theme(theme)?;
             settings.set_ui_scale(UiScale::Largest)?;
             let restored = Settings::from_store(store.clone(), &DummyKeyboardMapper);
             assert_eq!(restored.color_theme, theme);
             assert_eq!(restored.ui_scale, UiScale::Largest);
+            assert_eq!(
+                restored.object_colors[&ObjectColorKind::Mesh],
+                [90, 120, 200]
+            );
         }
+        settings.set_object_color(ObjectColorKind::Mesh, None)?;
+        assert!(
+            Settings::from_store(store.clone(), &DummyKeyboardMapper)
+                .object_colors
+                .is_empty()
+        );
         std::fs::write(dir.path().join("appearance.json"), "{")?;
         let restored = Settings::from_store(store, &DummyKeyboardMapper);
         assert_eq!(restored.color_theme, ColorTheme::Dark);

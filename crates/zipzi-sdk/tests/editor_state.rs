@@ -155,6 +155,7 @@ fn unified_flags_are_atomic_sparse_metadata_with_history_and_cleanup() {
         ObjectEditorState {
             hidden_in_editor: true,
             locked: true,
+            display_color: None,
         },
     );
     state.objects.insert(id(3), ObjectEditorState::default());
@@ -354,6 +355,7 @@ fn noops_and_invalid_batches_preserve_redo_and_runtime_cache() {
         ObjectEditorState {
             locked: true,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     {
@@ -484,6 +486,7 @@ fn saving_both_flags_roundtrips_and_establishes_history_clean_baseline() {
             ObjectEditorState {
                 locked: true,
                 hidden_in_editor: true,
+                display_color: None,
             },
         )]
         .into(),

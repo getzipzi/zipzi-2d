@@ -316,6 +316,7 @@ fn conversion_preparation_enforces_limits_and_publishes_one_validated_change() {
         zipzi_core::document::ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     {

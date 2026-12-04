@@ -737,6 +737,11 @@ impl Render for HierarchyTreePanel {
         thumbnails.update(cx, |cache, cx| cache.sync_document(target, window, cx));
         let row_list = rows::TreeRows {
             rows: rows.clone(),
+            model: owner
+                .read(cx)
+                .editor
+                .document()
+                .map(|doc| Rc::new(doc.skeletal_document())),
             document: target,
             selections,
             disabled,

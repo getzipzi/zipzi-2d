@@ -1386,6 +1386,7 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
             ObjectEditorState {
                 locked: true,
                 hidden_in_editor: true,
+                display_color: None,
             }
         );
         assert!(!reopened.contains_object(ObjectKind::Bone, &rig_id));
@@ -1476,6 +1477,86 @@ fn slot_editor_state_opens_from_v43_and_survives_current_save() {
     let reopened = load_native(&saved).unwrap();
     let state = reopened.editor_state().get(slot);
     assert!(state.locked && state.hidden_in_editor);
+}
+
+#[test]
+fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
+    let actor = actor_without_slot_members("timed-tracks.json");
+    let bone = &actor.document.bone_order()[0];
+    let part = actor.document.bone_record(bone).unwrap().part_id.as_str();
+    let slot = &actor.document.slot_order()[0];
+    let placeholder = actor
+        .document
+        .slot_order()
+        .iter()
+        .find_map(|id| {
+            actor
+                .document
+                .slot(id)?
+                .placeholders
+                .first()
+                .map(|placeholder| placeholder.id.as_str())
+        })
+        .unwrap();
+    let archive = native_bytes_with_resources(&actor.document, &actor.resources);
+    let mut old = project_json(&archive);
+    old["format_version"] = 46.into();
+    old["document"]["bones"][0]["display"] = json!({"color": 0x2176a280u32});
+    let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
+    assert_eq!(loaded.document.editor_state().get(part).display_color, None);
+    let mut editor = loaded.document.editor_state().clone();
+    editor
+        .objects
+        .entry(part.to_string())
+        .or_default()
+        .display_color = Some([10, 20, 30]);
+    editor
+        .objects
+        .entry(slot.clone())
+        .or_default()
+        .display_color = Some([240, 150, 60]);
+    editor
+        .objects
+        .entry(placeholder.to_owned())
+        .or_default()
+        .display_color = Some([20, 80, 120]);
+    let mut edit = loaded.document.builder();
+    edit.replace_editor_state(editor).unwrap();
+    let project = edit.freeze().unwrap().state;
+    let saved = native_bytes_with_resources(&project, &loaded.resources);
+    let reopened = load_native(&saved).unwrap();
+    assert_eq!(
+        reopened.editor_state().get(part).display_color,
+        Some([10, 20, 30])
+    );
+    assert_eq!(
+        reopened.editor_state().get(slot).display_color,
+        Some([240, 150, 60])
+    );
+    assert_eq!(
+        reopened.editor_state().get(placeholder).display_color,
+        Some([20, 80, 120])
+    );
+    assert_eq!(
+        reopened
+            .bone_record(bone)
+            .unwrap()
+            .display
+            .as_ref()
+            .unwrap()
+            .color,
+        Some(0x2176a280),
+    );
+
+    let mut mislabeled = project_json(&saved);
+    assert_eq!(mislabeled["format_version"], 47);
+    mislabeled["format_version"] = 46.into();
+    assert_eq!(
+        load_native(&replace_project_json(&saved, &mislabeled))
+            .unwrap_err()
+            .code,
+        "INVALID_EDITOR_STATE",
+    );
 }
 
 #[test]

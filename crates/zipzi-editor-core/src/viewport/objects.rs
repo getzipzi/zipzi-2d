@@ -170,12 +170,15 @@ impl Editor {
         out.origin_crosshair = Some(transform.to_viewport(ModelPoint::default()));
         let visibility = self.animation_visibility(identity.binding);
         let selection = self.workspace_selection();
-        let states = self.document().unwrap().object_state_index();
+        let document = self.document().unwrap();
+        let model = document.model();
+        let states = document.object_state_index();
         let hover = self.animation_hover(identity);
         let hovered = hover.as_ref().map(|h| &h.object);
         self.add_animation_bone_overlay(identity, geometry, *transform, hover.as_ref(), &mut out);
         if let Some(scene) = &geometry.meshes {
             out.highlight_object(
+                &model,
                 scene,
                 *transform,
                 hovered,
@@ -198,6 +201,11 @@ impl Editor {
                     ControlKind::Glue => continue,
                 };
                 out.deformers.push(OverlayDeformer {
+                    display_color: crate::property::display_color::read(
+                        &model,
+                        control.object.kind,
+                        &control.object.id,
+                    ),
                     kind: control.kind,
                     selected: selection.contains(&control.object),
                     hovered: hovered == Some(&control.object),
@@ -210,9 +218,11 @@ impl Editor {
                 .filter(|o| o.kind == ObjectKind::Mesh && scene.mesh_visible(&o.id))
             {
                 if let Some(mesh) = scene.mesh(&object.id) {
-                    out.lines.extend(
+                    out.animation_mesh_outline(
+                        object,
                         mesh.boundary()
                             .map(|(a, b)| (transform.to_viewport(a), transform.to_viewport(b))),
+                        crate::property::display_color::read(&model, object.kind, &object.id),
                     );
                 }
             }

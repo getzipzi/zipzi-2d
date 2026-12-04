@@ -244,6 +244,7 @@ pub(super) fn owned() -> OwnedDocument {
         ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     input.editor_state.rotation_bone_lengths.insert(id(3), 128.);

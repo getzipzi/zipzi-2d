@@ -493,6 +493,7 @@ impl Editor {
                     stroke.start
                 };
                 overlay.bones.push(OverlayBone {
+                    display_color: None,
                     origin: stroke.start,
                     tip,
                     selected: true,

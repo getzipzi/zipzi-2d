@@ -79,6 +79,7 @@ fn deleting_mesh_cleans_owned_records_and_flags_but_retains_resources() {
         ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     edit(&mut session, |c| c.replace_editor_state(editor));
@@ -178,6 +179,7 @@ fn blocked_deletion_review_retains_candidate_and_strict_command_aborts() {
         ObjectEditorState {
             locked: true,
             hidden_in_editor: false,
+            display_color: None,
         },
     );
     edit(&mut session, |c| c.replace_editor_state(editor));

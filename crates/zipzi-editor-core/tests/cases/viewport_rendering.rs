@@ -950,5 +950,23 @@ fn bone_properties_edit_display_without_changing_other_bones_or_setup() -> anyho
     let saved = doc.save(&directory.path().join("bone-properties.zipzi"))?;
     let reopened = Document::open(&saved.path)?.skeletal_document();
     assert_eq!(reopened.rig().unwrap().bone_display[id], *display);
+    let mut updated = Document::open(&saved.path)?;
+    use zipzi_editor_core::property::display_color;
+    assert_eq!(updated.display_color(&target), Some([0x33, 0x66, 0x99]));
+    updated.set_object_property(&target, display_color::PATH, json!([18, 99, 240]))?;
+    assert_eq!(updated.display_color(&target), Some([18, 99, 240]));
+    let model = updated.skeletal_document();
+    assert_eq!(
+        model.editor_state().get(id).display_color,
+        Some([18, 99, 240])
+    );
+    let appearance = model.bone_record(id).unwrap().display.as_ref().unwrap();
+    assert_eq!(appearance.color.unwrap() as u8, 0x80);
+    assert_eq!(appearance.icon, "star");
+    assert!(appearance.hidden);
+    updated.set_object_property(&target, display_color::PATH, json!(null))?;
+    assert_eq!(updated.display_color(&target), None);
+    updated.undo()?;
+    assert_eq!(updated.display_color(&target), Some([18, 99, 240]));
     Ok(())
 }

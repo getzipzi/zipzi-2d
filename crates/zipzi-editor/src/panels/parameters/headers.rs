@@ -95,6 +95,7 @@ impl ParametersPanel {
         id: Option<String>,
         name: String,
         depth: usize,
+        color: Option<[u8; 3]>,
         disabled: bool,
         cx: &Context<Self>,
     ) -> ParameterGroupHeader {
@@ -115,6 +116,7 @@ impl ParametersPanel {
             id,
             name,
             depth,
+            color,
             disabled,
             document_id: self.document_id,
             cursor,
@@ -129,6 +131,7 @@ pub(super) struct ParameterGroupHeader {
     id: Option<String>,
     name: String,
     depth: usize,
+    color: Option<[u8; 3]>,
     disabled: bool,
     document_id: Option<DocumentId>,
     cursor: ParameterCursor,
@@ -144,6 +147,7 @@ impl RenderOnce for ParameterGroupHeader {
             id,
             name,
             depth,
+            color,
             disabled,
             document_id,
             cursor,
@@ -214,7 +218,13 @@ impl RenderOnce for ParameterGroupHeader {
             .aria_expanded(expanded)
             .aria_selected(selected)
             .map(|element| group_header::row_style(element, depth, cx))
-            .when(selected, |row| row.bg(cx.theme().primary.opacity(0.15)))
+            .when_some(color, |row, rgb| {
+                let tint = Hsla::from(crate::theme::rgb8(rgb));
+                row.bg(tint.opacity(if selected { 0.42 } else { 0.28 }))
+            })
+            .when(selected && color.is_none(), |row| {
+                row.bg(cx.theme().primary.opacity(0.15))
+            })
             .border_color(if focused {
                 cx.theme().primary
             } else {

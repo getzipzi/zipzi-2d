@@ -114,6 +114,7 @@ fn reference_fields_honor_owner_locks_and_delete_retires_editor_flags() {
         ObjectEditorState {
             locked: true,
             hidden_in_editor: false,
+            display_color: None,
         },
     );
     apply(&mut s, |c| c.replace_editor_state(flags));
@@ -131,6 +132,7 @@ fn reference_fields_honor_owner_locks_and_delete_retires_editor_flags() {
         ObjectEditorState {
             locked: false,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     flags.objects.insert(
@@ -138,6 +140,7 @@ fn reference_fields_honor_owner_locks_and_delete_retires_editor_flags() {
         ObjectEditorState {
             locked: false,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     apply(&mut s, |c| c.replace_editor_state(flags));

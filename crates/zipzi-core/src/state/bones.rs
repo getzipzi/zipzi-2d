@@ -310,12 +310,27 @@ impl DocumentBuilder {
                 }
                 None => old.display.clone(),
             };
+            let rgb = |display: Option<&BoneDisplay>| {
+                display.and_then(|display| display.color).unwrap_or(BoneDisplay::DEFAULT_RGBA) >> 8
+            };
+            // Preserve the legacy color write when an existing caller supplies a new RGB.
+            // Changes to opacity or icon settings keep the project's explicit hue.
+            let replace_color = rgb(old.display.as_ref()) != rgb(display.as_ref());
+            let id = bone.id.clone();
             this.put_bone_record(BoneRecord {
                 bone,
                 display,
                 part_id: old.part_id.clone(),
                 skin_required: old.skin_required,
             });
+            if replace_color && this.editor_state().get(&id).display_color.is_some() {
+                let objects = &mut this.editor_state_mut().objects;
+                let state = objects.get_mut(&id).expect("explicit editor color");
+                state.display_color = None;
+                if *state == Default::default() {
+                    objects.remove(&id);
+                }
+            }
             Ok(())
         })
     }

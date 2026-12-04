@@ -293,6 +293,15 @@ change before publication. The explicit preservation review retains its
 full-domain option, which requires fixed ancestor frames over that domain.
 Reordering deformers under the same parent remains available.
 
+## Object display colors
+
+In Modeling, use **Properties → Display** to color Parts, ArtMeshes, deformers,
+and skeletal objects. The color follows the project and appears in the hierarchy
+and on supported viewport controls. A parameter group's display color fills its
+header row in the Parameters panel. Use the reset button to follow the defaults
+in **Settings → Default object colors**. Multiply, screen, and Slot tint controls
+continue to edit the rendered model.
+
 ## Part compositing
 
 Select a Part and enable **Offscreen drawing** in Properties to composite its

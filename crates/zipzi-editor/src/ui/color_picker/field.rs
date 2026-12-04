@@ -2,10 +2,7 @@ use super::*;
 use crate::ui::compact;
 use gpui_kit::IntoElement;
 use gpui_kit::component::{
-    ActiveTheme, Disableable,
-    button::Button,
-    input::Input,
-    popover::Popover,
+    ActiveTheme, Disableable, button::Button, input::Input, popover::Popover,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -15,7 +12,13 @@ pub(crate) struct ColorField {
     id: SharedString,
     input_id: SharedString,
     state: Entity<ColorPickerState>,
-    reset_color: Option<Rgba>,
+    reset: Option<Reset>,
+}
+
+#[derive(Clone, Copy)]
+enum Reset {
+    Color(Rgba),
+    Override,
 }
 
 impl ColorField {
@@ -25,7 +28,7 @@ impl ColorField {
             input_id: format!("{id}-input").into(),
             id,
             state: state.clone(),
-            reset_color: None,
+            reset: None,
         }
     }
 
@@ -36,7 +39,12 @@ impl ColorField {
 
     /// Add a suffix button that restores the caller's default color.
     pub fn reset_color(mut self, color: Rgba) -> Self {
-        self.reset_color = Some(color);
+        self.reset = Some(Reset::Color(color));
+        self
+    }
+
+    pub fn reset_override(mut self) -> Self {
+        self.reset = Some(Reset::Override);
         self
     }
 }
@@ -142,11 +150,14 @@ impl RenderOnce for ColorField {
                             .disabled(disabled)
                             .aria_label(label)
                             .font_family(".AppleSystemUIFontMonospaced")
-                            .when_some(self.reset_color, |input, color| {
-                                let label = crate::t!(
-                                    "color_picker.reset",
-                                    color = color::hex(color, state.alpha)
-                                )
+                            .when_some(self.reset, |input, reset| {
+                                let label = match reset {
+                                    Reset::Override => crate::t!("color_picker.reset_override"),
+                                    Reset::Color(color) => crate::t!(
+                                        "color_picker.reset",
+                                        color = color::hex(color, state.alpha)
+                                    ),
+                                }
                                 .into_owned();
                                 input.suffix(
                                     div()
@@ -162,9 +173,17 @@ impl RenderOnce for ColorField {
                                                     cx.stop_propagation()
                                                 })
                                                 .on_click(move |_, window, cx| {
-                                                    reset_state.update(cx, |state, cx| {
-                                                        state.reset_to(color, window, cx)
-                                                    });
+                                                    reset_state.update(
+                                                        cx,
+                                                        |state, cx| match reset {
+                                                            Reset::Color(color) => {
+                                                                state.reset_to(color, window, cx)
+                                                            }
+                                                            Reset::Override => {
+                                                                state.reset_override(cx)
+                                                            }
+                                                        },
+                                                    );
                                                     cx.stop_propagation();
                                                 }),
                                         )

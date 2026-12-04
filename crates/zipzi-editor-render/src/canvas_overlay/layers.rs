@@ -48,12 +48,13 @@ impl Builder {
         p: CanvasPalette,
         bones: &[BoneGeometry<'_>],
     ) {
+        let mesh = p.object_colors.mesh.unwrap_or(p.mesh);
         self.mesh_lines(
             &overlay.lines,
             &overlay.mesh_styles,
             |s| &s.lines,
             1.,
-            alpha(p.mesh, 0.45),
+            alpha(mesh, 0.45),
             0.9,
             false,
         );
@@ -72,7 +73,7 @@ impl Builder {
             &overlay.mesh_styles,
             |s| &s.automatic_lines,
             style::IDLE_LINE_WIDTH,
-            alpha(p.mesh, 0.55),
+            alpha(mesh, 0.55),
             0.65,
             true,
         );
@@ -96,7 +97,7 @@ impl Builder {
             &overlay.mesh_styles,
             |s| &s.accent_lines,
             1.,
-            alpha(p.mesh, 0.8),
+            alpha(mesh, 0.8),
             1.,
             false,
         );
@@ -105,12 +106,12 @@ impl Builder {
             &overlay.mesh_styles,
             |s| &s.hover_lines,
             1.,
-            p.mesh,
+            mesh,
             1.,
             false,
         );
         self.dashes(&overlay.bone_parent_links, 1., BONE_PARENT_LINK_COLOR);
-        self.bones(bones, BoneLayer::Normal);
+        self.bones(bones, BoneLayer::Normal, p.object_colors.bone);
         for d in &overlay.deformers {
             let opacity = if d.outline_only {
                 if d.hovered {
@@ -126,10 +127,11 @@ impl Builder {
                 0.2
             };
             let color = if d.kind == zipzi_editor_core::ControlKind::Warp {
-                p.mesh
+                p.object_colors.warp.unwrap_or(p.mesh)
             } else {
-                p.deformer_frame
+                p.object_colors.rotation.unwrap_or(p.deformer_frame)
             };
+            let color = d.display_color.map_or(color, object_rgb);
             self.lines(
                 &d.lines,
                 style::line_width(d.selected),
@@ -161,11 +163,15 @@ impl Builder {
                 .iter()
                 .filter(|b| b.selected == selected)
             {
+                let display = bone
+                    .display_color
+                    .map(object_rgb)
+                    .or(p.object_colors.rotation);
                 let color = if selected {
-                    p.deformer_frame
+                    display.unwrap_or(p.deformer_frame)
                 } else {
                     alpha(
-                        p.mesh,
+                        display.unwrap_or(p.mesh),
                         if bone.hovered {
                             0.65
                         } else {
@@ -219,7 +225,7 @@ impl Builder {
                     })
             })
         };
-        let mesh_markers: Vec<_> = if overlay.mesh_styles.is_empty() {
+        let mesh_markers: Vec<_> = if !overlay.mesh_styles.iter().any(|s| s.color_index.is_some()) {
             vec![(0..overlay.vertices.len(), markers(None))]
         } else {
             overlay
@@ -228,7 +234,11 @@ impl Builder {
                 .map(|s| {
                     (
                         s.vertices.clone(),
-                        markers(Some(mesh_edit_color(s.color_index))),
+                        markers(
+                            s.display_color
+                                .map(object_rgb)
+                                .or_else(|| s.color_index.map(mesh_edit_color)),
+                        ),
                     )
                 })
                 .collect()

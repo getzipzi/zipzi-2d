@@ -24,6 +24,7 @@ pub(crate) enum ColorPickerEvent {
     Preview(Rgba),
     Commit(Rgba),
     Cancel,
+    Reset,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -287,6 +288,13 @@ impl ColorPickerState {
         self.reset_inputs = true;
         self.sync_inputs(window, cx);
         self.accept(window, cx);
+    }
+
+    fn reset_override(&mut self, cx: &mut Context<Self>) {
+        if !self.disabled {
+            self.cancel_silently(cx);
+            cx.emit(ColorPickerEvent::Reset);
+        }
     }
 
     // Input events are queued; a blur, format switch or Enter may precede them.

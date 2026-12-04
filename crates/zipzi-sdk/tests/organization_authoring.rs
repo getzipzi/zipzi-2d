@@ -1112,6 +1112,7 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
         ObjectEditorState {
             hidden_in_editor: true,
             locked: false,
+            display_color: None,
         },
     );
     {

@@ -51,7 +51,8 @@ pub struct TreeNode {
     /// Setup selection from the rig evaluator, independent of editor visibility.
     pub slot_setup_active: bool,
     pub bone_icon: Option<String>,
-    pub bone_color: Option<u32>,
+    pub display_color: Option<[u8; 3]>,
+    pub display_opacity: u8,
     pub triangles: Option<usize>,
     pub visible: Option<bool>,
     pub offscreen: bool,
@@ -68,7 +69,8 @@ impl TreeNode {
             region: false,
             slot_setup_active: false,
             bone_icon: None,
-            bone_color: None,
+            display_color: None,
+            display_opacity: 255,
             triangles: None,
             visible: None,
             offscreen: false,
@@ -78,6 +80,25 @@ impl TreeNode {
 }
 
 impl TreeNode {
+    /// Read presentation from the current document while retaining the tree layout.
+    pub fn display_color_and_opacity(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+    ) -> (Option<[u8; 3]>, u8) {
+        if self.kind == TreeNodeKind::Skeletal(crate::ObjectKind::Bone) {
+            let color =
+                crate::property::display_color::read(model, crate::ObjectKind::Bone, &self.id);
+            let opacity = model
+                .bone_record(&self.id)
+                .and_then(|record| record.display.as_ref())
+                .and_then(|display| display.color)
+                .map_or(255, |color| color as u8);
+            (color, opacity)
+        } else {
+            (model.editor_state().get(&self.id).display_color, 255)
+        }
+    }
+
     pub fn reference(&self) -> Option<crate::ObjectRef> {
         use crate::ObjectKind as K;
         let kind = match self.kind {

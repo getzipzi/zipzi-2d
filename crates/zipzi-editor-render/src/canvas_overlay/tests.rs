@@ -22,8 +22,9 @@ fn mesh_ownership_colors_distinguish_lines_and_selected_and_unselected_points() 
             .collect(),
         mesh_styles: (0..2)
             .map(|i| OverlayMeshStyle {
+                display_color: None,
                 object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
-                color_index: i,
+                color_index: Some(i),
                 lines: i..i + 1,
                 vertices: i * 2..i * 2 + 2,
                 automatic_lines: 0..0,
@@ -60,6 +61,35 @@ fn mesh_ownership_colors_distinguish_lines_and_selected_and_unselected_points() 
 }
 
 #[test]
+fn custom_mesh_overlay_color_preserves_adjacent_default_lines() {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, OverlayMeshStyle};
+    let snapshot = OverlaySnapshot {
+        lines: (0..3)
+            .map(|i| (p(10., 20. + i as f32 * 10.), p(90., 20. + i as f32 * 10.)))
+            .collect(),
+        mesh_styles: vec![OverlayMeshStyle {
+            object: ObjectRef::new(ObjectKind::Mesh, "colored"),
+            color_index: None,
+            display_color: Some([20, 120, 240]),
+            lines: 1..2,
+            vertices: 0..0,
+            automatic_lines: 0..0,
+            accent_lines: 0..0,
+            hover_lines: 0..0,
+        }],
+        ..Default::default()
+    };
+    let mut palette = CanvasPalette::new(true);
+    palette.object_colors.mesh = Some(object_rgb([90, 190, 30]));
+    let list =
+        CanvasDrawList::new(&snapshot, [100.; 2], palette, CanvasOptions::default()).unwrap();
+    assert_eq!(
+        list.primitives.iter().map(|p| p.color).collect::<Vec<_>>(),
+        [[90, 190, 30], [20, 120, 240], [90, 190, 30]].map(|color| alpha(object_rgb(color), 0.45)),
+    );
+}
+
+#[test]
 fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
     let mut snapshot = OverlaySnapshot {
         selection_brush: Some(zipzi_editor_core::OverlaySelectionBrush {
@@ -77,7 +107,8 @@ fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
     assert_eq!(ordinary.primitives.len(), 1);
     assert_eq!(ordinary.primitives[0].geometry, [40., 50., 24., 24.]);
     assert_eq!(ordinary.primitives[0].color, [0.; 4]);
-    snapshot.selection_brush.as_mut().unwrap().operation = zipzi_editor_core::CanvasSelectionOperation::Remove;
+    snapshot.selection_brush.as_mut().unwrap().operation =
+        zipzi_editor_core::CanvasSelectionOperation::Remove;
     let erase =
         CanvasDrawList::new(&snapshot, [100.; 2], palette, CanvasOptions::default()).unwrap();
     assert_eq!(erase.primitives.len(), 2);
@@ -89,6 +120,7 @@ fn ordering_keeps_bones_below_controls_and_feedback_above_controls() {
     let snapshot = OverlaySnapshot {
         lines: vec![(p(0., 20.), p(100., 20.))],
         rotation_bones: vec![OverlayRotationBone {
+            display_color: None,
             points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
             scale: 1.,
             selected: true,
@@ -305,13 +337,9 @@ fn bone_parent_links_draw_red_dashes_from_the_child_and_an_arrow_at_the_parent_t
     assert_eq!(head.geometry, [11., 20., 17., 17.]);
     assert_eq!(&head.parameters[1..3], &[17., 23.]);
     assert_eq!(head.color, dashes[0].color);
-    assert!(
-        dashes
-            .iter()
-            .all(|dash| dash.kind() == PrimitiveKind::Line
-                && dash.color[0] > dash.color[1] * 2.
-                && dash.color[0] > dash.color[2] * 2.)
-    );
+    assert!(dashes.iter().all(|dash| dash.kind() == PrimitiveKind::Line
+        && dash.color[0] > dash.color[1] * 2.
+        && dash.color[0] > dash.color[2] * 2.));
 }
 
 #[test]
@@ -410,6 +438,7 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
         .unwrap()
     };
     let mut bone = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(40., 40.),
         tip: p(70., 40.),
         icon: String::new(),
@@ -474,6 +503,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
         overflow: false,
     };
     let mut bone = zipzi_editor_core::OverlayBone {
+        display_color: None,
         origin: p(40., 40.),
         tip: p(20., 40.),
         icon: String::new(),
@@ -492,6 +522,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     builder.bones(
         &BoneGeometry::prepare(std::slice::from_ref(&bone)),
         BoneLayer::Normal,
+        None,
     );
     let shaft = builder.list.primitives[0];
     assert_eq!(shaft.kind(), PrimitiveKind::BoneShaft);
@@ -535,6 +566,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
                 builder.bones(
                     &BoneGeometry::prepare(std::slice::from_ref(&bone)),
                     BoneLayer::Normal,
+                    None,
                 );
                 if size == 0. {
                     assert!(builder.list.primitives.is_empty());
@@ -559,6 +591,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     builder.bones(
         &BoneGeometry::prepare(std::slice::from_ref(&bone)),
         BoneLayer::Normal,
+        None,
     );
     let color = [0.2, 77. / 255., 1., (128. / 255.) * BONE_CONTROL_OPACITY];
     let glyph = crate::bone_icons::get("arrowLeftRight").unwrap();
@@ -594,6 +627,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     builder.bones(
         &BoneGeometry::prepare(std::slice::from_ref(&bone)),
         BoneLayer::Ik,
+        None,
     );
     assert!(!builder.list.primitives.is_empty());
     builder.list.primitives.clear();
@@ -601,6 +635,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
     builder.bones(
         &BoneGeometry::prepare(std::slice::from_ref(&bone)),
         BoneLayer::Ik,
+        None,
     );
     assert!(builder.list.primitives.is_empty());
 }
@@ -608,6 +643,7 @@ fn skeletal_bones_draw_a_taper_and_rotate_zero_length_controls_about_the_joint()
 #[test]
 fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
     let mut bone = OverlayBone {
+        display_color: None,
         origin: p(50., 50.),
         tip: p(100., 50.),
         icon: "arrowLeftRight".into(),

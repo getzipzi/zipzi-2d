@@ -114,7 +114,10 @@ impl FieldSpec {
                     PropertyType::Integer | PropertyType::Float | PropertyType::Double
                 )
                 | (FieldEditor::OptionalNumber, PropertyType::OptionalFloat)
-                | (FieldEditor::Color, PropertyType::Color)
+                | (
+                    FieldEditor::Color,
+                    PropertyType::Color | PropertyType::DisplayColor
+                )
                 | (FieldEditor::References, PropertyType::References)
         ));
         if editor == FieldEditor::Color {
@@ -274,6 +277,18 @@ pub(crate) fn provider(kind: ObjectKind) -> &'static PropertyProvider {
 
 pub(crate) fn definition(kind: ObjectKind) -> FormDefinition {
     (provider(kind).fields)(kind)
+}
+
+fn add_display_color(form: &mut FormDefinition, kind: ObjectKind) {
+    if let Some(spec) = zipzi_editor_core::property::display_color::spec(kind) {
+        let mut field = FieldSpec::new(spec, "properties.display_color", FieldEditor::Color);
+        field.section = Some(if kind == ObjectKind::Bone {
+            bone::DISPLAY_SECTION
+        } else {
+            "properties.display"
+        });
+        form.fields.push(field);
+    }
 }
 
 pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {

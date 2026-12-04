@@ -103,6 +103,7 @@ fn pose_locks_reject_full_replacement_and_delete_cleans_owned_flags() {
         ObjectEditorState {
             locked: true,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     b.set_editor_state(editor).unwrap();
@@ -329,6 +330,7 @@ fn motion_track_transfers_preserve_owned_flags_and_copies_remap_keys() {
         ObjectEditorState {
             locked: false,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     edit(&mut s, |c| c.replace_editor_state(editor));

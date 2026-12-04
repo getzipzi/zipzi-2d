@@ -429,7 +429,8 @@ impl Render for ViewportSurface {
         let capture = self.navigation.pan.is_some()
             || self.interaction.is_some()
             || overlay.constraint_captured;
-        let palette = crate::canvas_overlay::Palette::new(cx.theme().is_dark());
+        let palette =
+            crate::canvas_overlay::Palette::new(cx.theme().is_dark()).with_object_colors(cx);
         let muted = cx.theme().muted_foreground;
         let object_menu = self.object_menu.filter(|_| {
             self.kind != zipzi_editor_core::ViewportKind::Animation

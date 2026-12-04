@@ -54,11 +54,6 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
         FieldSpec::new(INHERIT, "skeletal.inherit", BoneInheritance),
         FieldSpec::new(ICON, "skeletal.bone_icon", BoneIcon),
     ]);
-    form.fields.push(
-        FieldSpec::new(COLOR, "skeletal.bone_color", Color)
-            .reset_color(zipzi_core::skeleton::BoneDisplay::DEFAULT_RGBA >> 8),
-    );
-
     let transform = FormDefinition::new(&[
         (X, "properties.rotation_origin_x", Number),
         (Y, "properties.rotation_origin_y", Number),

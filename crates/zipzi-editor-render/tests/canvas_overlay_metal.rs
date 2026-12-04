@@ -77,8 +77,9 @@ fn mesh_ownership_colors_are_visible_on_gpu() -> anyhow::Result<()> {
             .collect(),
         mesh_styles: (0..2)
             .map(|i| OverlayMeshStyle {
+                display_color: None,
                 object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
-                color_index: i,
+                color_index: Some(i),
                 vertices: i..i + 1,
                 lines: 0..0,
                 automatic_lines: 0..0,
@@ -310,6 +311,7 @@ fn bone_alpha_marker_order_and_even_odd_lasso_are_visible() -> anyhow::Result<()
     let snapshot = OverlaySnapshot {
         lines: vec![(p(10., 5.5), p(90., 5.5))],
         rotation_bones: vec![OverlayRotationBone {
+            display_color: None,
             points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
             selected: false,
             hovered: false,

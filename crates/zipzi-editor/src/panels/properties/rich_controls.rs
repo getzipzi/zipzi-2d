@@ -9,6 +9,11 @@ pub(super) struct ColorControl {
 }
 
 impl PropertiesPanel {
+    #[cfg(test)]
+    pub(crate) fn color_value(&self, id: PropertyKey, cx: &App) -> Option<Rgba> {
+        Some(self.colors.get(&id)?.state.read(cx).value())
+    }
+
     pub(super) fn render_color(
         &mut self,
         id: PropertyKey,
@@ -16,18 +21,27 @@ impl PropertiesPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let color = match self.form.fields[&id].parsed {
-            Ok(PropertyValue::Color(color)) => color,
-            _ => match self.form.fields[&id].baseline {
-                PropertyValue::Color(color) => color,
-                _ => [0.; 3],
+        let field = &self.form.fields[&id];
+        let value = field.parsed.as_ref().unwrap_or(&field.baseline);
+        let display = matches!(value, PropertyValue::DisplayColor(_));
+        let rgba = match value {
+            PropertyValue::Color([r, g, b]) => Rgba {
+                r: *r,
+                g: *g,
+                b: *b,
+                a: 1.,
             },
-        };
-        let rgba = Rgba {
-            r: color[0],
-            g: color[1],
-            b: color[2],
-            a: 1.,
+            PropertyValue::DisplayColor(Some(color)) => crate::theme::rgb8(*color),
+            PropertyValue::DisplayColor(None) => self
+                .target
+                .as_ref()
+                .zip(self.owner.upgrade())
+                .and_then(|(target, owner)| {
+                    let doc = owner.read(cx).editor.document()?;
+                    crate::theme::ObjectColorKind::object(doc, &target.object)
+                })
+                .map_or_else(|| rgb(0), |kind| kind.swatch(cx)),
+            _ => unreachable!("Color field must have a color value"),
         };
         if !self.colors.contains_key(&id) {
             let state = cx.new(|cx| ColorPickerState::new(rgba, false, window, cx));
@@ -45,7 +59,11 @@ impl PropertiesPanel {
                     ColorPickerEvent::Begin => this.begin_preview(id, cx),
                     ColorPickerEvent::Preview(color) => this.update_preview_value(
                         id,
-                        PropertyValue::Color([color.r, color.g, color.b]),
+                        if display {
+                            PropertyValue::DisplayColor(Some(crate::theme::to_rgb8(*color)))
+                        } else {
+                            PropertyValue::Color([color.r, color.g, color.b])
+                        },
                         window,
                         cx,
                     ),
@@ -58,6 +76,18 @@ impl PropertiesPanel {
                         if this.preview.as_ref().is_some_and(|(field, _)| *field == id) =>
                     {
                         this.cancel_preview(cx)
+                    }
+                    ColorPickerEvent::Reset if display => {
+                        if this.preview.as_ref().is_none_or(|(field, _)| *field != id) {
+                            this.begin_preview(id, cx);
+                        }
+                        this.update_preview_value(
+                            id,
+                            PropertyValue::DisplayColor(None),
+                            window,
+                            cx,
+                        );
+                        this.finish_preview(cx);
                     }
                     _ => {}
                 }
@@ -77,6 +107,7 @@ impl PropertiesPanel {
         });
         ColorField::new(format!("property-color-{}", id.name()), &state)
             .input_id(format!("property-input-{}", id.name()))
+            .when(display, |field| field.reset_override())
             .when_some(self.field_spec(id).reset_color, |field, color| {
                 field.reset_color(rgb(color))
             })

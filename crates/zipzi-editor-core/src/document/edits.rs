@@ -22,6 +22,12 @@ impl PendingEdit {
 }
 
 impl Document {
+    pub(crate) fn previews_display_color(&self) -> bool {
+        self.pending.as_ref().is_some_and(|edit| {
+            edit.property_write == Some(crate::property::PropertyWrite::DisplayColor)
+        })
+    }
+
     /// The candidate changes the local pose of an existing, selected bone keyform.
     pub fn previews_bone_keyform_values(&self) -> bool {
         self.pending
@@ -402,6 +408,21 @@ impl Document {
             let previous_revision = self.projection_revision;
             let property = pending.property_index_target();
             let bone_keyform = pending.edits_bone_keyform_values();
+            if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
+                if changed {
+                    if let Err(error) = pending.edit.commit_to(&mut self.session) {
+                        if pending.edit.is_active() {
+                            self.pending = Some(pending);
+                        }
+                        self.invalidate_editor_state_projection();
+                        return Err(error.into());
+                    }
+                    self.session.acknowledge_receipts();
+                    self.pristine_blank = None;
+                }
+                self.invalidate_editor_state_projection();
+                return Ok(());
+            }
             if changed
                 && property.as_ref().is_some_and(|p| {
                     matches!(
@@ -504,6 +525,10 @@ impl Document {
             return;
         }
         if let Some(pending) = self.pending.take() {
+            if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
+                self.invalidate_editor_state_projection();
+                return;
+            }
             if let PendingOriginal::ExpressionEntry(address) = &pending.original {
                 let references_changed = pending
                     .edit

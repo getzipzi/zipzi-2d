@@ -183,6 +183,7 @@ fn rotation_markers_keep_screen_size_at_every_bone_scale() {
             for scale in [0.1, 1., 8.] {
                 let overlay = OverlaySnapshot {
                     rotation_bones: vec![OverlayRotationBone {
+                        display_color: None,
                         points: [center, center, tip, tip],
                         scale,
                         selected: true,

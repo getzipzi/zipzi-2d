@@ -139,6 +139,14 @@ impl PendingOriginal {
             }
             Self::Controls(original) => original.unchanged(model),
             Self::Properties(object, values, scope) => {
+                if let Some((key, crate::PropertyValue::DisplayColor(color))) =
+                    values.first_key_value()
+                    && values.len() == 1
+                    && key.is_display_color()
+                {
+                    return crate::property::display_color::read(model, object.kind, &object.id)
+                        == *color;
+                }
                 Document::property_values_in(model, object, scope)
                     .is_ok_and(|current| current == *values)
             }

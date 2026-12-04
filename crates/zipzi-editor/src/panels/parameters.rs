@@ -854,6 +854,14 @@ impl Render for ParametersPanel {
         });
         let row_count = self.visible_rows.len();
         let panel = cx.entity();
+        let document = self.owner.upgrade().and_then(|owner| {
+            owner
+                .read(cx)
+                .editor
+                .document()
+                .map(zipzi_editor_core::Document::skeletal_document)
+        });
+        let default_color = crate::theme::ObjectColorKind::ParameterGroup.preference(cx);
         // The list's prepaint callback only needs these immutable descriptions.
         // Updating ParametersPanel there falsely writes its retained dependencies.
         let entries: Vec<_> = self
@@ -865,7 +873,17 @@ impl Render for ParametersPanel {
                 }
                 ListRow::Group {
                     id, name, depth, ..
-                } => ParameterListEntry::Group(self.group_header(id, name, depth, disabled, cx)),
+                } => {
+                    let color = id.as_deref().and_then(|id| {
+                        document
+                            .as_ref()
+                            .and_then(|doc| doc.editor_state().get(id).display_color)
+                            .or(default_color)
+                    });
+                    ParameterListEntry::Group(
+                        self.group_header(id, name, depth, color, disabled, cx),
+                    )
+                }
             })
             .collect();
         let theme = cx.theme().clone();

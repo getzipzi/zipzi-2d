@@ -194,12 +194,14 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
     let overlay = OverlaySnapshot {
         lines: vec![(p(10., 5.5), p(90., 5.5))],
         rotation_bones: vec![OverlayRotationBone {
+            display_color: None,
             points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
             selected: false,
             hovered: false,
             scale: 1.,
         }],
         bones: vec![OverlayBone {
+            display_color: None,
             origin: p(10., 39.5),
             tip: p(90., 39.5),
             icon_angle: 0.,

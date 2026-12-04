@@ -1038,6 +1038,7 @@ fn locks_apply_to_plans_and_low_level_replacements() {
         zipzi_core::document::ObjectEditorState {
             locked: true,
             hidden_in_editor: false,
+            display_color: None,
         },
     );
     {
@@ -1390,6 +1391,7 @@ fn deleting_hidden_owned_content_cleans_flags_and_undo_restores_with_new_incarna
         zipzi_core::document::ObjectEditorState {
             locked: false,
             hidden_in_editor: true,
+            display_color: None,
         },
     );
     {

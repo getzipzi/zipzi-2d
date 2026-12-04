@@ -584,10 +584,17 @@ impl ManualMeshSession {
         alt: bool,
     ) -> OverlaySnapshot {
         let mut out = self.modes[self.active].overlay(frame, shift, alt);
+        let model = document.model();
         let style = |index: usize, mesh: &OverlaySnapshot, merged: &OverlaySnapshot| {
+            let object = &self.modes[index].target.object;
             crate::OverlayMeshStyle {
-                object: self.modes[index].target.object.clone(),
-                color_index: self.colors[index],
+                object: object.clone(),
+                color_index: (self.modes.len() > 1).then_some(self.colors[index]),
+                display_color: crate::property::display_color::read(
+                    &model,
+                    object.kind,
+                    &object.id,
+                ),
                 vertices: merged.vertices.len()..merged.vertices.len() + mesh.vertices.len(),
                 lines: merged.lines.len()..merged.lines.len() + mesh.lines.len(),
                 automatic_lines: merged.automatic_lines.len()
@@ -598,10 +605,8 @@ impl ManualMeshSession {
                     ..merged.hover_lines.len() + mesh.hover_lines.len(),
             }
         };
-        if self.modes.len() > 1 {
-            out.mesh_styles
-                .push(style(self.active, &out, &OverlaySnapshot::default()));
-        }
+        out.mesh_styles
+            .push(style(self.active, &out, &OverlaySnapshot::default()));
         out.hovered_object_label = self
             .hovered
             .filter(|&index| {

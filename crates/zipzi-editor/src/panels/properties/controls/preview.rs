@@ -143,6 +143,27 @@ impl PropertiesPanel {
                         notify_panel = true;
                         &[PanelKind::AnimationTimeline][..]
                     }
+                    PropertyPreview::Object(_, PreviewRefresh::DisplayColor) => {
+                        self.form.fields.insert(id, field.clone());
+                        let parameter_group =
+                            target.object.kind == zipzi_editor_core::ObjectKind::ParameterGroup;
+                        if !parameter_group {
+                            state.notify_canvas(cx);
+                        }
+                        if let Some(dock) = &state.dock {
+                            let panels = if parameter_group {
+                                &[PanelKind::Parameters][..]
+                            } else {
+                                &[
+                                    PanelKind::BoneTree,
+                                    PanelKind::Deformers,
+                                    PanelKind::PartsTree,
+                                ]
+                            };
+                            dock.notify_displayed(panels, cx);
+                        }
+                        return true;
+                    }
                     PropertyPreview::Object(_, PreviewRefresh::Panels(panels)) => {
                         notify_panel |= !self.collapsed.contains("$details")
                             || self.definition.fields().any(|other| {

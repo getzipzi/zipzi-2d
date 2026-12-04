@@ -508,6 +508,7 @@ fn tree_deletion_unlocks_only_a_reported_business_source_and_expires_its_plan() 
             zipzi_core::document::ObjectEditorState {
                 locked: true,
                 hidden_in_editor: false,
+                display_color: None,
             },
         );
         e.replace_editor_state(state)

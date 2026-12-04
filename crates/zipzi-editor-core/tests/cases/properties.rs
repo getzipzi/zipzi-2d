@@ -904,6 +904,37 @@ fn document_export_properties_preserve_geometry_and_support_history() -> anyhow:
 }
 
 #[test]
+fn parameter_group_display_color_roundtrips_and_follows_group_history() -> anyhow::Result<()> {
+    let mut doc = Document::new_blank()?;
+    let id = doc.create_parameter_group(
+        ParameterGroupDraft {
+            name: "Face".into(),
+            runtime_id: "GroupFace".into(),
+            parent_id: None,
+        },
+        doc.parameter_model_revision(),
+    )?;
+    let object = ObjectRef::new(ObjectKind::ParameterGroup, &id);
+    let path = schema::display_color::PATH;
+    let color = [33, 119, 201];
+    doc.set_object_property(&object, path, serde_json::json!(color))?;
+    assert_eq!(doc.display_color(&object), Some(color));
+    let directory = tempfile::tempdir()?;
+    let saved = doc.save(&directory.path().join("group-color.zipzi"))?;
+    let mut reopened = Document::open(&saved.path)?;
+    assert_eq!(reopened.display_color(&object), Some(color));
+    reopened.set_object_property(&object, path, serde_json::Value::Null)?;
+    assert_eq!(reopened.display_color(&object), None);
+    reopened.undo()?;
+    assert_eq!(reopened.display_color(&object), Some(color));
+    reopened.delete_parameter_group(&id, reopened.parameter_model_revision())?;
+    assert_eq!(reopened.display_color(&object), None);
+    reopened.undo()?;
+    assert_eq!(reopened.display_color(&object), Some(color));
+    Ok(())
+}
+
+#[test]
 fn parameter_group_identity_properties_use_group_validation_and_history() -> anyhow::Result<()> {
     let mut doc = Document::new_blank()?;
     let group = doc.create_parameter_group(
