@@ -163,7 +163,21 @@ impl Timeline {
             Axis::Horizontal,
             transport,
         );
-        let tools = self.tools(window, cx);
+        let (curve_tools, view_tools) = self.header_tools(window, cx);
+        let name: SharedString = name.into();
+        let motion_name = div()
+            .id("timeline-motion-name")
+            .test_support()
+            .min_w_0()
+            .max_w(compact::rem(128.))
+            .truncate()
+            .tooltip({
+                let name = name.clone();
+                move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+                }
+            })
+            .child(name);
         let time_display = div()
             .id("timeline-time")
             .test_support()
@@ -179,25 +193,13 @@ impl Timeline {
             } else {
                 time_label
             });
-        let left = div()
-            .flex_1()
+        let playback_status = div()
             .min_w_0()
             .flex()
             .items_center()
             .gap(compact::rem(6.))
-            .when(!self.header_compact, |left| {
-                left.child(
-                    div()
-                        .id("timeline-motion-name")
-                        .test_support()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(name),
-                )
-            })
-            .when_some(self.error.clone(), |left, error| {
-                left.child(
+            .when_some(self.error.clone(), |status, error| {
+                status.child(
                     div()
                         .id("timeline-error")
                         .test_support()
@@ -220,11 +222,13 @@ impl Timeline {
             .child(transport);
         let right = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
             .justify_end()
             .gap(compact::rem(6.))
-            .child(tools);
+            .child(playback_status)
+            .children(view_tools);
         div()
             .id("timeline-toolbar")
             .test_support()
@@ -236,7 +240,16 @@ impl Timeline {
             .items_center()
             .gap(compact::rem(6.))
             .px_0()
-            .child(left)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(compact::rem(6.))
+                    .child(motion_name)
+                    .child(curve_tools),
+            )
             .child(center)
             .child(right)
             .into_any_element()

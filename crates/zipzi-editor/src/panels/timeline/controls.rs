@@ -1,9 +1,16 @@
-use super::{curve_settings::CurvePopoverTarget, *};
+use super::{
+    curve_settings::{CurveOptionGroup, CurvePopoverTarget},
+    *,
+};
 use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
 use gpui_kit::base::StyledExt as _;
 
 impl Timeline {
-    pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn header_tools(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
         let owner = self.owner.upgrade().unwrap();
         let state = owner
             .read(cx)
@@ -77,31 +84,18 @@ impl Timeline {
             }
         }
         let mut view_buttons = Vec::new();
-        let mut tools = div()
-            .id("timeline-tools")
-            .test_support()
-            .flex()
-            .items_center()
-            .gap(compact::rem(12.))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .flex_shrink_0();
         for (id, icon, label, selected, enabled) in &actions {
-            if !self.header_compact
-                && matches!(*id, "timeline-previous-frame" | "timeline-next-frame")
+            if self.header_compact
+                || matches!(*id, "timeline-previous-frame" | "timeline-next-frame")
             {
                 continue;
             }
-            if self.header_compact {
-                continue;
-            }
             let id = *id;
-            let button = compact::header_button(Button::new(id).selected(*selected).when(
-                !matches!(
-                    id,
-                    "timeline-previous-frame" | "timeline-next-frame" | "timeline-fit"
-                ),
-                |button| button.toggled(*selected),
-            ))
+            let button = compact::header_button(
+                Button::new(id)
+                    .selected(*selected)
+                    .when(id != "timeline-fit", |button| button.toggled(*selected)),
+            )
             .icon(*icon)
             .accessibility_label(label.clone())
             .tooltip(label.clone())
@@ -122,7 +116,8 @@ impl Timeline {
             .gap(compact::rem(4.))
             .px(compact::rem(3.))
             .rounded(compact::rem(compact::RADIUS))
-            .bg(cx.theme().muted.opacity(0.6));
+            .bg(cx.theme().muted.opacity(0.6))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let curves_label = t!("timeline.curves");
         let curves_button =
             compact::header_button(compact::toggle(Button::new("timeline-view"), curves))
@@ -156,29 +151,33 @@ impl Timeline {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.select_display_mode(TimelineDisplayMode::Curves, window, cx);
                 }));
-            tools = tools
-                .child(
-                    curve_tools
-                        .child(compact::group(
-                            "timeline-display-modes",
-                            t!("timeline.view_group"),
-                            Axis::Horizontal,
-                            vec![overview_button, curves_button],
-                        ))
-                        .child(self.curve_settings_popup(
-                            self.header_curve_groups(settings.as_ref(), editable, cx),
-                            settings,
-                            CurvePopoverTarget::Header,
-                            window,
-                            cx,
-                        )),
-                )
+            let curve_tools = curve_tools
+                .child(compact::group(
+                    "timeline-display-modes",
+                    t!("timeline.view_group"),
+                    Axis::Horizontal,
+                    vec![overview_button, curves_button],
+                ))
+                .child(self.curve_options(
+                    CurveOptionGroup::Interpolation,
+                    settings.as_ref(),
+                    editable,
+                    cx,
+                ))
+                .child(self.header_frame_step_popup(settings, editable, window, cx));
+            let view_tools = div()
+                .flex_shrink_0()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(compact::group(
                     "timeline-view-tools",
                     t!("timeline.view_group"),
                     Axis::Horizontal,
                     view_buttons,
                 ));
+            (
+                curve_tools.into_any_element(),
+                Some(view_tools.into_any_element()),
+            )
         } else {
             let weak = cx.weak_entity();
             let tiny = self.header_tiny;
@@ -267,23 +266,21 @@ impl Timeline {
             } else {
                 TimelineDisplayMode::Curves
             };
-            tools = tools.child(
-                curve_tools
-                    .child(
-                        curves_button.on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_display_mode(next, window, cx);
-                        })),
-                    )
-                    .child(self.curve_settings_popup(
-                        more,
-                        settings,
-                        CurvePopoverTarget::Header,
-                        window,
-                        cx,
-                    )),
-            );
+            let curve_tools = curve_tools
+                .child(
+                    curves_button.on_click(cx.listener(move |this, _, window, cx| {
+                        this.select_display_mode(next, window, cx);
+                    })),
+                )
+                .child(self.curve_settings_popup(
+                    more,
+                    settings,
+                    CurvePopoverTarget::Header,
+                    window,
+                    cx,
+                ));
+            (curve_tools.into_any_element(), None)
         }
-        tools.into_any_element()
     }
 
     fn select_display_mode(

@@ -74,7 +74,11 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         h.cx.update_window(h.window, |_, w, c| {
             w.click("timeline-interpolation-bezier", c);
             w.render_frame(c);
+            w.click("timeline-frame-step-menu", c);
+            w.render_frame(c);
             w.click("timeline-frame-step-3", c);
+            w.render_frame(c);
+            w.press("escape", c);
             w.render_frame(c);
             w.click_with_options(
                 "timeline-graph",
