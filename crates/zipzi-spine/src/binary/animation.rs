@@ -126,11 +126,12 @@ impl Decoder<'_> {
                 let id = u32::from(self.input.byte()?);
                 let count = self.input.count()?;
                 let (kind, keys) = self.slot_track(id, count)?;
-                if kind != "attachment" {
+                if kind != "attachment" && !(self.version == 38 && kind == "color") {
                     put(tracks, kind, keys)?;
                     continue;
                 }
-                // Setup-based playback applies these tracks in stream order.
+                // Setup-based playback applies these tracks in stream order. Spine 3.8's
+                // base color blend also restores setup color before the last track's first key.
                 replace_timeline(&mut tracks[kind], keys);
             }
         }
@@ -449,6 +450,73 @@ impl Decoder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_color_track(data: &mut Vec<u8>, keys: &[(f32, [u8; 4])]) {
+        data.extend([1, keys.len() as u8]);
+        for (index, &(time, color)) in keys.iter().enumerate() {
+            data.extend(time.to_be_bytes());
+            data.extend(color);
+            if index + 1 < keys.len() {
+                data.push(0); // linear curve
+            }
+        }
+    }
+
+    #[test]
+    fn spine_38_repeated_slot_colors_follow_base_playback_order() {
+        use zipzi_core::state::{DocumentState, OwnedDocument};
+
+        let mut data = b"\x00\x073.8.99".to_vec(); // empty hash, version
+        data.extend([0; 18]); // bounds, nonessential flag, string table size
+        data.extend(b"\x01\x05root");
+        for value in [0_f32, 0., 0., 1., 1., 0., 0., 0.] {
+            data.extend(value.to_be_bytes());
+        }
+        data.extend([0, 0]); // inherit mode and skin-required flag
+        data.extend(b"\x01\x05slot\x00"); // one slot on the root bone
+        data.extend([255, 255, 255, 0, 255, 255, 255, 255, 0, 0]); // colors, attachment, blend
+        data.extend([0; 6]); // constraints, skins and events
+        data.extend(b"\x01\x05fade\x02\x00\x02"); // one animation, two slot blocks
+        write_color_track(&mut data, &[(0., [255, 0, 0, 255]), (4., [255, 0, 0, 255])]);
+        write_color_track(&mut data, &[(0.5, [255, 255, 0, 255])]);
+        data.extend([0, 1]); // another block for the same slot
+        write_color_track(&mut data, &[(1., [0, 255, 0, 255]), (2., [0, 0, 255, 0])]);
+        data.extend([0; 7]); // bones, constraints, deforms, draw order and events
+
+        let mut document = OwnedDocument {
+            id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        let part = uuid::Uuid::new_v4().to_string();
+        document.parts.push(zipzi_core::Part {
+            id: part.clone(),
+            runtime_id: "actor".into(),
+            ..Default::default()
+        });
+        let mut builder = DocumentState::from_owned(document).unwrap().builder();
+        let clips =
+            crate::import_animation(&mut builder, part.into(), data, &Default::default()).unwrap();
+        let clip = &clips["fade"];
+        let slot = &clip.document().rig().unwrap().slots[0];
+        assert_eq!(clip.duration(), 4.);
+        for (time, expected) in [
+            (0., [1., 1., 1., 0.]),
+            (0.75, [1., 1., 1., 0.]),
+            (1., [0., 1., 0., 1.]),
+            (1.5, [0., 0.5, 0.5, 0.5]),
+            (2., [0., 0., 1., 0.]),
+            (4., [0., 0., 1., 0.]),
+        ] {
+            let sample = clip.sample(time).unwrap();
+            let color = sample
+                .channels
+                .colors
+                .get(&slot.id)
+                .copied()
+                .unwrap_or(slot.color);
+            assert_eq!(color, expected, "{time}s");
+        }
+    }
 
     fn write_attachment_track(data: &mut Vec<u8>, keys: &[(f32, u8)]) {
         data.extend([0, keys.len() as u8]);
