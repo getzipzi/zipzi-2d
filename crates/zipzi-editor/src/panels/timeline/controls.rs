@@ -115,8 +115,6 @@ impl Timeline {
             .items_center()
             .gap(compact::rem(4.))
             .px(compact::rem(3.))
-            .rounded(compact::rem(compact::RADIUS))
-            .bg(cx.theme().muted.opacity(0.6))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let curves_label = t!("timeline.curves");
         let curves_button =
