@@ -1,3 +1,4 @@
+mod canvas_selection;
 mod curve_authoring;
 mod curve_axis;
 mod curves_navigation;

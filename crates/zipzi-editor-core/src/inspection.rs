@@ -143,11 +143,48 @@ impl Editor {
             objects.iter().all(|r| index.get(r).is_some()),
             "Object no longer exists"
         );
-        let session = self.active_session_mut().unwrap();
-        let playback = &mut session.animation.playback;
+        self.set_animation_workspace_selection(objects, true);
+        Ok(())
+    }
+
+    fn set_animation_workspace_selection(&mut self, objects: Vec<ObjectRef>, reveal: bool) {
+        let primary = objects.last().cloned();
+        let playback = &mut self.active_session_mut().unwrap().animation.playback;
         playback.inspected_field = None;
-        playback.inspected = objects.last().cloned();
+        playback.inspected = primary.clone();
         playback.selected_objects = objects;
+        self.set_timeline_location(primary, reveal);
+    }
+
+    fn set_timeline_location(&mut self, object: Option<ObjectRef>, reveal: bool) {
+        let location = object.map(|object| {
+            let name = self
+                .document()
+                .unwrap()
+                .object_index()
+                .name(&object)
+                .to_owned();
+            (object, name)
+        });
+        if let Some(state) = self
+            .active_session_mut()
+            .unwrap()
+            .animation
+            .timeline
+            .current_mut()
+        {
+            state.set_located_object(location, reveal);
+        }
+    }
+
+    pub fn select_animation_parameter(
+        &mut self,
+        document: DocumentId,
+        id: String,
+    ) -> anyhow::Result<()> {
+        let object = ObjectRef::new(ObjectKind::Parameter, id);
+        self.inspect_animation_resource(document, object.clone())?;
+        self.set_timeline_location(Some(object), true);
         Ok(())
     }
 
@@ -201,11 +238,16 @@ impl Editor {
         let projection = self
             .timeline_projection()
             .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
-        let channel = projection
-            .rows
-            .iter()
-            .find(|r| &r.id == row)
-            .and_then(|r| r.channel.clone());
+        let channel = match row {
+            TimelineRowId::Channel(channel) if projection.channel(channel).is_some() => {
+                Some(channel.clone())
+            }
+            _ => projection
+                .rows
+                .iter()
+                .find(|r| &r.id == row)
+                .and_then(|r| r.channel.clone()),
+        };
         let object = match row {
             TimelineRowId::Object(object) => Some(object.clone()),
             _ => channel.as_ref().and_then(|c| c.object()),
@@ -214,7 +256,7 @@ impl Editor {
             if object.kind == ObjectKind::Parameter {
                 self.inspect_animation_resource(document, object)?;
             } else {
-                self.select_workspace_objects(document, vec![object])?;
+                self.set_animation_workspace_selection(vec![object], false);
             }
             self.active_session_mut()
                 .unwrap()
@@ -241,10 +283,10 @@ impl Editor {
             .time;
         let channel = p.tracks[&key.track_id].channel.clone();
         self.seek_timeline(document, time as f32)?;
-        let a = &mut self.active_session_mut().unwrap().animation.playback;
         if let Some(object) = channel.object().filter(|o| o.kind != ObjectKind::Parameter) {
-            a.selected_objects = vec![object];
+            self.set_animation_workspace_selection(vec![object], false);
         }
+        let a = &mut self.active_session_mut().unwrap().animation.playback;
         a.inspected = None;
         a.inspected_field = Some(channel);
         Ok(())

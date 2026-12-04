@@ -724,6 +724,7 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+object_no_keys = "无关键帧"
 key_first = "在播放头处创建首键"
 key_between = "在播放头处添加键"
 key_remove = "删除播放头处的键"

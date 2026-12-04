@@ -140,7 +140,7 @@ pub struct TimelineRow {
     pub summary: Vec<TimelineSummary>,
 }
 impl TimelineRow {
-    fn group(id: TimelineRowId, name: String, depth: usize) -> Self {
+    pub(super) fn group(id: TimelineRowId, name: String, depth: usize) -> Self {
         Self {
             id,
             name,

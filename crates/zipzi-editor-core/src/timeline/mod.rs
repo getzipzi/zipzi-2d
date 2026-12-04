@@ -140,6 +140,15 @@ pub enum TimelineRowId {
     Track(String),
     Events,
 }
+impl TimelineRowId {
+    fn for_object(object: &crate::ObjectRef) -> Self {
+        if object.kind == crate::ObjectKind::Parameter {
+            Self::Channel(TimelineChannelId::Parameter(object.id.clone()))
+        } else {
+            Self::Object(object.clone())
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TimelineKeyRef {
@@ -234,8 +243,70 @@ pub(crate) struct TimelineClipState {
     pub projection: Arc<TimelineProjection>,
     pub visible: Arc<[TimelineRow]>,
     pub generation: u64,
+    unkeyed_object: Option<(crate::ObjectRef, String)>,
 }
 impl TimelineClipState {
+    pub(crate) fn set_located_object(
+        &mut self,
+        object: Option<(crate::ObjectRef, String)>,
+        reveal: bool,
+    ) {
+        let id = object
+            .as_ref()
+            .map(|(object, _)| TimelineRowId::for_object(object));
+        let unkeyed = object.filter(|_| {
+            !self
+                .projection
+                .rows
+                .iter()
+                .any(|row| Some(&row.id) == id.as_ref())
+        });
+        let expand_parameters = reveal
+            && matches!(
+                id,
+                Some(TimelineRowId::Channel(TimelineChannelId::Parameter(_)))
+            )
+            && self.view.search.trim().is_empty()
+            && self.view.collapsed.remove(&TimelineRowId::Parameters);
+        if self.unkeyed_object != unkeyed || expand_parameters {
+            self.unkeyed_object = unkeyed;
+            self.refresh_visible();
+        }
+        let row = id.filter(|id| self.visible.iter().any(|row| row.id == *id));
+        if reveal {
+            self.view.reveal_row = row;
+        } else if matches!(self.view.reveal_row, Some(TimelineRowId::Object(_)))
+            && self.view.reveal_row != row
+        {
+            self.view.reveal_row = None;
+        }
+    }
+
+    fn follow_first_key(&mut self, baseline: &TimelineProjection) {
+        let Some((object, _)) = &self.unkeyed_object else {
+            return;
+        };
+        let id = TimelineRowId::for_object(object);
+        if baseline.rows.iter().any(|row| row.id == id) {
+            return;
+        }
+        let Some(start) = self.projection.rows.iter().position(|row| row.id == id) else {
+            return;
+        };
+        let row = &self.projection.rows[start];
+        let keys: Vec<_> = std::iter::once(row)
+            .chain(
+                self.projection.rows[start + 1..]
+                    .iter()
+                    .take_while(|child| child.depth > row.depth),
+            )
+            .flat_map(|row| row.keys.iter().cloned())
+            .collect();
+        if !keys.is_empty() {
+            self.reveal(&keys);
+        }
+    }
+
     fn reveal(&mut self, keys: &[TimelineKeyRef]) {
         let tracks: HashSet<_> = keys.iter().map(|key| &key.track_id).collect();
         let mut ancestors: Vec<&TimelineRow> = Vec::new();
@@ -283,8 +354,45 @@ impl TimelineClipState {
         self.refresh_visible();
     }
     fn refresh_visible(&mut self) {
-        self.visible = self.projection.visible_rows(&self.view).into();
+        let mut rows = self.projection.visible_rows(&self.view);
+        self.append_unkeyed_row(&mut rows);
+        self.visible = rows.into();
         self.retain_selection();
+    }
+
+    fn append_unkeyed_row(&self, rows: &mut Vec<TimelineRow>) {
+        let Some((object, name)) = &self.unkeyed_object else {
+            return;
+        };
+        let id = TimelineRowId::for_object(object);
+        if !self.view.search.trim().is_empty()
+            || self.projection.rows.iter().any(|row| row.id == id)
+        {
+            return;
+        }
+        if let TimelineRowId::Channel(channel) = &id {
+            let header = rows
+                .iter()
+                .position(|row| row.id == TimelineRowId::Parameters)
+                .unwrap_or_else(|| {
+                    rows.insert(
+                        0,
+                        TimelineRow::group(TimelineRowId::Parameters, "Parameters".into(), 0),
+                    );
+                    0
+                });
+            if !self.view.collapsed.contains(&TimelineRowId::Parameters) {
+                let offset = rows[header + 1..]
+                    .iter()
+                    .take_while(|row| row.depth > 0)
+                    .count();
+                let mut row = TimelineRow::group(id.clone(), name.clone(), 1);
+                row.channel = Some(channel.clone());
+                rows.insert(header + 1 + offset, row);
+            }
+        } else if self.view.mode == TimelineDisplayMode::Overview {
+            rows.push(TimelineRow::group(id, name.clone(), 0));
+        }
     }
     fn retain_selection(&mut self) {
         let visible_tracks: HashSet<_> = self
@@ -349,6 +457,9 @@ impl TimelineSession {
             .filter(|id| document.motion_definition(id).is_some())
             .map(str::to_owned);
         if self.active != active {
+            if let Some(state) = self.current_mut() {
+                state.set_located_object(None, false);
+            }
             self.binding_generation += 1;
         }
         self.active = active;
@@ -369,12 +480,21 @@ impl TimelineSession {
                 projection,
                 visible,
                 generation,
+                unkeyed_object: None,
             }
         });
         if state.generation != generation {
             state.projection =
                 Arc::new(TimelineProjection::new(document, id).expect("valid active clip"));
             state.generation = generation;
+            if let Some((object, name)) = &mut state.unkeyed_object {
+                let index = document.object_index();
+                if index.get(object).is_some() {
+                    *name = index.name(object).to_owned();
+                } else {
+                    state.unkeyed_object = None;
+                }
+            }
             state.refresh_visible();
         }
     }

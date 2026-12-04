@@ -236,9 +236,9 @@ impl Render for ParameterRowView {
                                             .editor
                                             .toggle_motion_key(&channel, None)
                                             .and_then(|cmd| {
-                                                owner.editor.inspect_animation_resource(
+                                                owner.editor.select_animation_parameter(
                                                     doc,
-                                                    channel.object().unwrap(),
+                                                    this.parameter.id.clone(),
                                                 )?;
                                                 owner.editor.execute_timeline(doc, cmd)
                                             });

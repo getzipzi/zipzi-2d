@@ -725,6 +725,7 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+object_no_keys = "No keyframes"
 key_first = "Create the first key at the playhead"
 key_between = "Add a key at the playhead"
 key_remove = "Remove the key at the playhead"

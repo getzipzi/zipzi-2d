@@ -710,6 +710,7 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+object_no_keys = "キーフレームなし"
 key_first = "再生ヘッドの位置に最初のキーを作成"
 key_between = "再生ヘッドの位置にキーを追加"
 key_remove = "再生ヘッドの位置にあるキーを削除"

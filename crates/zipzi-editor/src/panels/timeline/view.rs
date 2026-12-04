@@ -293,26 +293,65 @@ impl Render for Timeline {
                 .into_any_element();
         };
         self.update_range(&projection, &state);
-        if let Some(reveal) = &state.reveal_row {
-            if let Some(index) = rows.iter().position(|row| &row.id == reveal) {
-                let top = index as f64 * self.row_height() as f64;
-                let scroll = if top < state.scroll {
+        if let Some(reveal) = &state.reveal_row
+            && let Some(target) = &self.context
+        {
+            let index = rows.iter().position(|row| {
+                &row.id == reveal
+                    && match reveal {
+                        TimelineRowId::Object(object) => {
+                            owner.read(cx).editor.workspace_selection().contains(object)
+                        }
+                        _ => true,
+                    }
+            });
+            let scroll = index.map_or(state.scroll, |index| {
+                let row_height = f64::from(self.row_height());
+                let bottom = (index + 1) as f64 * row_height;
+                let mut top = index as f64 * row_height;
+                if rows[index].keys.iter().any(|key| state.keys.contains(key))
+                    && let Some(parent) = rows[..index].iter().rposition(|row| row.depth == 0)
+                    && matches!(rows[parent].id, TimelineRowId::Object(_))
+                    && bottom - parent as f64 * row_height <= f64::from(self.body_height)
+                {
+                    top = parent as f64 * row_height;
+                }
+                if top < state.scroll {
                     top
-                } else if top + self.row_height() as f64 > state.scroll + self.body_height as f64 {
-                    (top + self.row_height() as f64 - self.body_height as f64).max(0.)
+                } else if bottom > state.scroll + f64::from(self.body_height) {
+                    (bottom - f64::from(self.body_height)).max(0.)
                 } else {
                     state.scroll
-                };
-                let document = self.context.as_ref().map(|c| c.document);
+                }
+            });
+            if index.is_some()
+                || matches!(
+                    reveal,
+                    TimelineRowId::Object(_)
+                        | TimelineRowId::Channel(TimelineChannelId::Parameter(_))
+                )
+            {
+                let scrolled = scroll != state.scroll;
+                let binding = target.binding;
+                let clip = projection.clip_id.clone();
+                let timeline = cx.entity_id();
                 let weak = self.owner.clone();
                 let reveal = reveal.clone();
                 cx.defer(move |cx| {
                     let _ = weak.update(cx, |owner, cx| {
-                        if let Some(document) = document {
-                            let _ = owner
+                        if owner.editor.timeline_binding_valid(binding)
+                            && owner
                                 .editor
-                                .acknowledge_timeline_reveal(document, &reveal, scroll);
-                            owner.redraw(cx);
+                                .animation()
+                                .and_then(|a| a.motion.as_ref())
+                                .is_some_and(|motion| motion.clip_id == clip)
+                            && owner
+                                .editor
+                                .acknowledge_timeline_reveal(binding.document, &reveal, scroll)
+                                .is_ok()
+                            && scrolled
+                        {
+                            App::notify(cx, timeline);
                         }
                     });
                 });

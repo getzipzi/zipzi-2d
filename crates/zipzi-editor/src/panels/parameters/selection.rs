@@ -151,6 +151,9 @@ impl ParametersPanel {
                 return false;
             }
             let result = match cursor.object() {
+                Some(object) if self.animation && object.kind == ObjectKind::Parameter => {
+                    owner.editor.select_animation_parameter(document, object.id)
+                }
                 Some(object) if self.animation => {
                     owner.editor.inspect_animation_resource(document, object)
                 }

@@ -2,6 +2,13 @@
 use super::*;
 
 impl AnimationSession {
+    pub fn inspected_parameter(&self) -> Option<&str> {
+        self.inspected
+            .as_ref()
+            .filter(|object| object.kind == crate::ObjectKind::Parameter)
+            .map(|object| object.id.as_str())
+    }
+
     pub fn preview_effects(&self) -> AnimationPreviewEffects {
         let result = self.preview_mode == AnimationPreviewMode::Result;
         let manual = self.physics_preview.manual;

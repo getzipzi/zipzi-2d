@@ -103,6 +103,81 @@ fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{PanelKind, TimelineChannelId, TimelineRowId};
+
+    let (document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
+    let parameters = document.parameters();
+    let keyed = TimelineChannelId::Parameter(parameters[0].id.clone());
+    let unkeyed = TimelineChannelId::Parameter(parameters[1].id.clone());
+    let harness = setup_with_document(cx, document, assets);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        let history = harness.view.update(cx, |view, cx| {
+            let editor = &mut view.editor;
+            let document = editor.active_id().unwrap();
+            editor.create_timeline_motion(document).unwrap();
+            editor.seek_timeline(document, 0.5).unwrap();
+            let command = editor.toggle_motion_key(&keyed, None).unwrap();
+            editor.execute_timeline(document, command).unwrap();
+            editor
+                .update_timeline_view(document, |state| {
+                    state.collapsed.insert(TimelineRowId::Parameters);
+                    state.reveal_row = None;
+                })
+                .unwrap();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::Parameters, None, window, cx);
+            view.redraw(cx);
+            view.editor.document().unwrap().history_lengths()
+        });
+        window.render_frame(cx);
+        let row_id = |channel| format!("timeline-row-{:?}", TimelineRowId::Channel(channel));
+        assert!(window.try_find(row_id(keyed.clone())).is_none());
+        window.click(format!("parameter-name-{}", parameters[0].id), cx);
+        window.render_frame(cx);
+        assert!(window.find(row_id(keyed)).visible());
+
+        let temporary = row_id(unkeyed.clone());
+        assert!(window.try_find(temporary.clone()).is_none());
+        window.click(format!("parameter-name-{}", parameters[1].id), cx);
+        window.render_frame(cx);
+        assert!(window.find(temporary.clone()).visible());
+        let editor = &harness.view.read(cx).editor;
+        assert_eq!(
+            editor.timeline_rows().unwrap()[0].id,
+            TimelineRowId::Parameters
+        );
+        assert_eq!(editor.motion_field_key_at_head(&unkeyed), None);
+        assert_eq!(editor.document().unwrap().history_lengths(), history);
+
+        window.click(format!("parameter-motion-key-{}", parameters[1].id), cx);
+        window.render_frame(cx);
+        assert!(window.find(temporary).visible());
+        let editor = &harness.view.read(cx).editor;
+        assert_eq!(editor.motion_field_key_at_head(&unkeyed), Some(true));
+        assert_eq!(editor.animation().unwrap().edit_time, 0.5);
+        let projection = editor.timeline_projection().unwrap();
+        let track = &projection.channel(&unkeyed).unwrap().tracks[0];
+        assert!(
+            editor
+                .timeline_view()
+                .unwrap()
+                .keys
+                .iter()
+                .any(|key| &key.track_id == track)
+        );
+        assert_eq!(
+            editor.document().unwrap().history_lengths().0,
+            history.0 + 1
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext) {
     use gpui_kit::component::{WindowExt, input::AnyInputState};
     use zipzi_editor_core::NewParameter;

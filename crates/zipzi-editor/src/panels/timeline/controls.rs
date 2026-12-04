@@ -330,9 +330,10 @@ impl Timeline {
             let editor = &owner.read(cx).editor;
             match &id {
                 TimelineRowId::Object(object) => editor.workspace_selection().contains(object),
-                TimelineRowId::Channel(channel) => {
-                    editor.animation().and_then(|a| a.inspected_field.as_ref()) == Some(channel)
-                }
+                TimelineRowId::Channel(channel) => editor.animation().is_some_and(|a| {
+                    a.inspected_field.as_ref() == Some(channel)
+                        || matches!(channel, TimelineChannelId::Parameter(id) if a.inspected_parameter() == Some(id.as_str()))
+                }),
                 _ => false,
             }
         });
@@ -341,7 +342,8 @@ impl Timeline {
         let focused = state.mode == TimelineDisplayMode::Curves
             && channel.is_some()
             && channel.as_ref() == axis_reference;
-        let group = row.channel.is_none() && row.id != TimelineRowId::Events
+        let unkeyed = matches!(id, TimelineRowId::Object(_)) && row.summary.is_empty();
+        let group = row.channel.is_none() && row.id != TimelineRowId::Events && !unkeyed
             || row
                 .channel
                 .as_ref()
@@ -429,7 +431,15 @@ impl Timeline {
                 .items_center()
                 .gap_1()
                 .child(object_reference::prefix(object.kind))
-                .child(label),
+                .child(label)
+                .when(unkeyed, |label| {
+                    label.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("timeline.object_no_keys")),
+                    )
+                }),
             _ => label,
         };
         let mut title = div()

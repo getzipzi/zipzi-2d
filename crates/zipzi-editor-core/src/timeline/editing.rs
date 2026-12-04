@@ -737,6 +737,9 @@ impl DocumentSession {
             }
             self.reconcile_animation();
             result?;
+            if let Some(state) = self.animation.timeline.current_mut() {
+                state.follow_first_key(&edit.original_projection);
+            }
         }
         Ok(())
     }
@@ -873,9 +876,10 @@ impl Editor {
         let visibility_changed = state.view.collapsed != view.collapsed
             || state.view.search != view.search
             || (state.view.mode != view.mode
-                && state.projection.channels.iter().any(|channel| {
-                    channel.id.visible_in(state.view.mode) != channel.id.visible_in(view.mode)
-                }));
+                && (state.unkeyed_object.is_some()
+                    || state.projection.channels.iter().any(|channel| {
+                        channel.id.visible_in(state.view.mode) != channel.id.visible_in(view.mode)
+                    })));
         state.view = view;
         if visibility_changed {
             state.refresh_visible();

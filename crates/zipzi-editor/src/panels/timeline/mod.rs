@@ -35,8 +35,9 @@ use gpui_kit::{prelude::*, *};
 use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc};
 use zipzi_editor_core::{
     AnimationPreviewMode, DocumentId, TimelineCandidateIdentity, TimelineCategory, TimelineChannel,
-    TimelineCommand, TimelineDiagnostic, TimelineDisplayMode, TimelineKeyRef, TimelineProjection,
-    TimelineRow, TimelineRowId, TimelineTrack, TimelineViewState, timeline_time,
+    TimelineChannelId, TimelineCommand, TimelineDiagnostic, TimelineDisplayMode, TimelineKeyRef,
+    TimelineProjection, TimelineRow, TimelineRowId, TimelineTrack, TimelineViewState,
+    timeline_time,
 };
 
 const ROW: f32 = 24.;
