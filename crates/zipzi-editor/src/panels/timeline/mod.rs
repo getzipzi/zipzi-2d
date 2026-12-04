@@ -3,15 +3,16 @@ mod axis;
 mod controls;
 mod curve_settings;
 mod drawing;
+mod duration;
 mod effects;
 mod expressions;
 mod hints;
 mod input;
 mod item_column;
-pub(crate) use item_column::ItemColumnResized;
 #[cfg(test)]
 pub(crate) use hints::PAN_HINTS;
 pub(crate) use hints::{TimelineCaptureKind, TimelineHints};
+pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
 mod playback_speed;
@@ -101,6 +102,7 @@ impl Timeline {
                     input::Gesture::Pan { .. } => TimelineCaptureKind::Pan,
                     input::Gesture::Seek(_) => TimelineCaptureKind::Seek,
                     input::Gesture::LoopRange(_) => TimelineCaptureKind::LoopRange,
+                    input::Gesture::Duration(_) => TimelineCaptureKind::Duration,
                     input::Gesture::Marquee { .. } => TimelineCaptureKind::Marquee,
                     input::Gesture::Keys { .. } => TimelineCaptureKind::Keys,
                     input::Gesture::Handle { .. } => TimelineCaptureKind::Handle,
@@ -137,11 +139,11 @@ impl Timeline {
                 this.hints.clear();
                 let panel = this.id;
                 let owner = this.owner.clone();
-                let expression = this.expression_edit.take();
+                let operation = this.operation();
                 cx.defer(move |cx| {
                     let _ = owner.update(cx, |owner, cx| {
-                        if let Some(edit) = expression {
-                            owner.editor.cancel_property_edit(&edit.token);
+                        if let Some(operation) = operation {
+                            operation.cancel(owner);
                         }
                         owner.editor.unregister_timeline(panel);
                         owner.redraw(cx);
@@ -216,7 +218,9 @@ impl Timeline {
                 }),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
                     this.cancel_item_divider(cx);
-                    if this.seek_token().is_some() {
+                    if this.seek_token().is_some()
+                        || matches!(this.gesture, Some(input::Gesture::Duration(_)))
+                    {
                         this.deactivate(window, cx);
                     }
                 }),
@@ -224,7 +228,10 @@ impl Timeline {
                     if !window.is_window_active() {
                         this.cancel_item_divider(cx);
                     }
-                    if !window.is_window_active() && this.seek_token().is_some() {
+                    if !window.is_window_active()
+                        && (this.seek_token().is_some()
+                            || matches!(this.gesture, Some(input::Gesture::Duration(_))))
+                    {
                         this.deactivate(window, cx);
                     }
                 }),
@@ -291,15 +298,9 @@ impl Timeline {
             return;
         };
         let view = owner.read(cx);
-        let Some(projection) = view.editor.timeline_projection() else {
+        let Some(end) = view.editor.timeline_seek_end() else {
             return;
         };
-        let end = projection.display_end.max(
-            view.editor
-                .animation()
-                .and_then(|a| a.result_playback_position())
-                .map_or(0., |p| f64::from(p.period)),
-        );
         self.range_key = None;
         self.change_view(|view| view.time_range = (0., end.max(0.001)), cx);
     }

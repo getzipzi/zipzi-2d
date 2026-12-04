@@ -68,6 +68,7 @@ pub(crate) fn format_one_decimal(value: f64) -> String {
 struct NumberTextInput {
     full_precision: bool,
     input: Entity<InputState>,
+    preview_text: Option<SharedString>,
     id: ElementId,
     label: SharedString,
     suffix: Option<SharedString>,
@@ -79,8 +80,14 @@ impl RenderOnce for NumberTextInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.input.read(cx).focus_handle(cx);
         let raw = self.input.read(cx).value();
-        let readout = if !self.full_precision && (self.disabled || !focus.is_focused(window)) {
-            resting_text(&raw).map(SharedString::from)
+        let readout = if self.disabled || !focus.is_focused(window) {
+            self.preview_text.or_else(|| {
+                if self.full_precision {
+                    None
+                } else {
+                    resting_text(&raw).map(SharedString::from)
+                }
+            })
         } else {
             None
         };
@@ -218,6 +225,7 @@ pub(crate) struct SlideNumberInput {
     snap_to_step: bool,
     write_text_on_release: bool,
     readout_format: Option<fn(f64) -> String>,
+    preview_text: Option<SharedString>,
     xsmall: bool,
     ignore_mouse_move: Option<fn() -> bool>,
     _observe: Subscription,
@@ -263,6 +271,7 @@ impl SlideNumberInput {
             snap_to_step: false,
             write_text_on_release: false,
             readout_format: None,
+            preview_text: None,
             xsmall: false,
             ignore_mouse_move: None,
         }
@@ -453,6 +462,14 @@ impl SlideNumberInput {
             if repaint {
                 cx.notify();
             }
+        }
+    }
+
+    /// Present somebody else's candidate without writing to the editable text buffer.
+    pub fn set_preview_text(&mut self, text: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.preview_text != text {
+            self.preview_text = text;
+            cx.notify();
         }
     }
 
@@ -727,6 +744,7 @@ impl Render for SlideNumberInput {
                 let input = NumberTextInput {
                     full_precision: self.full_precision(),
                     input: self.input.clone(),
+                    preview_text: self.preview_text.clone(),
                     id: ("input", self.input.entity_id()).into(),
                     label: self.label.clone(),
                     suffix: self.suffix.clone(),

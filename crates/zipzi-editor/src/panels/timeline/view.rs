@@ -308,6 +308,12 @@ impl Render for Timeline {
                 )
                 .into_any_element();
         };
+        let duration = owner
+            .read(cx)
+            .editor
+            .document()
+            .and_then(|document| document.motion_duration(&projection.clip_id))
+            .map_or(projection.duration, f64::from);
         self.update_range(&projection, &state);
         if let Some(reveal) = &state.reveal_row
             && let Some(target) = &self.context
@@ -418,7 +424,7 @@ impl Render for Timeline {
                 }
             )
         });
-        let composed = self.composed_curves(&owner, &projection, &state, cx);
+        let composed = self.composed_curves(&owner, &projection, &state, duration, cx);
         self.tracks.update(cx, |tracks, cx| {
             tracks.configure(
                 projection.clone(),
@@ -426,6 +432,7 @@ impl Render for Timeline {
                 rows.clone(),
                 composed,
                 range,
+                duration,
                 seconds,
                 graph_bounds,
                 weak_selection,
@@ -461,7 +468,7 @@ impl Render for Timeline {
                     .flex_shrink_0()
                     .border_b_1()
                     .border_color(cx.theme().border)
-                    .child(self.time_ruler(projection.clone(), &state, head, window, cx)),
+                    .child(self.time_ruler(projection.clone(), &state, duration, head, window, cx)),
             )
             .child(
                 div()

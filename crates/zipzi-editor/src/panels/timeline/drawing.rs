@@ -834,9 +834,10 @@ struct LayerInput {
     composed: Arc<[effects::Curve]>,
     range: (f64, f64),
     seconds: bool,
+    duration: f64,
     hint: String,
     bounds: Rc<Cell<Bounds<Pixels>>>,
-    colors: (Hsla, Hsla, Hsla, Hsla, Hsla),
+    colors: (Hsla, Hsla, Hsla, Hsla, Hsla, bool),
 }
 impl TracksLayer {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
@@ -855,6 +856,7 @@ impl TracksLayer {
         rows: Arc<[TimelineRow]>,
         composed: Arc<[effects::Curve]>,
         range: (f64, f64),
+        duration: f64,
         seconds: bool,
         bounds: Rc<Cell<Bounds<Pixels>>>,
         weak_selection: bool,
@@ -865,8 +867,9 @@ impl TracksLayer {
             theme.background,
             theme.border,
             theme.primary,
-            theme.muted,
+            theme.foreground,
             theme.muted_foreground,
+            theme.is_dark(),
         );
         let hint = t!("timeline.select_curves");
         let same = self.input.as_ref().is_some_and(|old| {
@@ -883,6 +886,7 @@ impl TracksLayer {
                 && old.state.normalized == state.normalized
                 && old.weak_selection == weak_selection
                 && old.range == range
+                && old.duration == duration
                 && old.seconds == seconds
                 && old.hint == hint.as_ref()
                 && old.colors == colors
@@ -897,6 +901,7 @@ impl TracksLayer {
                 rows,
                 composed,
                 range,
+                duration,
                 seconds,
                 hint: hint.into_owned(),
                 bounds,
@@ -918,6 +923,7 @@ impl Render for TracksLayer {
         let rows = input.rows.clone();
         let composed = input.composed.clone();
         let range = input.range;
+        let duration = input.duration;
         let seconds = input.seconds;
         let weak_selection = input.weak_selection;
         canvas(
@@ -931,6 +937,7 @@ impl Render for TracksLayer {
                     &rows,
                     &composed,
                     range,
+                    duration,
                     seconds,
                     weak_selection,
                     window,
@@ -978,6 +985,7 @@ fn paint_scene(
     rows: &Arc<[TimelineRow]>,
     composed: &[effects::Curve],
     range: (f64, f64),
+    duration: f64,
     seconds: bool,
     weak_selection: bool,
     window: &mut Window,
@@ -1017,16 +1025,8 @@ fn paint_scene(
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         let width = bounds.size.width.as_f32();
         let height = bounds.size.height.as_f32();
-        let end = time_x(projection.duration, state.time_range, width);
-        if end < width {
-            window.paint_quad(fill(
-                Bounds::new(
-                    bounds.origin + point(px(end.max(0.)), px(0.)),
-                    size(px(width - end.max(0.)), bounds.size.height),
-                ),
-                theme.muted.opacity(0.4),
-            ));
-        }
+        let end = time_x(duration, state.time_range, width);
+        duration::paint_outside(bounds, end, window, cx);
         for tick in ticks(state.time_range, width, projection.fps, seconds) {
             let x = time_x(tick, state.time_range, width);
             line(
@@ -1102,6 +1102,15 @@ fn paint_scene(
                     theme.muted_foreground,
                 );
             }
+        }
+        if (0. ..=width).contains(&end) {
+            line(
+                window,
+                bounds.origin + point(px(end), px(0.)),
+                bounds.origin + point(px(end), bounds.size.height),
+                theme.muted_foreground,
+                1.5,
+            );
         }
         for curve in composed {
             let Some(channel) = projection.channel(&curve.channel) else {

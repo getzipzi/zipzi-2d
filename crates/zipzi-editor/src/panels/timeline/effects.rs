@@ -55,10 +55,11 @@ impl Timeline {
         owner: &Entity<EditorView>,
         projection: &Arc<TimelineProjection>,
         state: &TimelineViewState,
+        duration: f64,
         cx: &mut Context<Self>,
     ) -> Arc<[Curve]> {
         let editor = &owner.read(cx).editor;
-        let Some(request) = request(editor, projection, state) else {
+        let Some(request) = request(editor, projection, state, duration) else {
             if self.effects.request.is_some() {
                 self.effects = Plot::default();
             }
@@ -165,6 +166,7 @@ fn request(
     editor: &Editor,
     projection: &TimelineProjection,
     state: &TimelineViewState,
+    duration: f64,
 ) -> Option<Request> {
     let animation = editor.animation()?;
     if state.mode != TimelineDisplayMode::Curves
@@ -175,7 +177,7 @@ fn request(
     }
     let time = (
         state.time_range.0.max(0.) as f32,
-        state.time_range.1.min(projection.duration) as f32,
+        state.time_range.1.min(duration) as f32,
     );
     if time.0 >= time.1 {
         return None;

@@ -18,6 +18,7 @@ pub enum HintAction {
     GlueReverse,
     ScrubTime,
     SetLoopRange,
+    ResizeMotion,
     BoxSelect,
     MoveKeys,
     AdjustCurve,

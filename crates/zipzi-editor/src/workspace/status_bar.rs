@@ -312,6 +312,7 @@ fn build_hints(state: &StatusBarState) -> Vec<ShortcutHint> {
             HintAction::GlueReverse => "status.hint_glue_reverse",
             HintAction::ScrubTime => "status.hint_scrub_time",
             HintAction::SetLoopRange => "status.hint_set_loop_range",
+            HintAction::ResizeMotion => "status.hint_resize_motion",
             HintAction::BoxSelect => "status.hint_box_select",
             HintAction::MoveKeys => "status.hint_move_keys",
             HintAction::AdjustCurve => "status.hint_adjust_curve",

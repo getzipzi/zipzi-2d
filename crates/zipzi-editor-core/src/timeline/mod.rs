@@ -443,8 +443,10 @@ pub(crate) struct TimelineSession {
 }
 impl TimelineSession {
     pub fn reconcile(&mut self, document: &crate::Document, active: Option<&str>) {
+        // Shortening a duration candidate must not discard the current loop range.
+        let committed = document.committed_model();
         self.clips.retain(|id, state| {
-            let Some(clip) = document.motion_definition(id) else {
+            let Some(clip) = committed.motion(id) else {
                 return false;
             };
             state.view.loop_range = state
@@ -454,7 +456,7 @@ impl TimelineSession {
             true
         });
         let active = active
-            .filter(|id| document.motion_definition(id).is_some())
+            .filter(|id| committed.motion(id).is_some())
             .map(str::to_owned);
         if self.active != active {
             if let Some(state) = self.current_mut() {

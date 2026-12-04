@@ -5,6 +5,7 @@ mod bone_keyform;
 mod bone_weights;
 mod constraint_workflow;
 mod create_bones;
+mod motion_duration;
 mod skinned_mesh;
 mod timeline_item_column;
 

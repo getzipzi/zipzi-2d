@@ -606,6 +606,10 @@ impl Document {
         }
     }
 
+    pub(crate) fn committed_model(&self) -> crate::runtime_host::ModelRead {
+        self.session.document()
+    }
+
     pub(crate) fn model(&self) -> crate::runtime_host::ModelRead {
         if let Some(pending) = &self.generation_pending {
             return crate::runtime_host::ModelRead(pending.edit.snapshot().snapshot.clone());

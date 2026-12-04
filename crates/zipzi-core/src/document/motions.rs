@@ -106,18 +106,22 @@ pub trait MotionClipEditing {
 }
 impl MotionClipEditing for MotionClip {
     fn preserve_source_key_range(&mut self) {
+        let range = self.source_key_range();
         let start = self
             .tracks
             .iter()
-            .flat_map(|t| t.keys())
-            .map(|k| k.time)
-            .fold(0., f32::min);
+            .map(|track| track.initial.time)
+            .fold(range.map_or(0., |range| range.start), f32::min);
         let end = self
             .tracks
             .iter()
-            .flat_map(|t| t.keys())
-            .map(|k| k.time)
-            .fold(self.duration, f32::max);
+            .map(|track| {
+                track
+                    .segments
+                    .last()
+                    .map_or(track.initial.time, |segment| segment.end().time)
+            })
+            .fold(range.map_or(self.duration, |range| range.end), f32::max);
         if start < 0. || end > self.duration {
             self.meta_extensions.insert(
                 SOURCE_RANGE.into(),

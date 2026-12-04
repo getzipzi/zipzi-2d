@@ -14,6 +14,10 @@ pub(crate) enum TimelineOperation {
         zipzi_editor_core::TimelineBinding,
         TimelineCandidateIdentity,
     ),
+    Duration(
+        zipzi_editor_core::TimelineBinding,
+        zipzi_editor_core::PropertyEditToken,
+    ),
     Expression(
         zipzi_editor_core::TimelineBinding,
         zipzi_editor_core::PropertyEditToken,
@@ -23,9 +27,10 @@ pub(crate) enum TimelineOperation {
 impl TimelineOperation {
     pub(super) fn binding(&self) -> zipzi_editor_core::TimelineBinding {
         match self {
-            Self::Navigation(binding) | Self::Edit(binding, _) | Self::Expression(binding, ..) => {
-                *binding
-            }
+            Self::Navigation(binding)
+            | Self::Edit(binding, _)
+            | Self::Duration(binding, _)
+            | Self::Expression(binding, ..) => *binding,
             Self::Scrub(token) => token.binding,
         }
     }
@@ -34,6 +39,13 @@ impl TimelineOperation {
             Self::Navigation(binding) => editor.timeline_binding_valid(*binding),
             Self::Scrub(token) => editor.timeline_scrub_valid(*token),
             Self::Edit(binding, token) => editor.timeline_edit_owned(*binding, *token),
+            Self::Duration(binding, token) => {
+                editor.timeline_binding_valid(*binding)
+                    && editor.property_edit_owned(token)
+                    && editor
+                        .animation()
+                        .is_some_and(|animation| !animation.playing)
+            }
             Self::Expression(binding, token, expression) => {
                 editor.timeline_binding_valid(*binding)
                     && editor.property_edit_owned(token)
@@ -43,7 +55,7 @@ impl TimelineOperation {
             }
         }
     }
-    fn cancel(self, owner: &mut EditorView) {
+    pub(super) fn cancel(self, owner: &mut EditorView) {
         match self {
             Self::Edit(binding, token) if owner.editor.timeline_edit_owned(binding, token) => {
                 owner
@@ -53,7 +65,9 @@ impl TimelineOperation {
             Self::Scrub(token) if owner.editor.cancel_timeline_scrub(token) => {
                 owner.animation_anchor = None;
             }
-            Self::Expression(_, token, _) => owner.editor.cancel_property_edit(&token),
+            Self::Duration(_, token) | Self::Expression(_, token, _) => {
+                owner.editor.cancel_property_edit(&token);
+            }
             _ => {}
         }
     }
@@ -162,7 +176,10 @@ impl Timeline {
                 self.deactivate(window, cx);
             } else {
                 let cancellation = self.cancel_local(window, cx);
-                if matches!(cancellation.0, Some(TimelineOperation::Expression(..))) {
+                if matches!(
+                    cancellation.0,
+                    Some(TimelineOperation::Duration(..) | TimelineOperation::Expression(..))
+                ) {
                     cancellation.defer(self.owner.clone(), cx);
                 }
             }
@@ -218,7 +235,10 @@ impl Timeline {
         if !valid {
             let editing_number = self.number_edit.is_some() || self.expression_edit.is_some();
             let cancellation = self.cancel_local(window, cx);
-            if matches!(cancellation.0, Some(TimelineOperation::Expression(..))) {
+            if matches!(
+                cancellation.0,
+                Some(TimelineOperation::Duration(..) | TimelineOperation::Expression(..))
+            ) {
                 cancellation.defer(self.owner.clone(), cx);
             }
             if editing_number {
@@ -231,6 +251,9 @@ impl Timeline {
             return Some(TimelineOperation::Scrub(*token));
         }
         let binding = self.context.as_ref()?.binding;
+        if let Some(input::Gesture::Duration(drag)) = &self.gesture {
+            return Some(TimelineOperation::Duration(binding, drag.token.clone()));
+        }
         if let Some(edit) = &self.expression_edit {
             return Some(TimelineOperation::Expression(
                 binding,
@@ -319,6 +342,7 @@ impl Timeline {
             Some(
                 TimelineOperation::Scrub(_)
                     | TimelineOperation::Edit(..)
+                    | TimelineOperation::Duration(..)
                     | TimelineOperation::Expression(..)
             )
         ) {

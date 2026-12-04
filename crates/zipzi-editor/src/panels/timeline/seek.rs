@@ -19,7 +19,14 @@ impl SeekMapping {
             return None;
         }
         let time = x_time(x, self.range, self.width.as_f32()).clamp(0., self.end);
-        timeline_time(time, self.fps, self.snap).ok()
+        let end = self.end as f32;
+        if time == self.end {
+            Some(end)
+        } else {
+            timeline_time(time, self.fps, self.snap)
+                .ok()
+                .map(|time| time.min(end))
+        }
     }
 }
 
@@ -81,22 +88,12 @@ impl Timeline {
     fn seek_mapping(&self, editor: &Editor) -> Option<SeekMapping> {
         let state = editor.timeline_view()?;
         let projection = editor.timeline_projection()?;
-        let animation = editor.animation()?;
-        let end = if animation.preview_mode == AnimationPreviewMode::Result {
-            animation
-                .result_playback_position()
-                .map_or(projection.display_end, |p| {
-                    f64::from(p.period).max(projection.display_end)
-                })
-        } else {
-            projection.display_end
-        };
         let bounds = self.ruler.get();
         Some(SeekMapping {
             left: bounds.left(),
             width: bounds.size.width,
             range: state.time_range,
-            end,
+            end: editor.timeline_seek_end()?,
             fps: projection.fps,
             snap: state.snap,
         })

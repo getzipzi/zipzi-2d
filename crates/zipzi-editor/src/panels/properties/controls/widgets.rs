@@ -646,6 +646,22 @@ impl PropertiesPanel {
                 field.raw = value.to_string();
                 field.parsed = Ok(PropertyValue::Float(value));
             }
+            let duration_preview = if id == zipzi_editor_core::property::motion::DURATION.key
+                && !field.touched
+                && self.preview.is_none()
+                && let Some(target) = &self.target
+                && let Some(owner) = self.owner.upgrade()
+                && let Some(value) = owner
+                    .read(cx)
+                    .editor
+                    .document()
+                    .and_then(|document| document.motion_duration(&target.object.id))
+                && field.parsed.as_ref().ok() != Some(&PropertyValue::Float(value))
+            {
+                Some(value.to_string().into())
+            } else {
+                None
+            };
             let control = self.controls.get_mut(&id).unwrap();
             let input = control.input.clone();
             if control.displayed != field.raw || control.settled != field.revision {
@@ -685,7 +701,8 @@ impl PropertiesPanel {
             if self.form.numeric_visible(id) {
                 let editor = if let Some(number) = &number {
                     number.update(cx, |number, cx| {
-                        number.configure(t!(spec.label).into_owned(), options, cx)
+                        number.configure(t!(spec.label).into_owned(), options, cx);
+                        number.set_preview_text(duration_preview, cx);
                     });
                     number.clone().into_any_element()
                 } else {

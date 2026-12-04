@@ -92,7 +92,22 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     assert!(empty.channel(&channel).unwrap().tracks.is_empty());
     assert!(editor.timeline_rows().unwrap().is_empty());
     let object = ObjectRef::new(ObjectKind::Bone, id(3));
+    let assert_unkeyed_bone = |editor: &Editor| {
+        let projection = editor.timeline_projection().unwrap();
+        assert!(projection.rows.is_empty());
+        assert!(projection.channel(&channel).unwrap().tracks.is_empty());
+        assert_eq!(editor.workspace_selection(), std::slice::from_ref(&object));
+        let [row] = editor.timeline_rows().unwrap() else {
+            panic!("Expected only the selected bone's timeline row");
+        };
+        assert_eq!(row.id, TimelineRowId::Object(object.clone()));
+        assert!(row.track_id.is_none());
+        assert!(row.keys.is_empty());
+        assert!(row.summary.is_empty());
+        assert!(editor.timeline_view().unwrap().keys.is_empty());
+    };
     editor.select_workspace_objects(document, vec![object.clone()])?;
+    assert_unkeyed_bone(&editor);
     editor.set_timeline_visible(panel, false);
     let address = editor
         .motion_field_channel(&object, property::bone::ROTATION.key)
@@ -107,8 +122,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(editor.motion_field_value(&address), Some(20.));
     editor.execute(EditorCommand::Undo)?;
-    assert!(editor.timeline_rows().unwrap().is_empty());
-    assert_eq!(editor.workspace_selection(), &[object]);
+    assert_unkeyed_bone(&editor);
     editor.set_timeline_visible(panel, true);
     let binding = editor.timeline_binding(panel).unwrap();
     assert_eq!(empty.raw_value(&channel, None, 0.)?, 20.);

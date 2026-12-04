@@ -145,6 +145,7 @@ impl Timeline {
         &self,
         projection: Arc<TimelineProjection>,
         state: &TimelineViewState,
+        duration: f64,
         head: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -270,6 +271,12 @@ impl Timeline {
                 canvas(
                     move |bounds, _, _| bounds_cell.set(bounds),
                     move |bounds, _, window, cx| {
+                        duration::paint_outside(
+                            bounds,
+                            drawing::time_x(duration, view, bounds.size.width.as_f32()),
+                            window,
+                            cx,
+                        );
                         if let Some(selection) = selection
                             && let Some(geometry) = RangeGeometry::new(
                                 selection,
@@ -294,6 +301,7 @@ impl Timeline {
                 .size_full(),
             )
             .children(clear)
+            .children(self.duration_handle(duration, view, window, cx))
             .context_menu(move |menu, _, _| {
                 let range = menu_range.take();
                 let panel = panel.clone();

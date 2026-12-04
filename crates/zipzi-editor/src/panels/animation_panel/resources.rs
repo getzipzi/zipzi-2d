@@ -308,6 +308,11 @@ impl AnimationPanel {
             });
         let catalog = document.animation_catalog();
         let animation = state.editor.animation().unwrap();
+        let active_duration = animation.motion.as_ref().and_then(|motion| {
+            document
+                .motion_duration(&motion.clip_id)
+                .map(|duration| (motion.clip_id.as_str(), duration))
+        });
         let location = location.map(|object| {
             if object.kind == ObjectKind::Motion {
                 let selected = animation.motion.as_ref().filter(|m| m.clip_id == object.id);
@@ -585,6 +590,9 @@ impl AnimationPanel {
                                 .text_ellipsis()
                                 .child(resource.name.clone()),
                         );
+                    let duration = active_duration
+                        .filter(|(clip, _)| *clip == resource.selection.clip_id)
+                        .map_or(resource.duration, |(_, duration)| duration);
                     row = row.child(
                         div()
                             .flex_shrink_0()
@@ -594,7 +602,7 @@ impl AnimationPanel {
                             )])))
                             .text_color(theme.muted_foreground)
                             .child(if resource.playable() {
-                                format!("{:.2} s", resource.duration)
+                                format!("{duration:.2} s")
                             } else {
                                 "—".into()
                             }),

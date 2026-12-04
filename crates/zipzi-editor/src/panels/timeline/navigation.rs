@@ -10,7 +10,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) {
+        if !self.allowed(window, cx) || matches!(self.gesture, Some(Gesture::Duration(_))) {
             return;
         }
         if self.seek_token().is_some() {
@@ -94,7 +94,8 @@ impl Timeline {
             Some(Gesture::Event { origin, .. }) => *origin -= horizontal,
             _ => {}
         }
-        let seeking = self.seek_token().is_some();
+        let live_navigation =
+            self.seek_token().is_some() || matches!(self.gesture, Some(Gesture::Duration(_)));
         let _ = self.owner.update(cx, |owner, cx| {
             let result =
                 owner
@@ -102,7 +103,7 @@ impl Timeline {
                     .navigate_timeline_view(target.document, (left, left + span), scroll);
             // Moving the ruler changes the Timeline's view. During Seek,
             // resampling the pointer requests the preview at its new time.
-            if !seeking || result.is_err() {
+            if !live_navigation || result.is_err() {
                 owner.complete_edit(result, cx);
             }
         });
@@ -159,25 +160,28 @@ impl Timeline {
             }
         };
         let mut dx = velocity(point.x, bounds.size.width.as_f32());
+        let resizing_duration = matches!(self.gesture, Some(Gesture::Duration(_)));
         if dx > 0. {
             if let Some(owner) = self.owner.upgrade() {
                 let editor = &owner.read(cx).editor;
-                if let (Some(projection), Some(view)) =
-                    (editor.timeline_projection(), editor.timeline_view())
-                {
+                if let Some(view) = editor.timeline_view() {
                     let span = view.time_range.1 - view.time_range.0;
-                    let end = editor
-                        .animation()
-                        .and_then(|a| a.result_playback_position())
-                        .map_or(projection.display_end, |p| {
-                            projection.display_end.max(f64::from(p.period))
-                        });
-                    let remaining = ((end - span).max(0.) - view.time_range.0).max(0.);
-                    dx = dx.min((remaining / span * f64::from(bounds.size.width.as_f32())) as f32);
+                    let end = if resizing_duration {
+                        Some(zipzi_editor_core::property::motion::DURATION.max)
+                    } else {
+                        editor.timeline_seek_end()
+                    };
+                    if let Some(end) = end {
+                        let remaining = (end - view.time_range.1).max(0.);
+                        dx = dx
+                            .min((remaining / span * f64::from(bounds.size.width.as_f32())) as f32);
+                    }
                 }
             }
         }
-        let dy = if matches!(self.gesture, Some(Gesture::Seek(_) | Gesture::Event { .. })) {
+        let dy = if resizing_duration
+            || matches!(self.gesture, Some(Gesture::Seek(_) | Gesture::Event { .. }))
+        {
             0.
         } else {
             velocity(point.y, bounds.size.height.as_f32())

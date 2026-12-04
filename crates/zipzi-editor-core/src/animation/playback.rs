@@ -67,10 +67,7 @@ impl Editor {
             {
                 zipzi_animation::canonical_motion_seek_time(
                     &clip,
-                    animation
-                        .result_position
-                        .as_ref()
-                        .map_or(0, |position| position.loop_index),
+                    animation.result_loop_index(&clip),
                     local.min(clip.duration),
                 )?
             } else {
@@ -325,6 +322,20 @@ impl Editor {
     pub fn scrub_animation(&mut self, document: DocumentId, time: f32) -> Result<()> {
         self.locate_animation(document, time, true, false)
     }
+    /// The ruler can show retained source keys beyond the playback period.
+    pub fn timeline_seek_end(&self) -> Option<f64> {
+        let session = self.active_session()?;
+        let state = session.animation.timeline.current()?;
+        let end = state.projection.display_end;
+        if session.animation.playback.preview_mode == AnimationPreviewMode::Result {
+            let model = session.document.model();
+            let clip = model.motion(&state.projection.clip_id)?;
+            Some(end.max(f64::from(clip.playback_period())))
+        } else {
+            Some(end)
+        }
+    }
+
     fn locate_animation(
         &mut self,
         document: DocumentId,
@@ -337,6 +348,7 @@ impl Editor {
         self.timeline_scrub_owner = None;
         self.cancel_timeline_edit();
         ensure!(time.is_finite() && time >= 0., "Invalid animation time");
+        let timeline_end = timeline.then(|| self.timeline_seek_end()).flatten();
         let session = self.active_session_mut().unwrap();
         let catalog = session.document().animation_catalog();
         let motion = session
@@ -348,36 +360,28 @@ impl Editor {
             .filter(|r| r.playable())
             .ok_or_else(|| anyhow::anyhow!("Select a seekable motion"))?;
         let animation = &mut session.animation.playback;
-        let max_time = session
-            .animation
-            .timeline
-            .current()
-            .map_or(motion.duration, |state| state.projection.display_end as f32);
-        let max_time = if timeline && animation.preview_mode == AnimationPreviewMode::Result {
-            animation
-                .result_position
-                .as_ref()
-                .map_or(max_time, |position| max_time.max(position.period))
-        } else {
-            max_time
-        };
-        let local = time.min(max_time);
+        let end = timeline_end.or_else(|| {
+            session
+                .animation
+                .timeline
+                .current()
+                .map(|state| state.projection.display_end)
+        });
+        let playhead = time.min(end.map_or(motion.duration, |end| end as f32));
         let time = if timeline && animation.preview_mode == AnimationPreviewMode::Result {
+            let model = session.document.model();
+            let clip = model.motion(&motion.selection.clip_id).unwrap();
+            // Keep the playhead on the source ruler while the composed preview
+            // holds the last sample of the current playback cycle.
             zipzi_animation::canonical_motion_seek_time(
-                &session
-                    .document
-                    .motion_definition(&motion.selection.clip_id)
-                    .unwrap(),
-                animation
-                    .result_position
-                    .as_ref()
-                    .map_or(0, |position| position.loop_index),
-                local,
+                clip,
+                animation.result_loop_index(clip),
+                playhead.min(clip.playback_period()),
             )?
         } else {
-            local
+            playhead
         };
-        animation.edit_time = local;
+        animation.edit_time = playhead;
         if scrubbing && animation.scrubbing {
             // Keep the acceptance/cancellation epoch stable for the entire drag.
             // Replacing the queued target must not starve work already in flight.

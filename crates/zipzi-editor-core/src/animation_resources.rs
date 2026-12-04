@@ -280,6 +280,11 @@ impl Document {
         self.model().motion(id).cloned().map(Arc::new)
     }
 
+    /// Read the timing of the displayed clip, including pending property changes.
+    pub fn motion_duration(&self, id: &str) -> Option<f32> {
+        self.model().motion(id).map(|clip| clip.duration)
+    }
+
     pub fn expression_definition(&self, id: &str) -> Option<zipzi_core::document::ExpressionAsset> {
         self.model().expression(id).cloned()
     }

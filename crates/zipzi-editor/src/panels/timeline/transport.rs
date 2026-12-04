@@ -44,7 +44,14 @@ impl Timeline {
         );
         let time_label = resource.as_ref().map_or_else(
             || format!("{time:.2} s"),
-            |r| format!("{time:.2} / {:.2} s", r.duration),
+            |r| {
+                let duration = view
+                    .editor
+                    .document()
+                    .and_then(|document| document.motion_duration(&r.selection.clip_id))
+                    .unwrap_or(r.duration);
+                format!("{time:.2} / {duration:.2} s")
+            },
         );
         let cycle = position.map_or(1, |p| p.loop_index + 1);
         let time_hint = if mode == AnimationPreviewMode::Result
@@ -188,11 +195,14 @@ impl Timeline {
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(time_hint.clone()).build(window, cx)
             })
-            .child(if self.header_compact {
-                format!("{time:.2}")
-            } else {
-                time_label
-            });
+            .child(
+                if self.header_compact && !matches!(self.gesture, Some(input::Gesture::Duration(_)))
+                {
+                    format!("{time:.2}")
+                } else {
+                    time_label
+                },
+            );
         let playback_status = div()
             .min_w_0()
             .flex()

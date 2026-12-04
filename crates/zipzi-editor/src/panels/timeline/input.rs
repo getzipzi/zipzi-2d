@@ -9,6 +9,7 @@ pub(super) enum Gesture {
     },
     Seek(zipzi_editor_core::TimelineScrubToken),
     LoopRange(super::loop_range::Drag),
+    Duration(super::duration::Drag),
     Marquee {
         origin: Point<f32>,
         current: Point<f32>,
@@ -121,7 +122,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) {
+        if !self.allowed(window, cx) || matches!(self.gesture, Some(Gesture::Duration(_))) {
             return;
         }
         if self.pan_tool {
@@ -366,6 +367,11 @@ impl Timeline {
             cx.stop_propagation();
             return;
         }
+        if matches!(self.gesture, Some(Gesture::Duration(_))) {
+            self.update_duration_drag(event.position, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let local = self.local(event.position);
         let Some(owner) = self.owner.upgrade() else {
             return;
@@ -406,7 +412,10 @@ impl Timeline {
                 }
         };
         let command = match self.gesture.as_mut().unwrap() {
-            Gesture::Pan { .. } | Gesture::Seek(_) | Gesture::LoopRange(_) => {
+            Gesture::Pan { .. }
+            | Gesture::Seek(_)
+            | Gesture::LoopRange(_)
+            | Gesture::Duration(_) => {
                 unreachable!()
             }
             Gesture::Marquee {
@@ -569,7 +578,18 @@ impl Timeline {
         {
             return;
         }
+        if matches!(self.gesture, Some(Gesture::Duration(_))) {
+            self.update_duration_drag(event.position, window, cx);
+            self.edge_scroll = None;
+        }
         if let Some(gesture) = self.gesture.take() {
+            if let Gesture::Duration(drag) = gesture {
+                self.finish_duration_drag(drag, cx);
+                self.sync_status_bar(cx);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
             if let Gesture::LoopRange(drag) = gesture {
                 self.finish_loop_range(drag, event.position, window, cx);
                 self.sync_status_bar(cx);
@@ -641,7 +661,10 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) || self.number_edit.is_some() {
+        if !self.allowed(window, cx)
+            || self.number_edit.is_some()
+            || matches!(self.gesture, Some(Gesture::Duration(_)))
+        {
             return;
         }
         if self.seek_token().is_some() && self.validate_seek(window, cx).is_none() {

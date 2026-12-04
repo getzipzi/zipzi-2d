@@ -98,6 +98,80 @@ fn seek_applies_press_move_and_release_against_the_current_ruler(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn fast_seek_to_retained_tail_holds_the_composed_endpoint(cx: &mut TestAppContext) {
+    use super::canvas::common::present_motion;
+    use zipzi_editor_core::{
+        AnimationEvaluator, EditorCommand, ObjectKind, ObjectRef, PropertyPatch,
+    };
+
+    let harness = animation(cx);
+    let duration = 1.127;
+    let (tail, history) = harness.view.update(cx, |view, cx| {
+        let editor = &mut view.editor;
+        let projection = editor.timeline_projection().unwrap();
+        let object = ObjectRef::new(ObjectKind::Motion, &projection.clip_id);
+        let doc = editor.document().unwrap();
+        let key = zipzi_editor_core::property::motion::DURATION.key;
+        let patch = PropertyPatch {
+            expected: doc.property_values(&object).unwrap(),
+            changes: [(key, zipzi_editor_core::PropertyValue::Float(duration))].into(),
+            scope: doc.property_scope(&object),
+        };
+        editor
+            .execute(EditorCommand::SetObjectProperties { object, patch })
+            .unwrap();
+        let document = editor.active_id().unwrap();
+        editor
+            .update_timeline_view(document, |state| {
+                state.time_range = (0., projection.display_end + 0.25);
+                state.snap = true;
+            })
+            .unwrap();
+        let history = editor.document().unwrap().history_lengths();
+        view.redraw(cx);
+        (projection.display_end as f32, history)
+    });
+
+    for (mode, sample) in [
+        (AnimationPreviewMode::Result, duration),
+        (AnimationPreviewMode::Editing, tail),
+    ] {
+        cx.update_window(harness.window, |_, window, cx| {
+            harness.view.update(cx, |view, cx| {
+                let document = view.editor.active_id().unwrap();
+                view.editor
+                    .set_animation_preview_mode(document, mode)
+                    .unwrap();
+                view.redraw(cx);
+            });
+            window.render_frame(cx);
+            let ruler = window.find("timeline-ruler").bounds();
+            let left = point(ruler.left() + ruler.size.width * 0.2, ruler.center().y);
+            let right = point(ruler.right() - px(2.), ruler.center().y);
+            press(window, left, cx);
+            slide(window, right, false, cx);
+            assert_eq!(
+                harness.view.read(cx).editor.animation().unwrap().edit_time,
+                tail
+            );
+            slide(window, left, false, cx);
+            release(window, right, cx);
+            harness.view.update(cx, |view, cx| {
+                assert_eq!(view.editor.animation().unwrap().edit_time, tail);
+                assert!(!view.editor.editing_input_active());
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+                let problems = view.status_bar.read(cx).problems.read(cx).reports();
+                assert!(problems.is_empty(), "{problems:?}");
+                present_motion(view, cx, &mut AnimationEvaluator::default());
+                let shown = &view.displayed_animation().unwrap().motion_positions[0];
+                assert!((shown.local_time - sample).abs() < 0.00001);
+            });
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 fn seek_edge_scroll_updates_the_playhead_without_mouse_events(cx: &mut TestAppContext) {
     let harness = animation(cx);
     let (ruler, edge) = cx
