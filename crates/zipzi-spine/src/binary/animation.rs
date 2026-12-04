@@ -15,6 +15,21 @@ const MODERN_BONES: [&str; 11] = [
     "sheary",
     "inherit",
 ];
+
+fn replace_timeline(track: &mut Value, mut keys: Value) {
+    // Hold the replacement's final value through any later end time it supersedes.
+    if let Some(previous_end) = track.as_array().and_then(|frames| frames.last()) {
+        let frames = keys.as_array_mut().expect("decoded timeline keys");
+        let last = frames.last().expect("decoded nonempty timeline");
+        if previous_end["time"].as_f64().unwrap() > last["time"].as_f64().unwrap() {
+            let mut hold = last.clone();
+            hold["time"] = previous_end["time"].clone();
+            frames.push(hold);
+        }
+    }
+    *track = keys;
+}
+
 impl Decoder<'_> {
     fn curve(&mut self, key: &mut Value, axes: usize) -> Result<()> {
         match self.input.byte()? {
@@ -110,25 +125,13 @@ impl Decoder<'_> {
             for _ in 0..self.input.count()? {
                 let id = u32::from(self.input.byte()?);
                 let count = self.input.count()?;
-                let (kind, mut keys) = self.slot_track(id, count)?;
+                let (kind, keys) = self.slot_track(id, count)?;
                 if kind != "attachment" {
                     put(tracks, kind, keys)?;
                     continue;
                 }
-                if let Some(previous) = tracks.get(kind) {
-                    // In setup-based playback Spine applies slot tracks in stream order.
-                    // The last attachment track wins, including setup before its first
-                    // key. Hold its final value through any later end time it replaces.
-                    let previous_end = previous.as_array().unwrap().last().unwrap()["time"]
-                        .as_f64()
-                        .unwrap();
-                    let frames = keys.as_array_mut().unwrap();
-                    let last = frames.last().unwrap();
-                    if previous_end > last["time"].as_f64().unwrap() {
-                        frames.push(json!({"time": previous_end, "name": last["name"]}));
-                    }
-                }
-                tracks[kind] = keys;
+                // Setup-based playback applies these tracks in stream order.
+                replace_timeline(&mut tracks[kind], keys);
             }
         }
         if !slots.is_empty() {
@@ -367,12 +370,23 @@ impl Decoder<'_> {
                     let count = self.input.count()?;
                     let keys = match id {
                         0 => {
+                            if self.version == 38 && count == 0 {
+                                return Err(self.input.err("empty deform timeline"));
+                            }
                             if self.version >= 40 {
                                 self.input.varint()?;
                             }
                             let mut keys = Vec::new();
+                            let mut last_time = 0.;
                             for index in 0..count {
-                                let mut key = json!({"time":self.input.float()?});
+                                let time = self.input.float()?;
+                                if self.version == 38 && time < last_time {
+                                    return Err(self
+                                        .input
+                                        .err("unordered or negative deform key time"));
+                                }
+                                last_time = time;
+                                let mut key = json!({"time":time});
                                 if self.version >= 40 {
                                     if let Some(prev) = keys.last_mut() {
                                         self.curve(prev, 1)?;
@@ -411,7 +425,12 @@ impl Decoder<'_> {
                         })?,
                         _ => return Err(self.input.err("unknown attachment timeline")),
                     };
-                    if self.version < 40 {
+                    if self.version == 38 {
+                        // Spine 3.8 applies deform tracks in stream order on its base
+                        // layer. The later track overwrites the earlier pose and clears
+                        // it before its first key, but both tracks contribute duration.
+                        replace_timeline(&mut animation["deform"][&skin][&slot][&name], keys);
+                    } else if self.version < 40 {
                         put(&mut animation["deform"][&skin][&slot], &name, keys)?;
                     } else {
                         put(
@@ -472,6 +491,55 @@ mod tests {
                 {"time": 1., "name": "new"},
                 {"time": 2., "name": null},
                 {"time": 4., "name": null},
+            ])
+        );
+    }
+
+    fn write_deform_track(data: &mut Vec<u8>, keys: &[(f32, f32)]) {
+        data.extend([1, keys.len() as u8]); // attachment name reference, key count
+        for (index, &(time, value)) in keys.iter().enumerate() {
+            data.extend(time.to_be_bytes());
+            data.extend([1, 2]); // one coordinate at offset 2
+            data.extend(value.to_be_bytes());
+            if index + 1 < keys.len() {
+                data.push(1); // stepped curve
+            }
+        }
+    }
+
+    #[test]
+    fn spine_38_repeated_deforms_keep_the_last_track_and_original_duration() {
+        let mut data = vec![1, 0, 2, 0, 2]; // skin count, skin, slot blocks, slot, track count
+        write_deform_track(&mut data, &[(0., 10.), (4., 20.)]);
+        write_deform_track(&mut data, &[(0.5, 30.)]);
+        data.extend([0, 1]); // another block for the same slot
+        write_deform_track(&mut data, &[(1., 40.), (2., 50.)]);
+
+        let mut decoder = Decoder {
+            editor_43: false,
+            constraints: vec![],
+            ordered_properties: Default::default(),
+            input: Input {
+                bytes: &data,
+                pos: 0,
+            },
+            version: 38,
+            nonessential: false,
+            strings: vec!["mesh".into()],
+            names: Default::default(),
+            events: vec![],
+        };
+        decoder.register(SKINS, "default".into());
+        decoder.register(SLOTS, "slot".into());
+        let mut animation = json!({});
+        decoder.attachment_tracks(&mut animation).unwrap();
+        assert_eq!(decoder.input.pos, data.len());
+        assert_eq!(
+            animation["deform"]["default"]["slot"]["mesh"],
+            json!([
+                {"time": 1., "offset": 2, "vertices": [40.], "curve": "stepped"},
+                {"time": 2., "offset": 2, "vertices": [50.]},
+                {"time": 4., "offset": 2, "vertices": [50.]},
             ])
         );
     }
