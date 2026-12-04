@@ -79,9 +79,8 @@ fn visibility_reuses_mesh_geometry_and_preserves_old_frame_visibility() -> anyho
                 &original.geometry.source.runtime_frame
             ));
             assert!(original.geometry.mesh_visible(&mesh.id));
-            if target.kind != ObjectKind::Deformer {
-                assert_eq!(frame.geometry.mesh_visible(&mesh.id), visible);
-            } else {
+            assert_eq!(frame.geometry.mesh_visible(&mesh.id), visible);
+            if target.kind == ObjectKind::Deformer {
                 assert_eq!(
                     frame
                         .geometry
@@ -363,6 +362,7 @@ fn parent_visibility_preserves_child_flags_and_updates_canvas() -> anyhow::Resul
     for parent in [
         object(ObjectKind::Part, 101),
         object(ObjectKind::Offscreen, 601),
+        object(ObjectKind::Deformer, 501),
     ] {
         let (mut doc, _dir) = support::sample_document_with_scene_objects()?;
         let meshes = doc.layers();
@@ -396,7 +396,7 @@ fn hiding_nested_warp_preserves_its_parent_and_sibling_mesh() -> anyhow::Result<
     let snapshot = doc.snapshot()?;
     let scene = CanvasScene::new(&doc, snapshot);
     assert!(scene.mesh_visible(&meshes[0].id));
-    assert!(scene.mesh_visible(&meshes[1].id));
+    assert!(!scene.mesh_visible(&meshes[1].id));
     assert_eq!(
         visible(&doc.deformer_tree(), &object(ObjectKind::Deformer, 501).id),
         Some(true)
@@ -415,23 +415,28 @@ fn hiding_nested_warp_preserves_its_parent_and_sibling_mesh() -> anyhow::Result<
 }
 
 #[test]
-fn hiding_parent_deformer_only_hides_its_controls_and_preserves_deformation() -> anyhow::Result<()>
-{
+fn hiding_parent_deformer_hides_descendants_and_preserves_deformation() -> anyhow::Result<()> {
     let (mut doc, _dir) = support::sample_document_with_scene_objects()?;
     let parent = object(ObjectKind::Deformer, 501);
     let child = object(ObjectKind::Deformer, 502);
     let before = doc.snapshot()?;
     doc.set_object_visible(&parent, false)?;
     assert_eq!(visible(&doc.deformer_tree(), &parent.id), Some(false));
-    assert_eq!(visible(&doc.deformer_tree(), &child.id), Some(true));
+    let state = doc.object_state(&child);
+    assert_eq!(state.hidden_by, [parent.clone()]);
+    assert!(!state.explicit.hidden_in_editor);
     assert_eq!(doc.object_index().get(&parent).unwrap().enabled, Some(true));
     let after = doc.snapshot()?;
     assert!(
-        std::sync::Arc::ptr_eq(&before.viewport_frame, &after.viewport_frame),
-        "Control display must not invalidate runtime evaluation"
+        std::sync::Arc::ptr_eq(&before.runtime_frame, &after.runtime_frame),
+        "Editor visibility must not invalidate runtime evaluation"
     );
     let scene = CanvasScene::new(&doc, after);
-    assert!(doc.layers().iter().all(|mesh| scene.mesh_visible(&mesh.id)));
+    assert!(
+        doc.layers()
+            .iter()
+            .all(|mesh| !scene.mesh_visible(&mesh.id))
+    );
     let transform = ViewportTransform::new(
         ViewportMetrics {
             width: 512.,
@@ -453,8 +458,7 @@ fn hiding_parent_deformer_only_hides_its_controls_and_preserves_deformation() ->
         ToolId::Select,
         DeformerVisibility::default(),
     );
-    assert!(candidates.iter().any(|c| c.object.kind == ObjectKind::Mesh));
-    assert!(!candidates.iter().any(|c| c.object == parent));
+    assert!(candidates.is_empty());
     let control = scene.controls.iter().find(|c| c.object == parent).unwrap();
     assert!(!scene.control_visible(
         control,
@@ -471,15 +475,17 @@ fn hiding_parent_deformer_only_hides_its_controls_and_preserves_deformation() ->
         scene
             .controls
             .iter()
-            .any(|c| c.object == child && c.enabled)
+            .any(|c| c.object == child && c.enabled && !c.visible)
     );
     doc.undo()?;
     assert!(doc.deformer_controls_visible(&parent.id));
+    assert!(doc.deformer_controls_visible(&child.id));
     doc.redo()?;
     assert!(!doc.deformer_controls_visible(&parent.id));
+    assert!(!doc.deformer_controls_visible(&child.id));
     assert!(std::sync::Arc::ptr_eq(
-        &before.viewport_frame,
-        &doc.snapshot()?.viewport_frame
+        &before.runtime_frame,
+        &doc.snapshot()?.runtime_frame
     ));
     // Hidden parents still provide the coordinate space for edits to their children.
     doc.adjust_deformer(
@@ -495,7 +501,13 @@ fn hiding_parent_deformer_only_hides_its_controls_and_preserves_deformation() ->
         before.viewport_frame.deformers[1].points,
         edited.viewport_frame.deformers[1].points
     );
-    assert!(doc.layers().iter().all(|mesh| mesh.visible));
+    assert!(
+        edited
+            .viewport_frame
+            .drawables
+            .iter()
+            .all(|mesh| !mesh.visible)
+    );
     Ok(())
 }
 

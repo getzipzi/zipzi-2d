@@ -164,40 +164,48 @@ impl ObjectStateIndex {
             );
             index.organization.insert(object.clone(), parts);
         }
-        index.inherit_skeletal_visibility(model);
+        index.inherit_hierarchy_state(model);
         index
     }
 
-    fn inherit_skeletal_visibility(&mut self, model: &zipzi_core::state::DocumentState) {
-        let mut hidden_sources = model
+    fn inherit_hierarchy_state(&mut self, model: &zipzi_core::state::DocumentState) {
+        let mut sources = model
             .editor_state()
             .objects
             .iter()
-            .filter(|(_, flags)| flags.hidden_in_editor)
-            .filter_map(|(id, _)| {
-                let kind = if model.bone(id).is_some() {
+            .filter(|(_, flags)| flags.hidden_in_editor || flags.locked)
+            .filter_map(|(id, flags)| {
+                let kind = if model.transform(id).is_some() {
+                    K::Deformer
+                } else if !flags.hidden_in_editor {
+                    return None;
+                } else if model.bone(id).is_some() {
                     K::Bone
                 } else if model.slot(id).is_some() {
                     K::Slot
                 } else {
                     return None;
                 };
-                Some((kind, id.as_str()))
+                Some((
+                    kind,
+                    id.as_str(),
+                    flags.hidden_in_editor,
+                    kind == K::Deformer && flags.locked,
+                ))
             })
             .peekable();
-        if hidden_sources.peek().is_none() {
+        if sources.peek().is_none() {
             return;
         }
-        let rig = model
-            .rig()
-            .expect("hidden skeletal object belongs to a rig");
         let mut children: HashMap<&str, Vec<(K, &str)>> = HashMap::new();
         let mut add = |parent, kind, id| {
             children.entry(parent).or_default().push((kind, id));
         };
-        rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
-            add(parent.id(), K::skeletal_node(child), child.id());
-        });
+        if let Some(rig) = model.rig() {
+            rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
+                add(parent.id(), K::skeletal_node(child), child.id());
+            });
+        }
         for id in model.transform_order() {
             if let Some(parent) = &model.transform(id).unwrap().parent_id {
                 add(parent.as_str(), K::Deformer, id);
@@ -208,7 +216,7 @@ impl ObjectStateIndex {
                 add(parent.as_str(), K::Mesh, id);
             }
         }
-        for (kind, id) in hidden_sources {
+        for (kind, id, hidden, locked) in sources {
             let source = ObjectRef::new(kind, id);
             let mut pending = vec![id];
             let mut seen = HashSet::from([id]);
@@ -216,11 +224,13 @@ impl ObjectStateIndex {
                 for &(kind, id) in children.get(parent).into_iter().flatten() {
                     // A drawable can be below this bone through both its Slot and its space parent.
                     if seen.insert(id) {
-                        self.states
-                            .get_mut(&ObjectRef::new(kind, id))
-                            .unwrap()
-                            .hidden_by
-                            .push(source.clone());
+                        let state = self.states.get_mut(&ObjectRef::new(kind, id)).unwrap();
+                        if hidden {
+                            state.hidden_by.push(source.clone());
+                        }
+                        if locked {
+                            state.locked_by.push(source.clone());
+                        }
                         pending.push(id);
                     }
                 }

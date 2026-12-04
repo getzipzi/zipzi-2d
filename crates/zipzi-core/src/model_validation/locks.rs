@@ -1,7 +1,6 @@
 use super::*;
 impl Model<'_> {
-    /// Locks inherit through organizational owners. Deformation parents protect
-    /// their own fields; reparent/conversion operations check affected parents explicitly.
+    /// Locks inherit through organizational owners and from explicitly locked deformers.
     pub(crate) fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
         if !self
             .editor_state()
@@ -83,8 +82,10 @@ impl Model<'_> {
             if let Some(child) = self.binding_identity(id) {
                 return self.authoring_unlocked(&child.owner);
             } else if let Some(m) = self.get_mesh(id) {
+                self.deformer_ancestors_unlocked(m.parent())?;
                 pending.push(m.part_id.as_str());
             } else if let Some(t) = self.get_transform(id) {
+                self.deformer_ancestors_unlocked(t.parent())?;
                 pending.push(t.part());
             } else if self.get_parameter(id).is_some() {
                 if let Some(group) = self.parameter_group_for(id) {
@@ -121,6 +122,20 @@ impl Model<'_> {
                         .map(|b| b.id.as_str()),
                 );
             }
+        }
+        Ok(())
+    }
+
+    fn deformer_ancestors_unlocked<'a>(&'a self, mut parent: &'a str) -> Result<(), Status> {
+        // Follow the deformation chain without following its Parts or bone parents.
+        for _ in 0..self.transform_order().len() {
+            let Some(transform) = self.get_transform(parent) else {
+                break;
+            };
+            if self.editor_state().get(parent).locked {
+                return Err(Status::error("OBJECT_LOCKED", parent));
+            }
+            parent = transform.parent();
         }
         Ok(())
     }

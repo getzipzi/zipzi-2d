@@ -169,7 +169,7 @@ pub(super) fn button(
         .join(", ");
     let scope = match object.kind {
         ObjectKind::Bone => t!("editor.visibility_bone"),
-        ObjectKind::Deformer => t!("editor.visibility_controls"),
+        ObjectKind::Deformer => t!("editor.visibility_deformer"),
         ObjectKind::Offscreen => t!("editor.visibility_composite"),
         _ => t!("editor.visibility_viewport"),
     };

@@ -51,9 +51,9 @@ fn explicit_and_inherited_locks_survive_save_and_do_not_cross_hierarchies() -> a
     assert_eq!(doc.history_lengths(), (2, 0));
     let state = doc.object_state_index().state(&mesh).clone();
     assert!(state.explicit.locked);
-    assert!(state.locked_by.is_empty());
+    assert_eq!(state.locked_by, [deformer.clone()]);
     doc.set_objects_locked(&[mesh.clone()], false)?;
-    assert!(!doc.object_state_index().is_locked(&mesh));
+    assert!(doc.object_state_index().is_locked(&mesh));
     doc.set_objects_locked(&[part.clone()], false)?;
     assert!(doc.object_state_index().is_locked(&deformer));
     let saved = doc.save(&dir.path().join("locked.zipzi"))?;
@@ -67,41 +67,54 @@ fn explicit_and_inherited_locks_survive_save_and_do_not_cross_hierarchies() -> a
     Ok(())
 }
 #[test]
-fn deformer_lock_only_protects_itself_but_part_locks_still_protect_members() -> anyhow::Result<()> {
+fn deformer_locks_protect_descendants_and_preserve_their_explicit_locks() -> anyhow::Result<()> {
     let (mut doc, dir) = support::sample_document_with_scene_objects()?;
     let parent = object(ObjectKind::Deformer, 501);
     let child = object(ObjectKind::Deformer, 502);
     let mesh = ObjectRef::new(ObjectKind::Mesh, doc.layers()[1].id.clone());
     doc.set_objects_locked(&[parent.clone()], true)?;
     assert!(doc.ensure_editable(&[parent.clone()]).is_err());
-    doc.ensure_editable(&[child.clone(), mesh.clone()])?;
+    for descendant in [&child, &mesh] {
+        let state = doc.object_state(descendant);
+        assert!(!state.explicit.locked);
+        assert_eq!(state.locked_by, [parent.clone()]);
+        assert!(
+            doc.ensure_editable(std::slice::from_ref(descendant))
+                .is_err()
+        );
+    }
     let adjustment = DeformerAdjustment {
         translation: zipzi_editor_core::ModelVector { x: 3., y: 2. },
         angle: 0.,
         scale: 1.,
     };
     assert!(doc.adjust_deformer(&parent, adjustment).is_err());
-    doc.adjust_deformer(&child, adjustment)?;
-    doc.set_object_property(&child, "name", serde_json::json!("Editable child"))?;
+    assert!(doc.adjust_deformer(&child, adjustment).is_err());
     doc.select_object(mesh.clone())?;
-    doc.preview_name("Editable mesh")?;
-    doc.finish_edit()?;
+    assert!(doc.preview_name("Locked mesh").is_err());
+    let plan =
+        doc.plan_tree_deletion(PaletteProjection::Deformation, std::slice::from_ref(&mesh))?;
+    let locks = plan.page(zipzi_contract::authoring::DeletionSection::Locks, 0, 1)?;
+    assert!(matches!(
+        &locks.rows[..],
+        [zipzi_contract::authoring::DeletionRow::Lock { blocker }] if blocker.source_id == parent.id
+    ));
     doc.set_objects_locked(&[child.clone()], true)?;
-    assert!(doc.object_state_index().is_locked(&child));
-    assert!(!doc.object_state_index().is_locked(&mesh));
     doc.undo()?;
-    assert!(!doc.object_state_index().is_locked(&child));
+    let state = doc.object_state(&child);
+    assert!(!state.explicit.locked);
+    assert!(state.locked());
     doc.redo()?;
-    assert!(doc.object_state_index().state(&child).explicit.locked);
+    doc.set_objects_locked(&[parent.clone()], false)?;
+    assert!(!doc.object_state(&parent).locked());
+    assert!(doc.object_state(&child).explicit.locked);
+    assert_eq!(doc.object_state(&mesh).locked_by, [child.clone()]);
     let saved = doc.save(&dir.path().join("local-locks.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
-    assert!(reopened.object_state_index().is_locked(&parent));
-    assert!(reopened.object_state_index().is_locked(&child));
-    assert!(!reopened.object_state_index().is_locked(&mesh));
-    let part = object(ObjectKind::Part, 101);
-    doc.set_objects_locked(&[part.clone()], true)?;
-    assert!(doc.ensure_editable(&[mesh.clone()]).is_err());
-    assert_eq!(doc.object_state_index().state(&mesh).locked_by, vec![part]);
+    assert_eq!(reopened.object_state(&mesh), doc.object_state(&mesh));
+    doc.set_objects_locked(&[child], false)?;
+    doc.preview_name("Editable mesh")?;
+    doc.finish_edit()?;
     Ok(())
 }
 

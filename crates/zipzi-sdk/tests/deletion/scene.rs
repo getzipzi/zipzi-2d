@@ -378,7 +378,7 @@ fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_
 }
 
 #[test]
-fn readonly_locked_deformation_destination_does_not_block_preservation() {
+fn deletion_preservation_honors_locked_deformer_ancestors() {
     let mut s = tree();
     {
         let mut draft = s.begin_draft();
@@ -409,13 +409,18 @@ fn readonly_locked_deformation_destination_does_not_block_preservation() {
     }
     .unwrap();
     lock(&mut s, &id(92));
-    let report = analyze(&s, &roots(vec![DeletionTarget::Part(id(4))])).unwrap();
-    assert!(report.0.decisions.is_empty(), "{:?}", report.0.decisions);
-    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::Part(id(4))])).unwrap();
-    s.publish(plan.1).unwrap();
+    let request = roots(vec![DeletionTarget::Part(id(4))]);
+    let (report, _) = analyze(&s, &request).unwrap();
+    assert!(report
+        .blockers
+        .iter()
+        .any(|blocker| blocker.source_id == id(92)));
+    let err = prepare_deletion(&s, &request).unwrap_err();
+    assert_eq!(err.code, "OBJECT_LOCKED");
+    assert_eq!(err.message, id(92));
     assert_eq!(
         s.snapshot().document().mesh(&id(12)).unwrap().parent(),
-        id(92)
+        id(91)
     );
     assert!(s.snapshot().document().transform(&id(92)).is_some());
 }

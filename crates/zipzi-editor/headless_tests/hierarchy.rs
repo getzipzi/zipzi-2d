@@ -414,14 +414,13 @@ fn visibility_eyes_toggle_all_scene_object_kinds_without_changing_selection(
 }
 
 #[gpui_kit::test]
-fn deformer_tree_controls_do_not_hide_or_lock_children_and_sync_with_part_tree(
-    cx: &mut TestAppContext,
-) {
+fn deformer_tree_controls_inherit_to_descendants_and_sync_with_part_tree(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
     let (doc, assets) = super::document_fixture::sample_document_with_scene_objects().unwrap();
     let parent = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(501).to_string());
     let child = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(502).to_string());
     let mesh = ObjectRef::new(ObjectKind::Mesh, doc.layers()[1].id.clone());
+    let selection = doc.context().selections.clone();
     let harness = super::setup_with_document(cx, doc, assets);
     cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
@@ -438,23 +437,26 @@ fn deformer_tree_controls_do_not_hide_or_lock_children_and_sync_with_part_tree(
             let doc = view.editor.document().unwrap();
             assert!(doc.object_state_index().state(&parent).explicit.locked);
             assert!(!doc.deformer_controls_visible(&parent.id));
-            assert!(doc.deformer_controls_visible(&child.id));
-            assert!(!doc.object_state_index().is_locked(&child));
-            assert!(!doc.object_state_index().is_locked(&mesh));
-            assert!(doc.layers().iter().all(|layer| layer.visible));
+            for descendant in [&child, &mesh] {
+                let state = doc.object_state(descendant);
+                assert_eq!(state.locked_by, [parent.clone()]);
+                assert_eq!(state.hidden_by, [parent.clone()]);
+                assert!(!state.explicit.locked && !state.explicit.hidden_in_editor);
+            }
+            assert_eq!(doc.context().selections, selection);
         });
         window.hover(format!("deformer-item-WarpDeformer:{}", child.id), cx);
         window.click(format!("deformer-lock-{}", child.id), cx);
+        assert!(
+            window
+                .find(format!("locate-state-source-{}", parent.id))
+                .visible()
+        );
+        window.click(format!("change-state-source-{}", parent.id), cx);
         harness.view.read_with(cx, |view, _| {
-            assert!(
-                view.editor
-                    .document()
-                    .unwrap()
-                    .object_state_index()
-                    .state(&child)
-                    .explicit
-                    .locked
-            );
+            let doc = view.editor.document().unwrap();
+            assert!(!doc.object_state(&child).locked());
+            assert!(!doc.object_state(&mesh).locked());
         });
         harness.view.update(cx, |view, cx| {
             view.editor.execute(EditorCommand::Undo).unwrap();
@@ -465,14 +467,22 @@ fn deformer_tree_controls_do_not_hide_or_lock_children_and_sync_with_part_tree(
             cx.notify();
         });
         window.render_frame(cx);
-        window.click(format!("parts-vis-{}", parent.id), cx);
+        window.click(format!("parts-vis-{}", mesh.id), cx);
+        assert!(
+            window
+                .find(format!("locate-state-source-{}", parent.id))
+                .visible()
+        );
+        window.click(format!("change-state-source-{}", parent.id), cx);
         window.click(format!("parts-lock-{}", parent.id), cx);
         harness.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             assert!(view.edit_error.is_none());
-            assert!(doc.deformer_controls_visible(&parent.id));
-            assert!(!doc.object_state_index().is_locked(&parent));
-            assert!(!doc.object_state_index().is_locked(&child));
+            for object in [&parent, &child, &mesh] {
+                let state = doc.object_state(object);
+                assert!(state.visible() && !state.locked());
+            }
+            assert_eq!(doc.context().selections, selection);
         });
     })
     .unwrap();
