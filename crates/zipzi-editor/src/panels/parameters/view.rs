@@ -274,6 +274,7 @@ impl Render for ParameterRowView {
                     parameter,
                     &self.visual,
                     value,
+                    self.motion.is_some(),
                     disabled,
                     theme,
                     self.panel.clone(),

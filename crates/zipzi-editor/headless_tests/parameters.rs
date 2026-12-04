@@ -103,6 +103,66 @@ fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release};
+    use zipzi_editor_core::{PanelKind, TimelineChannelId};
+
+    let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
+    let parameter = document.parameters()[0].id.clone();
+    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let harness = setup_with_document(cx, document, assets);
+
+    cx.update_window(harness.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        let history = harness.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor.create_timeline_motion(document).unwrap();
+            view.editor.seek_timeline(document, 0.5).unwrap();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::Parameters, None, window, cx);
+            view.redraw(cx);
+            view.editor.document().unwrap().history_lengths()
+        });
+        window.render_frame(cx);
+
+        window.click("parameter-legend-button", cx);
+        assert!(window.find("parameter-legend-motion-keys").visible());
+        assert!(window.try_find("parameter-legend-red-ring").is_none());
+        window.press("escape", cx);
+        assert!(window.try_find("parameter-legend-content").is_none());
+
+        let model_key = format!("parameter-key-{parameter}-1");
+        assert!(
+            window
+                .find(format!("parameter-key-{parameter}-0"))
+                .visible()
+        );
+        let position = window.find(model_key.clone()).bounds().center() - point(px(1.), px(0.));
+        press(window, position, cx);
+        let editor = &harness.view.read(cx).editor;
+        assert!(editor.timeline_edit().is_some());
+        assert!(editor.motion_field_value(&channel).unwrap() > 0.9);
+        assert_eq!(editor.document().unwrap().history_lengths(), history);
+        window.press("escape", cx);
+        release(window, position, cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        assert!(editor.timeline_edit().is_none());
+        assert_eq!(editor.motion_field_key_at_head(&channel), None);
+        assert_eq!(editor.document().unwrap().history_lengths(), history);
+
+        window.click(format!("parameter-motion-key-{parameter}"), cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        assert_eq!(editor.motion_field_key_at_head(&channel), Some(true));
+        assert!(window.find(model_key).visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestAppContext) {
     use zipzi_editor_core::{PanelKind, TimelineChannelId, TimelineRowId};
 

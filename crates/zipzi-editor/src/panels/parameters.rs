@@ -38,7 +38,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::collections::{HashMap, HashSet};
-use zipzi_editor_core::{DocumentId, EditorCommand, ParameterValue, ParameterVisual};
+use zipzi_editor_core::{DocumentId, EditorCommand, ObjectRef, ParameterValue, ParameterVisual};
 
 // Group headers and parameter rows share the uniform list's measured height.
 const PARAMETER_ROW_HEIGHT: f32 = group_header::GROUP_ROW_HEIGHT;
@@ -157,7 +157,7 @@ pub struct ParametersPanel {
     document_id: Option<DocumentId>,
     visual_revision: Option<zipzi_core::state::ContentId>,
     link_revision: Option<u64>,
-    visual_selection: Option<String>,
+    visual_selection: Option<(Vec<ObjectRef>, Option<ObjectRef>)>,
     show_indirect: bool,
     only_related: bool,
     collapsed_groups: HashSet<Option<String>>,
@@ -469,7 +469,7 @@ impl ParametersPanel {
                         }
                     })),
             )
-            .trailing_control(legend::LegendButton)
+            .trailing_control(legend::LegendButton { animation: false })
     }
 
     fn keyform_toolbar_state(&self, cx: &App) -> KeyformToolbarState {
@@ -791,6 +791,9 @@ impl Panel for ParametersPanel {
 
 impl crate::docking::header::PanelHeader for ParametersPanel {
     fn header_min_width(&self) -> Pixels {
+        if self.animation {
+            return px(crate::ui::compact::HEADER_CONTROL + 2.);
+        }
         // Eleven buttons and the gaps between their groups.
         px(236.)
     }
@@ -799,7 +802,9 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
         if self.owner.upgrade().is_some_and(|o| {
             o.read(cx).editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation
         }) {
-            return div().into_any_element();
+            return PanelToolbar::new("parameters-panel-toolbar")
+                .trailing_control(legend::LegendButton { animation: true })
+                .into_any_element();
         }
         let dialog = window.has_active_dialog(cx);
         let (interaction_reason, create_disabled) = self.owner.upgrade().map_or(

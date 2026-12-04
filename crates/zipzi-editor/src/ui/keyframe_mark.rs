@@ -24,25 +24,25 @@ impl From<Option<bool>> for KeyframeMark {
 }
 
 impl KeyframeMark {
+    pub(crate) fn icon(self) -> Icon {
+        let data: &[u8] = match self {
+            Self::NoTrack => include_bytes!("../../assets/icons/motion-key-no-track.svg"),
+            Self::BetweenKeys => include_bytes!("../../assets/icons/motion-key-between.svg"),
+            Self::AtPlayhead => include_bytes!("../../assets/icons/motion-key-at-head.svg"),
+        };
+        Icon::default().data(data)
+    }
+
     pub(crate) fn button(
         self,
         id: impl Into<ElementId>,
         blocked: bool,
         reason: Option<&str>,
     ) -> Button {
-        let (icon, label) = match self {
-            Self::NoTrack => (
-                include_bytes!("../../assets/icons/motion-key-no-track.svg").as_slice(),
-                "timeline.key_first",
-            ),
-            Self::BetweenKeys => (
-                include_bytes!("../../assets/icons/motion-key-between.svg").as_slice(),
-                "timeline.key_between",
-            ),
-            Self::AtPlayhead => (
-                include_bytes!("../../assets/icons/motion-key-at-head.svg").as_slice(),
-                "timeline.key_remove",
-            ),
+        let label = match self {
+            Self::NoTrack => "timeline.key_first",
+            Self::BetweenKeys => "timeline.key_between",
+            Self::AtPlayhead => "timeline.key_remove",
         };
         let label = t!(label);
         Button::new(id)
@@ -50,7 +50,7 @@ impl KeyframeMark {
             .xsmall()
             .size(compact::rem(compact::NUMBER_CONTROL))
             .p_0()
-            .icon(Icon::default().data(icon))
+            .icon(self.icon())
             .accessibility_label(label.clone().into_owned())
             .tooltip(reason.unwrap_or(&label).to_owned())
             .disabled(blocked || reason.is_some())

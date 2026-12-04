@@ -45,10 +45,13 @@ impl ParametersPanel {
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
                 doc.map(|doc| {
-                    format!(
-                        "{:?}/{:?}",
-                        doc.context().selections,
-                        doc.context().active_binding
+                    (
+                        owner.editor.workspace_selection().to_vec(),
+                        if self.animation {
+                            None
+                        } else {
+                            doc.context().active_binding.clone()
+                        },
                     )
                 }),
             )
@@ -97,26 +100,19 @@ impl ParametersPanel {
             || self.visual_revision != revision
             || self.visual_selection != selection;
         let visuals = visuals_changed.then(|| {
-            if self.animation {
-                return parameters
-                    .iter()
-                    .map(|p| {
-                        (
-                            p.id.clone(),
-                            ParameterVisual {
-                                kind: Default::default(),
-                                repeat: false,
-                                keys: vec![],
-                            },
-                        )
-                    })
-                    .collect();
-            }
-            owner
-                .read(cx)
-                .editor
-                .document()
-                .map_or_else(HashMap::new, |doc| doc.parameter_visuals())
+            let editor = &owner.read(cx).editor;
+            editor.document().map_or_else(HashMap::new, |doc| {
+                if self.animation {
+                    let targets = editor
+                        .workspace_selection()
+                        .iter()
+                        .map(|object| object.id.clone())
+                        .collect::<Vec<_>>();
+                    doc.parameter_visuals_for_targets(&targets)
+                } else {
+                    doc.parameter_visuals()
+                }
+            })
         });
         self.visual_revision = revision;
         self.visual_selection = selection;
