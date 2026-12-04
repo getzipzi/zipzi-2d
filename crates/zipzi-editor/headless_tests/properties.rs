@@ -475,66 +475,67 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
 pub(super) fn show(harness: &super::Harness, field: &str, cx: &mut TestAppContext) {
     cx.update_window(harness.window, |_, window, cx| {
         window.activate_window();
-        let mut searched_from_top = false;
-        for _ in 0..60 {
-            let viewport = window.find("object-properties").bounds();
-            let bounds = window
-                .try_find(field.to_owned())
-                .map(|element| element.bounds());
-            if bounds.is_some_and(|bounds| {
-                bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom()
-            }) {
-                break;
-            }
-            if bounds.is_none() && !searched_from_top {
-                searched_from_top = true;
-                window.scroll(
-                    "object-properties",
-                    gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
-                        gpui_kit::px(0.),
-                        gpui_kit::px(100_000.),
-                    )),
-                    cx,
-                );
-                window.render_frame(cx);
-                continue;
-            }
-            if bounds.is_none() {
-                let group = ["bezier", "original"]
-                    .into_iter()
-                    .map(|name| format!("property-group-deformer-{name}"))
-                    .find(|id| {
-                        window.try_find(id.clone()).is_some_and(|element| {
-                            window
-                                .try_find(id.replace("property-group-", "property-group-state-"))
-                                .is_some_and(|state| state.expanded() == Some(false))
-                                && element.bounds().top() >= viewport.top()
-                                && element.bounds().bottom() <= viewport.bottom()
-                        })
-                    });
-                if let Some(group) = group {
-                    window.click(group, cx);
-                    window.render_frame(cx);
-                    continue;
-                }
-            }
-            let delta = if bounds.is_some_and(|bounds| bounds.top() < viewport.top()) {
-                32.
-            } else {
-                -32.
-            };
+        reveal(window, field, cx);
+    })
+    .unwrap();
+}
+
+pub(super) fn reveal(window: &mut gpui_kit::Window, field: &str, cx: &mut gpui_kit::App) {
+    let mut searched_from_top = false;
+    for _ in 0..60 {
+        let viewport = window.find("object-properties").bounds();
+        let bounds = window
+            .try_find(field.to_owned())
+            .map(|element| element.bounds());
+        if bounds.is_some_and(|bounds| {
+            bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom()
+        }) {
+            break;
+        }
+        if bounds.is_none() && !searched_from_top {
+            searched_from_top = true;
             window.scroll(
                 "object-properties",
                 gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
                     gpui_kit::px(0.),
-                    gpui_kit::px(delta),
+                    gpui_kit::px(100_000.),
                 )),
                 cx,
             );
             window.render_frame(cx);
+            continue;
         }
-    })
-    .unwrap();
+        if bounds.is_none() {
+            let group = ["bezier", "original"]
+                .into_iter()
+                .map(|name| format!("property-group-deformer-{name}"))
+                .find(|id| {
+                    window.try_find(id.clone()).is_some_and(|element| {
+                        window
+                            .try_find(id.replace("property-group-", "property-group-state-"))
+                            .is_some_and(|state| state.expanded() == Some(false))
+                            && element.bounds().top() >= viewport.top()
+                            && element.bounds().bottom() <= viewport.bottom()
+                    })
+                });
+            if let Some(group) = group {
+                window.click(group, cx);
+                window.render_frame(cx);
+                continue;
+            }
+        }
+        let delta = if bounds.is_some_and(|bounds| bounds.top() < viewport.top()) {
+            32.
+        } else {
+            -32.
+        };
+        window.scroll(
+            "object-properties",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(delta))),
+            cx,
+        );
+        window.render_frame(cx);
+    }
 }
 
 pub(super) fn select_all(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {

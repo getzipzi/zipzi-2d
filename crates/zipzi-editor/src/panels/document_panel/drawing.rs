@@ -8,7 +8,7 @@ use gpui_kit::component::{
     input::{Input, InputState},
 };
 use zipzi_core::evaluation::{DrawingMember, EvaluationModel};
-use zipzi_editor_core::Document;
+use zipzi_editor_core::{Document, WorkspaceKind};
 
 #[derive(Clone)]
 struct OrderDrag {
@@ -37,15 +37,16 @@ impl DocumentPanel {
     pub(super) fn drawing_rows(
         &mut self,
         doc: &Document,
+        model: &zipzi_core::state::DocumentState,
         frame: &zipzi_core::DrawableFrame,
         index: &ObjectIndex,
         document: DocumentId,
         selected: Option<&ObjectRef>,
+        modeling: bool,
         disabled: bool,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
-        let model = doc.skeletal_document();
-        let Ok(layout) = EvaluationModel::prepared_evaluation(&model) else {
+        let Ok(layout) = EvaluationModel::prepared_evaluation(model) else {
             return vec![];
         };
         if self.drawing_document != Some(document) {
@@ -90,7 +91,7 @@ impl DocumentPanel {
             .upgrade()
             .and_then(|view| AuthoringContext::capture(&view.read(cx).editor));
         let preview = doc.preview_revision();
-        let states = doc.object_state_index();
+        let states = modeling.then(|| doc.object_state_index());
         while let Some((group, member, value, depth)) = pending.pop() {
             let (object, detail, child) = match member {
                 DrawingMember::Mesh(i) => {
@@ -151,7 +152,9 @@ impl DocumentPanel {
             let owner = self.owner.clone();
             let edit = object.clone();
             let editable = !disabled
-                && !states.is_locked(&object)
+                && states
+                    .as_ref()
+                    .is_some_and(|states| !states.is_locked(&object))
                 && ((model.binding_for_mesh(&object.id).is_none()
                     && model.binding_for_scene(&object.id).is_none()
                     && model.blend_bindings_for_target(&object.id).next().is_none())
@@ -219,7 +222,7 @@ impl DocumentPanel {
                     && drag.member != member
             };
             rows.push(
-                row.when(!disabled, |el| {
+                row.when(modeling && !disabled, |el| {
                     el.can_drop(move |payload, _, _| {
                         payload.downcast_ref::<OrderDrag>().is_some_and(accepts)
                     })
@@ -232,7 +235,9 @@ impl DocumentPanel {
                     })
                     .on_drop(move |drag: &OrderDrag, window, cx| {
                         let _ = drop_owner.update(cx, |view, cx| {
-                            if !view.prepare_property_inputs(document, window, cx) {
+                            if view.editor.workspace() != WorkspaceKind::Modeling
+                                || !view.prepare_property_inputs(document, window, cx)
+                            {
                                 return;
                             }
                             let result = (|| {
@@ -263,17 +268,30 @@ impl DocumentPanel {
                         .text_color(cx.theme().muted_foreground)
                         .child(detail),
                 )
-                .child(
-                    Button::new(SharedString::from(format!("{key}-value")))
-                        .ghost()
-                        .xsmall()
-                        .disabled(!editable)
-                        .accessibility_label(format!("{} · {name}", t!("properties.draw_order")))
-                        .label(value.to_string())
-                        .on_click(move |_, window, cx| {
-                            edit_draw_order(&owner, document, &edit, value, window, cx)
-                        }),
-                )
+                .when(modeling, |row| {
+                    row.child(
+                        Button::new(SharedString::from(format!("{key}-value")))
+                            .ghost()
+                            .xsmall()
+                            .disabled(!editable)
+                            .accessibility_label(format!(
+                                "{} · {name}",
+                                t!("properties.draw_order")
+                            ))
+                            .label(value.to_string())
+                            .on_click(move |_, window, cx| {
+                                edit_draw_order(&owner, document, &edit, value, window, cx)
+                            }),
+                    )
+                })
+                .when(!modeling, |row| {
+                    row.child(
+                        div()
+                            .px_1()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(value.to_string()),
+                    )
+                })
                 .into_any_element(),
             );
         }
@@ -288,7 +306,8 @@ fn order_target(
     preview: u64,
 ) -> anyhow::Result<&Document> {
     anyhow::ensure!(
-        view.editor.active_id() == Some(document)
+        view.editor.workspace() == WorkspaceKind::Modeling
+            && view.editor.active_id() == Some(document)
             && AuthoringContext::capture(&view.editor) == context,
         "Drawing order target changed"
     );
@@ -332,7 +351,9 @@ fn edit_draw_order(
     let Some(entity) = owner.upgrade() else {
         return;
     };
-    if !entity.update(cx, |v, cx| v.prepare_property_inputs(document, window, cx)) {
+    if entity.read(cx).editor.workspace() != WorkspaceKind::Modeling
+        || !entity.update(cx, |v, cx| v.prepare_property_inputs(document, window, cx))
+    {
         return;
     }
     let editor = &entity.read(cx).editor;

@@ -1568,12 +1568,16 @@ fn physics_resource_revision_refresh_discards_unsubmitted_widget_text(cx: &mut T
 
 #[gpui_kit::test]
 fn motion_select_keeps_static_properties_retained_during_canvas_frames(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+
     let (document, assets) = super::document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (panel, canvas) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
+            window.resize(size(px(1440.), px(1200.)));
+            window.render_frame(cx);
             window.click("workspace-animation", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);

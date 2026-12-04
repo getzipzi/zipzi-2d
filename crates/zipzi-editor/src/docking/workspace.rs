@@ -98,7 +98,7 @@ impl EditorView {
         .detach();
         if let Err(error) = dock.restore(window, cx) {
             self.set_status_message(error.to_string(), cx);
-            dock.reset(window, cx);
+            dock.reset(dock.preset, window, cx);
         }
         self.ui_subscriptions.push(cx.subscribe_in(
             &dock.area,
@@ -136,10 +136,21 @@ impl EditorView {
                 if has_empty_dock {
                     // Dragging the last panel out should release the old dock's
                     // space just like closing that panel through the menu.
-                    let area = area.clone();
-                    window.defer(cx, move |window, cx| {
-                        area.update(cx, |area, cx| prune_empty_docks(area, window, cx))
-                    });
+                    if let Some(dock) = &this.dock {
+                        let epoch = dock.layout_epoch;
+                        let owner = cx.weak_entity();
+                        window.defer(cx, move |window, cx| {
+                            let Some(owner) = owner.upgrade() else { return };
+                            let Some(dock) = &owner.read(cx).dock else {
+                                return;
+                            };
+                            if dock.layout_epoch == epoch {
+                                dock.area
+                                    .clone()
+                                    .update(cx, |area, cx| prune_empty_docks(area, window, cx));
+                            }
+                        });
+                    }
                     return;
                 }
                 let state = area.read(cx).dump(cx);
@@ -212,10 +223,29 @@ impl EditorView {
         });
     }
     pub(crate) fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Compatibility for existing keybindings that invoke layout.reset.
+        if let Some(dock) = &self.dock {
+            self.apply_layout_preset(dock.preset, window, cx);
+        }
+    }
+
+    pub(crate) fn apply_layout_preset(
+        &mut self,
+        preset: LayoutPreset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = cx
+            .global_mut::<settings::Settings>()
+            .set_layout_preset(preset)
+        {
+            self.set_edit_error(error.to_string(), cx);
+            return;
+        }
         if let Some(dock) = &mut self.dock {
-            dock.pending_layout_measurement = true;
-            dock.layout_epoch += 1;
-            dock.reset(window, cx);
+            if let Err(error) = dock.apply_preset(preset, window, cx) {
+                self.set_edit_error(error.to_string(), cx);
+            }
             self.save_layout_after_frame(window, cx);
         }
         cx.notify();

@@ -287,9 +287,11 @@ impl EditorTabGroupSkin {
         } else {
             DockPlacement::Center
         };
+        // The bottom control lives at the trailing edge of the dock, including
+        // when a resource group shares the row with Timeline.
         let designated = area
             .layout(root)
-            .and_then(|tree| top_group(tree.root(), placement == DockPlacement::Right));
+            .and_then(|tree| top_group(tree.root(), placement != DockPlacement::Left));
         if designated != Some(group.node()) {
             return None;
         }

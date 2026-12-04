@@ -197,6 +197,8 @@ pub struct Presentation {
     pub identity: AnimationIdentity,
     pub viewport: zipzi_editor_core::AnimationViewportIdentity,
     pub snapshot: Arc<zipzi_animation::MotionSnapshot>,
+    pub drawing_model: zipzi_core::state::DocumentState,
+    pub drawable_frame: Arc<zipzi_core::DrawableFrame>,
     pub transform: zipzi_editor_core::ViewportTransform,
     pub geometry: Option<Arc<zipzi_editor_core::AnimationCanvasGeometry>>,
 }
@@ -269,6 +271,8 @@ impl EditorView {
                 identity: evaluated.identity,
                 viewport,
                 snapshot: evaluated.snapshot.clone(),
+                drawing_model: evaluated.model.clone(),
+                drawable_frame: evaluated.scene.runtime_frame.clone(),
                 transform,
                 geometry: evaluated.geometry.clone(),
             };

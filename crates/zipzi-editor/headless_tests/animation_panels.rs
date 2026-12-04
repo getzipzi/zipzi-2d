@@ -23,7 +23,17 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
         cx.run_until_parked();
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
-            for kind in ["animation-motion", "animation-expression"] {
+            for (kind, panel) in [
+                (
+                    "animation-motion",
+                    zipzi_editor_core::PanelKind::AnimationMotions,
+                ),
+                (
+                    "animation-expression",
+                    zipzi_editor_core::PanelKind::AnimationExpressions,
+                ),
+            ] {
+                super::animation::show_resource_panel(&harness, panel, window, cx);
                 let height = window.find((kind, 0usize)).bounds().size.height.as_f32();
                 assert!(
                     (height - 22. * scale.factor()).abs() <= 1.,
@@ -209,7 +219,7 @@ fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mu
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        super::animation::click_expression(window, 0, cx);
+        super::animation::click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
         assert!(
             window
@@ -302,6 +312,12 @@ fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
         );
         assert!(window.try_find(("animation-motion", 0usize)).is_none());
         assert!(window.find(("animation-motion", 2usize)).visible());
+        super::animation::show_resource_panel(
+            &harness,
+            zipzi_editor_core::PanelKind::AnimationExpressions,
+            window,
+            cx,
+        );
         assert!(window.find(("animation-expression", 0usize)).visible());
     })
     .unwrap();
@@ -343,7 +359,7 @@ fn properties_follow_registration_and_expression_without_authoring_edits(cx: &mu
             Some("Idle [2]")
         );
 
-        super::animation::click_expression(window, 0, cx);
+        super::animation::click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
         reveal_property(window, "animation-property-expression", cx);
         assert_eq!(
@@ -602,7 +618,7 @@ fn paused_expression_clicks_show_only_the_latest_expression_as_active(cx: &mut T
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         for selected in [0usize, 2, 1, 2] {
-            super::animation::click_expression(window, selected, cx);
+            super::animation::click_expression(&harness, window, selected, cx);
             harness.view.update(cx, |view, cx| {
                 view.editor.invalidate_animation();
                 let frame = evaluator

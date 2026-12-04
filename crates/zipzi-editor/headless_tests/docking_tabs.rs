@@ -329,26 +329,26 @@ fn collapsed_bottom_selector_reopens_the_selected_panel(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{CommandId, PanelKind, WorkspaceKind};
+    use zipzi_editor_core::{CommandId, WorkspaceKind};
     let harness = setup(cx);
-    let (area, motions, physics, group) = cx
+    let (area, motions, bone_tree, group) = cx
         .update_window(harness.window, |_, window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
             });
             window.render_frame(cx);
             window.simulate_next_frame(cx);
-            let (area, motions, physics) = harness.view.read_with(cx, |view, _| {
+            let (area, motions, bone_tree) = harness.view.read_with(cx, |view, _| {
                 let dock = view.dock.as_ref().unwrap();
                 (
                     dock.area.clone(),
                     PanelId::from(dock.animation_motions.entity_id()),
-                    PanelId::from(dock.animation_inspectors[&PanelKind::AnimationPose].entity_id()),
+                    PanelId::from(dock.bone_tree.entity_id()),
                 )
             });
             let group = area
                 .read(cx)
-                .layout(DockPlacement::Center)
+                .layout(DockPlacement::Bottom)
                 .unwrap()
                 .find_panel_node(motions)
                 .unwrap();
@@ -363,7 +363,7 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
                     .is_none()
             );
             right_click_header_padding(window, format!("dock-header-{}", group.as_u64()), cx);
-            (area, motions, physics, group)
+            (area, motions, bone_tree, group)
         })
         .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
@@ -373,21 +373,24 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
         window.render_frame(cx);
         window.within("submenu").click(0usize, cx);
         window.render_frame(cx);
-        let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
-        assert_eq!(tree.find_panel_node(physics), Some(group));
+        let tree = area.read(cx).layout(DockPlacement::Bottom).unwrap();
+        assert_eq!(tree.find_panel_node(bone_tree), Some(group));
         let PaneRef::Tabs { panels, active_ix } = tree.find_node(group).unwrap().kind() else {
             panic!("tabs")
         };
-        assert_eq!(panels[active_ix], physics);
-        assert!(window.find("AnimationPose").visible());
+        assert_eq!(panels[active_ix], bone_tree);
+        assert!(window.find("bone-tree-panel").visible());
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::ModelingWorkspace, window, cx);
             view.run_command(CommandId::AnimationWorkspace, window, cx);
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
-        let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
-        assert_eq!(tree.find_panel_node(physics), tree.find_panel_node(motions));
+        let tree = area.read(cx).layout(DockPlacement::Bottom).unwrap();
+        assert_eq!(
+            tree.find_panel_node(bone_tree),
+            tree.find_panel_node(motions)
+        );
         crate::docking::validate_layout(&area.read(cx).dump(cx), WorkspaceKind::Animation).unwrap();
         assert!(harness.view.read(cx).edit_error.is_none());
     })
@@ -597,7 +600,7 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
         window.within("submenu").click(0usize, cx);
         window.render_frame(cx);
         let canvas = window.find("canvas-body").bounds();
-        let panel = window.find("AnimationPose").bounds();
+        let panel = window.find("bone-tree-panel").bounds();
         assert!(panel.left() >= canvas.right());
         assert!(panel.size.width > px(0.));
         assert!(harness.view.read(cx).edit_error.is_none());
@@ -605,14 +608,12 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        window.click("workspace-layout-menu", cx);
-        window.render_frame(cx);
-        window.click("workspace-reset-layout", cx);
+        super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
     })
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("AnimationPose").is_none());
+        assert!(window.try_find("bone-tree-panel").is_none());
         assert!(window.find("properties-panel").visible());
         assert!(window.find("AnimationMotions").visible());
     })
@@ -641,13 +642,13 @@ fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppCont
         fn contains(node: &gpui_kit::component::dock::PanelState) -> bool {
             node.panel_name == "AnimationPhysics" || node.children.iter().any(contains)
         }
-        assert!(contains(&saved.layout.center));
+        assert!(contains(saved.layout.bottom_dock.as_ref().unwrap().panel()));
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn workspace_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
+fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
     use zipzi_editor_core::{CommandId, PanelKind};
     let harness = setup(cx);
     for workspace in [CommandId::ModelingWorkspace, CommandId::AnimationWorkspace] {
@@ -663,10 +664,7 @@ fn workspace_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) 
                 PanelKind::primary_viewport(harness.view.read(cx).editor.workspace()),
                 cx
             ));
-            window.click("workspace-layout-menu", cx);
-            window.render_frame(cx);
-            // Recovery remains reachable beside the appearance settings.
-            window.click("workspace-reset-layout", cx);
+            super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
         })
         .unwrap();
         cx.update_window(harness.window, |_, window, cx| {

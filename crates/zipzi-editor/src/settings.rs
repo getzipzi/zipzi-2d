@@ -1,3 +1,4 @@
+use crate::docking::LayoutPreset;
 use gpui_kit::{App, Global, KeybindingKeystroke, Keystroke, PlatformKeyboardMapper};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -64,6 +65,7 @@ pub struct Settings {
     pub recent_files: RecentFiles,
     pub language: Option<String>,
     pub workspace: WorkspaceKind,
+    pub(crate) layout_preset: Option<LayoutPreset>,
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
     pub object_colors: BTreeMap<crate::theme::ObjectColorKind, [u8; 3]>,
@@ -138,6 +140,13 @@ impl Settings {
                 WorkspaceKind::default()
             }
         };
+        let layout_preset = match store.read::<LayoutPreset>("layout-preset.json") {
+            Ok(preset) => preset,
+            Err(error) => {
+                notices.push(error.to_string());
+                None
+            }
+        };
         let appearance = match store.read::<AppearancePreference>("appearance.json") {
             Ok(preference) => preference.unwrap_or_default(),
             Err(error) => {
@@ -167,6 +176,7 @@ impl Settings {
             recent_files,
             language,
             workspace,
+            layout_preset,
             ui_scale: appearance.ui_scale,
             color_theme: appearance.color_theme,
             object_colors: appearance.object_colors,
@@ -241,6 +251,14 @@ impl Settings {
         self.store
             .write("workspace.json", &WorkspacePreference { workspace })?;
         self.workspace = workspace;
+        Ok(())
+    }
+
+    pub(crate) fn set_layout_preset(&mut self, preset: LayoutPreset) -> anyhow::Result<()> {
+        if self.layout_preset != Some(preset) {
+            self.store.write("layout-preset.json", &preset)?;
+            self.layout_preset = Some(preset);
+        }
         Ok(())
     }
 

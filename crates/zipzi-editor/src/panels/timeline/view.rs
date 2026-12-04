@@ -360,7 +360,7 @@ impl Render for Timeline {
         let mut left = div()
             .id("timeline-rows")
             .test_support()
-            .w(px(left_width))
+            .w_full()
             .h_full()
             .relative()
             .overflow_hidden()
@@ -519,6 +519,8 @@ impl Render for Timeline {
             .child(
                 div()
                     .w(px(left_width))
+                    .max_w(relative(0.42))
+                    .min_w_0()
                     .flex_shrink_0()
                     .flex()
                     .flex_col()

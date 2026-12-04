@@ -640,14 +640,20 @@ impl Render for DocumentPanel {
             .flex_col()
             .w_full();
         if matches!(self.kind, PanelKind::Skins | PanelKind::Constraints) {
-            body = body.children(self.skeletal_rows(
-                &doc.skeletal_document(),
-                &index,
-                document,
-                context.inspected.as_ref(),
-                disabled || dialog,
-                cx,
-            ));
+            body = body.children(
+                self.skeletal_rows(
+                    &doc.skeletal_document(),
+                    &index,
+                    document,
+                    state
+                        .editor
+                        .active_inspection()
+                        .and_then(|inspection| inspection.object())
+                        .as_ref(),
+                    disabled || dialog,
+                    cx,
+                ),
+            );
         } else if self.kind == PanelKind::Keyforms {
             body = body.h_full().child(self.keyforms(
                 index,
@@ -659,16 +665,38 @@ impl Render for DocumentPanel {
             ));
         } else if self.kind == PanelKind::DrawOrder {
             body = body.child(div().p_2().child(t!("editor.draw_order_direction")));
-            if let Some(frame) = state.editor.evaluated_frame() {
+            let modeling = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling;
+            let pose = if modeling {
+                state
+                    .editor
+                    .evaluated_frame()
+                    .map(|frame| (doc.skeletal_document(), frame))
+            } else {
+                state.animation_frame().map(|frame| {
+                    (
+                        frame.state.drawing_model.clone(),
+                        frame.state.drawable_frame.clone(),
+                    )
+                })
+            };
+            if let Some((model, frame)) = pose {
                 body = body.children(self.drawing_rows(
                     doc,
+                    &model,
                     &frame,
                     &index,
                     document,
-                    context.selection.as_ref(),
+                    if modeling {
+                        context.selection.as_ref()
+                    } else {
+                        state.editor.workspace_selection().first()
+                    },
+                    modeling,
                     disabled || dialog,
                     cx,
                 ));
+            } else if !modeling {
+                body = body.child(div().p_2().child(t!("workspace.no_presented_values")));
             }
         } else {
             if self.kind == PanelKind::Resources {

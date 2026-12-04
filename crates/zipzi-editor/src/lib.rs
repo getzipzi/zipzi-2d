@@ -404,6 +404,7 @@ impl EditorView {
     fn notify_animation(&self, cx: &mut Context<Self>) {
         self.notify_canvas(cx);
         if let Some(dock) = &self.dock {
+            dock.notify_displayed(&[zipzi_editor_core::PanelKind::DrawOrder], cx);
             // Timeline controls already show the pending motion values.
             let timeline_candidate = self.editor.timeline_edit().is_some()
                 && self

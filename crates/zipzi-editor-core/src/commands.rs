@@ -395,7 +395,8 @@ impl Editor {
             }
             Quit => true,
             Previous | Next => self.document_count() > 1,
-            ResetLayout | ResetShortcuts | ShowShortcuts => true,
+            ResetLayout | ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
+            ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs => target && !self.is_busy(),
             ExportRuntime | ExportCubism | ExportSpine | ExportPsd => {

@@ -308,10 +308,11 @@ impl Editor {
         {
             geometry = Arc::new(geometry.with_original_points(&session.document)?);
         }
+        let display = self.viewport_isolation_display(binding);
         let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
         if !uv_plane
             && let Some((isolated_scene, isolated_geometry)) =
-                presentation.isolation.project(&scene, &geometry)
+                presentation.isolation.project(&scene, &geometry, display)
         {
             scene = isolated_scene;
             geometry = isolated_geometry;

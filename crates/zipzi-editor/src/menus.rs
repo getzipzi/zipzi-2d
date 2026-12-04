@@ -460,7 +460,9 @@ impl EditorView {
             ),
             view_menu(item, theme::current(cx)),
             Menu::new(t!("menu.window")).items([
-                item(CommandId::ResetLayout),
+                item(CommandId::ApplySpineLayout),
+                item(CommandId::ApplyLive2dLayout),
+                MenuItem::separator(),
                 item(CommandId::AnimationTimeline),
                 MenuItem::separator(),
                 item(CommandId::Previous),

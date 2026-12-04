@@ -108,8 +108,6 @@ pub struct ViewportSurface {
         ) -> gpui_kit::component::menu::PopupMenu,
     >,
     pub(crate) toolbar: toolbar::ToolbarRegistry,
-    pub(super) show_transparency_grid: bool,
-    pub(super) show_origin_crosshair: bool,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     overlay_renderer: std::rc::Rc<std::cell::RefCell<CanvasOverlay>>,
     overlay_cache:
@@ -239,8 +237,6 @@ impl ViewportSurface {
                 object_menu: None,
                 focus,
                 toolbar,
-                show_transparency_grid: false,
-                show_origin_crosshair: true,
                 #[cfg(any(target_os = "macos", target_os = "windows"))]
                 overlay_renderer: Default::default(),
                 overlay_cache: Default::default(),
@@ -267,6 +263,13 @@ impl ViewportSurface {
             .viewport_binding(self.viewport)
             .filter(|binding| binding.kind == self.kind)
     }
+    fn display_options(&self, editor: &Editor) -> zipzi_editor_core::ViewportDisplayOptions {
+        editor
+            .active_id()
+            .and_then(|document| editor.viewport_state(document, self.viewport))
+            .map_or_else(Default::default, |state| state.display)
+    }
+
     pub(super) fn origin_crosshair_available(&self, owner: &EditorView) -> bool {
         if self.kind == zipzi_editor_core::ViewportKind::Animation {
             return owner.animation_frame_for(self.viewport).is_some();
@@ -361,7 +364,8 @@ impl Render for ViewportSurface {
             hand_tool,
             controls,
         } = (self.content)(state, self.viewport);
-        if !self.show_origin_crosshair {
+        let display = self.display_options(&state.editor);
+        if !display.origin_crosshair {
             overlay.origin_crosshair = None;
         }
         if benchmark::hide_mesh_edges() {
@@ -476,7 +480,7 @@ impl Render for ViewportSurface {
                     )
                 })
             })
-            .when(self.show_transparency_grid, |body| {
+            .when(display.transparency_grid, |body| {
                 body.child(background::transparency_grid(cx))
             })
             .children(image.map(|(image, metrics)| {

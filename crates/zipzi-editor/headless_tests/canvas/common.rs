@@ -95,6 +95,8 @@ pub(in crate::headless_tests) fn present_motion(
                 identity: content.identity,
                 viewport,
                 snapshot: content.snapshot,
+                drawing_model: content.model,
+                drawable_frame: content.scene.runtime_frame.clone(),
                 transform,
                 geometry: content.geometry,
             }),

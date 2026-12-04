@@ -325,6 +325,12 @@ impl EditorView {
                     cx.notify();
                 }
                 CommandId::ResetLayout => self.reset_layout(window, cx),
+                CommandId::ApplyLive2dLayout => {
+                    self.apply_layout_preset(crate::docking::LayoutPreset::Live2d, window, cx)
+                }
+                CommandId::ApplySpineLayout => {
+                    self.apply_layout_preset(crate::docking::LayoutPreset::Spine, window, cx)
+                }
                 CommandId::ResetShortcuts => match keybindings::reset(cx) {
                     Ok(()) => {
                         self.menu_state = Default::default();

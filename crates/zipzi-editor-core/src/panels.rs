@@ -1,68 +1,49 @@
-//! Workspace panel catalog shared by commands, menus, layout defaults and validation.
+//! Workspace panel catalog shared by commands, menus and layout validation.
 use crate::{CommandId, WorkspaceKind};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanelRegion {
-    Center,
-    Left,
-    Right,
-    Bottom,
-}
 
 pub struct PanelSpec {
     pub kind: PanelKind,
     pub name: &'static str,
     pub command: Option<CommandId>,
     pub workspace: Option<WorkspaceKind>,
-    pub region: PanelRegion,
-    pub group: usize,
-    pub default_visible: bool,
 }
 
 macro_rules! panels {
-    ($(($kind:ident, $command:expr, $workspace:expr, $region:ident, $group:expr, $visible:expr)),* $(,)?) => {
+    ($(($kind:ident, $command:expr, $workspace:expr)),* $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum PanelKind { $($kind),* }
         pub const PANELS: &[PanelSpec] = &[$(PanelSpec {
             kind: PanelKind::$kind, name: stringify!($kind), command: $command,
-            workspace: $workspace, region: PanelRegion::$region, group: $group,
-            default_visible: $visible,
+            workspace: $workspace,
         }),*];
     };
 }
 use CommandId as C;
 use WorkspaceKind::{Animation, Modeling};
 panels! {
-    (ModelingViewport, None, Some(Modeling), Center, 0, true),
-    (AnimationViewport, None, Some(Animation), Center, 0, true),
-    (PartsTree, Some(C::PartsTree), None, Left, 0, true),
-    (DrawOrder, Some(C::DrawOrder), Some(Modeling), Left, 0, true),
-    (Deformers, Some(C::Deformers), None, Left, 1, true),
-    (BoneTree, Some(C::BoneTree), None, Left, 1, true),
-    (Skins, Some(C::Skins), Some(Modeling), Left, 0, false),
-    (Constraints, Some(C::Constraints), Some(Modeling), Left, 0, false),
-    (Properties, Some(C::Properties), None, Right, 0, true),
-    (Relations, Some(C::Relations), Some(Modeling), Right, 0, true),
-    (Parameters, Some(C::Parameters), None, Right, 1, true),
-    (Keyforms, Some(C::Keyforms), Some(Modeling), Bottom, 0, false),
-    (BlendShapes, Some(C::BlendShapes), Some(Modeling), Right, 0, false),
-    (Glue, Some(C::Glue), Some(Modeling), Right, 0, false),
-    (Pose, Some(C::Pose), Some(Modeling), Right, 0, false),
-    (Resources, Some(C::Resources), Some(Modeling), Right, 0, false),
-    (AnimationMotions, Some(C::Motions), Some(Animation), Left, 0, true),
-    (AnimationTimeline, Some(C::AnimationTimeline), Some(Animation), Bottom, 0, true),
-    (AnimationExpressions, Some(C::Expressions), Some(Animation), Left, 1, true),
-    (AnimationPhysics, Some(C::Physics), Some(Animation), Left, 1, true),
-    (AnimationPose, Some(C::Pose), Some(Animation), Right, 1, false),
+    (ModelingViewport, None, Some(Modeling)),
+    (AnimationViewport, None, Some(Animation)),
+    (PartsTree, Some(C::PartsTree), None),
+    (DrawOrder, Some(C::DrawOrder), None),
+    (Deformers, Some(C::Deformers), None),
+    (BoneTree, Some(C::BoneTree), None),
+    (Skins, Some(C::Skins), Some(Modeling)),
+    (Constraints, Some(C::Constraints), None),
+    (Properties, Some(C::Properties), None),
+    (Relations, Some(C::Relations), Some(Modeling)),
+    (Parameters, Some(C::Parameters), None),
+    (Keyforms, Some(C::Keyforms), Some(Modeling)),
+    (BlendShapes, Some(C::BlendShapes), Some(Modeling)),
+    (Glue, Some(C::Glue), Some(Modeling)),
+    (Pose, Some(C::Pose), Some(Modeling)),
+    (Resources, Some(C::Resources), Some(Modeling)),
+    (AnimationMotions, Some(C::Motions), Some(Animation)),
+    (AnimationTimeline, Some(C::AnimationTimeline), Some(Animation)),
+    (AnimationExpressions, Some(C::Expressions), Some(Animation)),
+    (AnimationPhysics, Some(C::Physics), Some(Animation)),
+    (AnimationPose, Some(C::Pose), Some(Animation)),
 }
 impl PanelSpec {
-    pub fn region_in(&self, workspace: WorkspaceKind) -> PanelRegion {
-        if workspace == WorkspaceKind::Animation && self.kind == PanelKind::Parameters {
-            PanelRegion::Left
-        } else {
-            self.region
-        }
-    }
     pub fn available(&self, workspace: WorkspaceKind) -> bool {
         self.workspace.is_none_or(|kind| kind == workspace)
     }

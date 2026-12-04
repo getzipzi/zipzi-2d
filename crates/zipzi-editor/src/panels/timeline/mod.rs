@@ -43,7 +43,7 @@ use zipzi_editor_core::{
 const ROW: f32 = 24.;
 const LEFT: f32 = 248.;
 const RULER: f32 = 32.;
-const COMPACT_WIDTH: f32 = 900.;
+const COMPACT_WIDTH: f32 = 780.;
 const COMPACT_LEFT: f32 = 160.;
 
 pub struct Timeline {

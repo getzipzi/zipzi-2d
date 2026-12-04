@@ -677,15 +677,19 @@ fn shared_header_preserves_control_focus_without_an_implicit_timeline_target(
     let harness = animation(cx);
     cx.update_window(harness.window, |_, window, cx| {
         window.blur(cx);
-        let mut found = false;
-        for _ in 0..64 {
+        let mut visited = Vec::new();
+        let found = loop {
             window.focus_next(cx);
             window.render_frame(cx);
             if window.find("animation-preview-loop").focused() == Some(true) {
-                found = true;
-                break;
+                break true;
             }
-        }
+            let focus = window.focused(cx);
+            if visited.contains(&focus) {
+                break false;
+            }
+            visited.push(focus);
+        };
         assert!(
             found,
             "transport remains reachable by keyboard in the shared header"

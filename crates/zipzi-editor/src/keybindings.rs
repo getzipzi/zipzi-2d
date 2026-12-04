@@ -89,6 +89,8 @@ pub(super) fn show(window: &mut Window, cx: &mut App) {
     let settings = cx.global::<settings::Settings>();
     let list = COMMANDS
         .iter()
+        // Keep existing shortcut files with layout.reset readable.
+        .filter(|spec| spec.id != zipzi_editor_core::CommandId::ResetLayout)
         .map(|spec| {
             format!(
                 "{}  {}",

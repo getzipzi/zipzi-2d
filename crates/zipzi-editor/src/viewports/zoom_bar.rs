@@ -39,6 +39,7 @@ pub(super) fn state(
     canvas: &super::ViewportSurface,
     modal: bool,
 ) -> HeaderState {
+    let display = canvas.display_options(&owner.editor);
     HeaderState {
         isolation: super::isolation::state(owner, canvas, modal),
         preview: if canvas.kind == ViewportKind::Animation {
@@ -64,7 +65,7 @@ pub(super) fn state(
                     zipzi_editor_core::CommandSource::Toolbar,
                 ))
         }),
-        show_transparency_grid: canvas.show_transparency_grid,
+        show_transparency_grid: display.transparency_grid,
         show_warp_deformers: canvas
             .binding(&owner.editor)
             .is_some_and(|b| owner.editor.regular_deformers_visible(b, ControlKind::Warp)),
@@ -74,10 +75,11 @@ pub(super) fn state(
                 .regular_deformers_visible(b, ControlKind::Rotation)
         }),
         deformers_enabled: !modal && canvas.binding(&owner.editor).is_some(),
-        background_enabled: !modal,
-        show_origin_crosshair: canvas.show_origin_crosshair
+        background_enabled: !modal && canvas.binding(&owner.editor).is_some(),
+        show_origin_crosshair: display.origin_crosshair && canvas.origin_crosshair_available(owner),
+        origin_crosshair_enabled: !modal
+            && canvas.binding(&owner.editor).is_some()
             && canvas.origin_crosshair_available(owner),
-        origin_crosshair_enabled: !modal && canvas.origin_crosshair_available(owner),
     }
 }
 
@@ -211,6 +213,40 @@ fn deformer_toggle(
         })
 }
 
+fn toggle_display(
+    canvas: &Entity<super::ViewportSurface>,
+    window: &mut Window,
+    cx: &mut App,
+    crosshair: bool,
+) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let surface = canvas.read(cx);
+    let Some(owner) = surface.owner.upgrade() else {
+        return;
+    };
+    let state = owner.read(cx);
+    if state.modal || (crosshair && !surface.origin_crosshair_available(state)) {
+        return;
+    }
+    let Some(binding) = surface.binding(&state.editor) else {
+        return;
+    };
+    let mut display = surface.display_options(&state.editor);
+    if crosshair {
+        display.origin_crosshair = !display.origin_crosshair;
+    } else {
+        display.transparency_grid = !display.transparency_grid;
+    }
+    let focus = surface.focus.clone();
+    window.focus(&focus, cx);
+    owner.update(cx, |owner, _| {
+        owner.editor.set_viewport_display(binding, display)
+    });
+    canvas.update(cx, |_, cx| cx.notify());
+}
+
 /// Background and navigation controls belong to this viewport's title bar.
 #[derive(gpui_kit::IntoElement)]
 pub(super) struct CanvasZoomBar {
@@ -302,23 +338,7 @@ impl RenderOnce for CanvasZoomBar {
                     .tooltip(t!("dock.transparency_grid"))
                     .disabled(!header.background_enabled)
                     .on_click(move |_, window, cx| {
-                        if window.has_active_dialog(cx) {
-                            return;
-                        }
-                        let surface = background_canvas.read(cx);
-                        if surface
-                            .owner
-                            .upgrade()
-                            .is_none_or(|owner| owner.read(cx).modal)
-                        {
-                            return;
-                        }
-                        let focus = surface.focus.clone();
-                        window.focus(&focus, cx);
-                        background_canvas.update(cx, |surface, cx| {
-                            surface.show_transparency_grid = !surface.show_transparency_grid;
-                            cx.notify();
-                        });
+                        toggle_display(&background_canvas, window, cx, false);
                     }),
                     compact::header_button(compact::toggle(
                         Button::new("btn_origin_crosshair"),
@@ -332,22 +352,7 @@ impl RenderOnce for CanvasZoomBar {
                     .tooltip(t!("dock.origin_crosshair"))
                     .disabled(!header.origin_crosshair_enabled)
                     .on_click(move |_, window, cx| {
-                        if window.has_active_dialog(cx) {
-                            return;
-                        }
-                        let surface = origin_canvas.read(cx);
-                        if surface.owner.upgrade().is_none_or(|owner| {
-                            let owner = owner.read(cx);
-                            owner.modal || !surface.origin_crosshair_available(owner)
-                        }) {
-                            return;
-                        }
-                        let focus = surface.focus.clone();
-                        window.focus(&focus, cx);
-                        origin_canvas.update(cx, |surface, cx| {
-                            surface.show_origin_crosshair = !surface.show_origin_crosshair;
-                            cx.notify();
-                        });
+                        toggle_display(&origin_canvas, window, cx, true);
                     }),
                 ],
             )))

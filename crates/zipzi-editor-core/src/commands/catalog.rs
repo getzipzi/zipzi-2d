@@ -250,6 +250,10 @@ pub enum CommandId {
     Properties,
     #[serde(rename = "layout.reset")]
     ResetLayout,
+    #[serde(rename = "layout.apply-live2d")]
+    ApplyLive2dLayout,
+    #[serde(rename = "layout.apply-spine")]
+    ApplySpineLayout,
     #[serde(rename = "shortcuts.reset")]
     ResetShortcuts,
     #[serde(rename = "shortcuts.show")]
@@ -766,6 +770,20 @@ specs![
     (Pose, "editor.pose", Window, false, []),
     (Resources, "editor.resources", Window, false, []),
     (ResetLayout, "menu.reset_layout", Window, false, []),
+    (
+        ApplyLive2dLayout,
+        "menu.apply_live2d_layout",
+        Window,
+        false,
+        []
+    ),
+    (
+        ApplySpineLayout,
+        "menu.apply_spine_layout",
+        Window,
+        false,
+        []
+    ),
     (ResetShortcuts, "menu.reset_shortcuts", Window, false, []),
     (ShowShortcuts, "menu.shortcuts", Window, false, []),
 ];

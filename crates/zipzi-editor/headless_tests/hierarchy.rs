@@ -629,7 +629,7 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
         let columns = &layout.center.children;
         assert_eq!(columns.len(), 3);
         assert_eq!(
-            columns[0].children[0]
+            columns[0].children[1]
                 .children
                 .iter()
                 .map(|p| p.panel_name.as_str())
@@ -637,12 +637,12 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
             ["PartsTree", "DrawOrder"]
         );
         assert_eq!(
-            columns[0].children[1]
+            columns[0].children[0]
                 .children
                 .iter()
                 .map(|panel| panel.panel_name.as_str())
                 .collect::<Vec<_>>(),
-            ["Deformers", "BoneTree"]
+            ["Deformers"]
         );
         assert_eq!(columns[1].children[0].panel_name, "ModelingViewport");
         assert_eq!(

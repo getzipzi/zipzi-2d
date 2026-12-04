@@ -348,19 +348,19 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        super::animation::click_expression(window, 0, cx);
+        click_expression(&harness, window, 0, cx);
         assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
         window.render_frame(cx);
         window.click("animation-play-pause", cx);
         harness
             .view
             .update(cx, |view, _| view.editor.advance_animation_clock(0.5));
-        super::animation::click_expression(window, 2, cx);
+        click_expression(&harness, window, 2, cx);
         let animation = harness.view.read(cx).editor.animation().unwrap();
         assert!(animation.playing);
         assert_eq!(animation.expressions[1].time, 0.5);
         window.render_frame(cx);
-        super::animation::click_expression(window, 2, cx);
+        click_expression(&harness, window, 2, cx);
         assert_eq!(
             harness
                 .view
@@ -380,8 +380,14 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
         assert!(animation.expression.is_none());
         assert!(animation.expressions.is_empty());
         window.render_frame(cx);
+        show_resource_panel(
+            &harness,
+            zipzi_editor_core::PanelKind::AnimationMotions,
+            window,
+            cx,
+        );
         window.click(("animation-motion", 0usize), cx);
-        super::animation::click_expression(window, 0, cx);
+        click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
         window.click("animation-preview-effects", cx);
         window.render_frame(cx);
@@ -417,7 +423,7 @@ fn expression_row_keeps_interactive_preview_running(cx: &mut TestAppContext) {
         window
             .within("canvas-zoom-toolbar")
             .click("physics-cursor-preview", cx);
-        click_expression(window, 0, cx);
+        click_expression(&harness, window, 0, cx);
         let editor = &harness.view.read(cx).editor;
         assert!(editor.cursor_physics_active());
         let preview = editor.animation().unwrap();
@@ -443,7 +449,7 @@ fn ruler_press_pauses_immediately_and_scrubbing_preserves_nonloop_triggers(
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
-        super::animation::click_expression(window, 0, cx);
+        click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
         window.click("animation-play-pause", cx);
         window.render_frame(cx);
@@ -562,13 +568,13 @@ fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut Te
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 2usize), cx);
-        super::animation::click_expression(window, 0, cx);
+        click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
         window.click("animation-play-pause", cx);
         harness
             .view
             .update(cx, |view, _| view.editor.advance_animation_clock(5.));
-        super::animation::click_expression(window, 1, cx);
+        click_expression(&harness, window, 1, cx);
         assert_eq!(
             harness
                 .view
@@ -760,12 +766,18 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
                 .len(),
             5
         );
+        show_resource_panel(
+            &harness,
+            zipzi_editor_core::PanelKind::AnimationExpressions,
+            window,
+            cx,
+        );
         assert!(
             window
                 .find(("animation-expression-warning", 3usize))
                 .visible()
         );
-        super::animation::click_expression(window, 3, cx);
+        click_expression(&harness, window, 3, cx);
         harness.view.update(cx, |view, _| {
             let id = &view
                 .editor
@@ -780,6 +792,12 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
             );
             assert!(view.edit_error.is_none());
         });
+        show_resource_panel(
+            &harness,
+            zipzi_editor_core::PanelKind::AnimationMotions,
+            window,
+            cx,
+        );
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -996,12 +1014,33 @@ pub(super) fn toggle_preview_effect(
     window.render_frame(cx);
 }
 
+pub(super) fn show_resource_panel(
+    harness: &super::Harness,
+    panel: zipzi_editor_core::PanelKind,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
+    harness.view.update(cx, |view, cx| {
+        let dock = view.dock.as_ref().unwrap();
+        if !dock.displayed(panel, cx) {
+            dock.show(panel, None, window, cx);
+        }
+    });
+    window.render_frame(cx);
+}
+
 pub(super) fn click_expression(
+    harness: &super::Harness,
     window: &mut gpui_kit::Window,
     index: usize,
     cx: &mut gpui_kit::App,
 ) {
-    window.render_frame(cx);
+    show_resource_panel(
+        harness,
+        zipzi_editor_core::PanelKind::AnimationExpressions,
+        window,
+        cx,
+    );
     let row = window.find(("animation-expression", index)).bounds();
     let viewport = window.find("animation-expression-list").bounds();
     window.scroll(

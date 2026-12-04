@@ -33,6 +33,10 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
+            use gpui_kit::component::dock::DockPlacement;
+            view.dock.as_ref().unwrap().area.update(cx, |area, cx| {
+                area.set_dock_size(DockPlacement::Bottom, px(320.), window, cx);
+            });
             let document = view.editor.active_id().unwrap();
             let projection = view.editor.timeline_projection().unwrap();
             let track = projection.tracks.values().next().unwrap();

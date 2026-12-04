@@ -3,7 +3,7 @@ use gpui_kit::component::dock::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::{rc::Rc, sync::Arc};
-use zipzi_editor_core::{PANELS, PanelKind, PanelRegion, WorkspaceKind};
+use zipzi_editor_core::{PANELS, PanelKind, WorkspaceKind};
 
 pub(super) mod add_panel;
 pub(crate) mod header;
@@ -14,6 +14,7 @@ mod registry;
 mod skin;
 mod viewports;
 mod workspace;
+pub(crate) use layout::LayoutPreset;
 pub use layout::{LayoutConfig, validate_layout};
 use layout::{layout_file, layout_version, timeline_height};
 use persistence::LayoutWriter;
@@ -49,6 +50,7 @@ pub struct DockWorkspace {
     >,
     panels: Rc<PanelViews>,
     pub last_valid: DockAreaState,
+    pub(crate) preset: LayoutPreset,
     pending_layout_measurement: bool,
     workspace: WorkspaceKind,
     layouts: HashMap<WorkspaceKind, DockAreaState>,
@@ -191,36 +193,93 @@ impl DockWorkspace {
 
     fn default_target(&self, kind: PanelKind, cx: &App) -> InsertTarget {
         let area = self.area.read(cx);
-        let spec = kind.spec();
-        for peer in PANELS.iter().filter(|peer| {
-            peer.kind != kind
-                && peer.available(self.workspace)
-                && peer.region_in(self.workspace) == spec.region_in(self.workspace)
-                && peer.group == spec.group
-        }) {
-            let id = self.panels[&peer.kind].panel_id(cx);
-            if let Some(node) = REGIONS
-                .iter()
-                .find_map(|region| area.layout(*region)?.find_panel_node(id))
+        use PanelKind::*;
+        use gpui_kit::base::Placement;
+
+        // The panel menu can reopen a panel near related tools in any saved layout.
+        let animation_hierarchy = self.preset.animation_hierarchy();
+        let live2d_animation =
+            self.workspace == WorkspaceKind::Animation && self.preset == LayoutPreset::Live2d;
+        let (peers, anchor, placement): (&[_], _, _) = match kind {
+            kind if self.workspace == WorkspaceKind::Animation
+                && animation_hierarchy.contains(&kind) =>
             {
-                return InsertTarget::Tabs {
-                    node,
-                    ix: None,
-                    activate: true,
-                };
+                (
+                    &animation_hierarchy,
+                    live2d_animation.then_some(Parameters),
+                    Placement::Top,
+                )
             }
+            Parameters if live2d_animation => (
+                &[],
+                animation_hierarchy
+                    .into_iter()
+                    .find(|kind| self.contains(*kind, cx)),
+                Placement::Bottom,
+            ),
+            PartsTree | DrawOrder | Skins => (
+                &[PartsTree, DrawOrder, Skins],
+                [Deformers, BoneTree]
+                    .into_iter()
+                    .find(|kind| self.contains(*kind, cx)),
+                Placement::Bottom,
+            ),
+            Deformers | BoneTree => (&[Deformers, BoneTree], Some(PartsTree), Placement::Top),
+            AnimationMotions | AnimationExpressions | AnimationPhysics => (
+                &[AnimationMotions, AnimationExpressions, AnimationPhysics],
+                Some(AnimationTimeline),
+                Placement::Left,
+            ),
+            AnimationTimeline => (
+                &[],
+                [AnimationMotions, AnimationExpressions, AnimationPhysics]
+                    .into_iter()
+                    .find(|kind| self.contains(*kind, cx)),
+                Placement::Right,
+            ),
+            Parameters | Constraints | AnimationPose => (
+                &[Parameters, Constraints, AnimationPose],
+                Some(Properties),
+                Placement::Bottom,
+            ),
+            Keyforms => (&[], None, Placement::Bottom),
+            _ => (
+                &[Properties, Relations, BlendShapes, Glue, Pose, Resources],
+                None,
+                Placement::Right,
+            ),
+        };
+        let panel_node = |kind| {
+            let id = self.panels[&kind].panel_id(cx);
+            REGIONS
+                .into_iter()
+                .find_map(|region| area.layout(region)?.find_panel_node(id))
+        };
+        if let Some(node) = peers
+            .iter()
+            .filter(|&&peer| peer != kind)
+            .find_map(|&peer| panel_node(peer))
+        {
+            return InsertTarget::Tabs {
+                node,
+                ix: None,
+                activate: true,
+            };
         }
-        let canvas = self.viewport_panel_id();
-        let node = REGIONS
-            .into_iter()
-            .find_map(|region| area.layout(region)?.find_panel_node(canvas))
-            .expect("workspace contains a canvas");
+        if let Some(node) = anchor.and_then(panel_node) {
+            return InsertTarget::Split {
+                node,
+                placement,
+                size: None,
+            };
+        }
         InsertTarget::Split {
-            node,
-            placement: match spec.region_in(self.workspace) {
-                PanelRegion::Left => gpui_kit::base::Placement::Left,
-                PanelRegion::Bottom => gpui_kit::base::Placement::Bottom,
-                _ => gpui_kit::base::Placement::Right,
+            node: self.canvas_node(cx).expect("workspace contains a canvas"),
+            placement: match kind {
+                PartsTree | DrawOrder | Deformers | BoneTree => Placement::Left,
+                Parameters if live2d_animation => Placement::Left,
+                Parameters | Constraints | AnimationPose => Placement::Right,
+                _ => placement,
             },
             size: Some(px(240.)),
         }
@@ -239,12 +298,35 @@ impl DockWorkspace {
         }
         let panel = self.panels[&kind].clone();
         let id = panel.panel_id(cx);
-        if kind == PanelKind::AnimationTimeline && target.is_none() && !self.contains(kind, cx) {
+        let animation_bottom = matches!(
+            kind,
+            PanelKind::AnimationTimeline
+                | PanelKind::AnimationMotions
+                | PanelKind::AnimationExpressions
+                | PanelKind::AnimationPhysics
+        );
+        if animation_bottom
+            && target.is_none()
+            && !self.contains(kind, cx)
+            && [
+                PanelKind::AnimationTimeline,
+                PanelKind::AnimationMotions,
+                PanelKind::AnimationExpressions,
+                PanelKind::AnimationPhysics,
+            ]
+            .iter()
+            .all(|kind| !self.contains(*kind, cx))
+        {
             self.area.update(cx, |area, cx| {
                 let new_dock = !area.has_dock(DockPlacement::Bottom);
                 area.add_panel_view(panel, DockPlacement::Bottom, None, window, cx);
                 if new_dock {
-                    area.set_dock_size(DockPlacement::Bottom, timeline_height(window), window, cx);
+                    area.set_dock_size(
+                        DockPlacement::Bottom,
+                        timeline_height(window.viewport_size().height),
+                        window,
+                        cx,
+                    );
                 }
                 if !area.is_dock_open(DockPlacement::Bottom) {
                     area.toggle_dock(DockPlacement::Bottom, window, cx);

@@ -31,6 +31,20 @@ impl Editor {
             })
             .flatten()
     }
+    pub fn set_viewport_display(
+        &mut self,
+        binding: crate::ViewportBinding,
+        display: crate::ViewportDisplayOptions,
+    ) {
+        if self.viewport_binding_valid(binding) {
+            self.active_session_mut()
+                .unwrap()
+                .views
+                .entry(binding.viewport)
+                .or_default()
+                .display = display;
+        }
+    }
     pub fn ensure_viewport_navigable(&self, binding: crate::ViewportBinding) -> Result<()> {
         ensure!(
             self.viewport_binding_valid(binding),

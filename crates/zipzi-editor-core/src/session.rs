@@ -115,13 +115,18 @@ impl DocumentSession {
         Ok(())
     }
     pub(crate) fn view_state(&self, viewport: ViewportId) -> ViewportState {
+        let state = self.views[&viewport];
         if self.modeling.tools.manual_uv_plane(viewport) {
-            if let Some(v) = &self.manual_view {
-                return v.3;
-            }
-            return ViewportState::default();
+            return ViewportState {
+                display: state.display,
+                isolation_display: state.isolation_display,
+                ..self
+                    .manual_view
+                    .as_ref()
+                    .map_or_else(ViewportState::default, |view| view.3)
+            };
         }
-        self.views[&viewport]
+        state
     }
     pub(crate) fn view_state_mut(&mut self, viewport: ViewportId) -> &mut ViewportState {
         if self.modeling.tools.manual_uv_plane(viewport) {

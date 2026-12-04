@@ -1,9 +1,26 @@
 //! Navigation belongs to a document and a runtime viewport, never a layout slot.
 use crate::{MAX_ZOOM, MIN_ZOOM, ViewState, ViewportMetrics, ViewportPoint};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportDisplayOptions {
+    pub transparency_grid: bool,
+    pub origin_crosshair: bool,
+}
+
+impl Default for ViewportDisplayOptions {
+    fn default() -> Self {
+        Self {
+            transparency_grid: false,
+            origin_crosshair: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewportState {
     pub view: ViewState,
+    pub display: ViewportDisplayOptions,
+    pub(crate) isolation_display: crate::IsolationDisplay,
     /// Pending one-time fit for this document/viewport's first visible frame.
     pub default_fit: bool,
     pub revision: u64,
@@ -12,6 +29,8 @@ impl Default for ViewportState {
     fn default() -> Self {
         Self {
             view: ViewState::default(),
+            display: ViewportDisplayOptions::default(),
+            isolation_display: crate::IsolationDisplay::default(),
             default_fit: true,
             revision: 1,
         }

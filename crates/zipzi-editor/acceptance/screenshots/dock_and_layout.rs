@@ -74,9 +74,9 @@ pub(crate) fn compact_popup_screenshots(directory: &std::path::Path) -> anyhow::
             })?;
             harness.capture()?;
             harness.cx.update_window(harness.window, |_, window, cx| {
-                window.click("parameters-create", cx);
-                window.render_frame(cx);
-                window.within("popup-menu").click(0usize, cx);
+                harness.view.update(cx, |view, cx| {
+                    view.run_command(zipzi_editor_core::CommandId::CreateParameter, window, cx);
+                });
             })?;
             harness.capture()?;
             for (id, suffix) in [
@@ -413,5 +413,131 @@ pub(crate) fn dock_screenshots(directory: &std::path::Path) -> anyhow::Result<()
         "dock-canvas-group-zh-light.png",
     )?;
     i18n::activate(Some("en"));
+    Ok(())
+}
+
+pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
+    use zipzi_editor_core::{CommandId, Document, ObjectKind, PanelKind};
+
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local");
+    for (name, apply, path) in [
+        (
+            "live2d",
+            CommandId::ApplyLive2dLayout,
+            assets.join("mao/runtime/mao_pro.model3.json"),
+        ),
+        (
+            "spine",
+            CommandId::ApplySpineLayout,
+            assets.join("spine-evaluation/two-bone-ik/weixi_4.skel"),
+        ),
+    ] {
+        for (width, height) in [(1440., 900.), (1100., 740.)] {
+            let (document, _) = if apply == CommandId::ApplyLive2dLayout {
+                Document::import_model3(&path)?
+            } else {
+                Document::import_spine(&path)?
+            };
+            let mut harness = Harness::with_size(width, height)?;
+            harness.cx.update_window(harness.window, |_, window, cx| {
+                harness.view.update(cx, |view, cx| -> anyhow::Result<()> {
+                    view.replace_editor(Editor::from_document(document), cx);
+                    view.refresh_document(window, cx);
+                    view.run_command(apply, window, cx);
+                    let document = view.editor.document().unwrap();
+                    let kind = if apply == CommandId::ApplyLive2dLayout {
+                        ObjectKind::Mesh
+                    } else {
+                        ObjectKind::RigConstraint
+                    };
+                    if let Some(object) = document
+                        .object_index()
+                        .objects
+                        .iter()
+                        .find(|object| object.reference.kind == kind)
+                    {
+                        view.editor.inspect_authoring_object(
+                            view.editor.active_id().unwrap(),
+                            object.reference.clone(),
+                        )?;
+                    }
+                    view.redraw(cx);
+                    Ok(())
+                })
+            })??;
+            harness.capture()?;
+            harness.cx.update_window(harness.window, |_, window, cx| {
+                harness.view.update(cx, |view, cx| {
+                    view.run_command(CommandId::FitView, window, cx)
+                });
+            })?;
+            save(
+                &harness.capture()?,
+                directory,
+                &format!("workspace-{name}-modeling-{width}x{height}.png"),
+            )?;
+
+            harness.cx.update_window(harness.window, |_, window, cx| {
+                harness.view.update(cx, |view, cx| -> anyhow::Result<()> {
+                    view.run_command(CommandId::AnimationWorkspace, window, cx);
+                    let id = view.editor.active_id().unwrap();
+                    if let Some(motion) = view.editor.document().unwrap().motion_resources().first()
+                    {
+                        view.editor.select_motion(id, motion.selection.clone())?;
+                    }
+                    view.redraw(cx);
+                    Ok(())
+                })
+            })??;
+            harness.capture()?;
+            harness.cx.update_window(harness.window, |_, window, cx| {
+                harness.view.update(cx, |view, cx| {
+                    view.run_command(CommandId::FitView, window, cx)
+                });
+                window.render_frame(cx);
+                let view = harness.view.read(cx);
+                let dock = view.dock.as_ref().unwrap();
+                let canvas = window.find("canvas-body").bounds();
+                let timeline = window.find("animation-timeline").bounds();
+                let motions = window.find("AnimationMotions").bounds();
+                anyhow::ensure!(
+                    canvas.bottom() <= timeline.top()
+                        && motions.right() <= timeline.left()
+                        && (motions.top() - timeline.top()).abs() < px(12.),
+                    "Canvas {canvas:?}, Timeline {timeline:?}, Motions {motions:?}",
+                );
+                anyhow::ensure!(
+                    dock.displayed(PanelKind::Properties, cx)
+                        && dock.displayed(PanelKind::AnimationMotions, cx)
+                );
+                anyhow::ensure!(
+                    (motions.size.width - px(width * 0.16)).abs() < px(12.),
+                    "Motions width {:?} at window width {width}",
+                    motions.size.width,
+                );
+                let collapse = window.find("dock-toggle-Bottom").bounds();
+                anyhow::ensure!((timeline.right() - collapse.right()).abs() < px(12.));
+                if apply == CommandId::ApplyLive2dLayout {
+                    let deformer = window.find("deformer-tree-panel").bounds();
+                    let parameters = window.find("parameters-panel").bounds();
+                    anyhow::ensure!(
+                        deformer.bottom() <= parameters.top()
+                            && deformer.left() == parameters.left()
+                            && deformer.right() == parameters.right()
+                            && parameters.right() <= canvas.left(),
+                        "Deformer Tree {deformer:?}, Parameters {parameters:?}, canvas {canvas:?}"
+                    );
+                } else {
+                    anyhow::ensure!(dock.displayed(PanelKind::BoneTree, cx));
+                }
+                Ok::<_, anyhow::Error>(())
+            })??;
+            save(
+                &harness.capture()?,
+                directory,
+                &format!("workspace-{name}-animation-{width}x{height}.png"),
+            )?;
+        }
+    }
     Ok(())
 }

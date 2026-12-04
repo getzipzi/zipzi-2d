@@ -17,109 +17,191 @@ pub(super) fn layout_file(workspace: WorkspaceKind) -> &'static str {
 pub(super) fn layout_version(workspace: WorkspaceKind) -> usize {
     match workspace {
         WorkspaceKind::Modeling => 5,
-        // Three columns above a full-width timeline.
+        // Compatible with previously saved Animation dock trees.
         WorkspaceKind::Animation => 11,
     }
 }
 
-pub(super) fn timeline_height(window: &Window) -> Pixels {
-    ((window.viewport_size().height - px(98.)).max(px(0.)) * 0.44).clamp(px(180.), px(320.))
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LayoutPreset {
+    #[default]
+    Live2d,
+    Spine,
+}
+
+impl LayoutPreset {
+    fn hierarchy_panel(self) -> PanelKind {
+        match self {
+            Self::Live2d => PanelKind::Deformers,
+            Self::Spine => PanelKind::BoneTree,
+        }
+    }
+
+    pub(super) fn animation_hierarchy(self) -> [PanelKind; 3] {
+        [
+            self.hierarchy_panel(),
+            PanelKind::PartsTree,
+            PanelKind::DrawOrder,
+        ]
+    }
+}
+
+pub(super) fn timeline_height(viewport_height: Pixels) -> Pixels {
+    content_height(viewport_height) * 0.35
+}
+
+fn content_height(height: Pixels) -> Pixels {
+    // Document tabs (34), workspace toolbar (40), status (24).
+    (height - px(98.)).max(px(0.))
+}
+
+fn default_layout(
+    preset: LayoutPreset,
+    workspace: WorkspaceKind,
+    viewport: Size<Pixels>,
+) -> DockAreaState {
+    use PanelKind::*;
+    use WorkspaceKind::*;
+
+    // The first tab in each group is active.
+    let animation = workspace == Animation;
+    let spine = preset == LayoutPreset::Spine;
+    let live2d_animation = animation && !spine;
+    let properties: &[_] = if animation {
+        &[Properties]
+    } else {
+        &[Properties, Relations]
+    };
+    let controls: &[_] = match (preset, workspace) {
+        (LayoutPreset::Live2d, Modeling) => &[Parameters],
+        (_, Animation) => &[],
+        (LayoutPreset::Spine, Modeling) => &[Constraints],
+    };
+    let resources: &[_] = if spine {
+        &[AnimationMotions]
+    } else {
+        &[AnimationMotions, AnimationExpressions, AnimationPhysics]
+    };
+    let height = content_height(viewport.height);
+    let timeline = timeline_height(viewport.height);
+    let height = if animation { height - timeline } else { height };
+    let left = viewport.width * 0.22;
+    let resource_width = viewport.width * 0.16;
+    // Keep room for the inspector's table actions on laptop-sized windows.
+    let right = if live2d_animation {
+        (viewport.width * 0.23)
+            .max(px(304.))
+            .min(viewport.width * 0.28)
+    } else {
+        (viewport.width * 0.25)
+            .max(px(320.))
+            .min(viewport.width * 0.31)
+    };
+
+    fn tabs(kinds: &[PanelKind]) -> PanelState {
+        PanelState {
+            panel_name: "TabPanel".into(),
+            children: kinds
+                .iter()
+                .map(|kind| PanelState::new(kind.name()))
+                .collect(),
+            info: PanelInfo::tabs(0),
+        }
+    }
+
+    fn split(axis: Axis, sizes: Vec<Pixels>, children: Vec<PanelState>) -> PanelState {
+        PanelState {
+            panel_name: "StackPanel".into(),
+            children,
+            info: PanelInfo::stack(sizes, axis),
+        }
+    }
+
+    let column = |top: &[PanelKind], bottom: &[PanelKind]| {
+        if bottom.is_empty() {
+            tabs(top)
+        } else {
+            let top_height = height * 0.512;
+            split(
+                Axis::Vertical,
+                vec![top_height, height - top_height],
+                vec![tabs(top), tabs(bottom)],
+            )
+        }
+    };
+
+    let hierarchy = match (preset, workspace) {
+        (LayoutPreset::Live2d, Animation) => column(&preset.animation_hierarchy(), &[Parameters]),
+        (LayoutPreset::Spine, Animation) => tabs(&preset.animation_hierarchy()),
+        (_, Modeling) => column(&[preset.hierarchy_panel()], &[PartsTree, DrawOrder]),
+    };
+
+    DockAreaState {
+        version: Some(layout_version(workspace)),
+        center: split(
+            Axis::Horizontal,
+            vec![left, viewport.width - left - right, right],
+            vec![
+                hierarchy,
+                tabs(&[PanelKind::primary_viewport(workspace)]),
+                column(properties, controls),
+            ],
+        ),
+        bottom_dock: animation.then(|| {
+            DockState::new(
+                split(
+                    Axis::Horizontal,
+                    vec![resource_width, viewport.width - resource_width],
+                    vec![tabs(resources), tabs(&[AnimationTimeline])],
+                ),
+                DockPlacement::Bottom,
+                timeline,
+                true,
+            )
+        }),
+        ..Default::default()
+    }
 }
 
 impl DockWorkspace {
-    pub fn reset(&mut self, window: &mut Window, cx: &mut App) {
-        let animation = self.workspace == WorkspaceKind::Animation;
-        let viewport = window.viewport_size();
-        // Window chrome: document tabs (34), workspace toolbar (40), status (24).
-        let content_height = (viewport.height - px(98.)).max(px(0.));
-        let content_height = if animation {
-            (content_height - timeline_height(window)).max(px(0.))
-        } else {
-            content_height
-        };
-        let column = |region, cx: &App| {
-            let mut groups = std::collections::BTreeMap::<usize, DockLayout>::new();
-            let mut specs: Vec<_> = PANELS
-                .iter()
-                .filter(|spec| {
-                    spec.available(self.workspace)
-                        && spec.default_visible
-                        && spec.region_in(self.workspace) == region
-                })
-                .collect();
-            specs.sort_by_key(|spec| {
-                (
-                    spec.group,
-                    animation
-                        && !matches!(
-                            spec.kind,
-                            PanelKind::Properties
-                                | PanelKind::AnimationMotions
-                                | PanelKind::AnimationExpressions
-                        ),
-                )
-            });
-            for spec in specs {
-                let group = groups
-                    .remove(&spec.group)
-                    .unwrap_or_else(DockLayout::tabs)
-                    .panel_view(self.panels[&spec.kind].clone(), cx);
-                groups.insert(spec.group, group);
-            }
-            if groups.len() == 1 {
-                groups.into_values().next().unwrap()
+    pub(super) fn reset(&mut self, preset: LayoutPreset, window: &mut Window, cx: &mut App) {
+        let layout = default_layout(preset, self.workspace, window.viewport_size());
+        self.load(layout, window, cx).expect("valid preset layout");
+    }
+
+    pub(super) fn apply_preset(
+        &mut self,
+        preset: LayoutPreset,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
+        self.preset = preset;
+        self.pending_layout_measurement = true;
+        self.layout_epoch += 1;
+        self.reset(preset, window, cx);
+        for workspace in WorkspaceKind::ALL {
+            let layout = if workspace == self.workspace {
+                self.last_valid.clone()
             } else {
-                groups
-                    .into_iter()
-                    .fold(DockLayout::v_split(), |column, (index, group)| {
-                        let size = if animation && index == 0 {
-                            match region {
-                                PanelRegion::Left => Some(content_height * 0.56),
-                                PanelRegion::Right => Some(content_height * 0.48),
-                                _ => None,
-                            }
-                        } else {
-                            None
-                        };
-                        column.child(group, size)
-                    })
-            }
-        };
-        let (left, right) = if animation {
-            (viewport.width * 0.28, viewport.width * 0.32)
-        } else {
-            (px(360.), px(360.))
-        };
-        let layout = DockLayout::h_split()
-            .child(column(PanelRegion::Left, cx), Some(left))
-            .child(
-                column(PanelRegion::Center, cx),
-                animation.then_some(viewport.width * 0.40),
-            )
-            .child(column(PanelRegion::Right, cx), Some(right));
-        let bottom = PANELS
-            .iter()
-            .any(|spec| {
-                spec.available(self.workspace)
-                    && spec.default_visible
-                    && spec.region_in(self.workspace) == PanelRegion::Bottom
-            })
-            .then(|| column(PanelRegion::Bottom, cx));
-        let version = layout_version(self.workspace);
-        let bottom_height = timeline_height(window);
-        self.area.update(cx, |area, cx| {
-            area.set_version(Some(version), cx);
-            area.set_zoomed_out(window, cx);
-            for placement in REGIONS.into_iter().skip(1) {
-                area.remove_dock(placement, window, cx);
-            }
-            area.set_center(layout, window, cx);
-            if let Some(bottom) = bottom {
-                area.set_dock(DockPlacement::Bottom, bottom, window, cx);
-                area.set_dock_size(DockPlacement::Bottom, bottom_height, window, cx);
-            }
-        });
+                default_layout(preset, workspace, window.viewport_size())
+            };
+            self.layouts.insert(workspace, layout.clone());
+            self.writer.save(workspace, layout)?;
+        }
+        Ok(())
+    }
+
+    fn load(
+        &mut self,
+        layout: DockAreaState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
+        self.area
+            .update(cx, |area, cx| area.load(layout, window, cx))?;
         self.last_valid = self.area.read(cx).dump(cx);
+        Ok(())
     }
 
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
@@ -133,17 +215,16 @@ impl DockWorkspace {
                 .store
                 .read::<LayoutConfig>(layout_file(self.workspace))?
         };
-        if let Some(saved) = saved {
-            anyhow::ensure!(
-                saved.workspace == self.workspace,
-                "Layout workspace does not match"
-            );
-            validate_layout(&saved.layout, self.workspace)?;
-            self.area
-                .update(cx, |area, cx| area.load(saved.layout, window, cx))?;
-            self.last_valid = self.area.read(cx).dump(cx);
-        }
-        Ok(())
+        let Some(saved) = saved else {
+            self.reset(self.preset, window, cx);
+            return Ok(());
+        };
+        anyhow::ensure!(
+            saved.workspace == self.workspace,
+            "Layout workspace does not match"
+        );
+        validate_layout(&saved.layout, self.workspace)?;
+        self.load(saved.layout, window, cx)
     }
 
     pub(super) fn switch(
@@ -155,7 +236,10 @@ impl DockWorkspace {
         if self.workspace == workspace {
             return Ok(());
         }
-        let previous = self.area.read(cx).dump(cx);
+        let previous = self.area.update(cx, |area, cx| {
+            prune_empty_docks(area, window, cx);
+            area.dump(cx)
+        });
         let previous = if validate_layout(&previous, self.workspace).is_ok() {
             previous
         } else {
@@ -168,10 +252,9 @@ impl DockWorkspace {
         self.workspace = workspace;
         self.layout_epoch += 1;
         self.pending_layout_measurement = true;
-        self.reset(window, cx);
         let result = self.restore(window, cx);
         if result.is_err() {
-            self.reset(window, cx);
+            self.reset(self.preset, window, cx);
         }
         result.and(saved)
     }

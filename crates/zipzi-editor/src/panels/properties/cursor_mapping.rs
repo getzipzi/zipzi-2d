@@ -7,7 +7,7 @@ use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectStat
 use gpui_kit::component::tooltip::Tooltip;
 use zipzi_editor_core::{CursorPreviewAxis, CursorPreviewBinding, CursorPreviewBindings};
 
-const WIDTHS: [Option<f32>; 5] = [None, Some(80.), Some(60.), Some(26.), Some(26.)];
+const WIDTHS: [Option<f32>; 5] = [None, Some(68.), Some(50.), Some(26.), Some(26.)];
 
 pub(super) struct CursorMappingPicker {
     document: DocumentId,

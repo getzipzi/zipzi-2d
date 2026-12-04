@@ -165,7 +165,7 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
             let titlebar = window.find("workspace-titlebar").bounds();
             let switcher = window.find("workspace-switcher").bounds();
             assert!((switcher.center().x - titlebar.center().x).abs() <= gpui_kit::px(0.5));
-            let top_gap = header.top() - titlebar.bottom();
+            let top_gap = canvas_header.top() - titlebar.bottom();
             assert!(
                 (top_gap - expected_gap / 2.).abs() <= gpui_kit::px(0.5),
                 "titlebar gap {top_gap:?} differs from {:?}",
@@ -260,10 +260,21 @@ fn property_groups_collapse_without_editing_the_document(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
+    use zipzi_editor_core::CommandId;
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
+        // Leave the timeline as the bottom dock's last panel.
+        harness.view.update(cx, |view, cx| {
+            for command in [
+                CommandId::Motions,
+                CommandId::Expressions,
+                CommandId::Physics,
+            ] {
+                view.run_command(command, window, cx);
+            }
+        });
         let dock = harness.view.read(cx).dock.as_ref().unwrap();
         let area = dock.area.clone();
         let timeline = PanelId::from(dock.timeline.entity_id());

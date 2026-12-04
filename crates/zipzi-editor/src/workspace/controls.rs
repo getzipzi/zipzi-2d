@@ -63,46 +63,30 @@ pub(super) fn render_more_menu(owner: &Entity<EditorView>, modal: bool) -> impl 
                 );
                 let scale = cx.global::<crate::settings::Settings>().ui_scale;
                 let scale_owner = owner.clone();
-                menu = menu
-                    .submenu(t!("editor.ui_scale"), window, cx, move |mut menu, _, _| {
-                        for choice in crate::settings::UiScale::ALL {
-                            let owner = scale_owner.clone();
-                            menu = menu.item(
-                                gpui_kit::component::menu::PopupMenuItem::new(choice.label())
-                                    .checked(choice == scale)
-                                    .on_click(move |_, window, cx| {
-                                        let result = cx
-                                            .update_global::<crate::settings::Settings, _>(
-                                                |settings, _| settings.set_ui_scale(choice),
-                                            );
-                                        if let Err(error) = result {
-                                            _ = owner.update(cx, |owner, cx| {
-                                                owner.set_edit_error(error.to_string(), cx);
-                                            });
-                                            return;
-                                        }
-                                        crate::theme::change(crate::theme::current(cx), cx);
-                                        window.refresh();
-                                    }),
-                            );
-                        }
-                        menu
-                    })
-                    .separator();
-                let reset_owner = owner.clone();
-                menu.item(
-                    gpui_kit::component::menu::PopupMenuItem::element(|_, _| {
-                        div()
-                            .id("workspace-reset-layout")
-                            .test_support()
-                            .child(t!("menu.reset_layout"))
-                    })
-                    .on_click(move |_, window, cx| {
-                        _ = reset_owner.update(cx, |owner, cx| {
-                            owner.run_command(CommandId::ResetLayout, window, cx)
-                        });
-                    }),
-                )
+                menu = menu.submenu(t!("editor.ui_scale"), window, cx, move |mut menu, _, _| {
+                    for choice in crate::settings::UiScale::ALL {
+                        let owner = scale_owner.clone();
+                        menu = menu.item(
+                            gpui_kit::component::menu::PopupMenuItem::new(choice.label())
+                                .checked(choice == scale)
+                                .on_click(move |_, window, cx| {
+                                    let result = cx.update_global::<crate::settings::Settings, _>(
+                                        |settings, _| settings.set_ui_scale(choice),
+                                    );
+                                    if let Err(error) = result {
+                                        _ = owner.update(cx, |owner, cx| {
+                                            owner.set_edit_error(error.to_string(), cx);
+                                        });
+                                        return;
+                                    }
+                                    crate::theme::change(crate::theme::current(cx), cx);
+                                    window.refresh();
+                                }),
+                        );
+                    }
+                    menu
+                });
+                menu
             }
         })
         .anchor(Anchor::TopRight)

@@ -169,6 +169,9 @@ pub(super) fn run() -> anyhow::Result<()> {
         println!("Compact density, scale and Metal corner screenshots passed.");
         return Ok(());
     }
+    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("workspace-layouts") {
+        return dock_and_layout::workspace_layout_screenshots(&directory);
+    }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("dock") {
         dock_and_layout::dock_screenshots(&directory)?;
         println!("Dock Metal screenshots passed.");

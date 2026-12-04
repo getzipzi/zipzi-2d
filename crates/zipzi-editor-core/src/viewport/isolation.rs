@@ -18,7 +18,6 @@ pub enum IsolationDisplay {
 pub(crate) struct ViewportIsolation {
     document: Option<crate::DocumentId>,
     scope: Option<Arc<HashSet<ObjectRef>>>,
-    display: IsolationDisplay,
     cache: Option<(Arc<CanvasScene>, SceneSnapshot, Arc<CanvasScene>)>,
 }
 impl ViewportIsolation {
@@ -33,6 +32,7 @@ impl ViewportIsolation {
         &mut self,
         source: &SceneSnapshot,
         geometry: &Arc<CanvasScene>,
+        display: IsolationDisplay,
     ) -> Option<(SceneSnapshot, Arc<CanvasScene>)> {
         let scope = self.scope.as_ref()?;
         if let Some((base, scene, canvas)) = &self.cache
@@ -52,7 +52,7 @@ impl ViewportIsolation {
                 }
             }
         }
-        match self.display {
+        match display {
             IsolationDisplay::Dim => compositing::dim_context(frame, &render_scope),
             IsolationDisplay::Hide => {
                 for mesh in &mut frame.drawables {
@@ -75,8 +75,8 @@ impl Editor {
                 .is_some_and(|state| state.isolation.scope.is_some())
     }
     pub fn viewport_isolation_display(&self, binding: ViewportBinding) -> IsolationDisplay {
-        self.viewport_presentation(binding.viewport)
-            .map_or(IsolationDisplay::Dim, |state| state.isolation.display)
+        self.viewport_state(binding.document, binding.viewport)
+            .map_or(IsolationDisplay::Dim, |state| state.isolation_display)
     }
     pub fn can_toggle_viewport_isolation(&self, binding: ViewportBinding) -> bool {
         self.viewport_binding_valid(binding)
@@ -189,9 +189,15 @@ impl Editor {
                     .is_none_or(|token| { token.kind == ViewportInteractionKind::Navigation }),
             "Viewport isolation is unavailable"
         );
-        let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
-        if presentation.isolation.display != display {
-            presentation.isolation.display = display;
+        let state = self
+            .active_session_mut()
+            .unwrap()
+            .views
+            .entry(binding.viewport)
+            .or_default();
+        if state.isolation_display != display {
+            state.isolation_display = display;
+            let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
             presentation.isolation.cache = None;
             if presentation.isolation.scope.is_some() {
                 presentation.invalidate();

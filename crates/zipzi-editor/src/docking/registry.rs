@@ -196,7 +196,7 @@ impl DockWorkspace {
         #[cfg(not(test))]
         let (writer, errors) = LayoutWriter::new(cx.global::<settings::Settings>().store.clone());
 
-        let mut result = Self {
+        Self {
             input_regions,
             area,
             viewports: viewports::ViewportPanels::new(modeling, animation, cx),
@@ -214,14 +214,16 @@ impl DockWorkspace {
             document_panels,
             panels,
             last_valid,
+            preset: cx
+                .global::<settings::Settings>()
+                .layout_preset
+                .unwrap_or_default(),
             pending_layout_measurement: false,
             workspace,
             layouts: HashMap::new(),
             layout_epoch: 0,
             writer,
             errors: Some(errors),
-        };
-        result.reset(window, cx);
-        result
+        }
     }
 }

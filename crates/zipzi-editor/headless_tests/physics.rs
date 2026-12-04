@@ -274,7 +274,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         let table = window.find("cursor-mapping-table").bounds();
         let button = window.find(remove.clone()).bounds();
         assert!(
-            button.center().x < table.right(),
+            button.right() <= table.right(),
             "remove button is clipped: {button:?} outside {table:?}"
         );
         window.click(remove, cx);

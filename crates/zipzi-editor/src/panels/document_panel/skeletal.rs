@@ -86,7 +86,9 @@ impl DocumentPanel {
         let mut rows = Vec::new();
         if self.kind == PanelKind::Constraints {
             let context = self.owner.upgrade().and_then(|owner| {
-                crate::authoring::AuthoringContext::capture(&owner.read(cx).editor)
+                let editor = &owner.read(cx).editor;
+                crate::authoring::AuthoringContext::capture(editor)
+                    .filter(|_| editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling)
             });
             for (order, id) in model.skeletal_constraint_order().iter().enumerate() {
                 let Some(constraint) = model.skeletal_constraint(id) else {

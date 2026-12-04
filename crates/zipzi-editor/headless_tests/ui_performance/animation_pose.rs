@@ -5,7 +5,7 @@ use gpui_kit::{
     MouseMoveEvent, MouseUpEvent, TestAppContext, point, px,
 };
 use zipzi_editor_core::{
-    AnimationEvaluator, PaletteProjection, SceneObjectType, ViewportInteractionKind,
+    AnimationEvaluator, CommandId, PaletteProjection, SceneObjectType, ViewportInteractionKind,
 };
 
 use super::super::canvas::common::present_motion;
@@ -62,6 +62,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
             window.render_frame(cx);
             window.click(format!("bone-label-{bone}"), cx);
             window.render_frame(cx);
+            super::super::properties::reveal(window, "motion-key-rotation", cx);
             window.click("motion-key-rotation", cx);
             h.view.update(cx, |view, cx| {
                 view.editor.seek_timeline(document, 0.5).unwrap();
@@ -69,6 +70,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
                 view.redraw(cx);
             });
             window.render_frame(cx);
+            super::super::properties::reveal(window, "property-input-rotation", cx);
             let origin = window
                 .within("property-input-rotation")
                 .find("slide-number-input")
@@ -776,6 +778,9 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
     };
     let (origin, shaft, row, history) = cx
         .update_window(h.window, |_, window, cx| {
+            h.view.update(cx, |view, cx| {
+                view.run_command(CommandId::ApplySpineLayout, window, cx)
+            });
             window.click("workspace-animation", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
@@ -1016,6 +1021,9 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
     let bone_label = format!("bone-label-{bone}");
     let doc = cx
         .update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |view, cx| {
+                view.run_command(CommandId::ApplySpineLayout, w, cx)
+            });
             w.click("workspace-animation", cx);
             let doc = h.view.update(cx, |v, cx| {
                 let doc = v.editor.active_id().unwrap();

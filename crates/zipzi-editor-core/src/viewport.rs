@@ -15,7 +15,7 @@ pub(crate) use identity::ViewportRegistry;
 pub use identity::*;
 pub use presentation::AnimationViewportIdentity;
 pub(crate) use presentation::ViewportPresentation;
-pub use state::ViewportState;
+pub use state::{ViewportDisplayOptions, ViewportState};
 
 /// Window coordinates enter only at the UI boundary; core accepts viewport-local logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

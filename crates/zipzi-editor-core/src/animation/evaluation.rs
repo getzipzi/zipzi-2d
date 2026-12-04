@@ -128,6 +128,8 @@ impl Editor {
 pub struct AnimationEvaluated {
     pub identity: AnimationIdentity,
     pub scene: SceneSnapshot,
+    /// Layout and rig identities used to interpret the presented drawable frame.
+    pub model: zipzi_core::state::DocumentState,
     pub snapshot: Arc<MotionSnapshot>,
     pub geometry: Option<Arc<AnimationCanvasGeometry>>,
 }
@@ -297,6 +299,7 @@ impl AnimationEvaluator {
             return Ok(AnimationEvaluated {
                 identity: id,
                 scene,
+                model: request.source.document().clone(),
                 snapshot,
                 geometry,
             });
@@ -416,6 +419,7 @@ impl AnimationEvaluator {
                 ..id
             },
             scene,
+            model: request.source.evaluation_snapshot().document().clone(),
             snapshot,
             geometry,
         })

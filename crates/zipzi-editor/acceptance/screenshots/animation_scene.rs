@@ -285,6 +285,14 @@ pub(crate) fn animation_playback_screenshots(
         assert!(!view.editor.document().unwrap().modified());
     });
     harness.cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.dock.as_ref().unwrap().show(
+                zipzi_editor_core::PanelKind::AnimationExpressions,
+                None,
+                window,
+                cx,
+            );
+        });
         click_expression(window, 0, cx);
         harness.view.update(cx, |view, cx| {
             view.editor.toggle_animation().unwrap();
@@ -455,26 +463,25 @@ pub(crate) fn animation_panel_review_screenshots(
     })?;
     let dark = harness.capture()?;
     save(&dark, directory, "animation-panels-mao.png")?;
-    for (command, file) in [
-        (
-            zipzi_editor_core::CommandId::Physics,
-            "animation-physics-mao.png",
-        ),
-        (zipzi_editor_core::CommandId::Pose, "animation-pose-mao.png"),
+    use zipzi_editor_core::PanelKind;
+    for (panel, file) in [
+        (PanelKind::AnimationPhysics, "animation-physics-mao.png"),
+        (PanelKind::AnimationPose, "animation-pose-mao.png"),
     ] {
         harness.cx.update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.run_command(command, window, cx));
+            harness.view.update(cx, |view, cx| {
+                view.dock.as_ref().unwrap().show(panel, None, window, cx)
+            });
         })?;
-        let inspector = harness.capture()?;
-        save(&inspector, directory, file)?;
-        harness.cx.update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.run_command(command, window, cx));
-        })?;
+        save(&harness.capture()?, directory, file)?;
     }
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            let dock = view.dock.as_ref().unwrap();
+            dock.toggle(PanelKind::AnimationPose, window, cx);
+            dock.show(PanelKind::AnimationMotions, None, window, cx);
+        });
+    })?;
     harness.cx.update_window(harness.window, |_, window, cx| {
         window.click(("animation-motion-group", 0usize), cx);
     })?;

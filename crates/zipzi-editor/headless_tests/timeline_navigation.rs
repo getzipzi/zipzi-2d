@@ -687,7 +687,7 @@ fn search_clear_restores_channels_and_expression_selection_keeps_preview_mode(
             harness.view.read(cx).editor.timeline_rows().unwrap().len(),
             rows
         );
-        window.click(("animation-expression", 0usize), cx);
+        super::animation::click_expression(&harness, window, 0, cx);
         assert_eq!(
             harness
                 .view

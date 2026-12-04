@@ -115,7 +115,12 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
-        window.render_frame(cx);
+        super::animation::show_resource_panel(
+            &h,
+            zipzi_editor_core::PanelKind::AnimationExpressions,
+            window,
+            cx,
+        );
         window.click("animation-new-expression", cx);
         window.render_frame(cx);
     })
@@ -329,7 +334,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        super::animation::click_expression(window, 0, cx);
+        super::animation::click_expression(&h, window, 0, cx);
         window.render_frame(cx);
     })
     .unwrap();
