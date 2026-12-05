@@ -71,6 +71,7 @@ pub(crate) enum Task {
         importer: zipzi_project::ProjectImporter,
         path: PathBuf,
         format: zipzi_contract::kernel_wire::ImportFormat,
+        unmarked_atlas_alpha: zipzi_project::spine::UnmarkedAtlasAlpha,
     },
     Save(PreparedSave),
     Export {
@@ -284,8 +285,14 @@ impl Work {
                     importer,
                     path,
                     format,
+                    unmarked_atlas_alpha,
                 } => {
-                    let prepared = crate::runtime::imports::prepare(&importer, &path, format)?;
+                    let prepared = crate::runtime::imports::prepare(
+                        &importer,
+                        &path,
+                        format,
+                        unmarked_atlas_alpha,
+                    )?;
                     cancel.check()?;
                     Ok(Output::Import(prepared))
                 }

@@ -208,6 +208,10 @@ fn header(bytes: &[u8]) -> Result<(Input<'_>, String, u8)> {
         |version| Status::error("UNSUPPORTED_SPINE_VERSION", version),
     ))
 }
+pub(super) fn version(bytes: &[u8]) -> Result<u8> {
+    header(bytes).map(|(_, _, version)| version)
+}
+
 pub(super) fn decode(bytes: &[u8]) -> Result<String> {
     let (input, version, minor_version) = header(bytes)?;
     if minor_version == 43 {

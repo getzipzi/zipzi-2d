@@ -8,7 +8,7 @@ and retains Slots needed for attachment selection, color animation, sequences or
 Rigs with clipping attachments retain their slots so clipping can follow the animated draw order.
 The Editor preserves source slots by default. Enable merging under Preferences → Import Settings.
 
-The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert pages marked `pma: true` to straight alpha. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
+The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert premultiplied pages to straight alpha. An explicit `pma` field takes precedence for each page. For unmarked pages, the default follows the Spine-Unity workflow for the skeleton version: premultiplied through 4.2 and straight from 4.3. For a different source texture workflow, set the fallback in Preferences → Import Settings or declare `pma` on each atlas page. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
 
 `export::plan` checks the frozen native scene and clips and builds editable Spine JSON, atlas and texture references. The output uses Spine 4.3.26 by default. Imported Spine 4.2 rigs whose no-scale bones depend on legacy applied-local constraint evaluation export as Spine 4.2.43. Project publishes the corresponding PNGs from the captured resource view. See the [supported features and acceptance checks](../../docs/plans/spine-export.md).
 

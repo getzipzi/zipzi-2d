@@ -17,8 +17,22 @@ fn atlas_lines(atlas: &str) -> impl Iterator<Item = &str> {
         .map(str::trim)
 }
 
+/// Texture workflow for atlas pages without an explicit `pma` field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmarkedAtlasAlpha {
+    #[default]
+    SpineDefault,
+    Straight,
+    Premultiplied,
+}
+
 /// Page names and the alpha encoding of their source pixels, in atlas order.
-pub fn atlas_pages(atlas: &str) -> Result<Vec<(&str, bool)>, Status> {
+pub fn atlas_pages<'a>(
+    atlas: &'a str,
+    skeleton: &[u8],
+    unmarked_alpha: UnmarkedAtlasAlpha,
+) -> Result<Vec<(&'a str, bool)>, Status> {
     let mut pages = Vec::new();
     let mut lines = atlas_lines(atlas);
     while let Some(name) = lines.find(|line| !line.is_empty()) {
@@ -39,9 +53,20 @@ pub fn atlas_pages(atlas: &str) -> Result<Vec<(&str, bool)>, Status> {
         }
         // Consume the region entries up to the next page separator.
         section.for_each(drop);
-        pages.push((name, pma.unwrap_or(false)));
+        pages.push((name, pma));
     }
-    Ok(pages)
+    let fallback = match unmarked_alpha {
+        UnmarkedAtlasAlpha::SpineDefault if pages.iter().any(|(_, pma)| pma.is_none()) => {
+            // Spine-Unity used the PMA texture workflow through 4.2.
+            super::compat::data_version(skeleton)? < 43
+        }
+        UnmarkedAtlasAlpha::Premultiplied => true,
+        _ => false,
+    };
+    Ok(pages
+        .into_iter()
+        .map(|(name, pma)| (name, pma.unwrap_or(fallback)))
+        .collect())
 }
 
 fn numbers<const N: usize>(path: &str, text: &str) -> Result<[u32; N], Status> {
@@ -182,4 +207,36 @@ pub fn resolve_atlas_regions(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atlas_alpha_defaults_and_overrides_only_apply_to_unmarked_pages() {
+        use UnmarkedAtlasAlpha::*;
+
+        let atlas =
+            "explicit-pma.png\npma: true\n\nexplicit-straight.png\npma: false\n\nunmarked.png\n";
+        let legacy = include_bytes!("../../../fixtures/spine_compat/reach-3.8.skel");
+        let spine_42 = include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel");
+        let current = br#"{"skeleton":{"spine":"4.3.26"}}"#;
+        for (skeleton, mode, expected) in [
+            (legacy.as_slice(), SpineDefault, true),
+            (spine_42.as_slice(), SpineDefault, true),
+            (current.as_slice(), SpineDefault, false),
+            (legacy.as_slice(), Straight, false),
+            (current.as_slice(), Premultiplied, true),
+        ] {
+            assert_eq!(
+                atlas_pages(atlas, skeleton, mode).unwrap(),
+                [
+                    ("explicit-pma.png", true),
+                    ("explicit-straight.png", false),
+                    ("unmarked.png", expected)
+                ],
+            );
+        }
+    }
 }

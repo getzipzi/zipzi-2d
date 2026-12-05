@@ -111,9 +111,34 @@ impl Runtime {
         format: zipzi_contract::kernel_wire::ImportFormat,
         budget: TaskBudget,
     ) -> Result<(JobId, Work)> {
+        self.start_import_with_atlas_alpha(
+            client,
+            expected,
+            path,
+            format,
+            Default::default(),
+            budget,
+        )
+    }
+    pub fn start_import_with_atlas_alpha(
+        &mut self,
+        client: ClientId,
+        expected: Version,
+        path: &Path,
+        format: zipzi_contract::kernel_wire::ImportFormat,
+        unmarked_atlas_alpha: zipzi_project::spine::UnmarkedAtlasAlpha,
+        budget: TaskBudget,
+    ) -> Result<(JobId, Work)> {
         self.source(client, expected)?;
         self.admit_immediate_worker()?;
-        let job = self.request_import(client, expected, path, format, budget)?;
+        let job = self.request_import_with_atlas_alpha(
+            client,
+            expected,
+            path,
+            format,
+            unmarked_atlas_alpha,
+            budget,
+        )?;
         Ok((job, self.take_work(job).expect("newly admitted import")))
     }
     pub fn host_state_stamp(&self) -> HostStateStamp {

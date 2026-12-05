@@ -1,11 +1,13 @@
 //! Export form values are independent of view framing and parameter previews.
 use anyhow::{Result, ensure};
 use zipzi_core::{Canvas, ExportSettings};
+pub use zipzi_project::spine::UnmarkedAtlasAlpha;
 pub use zipzi_project::{TransferFormat, TransferPublishOptions, TransferSnapshot};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ImportSettings {
     pub spine_merge_single_mesh_slots: bool,
+    pub spine_unmarked_atlas_alpha: UnmarkedAtlasAlpha,
 }
 impl ImportSettings {
     pub(crate) fn spine_format(self) -> zipzi_contract::kernel_wire::ImportFormat {

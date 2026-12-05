@@ -1137,6 +1137,11 @@ title = "Preferences"
 import = "Import Settings"
 merge_spine_slots = "Merge single-mesh Spine slots"
 merge_spine_hint = "On subsequent Spine imports, place a lone mesh directly under its bone when the slot can be removed without changing its appearance or animation."
+spine_alpha = "Alpha for unmarked Spine atlas pages"
+spine_alpha_default = "Spine default"
+spine_alpha_straight = "Straight"
+spine_alpha_premultiplied = "Premultiplied"
+spine_alpha_hint = "Use the Spine-Unity defaults for unmarked pages, or match the source texture settings. A page's pma declaration takes precedence."
 
 [transfer]
 review_export = "Review the export diagnostics."

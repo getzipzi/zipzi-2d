@@ -1,3 +1,4 @@
+use super::UnmarkedAtlasAlpha;
 use std::{
     collections::HashSet,
     fs,
@@ -19,6 +20,13 @@ pub struct SpineSource {
 
 impl SpineSource {
     pub fn open(source: &Path) -> Result<Self, Status> {
+        Self::open_with_atlas_alpha(source, UnmarkedAtlasAlpha::default())
+    }
+
+    pub fn open_with_atlas_alpha(
+        source: &Path,
+        unmarked_alpha: UnmarkedAtlasAlpha,
+    ) -> Result<Self, Status> {
         let io = |e: std::io::Error| Status::error("SPINE_IO", e.to_string());
         let source = source.canonicalize().map_err(io)?;
         let parent = source
@@ -88,7 +96,7 @@ impl SpineSource {
         let mut names = HashSet::new();
         let mut pages = Vec::new();
         let mut premultiplied_pages = HashSet::new();
-        for (line, pma) in super::atlas_pages(&atlas)? {
+        for (line, pma) in super::atlas_pages(&atlas, &data, unmarked_alpha)? {
             let relative = Path::new(line);
             if !relative
                 .components()

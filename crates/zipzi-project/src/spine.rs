@@ -123,7 +123,17 @@ impl ProjectImporter {
         path: &Path,
         merge_single_mesh_slots: bool,
     ) -> Result<ImportedProject, Status> {
-        let source = SpineSource::open(path)?;
+        self.import_spine_with_atlas_alpha(path, merge_single_mesh_slots, Default::default())
+    }
+
+    /// Import with a texture workflow for atlas pages without an explicit PMA declaration.
+    pub fn import_spine_with_atlas_alpha(
+        &self,
+        path: &Path,
+        merge_single_mesh_slots: bool,
+        unmarked_alpha: UnmarkedAtlasAlpha,
+    ) -> Result<ImportedProject, Status> {
+        let source = SpineSource::open_with_atlas_alpha(path, unmarked_alpha)?;
         let uid = || uuid::Uuid::new_v4().to_string();
         let part = uid();
         let mut input = OwnedDocument {

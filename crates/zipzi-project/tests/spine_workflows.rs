@@ -82,6 +82,57 @@ fn straight_and_premultiplied_pages_roundtrip_independently() {
 }
 
 #[test]
+fn unmarked_spine_38_page_import_uses_runtime_default_or_selected_alpha() {
+    use zipzi_project::spine::UnmarkedAtlasAlpha;
+
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    let raw = [128, 32, 0, 128];
+    let tile = importer
+        .resources
+        .prepare_rgba(1, 1, raw.to_vec().into())
+        .unwrap();
+    fs::write(
+        dir.path().join("tile.png"),
+        tile.read_asset().unwrap().bytes,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("actor.atlas"),
+        "tile.png\nsize: 1,1\ntile\nbounds: 0,0,1,1\n",
+    )
+    .unwrap();
+    let path = dir.path().join("actor.json");
+    fs::write(
+        &path,
+        json!({
+            "skeleton": {"spine": "3.8.99"}, "bones": [{"name":"root"}],
+            "slots": [{"name":"sprite", "bone":"root", "attachment":"tile"}],
+            "skins": [{"name":"default", "attachments":{"sprite":{"tile":{"width":1,"height":1}}}}],
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let default = importer.import_spine(&path).unwrap();
+    let straight = importer
+        .import_spine_with_atlas_alpha(&path, true, UnmarkedAtlasAlpha::Straight)
+        .unwrap();
+    assert_eq!(default.document.slot_order().len(), 1);
+    assert!(straight.document.slot_order().is_empty());
+    for (project, expected) in [(default, [255, 64, 0, 128]), (straight, raw)] {
+        let asset = project
+            .document
+            .asset(&project.document.asset_order()[0])
+            .unwrap();
+        assert_eq!(
+            &*project.resources.read_texture(asset).unwrap().rgba,
+            &expected
+        );
+    }
+}
+
+#[test]
 fn psd_export_keeps_unselected_attachment_pixels_without_activating_its_mask() {
     let dir = tempfile::tempdir().unwrap();
     let importer = ProjectImporter::default();

@@ -5,7 +5,7 @@ mod compat;
 mod constraints;
 pub mod export;
 mod source;
-pub use atlas::{atlas_pages, resolve_atlas_regions};
+pub use atlas::{UnmarkedAtlasAlpha, atlas_pages, resolve_atlas_regions};
 pub use source::SpineSource;
 mod clips;
 mod merge_slots;

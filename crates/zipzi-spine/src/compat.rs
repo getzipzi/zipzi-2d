@@ -23,12 +23,36 @@ pub(super) fn version(text: &str) -> Result<u8, Status> {
     };
     Ok(v)
 }
-pub(super) fn normalize_data(data: &[u8]) -> Result<Cow<'_, str>, Status> {
+fn json_text(data: &[u8]) -> Option<&str> {
     let text = data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(data);
     if text.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
-        if let Ok(text) = std::str::from_utf8(text) {
-            return normalize(text);
-        }
+        std::str::from_utf8(text).ok()
+    } else {
+        None
+    }
+}
+
+pub(super) fn data_version(data: &[u8]) -> Result<u8, Status> {
+    #[derive(Deserialize)]
+    struct SourceVersion {
+        spine: String,
+    }
+    #[derive(Deserialize)]
+    struct Source {
+        skeleton: SourceVersion,
+    }
+    if let Some(text) = json_text(data) {
+        let source: Source =
+            serde_json::from_str(text).map_err(|e| invalid("skeleton", &e.to_string()))?;
+        version(&source.skeleton.spine)
+    } else {
+        super::binary::version(data)
+    }
+}
+
+pub(super) fn normalize_data(data: &[u8]) -> Result<Cow<'_, str>, Status> {
+    if let Some(text) = json_text(data) {
+        return normalize(text);
     }
     super::binary::decode(data).map(Cow::Owned)
 }

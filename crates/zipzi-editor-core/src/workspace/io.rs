@@ -201,11 +201,12 @@ impl Editor {
                 zipzi_contract::kernel_wire::ImportFormat::Model3,
                 Default::default(),
             ),
-            LoadRequest::Spine(path) => host.write().start_import(
+            LoadRequest::Spine(path) => host.write().start_import_with_atlas_alpha(
                 host.client_id(),
                 version,
                 &path,
                 settings.spine_format(),
+                settings.spine_unmarked_atlas_alpha,
                 Default::default(),
             ),
             LoadRequest::Psd(path) => host.write().start_import(

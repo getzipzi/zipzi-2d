@@ -1136,6 +1136,11 @@ title = "偏好设置"
 import = "导入设置"
 merge_spine_slots = "合并只有一个网格的 Spine 插槽"
 merge_spine_hint = "下次导入 Spine 时，如果移除插槽能保留外观和动画，就将它唯一的网格直接放到骨骼下。"
+spine_alpha = "未标注的 Spine 图集页的 Alpha 类型"
+spine_alpha_default = "Spine 默认"
+spine_alpha_straight = "直通"
+spine_alpha_premultiplied = "预乘"
+spine_alpha_hint = "未标注的图集页可使用 Spine-Unity 默认设置，或按源贴图指定。图集页的 pma 声明优先。"
 
 [transfer]
 review_export = "请检查导出诊断。"

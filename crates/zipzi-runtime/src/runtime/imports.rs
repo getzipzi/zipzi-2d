@@ -1,6 +1,7 @@
 //! Foreign formats prepare immutable content; only the Runtime owner installs it.
 use super::*;
 use zipzi_contract::kernel_wire::ImportFormat;
+use zipzi_project::spine::UnmarkedAtlasAlpha;
 
 #[derive(Debug)]
 pub(crate) struct PreparedImport {
@@ -15,6 +16,7 @@ pub(crate) fn prepare(
     importer: &zipzi_project::ProjectImporter,
     path: &Path,
     format: ImportFormat,
+    unmarked_atlas_alpha: UnmarkedAtlasAlpha,
 ) -> Result<PreparedImport> {
     let path = std::fs::canonicalize(path)
         .map_err(|e| zipzi_core::Status::error("IMPORT_IO", e.to_string()))?;
@@ -47,9 +49,10 @@ pub(crate) fn prepare(
             (imported, report.warnings, vec![])
         }
         ImportFormat::Spine | ImportFormat::SpineMergeSingleMeshSlots => (
-            importer.import_spine_with_options(
+            importer.import_spine_with_atlas_alpha(
                 &path,
                 matches!(format, ImportFormat::SpineMergeSingleMeshSlots),
+                unmarked_atlas_alpha,
             )?,
             vec![],
             vec![],
@@ -78,6 +81,25 @@ impl Runtime {
         format: ImportFormat,
         budget: TaskBudget,
     ) -> Result<JobId> {
+        self.request_import_with_atlas_alpha(
+            client,
+            expected,
+            path,
+            format,
+            Default::default(),
+            budget,
+        )
+    }
+
+    pub(super) fn request_import_with_atlas_alpha(
+        &mut self,
+        client: ClientId,
+        expected: Version,
+        path: &Path,
+        format: ImportFormat,
+        unmarked_atlas_alpha: UnmarkedAtlasAlpha,
+        budget: TaskBudget,
+    ) -> Result<JobId> {
         self.source(client, expected)?;
         let leases = self.admit_job(budget)?;
         Ok(self.enqueue(
@@ -89,6 +111,7 @@ impl Runtime {
                 },
                 path: path.to_owned(),
                 format,
+                unmarked_atlas_alpha,
             },
             leases,
             None,

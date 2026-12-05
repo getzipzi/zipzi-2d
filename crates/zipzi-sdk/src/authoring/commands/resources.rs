@@ -77,9 +77,10 @@ impl Commands<'_> {
     {
         self.run(|this| {
             this.unlocked(part.as_str())?;
+            let data = data.as_ref();
             let mut resolved = std::borrow::Cow::Borrowed(pages);
             let mut converted = HashMap::new();
-            for (name, pma) in zipzi_spine::atlas_pages(atlas)? {
+            for (name, pma) in zipzi_spine::atlas_pages(atlas, data, Default::default())? {
                 if !pma {
                     continue;
                 }

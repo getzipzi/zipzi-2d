@@ -207,20 +207,25 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
     cx: &mut TestAppContext,
 ) {
     use crate::settings::Settings;
-    use std::{fs, path::Path};
-    use zipzi_editor_core::{Document, Editor};
+    use std::fs;
+    use zipzi_editor_core::{Document, Editor, UnmarkedAtlasAlpha};
     let harness = setup(cx);
     let dir = harness._config_dir.path();
     let source = dir.join("test.json");
-    fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/external_v50/texture_00.png"),
-        dir.join("tile.png"),
+    let raw = [128, 32, 0, 128];
+    let tile = zipzi_project::ResourceStore::default()
+        .prepare_rgba(1, 1, raw.to_vec().into())
+        .unwrap();
+    fs::write(dir.join("tile.png"), tile.read_asset().unwrap().bytes).unwrap();
+    fs::write(
+        dir.join("test.atlas"),
+        "tile.png\nsize: 1,1\ntile\nbounds: 0,0,1,1\n",
     )
     .unwrap();
     fs::write(
         &source,
         r#"{
-        "skeleton":{"spine":"4.3.26","images":"."},"bones":[{"name":"root"}],
+        "skeleton":{"spine":"3.8.99"},"bones":[{"name":"root"}],
         "slots":[{"name":"body","bone":"root","attachment":"tile"}],
         "skins":[{"name":"default","attachments":{"body":{"tile":{"width":16,"height":16}}}}]
     }"#,
@@ -235,7 +240,15 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
     })
     .unwrap();
     settle(cx);
-    for merge in [false, true] {
+    for (merge, alpha, alpha_index, rgba) in [
+        (
+            false,
+            UnmarkedAtlasAlpha::SpineDefault,
+            0_usize,
+            [255, 64, 0, 128],
+        ),
+        (true, UnmarkedAtlasAlpha::Straight, 1_usize, raw),
+    ] {
         open_settings_menu(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
@@ -245,14 +258,20 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             assert_eq!(window.find("settings-merge-spine").checked(), Some(false));
             if merge {
                 window.click("settings-merge-spine", cx);
+                window.within("settings-spine-alpha").click(alpha_index, cx);
                 window.render_frame(cx);
             }
             assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
+            assert_eq!(
+                window.within("settings-spine-alpha").find(alpha_index).checked(),
+                Some(true),
+            );
             let restored = Settings::from_store(
                 cx.global::<Settings>().store.clone(),
                 cx.keyboard_mapper().as_ref(),
             );
             assert_eq!(restored.import.spine_merge_single_mesh_slots, merge);
+            assert_eq!(restored.import.spine_unmarked_atlas_alpha, alpha);
             window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx);
         })
         .unwrap();
@@ -261,11 +280,23 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
         cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
         settle(cx);
         harness.view.read_with(cx, |view, _| {
-            let state = view.editor.document().unwrap().skeletal_document();
+            let document = view.editor.document().unwrap();
+            let host = document.runtime_host();
+            let runtime = host.read();
+            let snapshot = runtime
+                .session_read(host.client_id(), document.runtime_session_id())
+                .unwrap()
+                .snapshot();
+            let state = snapshot.document();
             assert_eq!(state.mesh_order().len(), 1);
             assert_eq!(state.slot_order().len(), usize::from(!merge));
             let mesh = state.mesh(&state.mesh_order()[0]).unwrap();
             assert_eq!(mesh.parent(), state.bone_order()[0]);
+            let asset = state.asset(&mesh.texture_asset_id).unwrap();
+            assert_eq!(
+                &*snapshot.resources().read_texture(asset).unwrap().rgba,
+                &rgba,
+            );
         });
     }
     cx.update_window(harness.window, |_, window, cx| {

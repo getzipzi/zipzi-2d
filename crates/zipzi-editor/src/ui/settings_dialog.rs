@@ -2,8 +2,28 @@ use super::color_picker::{ColorField, ColorPickerEvent, ColorPickerState};
 use super::compact;
 use crate::theme::{self, ObjectColorKind};
 use crate::{EditorView, settings::Settings, t};
-use gpui_kit::component::{ActiveTheme, WindowExt, checkbox::Checkbox};
+use gpui_kit::component::{
+    ActiveTheme, WindowExt,
+    checkbox::Checkbox,
+    radio::{Radio, RadioGroup},
+};
 use gpui_kit::{prelude::*, *};
+use zipzi_editor_core::UnmarkedAtlasAlpha;
+
+const ATLAS_ALPHA_OPTIONS: [(UnmarkedAtlasAlpha, &str); 3] = [
+    (
+        UnmarkedAtlasAlpha::SpineDefault,
+        "settings.spine_alpha_default",
+    ),
+    (
+        UnmarkedAtlasAlpha::Straight,
+        "settings.spine_alpha_straight",
+    ),
+    (
+        UnmarkedAtlasAlpha::Premultiplied,
+        "settings.spine_alpha_premultiplied",
+    ),
+];
 
 struct Preferences {
     error: Option<String>,
@@ -122,6 +142,36 @@ impl Render for Preferences {
                 div()
                     .text_color(cx.theme().muted_foreground)
                     .child(t!("settings.merge_spine_hint")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(t!("settings.spine_alpha"))
+                    .child(
+                        RadioGroup::horizontal("settings-spine-alpha")
+                            .selected_index(ATLAS_ALPHA_OPTIONS.iter().position(|(mode, _)| {
+                                *mode == cx.global::<Settings>().import.spine_unmarked_atlas_alpha
+                            }))
+                            .children(ATLAS_ALPHA_OPTIONS.map(|(_, label)| {
+                                Radio::from(SharedString::from(t!(label).into_owned()))
+                            }))
+                            .on_change(cx.listener(|this, selected: &usize, _, cx| {
+                                let settings = cx.global_mut::<Settings>();
+                                let mut import = settings.import;
+                                import.spine_unmarked_atlas_alpha =
+                                    ATLAS_ALPHA_OPTIONS[*selected].0;
+                                this.error =
+                                    settings.set_import(import).err().map(|e| e.to_string());
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("settings.spine_alpha_hint")),
+                    ),
             )
             .children(
                 self.error
