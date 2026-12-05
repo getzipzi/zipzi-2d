@@ -52,6 +52,18 @@ impl Document {
         }
         let writes = &receipt.writes;
         if Self::writes_only_editor_state(writes) {
+            if let Some(before) = before
+                && let Some(previous) = receipt.version.revision.checked_sub(1)
+            {
+                let after = self.session.document();
+                let objects = before
+                    .editor_state()
+                    .objects
+                    .keys()
+                    .chain(after.editor_state().objects.keys())
+                    .map(String::as_str);
+                self.refresh_object_states(previous, objects);
+            }
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();
             return;

@@ -101,6 +101,25 @@ impl Editor {
                 self.overlay_for_viewport(frame.binding)
             })
     }
+
+    /// Locks affect interaction feedback while the artwork stays intact.
+    pub fn lock_edit_affects_viewport(&self) -> bool {
+        self.editing_context() != Some(crate::EditingContext::Modeling)
+            || self.bone_chain.is_some()
+            || self.active_session().is_some_and(|session| {
+                let tools = &session.modeling.tools;
+                let document = &session.document;
+                tools.active != crate::ToolId::Select
+                    || tools.manual_active()
+                    || tools.dragging()
+                    || tools.hovered_binding().is_some()
+                    || tools.binding_bones.is_some()
+                    || !tools.components.is_empty()
+                    || !document.context().selections.is_empty()
+                    || !document.model().glue_order().is_empty()
+            })
+    }
+
     pub fn overlay_for_viewport(&self, binding: ViewportBinding) -> crate::OverlaySnapshot {
         self.displayed_modeling_frame(binding)
             .zip(self.active_session())

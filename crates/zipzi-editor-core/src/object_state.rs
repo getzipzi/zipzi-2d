@@ -24,39 +24,31 @@ impl ObjectState {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ObjectStateIndex {
-    states: HashMap<ObjectRef, ObjectState>,
-    organization: HashMap<ObjectRef, Vec<ObjectRef>>,
+    states: crate::objects::SnapshotTable<ObjectState>,
+    layout: Arc<ObjectStateLayout>,
 }
-impl ObjectStateIndex {
-    pub fn state(&self, object: &ObjectRef) -> &ObjectState {
-        static EMPTY: ObjectState = ObjectState {
-            explicit: ObjectEditorState {
-                locked: false,
-                hidden_in_editor: false,
-                display_color: None,
-            },
-            locked_by: Vec::new(),
-            hidden_by: Vec::new(),
-        };
-        self.states.get(object).unwrap_or(&EMPTY)
-    }
-    pub fn is_locked(&self, object: &ObjectRef) -> bool {
-        self.state(object).locked()
-    }
-    pub fn contains(&self, object: &ObjectRef) -> bool {
-        self.states.contains_key(object)
-    }
 
-    pub(crate) fn build(model: &zipzi_core::state::DocumentState) -> Self {
-        let mut organization = HashMap::new();
+/// The membership and edges are shared across editor-state edits.
+#[derive(Debug, Default)]
+struct ObjectStateLayout {
+    objects: Vec<ObjectRef>,
+    by_id: HashMap<String, usize>,
+    part_owners: Vec<Option<usize>>,
+    part_children: Vec<Vec<usize>>,
+    part_ancestors: Vec<Vec<usize>>,
+    hierarchy_children: Vec<Vec<usize>>,
+}
+
+impl ObjectStateLayout {
+    fn build(model: &zipzi_core::state::DocumentState) -> Self {
+        let mut layout = Self::default();
+        let mut owners = Vec::new();
         let mut add = |kind, id: &str, part: &str| {
-            let object = ObjectRef::new(kind, id);
-            organization.insert(
-                object.clone(),
-                (!part.is_empty()).then(|| ObjectRef::new(K::Part, part)),
-            );
+            layout.by_id.insert(id.to_owned(), layout.objects.len());
+            layout.objects.push(ObjectRef::new(kind, id));
+            owners.push(part.to_owned());
         };
         if let Some(rig) = model.rig() {
             for bone in &rig.bones {
@@ -82,161 +74,226 @@ impl ObjectStateIndex {
             }
         }
         for id in model.part_order() {
-            if let Some(p) = model.part(id) {
-                add(K::Part, id, &p.parent_id);
-            }
+            add(K::Part, id, &model.part(id).unwrap().parent_id);
         }
         for id in model.transform_order() {
-            if let Some(t) = model.transform(id) {
-                add(K::Deformer, id, t.part());
-            }
+            add(K::Deformer, id, model.transform(id).unwrap().part());
         }
         for id in model.mesh_order() {
-            if let Some(m) = model.mesh(id) {
-                add(K::Mesh, id, &m.part_id);
-            }
+            add(K::Mesh, id, &model.mesh(id).unwrap().part_id);
         }
         for id in model.offscreen_order() {
-            if let Some(o) = model.offscreen(id) {
-                add(K::Offscreen, id, &o.part_id);
-            }
-        }
-        fn ancestors(
-            object: &ObjectRef,
-            parents: &HashMap<ObjectRef, Option<ObjectRef>>,
-        ) -> Vec<ObjectRef> {
-            let mut result = Vec::new();
-            let mut seen = HashSet::from([object.clone()]);
-            let mut cursor = parents.get(object).and_then(Option::as_ref);
-            while let Some(parent) = cursor {
-                if !parents.contains_key(parent) || !seen.insert(parent.clone()) {
-                    break;
-                }
-                result.push(parent.clone());
-                cursor = parents.get(parent).and_then(Option::as_ref);
-            }
-            result
+            add(K::Offscreen, id, &model.offscreen(id).unwrap().part_id);
         }
         for id in model.glue_order() {
             add(K::Glue, id, "");
         }
-        let editor = model.editor_state();
-        let mut composites: HashMap<&str, Vec<&str>> = HashMap::new();
-        for id in model.offscreen_order() {
-            if editor.get(id).hidden_in_editor {
-                if let Some(group) = model.offscreen(id) {
-                    composites.entry(&group.part_id).or_default().push(id);
-                }
-            }
-        }
-        let mut index = Self::default();
-        for object in organization.keys() {
-            let parts = ancestors(object, &organization);
-            let locked_by = parts
-                .iter()
-                .filter(|r| editor.get(&r.id).locked)
-                .cloned()
-                .collect();
-            let mut hidden_by: Vec<_> = parts
-                .iter()
-                .filter(|r| editor.get(&r.id).hidden_in_editor)
-                .cloned()
-                .collect();
-            // Composite output restrictions apply to artwork, never controls.
-            if matches!(object.kind, K::Mesh | K::Offscreen) {
-                for part in &parts {
-                    if let Some(groups) = composites.get(part.id.as_str()) {
-                        hidden_by.extend(
-                            groups
-                                .iter()
-                                .filter(|id| **id != object.id)
-                                .map(|id| ObjectRef::new(K::Offscreen, *id)),
-                        );
-                    }
-                }
-            }
-            index.states.insert(
-                object.clone(),
-                ObjectState {
-                    explicit: editor.get(&object.id),
-                    locked_by,
-                    hidden_by,
-                },
-            );
-            index.organization.insert(object.clone(), parts);
-        }
-        index.inherit_hierarchy_state(model);
-        index
-    }
 
-    fn inherit_hierarchy_state(&mut self, model: &zipzi_core::state::DocumentState) {
-        let mut sources = model
-            .editor_state()
-            .objects
-            .iter()
-            .filter(|(_, flags)| flags.hidden_in_editor || flags.locked)
-            .filter_map(|(id, flags)| {
-                let kind = if model.transform(id).is_some() {
-                    K::Deformer
-                } else if !flags.hidden_in_editor {
-                    return None;
-                } else if model.bone(id).is_some() {
-                    K::Bone
-                } else if model.slot(id).is_some() {
-                    K::Slot
-                } else {
-                    return None;
-                };
-                Some((
-                    kind,
-                    id.as_str(),
-                    flags.hidden_in_editor,
-                    kind == K::Deformer && flags.locked,
-                ))
-            })
-            .peekable();
-        if sources.peek().is_none() {
-            return;
+        let count = layout.objects.len();
+        layout.part_owners = owners
+            .into_iter()
+            .map(|part| layout.by_id.get(&part).copied())
+            .collect();
+        layout.part_children = vec![Vec::new(); count];
+        for (slot, &parent) in layout.part_owners.iter().enumerate() {
+            if let Some(parent) = parent {
+                layout.part_children[parent].push(slot);
+            }
         }
-        let mut children: HashMap<&str, Vec<(K, &str)>> = HashMap::new();
-        let mut add = |parent, kind, id| {
-            children.entry(parent).or_default().push((kind, id));
+        layout.part_ancestors = (0..count)
+            .map(|slot| {
+                let mut parts = Vec::new();
+                let mut parent = layout.part_owners[slot];
+                while let Some(part) = parent {
+                    parts.push(part);
+                    parent = layout.part_owners[part];
+                }
+                parts
+            })
+            .collect();
+
+        layout.hierarchy_children = vec![Vec::new(); count];
+        let mut add_hierarchy = |parent: &str, child: &str| {
+            if let Some((&parent, &child)) = layout.by_id.get(parent).zip(layout.by_id.get(child)) {
+                layout.hierarchy_children[parent].push(child);
+            }
         };
         if let Some(rig) = model.rig() {
             rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
-                add(parent.id(), K::skeletal_node(child), child.id());
+                add_hierarchy(parent.id(), child.id());
             });
         }
         for id in model.transform_order() {
             if let Some(parent) = &model.transform(id).unwrap().parent_id {
-                add(parent.as_str(), K::Deformer, id);
+                add_hierarchy(parent.as_str(), id);
             }
         }
         for id in model.mesh_order() {
             if let Some(parent) = &model.mesh(id).unwrap().parent_id {
-                add(parent.as_str(), K::Mesh, id);
+                add_hierarchy(parent.as_str(), id);
             }
         }
-        for (kind, id, hidden, locked) in sources {
-            let source = ObjectRef::new(kind, id);
-            let mut pending = vec![id];
-            let mut seen = HashSet::from([id]);
-            while let Some(parent) = pending.pop() {
-                for &(kind, id) in children.get(parent).into_iter().flatten() {
-                    // A drawable can be below this bone through both its Slot and its space parent.
-                    if seen.insert(id) {
-                        let state = self.states.get_mut(&ObjectRef::new(kind, id)).unwrap();
-                        if hidden {
-                            state.hidden_by.push(source.clone());
-                        }
-                        if locked {
-                            state.locked_by.push(source.clone());
-                        }
-                        pending.push(id);
-                    }
+        layout
+    }
+
+    fn slot(&self, object: &ObjectRef) -> Option<usize> {
+        self.by_id
+            .get(&object.id)
+            .copied()
+            .filter(|&slot| self.objects[slot] == *object)
+    }
+
+    fn visit_descendants(edges: &[Vec<usize>], root: usize, mut visit: impl FnMut(usize)) {
+        if edges[root].is_empty() {
+            return;
+        }
+        let mut remaining = vec![root];
+        let mut seen = HashSet::from([root]);
+        while let Some(parent) = remaining.pop() {
+            for &child in &edges[parent] {
+                // A drawable can be below a bone through both its Slot and its space parent.
+                if seen.insert(child) {
+                    visit(child);
+                    remaining.push(child);
                 }
             }
         }
+    }
+
+    fn restriction_order(&self, target: usize, source: usize) -> (u8, usize, usize, &str) {
+        let object = &self.objects[source];
+        match object.kind {
+            K::Part | K::Offscreen => {
+                let composite = object.kind == K::Offscreen;
+                let part = if composite {
+                    self.part_owners[source].unwrap()
+                } else {
+                    source
+                };
+                let distance = self.part_ancestors[target]
+                    .iter()
+                    .position(|&id| id == part)
+                    .unwrap();
+                // Offscreens are registered in document order.
+                (u8::from(composite), distance, source, "")
+            }
+            _ => (2, 0, 0, &object.id),
+        }
+    }
+
+    fn set_restriction(
+        &self,
+        sources: &mut Vec<ObjectRef>,
+        target: usize,
+        source: usize,
+        restricted: bool,
+    ) {
+        let rank = self.restriction_order(target, source);
+        match sources.binary_search_by_key(&rank, |object| {
+            self.restriction_order(target, self.by_id[&object.id])
+        }) {
+            Ok(index) if !restricted => {
+                sources.remove(index);
+            }
+            Err(index) if restricted => sources.insert(index, self.objects[source].clone()),
+            _ => {}
+        }
+    }
+}
+
+impl ObjectStateIndex {
+    pub fn state(&self, object: &ObjectRef) -> &ObjectState {
+        static EMPTY: ObjectState = ObjectState {
+            explicit: ObjectEditorState {
+                locked: false,
+                hidden_in_editor: false,
+                display_color: None,
+            },
+            locked_by: Vec::new(),
+            hidden_by: Vec::new(),
+        };
+        self.layout
+            .slot(object)
+            .map_or(&EMPTY, |slot| &self.states[slot])
+    }
+
+    pub fn is_locked(&self, object: &ObjectRef) -> bool {
+        self.state(object).locked()
+    }
+
+    pub fn contains(&self, object: &ObjectRef) -> bool {
+        self.layout.slot(object).is_some()
+    }
+
+    pub(crate) fn build(model: &zipzi_core::state::DocumentState) -> Self {
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.object_state_index_build");
+        let layout = Arc::new(ObjectStateLayout::build(model));
+        let mut states = crate::objects::SnapshotTable::default();
+        for _ in &layout.objects {
+            states.push(ObjectState::default());
+        }
+        let mut index = Self { states, layout };
+        for (id, &flags) in &model.editor_state().objects {
+            index.update(id, flags);
+        }
+        index
+    }
+
+    fn update(&mut self, id: &str, explicit: ObjectEditorState) {
+        let Some(&source) = self.layout.by_id.get(id) else {
+            return;
+        };
+        let before = self.states[source].explicit;
+        if before == explicit {
+            return;
+        }
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.object_state_index_update");
+        #[cfg(feature = "bench-instrumentation")]
+        zipzi_core::benchmark::count("editor.object_state_rows_updated", 1);
+        self.states[source].explicit = explicit;
+        let mut lock = (before.locked != explicit.locked).then_some(explicit.locked);
+        let hidden = (before.hidden_in_editor != explicit.hidden_in_editor)
+            .then_some(explicit.hidden_in_editor);
+        let layout = &self.layout;
+        let kind = layout.objects[source].kind;
+        let (edges, root) = match kind {
+            K::Part => (&layout.part_children, source),
+            K::Offscreen => {
+                lock = None;
+                let Some(owner) = layout.part_owners[source] else {
+                    return;
+                };
+                (&layout.part_children, owner)
+            }
+            K::Deformer => (&layout.hierarchy_children, source),
+            K::Bone | K::Slot => {
+                lock = None;
+                (&layout.hierarchy_children, source)
+            }
+            _ => return,
+        };
+        if lock.is_none() && hidden.is_none() {
+            return;
+        }
+        ObjectStateLayout::visit_descendants(edges, root, |target| {
+            if kind == K::Offscreen
+                && (target == source
+                    || !matches!(layout.objects[target].kind, K::Mesh | K::Offscreen))
+            {
+                return;
+            }
+            #[cfg(feature = "bench-instrumentation")]
+            zipzi_core::benchmark::count("editor.object_state_rows_updated", 1);
+            let state = &mut self.states[target];
+            if let Some(locked) = lock {
+                layout.set_restriction(&mut state.locked_by, target, source, locked);
+            }
+            if let Some(hidden) = hidden {
+                layout.set_restriction(&mut state.hidden_by, target, source, hidden);
+            }
+        });
     }
 }
 
@@ -293,9 +350,11 @@ impl Document {
             return Ok(());
         }
         let locks = self.object_state_index();
-        for (child, ancestors) in &locks.organization {
-            if ancestors.contains(object) {
-                self.ensure_editable(std::slice::from_ref(child))?;
+        if let Some(part) = locks.layout.slot(object) {
+            for (slot, ancestors) in locks.layout.part_ancestors.iter().enumerate() {
+                if ancestors.contains(&part) {
+                    self.ensure_editable(std::slice::from_ref(&locks.layout.objects[slot]))?;
+                }
             }
         }
         Ok(())
@@ -319,10 +378,12 @@ impl Document {
                 object.id
             );
         }
+        drop(index);
         match change {
             StateEdit::Locked(_) => self.cancel_edit(),
             StateEdit::Hidden(_) => self.finish_edit()?,
         }
+        let previous = self.session.version().revision;
         let mut state = self.model().editor_state().clone();
         for object in objects {
             let flags = state.objects.entry(object.id.clone()).or_default();
@@ -342,10 +403,29 @@ impl Document {
             .edit(label, None, |edit| edit.replace_editor_state(state))?;
         self.session.acknowledge_receipts();
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
+            self.refresh_object_states(previous, objects.iter().map(|object| object.id.as_str()));
             self.invalidate_editor_state_projection();
             self.pristine_blank = None;
         }
         Ok(())
+    }
+
+    pub(super) fn refresh_object_states<'a>(
+        &mut self,
+        previous: u64,
+        objects: impl Iterator<Item = &'a str>,
+    ) {
+        let revision = self.session.version().revision;
+        if let Some((cached, index)) = self.object_state_index.get_mut().unwrap().as_mut()
+            && *cached == previous
+        {
+            let model = self.session.document();
+            let index = Arc::make_mut(index);
+            for id in objects {
+                index.update(id, model.editor_state().get(id));
+            }
+            *cached = revision;
+        }
     }
 
     pub(crate) fn invalidate_editor_state_projection(&mut self) {

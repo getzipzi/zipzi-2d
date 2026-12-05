@@ -1,7 +1,7 @@
 //! Native menu structure and state derived from the core command catalog.
 use super::*;
 use crate::actions::*;
-use gpui_kit::component::input;
+use gpui_kit::component::{WindowExt, input};
 use std::path::{Path, PathBuf};
 use zipzi_editor_core::{COMMANDS, CommandId};
 
@@ -166,6 +166,24 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
 }
 
 impl EditorView {
+    pub(crate) fn refresh_native_menus_after_draw(&mut self, window: &Window, cx: &Context<Self>) {
+        if self.native_menu_refresh_pending {
+            return;
+        }
+        self.native_menu_refresh_pending = true;
+        let owner = cx.weak_entity();
+        // Frame callbacks run before drawing. Let the first frame show the edit.
+        window.on_next_frame(move |window, _| {
+            window.on_next_frame(move |window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    view.native_menu_refresh_pending = false;
+                    let modal = view.modal || window.has_active_dialog(cx);
+                    view.refresh_menus(modal, window, cx);
+                });
+            });
+        });
+    }
+
     pub(super) fn refresh_menus(
         &mut self,
         modal: bool,

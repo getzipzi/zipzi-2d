@@ -15,6 +15,132 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
 #[gpui_kit::test]
+fn tree_lock_leaves_an_idle_canvas_untouched(cx: &mut TestAppContext) {
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+
+    let (mut doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.skeletal_document().mesh_order()[0]);
+    doc.set_object_property(&mesh, "draw_order", 100.into())
+        .unwrap();
+    doc.select_objects(Vec::new()).unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    let canvas = h.view.update(cx, |view, _| {
+        view._frames = None;
+        let requests = crate::preview::RequestSender::deferred();
+        view.requests = Some(requests);
+        view.dock.as_ref().unwrap().active_viewport().clone()
+    });
+    cx.run_until_parked();
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _observe = cx.update(|cx| cx.observe(&canvas, move |_, _| count.set(count.get() + 1)));
+    cx.update_window(h.window, |_, window, cx| {
+        window.click(format!("parts-lock-{}", mesh.id), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(h.view.read_with(cx, |view, _| {
+        view.editor.document().unwrap().object_state(&mesh).locked()
+    }));
+    assert_eq!(notifications.get(), 0);
+}
+
+#[gpui_kit::test]
+fn tree_state_buttons_refresh_the_tree_and_canvas_without_notifying_the_owner(
+    cx: &mut TestAppContext,
+) {
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+
+    let (mut doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let model = doc.skeletal_document();
+    let ids = model.mesh_order();
+    let selected = ObjectRef::new(ObjectKind::Mesh, &ids[0]);
+    let other = ObjectRef::new(ObjectKind::Mesh, &ids[1]);
+    // The unsaved indicator is already shown before measuring either button.
+    doc.set_object_property(&selected, "draw_order", 100.into())
+        .unwrap();
+    assert!(doc.modified());
+    doc.select_object(selected).unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    let properties = h.view.update(cx, |view, _| {
+        view._frames = None;
+        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.dock.as_ref().unwrap().properties.clone()
+    });
+    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        view.requests.as_ref().unwrap().take_pending();
+    });
+    let owner_notifications = Rc::new(Cell::new(0));
+    let property_notifications = Rc::new(Cell::new(0));
+    let (owner_count, property_count) =
+        (owner_notifications.clone(), property_notifications.clone());
+    let (_owner, _properties) = cx.update(|cx| {
+        (
+            cx.observe(&h.view, move |_, _| owner_count.set(owner_count.get() + 1)),
+            cx.observe(&properties, move |_, _| {
+                property_count.set(property_count.get() + 1)
+            }),
+        )
+    });
+
+    cx.update_window(h.window, |_, window, cx| {
+        window.click(format!("parts-lock-{}", other.id), cx);
+        h.view.read_with(cx, |view, _| {
+            assert!(
+                view.editor
+                    .document()
+                    .unwrap()
+                    .object_state(&other)
+                    .locked()
+            );
+            assert!(view.requests.as_ref().unwrap().take_pending().is_none());
+        });
+        window.render_frame(cx);
+        window.click(format!("parts-vis-{}", other.id), cx);
+        h.view.update(cx, |view, cx| {
+            assert!(
+                !view
+                    .editor
+                    .document()
+                    .unwrap()
+                    .object_state(&other)
+                    .visible()
+            );
+            let request = view.requests.as_ref().unwrap().take_pending().unwrap();
+            view.receive_viewport_frame(
+                crate::preview::Frame {
+                    binding: Some(request.binding),
+                    trace_id: request.trace_id,
+                    revision: request.revision,
+                    canvas: request.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                cx,
+            );
+            assert!(
+                !view
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .mesh_visible(&other.id),
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(owner_notifications.get(), 0);
+    assert_eq!(property_notifications.get(), 0);
+}
+
+#[gpui_kit::test]
 fn parameter_group_display_color_previews_on_the_full_header_row(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{Hsla, point, solid_background};

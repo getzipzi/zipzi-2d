@@ -7,7 +7,10 @@ fn editor_flags_and_history_reuse_authoring_index_while_refreshing_tree_state() 
     let (doc, _dir) = support::sample_document_with_scene_objects()?;
     let mut editor = crate::support::editor_from_document(doc);
     let target = object(ObjectKind::Part, 101);
+    let unrelated = object(ObjectKind::Part, 102);
     let original = editor.document().unwrap().object_index();
+    let mut previous_states = editor.document().unwrap().object_state_index();
+    assert!(previous_states.contains(&unrelated));
     for command in [
         EditorCommand::SetObjectVisible {
             object: target.clone(),
@@ -27,10 +30,17 @@ fn editor_flags_and_history_reuse_authoring_index_while_refreshing_tree_state() 
         assert_ne!(revision, editor.tree_revision());
         let doc = editor.document().unwrap();
         assert!(std::sync::Arc::ptr_eq(&original, &doc.object_index()));
+        let states = doc.object_state_index();
+        assert!(std::ptr::eq(
+            previous_states.state(&unrelated),
+            states.state(&unrelated),
+        ));
+        assert_ne!(previous_states.state(&target), states.state(&target));
         assert_eq!(
             visible(&editor.part_tree(), &target.id),
             Some(doc.object_state(&target).visible())
         );
+        previous_states = states;
     }
     let state = editor.document().unwrap().object_state(&target);
     assert!(state.locked());

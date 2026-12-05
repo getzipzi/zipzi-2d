@@ -5,6 +5,7 @@ use zipzi_editor_core::DocumentId;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InputBoundary {
     CommitText,
+    CommitTreeState,
     Discard,
 }
 
@@ -16,6 +17,8 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let tree_state = boundary == InputBoundary::CommitTreeState;
+        let mut sync_inputs = !tree_state;
         let before = self.editor.document().map(|document| {
             (
                 document.model_generation(),
@@ -33,12 +36,13 @@ impl EditorView {
             self.editor.cancel_exit();
             return false;
         }
-        if boundary == InputBoundary::CommitText
+        if boundary != InputBoundary::Discard
             && let Some((target, field, raw)) = self
                 .dock
                 .as_ref()
                 .and_then(|dock| dock.properties.read(cx).focused_input_snapshot(window, cx))
         {
+            sync_inputs = true;
             if target.document == id && self.editor.editing_context() == Some(target.context) {
                 if let Some(form) = self.property_forms.entries.get_mut(&target) {
                     let spec = target
@@ -67,6 +71,7 @@ impl EditorView {
                     .update(cx, |panel, cx| panel.take_preview(window, cx))
             })
         {
+            sync_inputs = true;
             let result = (|| {
                 if boundary == InputBoundary::Discard || !text {
                     token.cancel(&mut self.editor);
@@ -118,7 +123,7 @@ impl EditorView {
                 return false;
             }
         }
-        if boundary == InputBoundary::CommitText {
+        if boundary != InputBoundary::Discard {
             if let Some(error) = self.property_forms.settle_document(&mut self.editor, id) {
                 self.set_edit_error(error, cx);
             }
@@ -135,7 +140,9 @@ impl EditorView {
                 .and_then(|target| self.property_forms.entries.get(&target))
                 .cloned()
             {
-                panel.update(cx, |panel, cx| panel.settled_inputs(form, window, cx));
+                panel.update(cx, |panel, cx| {
+                    panel.settled_inputs(form, sync_inputs, window, cx);
+                });
             }
         }
         let after = self.editor.document().map(|document| {
@@ -147,7 +154,7 @@ impl EditorView {
         });
         if before != after {
             self.redraw(cx);
-        } else {
+        } else if !tree_state {
             cx.notify();
         }
         true

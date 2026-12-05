@@ -1,5 +1,5 @@
 use super::StateColumn;
-use crate::{EditorView, t};
+use crate::{EditorView, editing::InputBoundary, t};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, WindowExt,
@@ -8,7 +8,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::collections::HashSet;
-use zipzi_editor_core::{DocumentId, EditingContext, EditorCommand, ObjectRef, TreeNode};
+use zipzi_editor_core::{
+    DocumentId, EditingContext, EditorCommand, ObjectKind, ObjectRef, PanelKind, TreeNode,
+};
 
 pub(super) fn execute(
     owner: &WeakEntity<EditorView>,
@@ -29,19 +31,104 @@ pub(super) fn execute(
             {
                 return;
             }
+            let tree_state = matches!(
+                &command,
+                EditorCommand::SetObjectVisible { .. }
+                    | EditorCommand::SetObjectsVisible { .. }
+                    | EditorCommand::SetObjectsLocked { .. }
+            );
             owner.clear_edit_error(cx);
-            if !owner.prepare_property_inputs(document, window, cx) {
+            let boundary = if tree_state {
+                InputBoundary::CommitTreeState
+            } else {
+                InputBoundary::CommitText
+            };
+            if !owner.settle_property_inputs(document, boundary, window, cx) {
                 return;
             }
+            let modified = owner.editor.document().is_some_and(|doc| doc.modified());
+            let history = (owner.editor.can_undo(), owner.editor.can_redo());
+            let inspector = match &command {
+                EditorCommand::SetObjectsLocked { objects, .. } => {
+                    inspected_lock(owner, cx).map(|(target, locked)| {
+                        use ObjectKind as K;
+                        let options_changed = objects.iter().any(|source| match target.kind {
+                            K::Mesh | K::Deformer => {
+                                matches!(source.kind, K::Part | K::Deformer | K::Bone)
+                            }
+                            K::Bone | K::RigConstraint => matches!(source.kind, K::Part | K::Bone),
+                            K::Slot | K::Skin => {
+                                matches!(source.kind, K::Part | K::Slot | K::Placeholder)
+                            }
+                            _ => false,
+                        });
+                        (locked, options_changed)
+                    })
+                }
+                _ => None,
+            };
+            let locking = matches!(&command, EditorCommand::SetObjectsLocked { .. });
+            let refresh_canvas = !locking || owner.editor.lock_edit_affects_viewport();
             let result = owner.editor.execute_for(document, command);
             // In particular, commit text before applying a lock that would make
             // its queued blur read-only. Keep any input-recovery explanation.
             match result {
+                Ok(())
+                    if tree_state
+                        && modified
+                            == owner.editor.document().is_some_and(|doc| doc.modified())
+                        && history == (owner.editor.can_undo(), owner.editor.can_redo())
+                        && owner.constraint_draft.is_none()
+                        && owner.constraint_audition.is_none() =>
+                {
+                    let inspector_changed = inspector.is_some_and(|(before, options_changed)| {
+                        options_changed
+                            || inspected_lock(owner, cx).is_some_and(|(_, after)| before != after)
+                    });
+                    if locking {
+                        // Native menu availability can change with the resolved locks.
+                        owner.refresh_native_menus_after_draw(window, cx);
+                    }
+                    owner.sync_runtime_editor_context();
+                    if refresh_canvas {
+                        owner.refresh_canvas_preview(frame_trace::current_input(), cx);
+                    }
+                    if let Some(dock) = &owner.dock {
+                        dock.notify_displayed(
+                            &[
+                                PanelKind::PartsTree,
+                                PanelKind::Deformers,
+                                PanelKind::BoneTree,
+                                PanelKind::DrawOrder,
+                            ],
+                            cx,
+                        );
+                        if locking {
+                            dock.notify_displayed(&[PanelKind::Constraints], cx);
+                        }
+                        if inspector_changed {
+                            dock.notify_displayed(&[PanelKind::Properties], cx);
+                        }
+                    }
+                }
                 Ok(()) => owner.redraw(cx),
                 Err(error) => owner.set_edit_error(error.to_string(), cx),
             }
         });
     }
+}
+
+fn inspected_lock(owner: &EditorView, cx: &App) -> Option<(ObjectRef, bool)> {
+    let dock = owner.dock.as_ref()?;
+    if !dock.displayed(PanelKind::Properties, cx) {
+        return None;
+    }
+    let target = &dock.properties.read(cx).current_target()?.object;
+    let doc = owner.editor.document()?;
+    Some((
+        target.clone(),
+        doc.ensure_editable(std::slice::from_ref(target)).is_err(),
+    ))
 }
 
 pub(super) fn button(

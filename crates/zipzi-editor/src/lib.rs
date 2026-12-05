@@ -97,6 +97,7 @@ struct EditorView {
     animation_anchor: Option<(std::time::Instant, f64)>,
     animation_clock_running: bool,
     menu_state: menus::MenuState,
+    native_menu_refresh_pending: bool,
     scene_creation_menus: menus::SceneCreationMenuCache,
     edit_error: Option<String>,
     message: String,
@@ -179,6 +180,7 @@ impl EditorView {
             animation_anchor: None,
             animation_clock_running: false,
             menu_state: menus::MenuState::default(),
+            native_menu_refresh_pending: false,
             scene_creation_menus: Default::default(),
             edit_error: None,
             message: String::new(),
@@ -346,6 +348,10 @@ impl EditorView {
             Ok(()) => self.clear_edit_error(cx),
             Err(error) => self.set_edit_error(error.to_string(), cx),
         }
+        self.refresh_canvas_preview(input, cx);
+    }
+
+    fn refresh_canvas_preview(&mut self, input: u64, cx: &mut Context<Self>) {
         // Retain the displayed pose while its parameter preview is in flight.
         // Focus-only changes and render errors still invalidate immediately.
         let pending =
@@ -372,6 +378,16 @@ impl EditorView {
                 App::notify(cx, dock.bone_tree.entity_id());
             }
         }
+        self.sync_runtime_editor_context();
+        self.sync_viewports();
+        self.request_preview_for_input(input);
+        self.sync_animation_clock(cx);
+        self.sync_viewport_notice(cx);
+        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+        cx.notify();
+    }
+
+    fn sync_runtime_editor_context(&self) {
         if let Some(document) = self.editor.document() {
             use zipzi_runtime::editor_context::EditorContextProvider;
             let session = document.runtime_session_id();
@@ -382,12 +398,6 @@ impl EditorView {
                 .write()
                 .set_editor_context(session, context);
         }
-        self.sync_viewports();
-        self.request_preview_for_input(input);
-        self.sync_animation_clock(cx);
-        self.sync_viewport_notice(cx);
-        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
-        cx.notify();
     }
 
     fn refresh_motion_candidate(&mut self, input: u64, cx: &mut Context<Self>) {

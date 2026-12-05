@@ -43,7 +43,7 @@ impl<T> SnapshotTable<T> {
             range: 0..self.len,
         }
     }
-    pub(super) fn push(&mut self, value: T) {
+    pub(crate) fn push(&mut self, value: T) {
         if self.len % PAGE_SIZE == 0 {
             self.pages.push(SharedVec::default());
         }

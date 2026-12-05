@@ -297,9 +297,13 @@ impl PropertiesPanel {
     pub(crate) fn settled_inputs(
         &mut self,
         form: PropertyForm,
+        force: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !force && self.form == form {
+            return;
+        }
         self.form = form;
         self.sync_control_values(window, cx);
         self.snapshot = None;
