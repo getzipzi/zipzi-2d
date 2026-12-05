@@ -273,6 +273,121 @@ fn decode_estimate_covers_dense_bezier_motions() {
     calibrate("v23_bezier_8193", &previous, None);
 }
 
+fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
+    use zipzi_core::{
+        document::MotionPoint,
+        skeleton::{
+            Bone, BoneChannel, BoneRecord, Channel, ScalarCurve, ScalarSegment, ScalarTrack,
+            SkeletalChannels, SkeletalMotion,
+        },
+        Part,
+    };
+
+    let bytes = motions(1, 1, 4);
+    let mut input = decode_state(std::str::from_utf8(&bytes).unwrap())
+        .unwrap()
+        .model;
+    input.parts.push(Part {
+        id: id(5),
+        runtime_id: "rig".into(),
+        ..Default::default()
+    });
+    input.skeletal.bones.push(BoneRecord {
+        part_id: id(5).into(),
+        skin_required: false,
+        bone: Bone {
+            id: id(6),
+            name: "root".into(),
+            parent_id: None,
+            length: 1.,
+            inherit: Default::default(),
+            setup: Default::default(),
+        },
+        display: None,
+    });
+    let motion = &mut input.motions[0];
+    motion.duration = segments as f32;
+    motion.tracks = Default::default();
+    motion.skeletal = Some(SkeletalMotion {
+        binding_name: "dense".into(),
+        channels: std::sync::Arc::new(SkeletalChannels {
+            scalars: vec![ScalarTrack {
+                id: id(7),
+                initial_key_id: id(8),
+                target: id(6),
+                channel: Channel::Bone(BoneChannel::Rotation),
+                curve: ScalarCurve {
+                    initial: MotionPoint {
+                        time: 0.,
+                        value: 0.,
+                    },
+                    segments: std::sync::Arc::new(
+                        (0..segments)
+                            .map(|i| {
+                                let time = i as f32;
+                                ScalarSegment {
+                                    key_id: id(1000 + i),
+                                    end: MotionPoint {
+                                        time: time + 1.,
+                                        value: 1.,
+                                    },
+                                    stepped: false,
+                                    interior: (1..=samples)
+                                        .map(|sample| MotionPoint {
+                                            time: time + sample as f32 / (samples + 1) as f32,
+                                            value: 0.5,
+                                        })
+                                        .collect(),
+                                    spine_bezier: (samples == 0).then_some([
+                                        MotionPoint {
+                                            time: time + 0.2,
+                                            value: 0.1,
+                                        },
+                                        MotionPoint {
+                                            time: time + 0.7,
+                                            value: 0.9,
+                                        },
+                                    ]),
+                                }
+                            })
+                            .collect(),
+                    ),
+                },
+            }],
+            ..Default::default()
+        }),
+    });
+    DocumentState::from_owned(input).unwrap()
+}
+
+#[test]
+fn dense_skeletal_scalar_curves_fit_a_smaller_decode_budget() {
+    use crate::{ImageMemoryBudget, ProjectIo, ResourceStore, ResourceView};
+    use std::sync::Arc;
+
+    let document = skeletal_scalar_motion(8193, 0);
+    let bytes = encode_state(&document, vec![]).unwrap();
+    calibrate("skeletal_bezier_8193", &bytes, None);
+    let with_samples = skeletal_scalar_motion(1, 8193);
+    let bytes = encode_state(&with_samples, vec![]).unwrap();
+    calibrate("skeletal_interior_8193", &bytes, None);
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("dense-skeletal.zipzi");
+    let budget = ImageMemoryBudget::new(32 << 20);
+    let mut io = ProjectIo::new(
+        root.path().join("cache"),
+        ResourceStore::new(budget.clone()),
+    );
+    io.save(&document, &ResourceView::default(), &path, None, || true)
+        .unwrap();
+    budget.bind_host_budget(0, 32 << 20);
+    io.set_open_memory(Some(Arc::new(budget.reserve_transfer(0).unwrap())));
+    let loaded = io.load(&path, || true).unwrap();
+    let id = &document.motion_order()[0];
+    assert_eq!(loaded.document.motion(id), document.motion(id));
+}
+
 #[test]
 fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     let mut document: Value = serde_json::from_slice(&motions(2, 2, 64)).unwrap();

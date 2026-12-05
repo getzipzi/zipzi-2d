@@ -17,9 +17,10 @@
 //!   On 64-bit builds an opaque numeric array can simultaneously retain serde
 //!   content plus the old/new output Vec capacities: roughly five 32-byte slots
 //!   per element just above a power of two. Round up to 192 bytes, not 96.
-//! Current motion records use typed fields and bounded enum payloads. Charge
-//! those fields separately; the legacy v22 conversion and opaque JSON still
-//! carry the generic allowances.
+//! Current motion records use typed fields and bounded enum payloads. Skeletal
+//! scalar tracks also buffer serde content while reading the tagged track.
+//! Their typed curves carry an allowance for that content and the decoded
+//! vectors. The legacy v22 conversion and opaque JSON keep the generic rate.
 //!
 //! These allowances are intentionally rounded, not Rust type-size promises. The
 //! tests measure requested live heap bytes with System allocation forwarding over
@@ -35,6 +36,8 @@ const ELEMENT_ALLOWANCE: usize = 192;
 const MEMBER_ALLOWANCE: usize = 192;
 const MOTION_OBJECT_ALLOWANCE: usize = 128;
 const MOTION_SLOT_ALLOWANCE: usize = 64;
+const SKELETAL_SCALAR_OBJECT_ALLOWANCE: usize = 256;
+const SKELETAL_SCALAR_SLOT_ALLOWANCE: usize = 96;
 
 // Frozen roots, record directories, identity indexes and validation scratch have
 // a fixed cost even for a nearly empty document. Scaling only the decoded model
@@ -68,6 +71,10 @@ enum Shape {
     Key,
     Curve,
     Point,
+    ScalarCurve,
+    ScalarSegments,
+    ScalarSegment,
+    ScalarPoints,
     FrameStep,
     Scalar,
 }
@@ -82,11 +89,16 @@ impl Shape {
             (Document | AnimationAssets, b"motions") => Motions,
             (Motion, b"tracks") => Tracks,
             (Track, b"segments") => Segments,
+            (Track, b"curve") => ScalarCurve,
             (Track, b"initial") | (Segment, b"end") => Key,
             (Track, b"target") => Target,
             (Segment, b"curve") => Curve,
             (Segment, b"frame_step") => FrameStep,
-            (Curve, b"control1" | b"control2") => Point,
+            (Curve, b"control1" | b"control2")
+            | (ScalarCurve, b"initial")
+            | (ScalarSegment, b"end") => Point,
+            (ScalarCurve, b"segments") => ScalarSegments,
+            (ScalarSegment, b"interior" | b"spine_bezier") => ScalarPoints,
             (
                 Motion,
                 b"id"
@@ -103,6 +115,7 @@ impl Shape {
             | (Target, b"kind" | b"runtime_id" | b"parameter_id" | b"part_id" | b"category")
             | (Key, b"id" | b"time" | b"value")
             | (Curve, b"kind" | b"preset")
+            | (ScalarSegment, b"key_id" | b"stepped")
             | (Point, b"time" | b"value")
             | (FrameStep, b"kind" | b"frames") => Scalar,
             _ => Generic,
@@ -114,6 +127,8 @@ impl Shape {
             Self::Motions => Self::Motion,
             Self::Tracks => Self::Track,
             Self::Segments => Self::Segment,
+            Self::ScalarSegments => Self::ScalarSegment,
+            Self::ScalarPoints => Self::Point,
             _ => Self::Generic,
         }
     }
@@ -128,6 +143,8 @@ impl Shape {
                 | Self::Key
                 | Self::Curve
                 | Self::Point
+                | Self::ScalarCurve
+                | Self::ScalarSegment
                 | Self::FrameStep
         )
     }
@@ -138,6 +155,7 @@ struct Scope {
     object: Shape,
     next: Shape,
     reading_key: bool,
+    skeletal_scalar: bool,
 }
 
 impl Scope {
@@ -145,16 +163,20 @@ impl Scope {
         object: Shape::Generic,
         next: Shape::Generic,
         reading_key: false,
+        skeletal_scalar: false,
     };
     const ROOT: Self = Self {
         next: Shape::Project,
         ..Self::GENERIC
     };
 
-    fn open(shape: Shape, opener: u8) -> Self {
+    fn open(self, opener: u8) -> Self {
+        let shape = self.next;
+        let skeletal_scalar = self.skeletal_scalar || shape == Shape::ScalarCurve;
         if opener == b'[' {
             return Self {
                 next: shape.array_element(),
+                skeletal_scalar,
                 ..Self::GENERIC
             };
         }
@@ -167,6 +189,7 @@ impl Scope {
             return Self {
                 object: shape,
                 reading_key: true,
+                skeletal_scalar,
                 ..Self::GENERIC
             };
         }
@@ -176,7 +199,23 @@ impl Scope {
     fn motion_slot(self) -> bool {
         (self.object.motion_object() && self.next != Shape::Generic)
             || (self.object == Shape::Generic
-                && matches!(self.next, Shape::Motion | Shape::Track | Shape::Segment))
+                && matches!(
+                    self.next,
+                    Shape::Motion
+                        | Shape::Track
+                        | Shape::Segment
+                        | Shape::ScalarSegment
+                        | Shape::Point
+                ))
+    }
+
+    fn slot_savings(self, generic: usize) -> usize {
+        generic
+            - if self.skeletal_scalar {
+                SKELETAL_SCALAR_SLOT_ALLOWANCE
+            } else {
+                MOTION_SLOT_ALLOWANCE
+            }
     }
 }
 
@@ -205,6 +244,7 @@ pub(super) fn document_decode_workspace(
     // Scan without allocating before the syntax checker or typed decoder runs.
     let mut workspace = bytes.len();
     let mut motion_savings: usize = 0;
+    let mut skeletal_savings: usize = 0;
     // Only the path through the motion control point needs tracking. Deeper
     // containers are generic and still contribute all of their structural costs.
     let mut parents = [Scope::GENERIC; 12];
@@ -246,6 +286,7 @@ pub(super) fn document_decode_workspace(
                 version = document_version(&bytes[position..]);
                 reading_version = false;
             }
+            let mut saving = 0;
             let overhead = match byte {
                 b'"' => {
                     string_start = Some(chunk_index * CHUNK_BYTES + offset + 1);
@@ -256,13 +297,17 @@ pub(super) fn document_decode_workspace(
                         *parent = scope;
                     }
                     depth += 1;
-                    scope = Scope::open(scope.next, byte);
+                    scope = scope.open(byte);
                     if byte == b'[' {
                         ARRAY_ALLOWANCE
                     } else {
                         if scope.object.motion_object() {
-                            motion_savings = motion_savings
-                                .saturating_add(OBJECT_ALLOWANCE - MOTION_OBJECT_ALLOWANCE);
+                            saving = OBJECT_ALLOWANCE
+                                - if scope.skeletal_scalar {
+                                    SKELETAL_SCALAR_OBJECT_ALLOWANCE
+                                } else {
+                                    MOTION_OBJECT_ALLOWANCE
+                                };
                         }
                         OBJECT_ALLOWANCE
                     }
@@ -274,8 +319,7 @@ pub(super) fn document_decode_workspace(
                 }
                 b',' => {
                     if scope.motion_slot() {
-                        motion_savings = motion_savings
-                            .saturating_add(ELEMENT_ALLOWANCE - MOTION_SLOT_ALLOWANCE);
+                        saving = scope.slot_savings(ELEMENT_ALLOWANCE);
                     }
                     if scope.object != Shape::Generic {
                         scope.next = Shape::Generic;
@@ -286,13 +330,20 @@ pub(super) fn document_decode_workspace(
                 b':' => {
                     reading_version = scope.next == Shape::Version;
                     if scope.object.motion_object() && scope.next != Shape::Generic {
-                        motion_savings =
-                            motion_savings.saturating_add(MEMBER_ALLOWANCE - MOTION_SLOT_ALLOWANCE);
+                        saving = scope.slot_savings(MEMBER_ALLOWANCE);
                     }
                     MEMBER_ALLOWANCE
                 }
                 _ => continue,
             };
+            if saving != 0 {
+                let total = if scope.skeletal_scalar {
+                    &mut skeletal_savings
+                } else {
+                    &mut motion_savings
+                };
+                *total = total.saturating_add(saving);
+            }
             workspace = workspace.saturating_add(overhead);
         }
     }
@@ -307,7 +358,13 @@ pub(super) fn document_decode_workspace(
         _ => false,
     };
     Ok(if typed_motions && workspace != usize::MAX {
-        workspace - motion_savings
+        let skeletal_savings =
+            if matches!(version, Some(43..=crate::codec::CURRENT_DOCUMENT_VERSION)) {
+                skeletal_savings
+            } else {
+                0
+            };
+        workspace - motion_savings - skeletal_savings
     } else {
         workspace
     })
