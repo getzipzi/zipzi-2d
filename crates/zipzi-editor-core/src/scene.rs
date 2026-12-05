@@ -68,17 +68,22 @@ impl SceneSnapshot {
 }
 
 impl crate::Document {
+    pub(crate) fn viewport_frame(&self, frame: &Arc<DrawableFrame>) -> Arc<DrawableFrame> {
+        self.object_state_index().viewport_frame(frame)
+    }
+}
+
+impl crate::ObjectStateIndex {
     /// Clone only when editor preferences change color output. In particular, a
     /// hidden mask source retains geometry, texture and opacity for mask passes.
     pub(crate) fn viewport_frame(&self, frame: &Arc<DrawableFrame>) -> Arc<DrawableFrame> {
         use crate::{ObjectKind as K, ObjectRef};
-        let index = self.object_state_index();
         let hidden_meshes: Vec<_> = frame
             .drawables
             .iter()
             .enumerate()
             .filter(|(_, mesh)| {
-                mesh.visible && !index.state(&ObjectRef::new(K::Mesh, &mesh.id)).visible()
+                mesh.visible && !self.state(&ObjectRef::new(K::Mesh, &mesh.id)).visible()
             })
             .map(|(i, _)| i)
             .collect();
@@ -88,7 +93,7 @@ impl crate::Document {
             .enumerate()
             .filter(|(_, group)| {
                 group.enabled
-                    && !index
+                    && !self
                         .state(&ObjectRef::new(K::Offscreen, &group.id))
                         .visible()
             })

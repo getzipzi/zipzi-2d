@@ -356,6 +356,9 @@ impl Editor {
                 || matches!(
                     command,
                     EditorCommand::Undo
+                        | EditorCommand::SetObjectVisible { .. }
+                        | EditorCommand::SetObjectsVisible { .. }
+                        | EditorCommand::SetObjectsLocked { .. }
                         | EditorCommand::ReplacePhysics { .. }
                         | EditorCommand::SetBoneSetup { .. }
                         | EditorCommand::SetSetupSkins { .. }
@@ -384,6 +387,7 @@ impl Editor {
                 | EditorCommand::UpdateParameterGroup { .. }
                 | EditorCommand::DeleteParameterGroup { .. }
                 | EditorCommand::SetObjectsLocked { .. }
+                | EditorCommand::SetObjectVisible { .. }
                 | EditorCommand::SetObjectsVisible { .. }
                 | EditorCommand::SetObjectProperties { .. }
                 | EditorCommand::SelectCanvasObjects(_)
@@ -399,8 +403,7 @@ impl Editor {
                     && self
                         .viewport_binding(chain.viewport)
                         .is_some_and(|binding| self.bone_chain_active_for(binding))
-            })
-        {
+            }) {
             self.execute_bone_chain_history(command)
         } else {
             self.entry_mut(id)?

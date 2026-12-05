@@ -601,20 +601,17 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     ));
     assert!(
         index
-            .relations
-            .iter()
+            .relations()
             .any(|e| e.kind == R::PhysicsInput && e.target.id == parameters[0])
     );
     assert!(
         index
-            .relations
-            .iter()
+            .relations()
             .any(|e| e.kind == R::PhysicsOutput && e.target.id == parameters[1])
     );
     assert!(
         index
-            .relations
-            .iter()
+            .relations()
             .any(|e| e.kind == R::PoseLink && e.target.id == parts[1])
     );
     let unknown = index

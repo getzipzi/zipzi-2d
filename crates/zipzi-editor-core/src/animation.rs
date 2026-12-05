@@ -87,6 +87,7 @@ pub struct AnimationSession {
     pub error: Option<AnimationFailure>,
     pub model_generation: u64,
     document_revision: u64,
+    document_state: zipzi_core::state::DocumentState,
     pub preview_generation: u64,
     pub(crate) source: Option<Arc<AnimationSource>>,
     frames: provenance::FrameSequence,

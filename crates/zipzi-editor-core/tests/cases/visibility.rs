@@ -267,7 +267,7 @@ fn hidden_mesh_remains_a_mask_source_for_picking_and_output() -> anyhow::Result<
 }
 
 #[test]
-fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyhow::Result<()> {
+fn bone_state_follows_child_bones_slot_artwork_and_warp_children() -> anyhow::Result<()> {
     use PaletteProjection::{Deformation, Skeleton};
     use SceneObjectType::{Bone, Mesh, Warp};
 
@@ -357,12 +357,53 @@ fn bone_visibility_follows_child_bones_slot_artwork_and_warp_children() -> anyho
     assert!(!doc.object_state(&direct).visible());
     assert!(doc.object_state(&artwork).visible());
 
+    doc.set_objects_locked(std::slice::from_ref(&root), true)?;
+    let builder = doc.skeletal_document().builder();
+    for descendant in [&hand, &other, &slot, &artwork, &direct, &sibling, &warp] {
+        let state = doc.object_state(descendant);
+        assert!(!state.explicit.locked);
+        assert_eq!(state.locked_by, [root.clone()]);
+        assert!(
+            doc.ensure_editable(std::slice::from_ref(descendant))
+                .is_err()
+        );
+        assert_eq!(
+            builder
+                .authoring_unlocked(&descendant.id)
+                .unwrap_err()
+                .message,
+            root.id
+        );
+    }
+    let deletion = doc.plan_tree_deletion(Skeleton, std::slice::from_ref(&direct))?;
+    let locks = deletion.page(zipzi_contract::authoring::DeletionSection::Locks, 0, 1)?;
+    assert!(matches!(
+        &locks.rows[..],
+        [zipzi_contract::authoring::DeletionRow::Lock { blocker }] if blocker.source_id == root.id
+    ));
+    doc.set_objects_locked(std::slice::from_ref(&hand), true)?;
+    doc.set_objects_locked(std::slice::from_ref(&root), false)?;
+    assert!(doc.object_state(&hand).explicit.locked);
+    assert_eq!(doc.object_state(&artwork).locked_by, [hand.clone()]);
+    assert!(!doc.object_state(&sibling).locked());
+    doc.undo()?;
+    assert_eq!(doc.object_state(&sibling).locked_by, [root.clone()]);
+    doc.redo()?;
+    assert!(!doc.object_state(&sibling).locked());
+    let builder = doc.skeletal_document().builder();
+    builder.authoring_unlocked(&sibling.id)?;
+    assert_eq!(
+        builder.authoring_unlocked(&artwork.id).unwrap_err().message,
+        hand.id
+    );
+
     doc.set_object_visible(&slot, false)?;
     doc.set_objects_locked(std::slice::from_ref(&slot), true)?;
     let dir = tempfile::tempdir()?;
     let saved = doc.save(&dir.path().join("slot-state.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
     assert_eq!(reopened.object_state(&slot), doc.object_state(&slot));
+    assert_eq!(reopened.object_state(&artwork), doc.object_state(&artwork));
     assert_eq!(reopened.object_state(&artwork).hidden_by, [slot]);
     Ok(())
 }

@@ -123,7 +123,7 @@ fn model_changes_preserve_the_absolute_loop_time_and_expression_schedule() -> an
 }
 
 #[test]
-fn detached_runtime_uses_defaults_restores_hidden_objects_and_preserves_authoring_state()
+fn detached_runtime_uses_defaults_and_editor_visibility_only_affects_the_viewport()
 -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
     editor.set_workspace(WorkspaceKind::Modeling)?;
@@ -143,17 +143,13 @@ fn detached_runtime_uses_defaults_restores_hidden_objects_and_preserves_authorin
     let modified = editor.document().unwrap().modified();
     let mut evaluator = AnimationEvaluator::default();
     editor.set_workspace(WorkspaceKind::Animation)?;
-    editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
-    let baseline = evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
-    assert_eq!(baseline.snapshot.parameters[&parameter], 0.);
-    assert!(
-        baseline
-            .scene
-            .viewport_frame
-            .drawables
-            .iter()
-            .all(|d| d.visible)
-    );
+    for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
+        editor.set_animation_preview_mode(editor.active_id().unwrap(), mode)?;
+        let baseline = evaluate(&mut editor, &mut evaluator)?;
+        assert_eq!(baseline.snapshot.parameters[&parameter], 0.);
+        assert!(baseline.scene.runtime_frame.drawables[0].visible);
+        assert!(!baseline.scene.viewport_frame.drawables[0].visible);
+    }
     select(&mut editor, 0)?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(1.);

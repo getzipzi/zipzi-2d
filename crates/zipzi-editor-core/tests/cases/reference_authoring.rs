@@ -120,7 +120,10 @@ fn label_publication_reuses_relations_and_refreshes_document_metadata() -> anyho
     let after = d.object_index();
     assert_eq!(after.name(&reference), "LipSync");
     assert_eq!(before.name(&reference), "EyeBlink");
-    assert!(std::ptr::eq(&before.relations[0], &after.relations[0]));
+    assert!(std::ptr::eq(
+        before.relations().next().unwrap(),
+        after.relations().next().unwrap()
+    ));
     let doc = after
         .objects
         .iter()

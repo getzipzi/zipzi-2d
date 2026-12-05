@@ -189,7 +189,7 @@ fn diagnostics_are_available_before_play_and_do_not_duplicate_sdk_coverage() -> 
             assert!(object.properties.get("state").is_none());
         }
     }
-    for relation in &index.relations {
+    for relation in index.relations() {
         assert!(!relation.detail.contains("not playing"));
         assert!(!relation.detail.contains("not applied"));
     }

@@ -3,6 +3,223 @@ use gpui_kit::{AppContext as _, TestAppContext, prelude::*, test::TestWindowExt}
 use zipzi_editor_core::{AnimationEvaluator, CommandId};
 
 #[gpui_kit::test]
+fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{Document, ObjectKind, ObjectRef, PanelKind};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/neutral-tint.json");
+    let (document, _) = Document::import_spine(&path).unwrap();
+    let model = document.skeletal_document();
+    let slot = &model.rig().unwrap().slots[0];
+    let mesh = ObjectRef::new(ObjectKind::Mesh, slot.members[0].mesh_id().unwrap());
+    let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
+    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, window, cx);
+        });
+        window.render_frame(cx);
+        window.click(format!("bone-lock-{}", slot.id), cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.object_state(&mesh).locked_by, [slot.clone()]);
+        window.click(format!("bone-lock-{}", mesh.id), cx);
+        window.click(format!("change-state-source-{}", slot.id), cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert!(!doc.object_state(&slot).locked());
+        assert!(!doc.object_state(&mesh).locked());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestAppContext) {
+    use super::canvas::common::present_motion;
+    use zipzi_editor_core::{
+        ControlKind, EditorCommand, ObjectKind, ObjectRef, PaletteProjection, PanelKind,
+        SceneObjectType,
+    };
+
+    let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let part = document_fixture::object(ObjectKind::Part, 101);
+    let deformer = document_fixture::object(ObjectKind::Deformer, 501);
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &document.layers()[0].id);
+    let h = setup_with_document(cx, document, assets);
+    let (bone, child) = h.view.update(cx, |view, _| {
+        let document = view.editor.active_id().unwrap();
+        let mut create = |projection, name: &str, parents: &[ObjectRef]| {
+            let plan = view
+                .editor
+                .plan_scene_object_creation_in(
+                    projection,
+                    SceneObjectType::Bone,
+                    name.into(),
+                    parents,
+                )
+                .unwrap();
+            view.editor
+                .execute_scene_object_creation(document, &plan)
+                .unwrap()
+                .suggested_selection[0]
+                .clone()
+        };
+        let bone = create(PaletteProjection::Organization, "Forearm", &[]);
+        let child = create(
+            PaletteProjection::Skeleton,
+            "Hand",
+            std::slice::from_ref(&bone),
+        );
+        (bone, child)
+    });
+    let mut evaluator = AnimationEvaluator::default();
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |view, cx| {
+            view.editor
+                .create_timeline_motion(view.editor.active_id().unwrap())
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+
+        let mut present = |cx: &mut gpui_kit::App| {
+            h.view.update(cx, |view, cx| {
+                let (viewport, _, frame) = present_motion(view, cx, &mut evaluator);
+                (
+                    viewport,
+                    frame,
+                    view.editor.animation_object_overlay(viewport),
+                )
+            })
+        };
+        for (panel, prefix, object) in [
+            (PanelKind::PartsTree, "parts", &part),
+            (PanelKind::Deformers, "deformer", &deformer),
+            (PanelKind::BoneTree, "bone", &bone),
+        ] {
+            h.view.update(cx, |view, cx| {
+                view.dock.as_ref().unwrap().show(panel, None, window, cx);
+            });
+            window.render_frame(cx);
+            window.click(format!("{prefix}-label-{}", object.id), cx);
+            window.render_frame(cx);
+            let selection = h.view.read(cx).editor.workspace_selection().to_vec();
+            assert_eq!(selection, [object.clone()]);
+            let (initial, _, _) = present(cx);
+            let eye = format!("{prefix}-vis-{}", object.id);
+            let lock = format!("{prefix}-lock-{}", object.id);
+            window.click(eye.clone(), cx);
+            assert!(
+                !h.view
+                    .read(cx)
+                    .editor
+                    .animation_content_valid(initial.content)
+            );
+            let (_, frame, overlay) = present(cx);
+            if panel == PanelKind::BoneTree {
+                assert!(overlay.bones.is_empty());
+            } else {
+                assert!(
+                    !frame
+                        .drawables
+                        .iter()
+                        .find(|d| d.id == mesh.id)
+                        .unwrap()
+                        .visible
+                );
+                assert!(
+                    overlay
+                        .deformers
+                        .iter()
+                        .all(|d| d.kind != ControlKind::Rotation)
+                );
+            }
+            window.render_frame(cx);
+            window.click(eye, cx);
+            let (visible, frame, overlay) = present(cx);
+            assert!(
+                frame
+                    .drawables
+                    .iter()
+                    .find(|d| d.id == mesh.id)
+                    .unwrap()
+                    .visible
+            );
+            assert!(
+                overlay
+                    .deformers
+                    .iter()
+                    .any(|d| d.kind == ControlKind::Rotation)
+            );
+            assert_eq!(overlay.bones.len(), 2);
+            if panel == PanelKind::BoneTree {
+                assert!(overlay.bone_handle_restrictions.rotate.is_none());
+            }
+            window.render_frame(cx);
+
+            window.click(lock.clone(), cx);
+            let editor = &h.view.read(cx).editor;
+            let doc = editor.document().unwrap();
+            assert!(doc.object_state(object).explicit.locked);
+            if panel == PanelKind::BoneTree {
+                assert_eq!(doc.object_state(&child).locked_by, [bone.clone()]);
+                window.render_frame(cx);
+                window.click(format!("bone-label-{}", child.id), cx);
+                assert_eq!(
+                    h.view
+                        .read(cx)
+                        .editor
+                        .animation_object_overlay(visible)
+                        .bone_handle_restrictions
+                        .rotate
+                        .as_deref(),
+                    Some("Hand is locked")
+                );
+                window.click(format!("bone-lock-{}", child.id), cx);
+                window.click(format!("locate-state-source-{}", bone.id), cx);
+            } else {
+                assert!(doc.object_state(&mesh).locked());
+            }
+            window.render_frame(cx);
+            window.click(lock, cx);
+            h.view.read_with(cx, |view, _| {
+                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                let doc = view.editor.document().unwrap();
+                assert!(doc.object_state(object).visible());
+                assert!(!doc.object_state(object).locked());
+                assert_eq!(view.editor.workspace_selection(), selection);
+            });
+        }
+        h.view.update(cx, |view, cx| {
+            view.editor.execute(EditorCommand::Undo).unwrap();
+            assert!(view.editor.document().unwrap().object_state(&bone).locked());
+            assert!(
+                view.editor
+                    .document()
+                    .unwrap()
+                    .object_state(&child)
+                    .locked()
+            );
+            view.editor.execute(EditorCommand::Redo).unwrap();
+            assert!(!view.editor.document().unwrap().object_state(&bone).locked());
+            assert!(
+                !view
+                    .editor
+                    .document()
+                    .unwrap()
+                    .object_state(&child)
+                    .locked()
+            );
+            view.redraw(cx);
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut TestAppContext) {
     use crate::settings::{Settings, UiScale};
     use gpui_kit::component::ThemeMode;

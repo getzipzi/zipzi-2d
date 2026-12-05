@@ -710,6 +710,7 @@ impl Editor {
             range_progress,
         };
         animation.frames.record(identity);
+        let object_states = session.document.object_state_index();
         Some(AnimationRequest {
             capture_pose: true,
             capture_meshes: true,
@@ -721,6 +722,7 @@ impl Editor {
                 .map(|cursor| cursor.eye_blink_seed),
             identity,
             source,
+            object_states,
             motion: animation.motion.clone(),
             expressions: if animation.expressions_enabled {
                 animation.expression_schedule().to_vec()

@@ -267,11 +267,7 @@ impl ObjectStateIndex {
                 };
                 (&layout.part_children, owner)
             }
-            K::Deformer => (&layout.hierarchy_children, source),
-            K::Bone | K::Slot => {
-                lock = None;
-                (&layout.hierarchy_children, source)
-            }
+            K::Deformer | K::Bone | K::Slot => (&layout.hierarchy_children, source),
             _ => return,
         };
         if lock.is_none() && hidden.is_none() {

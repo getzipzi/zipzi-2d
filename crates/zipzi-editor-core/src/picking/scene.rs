@@ -441,6 +441,7 @@ impl CanvasScene {
 
     pub(crate) fn from_evaluated_animation(
         model: &zipzi_core::state::DocumentState,
+        object_states: &crate::ObjectStateIndex,
         source: SceneSnapshot,
         skeleton: Arc<CanvasSkeleton>,
         previous: Option<&Self>,
@@ -452,7 +453,7 @@ impl CanvasScene {
         Self::build_from(
             model,
             topology,
-            &crate::ObjectStateIndex::build(model),
+            object_states,
             source,
             previous,
             Some(skeleton),

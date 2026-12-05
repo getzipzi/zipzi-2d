@@ -79,6 +79,7 @@ impl AnimationSession {
             error: None,
             model_generation: document.animation_generation(),
             document_revision: document.model_generation(),
+            document_state: document.skeletal_document(),
             preview_generation: 1,
             source: None,
             frames: provenance::FrameSequence::default(),
@@ -178,6 +179,19 @@ impl AnimationSession {
             return;
         }
         self.document_revision = revision;
+        let model = document.skeletal_document();
+        let previous_state = self.document_state.editor_state();
+        let current_state = model.editor_state();
+        if generation == self.model_generation
+            && !std::ptr::eq(previous_state, current_state)
+            && !previous_state
+                .hidden_objects()
+                .eq(current_state.hidden_objects())
+        {
+            // Refresh the viewport at the current time and reject earlier visibility.
+            self.frames.barrier();
+        }
+        self.document_state = model;
         self.reconcile_cursor_bindings(document);
         let index = document.object_index();
         self.selected_objects.retain(|o| index.get(o).is_some());

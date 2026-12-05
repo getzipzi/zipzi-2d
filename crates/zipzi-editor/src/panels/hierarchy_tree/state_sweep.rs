@@ -1,7 +1,7 @@
 use super::{HierarchyTreePanel, VisibleRow, locking};
 use gpui_kit::{component::WindowExt, prelude::*, *};
 use std::rc::Rc;
-use zipzi_editor_core::{DocumentId, EditingContext, EditorCommand, ObjectRef, ObjectState};
+use zipzi_editor_core::{DocumentId, EditorCommand, ObjectRef, ObjectState};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StateColumn {
@@ -88,11 +88,7 @@ impl HierarchyTreePanel {
             return;
         };
         let state = owner.read(cx);
-        if state.modal
-            || state.editor.is_busy()
-            || state.editor.active_id() != Some(document)
-            || state.editor.editing_context() != Some(EditingContext::Modeling)
-        {
+        if state.modal || state.editor.is_busy() || state.editor.active_id() != Some(document) {
             return;
         }
         let Some(object) = self.rows.get(row).and_then(|row| row.node.reference()) else {

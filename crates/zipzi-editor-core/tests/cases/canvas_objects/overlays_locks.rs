@@ -824,7 +824,7 @@ fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -
                 original_properties
             );
             assert_eq!(current.objects.len(), original.objects.len());
-            assert_eq!(current.relations.len(), original.relations.len());
+            assert_eq!(current.relations().count(), original.relations().count());
             shown(&mut editor)?;
             previous = current;
         }

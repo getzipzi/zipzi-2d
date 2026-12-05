@@ -24,11 +24,7 @@ pub(super) fn execute(
     }
     if let Some(owner) = owner.upgrade() {
         owner.update(cx, |owner, cx| {
-            if owner.modal
-                || owner.editor.is_busy()
-                || owner.editor.active_id() != Some(document)
-                || owner.editor.editing_context() != Some(EditingContext::Modeling)
-            {
+            if owner.modal || owner.editor.is_busy() || owner.editor.active_id() != Some(document) {
                 return;
             }
             let tree_state = matches!(
@@ -69,7 +65,16 @@ pub(super) fn execute(
             };
             let locking = matches!(&command, EditorCommand::SetObjectsLocked { .. });
             let refresh_canvas = !locking || owner.editor.lock_edit_affects_viewport();
-            let result = owner.editor.execute_for(document, command);
+            let result = match command {
+                EditorCommand::SelectObject(source)
+                    if owner.editor.editing_context() == Some(EditingContext::Animation) =>
+                {
+                    owner
+                        .editor
+                        .select_workspace_objects(document, vec![source])
+                }
+                command => owner.editor.execute_for(document, command),
+            };
             // In particular, commit text before applying a lock that would make
             // its queued blur read-only. Keep any input-recovery explanation.
             match result {
@@ -264,38 +269,30 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
             return menu;
         }
         let state = entity.read(cx);
-        if state.modal
-            || state.editor.is_busy()
-            || state.editor.active_id() != Some(document)
-            || state.editor.editing_context() != Some(EditingContext::Modeling)
-        {
+        if state.modal || state.editor.is_busy() || state.editor.active_id() != Some(document) {
             return menu;
         }
         let Some(doc) = state.editor.document() else {
             return menu;
         };
         let states = doc.object_state_index();
-        let objects = if doc.context().selections.contains(&object) {
-            doc.context().selections.clone()
+        let selection = state.editor.workspace_selection();
+        let objects = if selection.contains(&object) {
+            selection.to_vec()
         } else {
             vec![object.clone()]
         };
-        let creation_selection = if object.kind == zipzi_editor_core::ObjectKind::Slot {
-            vec![object.clone()]
-        } else {
-            objects.clone()
-        };
-        let deletion_selection = objects.clone();
-        let objects: Vec<_> = objects
-            .into_iter()
+        let state_objects: Vec<_> = objects
+            .iter()
             .filter(|r| r.kind.supports_tree_state() && states.contains(r))
+            .cloned()
             .collect();
         let Some(panel_entity) = panel.upgrade() else {
             return menu;
         };
         let hierarchy = panel_entity.read(cx).kind;
         let nodes = doc.structure_tree(hierarchy);
-        let selected: HashSet<_> = objects.iter().cloned().collect();
+        let selected: HashSet<_> = state_objects.iter().cloned().collect();
         let mut others = Vec::new();
         for node in &nodes {
             collect_other_objects(node, &selected, &mut others);
@@ -315,7 +312,11 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
             ),
         ] {
             for (label, targets, restricted) in [
-                (toggle, &objects, !column.restricted(states.state(&object))),
+                (
+                    toggle,
+                    &state_objects,
+                    !column.restricted(states.state(&object)),
+                ),
                 (restrict_others, &others, true),
                 (restore_others, &others, false),
             ] {
@@ -358,16 +359,22 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
                 );
             }));
         }
-        {
-            menu = super::management::creation_menu(
-                menu.separator(),
-                panel.clone(),
-                Some(document),
-                Some(creation_selection),
-                window,
-                cx,
-            );
+        if state.editor.editing_context() != Some(EditingContext::Modeling) {
+            return menu;
         }
+        let creation_selection = if object.kind == zipzi_editor_core::ObjectKind::Slot {
+            vec![object.clone()]
+        } else {
+            objects.clone()
+        };
+        let menu = super::management::creation_menu(
+            menu.separator(),
+            panel.clone(),
+            Some(document),
+            Some(creation_selection),
+            window,
+            cx,
+        );
         let menu = if hierarchy == zipzi_editor_core::HierarchyKind::Bone
             && object.kind != zipzi_editor_core::ObjectKind::Bone
         {
@@ -393,7 +400,7 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
                     projection: hierarchy.projection(),
                 },
             },
-            &deletion_selection,
+            &objects,
             cx,
         )
     })

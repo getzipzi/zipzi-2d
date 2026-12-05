@@ -70,6 +70,8 @@ pub struct AnimationRequest {
     pub eye_blink_seed: Option<u32>,
     pub identity: AnimationIdentity,
     pub source: Arc<AnimationSource>,
+    /// Viewport state can change independently of the cached evaluation source.
+    pub object_states: Arc<crate::ObjectStateIndex>,
     pub motion: Option<MotionSelection>,
     /// Complete ordered schedule, including future events after a backward seek.
     pub expressions: Vec<ExpressionTrigger>,
@@ -86,6 +88,7 @@ impl AnimationRequest {
             ..self.identity
         } == other.identity
             && Arc::ptr_eq(&self.source, &other.source)
+            && Arc::ptr_eq(&self.object_states, &other.object_states)
             && self.capture_pose == other.capture_pose
             && self.capture_meshes == other.capture_meshes
             && self.motion == other.motion

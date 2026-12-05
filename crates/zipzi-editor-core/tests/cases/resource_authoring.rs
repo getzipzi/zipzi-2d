@@ -324,8 +324,8 @@ fn resource_content_publication_and_history_refresh_textures_and_metadata() -> a
     d.execute_resource_authoring(&p)?;
     let updated_index = d.object_index();
     assert!(std::ptr::eq(
-        &retained_index.relations[0],
-        &updated_index.relations[0]
+        retained_index.relations().next().unwrap(),
+        updated_index.relations().next().unwrap()
     ));
     assert_eq!(
         before.runtime_frame.source_revision,

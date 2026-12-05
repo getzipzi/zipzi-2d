@@ -111,7 +111,10 @@ fn group_labels_reuse_relations_and_preserve_retained_snapshot() -> anyhow::Resu
     draft.name = "After".into();
     d.update_parameter_group(&g, draft, d.parameter_model_revision())?;
     let current = d.object_index();
-    assert!(std::ptr::eq(&current.relations[0], &retained.relations[0]));
+    assert!(std::ptr::eq(
+        current.relations().next().unwrap(),
+        retained.relations().next().unwrap()
+    ));
     let object = ObjectRef::new(ObjectKind::ParameterGroup, &g);
     assert_eq!(retained.name(&object), "Empty");
     assert_eq!(current.name(&object), "After");

@@ -95,7 +95,10 @@ fn pose_group_rename_refreshes_payload_without_rebuilding_relations() -> anyhow:
     )?;
     d.execute_pose_authoring(&plan)?;
     let current = d.object_index();
-    assert!(std::ptr::eq(&current.relations[0], &retained.relations[0]));
+    assert!(std::ptr::eq(
+        current.relations().next().unwrap(),
+        retained.relations().next().unwrap()
+    ));
     assert_eq!(
         current.name(&ObjectRef::new(ObjectKind::PoseGroup, &g)),
         "After"

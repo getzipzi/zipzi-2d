@@ -1,6 +1,6 @@
 use super::*;
 impl Model<'_> {
-    /// Locks inherit through organizational owners and from explicitly locked deformers.
+    /// Locks inherit through organizational owners and from explicitly locked deformers, bones, and slots.
     pub(crate) fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
         if !self
             .editor_state()
@@ -16,21 +16,27 @@ impl Model<'_> {
             if id.is_empty() || !seen.insert(id) {
                 continue;
             }
-            if let Some(part) = self.bone_part(id) {
-                pending.push(part);
+            if self.editor_state().get(id).locked {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+            if let Some(bone) = self.content.bones.get(id) {
+                if let Some(parent) = bone.bone.parent_id.as_deref() {
+                    self.bone_ancestors_unlocked(parent)?;
+                }
+                pending.push(bone.part_id.as_str());
             } else if let Some(rig) = self.content.rig {
                 if let Some(slot) = rig
                     .slots
                     .iter()
                     .find(|slot| slot.id == id || slot.placeholders.iter().any(|p| p.id == id))
+                    .or_else(|| rig.slot_member(id).map(|(slot, _)| slot))
                 {
-                    pending.extend(rig.bone_part(&slot.bone_id));
-                } else if let Some((slot, _)) = rig.slot_member(id) {
+                    if self.editor_state().get(&slot.id).locked {
+                        return Err(Status::error("OBJECT_LOCKED", &slot.id));
+                    }
+                    self.bone_ancestors_unlocked(&slot.bone_id)?;
                     pending.extend(rig.bone_part(&slot.bone_id));
                 }
-            }
-            if self.editor_state().get(id).locked {
-                return Err(Status::error("OBJECT_LOCKED", id));
             }
             if let Some(owner) = self.reference_identity(id).and_then(|i| i.owner.as_deref()) {
                 pending.push(owner);
@@ -82,10 +88,13 @@ impl Model<'_> {
             if let Some(child) = self.binding_identity(id) {
                 return self.authoring_unlocked(&child.owner);
             } else if let Some(m) = self.get_mesh(id) {
-                self.deformer_ancestors_unlocked(m.parent())?;
+                if let Some(bone) = self.hierarchy_order().mesh_bone_owners.get(id) {
+                    self.bone_ancestors_unlocked(bone)?;
+                }
+                self.space_ancestors_unlocked(m.parent())?;
                 pending.push(m.part_id.as_str());
             } else if let Some(t) = self.get_transform(id) {
-                self.deformer_ancestors_unlocked(t.parent())?;
+                self.space_ancestors_unlocked(t.parent())?;
                 pending.push(t.part());
             } else if self.get_parameter(id).is_some() {
                 if let Some(group) = self.parameter_group_for(id) {
@@ -126,8 +135,8 @@ impl Model<'_> {
         Ok(())
     }
 
-    fn deformer_ancestors_unlocked<'a>(&'a self, mut parent: &'a str) -> Result<(), Status> {
-        // Follow the deformation chain without following its Parts or bone parents.
+    fn space_ancestors_unlocked<'a>(&'a self, mut parent: &'a str) -> Result<(), Status> {
+        // Follow space parents independently of Part ownership.
         for _ in 0..self.transform_order().len() {
             let Some(transform) = self.get_transform(parent) else {
                 break;
@@ -136,6 +145,22 @@ impl Model<'_> {
                 return Err(Status::error("OBJECT_LOCKED", parent));
             }
             parent = transform.parent();
+        }
+        self.bone_ancestors_unlocked(parent)
+    }
+
+    fn bone_ancestors_unlocked<'a>(&'a self, mut id: &'a str) -> Result<(), Status> {
+        for _ in 0..self.content.bones.len() {
+            let Some(bone) = self.content.bones.get(id) else {
+                break;
+            };
+            if self.editor_state().get(id).locked {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+            let Some(parent) = bone.bone.parent_id.as_deref() else {
+                break;
+            };
+            id = parent;
         }
         Ok(())
     }

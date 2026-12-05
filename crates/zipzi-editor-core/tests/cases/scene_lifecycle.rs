@@ -134,7 +134,10 @@ fn scene_label_patch_reuses_relations_and_keeps_retained_canvas_labels() -> anyh
     let p = d.plan_scene_field_patch(&address, V::Label("After".into()), false)?;
     d.execute_scene_authoring(&p)?;
     let current = d.object_index();
-    assert!(std::ptr::eq(&index.relations[0], &current.relations[0]));
+    assert!(std::ptr::eq(
+        index.relations().next().unwrap(),
+        current.relations().next().unwrap()
+    ));
     assert_eq!(current.name(&mesh), "After");
     assert_eq!(index.name(&mesh), old_name);
     let after = d.snapshot()?;

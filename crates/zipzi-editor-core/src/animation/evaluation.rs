@@ -191,6 +191,7 @@ impl AnimationEvaluator {
         let meshes = request.capture_meshes.then(|| {
             let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
                 model,
+                &request.object_states,
                 scene.clone(),
                 skeleton.clone(),
                 self.mesh_geometry.as_deref(),
@@ -284,8 +285,8 @@ impl AnimationEvaluator {
             let frame = Arc::new(frame);
             let snapshot = Arc::new(preview.snapshot().clone());
             let scene = SceneSnapshot {
-                runtime_frame: frame.clone(),
-                viewport_frame: frame,
+                viewport_frame: request.object_states.viewport_frame(&frame),
+                runtime_frame: frame,
                 textures: request.source.textures.clone(),
                 model_opacity: snapshot.model_opacity,
             };
@@ -405,8 +406,8 @@ impl AnimationEvaluator {
             preview.evaluate_drawables()?
         });
         let scene = SceneSnapshot {
-            runtime_frame: frame.clone(),
-            viewport_frame: frame,
+            viewport_frame: request.object_states.viewport_frame(&frame),
+            runtime_frame: frame,
             textures: request.source.textures.clone(),
             model_opacity: snapshot.model_opacity,
         };

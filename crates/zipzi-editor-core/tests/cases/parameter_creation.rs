@@ -274,16 +274,14 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
     assert!(
         document
             .object_index()
-            .relations
-            .iter()
+            .relations()
             .any(|edge| edge.source.id == id && edge.target.id == child)
     );
     document.undo()?;
     assert!(
         !document
             .object_index()
-            .relations
-            .iter()
+            .relations()
             .any(|edge| edge.source.id == id)
     );
     document.redo()?;

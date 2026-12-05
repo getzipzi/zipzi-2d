@@ -119,6 +119,70 @@ fn deformer_locks_protect_descendants_and_preserve_their_explicit_locks() -> any
 }
 
 #[test]
+fn slot_locks_protect_placeholders_and_members_without_locking_the_parent_bone()
+-> anyhow::Result<()> {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat");
+    let assets = tempfile::tempdir()?;
+    let path = assets.path().join("actor.json");
+    std::fs::copy(fixtures.join("export/ordered-constraints.json"), &path)?;
+    std::fs::copy(
+        fixtures.join("dating/dating.atlas"),
+        assets.path().join("actor.atlas"),
+    )?;
+    std::fs::copy(
+        fixtures.join("dating/tile.png"),
+        assets.path().join("tile.png"),
+    )?;
+    let (mut doc, _) = Document::import_spine(&path)?;
+    let model = doc.skeletal_document();
+    for slot in &model.rig().unwrap().slots {
+        let bone = ObjectRef::new(ObjectKind::Bone, &slot.bone_id);
+        let children: Vec<_> = slot
+            .placeholders
+            .iter()
+            .map(|placeholder| ObjectRef::new(ObjectKind::Placeholder, &placeholder.id))
+            .chain(slot.members.iter().map(|member| {
+                let kind = if member.mesh_id().is_some() {
+                    ObjectKind::Mesh
+                } else {
+                    ObjectKind::ControlShape
+                };
+                ObjectRef::new(kind, member.target_id())
+            }))
+            .collect();
+        assert!(!children.is_empty());
+        let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
+        doc.set_objects_locked(std::slice::from_ref(&slot), true)?;
+        let builder = doc.skeletal_document().builder();
+        doc.ensure_editable(std::slice::from_ref(&bone))?;
+        builder.authoring_unlocked(&bone.id)?;
+        for child in &children {
+            let state = doc.object_state(child);
+            assert!(!state.explicit.locked);
+            assert_eq!(state.locked_by, [slot.clone()]);
+            let error = builder.authoring_unlocked(&child.id).unwrap_err();
+            assert_eq!(error.code, "OBJECT_LOCKED");
+            assert_eq!(error.message, slot.id);
+        }
+        doc.undo()?;
+        assert!(
+            children
+                .iter()
+                .all(|child| !doc.object_state(child).locked())
+        );
+        doc.redo()?;
+        assert!(
+            children
+                .iter()
+                .all(|child| doc.object_state(child).locked())
+        );
+        doc.set_objects_locked(std::slice::from_ref(&slot), false)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn locked_selection_is_inspectable_but_direct_writes_and_structure_moves_fail() -> anyhow::Result<()>
 {
     let (mut doc, _dir) = support::sample_document_with_parts()?;
