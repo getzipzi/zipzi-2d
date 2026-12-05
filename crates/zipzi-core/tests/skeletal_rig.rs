@@ -445,6 +445,37 @@ fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
 }
 
 #[test]
+fn scene_lock_parents_follow_slot_membership_changes_in_a_candidate() {
+    let mut input = setup();
+    input.meshes.push(mesh(23));
+    let base = DocumentState::from_owned(input).unwrap();
+    let mesh = id(23);
+    let slot = id(12);
+    base.visit_scene_lock_parents(std::iter::once(mesh.as_str()), |_, parents| {
+        assert!(parents.hierarchy().next().is_none());
+    });
+
+    let mut builder = base.builder();
+    builder.add_mesh_member(&slot, &mesh).unwrap();
+    let mut flags = base.editor_state().clone();
+    flags.objects.entry(slot.clone()).or_default().locked = true;
+    builder.set_editor_state(flags).unwrap();
+    let error = builder.authoring_unlocked(&mesh).unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("OBJECT_LOCKED", slot.as_str())
+    );
+
+    let updated = builder.freeze().unwrap().state;
+    updated.visit_scene_lock_parents(std::iter::once(mesh.as_str()), |_, parents| {
+        assert_eq!(parents.hierarchy().collect::<Vec<_>>(), [slot.as_str()]);
+    });
+    base.visit_scene_lock_parents(std::iter::once(mesh.as_str()), |_, parents| {
+        assert!(parents.hierarchy().next().is_none());
+    });
+}
+
+#[test]
 fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication() {
     use zipzi_core::document::HierarchyProjection;
     let mut input = setup();

@@ -1,5 +1,87 @@
 use super::*;
-impl Model<'_> {
+
+/// Immediate parents that contribute scene locks, grouped by inheritance path.
+#[derive(Clone, Copy, Default)]
+pub struct SceneLockParents<'a> {
+    part: Option<&'a str>,
+    slot: Option<&'a str>,
+    bone: Option<&'a str>,
+    space: Option<&'a str>,
+    attachment_part: Option<&'a str>,
+}
+
+impl<'a> SceneLockParents<'a> {
+    pub fn part(self) -> Option<&'a str> {
+        self.part.filter(|part| !part.is_empty())
+    }
+
+    pub fn hierarchy(self) -> impl DoubleEndedIterator<Item = &'a str> {
+        [self.slot, self.bone, self.space].into_iter().flatten()
+    }
+}
+
+impl<'a> Model<'a> {
+    pub(crate) fn scene_lock_parents(&self, id: &str) -> SceneLockParents<'a> {
+        let mut parents = SceneLockParents::default();
+        if let Some(bone) = self.content.bones.get(id) {
+            parents.part = Some(bone.part_id.as_str());
+            parents.bone = bone.bone.parent_id.as_deref();
+        } else if let Some(part) = self.content.parts.get(id) {
+            parents.part = Some(&part.parent_id);
+        } else if let Some(transform) = self.content.transforms.get(id) {
+            parents.part = Some(transform.part());
+            parents.space = transform.parent_id.as_ref().map(|parent| parent.as_str());
+        } else if let Some(offscreen) = self.content.offscreens.get(id) {
+            parents.part = Some(&offscreen.part_id);
+        } else if let Some(slot) = self.content.slots.get(id) {
+            parents.part = self.bone_part(&slot.bone_id);
+            parents.bone = Some(&slot.bone_id);
+        } else {
+            let slot = self.attachment_slot(id);
+            parents.slot = slot.map(|slot| slot.id.as_str());
+            let slot_part = slot.and_then(|slot| self.bone_part(&slot.bone_id));
+            if let Some(mesh) = self.content.meshes.get(id) {
+                parents.part = Some(&mesh.part_id);
+                parents.bone = self
+                    .content
+                    .hierarchy_order
+                    .mesh_bone_owners
+                    .get(id)
+                    .map(String::as_str);
+                parents.space = mesh.parent_id.as_ref().map(|parent| parent.as_str());
+                // A builder can be between the two writes of an attachment move.
+                parents.attachment_part = slot_part.filter(|part| *part != mesh.part_id);
+            } else {
+                parents.part = slot_part;
+            }
+        }
+        parents
+    }
+
+    fn attachment_slot(&self, id: &str) -> Option<&'a crate::skeleton::Slot> {
+        if self.content.slots.len() == 0 {
+            return None;
+        }
+        let owners = self.content.slot_owner_ids.get_or_init(|| {
+            self.content
+                .slots
+                .values()
+                .flat_map(|slot| {
+                    slot.placeholders
+                        .iter()
+                        .map(|p| p.id.as_str())
+                        .chain(
+                            slot.members
+                                .iter()
+                                .map(crate::skeleton::SlotMember::target_id),
+                        )
+                        .map(move |child| (child.to_owned(), slot.id.clone()))
+                })
+                .collect()
+        });
+        self.content.slots.get(owners.get(id)?)
+    }
+
     /// Locks inherit through organizational owners and from explicitly locked deformers, bones, and slots.
     pub(crate) fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
         if !self
@@ -19,25 +101,10 @@ impl Model<'_> {
             if self.editor_state().get(id).locked {
                 return Err(Status::error("OBJECT_LOCKED", id));
             }
-            if let Some(bone) = self.content.bones.get(id) {
-                if let Some(parent) = bone.bone.parent_id.as_deref() {
-                    self.bone_ancestors_unlocked(parent)?;
-                }
-                pending.push(bone.part_id.as_str());
-            } else if let Some(rig) = self.content.rig {
-                if let Some(slot) = rig
-                    .slots
-                    .iter()
-                    .find(|slot| slot.id == id || slot.placeholders.iter().any(|p| p.id == id))
-                    .or_else(|| rig.slot_member(id).map(|(slot, _)| slot))
-                {
-                    if self.editor_state().get(&slot.id).locked {
-                        return Err(Status::error("OBJECT_LOCKED", &slot.id));
-                    }
-                    self.bone_ancestors_unlocked(&slot.bone_id)?;
-                    pending.extend(rig.bone_part(&slot.bone_id));
-                }
-            }
+            let scene = self.scene_lock_parents(id);
+            self.scene_hierarchy_unlocked(scene)?;
+            pending.extend(scene.attachment_part);
+            pending.extend(scene.part());
             if let Some(owner) = self.reference_identity(id).and_then(|i| i.owner.as_deref()) {
                 pending.push(owner);
             }
@@ -87,15 +154,6 @@ impl Model<'_> {
             }
             if let Some(child) = self.binding_identity(id) {
                 return self.authoring_unlocked(&child.owner);
-            } else if let Some(m) = self.get_mesh(id) {
-                if let Some(bone) = self.hierarchy_order().mesh_bone_owners.get(id) {
-                    self.bone_ancestors_unlocked(bone)?;
-                }
-                self.space_ancestors_unlocked(m.parent())?;
-                pending.push(m.part_id.as_str());
-            } else if let Some(t) = self.get_transform(id) {
-                self.space_ancestors_unlocked(t.parent())?;
-                pending.push(t.part());
             } else if self.get_parameter(id).is_some() {
                 if let Some(group) = self.parameter_group_for(id) {
                     pending.push(group);
@@ -104,10 +162,6 @@ impl Model<'_> {
                 if let Some(parent) = group.parent_id.as_deref() {
                     pending.push(parent);
                 }
-            } else if let Some(p) = self.get_part(id) {
-                pending.push(&p.parent_id);
-            } else if let Some(o) = self.get_offscreen(id) {
-                pending.push(&o.part_id);
             } else if let Some(b) = self.get_binding(id) {
                 pending.push(&b.mesh_id);
             } else if let Some(b) = self.get_scene_binding(id) {
@@ -135,32 +189,18 @@ impl Model<'_> {
         Ok(())
     }
 
-    fn space_ancestors_unlocked<'a>(&'a self, mut parent: &'a str) -> Result<(), Status> {
-        // Follow space parents independently of Part ownership.
-        for _ in 0..self.transform_order().len() {
-            let Some(transform) = self.get_transform(parent) else {
-                break;
-            };
-            if self.editor_state().get(parent).locked {
-                return Err(Status::error("OBJECT_LOCKED", parent));
+    fn scene_hierarchy_unlocked(&self, parents: SceneLockParents<'a>) -> Result<(), Status> {
+        let mut pending: Vec<_> = parents.hierarchy().rev().collect();
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
             }
-            parent = transform.parent();
-        }
-        self.bone_ancestors_unlocked(parent)
-    }
-
-    fn bone_ancestors_unlocked<'a>(&'a self, mut id: &'a str) -> Result<(), Status> {
-        for _ in 0..self.content.bones.len() {
-            let Some(bone) = self.content.bones.get(id) else {
-                break;
-            };
             if self.editor_state().get(id).locked {
                 return Err(Status::error("OBJECT_LOCKED", id));
             }
-            let Some(parent) = bone.bone.parent_id.as_deref() else {
-                break;
-            };
-            id = parent;
+            // A hierarchy parent transmits its explicit lock independently of Part ownership.
+            pending.extend(self.scene_lock_parents(id).hierarchy().rev());
         }
         Ok(())
     }

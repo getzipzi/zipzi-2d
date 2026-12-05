@@ -1,6 +1,6 @@
 use super::*;
-impl Model<'_> {
-    pub(crate) fn bone_part(&self, id: &str) -> Option<&str> {
+impl<'a> Model<'a> {
+    pub(crate) fn bone_part(&self, id: &str) -> Option<&'a str> {
         self.content
             .bones
             .get(id)

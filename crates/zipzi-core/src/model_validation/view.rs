@@ -48,6 +48,7 @@ pub(crate) struct ModelContent<'a> {
     pub rig: Option<&'a crate::skeleton::Skeleton>,
     pub bones: RecordView<'a, crate::skeleton::BoneRecord>,
     pub slots: RecordView<'a, crate::skeleton::Slot>,
+    pub slot_owner_ids: &'a OnceLock<HashMap<String, String>>,
     pub source_canvas: Option<Canvas>,
     pub id: &'a String,
     pub image_availability: ImageAvailability<'a>,

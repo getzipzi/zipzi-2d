@@ -27,6 +27,7 @@ pub(crate) mod binding_coordinates;
 mod expression_authoring;
 pub(crate) mod expression_projection;
 mod locks;
+pub use locks::SceneLockParents;
 pub(crate) mod mesh_topology;
 pub(crate) mod motion_authoring;
 pub(crate) mod physics_authoring;

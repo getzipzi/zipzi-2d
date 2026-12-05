@@ -53,6 +53,7 @@ pub use crate::model_validation::expression_projection::{
 };
 pub use domains::OwnedDocument;
 
+pub use crate::model_validation::SceneLockParents;
 pub use writes::{RecordChange, RecordDomain, RecordWrite, RootDomain, WriteSet};
 pub use zipzi_contract::kernel::{AssetContent, AssetRecord, ContentId, ResourceKey};
 
@@ -87,7 +88,7 @@ struct Content {
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
-    slots: Records<crate::skeleton::Slot>,
+    slots: Records<crate::skeleton::Slot, Arc<std::sync::OnceLock<HashMap<String, String>>>>,
     skins: Records<crate::skeleton::SkinRecord>,
     skeletal_constraints: Records<crate::skeleton::RigConstraint>,
     skin_settings: Arc<crate::skeleton::SkinSettings>,

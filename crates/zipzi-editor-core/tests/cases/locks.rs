@@ -47,6 +47,7 @@ fn explicit_and_inherited_locks_survive_save_and_do_not_cross_hierarchies() -> a
         !doc.object_state_index().is_locked(&mesh),
         "inherited Part lock must not propagate through a Deformer into another Part"
     );
+    doc.skeletal_document().builder().authoring_unlocked(&mesh.id)?;
     doc.set_objects_locked(&[deformer.clone(), mesh.clone()], true)?;
     assert_eq!(doc.history_lengths(), (2, 0));
     let state = doc.object_state_index().state(&mesh).clone();

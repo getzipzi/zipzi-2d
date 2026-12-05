@@ -34,6 +34,18 @@ impl DocumentState {
     pub fn hierarchy_layout(&self, projection: HierarchyProjection) -> HierarchyLayout<'_> {
         HierarchyLayout::new(&self.content, projection)
     }
+
+    /// Visit the lock parents of scene objects while borrowing one model snapshot.
+    pub fn visit_scene_lock_parents<'a, 'id>(
+        &'a self,
+        ids: impl Iterator<Item = &'id str>,
+        mut visit: impl FnMut(&'id str, SceneLockParents<'a>),
+    ) {
+        let model = self.content.model();
+        for id in ids {
+            visit(id, model.scene_lock_parents(id));
+        }
+    }
 }
 
 impl<'a> HierarchyLayout<'a> {

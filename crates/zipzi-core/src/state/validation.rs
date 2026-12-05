@@ -6,6 +6,7 @@ impl Content {
             rig: self.rig(),
             bones: RecordView::Shared(self.bones.shared_map()),
             slots: RecordView::Shared(self.slots.shared_map()),
+            slot_owner_ids: &self.slots.cache,
             source_canvas: self.setup.source_canvas,
             id: &self.id,
             image_availability: ImageAvailability::Shared(self.assets.shared_map()),

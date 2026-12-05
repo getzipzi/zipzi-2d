@@ -44,62 +44,59 @@ struct ObjectStateLayout {
 impl ObjectStateLayout {
     fn build(model: &zipzi_core::state::DocumentState) -> Self {
         let mut layout = Self::default();
-        let mut owners = Vec::new();
-        let mut add = |kind, id: &str, part: &str| {
+        let mut add = |kind, id: &str| {
             layout.by_id.insert(id.to_owned(), layout.objects.len());
             layout.objects.push(ObjectRef::new(kind, id));
-            owners.push(part.to_owned());
         };
         if let Some(rig) = model.rig() {
             for bone in &rig.bones {
-                add(
-                    K::Bone,
-                    &bone.id,
-                    rig.bone_part(&bone.id).expect("bone owner"),
-                );
+                add(K::Bone, &bone.id);
             }
             for slot in &rig.slots {
-                let part = rig.bone_part(&slot.bone_id).expect("slot bone owner");
-                add(K::Slot, &slot.id, part);
+                add(K::Slot, &slot.id);
                 for placeholder in &slot.placeholders {
-                    add(K::Placeholder, &placeholder.id, part);
+                    add(K::Placeholder, &placeholder.id);
                 }
             }
-            for (slot, member) in rig.slot_members().filter(|(_, m)| m.control().is_some()) {
-                add(
-                    K::ControlShape,
-                    member.target_id(),
-                    rig.bone_part(&slot.bone_id).expect("slot owner"),
-                );
+            for member in rig.members().filter(|m| m.control().is_some()) {
+                add(K::ControlShape, member.target_id());
             }
         }
         for id in model.part_order() {
-            add(K::Part, id, &model.part(id).unwrap().parent_id);
+            add(K::Part, id);
         }
         for id in model.transform_order() {
-            add(K::Deformer, id, model.transform(id).unwrap().part());
+            add(K::Deformer, id);
         }
         for id in model.mesh_order() {
-            add(K::Mesh, id, &model.mesh(id).unwrap().part_id);
+            add(K::Mesh, id);
         }
         for id in model.offscreen_order() {
-            add(K::Offscreen, id, &model.offscreen(id).unwrap().part_id);
+            add(K::Offscreen, id);
         }
         for id in model.glue_order() {
-            add(K::Glue, id, "");
+            add(K::Glue, id);
         }
 
         let count = layout.objects.len();
-        layout.part_owners = owners
-            .into_iter()
-            .map(|part| layout.by_id.get(&part).copied())
-            .collect();
+        layout.part_owners = vec![None; count];
         layout.part_children = vec![Vec::new(); count];
-        for (slot, &parent) in layout.part_owners.iter().enumerate() {
-            if let Some(parent) = parent {
-                layout.part_children[parent].push(slot);
-            }
-        }
+        layout.hierarchy_children = vec![Vec::new(); count];
+        model.visit_scene_lock_parents(
+            layout.objects.iter().map(|object| object.id.as_str()),
+            |id, parents| {
+                let child = layout.by_id[id];
+                if let Some(&part) = parents.part().and_then(|id| layout.by_id.get(id)) {
+                    layout.part_owners[child] = Some(part);
+                    layout.part_children[part].push(child);
+                }
+                for parent in parents.hierarchy() {
+                    if let Some(&parent) = layout.by_id.get(parent) {
+                        layout.hierarchy_children[parent].push(child);
+                    }
+                }
+            },
+        );
         layout.part_ancestors = (0..count)
             .map(|slot| {
                 let mut parts = Vec::new();
@@ -112,27 +109,6 @@ impl ObjectStateLayout {
             })
             .collect();
 
-        layout.hierarchy_children = vec![Vec::new(); count];
-        let mut add_hierarchy = |parent: &str, child: &str| {
-            if let Some((&parent, &child)) = layout.by_id.get(parent).zip(layout.by_id.get(child)) {
-                layout.hierarchy_children[parent].push(child);
-            }
-        };
-        if let Some(rig) = model.rig() {
-            rig.visit_rig_parents(model.hierarchy_order(), |child, parent| {
-                add_hierarchy(parent.id(), child.id());
-            });
-        }
-        for id in model.transform_order() {
-            if let Some(parent) = &model.transform(id).unwrap().parent_id {
-                add_hierarchy(parent.as_str(), id);
-            }
-        }
-        for id in model.mesh_order() {
-            if let Some(parent) = &model.mesh(id).unwrap().parent_id {
-                add_hierarchy(parent.as_str(), id);
-            }
-        }
         layout
     }
 
@@ -267,8 +243,7 @@ impl ObjectStateIndex {
                 };
                 (&layout.part_children, owner)
             }
-            K::Deformer | K::Bone | K::Slot => (&layout.hierarchy_children, source),
-            _ => return,
+            _ => (&layout.hierarchy_children, source),
         };
         if lock.is_none() && hidden.is_none() {
             return;
