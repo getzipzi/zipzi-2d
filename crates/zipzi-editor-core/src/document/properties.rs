@@ -805,7 +805,8 @@ impl Document {
         let receipt = edit.commit_to(&mut self.session)?;
         if matches!(
             object.kind,
-            ObjectKind::Bone
+            ObjectKind::Mesh
+                | ObjectKind::Bone
                 | ObjectKind::Slot
                 | ObjectKind::RigConstraint
                 | ObjectKind::Expression
@@ -828,6 +829,9 @@ impl Document {
         {
             if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
                 self.pristine_blank = None;
+                if object.kind == ObjectKind::Mesh {
+                    self.animation_input_revision = receipt.version.revision;
+                }
             }
             self.consume_authoring_receipt(&receipt, Some(&before));
             return Ok(());
@@ -835,42 +839,8 @@ impl Document {
         self.session.acknowledge_receipts();
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
             self.pristine_blank = None;
-            let presentation_only = patch.mesh_presentation_only(object.kind);
-            use crate::property::mesh;
             self.invalidate_projection(!preserves_structure);
-            if object.kind == ObjectKind::Mesh && patch.changes.contains_key(&mesh::NAME.key) {
-                if let Some(topology) = self.canvas_topology.get_mut().unwrap().as_mut() {
-                    let name = self
-                        .session
-                        .document()
-                        .mesh(&object.id)
-                        .unwrap()
-                        .name
-                        .clone();
-                    Arc::make_mut(topology).rename(object, &name);
-                    self.canvas_topology_source.get_mut().unwrap().take();
-                }
-            }
-            if presentation_only {
-                let mut cache = self.object_index.lock().unwrap();
-                if let Some((revision, index)) = cache.as_mut() {
-                    if *revision == previous_revision && {
-                        #[cfg(feature = "bench-instrumentation")]
-                        let _benchmark_cow =
-                            zipzi_core::benchmark::span(if Arc::strong_count(index) > 1 {
-                                "editor.object_index_cow_clone"
-                            } else {
-                                "editor.object_index_unique"
-                            });
-                        Arc::make_mut(index)
-                    }
-                    .refresh_mesh_presentation(&self.session.document(), object)
-                    {
-                        *revision = self.projection_revision;
-                    }
-                }
-            }
-            if preserves_structure && !presentation_only {
+            if preserves_structure {
                 self.refresh_property_index(previous_revision, object, patch.affects_draw_groups());
             }
             if object.kind == ObjectKind::Parameter {
@@ -898,8 +868,12 @@ impl Document {
         draw_groups_changed: bool,
     ) {
         let mut cache = self.object_index.lock().unwrap();
-        if let Some((revision, index)) = cache.as_mut() {
-            if *revision == previous_revision && {
+        if let Some((revision, index)) = cache.as_mut()
+            && *revision == previous_revision
+        {
+            let previous =
+                matches!(object.kind, ObjectKind::Mesh | ObjectKind::Slot).then(|| index.clone());
+            if {
                 #[cfg(feature = "bench-instrumentation")]
                 let _benchmark_cow = zipzi_core::benchmark::span(if Arc::strong_count(index) > 1 {
                     "editor.object_index_cow_clone"
@@ -913,6 +887,11 @@ impl Document {
                 )
             } {
                 *revision = self.projection_revision;
+                if let Some(previous) = previous
+                    && previous.name(object) == index.name(object)
+                {
+                    self.retain_hierarchy_trees(&previous, index);
+                }
             }
         }
     }

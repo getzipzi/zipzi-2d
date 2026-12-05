@@ -690,7 +690,7 @@ mod tests {
                     index.get(&peer).unwrap()
                 ));
                 assert_eq!(original.bindings.as_ptr(), index.bindings.as_ptr());
-                for (a, b) in original.relations.iter().zip(&index.relations) {
+                for (a, b) in original.relations().zip(index.relations()) {
                     assert!(std::ptr::eq(a, b));
                 }
                 assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));

@@ -323,8 +323,22 @@ impl super::ObjectIndex {
                         ),
                 };
         }
-        if object.kind == ObjectKind::Mesh && !self.refresh_mesh_presentation(model, object) {
-            return false;
+        if object.kind == ObjectKind::Mesh {
+            if !self.refresh_mesh_presentation(model, object) {
+                return false;
+            }
+            // The index stores the Mesh's authored order. The inspector displays
+            // the Slot's order for attached Meshes.
+            let order = json!(model.mesh(&object.id).unwrap().draw_order);
+            let row = self.structure.slots[object];
+            let order_changed = self.objects[row].properties["draw_order"] != order;
+            if order_changed {
+                self.objects[row].properties["draw_order"] = order;
+            }
+            if order_changed || keyform_order_changed {
+                self.draw_groups = zipzi_core::draw_order::resolved_groups(model).into();
+            }
+            return true;
         }
         let Ok(values) =
             crate::Document::property_values_in(model, object, &crate::PropertyScope::Object)

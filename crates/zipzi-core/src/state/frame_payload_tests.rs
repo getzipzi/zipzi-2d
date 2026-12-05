@@ -413,6 +413,67 @@ fn freeze_full(mut builder: DocumentBuilder) -> Result<DocumentState, Status> {
 }
 
 #[test]
+fn mesh_draw_order_updates_bounds_and_reuses_layout_for_base_and_keyforms() {
+    for bound in [false, true] {
+        let base = fixture(bound);
+        let mesh_id = id(6);
+        let mut builder = base.builder();
+        let keyform = bound.then(|| {
+            let binding = base.binding_for_mesh(&mesh_id).unwrap();
+            (binding.id.clone(), binding.keyforms[1].samples.clone())
+        });
+        builder
+            .patch_property(PropertyPatch::Mesh {
+                id: mesh_id.clone(),
+                keyform: keyform.clone(),
+                appearance: Appearance::default(),
+                draw_order: Some(-420.),
+            })
+            .unwrap();
+        let full = freeze_full(builder.clone()).unwrap();
+        let fast = builder.freeze().unwrap().state;
+        assert_eq!(fast.evaluation_layout_id(), base.evaluation_layout_id());
+        assert_eq!(fast.canvas_topology_id(), base.canvas_topology_id());
+        assert_ne!(fast.frame_input_id(), base.frame_input_id());
+        assert!(
+            crate::draw_order::resolved_groups(&fast)
+                .iter()
+                .any(|g| g.min_order == -420)
+        );
+        let mut evaluator = FrameEvaluator::default();
+        for value in [0., 0.5, 1.] {
+            assert_eq!(
+                frame(&mut evaluator, &fast, value),
+                frame(&mut FrameEvaluator::default(), &full, value)
+            );
+        }
+        assert_eq!(
+            frame(&mut evaluator, &fast, 1.).drawables[0].draw_order,
+            -420
+        );
+        assert_ne!(
+            frame(&mut evaluator, &base, 1.).drawables[0].draw_order,
+            -420
+        );
+
+        let mut invalid = base.builder();
+        let result = invalid.patch_property(PropertyPatch::Mesh {
+            id: mesh_id,
+            keyform,
+            appearance: Appearance::default(),
+            draw_order: Some(f32::NAN),
+        });
+        assert_eq!(
+            result
+                .and_then(|()| invalid.freeze().map(|_| ()))
+                .unwrap_err()
+                .code,
+            "INVALID_DRAW_ORDER",
+        );
+    }
+}
+
+#[test]
 fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
     use crate::skeleton::{
         Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
@@ -647,7 +708,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         ));
         assert!(Arc::ptr_eq(
             document
-                .prepared_rig_setup
+                .prepared_evaluation
                 .as_ref()
                 .unwrap()
                 .rig
@@ -703,7 +764,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
     mixed.parent_id = None;
     document.replace_mesh(mixed).unwrap();
     document.validate_candidate().unwrap();
-    assert!(document.prepared_rig_setup.is_none());
+    assert!(document.prepared_evaluation.is_none());
     assert_ne!(
         document.preview().unwrap().canvas_topology_id(),
         base.canvas_topology_id()
@@ -1123,16 +1184,6 @@ fn structural_edits_rebuild_prepared_inputs() {
         false,
         None,
     );
-    compare_edit(
-        true,
-        |b| {
-            let mut binding = b.binding(&id(7)).unwrap().clone();
-            binding.keyforms[1].draw_order = Some(200.);
-            b.replace_binding(binding)
-        },
-        false,
-        None,
-    );
 }
 
 #[test]
@@ -1169,7 +1220,7 @@ fn validation_proofs_survive_only_validated_physics_patches() {
         let mut b = base.builder();
         if structural {
             let mut mesh = b.mesh(&id(6)).unwrap().clone();
-            mesh.enabled = !mesh.enabled;
+            mesh.uvs[0].x = 0.25;
             b.replace_mesh(mesh).unwrap();
         }
         b.validate_candidate().unwrap();

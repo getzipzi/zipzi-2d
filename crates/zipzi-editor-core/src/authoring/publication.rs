@@ -60,7 +60,7 @@ impl Document {
         let rig_topology_changed =
             before.is_none_or(|old| old.canvas_topology_id() != after.canvas_topology_id());
         let scene = writes.records().iter().any(|r| match r.domain {
-            RecordDomain::Slot | RecordDomain::Bone => rig_topology_changed,
+            RecordDomain::Mesh | RecordDomain::Slot | RecordDomain::Bone => rig_topology_changed,
             domain => scene_record(domain),
         }) || writes.order_changed(RecordDomain::Bone)
             || ALL_RECORD_DOMAINS
@@ -93,12 +93,36 @@ impl Document {
         }
         if let Some(before) = before {
             let model = self.model();
+            let keep_trees = !writes.setup_changed()
+                && !ALL_CONTENT_ROOTS
+                    .iter()
+                    .any(|root| writes.root_changed(*root))
+                && writes.records().iter().all(|record| match record.domain {
+                    RecordDomain::Mesh => before
+                        .mesh(&record.id)
+                        .zip(model.mesh(&record.id))
+                        .is_some_and(|(old, new)| old.name == new.name && old.masks == new.masks),
+                    RecordDomain::Slot => before
+                        .slot(&record.id)
+                        .zip(model.slot(&record.id))
+                        .is_some_and(|(old, new)| {
+                            old.setup_placeholder_id == new.setup_placeholder_id
+                        }),
+                    RecordDomain::Binding => true,
+                    _ => false,
+                });
+            let mut reused_index = None;
             if let Some((revision, index)) = self.object_index.get_mut().unwrap().as_mut() {
-                if *revision == self.projection_revision
-                    && refresh_index(Arc::make_mut(index), writes, before, &model)
-                {
-                    *revision += 1;
+                if *revision == self.projection_revision {
+                    let previous = keep_trees.then(|| index.clone());
+                    if refresh_index(Arc::make_mut(index), writes, before, &model) {
+                        *revision += 1;
+                        reused_index = previous.map(|previous| (previous, index.clone()));
+                    }
                 }
+            }
+            if let Some((previous, current)) = reused_index {
+                self.retain_hierarchy_trees(&previous, &current);
             }
         }
         let animation_revision = self.animation_input_revision;
@@ -224,34 +248,35 @@ fn refresh_index(
                 scene_label!(part, Part, id)
                     && (index.get(&group).is_none() || index.refresh_scene_label(after, &group))
             }
-            RecordDomain::Mesh => {
-                before
-                    .mesh(id)
-                    .zip(after.mesh(id))
-                    .is_some_and(|(old, new)| {
-                        let mut original = old.clone();
-                        original.name.clone_from(&new.name);
-                        original.appearance = new.appearance;
-                        original.enabled = new.enabled;
-                        original == *new
-                    })
-                    && index.refresh_mesh_presentation(after, &ObjectRef::new(ObjectKind::Mesh, id))
-            }
+            RecordDomain::Mesh => before
+                .mesh(id)
+                .zip(after.mesh(id))
+                .is_some_and(|(old, new)| index.refresh_mesh_fields(after, old, new)),
             RecordDomain::Binding => {
                 before
                     .binding(id)
                     .zip(after.binding(id))
                     .is_some_and(|(old, new)| {
                         // The index excludes the per-keyform appearance payload.
-                        old.mesh_id == new.mesh_id
+                        let preserve = old.mesh_id == new.mesh_id
                             && old.axes == new.axes
                             && old.keyforms.len() == new.keyforms.len()
                             && old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
                                 a.keys == b.keys
                                     && a.samples == b.samples
                                     && a.positions == b.positions
-                                    && a.draw_order == b.draw_order
-                            })
+                            });
+                        if preserve
+                            && old
+                                .keyforms
+                                .iter()
+                                .zip(&new.keyforms)
+                                .any(|(a, b)| a.draw_order != b.draw_order)
+                        {
+                            index.draw_groups =
+                                zipzi_core::draw_order::resolved_groups(after).into();
+                        }
+                        preserve
                     })
             }
             RecordDomain::Transform => scene_label!(transform, Deformer, id),

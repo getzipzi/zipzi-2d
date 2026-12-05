@@ -60,7 +60,7 @@ use crate::document::*;
 use crate::draw_order::DrawOrderGroup;
 use crate::types::*;
 use crate::{
-    document::valid_uuid, document::validate_parameter_range, ModelSetup, Parameter, Status,
+    ModelSetup, Parameter, Status, document::valid_uuid, document::validate_parameter_range,
 };
 use records::Records;
 use std::{
@@ -274,7 +274,7 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     validation: CandidateValidation,
-    prepared_rig_setup: Option<crate::evaluation::PreparedEvaluation>,
+    prepared_evaluation: Option<crate::evaluation::PreparedEvaluation>,
     failure: Option<Status>,
 }
 
@@ -298,7 +298,7 @@ impl DocumentBuilder {
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
-            prepared_rig_setup: None,
+            prepared_evaluation: None,
             failure: None,
         }
     }
@@ -336,7 +336,7 @@ impl DocumentBuilder {
             return Err(failure.clone());
         }
         self.validation = CandidateValidation::NeedsValidation;
-        self.prepared_rig_setup = None;
+        self.prepared_evaluation = None;
         let result = command(self);
         if let Err(failure) = &result {
             self.failure = Some(failure.clone());
@@ -521,17 +521,17 @@ impl DocumentBuilder {
             let content_id = ContentId::new();
             let share_layout = self.validation == CandidateValidation::ValidatedWithSharedLayout;
             DocumentState {
-                canvas_topology_id: if self.prepared_rig_setup.is_some()
+                canvas_topology_id: if self.prepared_evaluation.is_some()
                     || (share_layout && !self.canvas_labels_changed(&writes))
                 {
                     self.base.canvas_topology_id
                 } else {
                     content_id
                 },
-                read_cache: if share_layout {
+                read_cache: if let Some(prepared) = self.prepared_evaluation {
+                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared))
+                } else if share_layout {
                     self.base.read_cache.clone()
-                } else if let Some(pose) = self.prepared_rig_setup {
-                    Arc::new(self.base.read_cache.with_rig_setup(pose))
                 } else {
                     Arc::default()
                 },
@@ -670,8 +670,11 @@ impl DocumentBuilder {
                 || this.validate_motion_payload()?
                 || this.validate_frame_payload()?;
             if !share_layout {
-                if let Some(pose) = this.prepare_rig_setup_payload()? {
-                    this.prepared_rig_setup = Some(pose);
+                if let Some(prepared) = this.prepare_mesh_draw_order_payload()? {
+                    this.prepared_evaluation = Some(prepared);
+                    share_layout = true;
+                } else if let Some(pose) = this.prepare_rig_setup_payload()? {
+                    this.prepared_evaluation = Some(pose);
                 } else {
                     this.normalize_touched()?;
                     this.validate_attachment_layouts()?;

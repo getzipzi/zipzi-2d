@@ -375,7 +375,10 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         let builds = doc.object_index_builds.load(Ordering::Relaxed);
         let history = doc.session.history_lengths().0;
         #[cfg(feature = "bench-instrumentation")]
-        let capture = zipzi_core::benchmark::Capture::start();
+        let capture = {
+            doc.model().prepared_evaluation().unwrap();
+            zipzi_core::benchmark::Capture::start()
+        };
         if preview {
             let initial =
                 doc.object_property_patch(&object, "appearance.opacity", &serde_json::json!(0.4))?;
@@ -395,16 +398,16 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         #[cfg(feature = "bench-instrumentation")]
         {
             let work = capture.finish();
-            assert_eq!(work["sdk.publication.local"].calls, 1);
-            assert_eq!(work["sdk.binding_summary.record_reads"].calls, 2);
-            assert_eq!(work["sdk.binding_summary.derived_meshes"].calls, 1);
-            assert_eq!(work["core.validate_structure.full"].calls, 1);
-            assert!(!work.contains_key("core.validate_structure.local"));
+            let entry = if preview {
+                "editor.finish_edit"
+            } else {
+                "editor.set_properties"
+            };
+            assert!(work.contains_key(entry), "{work:?}");
             for key in [
-                "sdk.publication.fallback",
-                "sdk.keys_in",
-                "core.authoring_identity_scan",
-                "sdk.summarize.fallback",
+                "editor.object_index_build",
+                "core.prepare_evaluation",
+                "core.validate_structure.full.mesh_geometry_checks",
             ] {
                 assert!(!work.contains_key(key), "unexpected {key}: {work:?}");
             }
@@ -448,8 +451,8 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
             format!("{:?}", rebuilt.bindings)
         );
         assert_eq!(
-            format!("{:?}", index.relations),
-            format!("{:?}", rebuilt.relations)
+            format!("{:?}", index.relations().collect::<Vec<_>>()),
+            format!("{:?}", rebuilt.relations().collect::<Vec<_>>())
         );
         doc.undo()?;
         assert_eq!(
@@ -515,16 +518,9 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
         #[cfg(feature = "bench-instrumentation")]
         {
             let stages = capture.finish();
-            assert_eq!(stages["core.validate_structure.local"].calls, 1);
-            assert_eq!(stages["core.validate_structure.local.mesh_checks"].calls, 1);
-            assert!(
-                !stages.contains_key("core.validate_structure.full"),
-                "{field}: {stages:?}"
-            );
-            assert!(
-                !stages.contains_key("sdk.keys_in"),
-                "Label patch enumerated identities: {stages:?}"
-            );
+            for key in ["editor.object_index_build", "core.validate_document"] {
+                assert!(!stages.contains_key(key), "{field}: {stages:?}");
+            }
         }
         let index = doc.object_index();
         assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
@@ -535,7 +531,7 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
             assert!(std::ptr::eq(info, index.get(&info.reference).unwrap()));
         }
         assert_eq!(old.bindings.as_ptr(), index.bindings.as_ptr());
-        for (before, after) in old.relations.iter().zip(&index.relations) {
+        for (before, after) in old.relations().zip(index.relations()) {
             assert!(std::ptr::eq(before, after));
         }
         let rebuilt = crate::ObjectIndex::build(&doc.model());
@@ -546,8 +542,8 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
         assert_eq!(actual.properties, expected.properties);
         assert_eq!(index.draw_groups, rebuilt.draw_groups);
         assert_eq!(
-            format!("{:?}", index.relations),
-            format!("{:?}", rebuilt.relations)
+            format!("{:?}", index.relations().collect::<Vec<_>>()),
+            format!("{:?}", rebuilt.relations().collect::<Vec<_>>())
         );
         assert_eq!(
             Arc::ptr_eq(&topology, &doc.canvas_topology()),
@@ -565,7 +561,7 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
             committed
         );
     }
-    // A mixed presentation/order submission takes the generic refresh path.
+    // Mixed presentation and order edits update both projections.
     let old_index = doc.object_index();
     let old_topology = doc.canvas_topology();
     let old = old_index.get(&object).unwrap();
@@ -612,6 +608,152 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
         expected.properties
     );
     assert_eq!(doc.canvas_topology().index.name(&object), "Mixed update");
+    Ok(())
+}
+
+#[test]
+fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() -> Result<()> {
+    use crate::property::mesh;
+    use crate::{HierarchyKind, RelationKind};
+    use serde_json::json;
+
+    let mut doc = Document::new_blank()?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("texture.png");
+    std::fs::write(&path, include_bytes!("../../../tests/fixtures/accent.png"))?;
+    let asset = Uuid::new_v4().to_string();
+    let [object, mask, dependent] =
+        std::array::from_fn(|_| ObjectRef::new(ObjectKind::Mesh, Uuid::new_v4().to_string()));
+    doc.session.edit("Mask fixture", None, |edit| {
+        crate::test_sdk::insert_image(
+            edit,
+            crate::test_sdk::image_fixture(&asset, "Texture", &path)?,
+        )?;
+        for target in [&object, &mask, &dependent] {
+            crate::test_sdk::insert_fixture_mesh(
+                edit,
+                zipzi_core::Mesh {
+                    id: target.id.clone(),
+                    name: target.id.clone(),
+                    texture_asset_id: if target == &mask {
+                        Default::default()
+                    } else {
+                        asset.clone().into()
+                    },
+                    vertex_ids: vec![0, 1, 2],
+                    base_positions: vec![
+                        zipzi_core::Vec2::new(0., 0.),
+                        zipzi_core::Vec2::new(1., 0.),
+                        zipzi_core::Vec2::new(0., 1.),
+                    ],
+                    uvs: vec![zipzi_core::Vec2::new(0., 0.); 3],
+                    triangles: vec![[0, 1, 2]],
+                    masks: (target == &dependent)
+                        .then(|| object.id.clone())
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
+    })?;
+    doc.invalidate_projection(true);
+    let baseline = doc.object_index();
+    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    for (field, value) in [
+        (mesh::RUNTIME_ID, json!("renamed_mesh")),
+        (mesh::COLOR_BLEND, json!("add")),
+        (mesh::ALPHA_BLEND, json!("atop")),
+        (mesh::CULLING, json!(true)),
+        (mesh::INVERTED_MASK, json!(true)),
+        (mesh::MULTIPLY, json!([0.2, 0.4, 0.6])),
+        (mesh::SCREEN, json!([0.5, 0.3, 0.1])),
+        (mesh::DRAW_ORDER, json!(42)),
+        (mesh::MASKS, json!([mask.id])),
+    ] {
+        let before = doc.object_index();
+        let animation_revision = doc.animation_generation();
+        doc.structure_tree(HierarchyKind::Part);
+        let tree_nodes = || {
+            doc.tree_cache.lock().unwrap()[HierarchyKind::Part as usize]
+                .as_ref()
+                .unwrap()
+                .nodes
+                .as_ptr()
+        };
+        let tree_before = tree_nodes();
+        doc.set_object_property(&object, field.path, value)?;
+        assert_ne!(doc.animation_generation(), animation_revision);
+        let after = doc.object_index();
+        let rebuilt = crate::ObjectIndex::build(&doc.model());
+        for target in [&object, &dependent] {
+            let actual = after.get(target).unwrap();
+            let expected = rebuilt.get(target).unwrap();
+            assert_eq!(actual.properties, expected.properties, "{}", field.path);
+            assert_eq!(actual.diagnostic, expected.diagnostic);
+        }
+        assert_eq!(after.draw_groups, rebuilt.draw_groups);
+        assert_ne!(
+            before.get(&object).unwrap().properties,
+            after.get(&object).unwrap().properties
+        );
+        assert!(std::ptr::eq(
+            baseline.get(&mask).unwrap(),
+            after.get(&mask).unwrap()
+        ));
+        let masked = field.key == mesh::MASKS.key;
+        assert_eq!(
+            after
+                .outgoing(&object)
+                .any(|edge| edge.kind == RelationKind::Mask && edge.target == mask),
+            masked
+        );
+        assert_eq!(
+            after
+                .incoming(&mask)
+                .any(|edge| edge.kind == RelationKind::Mask && edge.source == object),
+            masked
+        );
+        assert_eq!(after.get(&dependent).unwrap().diagnostic.is_some(), masked);
+        if !masked {
+            doc.structure_tree(HierarchyKind::Part);
+            assert_eq!(
+                doc.tree_cache.lock().unwrap()[HierarchyKind::Part as usize]
+                    .as_ref()
+                    .unwrap()
+                    .nodes
+                    .as_ptr(),
+                tree_before,
+            );
+        }
+        doc.undo()?;
+        assert_eq!(
+            doc.object_index().get(&object).unwrap().properties,
+            before.get(&object).unwrap().properties
+        );
+        assert!(
+            doc.object_index()
+                .get(&dependent)
+                .unwrap()
+                .diagnostic
+                .is_none()
+        );
+        doc.redo()?;
+        assert_eq!(
+            doc.object_index().get(&object).unwrap().properties,
+            after.get(&object).unwrap().properties
+        );
+        assert_eq!(
+            doc.object_index()
+                .get(&dependent)
+                .unwrap()
+                .diagnostic
+                .is_some(),
+            masked
+        );
+    }
+    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
     Ok(())
 }
 
@@ -740,8 +882,8 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
             );
             assert_eq!(index.draw_groups, rebuilt.draw_groups);
             assert_eq!(
-                format!("{:?}", index.relations),
-                format!("{:?}", rebuilt.relations)
+                format!("{:?}", index.relations().collect::<Vec<_>>()),
+                format!("{:?}", rebuilt.relations().collect::<Vec<_>>())
             );
             assert_eq!(doc.property_values(&object)?, baseline);
             if field == crate::property::parameter::DEFAULT_VALUE.key {

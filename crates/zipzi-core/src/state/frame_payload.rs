@@ -5,6 +5,77 @@ use super::*;
 mod tests;
 
 impl DocumentBuilder {
+    /// A Mesh order edit changes drawing bounds while preserving the prepared
+    /// geometry, hierarchy and selection grids.
+    pub(super) fn prepare_mesh_draw_order_payload(
+        &self,
+    ) -> Result<Option<crate::evaluation::PreparedEvaluation>, Status> {
+        if self.setup_touched
+            || !self.touched_assets.is_empty()
+            || !self.touched_parameters.is_empty()
+            || !self.roots_touched.is_empty()
+            || !self.scene_initializations.is_empty()
+            || self.touched.len() != 1
+        {
+            return Ok(None);
+        }
+        let model = self.content.model();
+        if let Some(ids) = self.touched.get(&RecordDomain::Mesh) {
+            if !self.content.meshes.shares_order(&self.base.content.meshes) {
+                return Ok(None);
+            }
+            for id in ids {
+                let Some((old, new)) = self.base.mesh(id).zip(self.mesh(id)) else {
+                    return Ok(None);
+                };
+                let mut layout = new.clone();
+                layout.draw_order = old.draw_order;
+                layout.appearance = old.appearance;
+                if layout != *old {
+                    return Ok(None);
+                }
+                let status = model.validate_mesh_properties(new);
+                if !status.is_ok() {
+                    return Err(status);
+                }
+            }
+        } else if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
+            if !self
+                .content
+                .bindings
+                .shares_order(&self.base.content.bindings)
+            {
+                return Ok(None);
+            }
+            for id in ids {
+                let Some((old, new)) = self.base.binding(id).zip(self.binding(id)) else {
+                    return Ok(None);
+                };
+                if old.mesh_id != new.mesh_id
+                    || old.axes != new.axes
+                    || old.keyforms.len() != new.keyforms.len()
+                    || !old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
+                        a.keys == b.keys && a.samples == b.samples && a.positions == b.positions
+                    })
+                {
+                    return Ok(None);
+                }
+                let status = model.validate_admitted_binding(new);
+                if !status.is_ok() {
+                    return Err(status);
+                }
+            }
+        } else {
+            return Ok(None);
+        }
+        let Ok(prepared) = self.base.prepared_evaluation() else {
+            return Ok(None);
+        };
+        let mut prepared = prepared.clone();
+        prepared.refresh_draw_group_bounds(&model);
+        Ok(Some(prepared))
+    }
+
     /// Labels, parameter defaults and standalone editor settings leave the
     /// evaluation layout intact. Check their own constraints before sharing it.
     pub(super) fn validate_metadata_payload(&self) -> Result<bool, Status> {
@@ -235,7 +306,13 @@ impl DocumentBuilder {
                         };
                         let mut layout = new.clone();
                         layout.base_positions.clone_from(&old.base_positions);
+                        layout.runtime_id.clone_from(&old.runtime_id);
                         layout.appearance = old.appearance;
+                        layout.enabled = old.enabled;
+                        layout.blend_mode = old.blend_mode;
+                        layout.raw_blend_mode = old.raw_blend_mode;
+                        layout.double_sided = old.double_sided;
+                        layout.inverted_mask = old.inverted_mask;
                         layout.skinning.clone_from(&old.skinning);
                         if layout != *old || !same_mesh_skinning_layout(old, new) {
                             return Ok(false);

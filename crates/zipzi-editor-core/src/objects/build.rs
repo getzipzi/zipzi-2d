@@ -2,11 +2,11 @@
 use super::bindings::grid_points;
 use super::properties::deformer_properties;
 use super::{BindingInfo, ObjectIndex, ObjectInfo, ObjectKind, ObjectRef, Relation, RelationKind};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use zipzi_core::SceneTrackEvaluation;
 use zipzi_core::document::{CdiParameterEntry, ExpressionTarget, ModelTargetRef, PosePartRef};
 use zipzi_core::state::PhysicsTargetProjection;
-use zipzi_core::SceneTrackEvaluation;
-use zipzi_core::{state::DocumentState as Model, BindingAxis};
+use zipzi_core::{BindingAxis, state::DocumentState as Model};
 use zipzi_sdk::dependencies::{self, DependencyDetail, ParameterInfluenceIndex};
 
 #[path = "skeleton.rs"]
@@ -21,9 +21,16 @@ impl ObjectIndex {
         enabled: Option<bool>,
     ) {
         let name = name.into();
-        std::sync::Arc::make_mut(&mut self.structure)
-            .slots
-            .insert(r.clone(), self.objects.len());
+        let structure = std::sync::Arc::make_mut(&mut self.structure);
+        let slot = self.objects.len();
+        structure.slots.insert(r.clone(), slot);
+        use ObjectKind as K;
+        if matches!(
+            r.kind,
+            K::Part | K::Mesh | K::Deformer | K::Bone | K::Slot | K::Placeholder | K::ControlShape
+        ) {
+            structure.tree_slots.push(slot);
+        }
         self.objects.push(ObjectInfo {
             name: if name.is_empty() { r.id.clone() } else { name },
             reference: r,
@@ -158,9 +165,12 @@ impl ObjectIndex {
         for id in m.mesh_order() {
             if let Some(x) = m.mesh(id) {
                 let r = ObjectRef::new(K::Mesh, id);
-                s.add(r.clone(),&x.name,json!({"id":x.id,"name":x.name,"runtime_id":x.runtime_id,"part_id":x.part_id,"deformer_id":x.parent(),"texture_asset_id":x.texture_asset_id.as_str(),"texture_reference":x.texture_asset_id,"appearance":x.appearance,"draw_order":x.draw_order,"blend_mode":x.blend_mode,"enabled":x.enabled,"double_sided":x.double_sided,"inverted_mask":x.inverted_mask,"masks":x.masks,"vertices":x.vertex_ids.len(),"triangles":x.triangles.len()}),Some(x.enabled));
-                let slot = *s.structure.slots.get(&r).unwrap();
-                crate::property::mesh::inspector_fields(x, &mut s.objects[slot].properties);
+                s.add(
+                    r.clone(),
+                    &x.name,
+                    super::scene::mesh_index_payload(x),
+                    Some(x.enabled),
+                );
                 s.ref_edge(&r, R::PartOwner, K::Part, &x.part_id);
                 s.ref_edge(&r, R::Resource, K::Texture, &x.texture_asset_id);
             }
@@ -687,24 +697,12 @@ impl ObjectIndex {
                 }
             }
         }
-        let availability = m.scene_projection();
-        for slot in 0..s.objects.len() {
-            let info = &mut s.objects[slot];
-            if matches!(info.reference.kind, K::Mesh | K::Offscreen | K::Glue) {
-                let diagnostics: Vec<_> = availability
-                    .disabled
-                    .iter()
-                    .filter(|d| d.id == info.reference.id)
-                    .collect();
-                if !diagnostics.is_empty() {
-                    info.diagnostic =
-                        Some(format!("Needs configuration: {:?}", diagnostics[0].reason));
-                }
-                info.properties["availability"] = json!(diagnostics);
-            }
-        }
+        s.refresh_scene_availability(m);
         let mut influences = ParameterInfluenceIndex::default();
         dependencies::visit_authoring_dependencies(m, &s.draw_groups.clone(), |edge, detail| {
+            if edge.relation == dependencies::DependencyRelation::Mask {
+                return;
+            }
             influences.insert(&edge);
             let source = ObjectRef::from(edge.source);
             let target = ObjectRef::from(edge.target);
@@ -730,10 +728,10 @@ impl ObjectIndex {
             };
             s.edge(&source, edge.relation.into(), target, label);
         });
+        s.refresh_mask_relations(m);
         // Missing endpoints stay navigable diagnostic objects, distinct from unused objects.
         let missing: Vec<_> = s
-            .relations
-            .iter()
+            .relations()
             .flat_map(|e| [e.source.clone(), e.target.clone()])
             .filter(|r| s.get(r).is_none())
             .collect();
@@ -760,9 +758,9 @@ impl ObjectIndex {
         model: &Model,
         projection: &zipzi_core::document::ReferenceProjection,
     ) {
-        use zipzi_core::document::CdiParameterRef;
         use ObjectKind as K;
         use RelationKind as R;
+        use zipzi_core::document::CdiParameterRef;
 
         let mut rows = Self::default();
         let document = ObjectRef::new(K::Document, model.id());

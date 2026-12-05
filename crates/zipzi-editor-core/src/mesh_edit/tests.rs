@@ -341,7 +341,7 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                     assert_eq!(actual.name, object.name);
                     assert_eq!(actual.enabled, object.enabled);
                 }
-                assert_eq!(cached.relations.len(), rebuilt.relations.len());
+                assert_eq!(cached.relations().count(), rebuilt.relations().count());
                 assert_eq!(cached.draw_groups, rebuilt.draw_groups);
             };
             if cancel {

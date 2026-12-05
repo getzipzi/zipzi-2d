@@ -14,9 +14,12 @@ pub(super) struct StateReadCache {
         OnceLock<Arc<crate::model_validation::organization::OrganizationIndex>>,
 }
 impl StateReadCache {
-    pub(super) fn with_rig_setup(&self, pose: crate::evaluation::PreparedEvaluation) -> Self {
+    pub(super) fn with_prepared_evaluation(
+        &self,
+        prepared: crate::evaluation::PreparedEvaluation,
+    ) -> Self {
         Self {
-            prepared: OnceLock::from(Ok(pose)),
+            prepared: OnceLock::from(Ok(prepared)),
             projection: self.projection.clone(),
             ..Self::default()
         }
@@ -99,9 +102,7 @@ impl DocumentState {
     pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
         self.prepared_evaluation().map(|p| p.rig.as_deref())
     }
-    pub fn prepared_evaluation(
-        &self,
-    ) -> Result<&crate::evaluation::PreparedEvaluation, &Status> {
+    pub fn prepared_evaluation(&self) -> Result<&crate::evaluation::PreparedEvaluation, &Status> {
         self.read_cache
             .prepared
             .get_or_init(|| crate::evaluation::PreparedEvaluation::new(self))

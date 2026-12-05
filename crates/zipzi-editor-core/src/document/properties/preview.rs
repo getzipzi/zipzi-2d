@@ -1,6 +1,14 @@
 use super::*;
 
 impl Document {
+    pub(crate) fn previews_mesh_render_properties(&self) -> bool {
+        self.pending.as_ref().is_some_and(|pending| {
+            matches!(&pending.original, PendingOriginal::Properties(object, _, _)
+                if matches!(object.kind, ObjectKind::Mesh | ObjectKind::Slot))
+                && !pending.topology_changed
+        })
+    }
+
     pub(crate) fn property_edit_serial(&self) -> Option<u64> {
         self.pending.as_ref().and_then(|p| match p.kind {
             Gesture::Properties(serial) => Some(serial),

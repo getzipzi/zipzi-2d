@@ -340,6 +340,14 @@ impl DocumentSession {
             EditorCommand::PreviewOpacity(_) | EditorCommand::PreviewName(_) => true,
             EditorCommand::SetObjectProperties { object, patch } => {
                 patch.mesh_presentation_only(object.kind)
+                    || (matches!(
+                        object.kind,
+                        crate::ObjectKind::Mesh | crate::ObjectKind::Slot
+                    ) && patch.preserves_structure()
+                        && patch.affects_draw_groups())
+            }
+            EditorCommand::FinishEdit | EditorCommand::CancelEdit => {
+                self.document.previews_mesh_render_properties()
             }
             _ => visibility_only && !self.document.has_pending_edit(),
         };

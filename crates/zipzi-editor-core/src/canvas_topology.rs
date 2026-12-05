@@ -176,12 +176,6 @@ impl CanvasTopology {
             && Arc::ptr_eq(&self.glues, &other.glues)
     }
 
-    pub fn rename(&mut self, object: &ObjectRef, name: &str) {
-        let index = Arc::make_mut(&mut self.index);
-        if let Some(&slot) = index.slots.get(object) {
-            index.objects[slot].name = if name.is_empty() { &object.id } else { name }.into();
-        }
-    }
     pub fn new(model: &zipzi_core::state::DocumentState) -> Self {
         Self::with_previous(model, None, None)
     }

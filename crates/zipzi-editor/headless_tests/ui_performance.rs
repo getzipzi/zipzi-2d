@@ -266,22 +266,66 @@ fn object_display_color_previews_in_tree_and_viewport_without_evaluating_model(
 
 #[gpui_kit::test]
 fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+
+    let (doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    check_mesh_appearance_scrub(doc, assets, object, cx);
+}
+
+#[gpui_kit::test]
+fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained_for_slot_members(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_editor_core::{Document, ObjectKind, ObjectRef};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path).unwrap();
+    let model = doc.skeletal_document();
+    let (_, member) = model.rig().unwrap().slot_members().next().unwrap();
+    let mesh = member.mesh_id().unwrap();
+    assert!(model.slot_for_mesh(mesh).is_some());
+    check_mesh_appearance_scrub(
+        doc,
+        tempfile::tempdir().unwrap(),
+        ObjectRef::new(ObjectKind::Mesh, mesh),
+        cx,
+    );
+}
+
+fn check_mesh_appearance_scrub(
+    mut doc: zipzi_editor_core::Document,
+    assets: tempfile::TempDir,
+    object: zipzi_editor_core::ObjectRef,
+    cx: &mut TestAppContext,
+) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{ObjectKind, ObjectRef};
+    use zipzi_editor_core::EditorCommand;
 
-    let (mut doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
-    let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
-    doc.navigate(object).unwrap();
+    doc.navigate(object.clone()).unwrap();
+    let opacity = |doc: &zipzi_editor_core::Document| {
+        doc.skeletal_document()
+            .mesh(&object.id)
+            .unwrap()
+            .appearance
+            .opacity
+    };
+    let initial = opacity(&doc);
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
-    h.view.update(cx, |view, cx| {
+    let panel = h.view.update(cx, |view, cx| {
         view._frames = None;
         view.requests = Some(crate::preview::RequestSender::deferred());
         view.sync_viewport_notice(cx);
+        view.dock.as_ref().unwrap().properties.clone()
     });
     super::properties::show(&h, "property-input-opacity", cx);
+    let baseline = h
+        .view
+        .read_with(cx, |view, _| view.editor.document().unwrap().object_index());
     let origin = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
@@ -299,29 +343,68 @@ fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppC
     let observed = notifications.clone();
     let _observe =
         cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
-    let mut last_revision = None;
+    let position = |sample| origin - point(px(sample as f32 * 12.), px(0.));
+    let mut last = initial;
     for sample in 1..=6 {
         cx.update_window(h.window, |_, window, cx| {
-            slide(
-                window,
-                origin - point(px(sample as f32 * 12.), px(0.)),
-                false,
-                cx,
-            );
+            slide(window, position(sample), false, cx);
         })
         .unwrap();
         cx.run_until_parked();
-        h.view.read_with(cx, |view, _| {
-            let request = view.requests.as_ref().unwrap().take_pending().unwrap();
-            assert_ne!(
-                last_revision,
-                Some(request.revision),
-                "appearance preview was not replaced"
-            );
-            last_revision = Some(request.revision);
-            assert_eq!(view.editor.document().unwrap().history_lengths(), history);
-            assert!(view.edit_error.is_none());
-        });
+        cx.update_window(h.window, |_, window, cx| {
+            h.view.update(cx, |view, cx| {
+                let doc = view.editor.document().unwrap();
+                let candidate = opacity(doc);
+                assert!(candidate < last);
+                assert_eq!(doc.history_lengths(), history);
+                let index = doc.object_index();
+                assert!(
+                    std::ptr::eq(
+                        baseline.objects.first().unwrap(),
+                        index.objects.first().unwrap(),
+                    ),
+                    "appearance preview rebuilt the object index"
+                );
+                assert_eq!(
+                    index.get(&object).unwrap().properties["appearance"]["opacity"],
+                    serde_json::json!(candidate),
+                );
+                assert_eq!(
+                    baseline.get(&object).unwrap().properties["appearance"]["opacity"],
+                    serde_json::json!(initial),
+                );
+                let request = view.requests.as_ref().unwrap().take_pending().unwrap();
+                view.receive_viewport_frame_in(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: (0, 0, 0),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    Some(window),
+                    cx,
+                );
+                let frame = &view
+                    .modeling_frame()
+                    .unwrap()
+                    .canvas
+                    .geometry
+                    .source
+                    .viewport_frame;
+                let drawable = frame.drawables.iter().find(|d| d.id == object.id).unwrap();
+                assert_eq!(drawable.opacity, candidate);
+                let input = panel.read(cx).field_input(schema::mesh::OPACITY.key);
+                let displayed = input.read(cx).value().parse::<f32>().unwrap() / 100.;
+                assert!((displayed - candidate).abs() < 1e-6);
+                assert!(view.edit_error.is_none());
+                last = candidate;
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
     }
     assert_eq!(
         notifications.get(),
@@ -329,13 +412,40 @@ fn mesh_appearance_scrubs_keep_unrelated_editor_views_retained(cx: &mut TestAppC
         "appearance preview invalidated the editor owner"
     );
     cx.update_window(h.window, |_, window, cx| {
-        window.press("escape", cx);
-        release(window, origin, cx);
-        window.render_frame(cx);
+        release(window, position(6), cx);
     })
     .unwrap();
+    cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
-        assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+        let doc = view.editor.document().unwrap();
+        assert!(!doc.has_pending_edit());
+        assert_eq!(opacity(doc), last);
+        assert_eq!(doc.history_lengths().0, history.0 + 1);
+    });
+    cx.update_window(h.window, |_, window, cx| {
+        press(window, origin, cx);
+        slide(window, position(3), false, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.read_with(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert!(doc.has_pending_edit());
+        assert_ne!(opacity(doc), last);
+    });
+    cx.update_window(h.window, |_, window, cx| {
+        window.press("escape", cx);
+        release(window, position(3), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.update(cx, |view, _| {
+        let doc = view.editor.document().unwrap();
+        assert!(!doc.has_pending_edit());
+        assert_eq!(opacity(doc), last);
+        assert_eq!(doc.history_lengths().0, history.0 + 1);
+        view.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(opacity(view.editor.document().unwrap()), initial);
     });
 }
 
@@ -487,23 +597,65 @@ fn part_offscreen_opacity_scrub_updates_the_presented_frame_without_owner_notifi
 
 #[gpui_kit::test]
 fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestAppContext) {
-    use super::slide_number_input::{press, release, slide};
-    use gpui_kit::{point, px};
-    use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef};
+    use zipzi_editor_core::{Document, ObjectKind, ObjectRef};
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
-    let (mut doc, _) = Document::import_spine(&path).unwrap();
+    let (doc, _) = Document::import_spine(&path).unwrap();
     let model = doc.skeletal_document();
     let (slot, member) = model.rig().unwrap().slot_members().next().unwrap();
-    let slot = &slot.id;
-    let mesh = &member.target_id().to_owned();
-    let initial = model.slot(slot).unwrap().draw_order;
-    doc.navigate(ObjectRef::new(ObjectKind::Slot, slot))
+    assert_draw_order_scrub(
+        cx,
+        doc,
+        tempfile::tempdir().unwrap(),
+        ObjectRef::new(ObjectKind::Slot, &slot.id),
+        member.target_id(),
+    );
+}
+
+#[gpui_kit::test]
+fn mesh_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+
+    let (mut doc, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let mesh = doc.skeletal_document().mesh_order()[0].clone();
+    let target = ObjectRef::new(ObjectKind::Mesh, &mesh);
+    doc.set_object_property(&target, schema::mesh::DRAW_ORDER.path, 0.into())
         .unwrap();
+    assert_draw_order_scrub(cx, doc, assets, target, &mesh);
+}
+
+fn assert_draw_order_scrub(
+    cx: &mut TestAppContext,
+    mut doc: zipzi_editor_core::Document,
+    assets: tempfile::TempDir,
+    target: zipzi_editor_core::ObjectRef,
+    mesh: &str,
+) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{Document, EditorCommand, ObjectKind};
+
+    let value = |doc: &Document| {
+        let model = doc.skeletal_document();
+        if target.kind == ObjectKind::Slot {
+            model.slot(&target.id).unwrap().draw_order as f32
+        } else {
+            model.mesh(&target.id).unwrap().draw_order.unwrap()
+        }
+    };
+    let field = if target.kind == ObjectKind::Slot {
+        schema::SLOT_DRAW_ORDER.key
+    } else {
+        schema::mesh::DRAW_ORDER.key
+    };
+    let initial = value(&doc);
+    let layout = doc.skeletal_document().evaluation_layout_id();
+    let topology = doc.skeletal_document().canvas_topology_id();
+    doc.navigate(target.clone()).unwrap();
     let history = doc.history_lengths();
-    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    let h = setup_with_document(cx, doc, assets);
     let panel = h.view.update(cx, |view, cx| {
         view._frames = None;
         view.requests = Some(crate::preview::RequestSender::deferred());
@@ -536,16 +688,20 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
         cx.update_window(h.window, |_, w, cx| {
             h.view.update(cx, |v, cx| {
                 let doc = v.editor.document().unwrap();
-                let value = doc.skeletal_document().slot(slot).unwrap().draw_order;
+                let order = value(doc);
                 assert!(doc.has_pending_edit());
-                assert!(value > last);
+                assert!(order > last);
                 assert_eq!(doc.history_lengths(), history);
+                assert_eq!(doc.skeletal_document().canvas_topology_id(), topology);
+                if target.kind == ObjectKind::Mesh {
+                    assert_eq!(doc.skeletal_document().evaluation_layout_id(), layout);
+                }
                 let request = v
                     .requests
                     .as_ref()
                     .unwrap()
                     .take_pending()
-                    .expect("slot preview");
+                    .expect("Draw Order preview");
                 v.receive_viewport_frame_in(
                     crate::preview::Frame {
                         binding: Some(request.binding),
@@ -570,22 +726,22 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
                     frame
                         .drawables
                         .iter()
-                        .find(|d| d.id == *mesh)
+                        .find(|d| d.id == mesh)
                         .unwrap()
                         .draw_order,
-                    value
+                    order.round() as i32
                 );
                 assert_eq!(
                     panel
                         .read(cx)
-                        .field_input(schema::SLOT_DRAW_ORDER.key)
+                        .field_input(field)
                         .read(cx)
                         .value()
-                        .parse::<i32>()
+                        .parse::<f32>()
                         .unwrap(),
-                    value
+                    order
                 );
-                last = value;
+                last = order;
             });
             w.render_frame(cx);
         })
@@ -602,6 +758,7 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
         let doc = view.editor.document().unwrap();
         assert!(!doc.has_pending_edit());
         assert_eq!(doc.history_lengths().0, history.0 + 1);
+        assert_eq!(value(doc), last);
     });
     cx.update_window(h.window, |_, w, cx| {
         press(w, origin, cx);
@@ -612,7 +769,7 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert!(doc.has_pending_edit());
-        assert_ne!(doc.skeletal_document().slot(slot).unwrap().draw_order, last);
+        assert_ne!(value(doc), last);
     });
     cx.update_window(h.window, |_, w, cx| {
         w.press("escape", cx);
@@ -623,19 +780,10 @@ fn slot_draw_order_scrub_updates_the_widget_and_presented_frame(cx: &mut TestApp
     h.view.update(cx, |v, _| {
         let doc = v.editor.document().unwrap();
         assert!(!doc.has_pending_edit());
-        assert_eq!(doc.skeletal_document().slot(slot).unwrap().draw_order, last);
+        assert_eq!(value(doc), last);
         assert_eq!(doc.history_lengths().0, history.0 + 1);
         v.editor.execute(EditorCommand::Undo).unwrap();
-        assert_eq!(
-            v.editor
-                .document()
-                .unwrap()
-                .skeletal_document()
-                .slot(slot)
-                .unwrap()
-                .draw_order,
-            initial
-        );
+        assert_eq!(value(v.editor.document().unwrap()), initial);
     });
 }
 

@@ -922,7 +922,9 @@ impl crate::Editor {
         if token.property.is_display_color() {
             return Ok(());
         }
-        if token.property.is_mesh_appearance() {
+        if token.property.is_mesh_appearance()
+            || [mesh::DRAW_ORDER.key, SLOT_DRAW_ORDER.key].contains(&token.property)
+        {
             session.invalidate_scene_appearance();
         } else {
             session.invalidate_scene();

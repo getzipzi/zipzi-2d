@@ -2,15 +2,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use zipzi_contract::authoring::ObjectKind as K;
 use zipzi_core::{
+    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
     document::{AttachmentRef, ExpressionTarget, MotionTrackTarget, MotionTrackView},
     state::DocumentState,
-    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
 };
 
+use DependencyRelation as R;
 pub use zipzi_contract::authoring::reports::{
     DependencyEdge, DependencyNode, DependencyRelation, DependencyRole, DependencySpecial,
 };
-use DependencyRelation as R;
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }
@@ -145,20 +145,7 @@ impl Relations<'_> {
                 );
             }
         }
-        for (object, masks) in doc
-            .mesh_order()
-            .iter()
-            .map(|id| (node(K::Mesh, id), &doc.mesh(id).unwrap().masks))
-            .chain(
-                doc.offscreen_order()
-                    .iter()
-                    .map(|id| (node(K::Offscreen, id), &doc.offscreen(id).unwrap().masks)),
-            )
-        {
-            for mask in masks {
-                self.edge(object.clone(), R::Mask, node(K::Mesh, mask));
-            }
-        }
+        visit_mask_dependencies(doc, |edge| self.0(edge, DependencyDetail::Text("")));
         for area in doc.model3_settings().hit_areas.iter().flatten() {
             use zipzi_contract::document::ModelTargetRef;
             let target = match &area.mesh {
@@ -346,6 +333,28 @@ pub fn expression_target(target: &ExpressionTarget) -> Option<DependencyNode> {
             runtime_id,
         )),
         ExpressionTarget::Unspecified => None,
+    }
+}
+
+/// Enumerate masks in scene order, including Offscreen masks.
+pub fn visit_mask_dependencies(doc: &DocumentState, mut visit: impl FnMut(DependencyEdge)) {
+    for (object, masks) in doc
+        .mesh_order()
+        .iter()
+        .map(|id| (node(K::Mesh, id), &doc.mesh(id).unwrap().masks))
+        .chain(
+            doc.offscreen_order()
+                .iter()
+                .map(|id| (node(K::Offscreen, id), &doc.offscreen(id).unwrap().masks)),
+        )
+    {
+        for mask in masks.iter().filter(|id| !id.is_empty()) {
+            visit(DependencyEdge {
+                source: object.clone(),
+                relation: R::Mask,
+                target: node(K::Mesh, mask),
+            });
+        }
     }
 }
 

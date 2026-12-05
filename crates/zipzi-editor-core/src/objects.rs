@@ -4,6 +4,7 @@ mod build;
 mod context;
 mod expressions;
 mod influences;
+mod masks;
 mod motions;
 mod organization;
 mod pose;
@@ -27,10 +28,11 @@ pub use types::{ObjectInfo, ObjectKind, ObjectRef, Relation, RelationKind};
 #[derive(Clone, Debug, Default)]
 pub struct ObjectIndex {
     pub objects: SnapshotTable<ObjectInfo>,
-    pub relations: SnapshotTable<Relation>,
+    relations: SnapshotTable<Relation>,
     pub bindings: SharedVec<BindingInfo>,
     pub draw_groups: SharedVec<zipzi_core::draw_order::DrawOrderGroup>,
     structure: Arc<ObjectStructure>,
+    masks: Arc<masks::MaskRelations>,
     combined_parameters: Option<CombinedParameterRows>,
 }
 
@@ -48,6 +50,7 @@ struct CombinedParameterRows {
 struct ObjectStructure {
     slots: HashMap<ObjectRef, usize>,
     bone_slots: std::ops::Range<usize>,
+    tree_slots: Vec<usize>,
     outgoing: HashMap<ObjectRef, Vec<usize>>,
     incoming: HashMap<ObjectRef, Vec<usize>>,
     binding_slots: HashMap<ObjectRef, usize>,
@@ -88,6 +91,15 @@ impl ObjectIndex {
             .get(r)
             .map(|&i| &self.bindings[i])
     }
+    pub fn relations(&self) -> impl Iterator<Item = &Relation> {
+        self.relations.iter().chain(&self.masks.edges)
+    }
+    pub(crate) fn tree_objects(&self) -> impl Iterator<Item = &ObjectInfo> {
+        self.structure
+            .tree_slots
+            .iter()
+            .map(|&slot| &self.objects[slot])
+    }
     pub fn parameter(&self, id: &str) -> &ParameterBindings {
         static EMPTY: std::sync::LazyLock<ParameterBindings> =
             std::sync::LazyLock::new(Default::default);
@@ -107,6 +119,7 @@ impl ObjectIndex {
             .chain(combined.into_iter().flat_map(move |(start, slots)| {
                 slots.iter().map(move |&i| &self.relations[start + i])
             }))
+            .chain(self.masks.outgoing(r))
     }
     pub fn incoming(&self, r: &ObjectRef) -> impl Iterator<Item = &Relation> {
         let combined = self
@@ -122,6 +135,7 @@ impl ObjectIndex {
             .chain(combined.into_iter().flat_map(move |(start, slots)| {
                 slots.iter().map(move |&i| &self.relations[start + i])
             }))
+            .chain(self.masks.incoming(r))
     }
     pub fn name<'a>(&'a self, r: &'a ObjectRef) -> &'a str {
         self.get(r).map_or(&r.id, |i| &i.name)

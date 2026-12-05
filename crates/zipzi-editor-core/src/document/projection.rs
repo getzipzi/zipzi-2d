@@ -401,6 +401,19 @@ impl Document {
     pub fn bone_tree(&self) -> Vec<TreeNode> {
         self.structure_tree(HierarchyKind::Bone)
     }
+
+    pub(super) fn retain_hierarchy_trees(
+        &self,
+        previous: &Arc<crate::ObjectIndex>,
+        current: &Arc<crate::ObjectIndex>,
+    ) {
+        for tree in self.tree_cache.lock().unwrap().iter_mut().flatten() {
+            if Arc::ptr_eq(&tree.index, previous) {
+                tree.index = current.clone();
+            }
+        }
+    }
+
     pub fn structure_tree(&self, hierarchy: HierarchyKind) -> Vec<TreeNode> {
         let index = self.object_index();
         let mut cache = self.tree_cache.lock().unwrap();
@@ -462,7 +475,7 @@ impl Document {
             );
         }
         let layout = model.hierarchy_layout(hierarchy.projection().hierarchy().unwrap());
-        for x in &index.objects {
+        for x in index.tree_objects() {
             if layout.rank(&x.reference.id).is_none() {
                 continue;
             }
@@ -510,7 +523,7 @@ impl Document {
                 );
             }
             node.offscreen =
-                kind == TreeNodeKind::Part && self.model().offscreen_for_part(&node.id).is_some();
+                kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
             node.visible = x
                 .reference
@@ -518,7 +531,7 @@ impl Document {
                 .supports_tree_state()
                 .then(|| !model.editor_state().get(&node.id).hidden_in_editor);
             if kind == TreeNodeKind::Mesh {
-                node.triangles = self.model().mesh(&node.id).map(|m| m.triangles.len());
+                node.triangles = model.mesh(&node.id).map(|m| m.triangles.len());
             }
             references.push(x.reference.clone());
             nodes.push(node);
