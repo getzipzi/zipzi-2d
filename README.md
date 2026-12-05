@@ -8,8 +8,10 @@ You shape the artwork. Your AI agent helps with the modeling work. Zipzi connect
 a visual desktop editor with a Python API, so you and your agent can inspect and
 edit the same model, share undo history, and build on each other’s changes.
 
-Zipzi 2D is an open-source alternative to Live2D Cubism Editor, built with Rust
-and GPUI. Its name comes from Cantonese 摺紙 (*zip3 zi2*), meaning “origami”.
+Zipzi 2D supports parameter-based modeling for Live2D Cubism and skeletal
+animation for Spine, with a workspace layout for each workflow. The editor is
+built with Rust and GPUI. Its name comes from Cantonese 摺紙 (*zip3 zi2*),
+meaning “origami”.
 
 [**Download Alpha**](https://github.com/getzipzi/zipzi-2d/releases) · [Python SDK](crates/zipzi-python/README.md) · [Report an issue](https://github.com/getzipzi/zipzi-2d/issues) · [Contribute](#contributing)
 
@@ -197,9 +199,9 @@ for modeling, animation authoring, previews and inspection.
 
 | Area | What you can work with |
 | --- | --- |
-| Modeling | Meshes, parameters, keyforms, parts, deformers, BlendShapes and Glue |
-| Animation | Motion, expression, physics and pose authoring; animation previews |
-| Project I/O | PSD import and Cubism-related formats, including Model3/MOC3, projects and runtime sidecars; support and loss rules vary by format and direction |
+| Modeling | Meshes, parameters, keyforms, parts, deformers, BlendShapes, Glue, bones, slots and skins |
+| Animation | Skeletal animation, motions, expressions, physics, poses and previews |
+| Project I/O | PSD import. Import and export Live2D Cubism projects and runtime assets. Import Spine JSON and binary skeletons, and export Spine JSON with atlases and textures. Support varies by format, version and direction. |
 | Automation | Python sessions, batch edits, shared undo/redo, project operations and model inspection |
 | Platforms | macOS and Windows |
 

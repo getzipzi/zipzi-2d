@@ -6,7 +6,7 @@
 
 你负责创意，AI agent 协助建模。Zipzi 将可视化桌面编辑器与 Python API 连接起来，让你和 agent 查看、编辑同一个模型，共享撤销历史，接着彼此的工作继续创作。
 
-Zipzi 2D 是 Live2D Cubism Editor 的开源替代选择，使用 Rust 和 GPUI 构建。名字来自粤语「摺紙」（*zip3 zi2*）。
+Zipzi 2D 支持 Live2D Cubism 的参数建模和 Spine 的骨骼动画工作流，并提供各自的工作区布局。编辑器使用 Rust 和 GPUI 构建，名字来自粤语「摺紙」（*zip3 zi2*）。
 
 [**下载 Alpha**](https://github.com/getzipzi/zipzi-2d/releases) · [Python SDK](crates/zipzi-python/README.md) · [反馈问题](https://github.com/getzipzi/zipzi-2d/issues) · [参与贡献](#参与贡献)
 
@@ -158,9 +158,9 @@ Python 脚本也可通过本地 Runtime 独立运行，在编辑器之外完成�
 
 | 领域 | 支持内容 |
 | --- | --- |
-| 建模 | 网格、参数、关键形态、部件、变形器、BlendShapes 和 Glue |
-| 动画 | 动作、表情、物理与姿态编辑；动画预览 |
-| 项目输入输出 | PSD 导入，以及 Model3/MOC3、Cubism 工程和运行时配套文件等相关格式；支持范围和信息丢失规则因格式及导入／导出方向而异 |
+| 建模 | 网格、参数、关键形态、部件、变形器、BlendShapes、Glue、骨骼、插槽和皮肤 |
+| 动画 | 骨骼动画、动作、表情、物理、姿态与预览 |
+| 项目输入输出 | 导入 PSD。导入和导出 Live2D Cubism 工程及运行时资源。导入 Spine JSON 或二进制骨架，导出 Spine JSON、图集和贴图。支持范围因格式、版本及导入／导出方向而异。 |
 | 自动化 | Python 会话、批量编辑、共享撤销／重做、项目操作与模型检查 |
 | 平台 | macOS 和 Windows |
 
