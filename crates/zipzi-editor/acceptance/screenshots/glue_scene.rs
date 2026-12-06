@@ -334,9 +334,9 @@ fn weight_selection(directory: &std::path::Path) -> anyhow::Result<()> {
         if index != 0 {
             continue;
         }
-        let original = h
-            .view
-            .read_with(&h.cx, |view, _| view.editor.overlay().glue_weight_meshes.clone());
+        let original = h.view.read_with(&h.cx, |view, _| {
+            view.editor.overlay().glue_weight_meshes.clone()
+        });
         update(&mut h, |view, _, cx| -> anyhow::Result<()> {
             view.editor.execute(EditorCommand::SetGlueBrushSettings(
                 BrushSelectionSettings {
@@ -367,8 +367,11 @@ fn weight_selection(directory: &std::path::Path) -> anyhow::Result<()> {
         })??;
         h.capture()?;
         assert_eq!(
-            h.view
-                .read_with(&h.cx, |view, _| view.editor.overlay().glue_weight_meshes.clone()),
+            h.view.read_with(&h.cx, |view, _| view
+                .editor
+                .overlay()
+                .glue_weight_meshes
+                .clone()),
             original
         );
         update(&mut h, |view, _, cx| -> anyhow::Result<()> {

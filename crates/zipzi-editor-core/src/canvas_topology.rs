@@ -403,12 +403,14 @@ mod tests {
                 .part_id,
             part.id
         );
-        assert!(before
-            .index
-            .get(&ObjectRef::new(K::Mesh, &mesh.id))
-            .unwrap()
-            .part_id
-            .is_empty());
+        assert!(
+            before
+                .index
+                .get(&ObjectRef::new(K::Mesh, &mesh.id))
+                .unwrap()
+                .part_id
+                .is_empty()
+        );
     }
 
     #[test]

@@ -85,7 +85,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let tangent = h.view.read_with(cx, |view, _| {
                 view.editor
                     .overlay()
-                    .handles.clone()
+                    .handles
+                    .clone()
                     .into_iter()
                     .find(|h| h.tangent)
                     .unwrap()
@@ -111,7 +112,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let grid = h.view.read_with(cx, |view, _| {
                 view.editor
                     .overlay()
-                    .vertices.clone()
+                    .vertices
+                    .clone()
                     .into_iter()
                     .find(|v| {
                         v.kind == zipzi_editor_core::OverlayVertexKind::WarpGrid && v.id == 14

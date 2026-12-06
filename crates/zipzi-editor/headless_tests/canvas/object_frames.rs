@@ -52,7 +52,8 @@ fn move_icon_keeps_frame_hover_drag_and_undo_working(cx: &mut TestAppContext) {
             .read(cx)
             .editor
             .overlay()
-            .handles.clone()
+            .handles
+            .clone()
             .into_iter()
             .find(|h| h.movement)
             .unwrap()
