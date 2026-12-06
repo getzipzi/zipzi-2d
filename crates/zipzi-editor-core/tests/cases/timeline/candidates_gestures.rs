@@ -733,6 +733,86 @@ fn late_gesture_callbacks_cannot_update_or_commit_a_new_gesture_on_the_same_trac
 }
 
 #[test]
+fn timeline_release_retains_busy_draft_and_recovers_from_stale_publication() -> anyhow::Result<()> {
+    let (mut editor, _assets) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    editor.seek_timeline(document, 0.6)?;
+    let baseline = editor.timeline_projection().unwrap();
+    let token = editor.begin_timeline_edit(document, "Adjust value")?;
+    editor.update_timeline_edit(document, token, write(2, None, 0.8))?;
+    let candidate = editor.timeline_projection().unwrap();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    host.write().attach(client, session)?;
+    let version = host.read().session_read(client, session)?.version();
+    let io = host.read().project_io().clone();
+    let dir = tempfile::tempdir()?;
+    let (job, work) = host.write().start_save_as(
+        client,
+        version,
+        &io,
+        &dir.path().join("document.zipzi"),
+        None,
+        Default::default(),
+    )?;
+    assert!(editor.finish_timeline_edit(document, token).is_err());
+    assert!(editor.timeline_edit().is_some());
+    assert!(Arc::ptr_eq(
+        &candidate,
+        &editor.timeline_projection().unwrap()
+    ));
+    host.write().complete(work.run()).unwrap();
+    host.write().release_job(client, job)?;
+
+    editor.update_timeline_edit(document, token, write(2, None, 0.9))?;
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&key(11))
+            .unwrap()
+            .value,
+        0.9
+    );
+    let original_value = baseline.key(&key(11)).unwrap().value;
+    editor.update_timeline_edit(document, token, write(2, None, original_value))?;
+    editor.finish_timeline_edit(document, token)?;
+    assert!(Arc::ptr_eq(
+        &baseline,
+        &editor.timeline_projection().unwrap()
+    ));
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+
+    let token = editor.begin_timeline_edit(document, "Stale value")?;
+    editor.update_timeline_edit(document, token, write(2, None, 0.8))?;
+    crate::support::publish_host(&host, client, session, "External value", |commands| {
+        let mut clip = commands.read_document()?.motion(&id(4)).unwrap().clone();
+        Arc::make_mut(&mut clip.tracks[0].segments)[0]
+            .end_mut()
+            .value = 0.65;
+        commands.replace_motion(clip)
+    })?;
+    assert!(editor.finish_timeline_edit(document, token).is_err());
+    assert!(editor.timeline_edit().is_none());
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&key(11))
+            .unwrap()
+            .value,
+        0.65
+    );
+    assert!(
+        editor
+            .update_timeline_edit(document, token, write(2, None, 0.9))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn acknowledging_a_new_key_reveal_keeps_the_live_candidate_and_snapshot() -> anyhow::Result<()> {
     let (mut e, _temp) = fixture(false, false)?;
     let d = e.active_id().unwrap();

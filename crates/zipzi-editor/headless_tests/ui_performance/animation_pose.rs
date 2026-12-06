@@ -446,15 +446,18 @@ fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppCo
     let observed = notifications.clone();
     let _observer =
         cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
-    for outcome in ["escape", "release", "seek"] {
+    for outcome in ["escape", "deactivate", "release", "seek"] {
         let (projection, history) = h.view.read_with(cx, |view, _| {
             (
                 view.editor.timeline_projection().unwrap(),
                 view.editor.document().unwrap().history_lengths(),
             )
         });
-        cx.update_window(h.window, |_, window, cx| press(window, origin, cx))
-            .unwrap();
+        cx.update_window(h.window, |_, window, cx| {
+            window.activate_window();
+            press(window, origin, cx);
+        })
+        .unwrap();
         assert!(!h.view.read_with(cx, |view, _| {
             view.editor.document().unwrap().has_pending_edit()
         }));
@@ -485,6 +488,9 @@ fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppCo
             .unwrap();
         }
         assert_eq!(notifications.get(), before_notifications);
+        if outcome == "deactivate" {
+            gpui_kit::VisualTestContext::from_window(h.window, cx).deactivate_window();
+        }
         cx.update_window(h.window, |_, window, cx| {
             match outcome {
                 "escape" => window.press("escape", cx),
