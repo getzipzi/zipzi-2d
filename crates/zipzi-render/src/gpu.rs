@@ -328,3 +328,114 @@ impl MaskViewport {
         mask_layout_from_bounds(min, max, scale, self.max_dimension).map(Some)
     }
 }
+
+#[cfg(test)]
+mod mask_tests {
+    use super::*;
+
+    fn view() -> ViewportConfig {
+        ViewportConfig {
+            transform: Affine2::IDENTITY,
+            target_extent: Vec2::new(4096., 4096.),
+            mask_scale: 32.,
+        }
+    }
+
+    #[test]
+    fn visible_mask_budget_reduces_resolution_and_keeps_color_limit() {
+        let bounds = Bounds2 {
+            position: Vec2::default(),
+            size: Vec2::new(8000., 8000.),
+        };
+        let colors = 4096u64 * 4096 * 4;
+        let budget = crate::OFFSCREEN_BUDGET_BYTES as u64;
+        let (_, policy, bytes) = fit_mask_budget(view(), 4096, |view, policy| {
+            let layout = policy.layout(bounds, view.mask_scale)?.unwrap();
+            let bytes = colors + 20 * u64::from(layout.width) * u64::from(layout.height) * 4;
+            if bytes > budget {
+                Err(Status::error("OFFSCREEN_BUDGET_EXCEEDED", "test"))
+            } else {
+                Ok(bytes)
+            }
+        })
+        .unwrap();
+        assert_eq!(policy.max_dimension(), 2048);
+        assert!(bytes <= budget);
+        let error = fit_mask_budget(view(), 4096, |_, _| {
+            Err(Status::error(
+                "OFFSCREEN_BUDGET_EXCEEDED",
+                "Color storage alone exceeds the budget.",
+            ))
+        })
+        .err()
+        .unwrap();
+        assert_eq!(error.code, "OFFSCREEN_BUDGET_EXCEEDED");
+    }
+
+    #[test]
+    fn exact_density_is_tried_before_reducing_resolution() {
+        let bounds = Bounds2 {
+            position: Vec2::default(),
+            size: Vec2::new(64., 64.),
+        };
+        let (_, policy, bytes) = fit_mask_budget(
+            ViewportConfig {
+                mask_scale: 1.1,
+                ..view()
+            },
+            4096,
+            |view, policy| {
+                let layout = policy.layout(bounds, view.mask_scale)?.unwrap();
+                let bytes = u64::from(layout.width) * u64::from(layout.height) * 4;
+                if bytes > 32 * 1024 {
+                    Err(Status::error("OFFSCREEN_BUDGET_EXCEEDED", "test"))
+                } else {
+                    Ok(bytes)
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(policy.max_dimension(), 4096);
+        assert!(bytes < 32 * 1024);
+    }
+
+    #[test]
+    fn rotated_and_sheared_viewport_crop_covers_every_visible_corner() {
+        let viewport = ViewportConfig {
+            transform: Affine2 {
+                a: Vec2::new(24., 8.),
+                b: Vec2::new(-16., 32.),
+                origin: Vec2::new(-10000., -9000.),
+            },
+            target_extent: Vec2::new(1280., 800.),
+            mask_scale: 32.,
+        };
+        let policy = MaskViewport::new(viewport).unwrap();
+        let layout = policy
+            .layout(
+                Bounds2 {
+                    position: Vec2::new(-8000., -8000.),
+                    size: Vec2::new(16000., 16000.),
+                },
+                32.,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(layout.width < 4096 && layout.height < 4096);
+        let inverse = inverse_affine(viewport.transform).unwrap();
+        for point in [
+            Vec2::default(),
+            Vec2::new(1280., 0.),
+            Vec2::new(0., 800.),
+            Vec2::new(1280., 800.),
+        ] {
+            let model = inverse.transform_point(point);
+            assert!(
+                model.x >= layout.origin.x && model.x <= layout.origin.x + layout.logical_size.x
+            );
+            assert!(
+                model.y >= layout.origin.y && model.y <= layout.origin.y + layout.logical_size.y
+            );
+        }
+    }
+}

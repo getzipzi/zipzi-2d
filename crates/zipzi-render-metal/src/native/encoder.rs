@@ -1,7 +1,7 @@
 //! Per-command render state, target traversal, and Metal pass encoding.
 use super::context::create_texture;
 use super::geometry::MeshBuffers;
-use super::mask::{fit_mask_budget, CachedMask, MaskAttachment, MaskCacheKey, MaskViewport};
+use super::mask::{CachedMask, MaskAttachment, MaskCacheKey};
 use super::pipeline::Uniform;
 use super::surface::SurfaceLayout;
 use super::{MetalOutputMode, MetalRenderStats, MetalRenderer, MetalTextureCatalog};
@@ -15,7 +15,7 @@ use zipzi_core::{
     evaluation::{DrawableFrame, OffscreenFrame},
     BlendMode, Status, Vec2,
 };
-use zipzi_render::gpu::{compose_affine, inverse_affine};
+use zipzi_render::gpu::{compose_affine, fit_mask_budget, inverse_affine, MaskViewport};
 use zipzi_render::{Affine2, TargetId, TargetItem, ViewportConfig};
 
 impl MetalRenderer {
@@ -85,7 +85,7 @@ impl MetalRenderer {
         }
         let color_layout = self.color_layout(viewport, output_mode)?;
         let (viewport, mask_view, attachment_bytes) =
-            fit_mask_budget(viewport, |view, mask_view| {
+            fit_mask_budget(viewport, 4096, |view, mask_view| {
                 self.validate_attachment_budget(frame, view, color_layout.bytes, mask_view)
             })?;
         // Replace can render directly to the host texture. Composite requires
@@ -126,7 +126,7 @@ impl MetalRenderer {
             stats: MetalRenderStats {
                 buffer_uploads,
                 attachment_budget_bytes: attachment_bytes,
-                mask_resolution_limit: mask_view.max_dimension,
+                mask_resolution_limit: mask_view.max_dimension(),
                 color_attachment_bytes: if output_mode == MetalOutputMode::Composite {
                     u64::from(self.target.width) * u64::from(self.target.height) * 4
                 } else {

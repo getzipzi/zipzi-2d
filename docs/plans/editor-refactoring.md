@@ -383,6 +383,8 @@ cargo test --locked -p zipzi-editor-render --features wgpu-backend --test window
 
 ### Metal 复用公共遮罩布局
 
+Metal 已调用公共遮罩布局和预算回退算法，沿用 4096 的上限。三项布局策略用例和 macOS Metal/wgpu 像素对照均通过。
+
 `zipzi-render::gpu::MaskViewport` 和 Metal 私有类型中的 `new`、`layout` 两个函数，逐行比较函数体完全相同。公共层还提供空遮罩布局和预算回退循环，wgpu 与 D3D11 已直接使用。Metal 的预算入口少一个设备上限参数，当前策略从 4096 开始。纹理分配、图集和实际字节估算仍由 Metal 后端执行。[公共算法](../../crates/zipzi-render/src/gpu.rs#L190) · [Metal 副本](../../crates/zipzi-render-metal/src/native/mask.rs#L85) · [wgpu 入口](../../crates/zipzi-render-wgpu/src/encoding.rs#L99) · [D3D11 入口](../../crates/zipzi-render-d3d11/src/renderer.rs#L111)
 
 让 Metal 的编码器直接调用公共预算函数，按现有 4096 上限传参，继续使用后端的预算回调。用公共 `MaskViewport`、`max_dimension()` 和 `EMPTY_MASK_LAYOUT` 替换私有实现。将旋转/剪切后的可见范围、精确密度优先和预算回退三项纯数学测试移到公共层。macOS 另跑 `cargo test --locked -p zipzi-render-wgpu --test parity transparent_filtering_masks_nested_crops_and_all_blends_match_metal`，比较实际像素。[Metal 编码入口](../../crates/zipzi-render-metal/src/native/encoder.rs#L88) · [已有策略测试](../../crates/zipzi-render-metal/src/native/mask.rs#L600) · [双后端像素对照](../../crates/zipzi-render-wgpu/tests/parity.rs#L226)
