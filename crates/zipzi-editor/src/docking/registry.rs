@@ -50,28 +50,46 @@ impl DockWorkspace {
                 .collect();
         let mut panels: PanelViews = animation_inspectors
             .iter()
-            .map(|(kind, panel)| (*kind, panel_handle(panel.clone())))
+            .map(|(kind, panel)| (*kind, RegisteredPanel::new(panel.clone())))
             .collect();
         for (kind, handle) in [
-            (PanelKind::ModelingViewport, panel_handle(modeling.clone())),
+            (
+                PanelKind::ModelingViewport,
+                RegisteredPanel::new(modeling.clone()),
+            ),
             (
                 PanelKind::AnimationViewport,
-                panel_handle(animation.clone()),
+                RegisteredPanel::new(animation.clone()),
             ),
-            (PanelKind::AnimationTimeline, panel_handle(timeline.clone())),
+            (
+                PanelKind::AnimationTimeline,
+                RegisteredPanel::new(timeline.clone()),
+            ),
             (
                 PanelKind::AnimationMotions,
-                panel_handle(animation_motions.clone()),
+                RegisteredPanel::new(animation_motions.clone()),
             ),
             (
                 PanelKind::AnimationExpressions,
-                panel_handle(animation_expressions.clone()),
+                RegisteredPanel::new(animation_expressions.clone()),
             ),
-            (PanelKind::Properties, panel_handle(properties.clone())),
-            (PanelKind::PartsTree, panel_handle(part_tree.clone())),
-            (PanelKind::Deformers, panel_handle(deformer_tree.clone())),
-            (PanelKind::BoneTree, panel_handle(bone_tree.clone())),
-            (PanelKind::Parameters, panel_handle(parameters.clone())),
+            (
+                PanelKind::Properties,
+                RegisteredPanel::new(properties.clone()),
+            ),
+            (
+                PanelKind::PartsTree,
+                RegisteredPanel::new(part_tree.clone()),
+            ),
+            (
+                PanelKind::Deformers,
+                RegisteredPanel::new(deformer_tree.clone()),
+            ),
+            (PanelKind::BoneTree, RegisteredPanel::new(bone_tree.clone())),
+            (
+                PanelKind::Parameters,
+                RegisteredPanel::new(parameters.clone()),
+            ),
         ] {
             panels.insert(kind, handle);
         }
@@ -79,7 +97,7 @@ impl DockWorkspace {
         let mut document_panels = std::collections::HashMap::new();
         for kind in PanelKind::DOCUMENT_PANELS {
             let panel = crate::panels::DocumentPanel::new(owner.clone(), kind, window, cx);
-            let handle = panel_handle(panel.clone());
+            let handle = RegisteredPanel::new(panel.clone());
             panels.insert(kind, handle);
             document_panels.insert(kind, panel);
         }
@@ -145,7 +163,7 @@ impl DockWorkspace {
                             crate::panels::ParametersPanel::input_region(&parameters, cx)
                         }
                         _ => crate::input_routing::InputRegion::panel(
-                            panels[&kind].focus_handle(cx),
+                            panels[&kind].handle.focus_handle(cx),
                             kind,
                         ),
                     },
@@ -154,7 +172,7 @@ impl DockWorkspace {
             .collect();
         let regions = input_regions
             .iter()
-            .map(|(kind, region)| (panels[kind].view().entity_id(), region.clone()))
+            .map(|(kind, region)| (panels[kind].handle.view().entity_id(), region.clone()))
             .collect();
         let area = cx.new(|cx| {
             let skin = DockSkin::new(cx).with_resize_handle_line(false);
@@ -186,6 +204,7 @@ impl DockWorkspace {
                 cx.global::<WorkspacePanels>().0[&context.dock_area().entity_id()]
                     .upgrade()
                     .expect("live editor panel catalog")[&kind]
+                    .handle
                     .clone()
             });
         }

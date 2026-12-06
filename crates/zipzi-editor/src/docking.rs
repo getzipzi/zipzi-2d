@@ -19,7 +19,22 @@ pub use layout::{LayoutConfig, validate_layout};
 use layout::{layout_file, layout_version, timeline_height};
 use persistence::LayoutWriter;
 
-type PanelViews = HashMap<PanelKind, Arc<dyn BasePanelView>>;
+type PanelViews = HashMap<PanelKind, RegisteredPanel>;
+type RemovePanel = Box<dyn Fn(&mut DockArea, &mut Window, &mut Context<DockArea>)>;
+
+struct RegisteredPanel {
+    handle: Arc<dyn BasePanelView>,
+    remove: RemovePanel,
+}
+
+impl RegisteredPanel {
+    fn new<P: Panel>(panel: Entity<P>) -> Self {
+        Self {
+            handle: panel_handle(panel.clone()),
+            remove: Box::new(move |area, window, cx| area.remove_panel(panel.clone(), window, cx)),
+        }
+    }
+}
 
 const REGIONS: [DockPlacement; 4] = [
     DockPlacement::Center,
@@ -99,18 +114,18 @@ impl DockWorkspace {
     pub fn contains(&self, kind: PanelKind, cx: &App) -> bool {
         self.area
             .read(cx)
-            .panel(self.panels[&kind].panel_id(cx))
+            .panel(self.panels[&kind].handle.panel_id(cx))
             .is_some()
     }
 
     pub(crate) fn displayed(&self, kind: PanelKind, cx: &App) -> bool {
-        let id = self.panels[&kind].panel_id(cx);
+        let id = self.panels[&kind].handle.panel_id(cx);
         self.panel_displayed(id, cx)
     }
     pub(crate) fn notify_displayed(&self, kinds: &[PanelKind], cx: &mut App) {
         for &kind in kinds {
             if self.displayed(kind, cx) {
-                App::notify(cx, self.panels[&kind].view().entity_id());
+                App::notify(cx, self.panels[&kind].handle.view().entity_id());
             }
         }
     }
@@ -135,59 +150,21 @@ impl DockWorkspace {
         if !kind.spec().available(self.workspace) || kind.is_viewport() {
             return;
         }
-        let panel = self.panels[&kind].clone();
-        let id = panel.panel_id(cx);
-        if self.contains(kind, cx) {
-            self.area.update(cx, |area, cx| {
-                let region = panel_region(area, id).unwrap();
-                if region != DockPlacement::Center && !area.is_dock_open(region) {
-                    area.toggle_dock(region, window, cx);
-                    area.select_panel(id, window, cx);
-                } else {
-                    match kind {
-                        PanelKind::PartsTree => {
-                            area.remove_panel(self.part_tree.clone(), window, cx)
-                        }
-                        PanelKind::BoneTree => {
-                            area.remove_panel(self.bone_tree.clone(), window, cx)
-                        }
-                        PanelKind::Deformers => {
-                            area.remove_panel(self.deformer_tree.clone(), window, cx)
-                        }
-                        PanelKind::Properties => {
-                            area.remove_panel(self.properties.clone(), window, cx)
-                        }
-                        PanelKind::Parameters => {
-                            area.remove_panel(self.parameters.clone(), window, cx)
-                        }
-                        PanelKind::AnimationMotions => {
-                            area.remove_panel(self.animation_motions.clone(), window, cx)
-                        }
-                        PanelKind::AnimationExpressions => {
-                            area.remove_panel(self.animation_expressions.clone(), window, cx)
-                        }
-                        PanelKind::AnimationTimeline => {
-                            area.remove_panel(self.timeline.clone(), window, cx)
-                        }
-                        kind if self.animation_inspectors.contains_key(&kind) => {
-                            area.remove_panel(self.animation_inspectors[&kind].clone(), window, cx);
-                        }
-                        _ => {
-                            if let Some((_, panel)) = self
-                                .document_panels
-                                .iter()
-                                .find(|(document, _)| document.name() == kind.spec().name)
-                            {
-                                area.remove_panel(panel.clone(), window, cx);
-                            }
-                        }
-                    }
-                    prune_empty_docks(area, window, cx);
-                }
-            });
-        } else {
+        let panel = &self.panels[&kind];
+        let id = panel.handle.panel_id(cx);
+        let Some(region) = panel_region(self.area.read(cx), id) else {
             self.show(kind, None, window, cx);
-        }
+            return;
+        };
+        self.area.update(cx, |area, cx| {
+            if region != DockPlacement::Center && !area.is_dock_open(region) {
+                area.toggle_dock(region, window, cx);
+                area.select_panel(id, window, cx);
+            } else {
+                (panel.remove)(area, window, cx);
+                prune_empty_docks(area, window, cx);
+            }
+        });
     }
 
     fn default_target(&self, kind: PanelKind, cx: &App) -> InsertTarget {
@@ -249,7 +226,7 @@ impl DockWorkspace {
             ),
         };
         let panel_node = |kind| {
-            let id = self.panels[&kind].panel_id(cx);
+            let id = self.panels[&kind].handle.panel_id(cx);
             REGIONS
                 .into_iter()
                 .find_map(|region| area.layout(region)?.find_panel_node(id))
@@ -295,7 +272,7 @@ impl DockWorkspace {
         if kind.is_viewport() || !kind.spec().available(self.workspace) {
             return;
         }
-        let panel = self.panels[&kind].clone();
+        let panel = self.panels[&kind].handle.clone();
         let id = panel.panel_id(cx);
         let animation_bottom = matches!(
             kind,

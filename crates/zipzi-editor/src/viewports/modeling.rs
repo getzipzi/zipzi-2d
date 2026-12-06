@@ -129,6 +129,16 @@ impl PreviewDemand {
     }
 }
 
+enum ModelingRefresh {
+    Surface,
+    Status,
+    Overlay,
+    Canvas,
+    MeshPreview(ViewportInteractionToken),
+    PosePreview,
+    Document,
+}
+
 impl ViewportSurface {
     #[cfg(test)]
     pub(crate) fn mesh_input_pending(&self) -> bool {
@@ -267,17 +277,19 @@ impl ViewportSurface {
             {
                 return;
             }
-            if owner.authoring.path_position.is_some()
-                && let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned()
-                && owner.path_position_input(input, &frame, cx)
-            {
-                return;
-            }
-            if !owner.editor.has_presented_frame(
+            let presented = owner.editor.has_presented_frame(
                 owner
                     .modeling_frame_for(self.viewport)
                     .map(|f| f.canvas.version),
-            ) {
+            );
+            let frame = owner.editor.displayed_modeling_frame(binding).cloned();
+            if (presented || owner.authoring.path_position.is_some())
+                && let Some(frame) = frame.as_ref()
+                && owner.path_position_input(input, frame, cx)
+            {
+                return;
+            }
+            if !presented {
                 // A revisited tab can retain geometry before its image arrives.
                 // Never hit-test controls that the user cannot yet see.
                 let editing = self
@@ -293,42 +305,7 @@ impl ViewportSurface {
                 }
                 return;
             }
-            if let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned() {
-                if owner.path_position_input(input, &frame, cx) {
-                    return;
-                }
-            }
-            if let Some(d) = owner.constraint_draft() {
-                let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned() else {
-                    return;
-                };
-                if d.sketching() {
-                    owner.path_sketch_input(input, &frame, window, cx);
-                    return;
-                }
-                match input {
-                    CanvasInput::Down { point, shift, .. } => {
-                        let at = frame.transform.to_model(point);
-                        let items = d.canvas_picks(&owner.editor, &frame, point, shift);
-                        owner.pick_constraint_object(
-                            items.first(),
-                            Some([at.x.into(), at.y.into()]),
-                            shift,
-                            window,
-                            cx,
-                        );
-                    }
-                    CanvasInput::Move {
-                        point,
-                        left_down: false,
-                        ..
-                    } => {
-                        let items = d.canvas_picks(&owner.editor, &frame, point, modifiers.shift);
-                        owner.hover_constraint(items.into_iter().next(), cx);
-                    }
-                    CanvasInput::Leave => owner.hover_constraint(None, cx),
-                    _ => {}
-                }
+            if Self::route_constraint_input(owner, input, frame.as_ref(), modifiers, window, cx) {
                 return;
             }
             let moving = matches!(
@@ -348,48 +325,8 @@ impl ViewportSurface {
                     ..
                 }
             ) && mesh_token.is_some();
-            let modifiers_changed = preview_move
-                && self
-                    .modeling_mut()
-                    .expect("Modeling input")
-                    .mesh_input
-                    .preview_modifiers
-                    != (modifiers.shift, modifiers.alt);
-            let release_demand = match input {
-                CanvasInput::Up { .. } => self
-                    .modeling_mut()
-                    .expect("Modeling input")
-                    .mesh_input
-                    .preview
-                    .drain_for_barrier(),
-                CanvasInput::Down { .. }
-                | CanvasInput::BrushResizeDown { .. }
-                | CanvasInput::Cancel
-                | CanvasInput::Move {
-                    left_down: false, ..
-                } => {
-                    self.modeling_mut()
-                        .expect("Modeling input")
-                        .mesh_input
-                        .preview
-                        .invalidate();
-                    None
-                }
-                _ => {
-                    if (modifiers_changed || matches!(input, CanvasInput::ModifiersChanged { .. }))
-                        && let Some(demand) = self
-                            .modeling_mut()
-                            .expect("Modeling input")
-                            .mesh_input
-                            .preview
-                            .drain_for_barrier()
-                    {
-                        demand.trace(demand.latest_input, "mesh_scene_modifier_barrier");
-                        owner.redraw_canvas_for_input(cx, demand.latest_input);
-                    }
-                    None
-                }
-            };
+            let release_demand =
+                self.modeling_input_barrier(owner, input, preview_move, modifiers, cx);
             let trace_candidate = mesh_token.is_some() && !matches!(input, CanvasInput::Leave);
             if trace_candidate {
                 frame_trace::emit(trace, "mesh_candidate_begin", &[]);
@@ -426,69 +363,9 @@ impl ViewportSurface {
                     .editor
                     .sync_bone_pick_modifier(crate::settings::primary_modifier(modifiers));
             }
-            let result = match input {
-                CanvasInput::BrushResizeDown { point } => {
-                    let modifiers = window.modifiers();
-                    owner
-                        .editor
-                        .update_canvas_modifiers(
-                            binding,
-                            modifiers.shift,
-                            modifiers.alt,
-                            crate::settings::primary_modifier(modifiers),
-                        )
-                        .and_then(|_| owner.editor.begin_brush_size_gesture(binding, point))
-                }
-                CanvasInput::Down {
-                    point,
-                    shift,
-                    alt,
-                    primary,
-                } => owner
-                    .editor
-                    .begin_canvas_gesture(binding, point, shift, alt, primary),
-                input @ (CanvasInput::Move { .. } | CanvasInput::Up { .. })
-                    if self.interaction.is_some() =>
-                {
-                    owner.editor.update_canvas_gesture_with_modifiers(
-                        self.interaction.unwrap(),
-                        input,
-                        modifiers.shift,
-                        modifiers.alt,
-                    )
-                }
-                input if self.interaction.is_some() => owner
-                    .editor
-                    .update_canvas_gesture(self.interaction.unwrap(), input),
-                CanvasInput::Move { point, .. } => {
-                    // The pointer may enter this window with Alt already held.
-                    // Synchronize access feedback before picking its hovered handle.
-                    let modifiers = window.modifiers();
-                    owner
-                        .editor
-                        .update_canvas_modifiers(
-                            binding,
-                            modifiers.shift,
-                            modifiers.alt,
-                            crate::settings::primary_modifier(modifiers),
-                        )
-                        .and_then(|_| owner.editor.hover_canvas(binding, Some(point)))
-                        .map(|_| Default::default())
-                }
-                CanvasInput::Leave => owner
-                    .editor
-                    .hover_canvas(binding, None)
-                    .map(|_| Default::default()),
-                CanvasInput::ModifiersChanged { shift, alt } => owner
-                    .editor
-                    .update_canvas_modifiers(
-                        binding,
-                        shift,
-                        alt,
-                        crate::settings::primary_modifier(modifiers),
-                    )
-                    .map(|_| Default::default()),
-                _ => return,
+            let Some(result) = self.dispatch_modeling_gesture(owner, binding, input, modifiers)
+            else {
+                return;
             };
             if trace_candidate {
                 frame_trace::emit(
@@ -541,13 +418,12 @@ impl ViewportSurface {
                                 .entity_id(),
                         );
                     }
-                    if !update.model_changed
+                    let refresh = if !update.model_changed
                         && ((moving && owner.editor.bone_chain_active_for(binding))
                             || previous.into_iter().chain(self.interaction).any(|token| {
                                 token.kind == zipzi_editor_core::ViewportInteractionKind::CreateBone
-                            }))
-                    {
-                        App::notify(cx, surface_id);
+                            })) {
+                        ModelingRefresh::Surface
                     } else if pose_move
                         && self.interaction == pose
                         && pending_pose_edit
@@ -557,10 +433,9 @@ impl ViewportSurface {
                                 .is_some_and(|doc| doc.has_pending_edit())
                     {
                         if update.model_changed {
-                            owner.refresh_modeling_pose_preview(trace, Some(window), cx);
+                            ModelingRefresh::PosePreview
                         } else {
-                            // The input handler already holds this surface for update.
-                            App::notify(cx, surface_id);
+                            ModelingRefresh::Surface
                         }
                     } else if selected_glue
                         || pose.is_some()
@@ -568,46 +443,23 @@ impl ViewportSurface {
                             token.kind == zipzi_editor_core::ViewportInteractionKind::Pose
                         })
                     {
-                        owner.redraw(cx);
+                        ModelingRefresh::Document
                     } else if update.model_changed || release_demand.is_some() {
-                        if moving {
-                            let immediate = if preview_move && let Some(token) = self.interaction {
-                                self.modeling_mut()
-                                    .expect("Modeling input")
-                                    .mesh_input
-                                    .preview_modifiers = (modifiers.shift, modifiers.alt);
-                                self.offer_mesh_preview(token, trace, surface, window)
-                            } else {
-                                true
-                            };
-                            if immediate {
-                                owner.redraw_canvas_for_input(cx, trace);
-                            } else {
-                                owner.notify_canvas(cx);
-                                crate::workspace::status_bar::StatusBar::sync(
-                                    &owner.feedback.bar,
-                                    owner,
-                                    cx,
-                                );
-                            }
+                        if !moving {
+                            ModelingRefresh::Document
+                        } else if preview_move && let Some(token) = self.interaction {
+                            ModelingRefresh::MeshPreview(token)
                         } else {
-                            owner.redraw(cx);
+                            ModelingRefresh::Canvas
                         }
                     } else if moving {
-                        crate::workspace::status_bar::StatusBar::sync(
-                            &owner.feedback.bar,
-                            owner,
-                            cx,
-                        );
-                        owner.notify_canvas(cx);
+                        ModelingRefresh::Overlay
                     } else {
-                        crate::workspace::status_bar::StatusBar::sync(
-                            &owner.feedback.bar,
-                            owner,
-                            cx,
-                        );
-                        cx.notify();
-                    }
+                        ModelingRefresh::Status
+                    };
+                    self.refresh_modeling_input(
+                        refresh, owner, trace, surface_id, surface, modifiers, window, cx,
+                    );
                 }
                 Err(e) => {
                     self.discard_mesh_input();
@@ -619,5 +471,211 @@ impl ViewportSurface {
                 }
             }
         });
+    }
+    fn route_constraint_input(
+        owner: &mut EditorView,
+        input: CanvasInput,
+        frame: Option<&zipzi_editor_core::CanvasFrame>,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) -> bool {
+        let Some(d) = owner.constraint_draft() else {
+            return false;
+        };
+        let Some(frame) = frame else { return true };
+        if d.sketching() {
+            owner.path_sketch_input(input, frame, window, cx);
+            return true;
+        }
+        match input {
+            CanvasInput::Down { point, shift, .. } => {
+                let at = frame.transform.to_model(point);
+                let items = d.canvas_picks(&owner.editor, frame, point, shift);
+                owner.pick_constraint_object(
+                    items.first(),
+                    Some([at.x.into(), at.y.into()]),
+                    shift,
+                    window,
+                    cx,
+                );
+            }
+            CanvasInput::Move {
+                point,
+                left_down: false,
+                ..
+            } => {
+                let items = d.canvas_picks(&owner.editor, frame, point, modifiers.shift);
+                owner.hover_constraint(items.into_iter().next(), cx);
+            }
+            CanvasInput::Leave => owner.hover_constraint(None, cx),
+            _ => {}
+        }
+        true
+    }
+
+    fn modeling_input_barrier(
+        &mut self,
+        owner: &mut EditorView,
+        input: CanvasInput,
+        preview_move: bool,
+        modifiers: Modifiers,
+        cx: &mut Context<EditorView>,
+    ) -> Option<PreviewDemand> {
+        let modifiers_changed = preview_move
+            && self
+                .modeling_mut()
+                .expect("Modeling input")
+                .mesh_input
+                .preview_modifiers
+                != (modifiers.shift, modifiers.alt);
+        match input {
+            CanvasInput::Up { .. } => self
+                .modeling_mut()
+                .expect("Modeling input")
+                .mesh_input
+                .preview
+                .drain_for_barrier(),
+            CanvasInput::Down { .. }
+            | CanvasInput::BrushResizeDown { .. }
+            | CanvasInput::Cancel
+            | CanvasInput::Move {
+                left_down: false, ..
+            } => {
+                self.modeling_mut()
+                    .expect("Modeling input")
+                    .mesh_input
+                    .preview
+                    .invalidate();
+                None
+            }
+            _ => {
+                if (modifiers_changed || matches!(input, CanvasInput::ModifiersChanged { .. }))
+                    && let Some(demand) = self
+                        .modeling_mut()
+                        .expect("Modeling input")
+                        .mesh_input
+                        .preview
+                        .drain_for_barrier()
+                {
+                    demand.trace(demand.latest_input, "mesh_scene_modifier_barrier");
+                    owner.redraw_canvas_for_input(cx, demand.latest_input);
+                }
+                None
+            }
+        }
+    }
+
+    fn dispatch_modeling_gesture(
+        &self,
+        owner: &mut EditorView,
+        binding: zipzi_editor_core::ViewportBinding,
+        input: CanvasInput,
+        modifiers: Modifiers,
+    ) -> Option<anyhow::Result<zipzi_editor_core::ViewportInputUpdate>> {
+        Some(match input {
+            CanvasInput::BrushResizeDown { point } => owner
+                .editor
+                .update_canvas_modifiers(
+                    binding,
+                    modifiers.shift,
+                    modifiers.alt,
+                    crate::settings::primary_modifier(modifiers),
+                )
+                .and_then(|_| owner.editor.begin_brush_size_gesture(binding, point)),
+            CanvasInput::Down {
+                point,
+                shift,
+                alt,
+                primary,
+            } => owner
+                .editor
+                .begin_canvas_gesture(binding, point, shift, alt, primary),
+            input @ (CanvasInput::Move { .. } | CanvasInput::Up { .. })
+                if self.interaction.is_some() =>
+            {
+                owner.editor.update_canvas_gesture_with_modifiers(
+                    self.interaction.unwrap(),
+                    input,
+                    modifiers.shift,
+                    modifiers.alt,
+                )
+            }
+            input if self.interaction.is_some() => owner
+                .editor
+                .update_canvas_gesture(self.interaction.unwrap(), input),
+            CanvasInput::Move { point, .. } => {
+                // The pointer may enter this window with Alt already held.
+                // Synchronize access feedback before picking its hovered handle.
+                owner
+                    .editor
+                    .update_canvas_modifiers(
+                        binding,
+                        modifiers.shift,
+                        modifiers.alt,
+                        crate::settings::primary_modifier(modifiers),
+                    )
+                    .and_then(|_| owner.editor.hover_canvas(binding, Some(point)))
+                    .map(|_| Default::default())
+            }
+            CanvasInput::Leave => owner
+                .editor
+                .hover_canvas(binding, None)
+                .map(|_| Default::default()),
+            CanvasInput::ModifiersChanged { shift, alt } => owner
+                .editor
+                .update_canvas_modifiers(
+                    binding,
+                    shift,
+                    alt,
+                    crate::settings::primary_modifier(modifiers),
+                )
+                .map(|_| Default::default()),
+            _ => return None,
+        })
+    }
+
+    fn refresh_modeling_input(
+        &mut self,
+        refresh: ModelingRefresh,
+        owner: &mut EditorView,
+        trace: u64,
+        surface_id: EntityId,
+        surface: WeakEntity<ViewportSurface>,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        let sync_status = |cx: &mut Context<EditorView>, owner: &EditorView| {
+            crate::workspace::status_bar::StatusBar::sync(&owner.feedback.bar, owner, cx);
+        };
+        match refresh {
+            ModelingRefresh::Surface => App::notify(cx, surface_id),
+            ModelingRefresh::Status => {
+                sync_status(cx, owner);
+                cx.notify();
+            }
+            ModelingRefresh::Overlay => {
+                sync_status(cx, owner);
+                owner.notify_canvas(cx);
+            }
+            ModelingRefresh::Canvas => owner.redraw_canvas_for_input(cx, trace),
+            ModelingRefresh::MeshPreview(token) => {
+                self.modeling_mut()
+                    .expect("Modeling input")
+                    .mesh_input
+                    .preview_modifiers = (modifiers.shift, modifiers.alt);
+                if self.offer_mesh_preview(token, trace, surface, window) {
+                    owner.redraw_canvas_for_input(cx, trace);
+                } else {
+                    owner.notify_canvas(cx);
+                    sync_status(cx, owner);
+                }
+            }
+            ModelingRefresh::PosePreview => {
+                owner.refresh_modeling_pose_preview(trace, Some(window), cx)
+            }
+            ModelingRefresh::Document => owner.redraw(cx),
+        }
     }
 }
