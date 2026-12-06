@@ -201,7 +201,6 @@ impl DockWorkspace {
             area,
             viewports: viewports::ViewportPanels::new(modeling, animation, cx),
             timeline_id: timeline.read(cx).id,
-            timeline_hints: timeline.read(cx).hints.clone(),
             timeline,
             animation_motions,
             animation_expressions,

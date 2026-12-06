@@ -134,13 +134,10 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn timeline_hint_publication_rejects_stale_captures_and_stays_local_to_its_window(
-    cx: &mut TestAppContext,
-) {
-    use crate::panels::timeline::TimelineCaptureKind;
-    use crate::workspace::status_bar::StatusBar;
+fn timeline_scrub_stays_local_and_deactivation_invalidates_its_capture(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent};
     use zipzi_editor_core::EditingLifecycle;
+
     let (document, assets) = document_fixture::animation_document().unwrap();
     let first = setup_with_document(cx, document, assets);
     let (document, assets) = document_fixture::animation_document().unwrap();
@@ -150,19 +147,6 @@ fn timeline_hint_publication_rejects_stale_captures_and_stays_local_to_its_windo
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        super::timeline::toggle_pan_tool(&first, window, cx);
-        let view = first.view.read(cx);
-        assert_eq!(
-            view.status_bar.read(cx).hint_context(),
-            Some(crate::panels::timeline::PAN_HINTS)
-        );
-    })
-    .unwrap();
-    second.view.read_with(cx, |view, cx| {
-        assert_eq!(view.status_bar.read(cx).hint_context(), Some(&[][..]));
-    });
-    cx.update_window(first.window, |_, window, cx| {
-        super::timeline::toggle_pan_tool(&first, window, cx);
         window.dispatch_event(
             MouseDownEvent {
                 position: window.find("timeline-ruler").bounds().center(),
@@ -172,33 +156,22 @@ fn timeline_hint_publication_rejects_stale_captures_and_stays_local_to_its_windo
             .to_platform_input(),
             cx,
         );
-        let hints = first
-            .view
-            .read(cx)
-            .dock
-            .as_ref()
-            .unwrap()
-            .timeline_hints
-            .clone();
-        assert_eq!(
-            hints.captured(&first.view.read(cx).editor),
-            Some(TimelineCaptureKind::Seek.hints())
-        );
-        // Invalidate core ownership before the Timeline's observer reconciles its UI.
-        first.view.update(cx, |view, cx| {
+        let first_view = first.view.read(cx);
+        let timeline = first_view.dock.as_ref().unwrap().timeline.read(cx).id;
+        let editor = &first_view.editor;
+        let binding = editor.timeline_binding(timeline).unwrap();
+        let capture = editor.active_timeline_scrub(binding).unwrap();
+        assert!(editor.timeline_scrub_valid(capture));
+        assert!(!second.view.read(cx).editor.timeline_scrub_valid(capture));
+        first.view.update(cx, |view, _| {
             let document = view.editor.active_id().unwrap();
             view.editor
                 .end_editing(document, EditingLifecycle::WindowDeactivated)
                 .unwrap();
-            assert!(hints.captured(&view.editor).is_none());
-            StatusBar::sync(&view.status_bar, view, cx);
+            assert!(!view.editor.timeline_scrub_valid(capture));
         });
-        assert_eq!(
-            first.view.read(cx).status_bar.read(cx).hint_context(),
-            Some(&[][..])
-        );
         window.render_frame(cx);
-        assert!(hints.captured(&first.view.read(cx).editor).is_none());
+        assert!(!first.view.read(cx).editor.timeline_scrub_valid(capture));
     })
     .unwrap();
 }
@@ -639,139 +612,6 @@ fn closing_blocking_ui_keeps_the_current_pointer_location(cx: &mut TestAppContex
         window.render_frame(cx);
         window.press("secondary-=", cx);
         assert_eq!(h.view.read(cx).editor.view().zoom, before + 0.25);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn status_bar_hints_stay_quiet_until_modal_tools_or_active_captures(cx: &mut TestAppContext) {
-    use crate::panels::timeline::TimelineCaptureKind;
-    use gpui_kit::{MouseButton, MouseDownEvent, component::kbd::Kbd};
-    use zipzi_editor_core::ToolId;
-
-    let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
-
-    cx.update_window(h.window, |_, window, cx| {
-        let status_bar = h.view.read(cx).status_bar.clone();
-
-        // 1. Quiet by default in Select tool, even when hovering across panels and viewport.
-        assert_eq!(status_bar.read(cx).hint_context(), Some(&[][..]));
-        assert!(status_bar.read(cx).hints().is_empty());
-        window.hover("canvas-body", cx);
-        window.render_frame(cx);
-        assert_eq!(status_bar.read(cx).hint_context(), Some(&[][..]));
-        assert!(status_bar.read(cx).hints().is_empty());
-
-        // 2. Non-default Modeling tools (Glue / Hand) display concise tool hints.
-        h.view.update(cx, |view, cx| {
-            view.run_command(CommandId::GlueTool, window, cx)
-        });
-        window.render_frame(cx);
-        assert_eq!(
-            status_bar.read(cx).hint_context(),
-            Some(ToolId::Glue.idle_hints())
-        );
-        assert_eq!(
-            status_bar.read(cx).hints().len(),
-            ToolId::Glue.idle_hints().len()
-        );
-
-        // 3. Active viewport capture overrides tool hints and reflects custom keybindings.
-        for binding in &mut cx.global_mut::<crate::settings::Settings>().bindings {
-            if binding.command == CommandId::CancelGesture {
-                binding.key = "alt-x".into();
-            }
-        }
-        window.dispatch_event(
-            MouseDownEvent {
-                position: window.find("canvas-body").bounds().center(),
-                button: MouseButton::Middle,
-                ..Default::default()
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-        assert_eq!(
-            status_bar.read(cx).hint_context(),
-            Some(zipzi_editor_core::navigation_hints())
-        );
-        let expected_cancel_key = Kbd::format(&Keystroke::parse("alt-x").unwrap());
-        assert!(
-            status_bar
-                .read(cx)
-                .hints()
-                .iter()
-                .any(|(key, _)| key == &expected_cancel_key),
-            "expected custom CancelGesture key {expected_cancel_key} in {:?}",
-            status_bar.read(cx).hints()
-        );
-
-        window.press("alt-x", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            status_bar.read(cx).hint_context(),
-            Some(ToolId::Glue.idle_hints())
-        );
-
-        // 4. Animation workspace stays quiet until Timeline pan mode or an active capture starts.
-        window.click("workspace-animation", cx);
-        window.render_frame(cx);
-        window.click(("animation-motion", 0usize), cx);
-        window.render_frame(cx);
-        assert_eq!(status_bar.read(cx).hint_context(), Some(&[][..]));
-        assert!(status_bar.read(cx).hints().is_empty());
-
-        super::timeline::toggle_pan_tool(&h, window, cx);
-        window.render_frame(cx);
-        assert_eq!(
-            status_bar.read(cx).hint_context(),
-            Some(crate::panels::timeline::PAN_HINTS)
-        );
-        super::timeline::toggle_pan_tool(&h, window, cx);
-        window.render_frame(cx);
-        assert_eq!(status_bar.read(cx).hint_context(), Some(&[][..]));
-
-        let ruler_center = window.find("timeline-ruler").bounds().center();
-        window.dispatch_event(
-            MouseDownEvent {
-                position: ruler_center,
-                button: MouseButton::Left,
-                ..Default::default()
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.render_frame(cx);
-        assert_eq!(
-            status_bar.read(cx).hint_context(),
-            Some(TimelineCaptureKind::Seek.hints())
-        );
-
-        window.press("escape", cx);
-        window.render_frame(cx);
-        assert_eq!(status_bar.read(cx).hint_context(), Some(&[][..]));
-
-        // 5. Status messages and edit errors route through StatusBar with semantic error flag.
-        h.view.update(cx, |view, cx| {
-            view.set_status_message("Saved snapshot", cx);
-        });
-        assert_eq!(
-            status_bar.read(cx).displayed_message(),
-            Some(("Saved snapshot", false))
-        );
-        h.view.update(cx, |view, cx| {
-            view.set_edit_error("Invalid operation", cx);
-        });
-        assert_eq!(
-            status_bar.read(cx).displayed_message(),
-            Some(("Invalid operation", true))
-        );
-        h.view.update(cx, |view, cx| {
-            view.clear_edit_error(cx);
-        });
-        assert_eq!(status_bar.read(cx).displayed_message(), None);
     })
     .unwrap();
 }

@@ -7,6 +7,28 @@ mod deformer_original;
 mod part_offscreen;
 mod warp_authoring;
 
+#[gpui_kit::test]
+fn releasing_an_idle_properties_panel_unregisters_its_timeline(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    let timeline = cx
+        .update_window(h.window, |_, window, cx| {
+            let panel =
+                crate::panels::properties::PropertiesPanel::new(h.view.downgrade(), window, cx);
+            let timeline = panel.read(cx).timeline_id;
+            h.view.update(cx, |view, _| {
+                view.editor.set_timeline_visible(timeline, true);
+                assert!(view.editor.timeline_binding(timeline).is_some());
+            });
+            drop(panel);
+            timeline
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(h.view.read_with(cx, |view, _| {
+        view.editor.timeline_binding(timeline).is_none()
+    }));
+}
+
 fn warp_grid_document() -> (
     zipzi_editor_core::Document,
     tempfile::TempDir,

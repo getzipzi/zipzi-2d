@@ -951,7 +951,6 @@ fn manual_mesh_connect_preview_tracks_target_after_cmd_release(cx: &mut TestAppC
                 })
             );
             assert!(window.try_find("manual-mesh-connection-hint").is_none());
-            assert!(h.view.read(cx).status_bar.read(cx).hints().is_empty());
         }
         window.dispatch_event(
             MouseUpEvent {

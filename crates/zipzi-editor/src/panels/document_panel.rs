@@ -7,7 +7,7 @@ use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent},
 };
 use gpui_kit::{prelude::*, *};
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 use zipzi_editor_core::{
     DocumentId, EditorCommand, ObjectIndex, ObjectKind, ObjectRef, PanelKind, RelationKind,
 };
@@ -42,7 +42,7 @@ pub struct DocumentPanel {
     _observe: Subscription,
     _activation: Subscription,
     indirect: bool,
-    bounds: Bounds<Pixels>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     dragging: Option<(DocumentId, ObjectRef, AuthoringContext)>,
     bounds_binding: Option<(DocumentId, ObjectRef)>,
     collapsed_draw_groups: std::collections::HashSet<String>,
@@ -52,6 +52,8 @@ pub struct DocumentPanel {
     row_sequence: usize,
     location: Option<(DocumentId, ObjectRef)>,
     scroll: ScrollHandle,
+    #[cfg(test)]
+    pointer_move_updates: usize,
 }
 impl DocumentPanel {
     pub fn new(
@@ -71,7 +73,7 @@ impl DocumentPanel {
             owner,
             kind,
             indirect: false,
-            bounds: Bounds::default(),
+            bounds: Rc::default(),
             dragging: None,
             bounds_binding: None,
             collapsed_draw_groups: Default::default(),
@@ -81,7 +83,13 @@ impl DocumentPanel {
             row_sequence: 0,
             location: None,
             scroll: ScrollHandle::new(),
+            #[cfg(test)]
+            pointer_move_updates: 0,
         })
+    }
+    #[cfg(test)]
+    pub(crate) fn pointer_move_updates(&self) -> usize {
+        self.pointer_move_updates
     }
     pub fn cancel_drag(&mut self) {
         self.dragging = None;
@@ -440,8 +448,12 @@ impl DocumentPanel {
             0.5
         };
         let reference = b.reference.clone();
-        let measured = reference.clone();
-        let panel = cx.entity();
+        let binding = (document, reference.clone());
+        if self.bounds_binding.as_ref() != Some(&binding) {
+            self.bounds_binding = Some(binding);
+            self.bounds = Rc::default();
+        }
+        let bounds = self.bounds.clone();
         let pad = div()
             .id("binding-keyform-pad")
             .test_support()
@@ -453,12 +465,7 @@ impl DocumentPanel {
             .bg(theme.muted)
             .border_1()
             .border_color(theme.border)
-            .on_prepaint(move |rect, _, cx| {
-                panel.update(cx, |this, _| {
-                    this.bounds = rect;
-                    this.bounds_binding = Some((document, measured.clone()));
-                });
-            })
+            .on_prepaint(move |rect, _, _| bounds.set(rect))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -505,12 +512,13 @@ impl DocumentPanel {
         let Some(doc) = state.editor.document() else {
             return;
         };
+        let bounds = self.bounds.get();
         if self.bounds_binding.as_ref() != Some(&(document, reference.clone()))
             || AuthoringContext::capture(&state.editor) != Some(captured)
             || state.editor.active_id() != Some(document)
             || doc.context().active_binding.as_ref() != Some(&reference)
-            || self.bounds.size.width <= px(0.)
-            || self.bounds.size.height <= px(0.)
+            || bounds.size.width <= px(0.)
+            || bounds.size.height <= px(0.)
         {
             self.dragging = None;
             return;
@@ -532,9 +540,9 @@ impl DocumentPanel {
                 return;
             };
             let f = if i == 0 {
-                (point.x - self.bounds.left()).as_f32() / self.bounds.size.width.as_f32()
+                (point.x - bounds.left()).as_f32() / bounds.size.width.as_f32()
             } else {
-                (self.bounds.bottom() - point.y).as_f32() / self.bounds.size.height.as_f32()
+                (bounds.bottom() - point.y).as_f32() / bounds.size.height.as_f32()
             };
             values.push((
                 a.parameter_id.clone(),
@@ -805,8 +813,13 @@ impl Render for DocumentPanel {
                     move |_, _, window, _| {
                         let moving = panel.clone();
                         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                            if phase == DispatchPhase::Capture {
+                            if phase == DispatchPhase::Capture && moving.read(cx).dragging.is_some()
+                            {
                                 moving.update(cx, |p, cx| {
+                                    #[cfg(test)]
+                                    {
+                                        p.pointer_move_updates += 1;
+                                    }
                                     if event.pressed_button == Some(MouseButton::Left) {
                                         p.move_preview(event.position, window, cx);
                                     } else {
@@ -817,7 +830,9 @@ impl Render for DocumentPanel {
                         });
                         let releasing = panel.clone();
                         window.on_mouse_event(move |event: &MouseUpEvent, _, _, cx| {
-                            if event.button == MouseButton::Left {
+                            if event.button == MouseButton::Left
+                                && releasing.read(cx).dragging.is_some()
+                            {
                                 releasing.update(cx, |p, _| p.dragging = None);
                             }
                         });

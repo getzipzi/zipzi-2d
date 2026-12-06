@@ -256,6 +256,21 @@ impl Timeline {
                 Hit::Body | Hit::Clear => CursorStyle::PointingHand,
                 _ => CursorStyle::ResizeLeftRight,
             })
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                #[cfg(test)]
+                {
+                    this.pointer_move_updates += 1;
+                }
+                if !this.has_pointer_capture() {
+                    this.hover_loop_range(event.position, window, cx);
+                }
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered && this.loop_range.hover != Hit::Empty {
+                    this.loop_range.hover = Hit::Empty;
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start_ruler_gesture))
             .on_mouse_down(
                 MouseButton::Right,
@@ -424,8 +439,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The ruler and its clear target share one hover region. Keep tracking
-        // from the window while moving between the two or leaving the ruler.
+        // The clear button is inside the ruler's hitbox.
         let hit = if self.ruler.get().contains(&position) && self.allowed(window, cx) {
             self.owner
                 .upgrade()
@@ -494,7 +508,6 @@ impl Timeline {
         window.focus(&self.focus, cx);
         self.gesture = Some(input::Gesture::LoopRange(drag));
         self.loop_range.error = None;
-        self.sync_status_bar(cx);
         cx.notify();
         cx.stop_propagation();
     }

@@ -161,7 +161,6 @@ impl Timeline {
                 self.pointer = event.position;
                 self.gesture = Some(Gesture::Duration(drag));
                 self.error = None;
-                self.sync_status_bar(cx);
             }
             Ok(Err(error)) => self.error = Some(error.to_string()),
             _ => {}

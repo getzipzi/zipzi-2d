@@ -5,6 +5,7 @@ use gpui_kit::{
     TestAppContext, Window, point, px, size,
     test::{ClickOptions, TestWindowExt},
 };
+use std::{cell::Cell, rc::Rc};
 use zipzi_editor_core::{AnimationEvaluator, AnimationPreviewMode};
 
 fn hover(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
@@ -159,8 +160,25 @@ fn timeline_ruler_routes_loop_and_playhead_gestures_and_switches_playing_clocks(
         assert_eq!(clear.y, ticks.top() + px(6.));
         hover(w, clear, c);
         assert!(w.find("timeline-loop-clear").visible());
+        let clear = w.find("timeline-loop-clear").bounds().center();
         hover(w, point(clear.x, ticks.center().y), c);
         assert!(w.try_find("timeline-loop-clear").is_none());
+        hover(w, at(0.43), c);
+        assert!(w.find("timeline-loop-clear").visible());
+        w.hover("workspace-modeling", c);
+        w.render_frame(c);
+        assert!(w.try_find("timeline-loop-clear").is_none());
+        let view = h.view.read(c);
+        let timeline = view.dock.as_ref().unwrap().timeline.clone();
+        let status = view.status_bar.clone();
+        let move_updates = timeline.read(c).pointer_move_updates();
+        let status_updates = Rc::new(Cell::new(0));
+        let updates = status_updates.clone();
+        let _observe_status = c.observe(&status, move |_, _| updates.set(updates.get() + 1));
+        w.hover("workspace-animation", c);
+        w.render_frame(c);
+        assert_eq!(timeline.read(c).pointer_move_updates(), move_updates);
+        assert_eq!(status_updates.get(), 0);
         hover(w, at(0.43), c);
         w.click("timeline-loop-clear", c);
         w.render_frame(c);

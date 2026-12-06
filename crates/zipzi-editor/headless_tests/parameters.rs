@@ -1787,6 +1787,7 @@ fn parameter_slider_refreshes_the_active_keyform_coordinate(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
     use zipzi_editor_core::PanelKind;
 
     let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
@@ -1824,6 +1825,24 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
     .unwrap();
     show_keyforms(&harness, cx);
     assert!(coordinate(cx) > before);
+    cx.update_window(harness.window, |_, window, cx| {
+        let panel = harness.view.read(cx).dock.as_ref().unwrap().document_panels
+            [&PanelKind::Keyforms]
+            .clone();
+        let moves = panel.read(cx).pointer_move_updates();
+        window.hover("workspace-modeling", cx);
+        window.render_frame(cx);
+        assert_eq!(panel.read(cx).pointer_move_updates(), moves);
+        let pad = window.find("binding-keyform-pad").bounds();
+        let outside = point(pad.right() + px(30.), pad.center().y);
+        press(window, pad.center(), cx);
+        slide(window, outside, false, cx);
+        assert_eq!(panel.read(cx).pointer_move_updates(), moves + 1);
+        release(window, outside, cx);
+        window.hover("workspace-modeling", cx);
+        assert_eq!(panel.read(cx).pointer_move_updates(), moves + 1);
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

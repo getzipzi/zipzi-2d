@@ -269,8 +269,15 @@ impl Render for Timeline {
                     });
                     let moving = weak.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture {
-                            let _ = moving.update(cx, |this, cx| {
+                        if phase == DispatchPhase::Capture
+                            && let Some(timeline) = moving.upgrade()
+                            && timeline.read(cx).has_pointer_capture()
+                        {
+                            timeline.update(cx, |this, cx| {
+                                #[cfg(test)]
+                                {
+                                    this.pointer_move_updates += 1;
+                                }
                                 if !this.move_item_divider(event, window, cx) {
                                     this.move_pointer(event, window, cx);
                                 }
@@ -281,8 +288,13 @@ impl Render for Timeline {
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture
                             && matches!(event.button, MouseButton::Left | MouseButton::Middle)
+                            && let Some(timeline) = releasing.upgrade()
+                            && {
+                                let timeline = timeline.read(cx);
+                                timeline.has_pointer_capture() || timeline.number_edit.is_some()
+                            }
                         {
-                            let _ = releasing.update(cx, |this, cx| {
+                            timeline.update(cx, |this, cx| {
                                 if !this.release_item_divider(event, window, cx) {
                                     this.release_pointer(event, window, cx);
                                 }

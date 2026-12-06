@@ -79,7 +79,6 @@ impl Timeline {
             self.seek.pointer_trace = frame_trace::current_input();
             self.seek.model_revision = revision;
             self.start_edge_scroll(window, cx);
-            self.sync_status_bar(cx);
             cx.notify();
         }
         cx.stop_propagation();
@@ -176,7 +175,6 @@ impl Timeline {
             }
             owner.complete_edit(result, cx);
         });
-        self.sync_status_bar(cx);
         cx.notify();
     }
 }

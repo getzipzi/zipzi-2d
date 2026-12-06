@@ -460,7 +460,6 @@ impl Timeline {
         match result {
             Ok(Ok(edit)) => {
                 self.expression_edit = edit;
-                self.sync_status_bar(cx);
             }
             Ok(Err(error)) => {
                 self.error = Some(error.to_string());
@@ -540,7 +539,6 @@ impl Timeline {
             };
             owner.complete_edit(result, cx);
         });
-        self.sync_status_bar(cx);
         cx.notify();
     }
 

@@ -319,7 +319,6 @@ impl Timeline {
         self.loop_range.reset();
         self.edge_scroll = None;
         self.error = None;
-        self.publish_hints();
         cx.notify();
         cancellation
     }

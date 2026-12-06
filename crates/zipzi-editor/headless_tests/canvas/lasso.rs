@@ -355,7 +355,8 @@ fn draw(
     }
     assert!(!view.editor.document().unwrap().has_pending_edit());
     assert_eq!(
-        crate::workspace::status_bar::resolve_hint_context(view, cx),
+        view.editor
+            .viewport_interaction_hints(view.editor.current_viewport_interaction().unwrap()),
         &[
             zipzi_editor_core::InteractionHint::Drag(if is_lasso {
                 zipzi_editor_core::HintAction::LassoSelect
@@ -466,7 +467,6 @@ fn selection_tools_native_modifiers_and_shortcuts_preserve_components(cx: &mut T
 fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
     cx: &mut TestAppContext,
 ) {
-    use crate::workspace::status_bar::resolve_hint_context;
     for cancel in [false, true] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
@@ -550,7 +550,9 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
             let view = harness.view.read(cx);
             assert!(!view.editor.document().unwrap().has_pending_edit());
             assert_eq!(
-                resolve_hint_context(view, cx),
+                view.editor.viewport_interaction_hints(
+                    view.editor.current_viewport_interaction().unwrap()
+                ),
                 &[
                     zipzi_editor_core::InteractionHint::Drag(
                         zipzi_editor_core::HintAction::Transform

@@ -109,9 +109,9 @@ impl PropertiesPanel {
                 let preview = this.preview.take();
                 let target = this.target.clone();
                 cx.defer(move |cx| {
-                    if let Some((id, token)) = preview {
-                        let _ = owner.update(cx, |state, cx| {
-                            state.editor.unregister_timeline(panel);
+                    let _ = owner.update(cx, |state, cx| {
+                        state.editor.unregister_timeline(panel);
+                        if let Some((id, token)) = preview {
                             token.cancel(&mut state.editor);
                             if let Some(target) = target {
                                 if let Some(form) = state.property_forms.entries.get_mut(&target) {
@@ -119,8 +119,8 @@ impl PropertiesPanel {
                                 }
                             }
                             state.redraw(cx);
-                        });
-                    }
+                        }
+                    });
                 });
             })
             .detach();

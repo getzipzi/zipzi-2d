@@ -1,28 +1,17 @@
-use crate::{EditorView, settings::Settings, status::Problems, t, ui::compact};
-use gpui_kit::component::{ActiveTheme, Icon, IconName, Sizable, kbd::Kbd};
+use crate::{EditorView, status::Problems, t, ui::compact};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, Sizable};
 use gpui_kit::{prelude::*, *};
-use zipzi_editor_core::{CommandId, EditingContext, HintAction, InteractionHint};
 
 mod task_activity;
 use task_activity::{TaskActivity, render_task_activity};
 
 const STATUS_LINE_HEIGHT: f32 = compact::CAPTION * 1.5;
 
-pub(crate) type HintContext = &'static [InteractionHint];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct StatusBarState {
-    hint_context: HintContext,
     error: Option<String>,
     message: String,
     locale: String,
-    bindings_digest: Vec<(CommandId, String)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ShortcutHint {
-    pub key: String,
-    pub label: String,
 }
 
 pub struct StatusBar {
@@ -45,7 +34,7 @@ impl StatusBar {
             let upgraded = owner.upgrade().unwrap();
             Self {
                 _observe: cx.observe(&upgraded, |this: &mut Self, owner, cx| {
-                    let next = snapshot_state(owner.read(cx), cx);
+                    let next = snapshot_state(owner.read(cx));
                     this.apply_snapshot(next, cx);
                 }),
                 owner,
@@ -59,7 +48,7 @@ impl StatusBar {
     }
 
     pub(crate) fn sync(entity: &Entity<Self>, view: &EditorView, cx: &mut App) {
-        let next = snapshot_state(view, cx);
+        let next = snapshot_state(view);
         if entity.read(cx).state.as_ref() != Some(&next) {
             entity.update(cx, |this, cx| {
                 this.state = Some(next);
@@ -71,7 +60,7 @@ impl StatusBar {
     pub(crate) fn sync_owner(owner: &Entity<EditorView>, cx: &mut App) {
         let (entity, next) = {
             let view = owner.read(cx);
-            (view.status_bar.clone(), snapshot_state(view, cx))
+            (view.status_bar.clone(), snapshot_state(view))
         };
         if entity.read(cx).state.as_ref() != Some(&next) {
             entity.update(cx, |this, cx| {
@@ -95,22 +84,6 @@ impl StatusBar {
     }
 
     #[cfg(test)]
-    pub(crate) fn hint_context(&self) -> Option<HintContext> {
-        self.state.as_ref().map(|state| state.hint_context)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hints(&self) -> Vec<(String, String)> {
-        self.state
-            .as_ref()
-            .map(build_hints)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|h| (h.key, h.label))
-            .collect()
-    }
-
-    #[cfg(test)]
     pub(crate) fn displayed_message(&self) -> Option<(&str, bool)> {
         if self.has_tasks() {
             return None;
@@ -131,7 +104,7 @@ impl Render for StatusBar {
         }
         let state = self
             .state
-            .get_or_insert_with(|| snapshot_state(owner.read(cx), cx))
+            .get_or_insert_with(|| snapshot_state(owner.read(cx)))
             .clone();
         let (document, fault) = {
             let view = owner.read(cx);
@@ -144,7 +117,7 @@ impl Render for StatusBar {
     }
 }
 
-fn snapshot_state(view: &EditorView, cx: &App) -> StatusBarState {
+fn snapshot_state(view: &EditorView) -> StatusBarState {
     let error = view.edit_error.clone().or_else(|| view.render_error());
     let interaction_message = view
         .editor
@@ -214,141 +187,11 @@ fn snapshot_state(view: &EditorView, cx: &App) -> StatusBarState {
                 .flatten()
         })
         .unwrap_or_else(|| view.message.clone());
-    let hint_context = resolve_hint_context(view, cx);
-    let bindings_digest = cx
-        .global::<Settings>()
-        .bindings
-        .iter()
-        .map(|b| (b.command, b.key.clone()))
-        .collect();
     StatusBarState {
-        hint_context,
         error,
         message,
         locale: rust_i18n::locale().to_string(),
-        bindings_digest,
     }
-}
-
-pub(crate) fn resolve_hint_context(view: &EditorView, _cx: &App) -> HintContext {
-    if view.editor.manual_active()
-        && view.editor.editing_context() == Some(EditingContext::Modeling)
-    {
-        return &[];
-    }
-    if let Some(token) = view.editor.current_viewport_interaction() {
-        return view.editor.viewport_interaction_hints(token);
-    }
-    let timeline = view.dock.as_ref().map(|dock| &dock.timeline_hints);
-    if let Some(hints) = timeline.and_then(|timeline| timeline.captured(&view.editor)) {
-        return hints;
-    }
-    if view.editor.active_id().is_some() {
-        match view.editor.editing_context() {
-            Some(EditingContext::Modeling) => return view.editor.canvas_idle_hints(),
-            Some(EditingContext::Animation) => {
-                return timeline.map_or(&[], |timeline| timeline.idle());
-            }
-            _ => {}
-        }
-    }
-    &[]
-}
-
-#[allow(dead_code)]
-fn binding_key(bindings: &[(CommandId, String)], id: CommandId) -> Option<String> {
-    bindings
-        .iter()
-        .find(|(cmd, _)| *cmd == id)
-        .map(|(_, key)| Kbd::format(&Keystroke::parse(key).expect("validated keybinding")))
-}
-
-#[allow(dead_code)]
-fn push_cmd_hint(hints: &mut Vec<ShortcutHint>, bindings: &[(CommandId, String)], id: CommandId) {
-    if let Some(key) = binding_key(bindings, id) {
-        hints.push(ShortcutHint {
-            key,
-            label: t!(id.spec().label).into_owned(),
-        });
-    }
-}
-
-#[allow(dead_code)]
-fn build_hints(state: &StatusBarState) -> Vec<ShortcutHint> {
-    let bindings = &state.bindings_digest;
-    let mut hints = Vec::new();
-
-    for hint in state.hint_context {
-        let (key, action) = match *hint {
-            InteractionHint::Drag(action) => (t!("status.hint_drag").into_owned(), action),
-            InteractionHint::Primary(action) => (t!("status.hint_lmb").into_owned(), action),
-            InteractionHint::Shift(action) => ("Shift".into(), action),
-            InteractionHint::Alt(action) => (crate::i18n::alt_modifier().into(), action),
-            InteractionHint::Command(command) => {
-                push_cmd_hint(&mut hints, bindings, command);
-                continue;
-            }
-            InteractionHint::Escape(command) => {
-                hints.push(ShortcutHint {
-                    key: Kbd::format(&Keystroke::parse("escape").expect("valid keystroke")),
-                    label: t!(command.spec().label).into_owned(),
-                });
-                continue;
-            }
-        };
-        let label = t!(match action {
-            HintAction::Pan => "status.hint_pan",
-            HintAction::Transform => "status.hint_transform",
-            HintAction::Scale => "status.hint_scale",
-            HintAction::BoneLength => "status.hint_bone_length",
-            HintAction::LassoSelect => "status.hint_lasso_select",
-            HintAction::BrushSelect => "status.hint_brush_select",
-            HintAction::BrushSize => "status.hint_brush_size",
-            HintAction::Inflate => "status.hint_brush_inflate",
-            HintAction::Contract => "status.hint_brush_contract",
-            HintAction::AddSelection => "status.hint_add_selection",
-            HintAction::RemoveSelection => "status.hint_remove_selection",
-            HintAction::GluePaint => "status.hint_glue_paint",
-            HintAction::GlueReverse => "status.hint_glue_reverse",
-            HintAction::ScrubTime => "status.hint_scrub_time",
-            HintAction::SetLoopRange => "status.hint_set_loop_range",
-            HintAction::ResizeMotion => "status.hint_resize_motion",
-            HintAction::BoxSelect => "status.hint_box_select",
-            HintAction::MoveKeys => "status.hint_move_keys",
-            HintAction::AdjustCurve => "status.hint_adjust_curve",
-            HintAction::MoveEvent => "status.hint_move_event",
-            HintAction::Value => "timeline.value",
-        })
-        .into_owned();
-        hints.push(ShortcutHint { key, label });
-    }
-
-    hints
-}
-
-#[allow(dead_code)]
-fn render_hint_item(index: usize, hint: ShortcutHint, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .flex_shrink_0()
-        .when(index > 0, |e| {
-            e.child(
-                div()
-                    .mr_1()
-                    .text_color(theme.muted_foreground.opacity(0.45))
-                    .child("·"),
-            )
-        })
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.foreground.opacity(0.72))
-                .child(hint.key),
-        )
-        .child(div().text_color(theme.muted_foreground).child(hint.label))
 }
 
 fn render_status_bar(

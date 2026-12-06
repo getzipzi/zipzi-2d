@@ -332,7 +332,6 @@ impl Timeline {
             }
         }
         self.pointer = event.position;
-        self.sync_status_bar(cx);
         cx.notify();
         cx.stop_propagation();
     }
@@ -347,7 +346,6 @@ impl Timeline {
         }
         self.discard_stale_interactions(window, cx);
         if self.gesture.is_none() {
-            self.hover_loop_range(event.position, window, cx);
             return;
         }
         if !self.allowed(window, cx)
@@ -585,14 +583,12 @@ impl Timeline {
         if let Some(gesture) = self.gesture.take() {
             if let Gesture::Duration(drag) = gesture {
                 self.finish_duration_drag(drag, cx);
-                self.sync_status_bar(cx);
                 cx.notify();
                 cx.stop_propagation();
                 return;
             }
             if let Gesture::LoopRange(drag) = gesture {
                 self.finish_loop_range(drag, event.position, window, cx);
-                self.sync_status_bar(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -632,7 +628,6 @@ impl Timeline {
                     }
                 }
             }
-            self.sync_status_bar(cx);
             cx.notify();
         }
         if self.number_edit.as_ref().is_some_and(|edit| edit.sliding) {

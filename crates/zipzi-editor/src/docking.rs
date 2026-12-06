@@ -33,7 +33,6 @@ pub struct DockWorkspace {
     pub area: Entity<DockArea>,
     viewports: viewports::ViewportPanels,
     pub timeline: Entity<crate::panels::timeline::Timeline>,
-    pub(crate) timeline_hints: crate::panels::timeline::TimelineHints,
     pub timeline_id: zipzi_editor_core::TimelineId,
     pub animation_motions: Entity<crate::panels::animation_panel::AnimationPanel>,
     pub animation_expressions: Entity<crate::panels::animation_panel::AnimationPanel>,

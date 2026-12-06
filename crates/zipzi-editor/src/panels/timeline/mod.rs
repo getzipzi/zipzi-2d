@@ -6,12 +6,8 @@ mod drawing;
 mod duration;
 mod effects;
 mod expressions;
-mod hints;
 mod input;
 mod item_column;
-#[cfg(test)]
-pub(crate) use hints::PAN_HINTS;
-pub(crate) use hints::{TimelineCaptureKind, TimelineHints};
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
@@ -50,10 +46,11 @@ const COMPACT_WIDTH: f32 = 780.;
 pub struct Timeline {
     pub(crate) id: zipzi_editor_core::TimelineId,
     pub(crate) input_region: crate::input_routing::InputRegion,
-    pub(crate) hints: TimelineHints,
     ui_scale: f32,
     #[cfg(any(test, feature = "test-support"))]
     renders: u64,
+    #[cfg(test)]
+    pointer_move_updates: usize,
     owner: WeakEntity<EditorView>,
     focus: FocusHandle,
     curve_focus: FocusHandle,
@@ -95,37 +92,13 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    fn current_capture(&self) -> Option<(TimelineOperation, TimelineCaptureKind)> {
-        self.operation().and_then(|op| {
-            if let Some(gesture) = &self.gesture {
-                let kind = match gesture {
-                    input::Gesture::Pan { .. } => TimelineCaptureKind::Pan,
-                    input::Gesture::Seek(_) => TimelineCaptureKind::Seek,
-                    input::Gesture::LoopRange(_) => TimelineCaptureKind::LoopRange,
-                    input::Gesture::Duration(_) => TimelineCaptureKind::Duration,
-                    input::Gesture::Marquee { .. } => TimelineCaptureKind::Marquee,
-                    input::Gesture::Keys { .. } => TimelineCaptureKind::Keys,
-                    input::Gesture::Handle { .. } => TimelineCaptureKind::Handle,
-                    input::Gesture::Event { .. } => TimelineCaptureKind::Event,
-                };
-                return Some((op, kind));
-            }
-            if self.number_edit.is_some() || self.expression_edit.is_some() {
-                return Some((op, TimelineCaptureKind::Number));
-            }
-            None
-        })
+    #[cfg(test)]
+    pub(crate) fn pointer_move_updates(&self) -> usize {
+        self.pointer_move_updates
     }
 
-    pub(super) fn publish_hints(&self) {
-        self.hints.publish(self.current_capture(), self.pan_tool);
-    }
-
-    pub(super) fn sync_status_bar(&self, cx: &mut App) {
-        self.publish_hints();
-        if let Some(owner) = self.owner.upgrade() {
-            crate::workspace::status_bar::StatusBar::sync_owner(&owner, cx);
-        }
+    fn has_pointer_capture(&self) -> bool {
+        self.gesture.is_some() || self.item_column.is_resizing()
     }
 
     fn row_height(&self) -> f32 {
@@ -136,7 +109,6 @@ impl Timeline {
         cx.new(|cx: &mut Context<Self>| {
             let upgraded = owner.upgrade().unwrap();
             cx.on_release(|this: &mut Self, cx| {
-                this.hints.clear();
                 let panel = this.id;
                 let owner = this.owner.clone();
                 let operation = this.operation();
@@ -192,9 +164,10 @@ impl Timeline {
             Self {
                 id,
                 input_region,
-                hints: TimelineHints::default(),
                 #[cfg(any(test, feature = "test-support"))]
                 renders: 0,
+                #[cfg(test)]
+                pointer_move_updates: 0,
                 ui_scale: compact::scale(cx),
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
                 visible_rows: Arc::from([]),
