@@ -269,7 +269,33 @@ pub(crate) struct InspectorAdapter {
     pub type_name: fn(&Document, &ObjectRef) -> SharedString,
     pub editable_in: fn(EditingContext) -> bool,
     pub show_readonly: fn(&str) -> bool,
+    pub rows: InspectorRows,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InspectorRows {
+    Binding,
+    Business,
+    Constraint,
+    Deformer,
+    Expression,
+    Glue,
+    MotionDetails,
+    Skin,
+    Slot,
+    Texture,
+    Fields,
+}
+
+impl InspectorRows {
+    pub(crate) fn uses_model_revision(self) -> bool {
+        matches!(
+            self,
+            Self::Binding | Self::Deformer | Self::Skin | Self::Slot
+        )
+    }
+}
+
 impl InspectorAdapter {
     const DEFAULT: Self = Self {
         fields: |_| FormDefinition::default(),
@@ -279,7 +305,13 @@ impl InspectorAdapter {
         type_name,
         editable_in: |context| context == EditingContext::Modeling,
         show_readonly: |_| true,
+        rows: InspectorRows::Fields,
     };
+
+    const fn with_rows(mut self, rows: InspectorRows) -> Self {
+        self.rows = rows;
+        self
+    }
 
     fn definition(&self, target: &InspectorTarget, editor: &Editor) -> FormDefinition {
         self.resolve_fields.map_or_else(
@@ -308,26 +340,39 @@ fn type_name(_: &Document, object: &ObjectRef) -> SharedString {
 }
 
 pub(crate) fn provider(kind: ObjectKind) -> &'static InspectorAdapter {
+    use InspectorRows as R;
     match kind {
-        ObjectKind::Mesh => &mesh::ADAPTER,
-        ObjectKind::Part => &scene::PART_ADAPTER,
-        ObjectKind::RigConstraint => &constraint::ADAPTER,
+        ObjectKind::Mesh => &const { mesh::ADAPTER.with_rows(R::Binding) },
+        ObjectKind::Part => &const { scene::PART_ADAPTER.with_rows(R::Binding) },
+        ObjectKind::RigConstraint => &const { constraint::ADAPTER.with_rows(R::Constraint) },
         ObjectKind::Parameter => &parameter::PARAMETER,
         ObjectKind::ParameterGroup => &parameter::GROUP,
-        ObjectKind::Motion
-        | ObjectKind::MotionGroup
-        | ObjectKind::MotionRegistration
-        | ObjectKind::Expression
-        | ObjectKind::ExpressionEntry => &animation::PROVIDER,
+        ObjectKind::Motion | ObjectKind::MotionGroup | ObjectKind::MotionRegistration => {
+            &animation::PROVIDER
+        }
+        ObjectKind::Expression | ObjectKind::ExpressionEntry => {
+            &const { animation::PROVIDER.with_rows(R::Expression) }
+        }
         ObjectKind::PhysicsGroup => &physics::PROVIDER,
         ObjectKind::Physics
         | ObjectKind::Pose
         | ObjectKind::PoseGroup
         | ObjectKind::PoseEntry
-        | ObjectKind::PoseLink => &business::PROVIDER,
+        | ObjectKind::PoseLink => &const { business::PROVIDER.with_rows(R::Business) },
         ObjectKind::Document => &document::PROVIDER,
-        ObjectKind::Deformer => &deformer::PROVIDER,
+        ObjectKind::Deformer => &const { deformer::PROVIDER.with_rows(R::Deformer) },
         ObjectKind::Bone => &bone::PROVIDER,
+        ObjectKind::MeshBinding
+        | ObjectKind::SceneBinding
+        | ObjectKind::BindingAxis
+        | ObjectKind::BindingSample => &const { scene::PROVIDER.with_rows(R::Binding) },
+        ObjectKind::Glue => &const { scene::PROVIDER.with_rows(R::Glue) },
+        ObjectKind::Slot => &const { scene::PROVIDER.with_rows(R::Slot) },
+        ObjectKind::Skin => &const { scene::PROVIDER.with_rows(R::Skin) },
+        ObjectKind::Texture => &const { scene::PROVIDER.with_rows(R::Texture) },
+        ObjectKind::MotionTrack | ObjectKind::MotionKey => {
+            &const { scene::PROVIDER.with_rows(R::MotionDetails) }
+        }
         _ => &scene::PROVIDER,
     }
 }

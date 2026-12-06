@@ -97,6 +97,9 @@ impl PropertiesPanel {
         let Some(target) = self.target.as_ref() else {
             return;
         };
+        use properties::InspectorRows as R;
+        let adapter = properties::provider(target.object.kind);
+        let role = adapter.rows;
         let focused_field = target.focused_motion_field(editor);
         let locate_field = focused_field.is_some()
             && self.rows_key.as_ref().is_none_or(|k| {
@@ -110,42 +113,25 @@ impl PropertiesPanel {
             self.collapsed.remove(section);
         }
         let details_expanded = !self.collapsed.contains("$details");
-        let motion_details = if details_expanded
-            && matches!(
-                target.object.kind,
-                zipzi_editor_core::ObjectKind::MotionTrack
-                    | zipzi_editor_core::ObjectKind::MotionKey
-            ) {
-            editor.timeline_edit().map(|edit| edit.identity)
-        } else {
-            None
-        };
-        let key = RowProjectionKey {
-            focused_field,
-            texture_revision: (target.object.kind == zipzi_editor_core::ObjectKind::Texture)
-                .then(|| doc.model_generation()),
-            texture_loading: self
+        let motion_details = (details_expanded && role == R::MotionDetails)
+            .then(|| editor.timeline_edit().map(|edit| edit.identity))
+            .flatten();
+        let texture_loading = role == R::Texture
+            && self
                 .owner
                 .upgrade()
-                .is_some_and(|o| o.read(cx).texture_loading(&target.object.id)),
+                .is_some_and(|owner| owner.read(cx).texture_loading(&target.object.id));
+        let key = RowProjectionKey {
+            focused_field,
+            texture_revision: (role == R::Texture).then(|| doc.model_generation()),
+            texture_loading,
             binding_revision: (target.context == zipzi_editor_core::EditingContext::Modeling
-                && matches!(
-                    target.object.kind,
-                    zipzi_editor_core::ObjectKind::Mesh
-                        | zipzi_editor_core::ObjectKind::Slot
-                        | zipzi_editor_core::ObjectKind::Skin
-                        | zipzi_editor_core::ObjectKind::Deformer
-                        | zipzi_editor_core::ObjectKind::Part
-                        | zipzi_editor_core::ObjectKind::MeshBinding
-                        | zipzi_editor_core::ObjectKind::SceneBinding
-                        | zipzi_editor_core::ObjectKind::BindingAxis
-                        | zipzi_editor_core::ObjectKind::BindingSample
-                ))
+                && role.uses_model_revision())
             .then(|| doc.model_generation()),
             target: target.clone(),
             revision: if details_expanded
                 || self.definition.navigation.is_some()
-                || target.object.kind == zipzi_editor_core::ObjectKind::RigConstraint
+                || role == R::Constraint
             {
                 doc.properties_revision()
             } else {
@@ -181,7 +167,7 @@ impl PropertiesPanel {
         let index = view.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
-        if target.motion_object() && inspected.kind == zipzi_editor_core::ObjectKind::Deformer {
+        if target.motion_object() && role == R::Deformer {
             let drivers = index
                 .bindings
                 .iter()
@@ -195,16 +181,15 @@ impl PropertiesPanel {
                 rows.push(Row::Driver(object.clone(), index.name(&object).to_owned()));
             }
         }
-        if target.object.kind == zipzi_editor_core::ObjectKind::Glue {
+        if role == R::Glue {
             rows.push(Row::GlueActions(target.object.clone()));
             rows.push(Row::GlueFollow(target.object.clone()));
         }
         if target.context == zipzi_editor_core::EditingContext::Modeling {
             use super::slot_skin::RigRow;
-            use zipzi_editor_core::ObjectKind;
-            match inspected.kind {
-                ObjectKind::Slot => rows.push(Row::Rig(RigRow::Color(inspected.id.clone()))),
-                ObjectKind::Skin => rows.extend(RigRow::skin_rows(
+            match role {
+                R::Slot => rows.push(Row::Rig(RigRow::Color(inspected.id.clone()))),
+                R::Skin => rows.extend(RigRow::skin_rows(
                     &doc.skeletal_document(),
                     &inspected.id,
                     self.collapsed
@@ -214,33 +199,15 @@ impl PropertiesPanel {
             }
         }
         rows.extend(super::binding::rows(doc, target));
-        rows.extend(super::texture::rows(
-            doc,
-            target,
-            self.owner
-                .upgrade()
-                .is_some_and(|o| o.read(cx).texture_loading(&target.object.id)),
-        ));
-        if target.timeline().is_none()
-            && matches!(
-                target.object.kind,
-                zipzi_editor_core::ObjectKind::Expression
-                    | zipzi_editor_core::ObjectKind::ExpressionEntry
-            )
-        {
-            rows.push(Row::AnimationActions(target.object.clone()));
+        if role == R::Texture {
+            rows.extend(super::texture::rows(doc, target, texture_loading));
         }
-        if target.timeline().is_none()
-            && matches!(
-                target.object.kind,
-                zipzi_editor_core::ObjectKind::Pose
-                    | zipzi_editor_core::ObjectKind::PoseGroup
-                    | zipzi_editor_core::ObjectKind::PoseEntry
-                    | zipzi_editor_core::ObjectKind::PoseLink
-                    | zipzi_editor_core::ObjectKind::Physics
-            )
-        {
-            rows.push(Row::BusinessActions(target.object.clone()));
+        if target.timeline().is_none() {
+            match role {
+                R::Expression => rows.push(Row::AnimationActions(target.object.clone())),
+                R::Business => rows.push(Row::BusinessActions(target.object.clone())),
+                _ => {}
+            }
         }
         let mut section = None;
         let mut entity = None;
@@ -248,7 +215,7 @@ impl PropertiesPanel {
         for spec in &self.definition.fields {
             if !self.form.fields.contains_key(&spec.binding.key)
                 || (target.context == zipzi_editor_core::EditingContext::Modeling
-                    && target.object.kind == zipzi_editor_core::ObjectKind::Deformer
+                    && role == R::Deformer
                     && spec.section.is_some()
                     && spec.binding.value_type != zipzi_editor_core::PropertyType::DisplayColor)
             {
@@ -307,16 +274,14 @@ impl PropertiesPanel {
                 rows.push(Row::Detail(status));
             }
         }
-        if inspected.kind == zipzi_editor_core::ObjectKind::RigConstraint
-            && target.timeline().is_none()
-        {
+        if role == R::Constraint && target.timeline().is_none() {
             rows.extend(
                 properties::constraint_details(doc, &inspected.id)
                     .into_iter()
                     .map(Row::Detail),
             );
         }
-        if target.object.kind == zipzi_editor_core::ObjectKind::Deformer {
+        if role == R::Deformer {
             rows.extend(self.deformer_rows(doc));
         }
         if !target.has_object_details() {
@@ -357,7 +322,7 @@ impl PropertiesPanel {
                 let fields: Vec<_> = crate::panels::document_panel::property_rows(&details)
                     .into_iter()
                     .filter(|(field, _)| {
-                        (properties::provider(inspected.kind).show_readonly)(field)
+                        (adapter.show_readonly)(field)
                             && !self
                                 .definition
                                 .fields()
