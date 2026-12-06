@@ -42,6 +42,7 @@ pub enum CommandId {
     ImportModel3,
     #[serde(rename = "file.import-psd")]
     ImportPsd,
+    #[serde(rename = "file.import-spine", alias = "ImportSpine")]
     ImportSpine,
     #[serde(rename = "file.import-cubism")]
     ImportCubism,
@@ -49,6 +50,7 @@ pub enum CommandId {
     ExportRuntime,
     #[serde(rename = "file.export-cubism")]
     ExportCubism,
+    #[serde(rename = "file.export-spine", alias = "ExportSpine")]
     ExportSpine,
     #[serde(rename = "file.export-psd")]
     ExportPsd,

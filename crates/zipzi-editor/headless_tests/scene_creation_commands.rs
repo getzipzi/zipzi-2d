@@ -102,6 +102,94 @@ fn native_action(h: &Harness, id: C, cx: &mut TestAppContext) -> (RunCommand, St
 }
 
 #[gpui_kit::test]
+fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestAppContext) {
+    let h = blank(cx);
+    let command = C::CreateBoneTreeMesh;
+    assert!(native_action(&h, command, cx).2);
+    invoke(&h, C::CreateBone, CommandSource::Direct, cx);
+    let bone = inspected(&h, cx);
+    assert_eq!(bone.kind, K::Bone);
+    let initial = h.view.read_with(cx, |view, _| {
+        view.editor.document().unwrap().history_lengths().0
+    });
+    let (action, _, disabled) = native_action(&h, command, cx);
+    assert!(!disabled);
+    assert_eq!(action.invocation.unwrap().source, CommandSource::NativeMenu);
+    cx.update_window(h.window, |_, window, cx| {
+        window.focus(&h.view.read(cx).focus.clone(), cx);
+        window.dispatch_action(Box::new(action), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let assert_created = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            let mesh = doc
+                .layers()
+                .into_iter()
+                .next()
+                .expect("one mesh was created");
+            assert_eq!(doc.layers().len(), 1);
+            assert_eq!(doc.history_lengths().0, initial + 1);
+            let model = doc.skeletal_document();
+            assert_eq!(model.mesh_attachment(&mesh.id), Some(bone.id.as_str()));
+            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        });
+    };
+    assert_created(cx);
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    h.view.read_with(cx, |view, _| {
+        assert!(view.editor.document().unwrap().layers().is_empty())
+    });
+    select(&h, bone.clone(), cx);
+
+    cx.update_window(h.window, |_, window, cx| {
+        cx.global::<crate::settings::Settings>()
+            .store
+            .write(
+                "keybindings.json",
+                &ShortcutOverrides {
+                    bindings: vec![ShortcutOverride {
+                        command,
+                        keys: vec!["ctrl-alt-m".into()],
+                        platform: None,
+                    }],
+                },
+            )
+            .unwrap();
+        crate::keybindings::reload(cx);
+        window.focus(&h.view.read(cx).focus.clone(), cx);
+        window.press("ctrl-alt-m", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_created(cx);
+    invoke(&h, C::Undo, CommandSource::Direct, cx);
+    select(&h, bone.clone(), cx);
+    h.view.update(cx, |view, _| {
+        view.editor
+            .execute(EditorCommand::SetObjectsLocked {
+                objects: vec![bone.clone()],
+                locked: true,
+            })
+            .unwrap();
+    });
+    assert!(native_action(&h, command, cx).2);
+    h.view.update(cx, |view, _| {
+        view.editor
+            .execute(EditorCommand::SetObjectsLocked {
+                objects: vec![bone],
+                locked: false,
+            })
+            .unwrap();
+        assert!(view.editor.command_available(view.editor.command(command)));
+        view.editor.request_exit().unwrap();
+        assert!(!view.editor.command_available(view.editor.command(command)));
+    });
+    assert!(native_action(&h, command, cx).2);
+}
+
+#[gpui_kit::test]
 fn creation_menu_cache_reuses_pose_previews_and_tracks_structural_changes(cx: &mut TestAppContext) {
     let (document, assets) = super::document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
@@ -562,11 +650,17 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
     assert_eq!(bone.kind, K::Bone);
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
-        for field in ["name", "length", "inherit", "icon", "color"] {
+        for field in ["name", "length", "inherit", "icon"] {
             assert!(window.find(format!("object-property-{field}")).visible());
         }
         assert!(window.try_find("property-input-rotation").is_none());
         assert!(window.try_find("property-input-icon_rotation").is_none());
+    })
+    .unwrap();
+    expand_bone_section(&h, crate::properties::bone::DISPLAY_SECTION, cx);
+    super::properties::show(&h, "property-color-display_color", cx);
+    cx.update_window(h.window, |_, window, _| {
+        assert!(window.find("property-color-display_color").visible());
     })
     .unwrap();
     expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);

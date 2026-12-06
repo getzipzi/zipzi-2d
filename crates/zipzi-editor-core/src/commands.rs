@@ -354,6 +354,14 @@ impl Editor {
             }
             _ => self.editing_context() == Some(crate::EditingContext::Modeling),
         };
+        let creation_in_modeling = command.id.scene_creation_type().is_some();
+        if creation_in_modeling || command.id.business_creation_kind().is_some() {
+            return modeling == creation_in_modeling
+                && target
+                && !self.is_busy()
+                && !self.exiting()
+                && authoring_available();
+        }
 
         let view = match command.target {
             CommandTarget::Viewport(binding) => self.viewport_view(binding).unwrap_or_default(),
@@ -505,31 +513,10 @@ impl Editor {
             PaletteMoveUp | PaletteMoveDown | PaletteMoveTo => {
                 target && !self.is_busy() && !self.exiting()
             }
-            CreatePhysicsGroup
-            | CreatePoseGroup
-            | CreatePoseEntry
-            | CreatePoseLink
-            | CreateMotion
-            | CreateMotionGroup
-            | CreateExpression
-            | CreateExpressionEntry => {
+            CreateMotion | CreateMotionGroup | CreateExpression | CreateExpressionEntry => {
                 !modeling && target && !self.is_busy() && !self.exiting() && authoring_available()
             }
             CreateParameter | CreateParameterGroup => {
-                modeling && target && !self.is_busy() && !self.exiting() && authoring_available()
-            }
-            CreatePart
-            | CreateMesh
-            | CreateWarp
-            | CreateRotation
-            | CreateBone
-            | CreateSkin
-            | CreateSlot
-            | CreatePlaceholder
-            | CreateOffscreen
-            | CreateDeformationMesh
-            | CreateDeformationWarp
-            | CreateDeformationRotation => {
                 modeling && target && !self.is_busy() && !self.exiting() && authoring_available()
             }
             EditParameter | DeleteParameter | EditParameterGroup | DeleteParameterGroup => {

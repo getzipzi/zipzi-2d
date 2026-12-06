@@ -268,13 +268,10 @@ impl EditorView {
                 | CommandId::PaletteMoveTo => {
                     self.handle_palette_command(command, window, cx);
                 }
-                CommandId::CreatePhysicsGroup
-                | CommandId::CreatePoseGroup
-                | CommandId::CreatePoseEntry
-                | CommandId::CreatePoseLink => {
+                id if id.business_creation_kind().is_some() => {
                     if let Some(context) = crate::authoring::AuthoringContext::capture(&self.editor)
                     {
-                        let kind = command.id.business_creation_kind().unwrap();
+                        let kind = id.business_creation_kind().unwrap();
                         let at = self.editor.active_inspection().and_then(|i| i.object());
                         self.run_business_action(
                             context,
@@ -299,18 +296,7 @@ impl EditorView {
                     self.handle_parameter_command(command, window, cx);
                 }
                 CommandId::DeleteObject => self.handle_object_deletion_command(command, window, cx),
-                CommandId::CreatePart
-                | CommandId::CreateMesh
-                | CommandId::CreateWarp
-                | CommandId::CreateRotation
-                | CommandId::CreateBone
-                | CommandId::CreateSlot
-                | CommandId::CreateSkin
-                | CommandId::CreatePlaceholder
-                | CommandId::CreateOffscreen
-                | CommandId::CreateDeformationMesh
-                | CommandId::CreateDeformationWarp
-                | CommandId::CreateDeformationRotation => {
+                id if id.scene_creation_type().is_some() => {
                     self.handle_scene_creation_command(command, window, cx)
                 }
                 id if zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace())
