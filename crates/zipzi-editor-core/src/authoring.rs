@@ -7,10 +7,13 @@ use crate::{ObjectKind, ObjectRef};
 pub use preview::{EditPreview, FieldCapture};
 #[path = "authoring/bone_parent.rs"]
 mod bone_parent;
+#[path = "authoring/constraint_sketch.rs"]
+mod constraint_sketch;
+pub use constraint_sketch::{PathSketch, PathSketchError};
 #[path = "authoring/constraints.rs"]
 mod constraints;
 pub use bone_parent::{BoneReparentImpact, BoneReparentPlan};
-pub use constraints::{IkControlPosition, SkeletalConstraintPlan};
+pub use constraints::{ConstraintSelectionError, IkControlPosition, SkeletalConstraintPlan};
 #[path = "authoring/creation.rs"]
 mod creation;
 #[path = "authoring/scene_creation.rs"]

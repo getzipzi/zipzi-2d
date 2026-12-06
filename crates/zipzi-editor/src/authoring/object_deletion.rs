@@ -153,17 +153,21 @@ struct DeletionDialog {
     scope_offset: usize,
     offset: usize,
     page: Option<zipzi_contract::authoring::DeletionPage>,
+    decision_controls: Option<DecisionControls>,
+    slice: Option<Entity<InputState>>,
+    dialog: FormDialogState,
+    playback: PlaybackDialogGuard,
+    _observe: Subscription,
+}
+struct DecisionControls {
     destination: Entity<SelectState<SearchableVec<Choice>>>,
     mapping: Entity<InputState>,
     texture: Entity<SelectState<SearchableVec<Choice>>>,
     node: Entity<SelectState<SearchableVec<Choice>>>,
     base: Entity<SelectState<SearchableVec<Choice>>>,
-    slice: Entity<InputState>,
-    dialog: FormDialogState,
-    playback: PlaybackDialogGuard,
-    _observe: Subscription,
-    _choice_observers: Vec<Subscription>,
+    _observers: Vec<Subscription>,
 }
+
 impl DeletionDialog {
     fn source_current(&self, cx: &App) -> bool {
         !self.dialog.closed()
@@ -314,7 +318,7 @@ impl DeletionDialog {
                 let view = owner.read(cx);
                 let d = view.editor.document()?;
                 let index = d.object_index();
-                let reference = object_reference(object)?;
+                let reference = ObjectRef::from_deletion(object)?;
                 let kind = reference.kind;
                 let info = index.get(&reference)?;
                 let part = index
@@ -347,7 +351,7 @@ impl DeletionDialog {
             .upgrade()
             .and_then(|owner| {
                 let document = owner.read(cx).editor.document()?;
-                let reference = object_reference(object)?;
+                let reference = ObjectRef::from_deletion(object)?;
                 Some(
                     (crate::properties::provider(reference.kind).type_name)(document, &reference)
                         .to_string(),
@@ -356,16 +360,84 @@ impl DeletionDialog {
             .unwrap_or_else(|| t!("deletion.related_data").into_owned())
     }
     fn choice_ready(&self, choice: &C, cx: &App) -> bool {
-        match choice {
-            C::ChoosePart | C::SupplyOffscreenMapping => {
-                self.destination.read(cx).selected_value().is_some()
-            }
-            C::ChooseTexture => self.texture.read(cx).selected_value().is_some(),
-            C::ChoosePhysicsNode => self.node.read(cx).selected_value().is_some(),
-            C::ChooseBlendBase => self.base.read(cx).selected_value().is_some(),
-            _ => true,
-        }
+        let control: fn(&DecisionControls) -> Entity<SelectState<SearchableVec<Choice>>> =
+            match choice {
+                C::ChoosePart | C::SupplyOffscreenMapping => {
+                    |c: &DecisionControls| c.destination.clone()
+                }
+                C::ChooseTexture => |c: &DecisionControls| c.texture.clone(),
+                C::ChoosePhysicsNode => |c: &DecisionControls| c.node.clone(),
+                C::ChooseBlendBase => |c: &DecisionControls| c.base.clone(),
+                _ => return true,
+            };
+        self.decision_controls
+            .as_ref()
+            .is_some_and(|controls| control(controls).read(cx).selected_value().is_some())
     }
+
+    fn prepare_decision_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.decision_controls.is_some() || self.section != S::Decisions || self.page.is_none() {
+            return;
+        }
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let Some(document) = owner.read(cx).editor.document() else {
+            return;
+        };
+        let removed: std::collections::HashSet<_> = self
+            .intent
+            .request
+            .roots
+            .iter()
+            .filter_map(|root| {
+                let root = root.object();
+                (root.kind != K::DrawingGroup).then_some(root.id)
+            })
+            .collect();
+        let index = document.object_index();
+        let mut parts = Vec::new();
+        let mut textures = Vec::new();
+        let mut nodes = Vec::new();
+        let mut samples = Vec::new();
+        for info in &index.objects {
+            let choices = match info.reference.kind {
+                ObjectKind::Part => &mut parts,
+                ObjectKind::Texture => &mut textures,
+                ObjectKind::PhysicsNode => &mut nodes,
+                ObjectKind::BindingSample => &mut samples,
+                _ => continue,
+            };
+            if !removed.contains(&info.reference.id) {
+                choices.push(Choice {
+                    value: info.reference.id.clone(),
+                    label: info.name.clone().into(),
+                });
+            }
+        }
+        let make = |choices, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                SelectState::new(SearchableVec::new(choices), None, window, cx).searchable(true)
+            })
+        };
+        let destination = make(parts, window, cx);
+        let texture = make(textures, window, cx);
+        let node = make(nodes, window, cx);
+        let base = make(samples, window, cx);
+        let observers = [&destination, &texture, &node, &base]
+            .into_iter()
+            .map(|input| cx.observe(input, |_: &mut Self, _, cx| cx.notify()))
+            .collect();
+        self.decision_controls = Some(DecisionControls {
+            destination,
+            texture,
+            node,
+            base,
+            mapping: cx.new(|cx| InputState::new(window, cx)),
+            _observers: observers,
+        });
+    }
+
     fn resolve(
         &mut self,
         object: DeletionObject,
@@ -394,13 +466,17 @@ impl DeletionDialog {
                     _ => zipzi_contract::document::DeletionTarget::Record(object),
                 }),
                 C::ChoosePart | C::SupplyOffscreenMapping => {
-                    let part_id = self
+                    let controls = self
+                        .decision_controls
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!(t!("authoring.move_choose")))?;
+                    let part_id = controls
                         .destination
                         .read(cx)
                         .selected_value()
                         .cloned()
                         .ok_or_else(|| anyhow::anyhow!(t!("authoring.move_choose")))?;
-                    let value = self.mapping.read(cx).value();
+                    let value = controls.mapping.read(cx).value();
                     let mapping = if value.trim().is_empty() {
                         None
                     } else {
@@ -424,6 +500,9 @@ impl DeletionDialog {
                 }
                 C::ChooseTexture => {
                     let id = self
+                        .decision_controls
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!(t!("authoring.move_choose")))?
                         .texture
                         .read(cx)
                         .selected_value()
@@ -436,6 +515,9 @@ impl DeletionDialog {
                 }
                 C::ChoosePhysicsNode => {
                     let id = self
+                        .decision_controls
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!(t!("authoring.move_choose")))?
                         .node
                         .read(cx)
                         .selected_value()
@@ -448,6 +530,9 @@ impl DeletionDialog {
                 }
                 C::ChooseBlendBase => {
                     let id = self
+                        .decision_controls
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!(t!("authoring.move_choose")))?
                         .base
                         .read(cx)
                         .selected_value()
@@ -489,86 +574,37 @@ impl DeletionDialog {
         {
             return;
         }
-        let choices = |kind| -> Vec<Choice> {
-            entity
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .object_index()
-                .objects
-                .iter()
-                .filter(|i| i.reference.kind == kind)
-                .filter(|i| {
-                    !intent.request.roots.iter().any(|r| {
-                        let root = r.object();
-                        root.id == i.reference.id && root.kind != K::DrawingGroup
-                    })
-                })
-                .map(|i| Choice {
-                    value: i.reference.id.clone(),
-                    label: i.name.clone().into(),
-                })
-                .collect()
-        };
-        let parts = choices(ObjectKind::Part);
-        let textures = choices(ObjectKind::Texture);
-        let nodes = choices(ObjectKind::PhysicsNode);
-        let samples = choices(ObjectKind::BindingSample);
         let playback = PlaybackDialogGuard::new(context);
         entity.update(cx, |v, _| {
             v.authoring.playback_dialog = Some(playback.clone())
         });
-        let view = cx.new(|cx| {
-            let destination = cx.new(|cx| {
-                SelectState::new(SearchableVec::new(parts), None, window, cx).searchable(true)
-            });
-            let texture = cx.new(|cx| {
-                SelectState::new(SearchableVec::new(textures), None, window, cx).searchable(true)
-            });
-            let node = cx.new(|cx| {
-                SelectState::new(SearchableVec::new(nodes), None, window, cx).searchable(true)
-            });
-            let base = cx.new(|cx| {
-                SelectState::new(SearchableVec::new(samples), None, window, cx).searchable(true)
-            });
-            let observers = [&destination, &texture, &node, &base]
-                .into_iter()
-                .map(|input| cx.observe(input, |_: &mut Self, _, cx| cx.notify()))
-                .collect();
-            Self {
-                owner,
-                context,
-                intent,
-                plan: None,
-                cancellation: None,
-                serial: 0,
-                preview_revision: None,
-                working: false,
-                details: false,
-                options: false,
-                section: S::Removed,
-                scope_offset: 0,
-                offset: 0,
-                page: None,
-                destination,
-                mapping: cx.new(|cx| InputState::new(window, cx)),
-                texture,
-                node,
-                base,
-                slice: cx.new(|cx| InputState::new(window, cx)),
-                dialog: FormDialogState::new(cx),
-                playback,
-                _choice_observers: observers,
-                _observe: cx.observe(&entity, |this: &mut Self, _, cx| {
-                    if !this.current(cx) {
-                        this.invalidate();
-                    }
-                    this.dialog
-                        .set_validation(this.current(cx) && this.executable(), true);
-                    cx.notify();
-                }),
-            }
+        let view = cx.new(|cx| Self {
+            owner,
+            context,
+            intent,
+            plan: None,
+            cancellation: None,
+            serial: 0,
+            preview_revision: None,
+            working: false,
+            details: false,
+            options: false,
+            section: S::Removed,
+            scope_offset: 0,
+            offset: 0,
+            page: None,
+            decision_controls: None,
+            slice: None,
+            dialog: FormDialogState::new(cx),
+            playback,
+            _observe: cx.observe(&entity, |this: &mut Self, _, cx| {
+                if !this.current(cx) {
+                    this.invalidate();
+                }
+                this.dialog
+                    .set_validation(this.current(cx) && this.executable(), true);
+                cx.notify();
+            }),
         });
         let initial_focus = view.read(cx).dialog.cancel_focus.clone();
         form_dialog::open(
@@ -640,55 +676,4 @@ impl FormDialogView for DeletionDialog {
         })??;
         Ok(())
     }
-}
-
-fn object_reference(object: &DeletionObject) -> Option<ObjectRef> {
-    let kind = match object.kind {
-        K::Mesh => ObjectKind::Mesh,
-        K::Part => ObjectKind::Part,
-        K::Deformer => ObjectKind::Deformer,
-        K::Bone => ObjectKind::Bone,
-        K::ControlShape => ObjectKind::ControlShape,
-        K::Skin => ObjectKind::Skin,
-        K::Glue => ObjectKind::Glue,
-        K::Offscreen => ObjectKind::Offscreen,
-        K::MeshBinding => ObjectKind::MeshBinding,
-        K::SceneBinding => ObjectKind::SceneBinding,
-        K::BlendBinding => ObjectKind::BlendBinding,
-        K::Axis => ObjectKind::BindingAxis,
-        K::Sample => ObjectKind::BindingSample,
-        K::GluePair => ObjectKind::GlueVertexPair,
-        K::HitArea => ObjectKind::ModelHitArea,
-        K::DrawingGroup => ObjectKind::DrawOrderGroup,
-        K::Motion => ObjectKind::Motion,
-        K::MotionTrack => ObjectKind::MotionTrack,
-        K::MotionKey => ObjectKind::MotionKey,
-        K::Expression => ObjectKind::Expression,
-        K::PoseEntry => ObjectKind::PoseEntry,
-        K::GlueBinding => ObjectKind::GlueBinding,
-        K::Parameter => ObjectKind::Parameter,
-        K::ParameterFolder => ObjectKind::ParameterGroup,
-        K::Texture => ObjectKind::Texture,
-        K::Attachment => ObjectKind::Attachment,
-        K::BlendKeyTable => ObjectKind::BlendKeyTable,
-        K::BlendConstraint => ObjectKind::BlendConstraint,
-        K::MotionGroup => ObjectKind::MotionGroup,
-        K::MotionRegistration => ObjectKind::MotionRegistration,
-        K::MotionEvent => ObjectKind::MotionEvent,
-        K::ExpressionEntry => ObjectKind::ExpressionEntry,
-        K::Pose => ObjectKind::Pose,
-        K::PoseGroup => ObjectKind::PoseGroup,
-        K::Physics => ObjectKind::Physics,
-        K::PhysicsGroup => ObjectKind::PhysicsGroup,
-        K::PhysicsInput => ObjectKind::PhysicsInput,
-        K::PhysicsOutput => ObjectKind::PhysicsOutput,
-        K::PhysicsNode => ObjectKind::PhysicsNode,
-        K::ModelParameterGroup => ObjectKind::ModelParameterGroup,
-        K::ModelParameterMember => ObjectKind::ModelParameterMember,
-        K::CdiCombinedSet => ObjectKind::CdiCombinedSet,
-        K::CdiCombinedMember => ObjectKind::CdiCombinedMember,
-        K::PoseLink => ObjectKind::PoseLink,
-        _ => return None,
-    };
-    Some(ObjectRef::new(kind, &object.id))
 }

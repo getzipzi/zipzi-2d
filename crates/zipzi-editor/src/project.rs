@@ -74,60 +74,6 @@ fn dropped_file_request(path: &Path) -> Option<DroppedFile> {
     Some(DroppedFile::Ready(kind.request(path.to_owned())))
 }
 
-fn identify_dropped_json(path: PathBuf) -> Option<LoadRequest> {
-    use serde::{Deserialize, de::IgnoredAny};
-    use std::io::{BufRead, BufReader};
-    #[derive(Deserialize)]
-    struct Header {
-        skeleton: Option<Skeleton>,
-        bones: Option<Vec<IgnoredAny>>,
-        #[serde(rename = "FileReferences")]
-        references: Option<References>,
-    }
-    #[derive(Deserialize)]
-    struct Skeleton {
-        spine: Option<String>,
-    }
-    #[derive(Deserialize)]
-    struct References {
-        #[serde(rename = "Moc")]
-        moc: Option<String>,
-    }
-    fn header(path: &Path) -> Option<Header> {
-        if !path.is_file() {
-            return None;
-        }
-        let mut reader = BufReader::new(std::fs::File::open(path).ok()?);
-        if reader.fill_buf().ok()?.starts_with(&[0xef, 0xbb, 0xbf]) {
-            reader.consume(3);
-        }
-        serde_json::from_reader(reader).ok()
-    }
-    if let Some(data) = header(&path) {
-        let spine = data.bones.is_some()
-            && data
-                .skeleton
-                .and_then(|s| s.spine)
-                .is_some_and(|v| !v.is_empty());
-        let model3 = data
-            .references
-            .and_then(|r| r.moc)
-            .is_some_and(|v| !v.is_empty());
-        match (spine, model3) {
-            (true, false) => return Some(LoadRequest::Spine(path)),
-            (false, true) => return Some(LoadRequest::Model3(path)),
-            (true, true) => return None,
-            (false, false) => {}
-        }
-    }
-    // Preserve Model3's import diagnostics for a missing or damaged named entry.
-    path.file_name()?
-        .to_ascii_lowercase()
-        .to_string_lossy()
-        .ends_with(".model3.json")
-        .then_some(LoadRequest::Model3(path))
-}
-
 pub(super) struct ProjectIoController {
     pub(crate) project_queue:
         std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
@@ -786,7 +732,7 @@ impl EditorView {
             if let Some(path) = path.take() {
                 let probe = cx
                     .background_executor()
-                    .spawn(async move { identify_dropped_json(path) });
+                    .spawn(async move { LoadRequest::identify_json_import(path) });
                 cx.spawn_in(window, async move |this, cx| {
                     let request = probe.await;
                     let _ = this.update_in(cx, |view, window, cx| {

@@ -16,6 +16,21 @@ pub use rig::{
 };
 pub use skinning::skin_vertex;
 
+/// Choose the two-bone IK bend from the authored pose, accounting for reflection.
+pub fn ik_bend_positive(
+    shoulder: [f64; 2],
+    elbow: [f64; 2],
+    wrist: [f64; 2],
+    parent: Option<BoneWorld>,
+) -> bool {
+    let cross = (elbow[0] - shoulder[0]) * (wrist[1] - elbow[1])
+        - (elbow[1] - shoulder[1]) * (wrist[0] - elbow[0]);
+    let mirrored = parent
+        .is_some_and(|basis| basis.x_axis[0] * basis.y_axis[1] < basis.x_axis[1] * basis.y_axis[0]);
+    let oriented = if mirrored { -cross } else { cross };
+    oriented >= -1e-8
+}
+
 /// A column-vector affine transform. Model point = origin + x_axis * x + y_axis * y.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct BoneWorld {

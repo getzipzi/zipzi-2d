@@ -252,13 +252,14 @@ pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
-    CollectionTarget, DocumentChange, DocumentEffect, EditPreview, ExpressionAuthoringCapabilities,
-    ExpressionEntryEditToken, FieldCapture, IkControlPosition, MotionCopyKind, MotionCopyPlan,
-    ObjectAuthoringCapabilities, OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture,
-    OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
-    PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
-    PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
-    PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
+    CollectionTarget, ConstraintSelectionError, DocumentChange, DocumentEffect, EditPreview,
+    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, IkControlPosition,
+    MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, OperationResult,
+    OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
+    OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
+    PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
+    PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction, PathSketch,
+    PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
     ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
     SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
     SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
@@ -370,6 +371,41 @@ impl Document {
     }
 
     /// Immutable native document for rig inspection. Cloning this handle shares its data.
+    /// Return available target IDs and display names in the slot picker order.
+    pub fn slot_skin_mapping_targets(
+        model: &zipzi_core::state::DocumentState,
+        slot: &str,
+    ) -> Vec<(String, String)> {
+        let Some(rig) = model.rig() else {
+            return Vec::new();
+        };
+        let mut choices = Vec::new();
+        let mut owned = std::collections::HashSet::new();
+        for (owner, member) in rig.slot_members() {
+            if owner.id == slot {
+                owned.extend(member.mesh_id());
+                choices.push((member.target_id().into(), member.name().to_owned()));
+            } else if !rig.can_transfer_member(
+                member,
+                zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                    model, member,
+                ),
+            ) {
+                owned.extend(member.mesh_id());
+            }
+        }
+        choices.extend(
+            model
+                .mesh_order()
+                .iter()
+                .filter(|id| !owned.contains(id.as_str()))
+                .filter_map(|id| model.mesh(id))
+                .filter(|m| Some(m.part_id.as_str()) == rig.slot_part(slot))
+                .map(|m| (m.id.clone(), m.name.clone())),
+        );
+        choices
+    }
+
     pub fn skeletal_document(&self) -> zipzi_core::state::DocumentState {
         self.model().0.document().clone()
     }

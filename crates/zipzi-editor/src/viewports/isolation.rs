@@ -22,7 +22,7 @@ pub(super) fn state(
     canvas: &ViewportSurface,
     modal: bool,
 ) -> Option<IsolationHeaderState> {
-    (canvas.kind == zipzi_editor_core::ViewportKind::Modeling).then(|| {
+    (canvas.kind() == zipzi_editor_core::ViewportKind::Modeling).then(|| {
         let binding = canvas.binding(&owner.editor);
         IsolationHeaderState {
             binding,

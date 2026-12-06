@@ -70,7 +70,10 @@ pub(super) fn render_secondary(
         state.editor.active_tool(),
         ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
     ) {
-        return canvas.brush_bar.clone().into_any_element();
+        return canvas
+            .modeling()
+            .map(|state| state.brush_bar.clone().into_any_element())
+            .unwrap_or_else(|| div().into_any_element());
     }
     div().into_any_element()
 }

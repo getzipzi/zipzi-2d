@@ -95,9 +95,7 @@ pub struct ViewportSurface {
     pub(crate) owner: WeakEntity<EditorView>,
     pub(crate) focus: FocusHandle,
     pub(crate) viewport: zipzi_editor_core::ViewportId,
-    pub(crate) kind: zipzi_editor_core::ViewportKind,
-    content: fn(&EditorView, zipzi_editor_core::ViewportId) -> SurfaceContent,
-    on_input: fn(&mut Self, CanvasInput, &mut Window, &mut Context<Self>),
+    mode: SurfaceMode,
     object_menu: Option<
         fn(
             &WeakEntity<EditorView>,
@@ -121,15 +119,27 @@ pub struct ViewportSurface {
     pub(crate) tool_cursor_kind: Option<crate::tool_cursors::ToolCursor>,
     navigation: navigation::ViewportNavigation,
     interaction: Option<zipzi_editor_core::ViewportInteractionToken>,
+    _subscriptions: Vec<Subscription>,
+}
+
+enum SurfaceMode {
+    Modeling(ModelingState),
+    Animation(AnimationState),
+}
+
+struct ModelingState {
     mesh_input: modeling::MeshInputScheduling,
-    cursor_preview_button: Option<MouseButton>,
     brush_tick: Option<(
         zipzi_editor_core::ViewportInteractionToken,
         std::time::Instant,
     )>,
     brush_frame_pending: bool,
     brush_bar: Entity<brush_bar::BrushSelectionBar>,
-    _subscriptions: Vec<Subscription>,
+}
+
+#[derive(Default)]
+struct AnimationState {
+    cursor_preview_button: Option<MouseButton>,
 }
 
 #[derive(Clone, Copy)]
@@ -144,14 +154,27 @@ impl ViewportSurface {
         owner: WeakEntity<EditorView>,
         viewport: zipzi_editor_core::ViewportId,
         kind: zipzi_editor_core::ViewportKind,
-        content: fn(&EditorView, zipzi_editor_core::ViewportId) -> SurfaceContent,
-        on_input: fn(&mut Self, CanvasInput, &mut Window, &mut Context<Self>),
         toolbar: toolbar::ToolbarRegistry,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
-            let brush_bar = brush_bar::BrushSelectionBar::new(owner.clone(), viewport, window, cx);
+            let mode = match kind {
+                zipzi_editor_core::ViewportKind::Modeling => SurfaceMode::Modeling(ModelingState {
+                    mesh_input: Default::default(),
+                    brush_tick: None,
+                    brush_frame_pending: false,
+                    brush_bar: brush_bar::BrushSelectionBar::new(
+                        owner.clone(),
+                        viewport,
+                        window,
+                        cx,
+                    ),
+                }),
+                zipzi_editor_core::ViewportKind::Animation => {
+                    SurfaceMode::Animation(AnimationState::default())
+                }
+            };
             let upgraded = owner.upgrade().unwrap();
             let focus = cx.focus_handle();
             let subscriptions = vec![
@@ -231,9 +254,7 @@ impl ViewportSurface {
                 input_region,
                 owner,
                 viewport,
-                kind,
-                content,
-                on_input,
+                mode,
                 object_menu: None,
                 focus,
                 toolbar,
@@ -249,19 +270,42 @@ impl ViewportSurface {
                 tool_cursor_kind: None,
                 navigation: Default::default(),
                 interaction: None,
-                mesh_input: Default::default(),
-                cursor_preview_button: None,
-                brush_tick: None,
-                brush_frame_pending: false,
-                brush_bar,
                 _subscriptions: subscriptions,
             }
         })
     }
+    fn kind(&self) -> zipzi_editor_core::ViewportKind {
+        match self.mode {
+            SurfaceMode::Modeling(_) => zipzi_editor_core::ViewportKind::Modeling,
+            SurfaceMode::Animation(_) => zipzi_editor_core::ViewportKind::Animation,
+        }
+    }
+
+    fn modeling(&self) -> Option<&ModelingState> {
+        match &self.mode {
+            SurfaceMode::Modeling(state) => Some(state),
+            SurfaceMode::Animation(_) => None,
+        }
+    }
+
+    fn modeling_mut(&mut self) -> Option<&mut ModelingState> {
+        match &mut self.mode {
+            SurfaceMode::Modeling(state) => Some(state),
+            SurfaceMode::Animation(_) => None,
+        }
+    }
+
+    fn cursor_preview_button(&self) -> Option<MouseButton> {
+        match &self.mode {
+            SurfaceMode::Modeling(_) => None,
+            SurfaceMode::Animation(state) => state.cursor_preview_button,
+        }
+    }
+
     pub(crate) fn binding(&self, editor: &Editor) -> Option<zipzi_editor_core::ViewportBinding> {
         editor
             .viewport_binding(self.viewport)
-            .filter(|binding| binding.kind == self.kind)
+            .filter(|binding| binding.kind == self.kind())
     }
     fn display_options(&self, editor: &Editor) -> zipzi_editor_core::ViewportDisplayOptions {
         editor
@@ -271,7 +315,7 @@ impl ViewportSurface {
     }
 
     pub(super) fn origin_crosshair_available(&self, owner: &EditorView) -> bool {
-        if self.kind == zipzi_editor_core::ViewportKind::Animation {
+        if self.kind() == zipzi_editor_core::ViewportKind::Animation {
             return owner.animation_frame_for(self.viewport).is_some();
         }
         owner.editor.has_presented_frame(
@@ -303,7 +347,7 @@ impl ViewportSurface {
     }
     pub fn hand_tool(&self, cx: &App) -> bool {
         self.owner.upgrade().is_some_and(|owner| {
-            if self.kind == zipzi_editor_core::ViewportKind::Animation {
+            if self.kind() == zipzi_editor_core::ViewportKind::Animation {
                 false
             } else {
                 owner.read(cx).editor.active_tool() == ToolId::Hand
@@ -323,8 +367,10 @@ impl ViewportSurface {
         self.discard_mesh_input();
         let token = self.pointer_token();
         self.interaction = None;
-        self.cursor_preview_button = None;
-        self.brush_tick = None;
+        match &mut self.mode {
+            SurfaceMode::Modeling(state) => state.brush_tick = None,
+            SurfaceMode::Animation(state) => state.cursor_preview_button = None,
+        }
         self.navigation.wheel_zoom = None;
         self.navigation.pan = None;
         token
@@ -351,7 +397,7 @@ impl Render for ViewportSurface {
         }
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
-        let painting = self.kind == zipzi_editor_core::ViewportKind::Modeling
+        let painting = self.kind() == zipzi_editor_core::ViewportKind::Modeling
             && !dialog
             && !state.modal
             && !state.editor.manual_active()
@@ -362,7 +408,12 @@ impl Render for ViewportSurface {
             error,
             hand_tool,
             controls,
-        } = (self.content)(state, self.viewport);
+        } = match &self.mode {
+            SurfaceMode::Modeling(_) => modeling::ModelingViewport::content(state, self.viewport),
+            SurfaceMode::Animation(_) => {
+                animation::AnimationViewport::content(state, self.viewport)
+            }
+        };
         let display = self.display_options(&state.editor);
         if !display.origin_crosshair {
             overlay.origin_crosshair = None;
@@ -380,7 +431,7 @@ impl Render for ViewportSurface {
         let modal = state.modal || dialog;
         let mut cursor_feedback = crate::tool_cursors::resolve(crate::tool_cursors::CursorInput {
             overlay: &overlay,
-            tool: if self.kind == zipzi_editor_core::ViewportKind::Animation {
+            tool: if self.kind() == zipzi_editor_core::ViewportKind::Animation {
                 ToolId::Select
             } else {
                 state.editor.active_tool()
@@ -403,7 +454,7 @@ impl Render for ViewportSurface {
                 .binding(&state.editor)
                 .is_some_and(|binding| state.editor.bone_chain_active_for(binding));
         if (creation_cursor
-            || (self.kind == zipzi_editor_core::ViewportKind::Animation
+            || (self.kind() == zipzi_editor_core::ViewportKind::Animation
                 && state.editor.cursor_physics_active()))
             && !modal
             && !state.editor.is_busy()
@@ -437,7 +488,7 @@ impl Render for ViewportSurface {
             crate::canvas_overlay::Palette::new(cx.theme().is_dark()).with_object_colors(cx);
         let muted = cx.theme().muted_foreground;
         let object_menu = self.object_menu.filter(|_| {
-            self.kind != zipzi_editor_core::ViewportKind::Animation
+            self.kind() != zipzi_editor_core::ViewportKind::Animation
                 || !state.editor.cursor_physics_active()
         });
         let menu_owner = owner.downgrade();

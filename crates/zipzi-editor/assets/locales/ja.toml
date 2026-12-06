@@ -607,7 +607,8 @@ standard = "標準"
 heavy = "高密度"
 alpha_threshold = "アルファのしきい値"
 pixel_units = "距離には元のテクスチャのピクセル単位を使用します。"
-invalid_alpha = "表示された範囲内の有限数を入力してください。アルファのしきい値とペービングの行数は整数にしてください。"
+invalid_number = "%{field}に有限の数値を入力してください。"
+invalid_integer = "%{field}に%{min}から%{max}までの整数を入力してください。"
 alpha_requirements = "アルファ生成には、専用テクスチャを持ち、変形されておらず、キーフォーム、ブレンドシェイプ、グルーのないメッシュが必要です。"
 
 [workspace]

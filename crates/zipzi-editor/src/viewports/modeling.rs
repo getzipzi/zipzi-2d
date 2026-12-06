@@ -19,8 +19,6 @@ impl ModelingViewport {
             owner,
             viewport,
             zipzi_editor_core::ViewportKind::Modeling,
-            Self::content,
-            ViewportSurface::modeling_input,
             toolbar::ToolbarRegistry::with_defaults(),
             window,
             cx,
@@ -40,7 +38,10 @@ impl ModelingViewport {
             surface,
         })
     }
-    fn content(owner: &EditorView, viewport: zipzi_editor_core::ViewportId) -> SurfaceContent {
+    pub(super) fn content(
+        owner: &EditorView,
+        viewport: zipzi_editor_core::ViewportId,
+    ) -> SurfaceContent {
         let frame = owner.modeling_frame_for(viewport);
         let overlay = benchmark::parameter_overlay::capture(1, || {
             if let Some(a) = owner.audition_active()
@@ -131,11 +132,14 @@ impl PreviewDemand {
 impl ViewportSurface {
     #[cfg(test)]
     pub(crate) fn mesh_input_pending(&self) -> bool {
-        self.mesh_input.preview.has_pending()
+        self.modeling()
+            .is_some_and(|state| state.mesh_input.preview.has_pending())
     }
 
     pub(super) fn discard_mesh_input(&mut self) {
-        self.mesh_input.preview.invalidate();
+        if let Some(state) = self.modeling_mut() {
+            state.mesh_input.preview.invalidate();
+        }
     }
 
     fn offer_mesh_preview(
@@ -146,6 +150,8 @@ impl ViewportSurface {
         window: &mut Window,
     ) -> bool {
         match self
+            .modeling_mut()
+            .expect("Modeling input")
             .mesh_input
             .preview
             .offer(token, PreviewDemand::new(trace), PreviewDemand::merge)
@@ -172,7 +178,13 @@ impl ViewportSurface {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(demand) = self.mesh_input.preview.take_for_frame(ticket) else {
+        let Some(demand) = self
+            .modeling_mut()
+            .expect("Modeling input")
+            .mesh_input
+            .preview
+            .take_for_frame(ticket)
+        else {
             return;
         };
         if self.interaction != Some(ticket.owner) {
@@ -337,21 +349,40 @@ impl ViewportSurface {
                 }
             ) && mesh_token.is_some();
             let modifiers_changed = preview_move
-                && self.mesh_input.preview_modifiers != (modifiers.shift, modifiers.alt);
+                && self
+                    .modeling_mut()
+                    .expect("Modeling input")
+                    .mesh_input
+                    .preview_modifiers
+                    != (modifiers.shift, modifiers.alt);
             let release_demand = match input {
-                CanvasInput::Up { .. } => self.mesh_input.preview.drain_for_barrier(),
+                CanvasInput::Up { .. } => self
+                    .modeling_mut()
+                    .expect("Modeling input")
+                    .mesh_input
+                    .preview
+                    .drain_for_barrier(),
                 CanvasInput::Down { .. }
                 | CanvasInput::BrushResizeDown { .. }
                 | CanvasInput::Cancel
                 | CanvasInput::Move {
                     left_down: false, ..
                 } => {
-                    self.mesh_input.preview.invalidate();
+                    self.modeling_mut()
+                        .expect("Modeling input")
+                        .mesh_input
+                        .preview
+                        .invalidate();
                     None
                 }
                 _ => {
                     if (modifiers_changed || matches!(input, CanvasInput::ModifiersChanged { .. }))
-                        && let Some(demand) = self.mesh_input.preview.drain_for_barrier()
+                        && let Some(demand) = self
+                            .modeling_mut()
+                            .expect("Modeling input")
+                            .mesh_input
+                            .preview
+                            .drain_for_barrier()
                     {
                         demand.trace(demand.latest_input, "mesh_scene_modifier_barrier");
                         owner.redraw_canvas_for_input(cx, demand.latest_input);
@@ -502,7 +533,13 @@ impl ViewportSurface {
                             })
                     });
                     if owner.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights {
-                        App::notify(cx, self.brush_bar.entity_id());
+                        App::notify(
+                            cx,
+                            self.modeling()
+                                .expect("Modeling input")
+                                .brush_bar
+                                .entity_id(),
+                        );
                     }
                     if !update.model_changed
                         && ((moving && owner.editor.bone_chain_active_for(binding))
@@ -535,8 +572,10 @@ impl ViewportSurface {
                     } else if update.model_changed || release_demand.is_some() {
                         if moving {
                             let immediate = if preview_move && let Some(token) = self.interaction {
-                                self.mesh_input.preview_modifiers =
-                                    (modifiers.shift, modifiers.alt);
+                                self.modeling_mut()
+                                    .expect("Modeling input")
+                                    .mesh_input
+                                    .preview_modifiers = (modifiers.shift, modifiers.alt);
                                 self.offer_mesh_preview(token, trace, surface, window)
                             } else {
                                 true

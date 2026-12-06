@@ -7,7 +7,9 @@ pub(crate) mod path;
 use super::*;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use zipzi_core::skeleton::*;
-use zipzi_editor_core::{EditingContext, IkControlPosition, SkeletalConstraintPlan};
+use zipzi_editor_core::{
+    ConstraintSelectionError, EditingContext, IkControlPosition, SkeletalConstraintPlan,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Solver {
@@ -105,7 +107,7 @@ pub(crate) struct ConstraintDraft {
     step: Step,
     control: Option<IkControlPosition>,
     new_slot: Option<(String, String, String)>,
-    sketch: Option<path::Sketch>,
+    sketch: Option<zipzi_editor_core::PathSketch>,
     hover: Option<ObjectRef>,
     preview: Option<SkeletalConstraintPlan>,
     error: Option<String>,
@@ -250,33 +252,8 @@ impl ConstraintDraft {
     }
 
     fn validate_bones(&mut self, doc: &zipzi_editor_core::Document) -> anyhow::Result<()> {
-        let model = doc.skeletal_document();
-        let bones = &mut self.record.bones;
-        anyhow::ensure!(!bones.is_empty(), "{}", t!("skeletal.pick_bones"));
-        let states = doc.object_state_index();
-        anyhow::ensure!(
-            bones
-                .iter()
-                .all(|id| !states.is_locked(&ObjectRef::new(ObjectKind::Bone, id))),
-            "{}",
-            t!("skeletal.locked_pick")
-        );
-        if matches!(self.record.kind, ConstraintKind::Physics(_)) {
-            anyhow::ensure!(bones.len() == 1, "{}", t!("skeletal.one_bone"));
-        }
-        if matches!(self.record.kind, ConstraintKind::Ik { .. }) && bones.len() > 1 {
-            let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_id.as_deref());
-            anyhow::ensure!(bones.len() == 2, "{}", t!("skeletal.ik_chain"));
-            if parent(&bones[0]) == Some(&bones[1]) {
-                bones.reverse();
-            }
-            anyhow::ensure!(
-                parent(&bones[1]) == Some(&bones[0]),
-                "{}",
-                t!("skeletal.ik_chain")
-            );
-        }
-        Ok(())
+        doc.validate_constraint_chain(&mut self.record)
+            .map_err(constraint_selection_error)
     }
 
     fn prepare(&mut self, doc: &zipzi_editor_core::Document) -> anyhow::Result<()> {
@@ -292,16 +269,8 @@ impl ConstraintDraft {
             self.step = Step::Target;
         }
         if matches!(self.record.kind, ConstraintKind::Ik { .. }) && self.control.is_none() {
-            let model = doc.skeletal_document();
-            let mut id = Some(self.record.target.as_str());
-            while let Some(candidate) = id {
-                anyhow::ensure!(
-                    !self.record.bones.iter().any(|bone| bone == candidate),
-                    "{}",
-                    t!("skeletal.target_cycle")
-                );
-                id = model.bone(candidate).and_then(|b| b.parent_id.as_deref());
-            }
+            doc.validate_ik_target(&self.record)
+                .map_err(constraint_selection_error)?;
         }
         let mut changes = Vec::new();
         if let Some((id, bone, placeholder)) = &self.new_slot
@@ -324,6 +293,18 @@ impl ConstraintDraft {
         self.step = Step::Ready;
         Ok(())
     }
+}
+
+fn constraint_selection_error(error: ConstraintSelectionError) -> anyhow::Error {
+    use ConstraintSelectionError::*;
+    let key = match error {
+        NoBones => "skeletal.pick_bones",
+        LockedBone => "skeletal.locked_pick",
+        PhysicsBoneCount => "skeletal.one_bone",
+        IkChain => "skeletal.ik_chain",
+        IkTargetCycle => "skeletal.target_cycle",
+    };
+    anyhow::anyhow!("{}", t!(key))
 }
 
 impl EditorView {
@@ -676,12 +657,16 @@ impl EditorView {
             return;
         }
         self.update_constraint(cx, |d, doc| {
-            d.sketch.as_mut().unwrap().update_preview(
-                d.preview
-                    .as_mut()
-                    .expect("sketch owns a constraint preview"),
-                doc,
-            )?;
+            d.sketch
+                .as_mut()
+                .unwrap()
+                .update_preview(
+                    d.preview
+                        .as_mut()
+                        .expect("sketch owns a constraint preview"),
+                    doc,
+                )
+                .map_err(path::localized_path_error)?;
             d.sketch = None;
             Ok(())
         });

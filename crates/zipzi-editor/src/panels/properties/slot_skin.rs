@@ -74,47 +74,6 @@ impl RigRow {
             } => format!("skin-map-{skin}-{placeholder}"),
         }
     }
-    fn mapping_choices(
-        model: &DocumentState,
-        rig: &Skeleton,
-        slot: &str,
-        skin: &str,
-    ) -> Vec<Choice> {
-        let mut choices = vec![Choice {
-            label: mapping_default(rig, skin).into(),
-            value: String::new(),
-        }];
-        let mut owned = std::collections::HashSet::new();
-        for (owner, member) in rig.slot_members() {
-            if owner.id == slot {
-                owned.extend(member.mesh_id());
-                choices.push(Choice {
-                    label: member.name().to_owned().into(),
-                    value: member.target_id().into(),
-                });
-            } else if !rig.can_transfer_member(
-                member,
-                zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
-                    model, member,
-                ),
-            ) {
-                owned.extend(member.mesh_id());
-            }
-        }
-        choices.extend(
-            model
-                .mesh_order()
-                .iter()
-                .filter(|id| !owned.contains(id.as_str()))
-                .filter_map(|id| model.mesh(id))
-                .filter(|m| Some(m.part_id.as_str()) == rig.slot_part(slot))
-                .map(|m| Choice {
-                    label: m.name.clone().into(),
-                    value: m.id.clone(),
-                }),
-        );
-        choices
-    }
 }
 
 fn mapping_default(rig: &Skeleton, skin: &str) -> String {
@@ -343,7 +302,20 @@ impl PropertiesPanel {
         let key = row.id();
         let state_key = format!("{key}-{id:?}-{revision}-{}", &*rust_i18n::locale());
         let state = window.use_keyed_state(SharedString::from(state_key), cx, |window, cx| {
-            let choices = RigRow::mapping_choices(&snapshot, rig, slot, skin);
+            let choices: Vec<_> = std::iter::once(Choice {
+                label: mapping_default(rig, skin).into(),
+                value: String::new(),
+            })
+            .chain(
+                zipzi_editor_core::Document::slot_skin_mapping_targets(&snapshot, slot)
+                    .into_iter()
+                    .map(|(value, label)| Choice {
+                        value,
+                        label: label.into(),
+                    }),
+            )
+            .collect();
+
             let slot = slot.clone();
             let skin = skin.clone();
             let placeholder = placeholder.clone();

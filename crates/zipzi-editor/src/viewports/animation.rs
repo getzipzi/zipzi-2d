@@ -16,8 +16,6 @@ impl AnimationViewport {
             owner,
             viewport,
             zipzi_editor_core::ViewportKind::Animation,
-            Self::content,
-            ViewportSurface::animation_input,
             toolbar::ToolbarRegistry::navigation(),
             window,
             cx,
@@ -37,7 +35,10 @@ impl AnimationViewport {
             surface,
         })
     }
-    fn content(owner: &EditorView, viewport: zipzi_editor_core::ViewportId) -> SurfaceContent {
+    pub(super) fn content(
+        owner: &EditorView,
+        viewport: zipzi_editor_core::ViewportId,
+    ) -> SurfaceContent {
         // The shared image accessor also admits this document's frozen image
         // while saving, when core deliberately has no live viewport binding.
         let frame = owner.animation_frame_for(viewport);
@@ -103,7 +104,12 @@ impl AnimationViewport {
 }
 
 impl ViewportSurface {
-    fn animation_input(&mut self, input: CanvasInput, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn animation_input(
+        &mut self,
+        input: CanvasInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) {
             self.cancel(cx);
             return;

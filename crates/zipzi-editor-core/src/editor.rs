@@ -1,6 +1,6 @@
 use crate::{Document, SceneSnapshot, ViewState};
 use anyhow::Result;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// UI-independent editing intent. Model changes always go through Document and the SDK.
 pub enum EditorCommand {
@@ -344,6 +344,61 @@ pub enum LoadRequest {
 }
 
 impl LoadRequest {
+    /// Inspect the format marker used by existing JSON project importers.
+    pub fn identify_json_import(path: PathBuf) -> Option<Self> {
+        use serde::{Deserialize, de::IgnoredAny};
+        use std::io::{BufRead, BufReader};
+        #[derive(Deserialize)]
+        struct Header {
+            skeleton: Option<Skeleton>,
+            bones: Option<Vec<IgnoredAny>>,
+            #[serde(rename = "FileReferences")]
+            references: Option<References>,
+        }
+        #[derive(Deserialize)]
+        struct Skeleton {
+            spine: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct References {
+            #[serde(rename = "Moc")]
+            moc: Option<String>,
+        }
+        fn header(path: &Path) -> Option<Header> {
+            if !path.is_file() {
+                return None;
+            }
+            let mut reader = BufReader::new(std::fs::File::open(path).ok()?);
+            if reader.fill_buf().ok()?.starts_with(&[0xef, 0xbb, 0xbf]) {
+                reader.consume(3);
+            }
+            serde_json::from_reader(reader).ok()
+        }
+        if let Some(data) = header(&path) {
+            let spine = data.bones.is_some()
+                && data
+                    .skeleton
+                    .and_then(|s| s.spine)
+                    .is_some_and(|v| !v.is_empty());
+            let model3 = data
+                .references
+                .and_then(|r| r.moc)
+                .is_some_and(|v| !v.is_empty());
+            match (spine, model3) {
+                (true, false) => return Some(Self::Spine(path)),
+                (false, true) => return Some(Self::Model3(path)),
+                (true, true) => return None,
+                (false, false) => {}
+            }
+        }
+        // Preserve Model3's import diagnostics for a missing or damaged named entry.
+        path.file_name()?
+            .to_ascii_lowercase()
+            .to_string_lossy()
+            .ends_with(".model3.json")
+            .then_some(Self::Model3(path))
+    }
+
     pub fn load(self) -> Result<(Document, Vec<String>)> {
         match self {
             Self::Open(path) => Ok((Document::open(&path)?, Vec::new())),

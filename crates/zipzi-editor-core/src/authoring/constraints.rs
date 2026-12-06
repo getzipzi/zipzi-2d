@@ -2,7 +2,23 @@ use super::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_contract::authoring::RigEdit;
 use zipzi_contract::kernel_commands::BoneSegmentSpec;
-use zipzi_core::skeleton::{BoneDisplay, ConstraintChannel, ConstraintKind, RigConstraint};
+use zipzi_core::skeleton::{
+    BoneDisplay, ConstraintChannel, ConstraintKind, RigConstraint, ik_bend_positive,
+};
+
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+pub enum ConstraintSelectionError {
+    #[error("Select driven bones")]
+    NoBones,
+    #[error("A selected bone is locked")]
+    LockedBone,
+    #[error("The physics solver requires one driven bone")]
+    PhysicsBoneCount,
+    #[error("An IK chain must be a parent and its direct child")]
+    IkChain,
+    #[error("The IK target descends from a driven bone")]
+    IkTargetCycle,
+}
 
 /// Optional point bone created and published in the same edit as its IK constraint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +111,59 @@ impl SkeletalConstraintPlan {
     }
 }
 impl Document {
+    pub fn validate_constraint_chain(
+        &self,
+        record: &mut RigConstraint,
+    ) -> std::result::Result<(), ConstraintSelectionError> {
+        use ConstraintSelectionError::*;
+        let bones = &mut record.bones;
+        if bones.is_empty() {
+            return Err(NoBones);
+        }
+        let states = self.object_state_index();
+        if bones
+            .iter()
+            .any(|id| states.is_locked(&ObjectRef::new(ObjectKind::Bone, id)))
+        {
+            return Err(LockedBone);
+        }
+        match record.kind {
+            ConstraintKind::Physics(_) if bones.len() != 1 => return Err(PhysicsBoneCount),
+            ConstraintKind::Ik { .. } if bones.len() > 1 => {
+                let model = self.skeletal_document();
+                let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_id.as_deref());
+                if bones.len() != 2 {
+                    return Err(IkChain);
+                }
+                if parent(&bones[0]) == Some(&bones[1]) {
+                    bones.reverse();
+                }
+                if parent(&bones[1]) != Some(&bones[0]) {
+                    return Err(IkChain);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn validate_ik_target(
+        &self,
+        record: &RigConstraint,
+    ) -> std::result::Result<(), ConstraintSelectionError> {
+        let model = self.skeletal_document();
+        let mut id = Some(record.target.as_str());
+        while let Some(candidate) = id {
+            if record.bones.iter().any(|bone| bone == candidate) {
+                return Err(ConstraintSelectionError::IkTargetCycle);
+            }
+            id = model
+                .bone(candidate)
+                .and_then(|bone| bone.parent_id.as_deref());
+        }
+        Ok(())
+    }
+
     /// Project the candidate skeleton over the currently presented Modeling image.
     pub fn constraint_overlay(
         &self,
@@ -208,22 +277,10 @@ impl Document {
             let shoulder = world(&constraint.bones[0])?.origin;
             let elbow = world(&constraint.bones[1])?.origin;
             let wrist = tip()?;
-            let cross = (elbow[0] - shoulder[0]) * (wrist[1] - elbow[1])
-                - (elbow[1] - shoulder[1]) * (wrist[0] - elbow[0]);
-            let mirrored_parent = root
-                .bone
-                .parent_id
-                .as_deref()
-                .map(world)
-                .transpose()?
-                .is_some_and(|m| m.x_axis[0] * m.y_axis[1] < m.x_axis[1] * m.y_axis[0]);
+            let parent = root.bone.parent_id.as_deref().map(world).transpose()?;
             constraint.setup.insert(
                 ConstraintChannel::BendPositive,
-                if (if mirrored_parent { -cross } else { cross }) < -1e-8 {
-                    0.
-                } else {
-                    1.
-                },
+                f32::from(ik_bend_positive(shoulder, elbow, wrist, parent)),
             );
         }
         let part = root.part_id.clone();

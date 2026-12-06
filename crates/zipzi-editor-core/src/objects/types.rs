@@ -102,6 +102,62 @@ impl ObjectRef {
             id: id.into(),
         }
     }
+
+    pub fn from_deletion(object: &zipzi_contract::document::DeletionObject) -> Option<Self> {
+        use zipzi_contract::document::DeletionKind as K;
+        let kind = match object.kind {
+            K::Mesh => ObjectKind::Mesh,
+            K::Part => ObjectKind::Part,
+            K::Deformer => ObjectKind::Deformer,
+            K::Bone => ObjectKind::Bone,
+            K::ControlShape => ObjectKind::ControlShape,
+            K::Skin => ObjectKind::Skin,
+            K::Glue => ObjectKind::Glue,
+            K::Offscreen => ObjectKind::Offscreen,
+            K::MeshBinding => ObjectKind::MeshBinding,
+            K::SceneBinding => ObjectKind::SceneBinding,
+            K::BlendBinding => ObjectKind::BlendBinding,
+            K::Axis => ObjectKind::BindingAxis,
+            K::Sample => ObjectKind::BindingSample,
+            K::GluePair => ObjectKind::GlueVertexPair,
+            K::HitArea => ObjectKind::ModelHitArea,
+            K::DrawingGroup => ObjectKind::DrawOrderGroup,
+            K::Motion => ObjectKind::Motion,
+            K::MotionTrack => ObjectKind::MotionTrack,
+            K::MotionKey => ObjectKind::MotionKey,
+            K::Expression => ObjectKind::Expression,
+            K::PoseEntry => ObjectKind::PoseEntry,
+            K::GlueBinding => ObjectKind::GlueBinding,
+            K::Parameter => ObjectKind::Parameter,
+            K::ParameterFolder => ObjectKind::ParameterGroup,
+            K::Texture => ObjectKind::Texture,
+            K::Attachment => ObjectKind::Attachment,
+            K::BlendKeyTable => ObjectKind::BlendKeyTable,
+            K::BlendConstraint => ObjectKind::BlendConstraint,
+            K::MotionGroup => ObjectKind::MotionGroup,
+            K::MotionRegistration => ObjectKind::MotionRegistration,
+            K::MotionEvent => ObjectKind::MotionEvent,
+            K::ExpressionEntry => ObjectKind::ExpressionEntry,
+            K::Pose => ObjectKind::Pose,
+            K::PoseGroup => ObjectKind::PoseGroup,
+            K::Physics => ObjectKind::Physics,
+            K::PhysicsGroup => ObjectKind::PhysicsGroup,
+            K::PhysicsInput => ObjectKind::PhysicsInput,
+            K::PhysicsOutput => ObjectKind::PhysicsOutput,
+            K::PhysicsNode => ObjectKind::PhysicsNode,
+            K::ModelParameterGroup => ObjectKind::ModelParameterGroup,
+            K::ModelParameterMember => ObjectKind::ModelParameterMember,
+            K::CdiCombinedSet => ObjectKind::CdiCombinedSet,
+            K::CdiCombinedMember => ObjectKind::CdiCombinedMember,
+            K::PoseLink => ObjectKind::PoseLink,
+            K::ExpressionTrack
+            | K::ExpressionKey
+            | K::CdiPart
+            | K::DisplayInfo
+            | K::ModelSettings => return None,
+        };
+        Some(Self::new(kind, &object.id))
+    }
 }
 impl ObjectKind {
     pub(crate) fn skeletal_node(node: zipzi_core::skeleton::SkeletalNode<'_>) -> Self {

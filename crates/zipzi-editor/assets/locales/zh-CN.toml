@@ -614,7 +614,8 @@ standard = "标准"
 heavy = "变形（重）"
 alpha_threshold = "Alpha 阈值"
 pixel_units = "距离单位为原始纹理像素。"
-invalid_alpha = "请在显示范围内输入有效数值；Alpha 阈值和铺网排数必须为整数。"
+invalid_number = "请为「%{field}」输入有限数值。"
+invalid_integer = "请为「%{field}」输入 %{min} 到 %{max} 之间的整数。"
 alpha_requirements = "Alpha 生成需要使用独立纹理、未变形且不含关键形态、BlendShape 或 Glue 的网格。"
 
 [preview_viewport]

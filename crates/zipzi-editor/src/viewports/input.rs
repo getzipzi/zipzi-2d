@@ -51,7 +51,10 @@ impl ViewportSurface {
             // Account for the old center/direction before applying a pointer or key change.
             self.advance_brush(window, cx);
         }
-        (self.on_input)(self, input, window, cx);
+        match self.mode {
+            SurfaceMode::Modeling(_) => self.modeling_input(input, window, cx),
+            SurfaceMode::Animation(_) => self.animation_input(input, window, cx),
+        }
         self.schedule_brush_frame(window, cx);
     }
     pub(super) fn moved(
@@ -71,7 +74,7 @@ impl ViewportSurface {
             .interaction
             .filter(|token| token.kind == ViewportInteractionKind::CursorPreview)
         {
-            if event.pressed_button == self.cursor_preview_button {
+            if event.pressed_button == self.cursor_preview_button() {
                 let point = self.local(event.position);
                 let _ = self.owner.update(cx, |owner, cx| {
                     if owner
@@ -168,7 +171,7 @@ impl ViewportSurface {
             }
             self.sync_status_bar(cx);
             cx.notify();
-        } else if Some(event.button) == self.cursor_preview_button
+        } else if Some(event.button) == self.cursor_preview_button()
             && self
                 .interaction
                 .is_some_and(|token| token.kind == ViewportInteractionKind::CursorPreview)
@@ -201,7 +204,7 @@ impl ViewportSurface {
             return;
         }
         let cursor_preview = matches!(event.button, MouseButton::Left | MouseButton::Right)
-            && self.kind == zipzi_editor_core::ViewportKind::Animation
+            && self.kind() == zipzi_editor_core::ViewportKind::Animation
             && self
                 .owner
                 .upgrade()
@@ -230,7 +233,9 @@ impl ViewportSurface {
                 })
                 .ok()
                 .flatten();
-            self.cursor_preview_button = self.interaction.map(|_| event.button);
+            if let SurfaceMode::Animation(state) = &mut self.mode {
+                state.cursor_preview_button = self.interaction.map(|_| event.button);
+            }
             cx.notify();
             return;
         }
@@ -261,7 +266,7 @@ impl ViewportSurface {
             if event.button == MouseButton::Left
                 && event.click_count == 2
                 && event.modifiers == gpui_kit::Modifiers::default()
-                && self.kind == zipzi_editor_core::ViewportKind::Modeling
+                && self.kind() == zipzi_editor_core::ViewportKind::Modeling
             {
                 let point = self.local(event.position);
                 let owner = self.owner.clone();
@@ -300,7 +305,7 @@ impl ViewportSurface {
                     return;
                 }
             }
-            let resize_brush = self.kind == zipzi_editor_core::ViewportKind::Modeling
+            let resize_brush = self.kind() == zipzi_editor_core::ViewportKind::Modeling
                 && self.owner.upgrade().is_some_and(|owner| {
                     let state = owner.read(cx);
                     matches!(
@@ -336,7 +341,7 @@ impl ViewportSurface {
         capture: bool,
         cx: &mut Context<Self>,
     ) -> E {
-        let element = if self.kind == zipzi_editor_core::ViewportKind::Animation {
+        let element = if self.kind() == zipzi_editor_core::ViewportKind::Animation {
             element
                 .on_mouse_down(MouseButton::Right, cx.listener(Self::pointer_down))
                 .on_mouse_up(MouseButton::Right, cx.listener(Self::pointer_up))

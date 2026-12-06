@@ -62,64 +62,128 @@ enum Stage {
     Edges,
     Interior,
 }
-const FIELDS: [(&str, &str, f64, f64); 11] = [
-    (
-        "mesh-generation-edge-spacing",
-        "mesh_generation.edge_spacing",
-        6.,
-        16384.,
-    ),
-    (
-        "mesh-generation-interior-spacing",
-        "mesh_generation.interior_spacing",
-        6.,
-        16384.,
-    ),
-    (
-        "mesh-generation-outer-margin",
-        "mesh_generation.outer_margin",
-        0.,
-        256.,
-    ),
-    (
-        "mesh-generation-edge-width",
-        "mesh_generation.edge_width",
-        0.,
-        256.,
-    ),
-    ("mesh-generation-wrap", "mesh_generation.wrap", 0., 64.),
-    (
-        "mesh-generation-alpha-threshold",
-        "mesh_generation.alpha_threshold",
-        1.,
-        255.,
-    ),
-    (
-        "mesh-generation-edge-ratio",
-        "mesh_generation.edge_ratio",
-        1.,
-        4.,
-    ),
-    (
-        "mesh-generation-gradation",
-        "mesh_generation.gradation",
-        0.3,
-        4.,
-    ),
-    ("mesh-generation-jitter", "mesh_generation.jitter", 0., 1.),
-    (
-        "mesh-generation-angle",
-        "mesh_generation.fill_angle",
-        0.,
-        90.,
-    ),
-    (
-        "mesh-generation-max-rows",
-        "mesh_generation.max_rows",
-        0.,
-        24.,
-    ),
-];
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+enum MeshField {
+    EdgeSpacing,
+    InteriorSpacing,
+    OuterMargin,
+    EdgeWidth,
+    Wrap,
+    AlphaThreshold,
+    EdgeRatio,
+    Gradation,
+    Jitter,
+    Angle,
+    MaxRows,
+}
+
+impl MeshField {
+    const COUNT: usize = Self::ALL.len();
+    const ALL: [Self; 11] = [
+        Self::EdgeSpacing,
+        Self::InteriorSpacing,
+        Self::OuterMargin,
+        Self::EdgeWidth,
+        Self::Wrap,
+        Self::AlphaThreshold,
+        Self::EdgeRatio,
+        Self::Gradation,
+        Self::Jitter,
+        Self::Angle,
+        Self::MaxRows,
+    ];
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+
+    const fn integer(self) -> bool {
+        matches!(self, Self::AlphaThreshold | Self::MaxRows)
+    }
+
+    const fn definition(self) -> (&'static str, &'static str, f64, f64) {
+        match self {
+            Self::EdgeSpacing => (
+                "mesh-generation-edge-spacing",
+                "mesh_generation.edge_spacing",
+                6.,
+                16384.,
+            ),
+            Self::InteriorSpacing => (
+                "mesh-generation-interior-spacing",
+                "mesh_generation.interior_spacing",
+                6.,
+                16384.,
+            ),
+            Self::OuterMargin => (
+                "mesh-generation-outer-margin",
+                "mesh_generation.outer_margin",
+                0.,
+                256.,
+            ),
+            Self::EdgeWidth => (
+                "mesh-generation-edge-width",
+                "mesh_generation.edge_width",
+                0.,
+                256.,
+            ),
+            Self::Wrap => ("mesh-generation-wrap", "mesh_generation.wrap", 0., 64.),
+            Self::AlphaThreshold => (
+                "mesh-generation-alpha-threshold",
+                "mesh_generation.alpha_threshold",
+                1.,
+                255.,
+            ),
+            Self::EdgeRatio => (
+                "mesh-generation-edge-ratio",
+                "mesh_generation.edge_ratio",
+                1.,
+                4.,
+            ),
+            Self::Gradation => (
+                "mesh-generation-gradation",
+                "mesh_generation.gradation",
+                0.3,
+                4.,
+            ),
+            Self::Jitter => ("mesh-generation-jitter", "mesh_generation.jitter", 0., 1.),
+            Self::Angle => (
+                "mesh-generation-angle",
+                "mesh_generation.fill_angle",
+                0.,
+                90.,
+            ),
+            Self::MaxRows => (
+                "mesh-generation-max-rows",
+                "mesh_generation.max_rows",
+                0.,
+                24.,
+            ),
+        }
+    }
+
+    fn visible(self, edges: bool, edge: MeshEdgeMode, fill: MeshFillAlgorithm) -> bool {
+        use MeshField::*;
+        match self {
+            EdgeSpacing | Wrap | AlphaThreshold => edges,
+            OuterMargin => edges && edge == MeshEdgeMode::Single,
+            EdgeWidth => edges && edge != MeshEdgeMode::Single,
+            InteriorSpacing => !edges,
+            EdgeRatio | Gradation => !edges && fill != MeshFillAlgorithm::SimpleTriangles,
+            Jitter => !edges && fill == MeshFillAlgorithm::GradedPoisson,
+            Angle => {
+                !edges
+                    && matches!(
+                        fill,
+                        MeshFillAlgorithm::AdaptiveQuadtree | MeshFillAlgorithm::TriangleFractal
+                    )
+            }
+            MaxRows => !edges && fill == MeshFillAlgorithm::ContourPaving,
+        }
+    }
+}
+
 pub(crate) struct MeshGenerationPanel {
     owner: WeakEntity<EditorView>,
     pub(crate) document: DocumentId,
@@ -133,10 +197,10 @@ pub(crate) struct MeshGenerationPanel {
     fill: Entity<SelectState<Vec<Choice>>>,
     active_fill: MeshFillAlgorithm,
     parameters: MeshFillParameters,
-    steps: [f64; 11],
+    steps: [f64; MeshField::COUNT],
     suppress_diagonals: bool,
-    inputs: [Entity<InputState>; 11],
-    numbers: [Entity<SlideNumberInput>; 11],
+    inputs: [Entity<InputState>; MeshField::COUNT],
+    numbers: [Entity<SlideNumberInput>; MeshField::COUNT],
     request: Arc<AtomicU64>,
     task: Option<Task<()>>,
     plan: Option<Arc<MeshGenerationPreview>>,
@@ -211,7 +275,8 @@ impl MeshGenerationPanel {
             let defaults = controls.defaults;
             let inputs = std::array::from_fn(|i| {
                 cx.new(|cx| {
-                    InputState::new(window, cx).default_value(parameter_text(i, defaults[i]))
+                    InputState::new(window, cx)
+                        .default_value(parameter_text(MeshField::ALL[i], defaults[i]))
                 })
             });
             let numbers = std::array::from_fn(|i| {
@@ -219,13 +284,13 @@ impl MeshGenerationPanel {
                     let n = SlideNumberInput::new(
                         inputs[i].clone(),
                         "",
-                        number_options(i, defaults[i], controls.steps[i]),
+                        number_options(MeshField::ALL[i], defaults[i], controls.steps[i]),
                         window,
                         cx,
                     )
                     .xsmall()
                     .snap_to_step();
-                    if matches!(i, 5 | 10) {
+                    if MeshField::ALL[i].integer() {
                         n.truncate_to_integer()
                     } else {
                         n
@@ -233,13 +298,14 @@ impl MeshGenerationPanel {
                 })
             });
             let mut subscriptions = vec![];
-            for i in 0..11 {
+            for field in MeshField::ALL {
+                let i = field.index();
                 subscriptions.push(cx.subscribe_in(
                     &numbers[i],
                     window,
                     move |this: &mut Self, _, change: &SlideNumberChange, window, cx| {
                         this.inputs[i].update(cx, |input, cx| {
-                            input.set_value(parameter_text(i, change.0), window, cx)
+                            input.set_value(parameter_text(field, change.0), window, cx)
                         });
                         this.refresh(cx);
                     },
@@ -250,8 +316,8 @@ impl MeshGenerationPanel {
                     move |this: &mut Self, _, event: &InputEvent, window, cx| match event {
                         InputEvent::Change => this.refresh(cx),
                         InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                            if let Ok(value) = this.number(i, cx) {
-                                let text = parameter_text(i, value);
+                            if let Ok(value) = this.number(field, cx) {
+                                let text = parameter_text(field, value);
                                 if this.inputs[i].read(cx).value().as_ref() != text {
                                     this.inputs[i]
                                         .update(cx, |input, cx| input.set_value(text, window, cx));
@@ -389,18 +455,15 @@ impl MeshGenerationPanel {
         }
         self.active_fill = self.fill_kind(cx);
         let p = self.parameters.get(self.active_fill);
-        for (i, value) in [
-            p.edge_ratio,
-            p.gradation,
-            p.jitter,
-            p.angle,
-            p.max_rows as f64,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.inputs[i + 6].update(cx, |input, cx| {
-                input.set_value(parameter_text(i + 6, value), window, cx)
+        for (field, value) in [
+            (MeshField::EdgeRatio, p.edge_ratio),
+            (MeshField::Gradation, p.gradation),
+            (MeshField::Jitter, p.jitter),
+            (MeshField::Angle, p.angle),
+            (MeshField::MaxRows, p.max_rows as f64),
+        ] {
+            self.inputs[field.index()].update(cx, |input, cx| {
+                input.set_value(parameter_text(field, value), window, cx)
             });
         }
         self.refresh(cx);
@@ -414,27 +477,33 @@ impl MeshGenerationPanel {
             _ => MeshFillAlgorithm::GradedPoisson,
         }
     }
-    fn number(&self, i: usize, cx: &App) -> anyhow::Result<f64> {
-        self.inputs[i]
+    fn number(&self, field: MeshField, cx: &App) -> anyhow::Result<f64> {
+        let (_, label, _, _) = field.definition();
+        self.inputs[field.index()]
             .read(cx)
             .value()
             .trim()
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .ok_or_else(|| anyhow::anyhow!(t!("mesh_generation.invalid_alpha")))
+            .ok_or_else(|| anyhow::anyhow!(t!("mesh_generation.invalid_number", field = t!(label))))
     }
     fn read_parameters(&self, cx: &App) -> anyhow::Result<FillParameters> {
-        let rows = self.number(10, cx)?;
+        let rows = self.number(MeshField::MaxRows, cx)?;
         anyhow::ensure!(
             rows.fract() == 0. && (0. ..=24.).contains(&rows),
-            t!("mesh_generation.invalid_alpha")
+            t!(
+                "mesh_generation.invalid_integer",
+                field = t!("mesh_generation.max_rows"),
+                min = 0,
+                max = 24
+            )
         );
         Ok(FillParameters {
-            edge_ratio: self.number(6, cx)?,
-            gradation: self.number(7, cx)?,
-            jitter: self.number(8, cx)?,
-            angle: self.number(9, cx)?,
+            edge_ratio: self.number(MeshField::EdgeRatio, cx)?,
+            gradation: self.number(MeshField::Gradation, cx)?,
+            jitter: self.number(MeshField::Jitter, cx)?,
+            angle: self.number(MeshField::Angle, cx)?,
             max_rows: rows as usize,
         })
     }
@@ -444,19 +513,24 @@ impl MeshGenerationPanel {
             ..Default::default()
         };
         if self.stage == Stage::Edges {
-            let threshold = self.number(5, cx)?;
+            let threshold = self.number(MeshField::AlphaThreshold, cx)?;
             anyhow::ensure!(
                 threshold.fract() == 0. && (1. ..=255.).contains(&threshold),
-                t!("mesh_generation.invalid_alpha")
+                t!(
+                    "mesh_generation.invalid_integer",
+                    field = t!("mesh_generation.alpha_threshold"),
+                    min = 1,
+                    max = 255
+                )
             );
             s.edge_mode = self.edge_kind(cx);
-            s.edge_spacing = self.number(0, cx)?;
-            s.outer_margin = self.number(2, cx)?;
-            s.edge_width = self.number(3, cx)?;
-            s.wrap = self.number(4, cx)?;
+            s.edge_spacing = self.number(MeshField::EdgeSpacing, cx)?;
+            s.outer_margin = self.number(MeshField::OuterMargin, cx)?;
+            s.edge_width = self.number(MeshField::EdgeWidth, cx)?;
+            s.wrap = self.number(MeshField::Wrap, cx)?;
             s.alpha_threshold = threshold as u8;
         } else {
-            s.interior_spacing = self.number(1, cx)?;
+            s.interior_spacing = self.number(MeshField::InteriorSpacing, cx)?;
             s.fill_algorithm = self.fill_kind(cx);
             s.suppress_boundary_diagonals = self.suppress_diagonals;
             s.fill_parameters = self.parameters;
@@ -604,18 +678,19 @@ impl MeshGenerationPanel {
         });
     }
 }
-fn parameter_text(i: usize, value: f64) -> String {
-    if !matches!(i, 5 | 10) && value.fract() == 0. {
+fn parameter_text(field: MeshField, value: f64) -> String {
+    if !field.integer() && value.fract() == 0. {
         format!("{value:.1}")
     } else {
         value.to_string()
     }
 }
-fn number_options(i: usize, value: f64, step: f64) -> SlideNumberOptions {
+fn number_options(field: MeshField, value: f64, step: f64) -> SlideNumberOptions {
+    let (_, _, min, max) = field.definition();
     SlideNumberOptions {
         value,
-        min: FIELDS[i].2,
-        max: FIELDS[i].3,
+        min,
+        max,
         step,
         drag_distance: None,
         disabled: false,
@@ -725,38 +800,25 @@ impl Render for MeshGenerationPanel {
         );
         let mut details = parameter_row("mesh-generation-details");
         let kind = self.fill_kind(cx);
-        for (i, (id, label, _, _)) in FIELDS.iter().enumerate() {
-            let visible = if edges {
-                matches!(i, 0 | 4 | 5)
-                    || (i == 2 && self.edge_kind(cx) == MeshEdgeMode::Single)
-                    || (i == 3 && self.edge_kind(cx) != MeshEdgeMode::Single)
-            } else {
-                i == 1
-                    || (matches!(i, 6 | 7) && kind != MeshFillAlgorithm::SimpleTriangles)
-                    || (i == 8 && kind == MeshFillAlgorithm::GradedPoisson)
-                    || (i == 9
-                        && matches!(
-                            kind,
-                            MeshFillAlgorithm::AdaptiveQuadtree
-                                | MeshFillAlgorithm::TriangleFractal
-                        ))
-                    || (i == 10 && kind == MeshFillAlgorithm::ContourPaving)
-            };
-            if !visible {
+        let edge = self.edge_kind(cx);
+        for field in MeshField::ALL {
+            if !field.visible(edges, edge, kind) {
                 continue;
             }
-            let value = self.number(i, cx).unwrap_or(FIELDS[i].2);
+            let i = field.index();
+            let (id, label, min, _) = field.definition();
+            let value = self.number(field, cx).unwrap_or(min);
             self.numbers[i].update(cx, |number, cx| {
                 number.configure(
-                    t!(*label).into_owned(),
-                    number_options(i, value, self.steps[i]),
+                    t!(label).into_owned(),
+                    number_options(field, value, self.steps[i]),
                     cx,
                 )
             });
-            let field = field_row(
+            let row = field_row(
                 label,
                 div()
-                    .id(*id)
+                    .id(id)
                     .test_support()
                     .w(compact::rem(VALUE_WIDTH))
                     .flex_shrink_0()
@@ -765,10 +827,17 @@ impl Render for MeshGenerationPanel {
             );
             // Keep the layout, density and boundary size together. Fine tuning
             // and preview feedback share the following row at every width.
-            if matches!(i, 0 | 1 | 2 | 3 | 6) {
-                fields = fields.child(field);
+            if matches!(
+                field,
+                MeshField::EdgeSpacing
+                    | MeshField::InteriorSpacing
+                    | MeshField::OuterMargin
+                    | MeshField::EdgeWidth
+                    | MeshField::EdgeRatio
+            ) {
+                fields = fields.child(row);
             } else {
-                details = details.child(field);
+                details = details.child(row);
             }
         }
         let stages = Tabs::new("mesh-generation-stage-tabs")

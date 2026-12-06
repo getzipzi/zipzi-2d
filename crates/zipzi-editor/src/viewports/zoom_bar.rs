@@ -42,7 +42,7 @@ pub(super) fn state(
     let display = canvas.display_options(&owner.editor);
     HeaderState {
         isolation: super::isolation::state(owner, canvas, modal),
-        preview: if canvas.kind == ViewportKind::Animation {
+        preview: if canvas.kind() == ViewportKind::Animation {
             cursor_preview::state(
                 &owner.editor,
                 modal || owner.editor.is_busy() || canvas.binding(&owner.editor).is_none(),

@@ -615,7 +615,8 @@ standard = "Standard"
 heavy = "Heavy"
 alpha_threshold = "Alpha threshold"
 pixel_units = "Distances use original texture pixels."
-invalid_alpha = "Enter finite values within the displayed ranges; alpha threshold and paving rows must be whole numbers."
+invalid_number = "Enter a finite number for %{field}."
+invalid_integer = "Enter a whole number from %{min} to %{max} for %{field}."
 alpha_requirements = "Alpha generation needs an undeformed mesh with a dedicated texture and no keyforms, BlendShapes or Glue."
 
 [preview_viewport]

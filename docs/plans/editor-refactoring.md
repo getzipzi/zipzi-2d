@@ -243,6 +243,8 @@ Properties 已通过 `InspectorSubject` 区分普通对象、动作对象、时�
 
 ### 9. 收口 `zipzi-editor` 业务泄漏并拆分多合一面板
 
+路径草稿与蒙皮点变换、约束选择验证、皮肤映射候选、删除对象类型映射和导入格式识别已下沉。Animation 视口只建立自身交互状态，删除审阅按需创建决策控件，网格生成使用类型化字段与逐字段错误。731 项 Headless UI 通过。
+
 `zipzi-editor` 当前直接依赖 `zipzi-core`、`zipzi-sdk`、`zipzi-contract` 并在 GPUI 层承载了大量本属 Core 的数学与校验逻辑，同时多个面板演变成巨型多路复用器：
 - **业务泄漏**：[path.rs](../../crates/zipzi-editor/src/authoring/constraints/path.rs#L14)（持有 `FrameEvaluator`、Catmull-Rom 切线与逆骨骼矩阵蒙皮增量）、[constraints.rs](../../crates/zipzi-editor/src/authoring/constraints.rs#L264)（IK 双骨链顺序与祖先环校验）、[slot_skin.rs](../../crates/zipzi-editor/src/panels/properties/slot_skin.rs#L77)、[object_deletion.rs](../../crates/zipzi-editor/src/authoring/object_deletion.rs#L643)（手工 45 分支 `DeletionKind -> ObjectKind`）、[project.rs](../../crates/zipzi-editor/src/project.rs#L64)（JSON 导入格式嗅探）、Core 侧 [authoring/constraints.rs](../../crates/zipzi-editor-core/src/authoring/constraints.rs#L201)（IK 默认 `BendPositive` 计算宜下沉至 `zipzi-core`/`zipzi-sdk`）。
 - **多合一巨型面板**：

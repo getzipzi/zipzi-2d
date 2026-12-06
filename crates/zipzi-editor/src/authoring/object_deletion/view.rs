@@ -66,30 +66,33 @@ fn section_hint(section: S) -> String {
 
 impl DeletionDialog {
     fn decision_inputs(&self, choices: &[C]) -> AnyElement {
+        let Some(controls) = &self.decision_controls else {
+            return Empty.into_any_element();
+        };
         let mut inputs = div().flex().flex_col().gap_2();
         if choices
             .iter()
             .any(|c| matches!(c, C::ChoosePart | C::SupplyOffscreenMapping))
         {
             inputs = inputs
-                .child(compact::select(Select::new(&self.destination)))
+                .child(compact::select(Select::new(&controls.destination)))
                 .child(t!("deletion.mapping_hint"))
-                .child(compact::input(Input::new(&self.mapping)));
+                .child(compact::input(Input::new(&controls.mapping)));
         }
         if choices.contains(&C::ChooseTexture) {
             inputs = inputs
                 .child(t!("deletion.choose_texture"))
-                .child(compact::select(Select::new(&self.texture)).id("deletion-texture"));
+                .child(compact::select(Select::new(&controls.texture)).id("deletion-texture"));
         }
         if choices.contains(&C::ChoosePhysicsNode) {
             inputs = inputs
                 .child(t!("deletion.choose_node"))
-                .child(compact::select(Select::new(&self.node)).id("deletion-node"));
+                .child(compact::select(Select::new(&controls.node)).id("deletion-node"));
         }
         if choices.contains(&C::ChooseBlendBase) {
             inputs = inputs
                 .child(t!("deletion.choose_base"))
-                .child(compact::select(Select::new(&self.base)).id("deletion-base"));
+                .child(compact::select(Select::new(&controls.base)).id("deletion-base"));
         }
         inputs.into_any_element()
     }
@@ -305,6 +308,7 @@ impl DeletionDialog {
 
 impl Render for DeletionDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prepare_decision_controls(window, cx);
         let current = self.current(cx);
         let mut body = div()
             .id("tree-deletion-dialog")
@@ -340,10 +344,14 @@ impl Render for DeletionDialog {
             );
         }
         if self.options && !parameters.is_empty() {
+            let slice = self
+                .slice
+                .get_or_insert_with(|| cx.new(|cx| InputState::new(window, cx)))
+                .clone();
             body = body
                 .child(t!("deletion.slice"))
                 .child(SlideNumberInput::text_field(
-                    &self.slice,
+                    &slice,
                     "deletion-slice",
                     t!("deletion.slice"),
                     -f64::from(f32::MAX)..=f64::from(f32::MAX),
@@ -362,7 +370,7 @@ impl Render for DeletionDialog {
                         ))
                         .disabled(!current || self.working)
                         .on_click(cx.listener(move |v, _, window, cx| {
-                            let value = v.slice.read(cx).value();
+                            let value = v.slice.as_ref().unwrap().read(cx).value();
                             if value.trim().is_empty() {
                                 v.intent.request.parameter_slices.remove(&id);
                             } else {
