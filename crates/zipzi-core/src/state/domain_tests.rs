@@ -283,6 +283,26 @@ fn complete() -> DocumentState {
 fn blend_binding_index_follows_retargeting_through_evaluation_wrappers() {
     use crate::evaluation::EvaluationModel;
 
+    fn assert_retargeted(
+        state: &impl EvaluationModel,
+        source: &str,
+        target: &str,
+        binding_id: &str,
+    ) {
+        assert_eq!(
+            state.iter_active_blend_bindings_for_target(source).count(),
+            0
+        );
+        assert_eq!(
+            state
+                .iter_active_blend_bindings_for_target(target)
+                .next()
+                .unwrap()
+                .id,
+            binding_id
+        );
+    }
+
     let base = Arc::new(complete());
     let source = id(6);
     let target = id(7);
@@ -298,19 +318,13 @@ fn blend_binding_index_follows_retargeting_through_evaluation_wrappers() {
     binding.target_id = target.clone();
     let mut builder = base.builder();
     builder.replace_blend_binding(binding).unwrap();
-    let state: std::borrow::Cow<'_, DocumentState> =
-        std::borrow::Cow::Owned(builder.freeze().unwrap().state);
-    assert_eq!(
-        state.iter_active_blend_bindings_for_target(&source).count(),
-        0
-    );
-    assert_eq!(
-        state
-            .iter_active_blend_bindings_for_target(&target)
-            .next()
-            .unwrap()
-            .id,
-        binding_id
+    let state = builder.freeze().unwrap().state;
+    assert_retargeted(&Arc::new(state.clone()), &source, &target, &binding_id);
+    assert_retargeted(
+        &std::borrow::Cow::Borrowed(&state),
+        &source,
+        &target,
+        &binding_id,
     );
 }
 

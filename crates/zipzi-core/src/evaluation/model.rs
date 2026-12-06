@@ -3,6 +3,11 @@ use crate::document::SceneProjection;
 use crate::draw_order::DrawOrderGroup;
 use crate::*;
 use std::sync::Arc;
+
+#[cfg(test)]
+thread_local! {
+    static INDEXED_BLEND_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
@@ -296,6 +301,8 @@ impl EvaluationModel for crate::state::DocumentState {
         &'a self,
         id: &'a str,
     ) -> impl Iterator<Item = &'a BlendShapeBinding> {
+        #[cfg(test)]
+        INDEXED_BLEND_LOOKUPS.with(|calls| calls.set(calls.get() + 1));
         self.blend_binding_ids_for_target(id)
             .iter()
             .map(|key| self.blend_binding(key).unwrap())
@@ -393,230 +400,154 @@ impl EvaluationModel for crate::state::DocumentState {
     }
 }
 
+// Preserve specialized lookups on the wrapped model as well as required methods.
+macro_rules! forward_evaluation_model {
+    () => {
+        fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
+            self.as_ref().rig()
+        }
+        fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
+            self.as_ref().skeletal_motions()
+        }
+        fn iter_active_blend_bindings_for_target<'a>(
+            &'a self,
+            id: &'a str,
+        ) -> impl Iterator<Item = &'a BlendShapeBinding> {
+            self.as_ref().iter_active_blend_bindings_for_target(id)
+        }
+        fn get_parameter(&self, id: &str) -> Option<&Parameter> {
+            self.as_ref().get_parameter(id)
+        }
+        fn get_part(&self, id: &str) -> Option<&Part> {
+            self.as_ref().get_part(id)
+        }
+        fn get_transform(&self, id: &str) -> Option<&Transform> {
+            self.as_ref().get_transform(id)
+        }
+        fn get_mesh(&self, id: &str) -> Option<&Mesh> {
+            self.as_ref().get_mesh(id)
+        }
+        fn get_binding(&self, id: &str) -> Option<&MeshBinding> {
+            self.as_ref().get_binding(id)
+        }
+        fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding> {
+            self.as_ref().get_scene_binding(id)
+        }
+        fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
+            self.as_ref().get_blend_binding(id)
+        }
+        fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
+            self.as_ref().get_blend_key_table(id)
+        }
+        fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
+            self.as_ref().get_blend_constraint(id)
+        }
+        fn get_glue(&self, id: &str) -> Option<&Glue> {
+            self.as_ref().get_glue(id)
+        }
+        fn get_offscreen(&self, id: &str) -> Option<&Offscreen> {
+            self.as_ref().get_offscreen(id)
+        }
+        fn asset_order(&self) -> &[String] {
+            self.as_ref().asset_order()
+        }
+        fn parameter_order(&self) -> &[String] {
+            self.as_ref().parameter_order()
+        }
+        fn part_order(&self) -> &[String] {
+            self.as_ref().part_order()
+        }
+        fn transform_order(&self) -> &[String] {
+            self.as_ref().transform_order()
+        }
+        fn mesh_order(&self) -> &[String] {
+            self.as_ref().mesh_order()
+        }
+        fn scene_binding_order(&self) -> &[String] {
+            self.as_ref().scene_binding_order()
+        }
+        fn blend_binding_order(&self) -> &[String] {
+            self.as_ref().blend_binding_order()
+        }
+        fn glue_order(&self) -> &[String] {
+            self.as_ref().glue_order()
+        }
+        fn offscreen_order(&self) -> &[String] {
+            self.as_ref().offscreen_order()
+        }
+        fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
+            self.as_ref().binding_for_mesh(id)
+        }
+        fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
+            self.as_ref().binding_for_scene(id)
+        }
+        fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
+            self.as_ref().offscreen_for_part(id)
+        }
+        fn parent_offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
+            self.as_ref().parent_offscreen_for_part(id)
+        }
+        fn has_image_content(&self, id: &str) -> bool {
+            self.as_ref().has_image_content(id)
+        }
+        fn draw_order_groups(&self) -> Option<&[DrawOrderGroup]> {
+            self.as_ref().draw_order_groups()
+        }
+        fn sorted_parts(&self) -> Vec<String> {
+            self.as_ref().sorted_parts()
+        }
+        fn sorted_transforms(&self) -> Vec<String> {
+            self.as_ref().sorted_transforms()
+        }
+        fn prepared_evaluation(&self) -> Result<&super::PreparedEvaluation, &Status> {
+            self.as_ref().prepared_evaluation()
+        }
+        fn scene_projection(&self) -> Arc<SceneProjection> {
+            self.as_ref().scene_projection()
+        }
+        fn evaluation_revision(&self) -> u64 {
+            self.as_ref().evaluation_revision()
+        }
+        fn initialized(&self) -> bool {
+            self.as_ref().initialized()
+        }
+        fn vertex_slot(&self, mesh: &str, vertex: VertexId) -> Option<usize> {
+            self.as_ref().vertex_slot(mesh, vertex)
+        }
+    };
+}
+
 impl<T: EvaluationModel> EvaluationModel for Arc<T> {
-    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-        self.as_ref().rig()
-    }
-    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
-        self.as_ref().skeletal_motions()
-    }
-    fn iter_active_blend_bindings_for_target<'a>(
-        &'a self,
-        id: &'a str,
-    ) -> impl Iterator<Item = &'a BlendShapeBinding> {
-        self.as_ref().iter_active_blend_bindings_for_target(id)
-    }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.as_ref().get_parameter(id)
-    }
-    fn get_part(&self, id: &str) -> Option<&Part> {
-        self.as_ref().get_part(id)
-    }
-    fn get_transform(&self, id: &str) -> Option<&Transform> {
-        self.as_ref().get_transform(id)
-    }
-    fn get_mesh(&self, id: &str) -> Option<&Mesh> {
-        self.as_ref().get_mesh(id)
-    }
-    fn get_binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.as_ref().get_binding(id)
-    }
-    fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.as_ref().get_scene_binding(id)
-    }
-    fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.as_ref().get_blend_binding(id)
-    }
-    fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.as_ref().get_blend_key_table(id)
-    }
-    fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.as_ref().get_blend_constraint(id)
-    }
-    fn get_glue(&self, id: &str) -> Option<&Glue> {
-        self.as_ref().get_glue(id)
-    }
-    fn get_offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().get_offscreen(id)
-    }
-    fn asset_order(&self) -> &[String] {
-        self.as_ref().asset_order()
-    }
-    fn parameter_order(&self) -> &[String] {
-        self.as_ref().parameter_order()
-    }
-    fn part_order(&self) -> &[String] {
-        self.as_ref().part_order()
-    }
-    fn transform_order(&self) -> &[String] {
-        self.as_ref().transform_order()
-    }
-    fn mesh_order(&self) -> &[String] {
-        self.as_ref().mesh_order()
-    }
-    fn scene_binding_order(&self) -> &[String] {
-        self.as_ref().scene_binding_order()
-    }
-    fn blend_binding_order(&self) -> &[String] {
-        self.as_ref().blend_binding_order()
-    }
-    fn glue_order(&self) -> &[String] {
-        self.as_ref().glue_order()
-    }
-    fn offscreen_order(&self) -> &[String] {
-        self.as_ref().offscreen_order()
-    }
-    fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
-        self.as_ref().binding_for_mesh(id)
-    }
-    fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-        self.as_ref().binding_for_scene(id)
-    }
-    fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().offscreen_for_part(id)
-    }
-    fn parent_offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().parent_offscreen_for_part(id)
-    }
-    fn has_image_content(&self, id: &str) -> bool {
-        self.as_ref().has_image_content(id)
-    }
-    fn draw_order_groups(&self) -> Option<&[DrawOrderGroup]> {
-        self.as_ref().draw_order_groups()
-    }
-    fn sorted_parts(&self) -> Vec<String> {
-        self.as_ref().sorted_parts()
-    }
-    fn sorted_transforms(&self) -> Vec<String> {
-        self.as_ref().sorted_transforms()
-    }
-    fn prepared_evaluation(&self) -> Result<&super::PreparedEvaluation, &Status> {
-        self.as_ref().prepared_evaluation()
-    }
-    fn scene_projection(&self) -> Arc<SceneProjection> {
-        self.as_ref().scene_projection()
-    }
-    fn evaluation_revision(&self) -> u64 {
-        self.as_ref().evaluation_revision()
-    }
-    fn initialized(&self) -> bool {
-        self.as_ref().initialized()
-    }
-    fn vertex_slot(&self, mesh: &str, vertex: VertexId) -> Option<usize> {
-        self.as_ref().vertex_slot(mesh, vertex)
-    }
+    forward_evaluation_model!();
 }
 
 impl<T: EvaluationModel + Clone> EvaluationModel for std::borrow::Cow<'_, T> {
-    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-        self.as_ref().rig()
-    }
-    fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
-        self.as_ref().skeletal_motions()
-    }
-    fn iter_active_blend_bindings_for_target<'a>(
-        &'a self,
-        id: &'a str,
-    ) -> impl Iterator<Item = &'a BlendShapeBinding> {
-        self.as_ref().iter_active_blend_bindings_for_target(id)
-    }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.as_ref().get_parameter(id)
-    }
-    fn get_part(&self, id: &str) -> Option<&Part> {
-        self.as_ref().get_part(id)
-    }
-    fn get_transform(&self, id: &str) -> Option<&Transform> {
-        self.as_ref().get_transform(id)
-    }
-    fn get_mesh(&self, id: &str) -> Option<&Mesh> {
-        self.as_ref().get_mesh(id)
-    }
-    fn get_binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.as_ref().get_binding(id)
-    }
-    fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.as_ref().get_scene_binding(id)
-    }
-    fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.as_ref().get_blend_binding(id)
-    }
-    fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.as_ref().get_blend_key_table(id)
-    }
-    fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.as_ref().get_blend_constraint(id)
-    }
-    fn get_glue(&self, id: &str) -> Option<&Glue> {
-        self.as_ref().get_glue(id)
-    }
-    fn get_offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().get_offscreen(id)
-    }
-    fn asset_order(&self) -> &[String] {
-        self.as_ref().asset_order()
-    }
-    fn parameter_order(&self) -> &[String] {
-        self.as_ref().parameter_order()
-    }
-    fn part_order(&self) -> &[String] {
-        self.as_ref().part_order()
-    }
-    fn transform_order(&self) -> &[String] {
-        self.as_ref().transform_order()
-    }
-    fn mesh_order(&self) -> &[String] {
-        self.as_ref().mesh_order()
-    }
-    fn scene_binding_order(&self) -> &[String] {
-        self.as_ref().scene_binding_order()
-    }
-    fn blend_binding_order(&self) -> &[String] {
-        self.as_ref().blend_binding_order()
-    }
-    fn glue_order(&self) -> &[String] {
-        self.as_ref().glue_order()
-    }
-    fn offscreen_order(&self) -> &[String] {
-        self.as_ref().offscreen_order()
-    }
-    fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
-        self.as_ref().binding_for_mesh(id)
-    }
-    fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-        self.as_ref().binding_for_scene(id)
-    }
-    fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().offscreen_for_part(id)
-    }
-    fn parent_offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
-        self.as_ref().parent_offscreen_for_part(id)
-    }
-    fn has_image_content(&self, id: &str) -> bool {
-        self.as_ref().has_image_content(id)
-    }
-    fn draw_order_groups(&self) -> Option<&[DrawOrderGroup]> {
-        self.as_ref().draw_order_groups()
-    }
-    fn sorted_parts(&self) -> Vec<String> {
-        self.as_ref().sorted_parts()
-    }
-    fn sorted_transforms(&self) -> Vec<String> {
-        self.as_ref().sorted_transforms()
-    }
-    fn prepared_evaluation(&self) -> Result<&super::PreparedEvaluation, &Status> {
-        self.as_ref().prepared_evaluation()
-    }
-    fn scene_projection(&self) -> Arc<SceneProjection> {
-        self.as_ref().scene_projection()
-    }
-    fn evaluation_revision(&self) -> u64 {
-        self.as_ref().evaluation_revision()
-    }
-    fn initialized(&self) -> bool {
-        self.as_ref().initialized()
-    }
-    fn vertex_slot(&self, mesh: &str, vertex: VertexId) -> Option<usize> {
-        self.as_ref().vertex_slot(mesh, vertex)
+    forward_evaluation_model!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::DocumentState;
+    use std::borrow::Cow;
+
+    #[test]
+    fn blend_binding_index_is_called_through_wrappers() {
+        let state = DocumentState::new(
+            "00000000-0000-4000-8000-000000000001",
+            ModelSetup::default(),
+        )
+        .unwrap();
+        INDEXED_BLEND_LOOKUPS.with(|calls| calls.set(0));
+        let arc = Arc::new(state.clone());
+        let borrowed = Cow::Borrowed(&state);
+        let owned = Cow::<DocumentState>::Owned(state.clone());
+        assert_eq!(arc.iter_active_blend_bindings_for_target("").count(), 0);
+        assert_eq!(
+            borrowed.iter_active_blend_bindings_for_target("").count(),
+            0
+        );
+        assert_eq!(owned.iter_active_blend_bindings_for_target("").count(), 0);
+        INDEXED_BLEND_LOOKUPS.with(|calls| assert_eq!(calls.get(), 3));
     }
 }

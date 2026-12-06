@@ -389,6 +389,8 @@ cargo test --locked -p zipzi-editor-render --features wgpu-backend --test window
 
 ### Core 的两种文档持有方式共用求值转发
 
+`Arc<T>` 与 `Cow<'_, T>` 的 36 个转发方法已合并。两项 Core 测试确认重定向后的绑定结果一致，且两种持有方式都调用文档的目标索引。
+
 `EvaluationModel` 分别为 `Arc<T>` 和 `Cow<'_, T>` 实现了 36 个方法。两段各 113 行，除 `impl` 声明外逐行相同。动画预览实际将 `Arc<DocumentState>` 传给求值器。其中 BlendShape 绑定查询要委托给底层文档的目标索引，trait 的默认路径会遍历全部绑定。提交 `618721e4` 引入索引时，就曾在两个包装里各补一次相同的转发。[Arc 转发](../../crates/zipzi-core/src/evaluation/model.rs#L396) · [Cow 转发](../../crates/zipzi-core/src/evaluation/model.rs#L510) · [文档索引实现](../../crates/zipzi-core/src/evaluation/model.rs#L295) · [动画预览调用](../../crates/zipzi-animation/src/motion_preview.rs#L1132)
 
 保留两个公开 trait 实现及其现有泛型约束，在模块内共用一份转发方法。核对已有 36 个方法仍向底层分派，其他方法沿用各自已有的默认行为。用当前的重定向用例对照 Arc 与 Cow 持有的文档，验证绑定从旧目标移到新目标。另用有调用计数的查询确认仍经过目标索引。现有入口为 `cargo test --locked -p zipzi-core --lib blend_binding_index_follows_retargeting_through_evaluation_wrappers`。[重定向回归](../../crates/zipzi-core/src/state/domain_tests.rs#L283)
