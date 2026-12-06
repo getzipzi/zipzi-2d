@@ -9,6 +9,51 @@ use gpui_kit::{
 use zipzi_editor_core::{CommandId, PanelKind, ToolId, WorkspaceKind};
 
 #[gpui_kit::test]
+fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut TestAppContext) {
+    let _setup = setup(cx);
+    let (window, editor) = cx.update(|cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .set_workspace(WorkspaceKind::Animation)
+            .unwrap();
+        gpui_kit::open_window(
+            crate::workspace::title_bar::window_options(),
+            cx,
+            |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let view = editor.read(cx);
+        assert_eq!(view.editor.workspace(), WorkspaceKind::Animation);
+        let dock = view.dock.as_ref().unwrap();
+        assert!(
+            dock.viewport_surfaces()
+                .all(|surface| surface.read(cx).brush_bar_id().is_none())
+        );
+        let animation = dock.active_viewport().clone();
+
+        editor.update(cx, |view, cx| {
+            view.switch_workspace(WorkspaceKind::Modeling, window, cx);
+        });
+        let modeling = editor
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .active_viewport()
+            .clone();
+        let bar = modeling.read(cx).brush_bar_id().unwrap();
+        editor.update(cx, |view, cx| {
+            view.switch_workspace(WorkspaceKind::Animation, window, cx);
+        });
+        assert_eq!(modeling.read(cx).brush_bar_id(), Some(bar));
+        assert!(animation.read(cx).brush_bar_id().is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppContext) {
     use crate::EditorView;
     use gpui_kit::{Bounds, WindowBounds, WindowOptions, size};

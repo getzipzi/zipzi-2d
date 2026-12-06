@@ -134,7 +134,7 @@ struct ModelingState {
         std::time::Instant,
     )>,
     brush_frame_pending: bool,
-    brush_bar: Entity<brush_bar::BrushSelectionBar>,
+    brush_bar: Option<Entity<brush_bar::BrushSelectionBar>>,
 }
 
 #[derive(Default)]
@@ -164,12 +164,7 @@ impl ViewportSurface {
                     mesh_input: Default::default(),
                     brush_tick: None,
                     brush_frame_pending: false,
-                    brush_bar: brush_bar::BrushSelectionBar::new(
-                        owner.clone(),
-                        viewport,
-                        window,
-                        cx,
-                    ),
+                    brush_bar: None,
                 }),
                 zipzi_editor_core::ViewportKind::Animation => {
                     SurfaceMode::Animation(AnimationState::default())
@@ -293,6 +288,11 @@ impl ViewportSurface {
             SurfaceMode::Modeling(state) => Some(state),
             SurfaceMode::Animation(_) => None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn brush_bar_id(&self) -> Option<EntityId> {
+        self.modeling()?.brush_bar.as_ref().map(Entity::entity_id)
     }
 
     fn cursor_preview_button(&self) -> Option<MouseButton> {

@@ -247,6 +247,10 @@ impl DockWorkspace {
     }
 
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
+        if self.workspace == WorkspaceKind::Modeling {
+            self.active_viewport()
+                .update(cx, |surface, cx| surface.prepare_brush_bar(window, cx));
+        }
         let saved = if let Some(layout) = self.layouts.get(&self.workspace) {
             Some(layout.clone())
         } else {

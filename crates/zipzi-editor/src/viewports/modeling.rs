@@ -38,6 +38,7 @@ impl ModelingViewport {
             surface,
         })
     }
+
     pub(super) fn content(
         owner: &EditorView,
         viewport: zipzi_editor_core::ViewportId,
@@ -140,6 +141,18 @@ enum ModelingRefresh {
 }
 
 impl ViewportSurface {
+    pub(crate) fn prepare_brush_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let owner = self.owner.clone();
+        let viewport = self.viewport;
+        let state = self.modeling_mut().expect("Modeling viewport");
+        if state.brush_bar.is_none() {
+            state.brush_bar = Some(brush_bar::BrushSelectionBar::new(
+                owner, viewport, window, cx,
+            ));
+            cx.notify();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn mesh_input_pending(&self) -> bool {
         self.modeling()
@@ -409,14 +422,11 @@ impl ViewportSurface {
                                     && Some(selected) != previous.as_ref()
                             })
                     });
-                    if owner.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights {
-                        App::notify(
-                            cx,
-                            self.modeling()
-                                .expect("Modeling input")
-                                .brush_bar
-                                .entity_id(),
-                        );
+                    if owner.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
+                        && let Some(bar) =
+                            self.modeling().and_then(|state| state.brush_bar.as_ref())
+                    {
+                        App::notify(cx, bar.entity_id());
                     }
                     let refresh = if !update.model_changed
                         && ((moving && owner.editor.bone_chain_active_for(binding))

@@ -72,7 +72,8 @@ pub(super) fn render_secondary(
     ) {
         return canvas
             .modeling()
-            .map(|state| state.brush_bar.clone().into_any_element())
+            .and_then(|state| state.brush_bar.clone())
+            .map(|bar| bar.into_any_element())
             .unwrap_or_else(|| div().into_any_element());
     }
     div().into_any_element()
