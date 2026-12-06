@@ -268,7 +268,10 @@ impl EditorView {
                 | CommandId::PaletteMoveTo => {
                     self.handle_palette_command(command, window, cx);
                 }
-                id if id.business_creation_kind().is_some() => {
+                id @ (CommandId::CreatePhysicsGroup
+                | CommandId::CreatePoseGroup
+                | CommandId::CreatePoseEntry
+                | CommandId::CreatePoseLink) => {
                     if let Some(context) = crate::authoring::AuthoringContext::capture(&self.editor)
                     {
                         let kind = id.business_creation_kind().unwrap();
@@ -296,16 +299,43 @@ impl EditorView {
                     self.handle_parameter_command(command, window, cx);
                 }
                 CommandId::DeleteObject => self.handle_object_deletion_command(command, window, cx),
-                id if id.scene_creation_type().is_some() => {
+                CommandId::CreatePart
+                | CommandId::CreateMesh
+                | CommandId::CreateDeformationMesh
+                | CommandId::CreateBoneTreeMesh
+                | CommandId::CreateWarp
+                | CommandId::CreateDeformationWarp
+                | CommandId::CreateRotation
+                | CommandId::CreateDeformationRotation
+                | CommandId::CreateBone
+                | CommandId::CreateSlot
+                | CommandId::CreateSkin
+                | CommandId::CreatePlaceholder
+                | CommandId::CreateOffscreen => {
                     self.handle_scene_creation_command(command, window, cx)
                 }
-                id if zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace())
-                    .is_some() =>
-                {
-                    let kind =
-                        zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace())
-                            .unwrap();
-                    if let Some(dock) = &mut self.dock {
+                id @ (CommandId::PartsTree
+                | CommandId::DrawOrder
+                | CommandId::Deformers
+                | CommandId::BoneTree
+                | CommandId::Skins
+                | CommandId::Constraints
+                | CommandId::Properties
+                | CommandId::Relations
+                | CommandId::Parameters
+                | CommandId::Keyforms
+                | CommandId::BlendShapes
+                | CommandId::Glue
+                | CommandId::Pose
+                | CommandId::Resources
+                | CommandId::Motions
+                | CommandId::AnimationTimeline
+                | CommandId::Expressions
+                | CommandId::Physics) => {
+                    if let (Some(kind), Some(dock)) = (
+                        zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace()),
+                        &mut self.dock,
+                    ) {
                         dock.toggle(kind, window, cx);
                     }
                     cx.notify();
@@ -326,7 +356,65 @@ impl EditorView {
                     Err(e) => self.set_edit_error(e.to_string(), cx),
                 },
                 CommandId::ShowShortcuts => keybindings::show(window, cx),
-                _ => {}
+                id @ (CommandId::PlayPause
+                | CommandId::RewindAnimation
+                | CommandId::ClearExpression
+                | CommandId::ResetAnimation
+                | CommandId::TimelineDelete
+                | CommandId::TimelineCopy
+                | CommandId::TimelinePaste
+                | CommandId::TimelinePreviousFrame
+                | CommandId::TimelineNextFrame
+                | CommandId::TimelinePreviousKey
+                | CommandId::TimelineNextKey
+                | CommandId::TimelineStart
+                | CommandId::TimelineEnd
+                | CommandId::New
+                | CommandId::Previous
+                | CommandId::Next
+                | CommandId::Undo
+                | CommandId::Redo
+                | CommandId::Deselect
+                | CommandId::SelectAll
+                | CommandId::CommitProperty
+                | CommandId::CancelProperty
+                | CommandId::ZoomIn
+                | CommandId::IncreaseDrawOrder
+                | CommandId::DecreaseDrawOrder
+                | CommandId::IncreaseDrawOrderLarge
+                | CommandId::DecreaseDrawOrderLarge
+                | CommandId::ZoomOut
+                | CommandId::ResetView
+                | CommandId::FitView
+                | CommandId::ToggleViewportIsolation
+                | CommandId::SelectTool
+                | CommandId::LassoTool
+                | CommandId::BrushSelectTool
+                | CommandId::DrawBoneChain
+                | CommandId::ManualLasso
+                | CommandId::ManualPadSource
+                | CommandId::ManualSelect
+                | CommandId::ManualCreate
+                | CommandId::ManualDelete
+                | CommandId::ManualReconnect
+                | CommandId::ManualRemoveSelection
+                | CommandId::ManualSourceView
+                | CommandId::BoneWeightsTool
+                | CommandId::GlueTool
+                | CommandId::GlueStitch
+                | CommandId::GlueEditStitches
+                | CommandId::GlueFinish
+                | CommandId::GlueWeights
+                | CommandId::GlueInsertPoint
+                | CommandId::GlueBind
+                | CommandId::GlueUnbind
+                | CommandId::HandTool
+                | CommandId::ToggleDeformers
+                | CommandId::ToggleBones
+                | CommandId::ToggleAncestorDeformers
+                | CommandId::CancelGesture) => {
+                    self.set_edit_error(format!("Command {id:?} belongs to Editor Core"), cx);
+                }
             },
             Err(e) => {
                 self.set_edit_error(e.to_string(), cx);

@@ -3,7 +3,7 @@ use crate::scene::{MAX_ZOOM, MIN_ZOOM};
 use crate::{DocumentId, Editor, EditorCommand};
 use anyhow::{Result, ensure};
 mod catalog;
-pub use catalog::{COMMANDS, CommandId, CommandScope, CommandSpec};
+pub use catalog::{COMMANDS, CommandId, CommandScope, CommandSpec, CommandTargetKind};
 mod stitches;
 mod timeline;
 
@@ -89,25 +89,17 @@ pub enum CommandEffect {
 }
 impl Editor {
     pub fn command(&self, id: CommandId) -> Command {
-        let target = match id.spec().scope {
-            CommandScope::Window
-                if !matches!(id, CommandId::Save | CommandId::SaveAs | CommandId::Close) =>
-            {
-                CommandTarget::Window
-            }
-            CommandScope::Window
-            | CommandScope::Document
-            | CommandScope::Property
-            | CommandScope::Palette
-            | CommandScope::Objects => self
+        let target = match id.spec().target {
+            CommandTargetKind::Window => CommandTarget::Window,
+            CommandTargetKind::Document | CommandTargetKind::Objects => self
                 .active_id()
                 .map(CommandTarget::Document)
                 .unwrap_or(CommandTarget::Unavailable),
-            CommandScope::Viewport => self
+            CommandTargetKind::Viewport => self
                 .primary_viewport_binding()
                 .map(CommandTarget::Viewport)
                 .unwrap_or(CommandTarget::Unavailable),
-            CommandScope::Timeline => self
+            CommandTargetKind::Timeline => self
                 .timeline_command_target()
                 .map(CommandTarget::Timeline)
                 .unwrap_or(CommandTarget::Unavailable),
@@ -176,40 +168,22 @@ impl Editor {
         }
     }
     fn command_target_valid(&self, command: Command) -> bool {
-        match (command.id.spec().scope, command.target) {
-            (CommandScope::Objects, CommandTarget::Hierarchy { document, .. }) => {
+        match (command.id.spec().target, command.target) {
+            (CommandTargetKind::Objects, CommandTarget::Hierarchy { document, .. }) => {
                 self.active_id() == Some(document)
             }
-            (CommandScope::Objects, CommandTarget::Viewport(binding)) => {
-                self.viewport_binding_valid(binding)
-            }
-            (CommandScope::Viewport, CommandTarget::Viewport(binding)) => {
-                self.viewport_binding_valid(binding)
-            }
-            (CommandScope::Timeline, CommandTarget::Timeline(target)) => {
+            (
+                CommandTargetKind::Objects | CommandTargetKind::Viewport,
+                CommandTarget::Viewport(binding),
+            ) => self.viewport_binding_valid(binding),
+            (CommandTargetKind::Timeline, CommandTarget::Timeline(target)) => {
                 self.timeline_command_target_valid(target)
             }
-            (CommandScope::Viewport | CommandScope::Timeline, _) => false,
-            (_, CommandTarget::Window) => {
-                command.id.spec().scope == CommandScope::Window
-                    && !matches!(
-                        command.id,
-                        CommandId::Save | CommandId::SaveAs | CommandId::Close
-                    )
-            }
-            (scope, CommandTarget::Document(document)) => {
-                self.active_id() == Some(document)
-                    && (matches!(
-                        scope,
-                        CommandScope::Document
-                            | CommandScope::Property
-                            | CommandScope::Palette
-                            | CommandScope::Objects
-                    ) || matches!(
-                        command.id,
-                        CommandId::Save | CommandId::SaveAs | CommandId::Close
-                    ))
-            }
+            (CommandTargetKind::Window, CommandTarget::Window) => true,
+            (
+                CommandTargetKind::Document | CommandTargetKind::Objects,
+                CommandTarget::Document(document),
+            ) => self.active_id() == Some(document),
             _ => false,
         }
     }
@@ -297,23 +271,7 @@ impl Editor {
             ToggleAncestorDeformers => self.deformer_visibility().ancestors,
             _ => false,
         };
-        let disabled_reason = if self.command_enabled(command, authoring_available) {
-            None
-        } else if command.id.spec().scope != CommandScope::Window
-            && (command.document().is_none() || command.document() != self.active_id())
-        {
-            Some(CommandDisabledReason::InvalidDocument)
-        } else if self.exiting() {
-            Some(CommandDisabledReason::Closing)
-        } else if self.is_busy() {
-            Some(CommandDisabledReason::Busy)
-        } else if !self.command_target_valid(command) {
-            Some(CommandDisabledReason::InvalidTarget)
-        } else if command.id == GlueStitch && !self.glue_stitch_selection_valid() {
-            Some(CommandDisabledReason::RequiresTwoMeshes)
-        } else {
-            Some(CommandDisabledReason::UnavailableInContext)
-        };
+        let disabled_reason = self.command_enabled(command, authoring_available).err();
         CommandState {
             enabled: disabled_reason.is_none(),
             checked,
@@ -321,32 +279,42 @@ impl Editor {
         }
     }
     pub fn command_available(&self, command: Command) -> bool {
-        self.command_state(command).enabled
+        self.command_enabled(command, || {
+            self.authoring_command_capability(command.id)
+                .is_ok_and(|state| state == zipzi_contract::authoring::CapabilityState::Available)
+        })
+        .is_ok()
     }
+
     fn command_enabled(
         &self,
         command: Command,
         authoring_available: impl FnOnce() -> bool,
-    ) -> bool {
+    ) -> std::result::Result<(), CommandDisabledReason> {
         use CommandId::*;
-        if !self.command_target_valid(command) {
-            return false;
+
+        let valid_target = self.command_target_valid(command);
+        let disabled = || {
+            if command.id.spec().target != CommandTargetKind::Window
+                && (command.document().is_none() || command.document() != self.active_id())
+            {
+                CommandDisabledReason::InvalidDocument
+            } else if self.exiting() {
+                CommandDisabledReason::Closing
+            } else if self.is_busy() {
+                CommandDisabledReason::Busy
+            } else if !valid_target {
+                CommandDisabledReason::InvalidTarget
+            } else if command.id == GlueStitch && !self.glue_stitch_selection_valid() {
+                CommandDisabledReason::RequiresTwoMeshes
+            } else {
+                CommandDisabledReason::UnavailableInContext
+            }
+        };
+        if !valid_target {
+            return Err(disabled());
         }
-        if crate::PANELS
-            .iter()
-            .any(|spec| spec.command == Some(command.id))
-        {
-            return !self.exiting()
-                && crate::PanelKind::for_command(command.id, self.workspace()).is_some();
-        }
-        let target = command.document().is_some() && self.command_target_valid(command);
-        if matches!(
-            command.id.spec().scope,
-            CommandScope::Viewport | CommandScope::Timeline
-        ) && !target
-        {
-            return false;
-        }
+        let target = command.document().is_some();
         let modeling = match command.target {
             CommandTarget::Viewport(binding) => {
                 binding.kind == crate::ViewportKind::Modeling
@@ -354,29 +322,56 @@ impl Editor {
             }
             _ => self.editing_context() == Some(crate::EditingContext::Modeling),
         };
-        let creation_in_modeling = command.id.scene_creation_type().is_some();
-        if creation_in_modeling || command.id.business_creation_kind().is_some() {
-            return modeling == creation_in_modeling
-                && target
-                && !self.is_busy()
-                && !self.exiting()
-                && authoring_available();
-        }
-
-        let view = match command.target {
+        let view = || match command.target {
             CommandTarget::Viewport(binding) => self.viewport_view(binding).unwrap_or_default(),
             _ => self.view(),
         };
-        let metrics = match command.target {
+        let metrics = || match command.target {
             CommandTarget::Viewport(binding) => {
                 self.viewport_metrics(binding.viewport).unwrap_or_default()
             }
             _ => self.canvas_metrics(),
         };
-        if command.id.spec().scope == CommandScope::Timeline {
-            return target && self.timeline_command_enabled(command.id);
-        }
-        match command.id {
+        let enabled = match command.id {
+            PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
+            | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
+            | Motions | AnimationTimeline | Expressions | Physics => {
+                !self.exiting()
+                    && crate::PanelKind::for_command(command.id, self.workspace()).is_some()
+            }
+            TimelineDelete
+            | TimelineCopy
+            | TimelinePaste
+            | TimelinePreviousFrame
+            | TimelineNextFrame
+            | TimelinePreviousKey
+            | TimelineNextKey
+            | TimelineStart
+            | TimelineEnd => target && self.timeline_command_enabled(command.id),
+            CreatePart
+            | CreateMesh
+            | CreateDeformationMesh
+            | CreateBoneTreeMesh
+            | CreateWarp
+            | CreateDeformationWarp
+            | CreateRotation
+            | CreateDeformationRotation
+            | CreateBone
+            | CreateSlot
+            | CreateSkin
+            | CreatePlaceholder
+            | CreateOffscreen
+            | CreatePhysicsGroup
+            | CreatePoseGroup
+            | CreatePoseEntry
+            | CreatePoseLink => {
+                let creation_in_modeling = command.id.scene_creation_type().is_some();
+                modeling == creation_in_modeling
+                    && target
+                    && !self.is_busy()
+                    && !self.exiting()
+                    && authoring_available()
+            }
             ModelingWorkspace | AnimationWorkspace => !self.exiting(),
             PlayPause => {
                 !modeling
@@ -547,7 +542,11 @@ impl Editor {
                     && !self.gesture_active()
                     && self.document().is_some_and(|d| d.has_pending_edit())
             }
-            id if let Some(step) = id.draw_order_step() => {
+            id @ (IncreaseDrawOrder
+            | DecreaseDrawOrder
+            | IncreaseDrawOrderLarge
+            | DecreaseDrawOrderLarge) => {
+                let step = id.draw_order_step().expect("draw order command");
                 modeling
                     && target
                     && self
@@ -555,10 +554,12 @@ impl Editor {
                         .and_then(|p| p.next(step))
                         .is_some()
             }
-            ZoomIn => target && !self.is_busy() && !self.gesture_active() && view.zoom < MAX_ZOOM,
-            ZoomOut => target && !self.is_busy() && !self.gesture_active() && view.zoom > MIN_ZOOM,
+            ZoomIn => target && !self.is_busy() && !self.gesture_active() && view().zoom < MAX_ZOOM,
+            ZoomOut => {
+                target && !self.is_busy() && !self.gesture_active() && view().zoom > MIN_ZOOM
+            }
             ResetView => target && !self.is_busy() && !self.gesture_active(),
-            FitView => target && !self.is_busy() && !self.gesture_active() && metrics.visible(),
+            FitView => target && !self.is_busy() && !self.gesture_active() && metrics().visible(),
             ToggleViewportIsolation => {
                 modeling
                     && !self.is_busy()
@@ -573,8 +574,11 @@ impl Editor {
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
             HandTool => modeling && target && !self.is_busy(),
-            _ => modeling && target && !self.is_busy(),
-        }
+            SelectTool | ToggleDeformers | ToggleBones | ToggleAncestorDeformers => {
+                modeling && target && !self.is_busy()
+            }
+        };
+        enabled.then_some(()).ok_or_else(disabled)
     }
     pub fn dispatch(&mut self, command: Command) -> Result<CommandEffect> {
         ensure!(
@@ -588,7 +592,15 @@ impl Editor {
             _ => None,
         };
         match command.id {
-            id if id.spec().scope == CommandScope::Timeline => {
+            id @ (TimelineDelete
+            | TimelineCopy
+            | TimelinePaste
+            | TimelinePreviousFrame
+            | TimelineNextFrame
+            | TimelinePreviousKey
+            | TimelineNextKey
+            | TimelineStart
+            | TimelineEnd) => {
                 self.dispatch_timeline_command(command.document().unwrap(), id)?;
             }
             PlayPause => self.toggle_animation()?,
@@ -641,7 +653,11 @@ impl Editor {
             CancelProperty => {
                 self.execute_for(command.document().unwrap(), EditorCommand::CancelEdit)?
             }
-            id if let Some(step) = id.draw_order_step() => {
+            id @ (IncreaseDrawOrder
+            | DecreaseDrawOrder
+            | IncreaseDrawOrderLarge
+            | DecreaseDrawOrderLarge) => {
+                let step = id.draw_order_step().expect("draw order command");
                 if let Some(nudge) = self.begin_draw_order_nudge(step)? {
                     self.finish_property_edit(&nudge.token)?;
                 }
@@ -804,7 +820,76 @@ impl Editor {
                     self.exit_manual_mesh();
                 }
             }
-            _ => return Ok(CommandEffect::Host(command)),
+            ModelingWorkspace
+            | AnimationWorkspace
+            | AnimationTimeline
+            | Open
+            | ImportModel3
+            | Settings
+            | ImportSpine
+            | ImportPsd
+            | ImportCubism
+            | ExportRuntime
+            | ExportSpine
+            | ExportCubism
+            | ExportPsd
+            | Save
+            | SaveAs
+            | Close
+            | Quit
+            | PaletteMoveUp
+            | PaletteMoveDown
+            | PaletteMoveTo
+            | CreatePart
+            | CreatePhysicsGroup
+            | CreatePoseGroup
+            | CreatePoseEntry
+            | CreatePoseLink
+            | CreateMotion
+            | CreateMotionGroup
+            | CreateExpression
+            | CreateExpressionEntry
+            | CreateMesh
+            | CreateWarp
+            | CreateRotation
+            | CreateBone
+            | CreateSlot
+            | CreateSkin
+            | CreatePlaceholder
+            | CreateOffscreen
+            | CreateBoneTreeMesh
+            | CreateDeformationMesh
+            | CreateDeformationWarp
+            | CreateDeformationRotation
+            | CreateParameter
+            | EditParameter
+            | DeleteParameter
+            | CreateParameterGroup
+            | EditParameterGroup
+            | DeleteParameterGroup
+            | GenerateMesh
+            | PartsTree
+            | BoneTree
+            | Deformers
+            | Parameters
+            | Properties
+            | DrawOrder
+            | Relations
+            | Keyforms
+            | BlendShapes
+            | Skins
+            | Constraints
+            | Glue
+            | Motions
+            | Expressions
+            | Physics
+            | Pose
+            | Resources
+            | ResetLayout
+            | ApplyLive2dLayout
+            | ApplySpineLayout
+            | ResetShortcuts
+            | ShowShortcuts => return Ok(CommandEffect::Host(command)),
         }
         Ok(CommandEffect::Done)
     }

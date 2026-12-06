@@ -1,266 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum CommandId {
-    #[serde(rename = "workspace.modeling")]
-    ModelingWorkspace,
-    #[serde(rename = "workspace.animation")]
-    AnimationWorkspace,
-    #[serde(rename = "animation.play-pause")]
-    PlayPause,
-    #[serde(rename = "animation.rewind")]
-    RewindAnimation,
-    #[serde(rename = "animation.clear-expression")]
-    ClearExpression,
-    #[serde(rename = "animation.reset")]
-    ResetAnimation,
-    #[serde(rename = "panel.animation-timeline")]
-    AnimationTimeline,
-    #[serde(rename = "timeline.delete")]
-    TimelineDelete,
-    #[serde(rename = "timeline.copy")]
-    TimelineCopy,
-    #[serde(rename = "timeline.paste")]
-    TimelinePaste,
-    #[serde(rename = "timeline.previous-frame")]
-    TimelinePreviousFrame,
-    #[serde(rename = "timeline.next-frame")]
-    TimelineNextFrame,
-    #[serde(rename = "timeline.previous-key")]
-    TimelinePreviousKey,
-    #[serde(rename = "timeline.next-key")]
-    TimelineNextKey,
-    #[serde(rename = "timeline.start")]
-    TimelineStart,
-    #[serde(rename = "timeline.end")]
-    TimelineEnd,
-    #[serde(rename = "file.new")]
-    New,
-    #[serde(rename = "file.open")]
-    Open,
-    #[serde(rename = "file.import-model3")]
-    ImportModel3,
-    #[serde(rename = "file.import-psd")]
-    ImportPsd,
-    #[serde(rename = "file.import-spine", alias = "ImportSpine")]
-    ImportSpine,
-    #[serde(rename = "file.import-cubism")]
-    ImportCubism,
-    #[serde(rename = "file.export-runtime")]
-    ExportRuntime,
-    #[serde(rename = "file.export-cubism")]
-    ExportCubism,
-    #[serde(rename = "file.export-spine", alias = "ExportSpine")]
-    ExportSpine,
-    #[serde(rename = "file.export-psd")]
-    ExportPsd,
-    #[serde(rename = "file.save")]
-    Save,
-    #[serde(rename = "file.save-as")]
-    SaveAs,
-    #[serde(rename = "document.close")]
-    Close,
-    #[serde(rename = "workspace.settings")]
-    Settings,
-    #[serde(rename = "workspace.quit")]
-    Quit,
-    #[serde(rename = "document.previous")]
-    Previous,
-    #[serde(rename = "document.next")]
-    Next,
-    #[serde(rename = "edit.undo")]
-    Undo,
-    #[serde(rename = "edit.redo")]
-    Redo,
-    #[serde(rename = "edit.delete-object")]
-    DeleteObject,
-    #[serde(rename = "edit.deselect")]
-    Deselect,
-    #[serde(rename = "edit.select-all")]
-    SelectAll,
-    #[serde(rename = "palette.move-to")]
-    PaletteMoveTo,
-    #[serde(rename = "palette.move-up")]
-    PaletteMoveUp,
-    #[serde(rename = "palette.move-down")]
-    PaletteMoveDown,
-    #[serde(rename = "scene.create-part")]
-    CreatePart,
-    #[serde(rename = "physics-group.create")]
-    CreatePhysicsGroup,
-    #[serde(rename = "pose-group.create")]
-    CreatePoseGroup,
-    #[serde(rename = "pose-entry.create")]
-    CreatePoseEntry,
-    #[serde(rename = "pose-link.create")]
-    CreatePoseLink,
-    #[serde(rename = "motion.create")]
-    CreateMotion,
-    #[serde(rename = "motion-group.create")]
-    CreateMotionGroup,
-    #[serde(rename = "expression.create")]
-    CreateExpression,
-    #[serde(rename = "expression-entry.create")]
-    CreateExpressionEntry,
-    #[serde(rename = "scene.create-mesh")]
-    CreateMesh,
-    #[serde(rename = "scene.create-warp")]
-    CreateWarp,
-    #[serde(rename = "scene.create-rotation")]
-    CreateRotation,
-    #[serde(rename = "scene.create-bone")]
-    CreateBone,
-    #[serde(rename = "scene.create-slot")]
-    CreateSlot,
-    #[serde(rename = "scene.create-skin")]
-    CreateSkin,
-    #[serde(rename = "scene.create-placeholder")]
-    CreatePlaceholder,
-    #[serde(rename = "scene.create-offscreen")]
-    CreateOffscreen,
-    #[serde(rename = "skeleton.create-mesh")]
-    CreateBoneTreeMesh,
-    #[serde(rename = "deformation.create-mesh")]
-    CreateDeformationMesh,
-    #[serde(rename = "deformation.create-warp")]
-    CreateDeformationWarp,
-    #[serde(rename = "deformation.create-rotation")]
-    CreateDeformationRotation,
-    #[serde(rename = "parameter.create")]
-    CreateParameter,
-    #[serde(rename = "parameter.edit")]
-    EditParameter,
-    #[serde(rename = "parameter.delete")]
-    DeleteParameter,
-    #[serde(rename = "parameter-group.create")]
-    CreateParameterGroup,
-    #[serde(rename = "parameter-group.edit")]
-    EditParameterGroup,
-    #[serde(rename = "parameter-group.delete")]
-    DeleteParameterGroup,
-    #[serde(rename = "property.commit")]
-    CommitProperty,
-    #[serde(rename = "property.cancel")]
-    CancelProperty,
-    #[serde(rename = "draw-order.increase")]
-    IncreaseDrawOrder,
-    #[serde(rename = "draw-order.decrease")]
-    DecreaseDrawOrder,
-    #[serde(rename = "draw-order.increase-large")]
-    IncreaseDrawOrderLarge,
-    #[serde(rename = "draw-order.decrease-large")]
-    DecreaseDrawOrderLarge,
-    #[serde(rename = "view.zoom-in")]
-    ZoomIn,
-    #[serde(rename = "view.zoom-out")]
-    ZoomOut,
-    #[serde(rename = "view.reset")]
-    ResetView,
-    #[serde(rename = "view.fit")]
-    FitView,
-    #[serde(rename = "view.isolate-selection")]
-    ToggleViewportIsolation,
-    #[serde(rename = "tool.select")]
-    SelectTool,
-    #[serde(rename = "tool.lasso")]
-    LassoTool,
-    #[serde(rename = "tool.brush-select")]
-    BrushSelectTool,
-    #[serde(rename = "tool.draw-bone-chain")]
-    DrawBoneChain,
-    #[serde(rename = "tool.hand")]
-    HandTool,
-    #[serde(rename = "tool.bone-weights")]
-    BoneWeightsTool,
-    #[serde(rename = "tool.glue")]
-    GlueTool,
-    #[serde(rename = "tool.glue-stitch")]
-    GlueStitch,
-    #[serde(rename = "tool.glue-edit-stitches")]
-    GlueEditStitches,
-    #[serde(rename = "tool.glue-finish")]
-    GlueFinish,
-    #[serde(rename = "tool.glue-weights")]
-    GlueWeights,
-    #[serde(rename = "tool.glue-insert-point")]
-    GlueInsertPoint,
-    #[serde(rename = "tool.glue-bind")]
-    GlueBind,
-    #[serde(rename = "tool.glue-unbind")]
-    GlueUnbind,
-    #[serde(rename = "tool.generate-mesh")]
-    GenerateMesh,
-    #[serde(rename = "tool.manual-mesh")]
-    ManualMesh,
-    #[serde(rename = "tool.manual-select")]
-    ManualSelect,
-    #[serde(rename = "tool.manual-lasso")]
-    ManualLasso,
-    #[serde(rename = "tool.manual-create")]
-    ManualCreate,
-    #[serde(rename = "tool.manual-delete")]
-    ManualDelete,
-    #[serde(rename = "tool.manual-reconnect")]
-    ManualReconnect,
-    #[serde(rename = "tool.manual-remove-selection")]
-    ManualRemoveSelection,
-    #[serde(rename = "tool.manual-source-view")]
-    ManualSourceView,
-    #[serde(rename = "tool.manual-pad-source")]
-    ManualPadSource,
-    #[serde(rename = "view.deformers")]
-    ToggleDeformers,
-    #[serde(rename = "view.bones")]
-    ToggleBones,
-    #[serde(rename = "view.ancestor-deformers")]
-    ToggleAncestorDeformers,
-    #[serde(rename = "tool.cancel")]
-    CancelGesture,
-    #[serde(rename = "panel.parts-tree", alias = "panel.layers")]
-    PartsTree,
-    #[serde(rename = "panel.bone-tree")]
-    BoneTree,
-    #[serde(rename = "panel.deformers")]
-    Deformers,
-    #[serde(rename = "panel.parameters")]
-    Parameters,
-    #[serde(rename = "panel.draw-order")]
-    DrawOrder,
-    #[serde(rename = "panel.relations")]
-    Relations,
-    #[serde(rename = "panel.keyforms")]
-    Keyforms,
-    #[serde(rename = "panel.blend-shapes")]
-    BlendShapes,
-    #[serde(rename = "panel.skins")]
-    Skins,
-    #[serde(rename = "panel.constraints")]
-    Constraints,
-    #[serde(rename = "panel.glue")]
-    Glue,
-    #[serde(rename = "panel.motions")]
-    Motions,
-    #[serde(rename = "panel.expressions")]
-    Expressions,
-    #[serde(rename = "panel.physics")]
-    Physics,
-    #[serde(rename = "panel.pose")]
-    Pose,
-    #[serde(rename = "panel.resources")]
-    Resources,
-    #[serde(rename = "panel.properties")]
-    Properties,
-    #[serde(rename = "layout.reset")]
-    ResetLayout,
-    #[serde(rename = "layout.apply-live2d")]
-    ApplyLive2dLayout,
-    #[serde(rename = "layout.apply-spine")]
-    ApplySpineLayout,
-    #[serde(rename = "shortcuts.reset")]
-    ResetShortcuts,
-    #[serde(rename = "shortcuts.show")]
-    ShowShortcuts,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandScope {
     Window,
@@ -287,20 +26,70 @@ impl CommandScope {
     }
 }
 
+/// Where a dispatched command binds, independent of shortcut conflict scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandTargetKind {
+    Window,
+    Document,
+    Viewport,
+    Timeline,
+    Objects,
+}
+
 #[derive(Clone, Copy)]
 pub struct CommandSpec {
     pub id: CommandId,
     pub label: &'static str,
     pub scope: CommandScope,
+    pub target: CommandTargetKind,
     pub repeat: bool,
     pub keys: &'static [&'static str],
 }
-macro_rules! specs { ($(($id:ident,$label:literal,$scope:ident,$repeat:literal,[$($key:literal),*])),* $(,)?) => {
-    pub const COMMANDS: &[CommandSpec] = &[$(CommandSpec { id: CommandId::$id, label:$label, scope:CommandScope::$scope, repeat:$repeat, keys:&[$($key),*] }),*];
-}; }
+macro_rules! target_kind {
+    ($scope:ident, $target:ident) => {
+        CommandTargetKind::$target
+    };
+    (Property) => {
+        CommandTargetKind::Document
+    };
+    (Palette) => {
+        CommandTargetKind::Document
+    };
+    ($scope:ident) => {
+        CommandTargetKind::$scope
+    };
+}
+
+macro_rules! specs {
+    ($(
+        $(#[$attribute:meta])*
+        ($id:ident, $label:literal, $scope:ident $(=> $target:ident)?,
+            $repeat:literal, [$($key:literal),*])
+    ),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum CommandId {
+            $($(#[$attribute])* $id,)*
+        }
+
+        pub const COMMANDS: &[CommandSpec] = &[$(
+            CommandSpec {
+                id: CommandId::$id,
+                label: $label,
+                scope: CommandScope::$scope,
+                target: target_kind!($scope $(, $target)?),
+                repeat: $repeat,
+                keys: &[$($key),*],
+            },
+        )*];
+    };
+}
+
 specs![
+    #[serde(rename = "workspace.modeling")]
     (ModelingWorkspace, "workspace.modeling", Window, false, []),
+    #[serde(rename = "workspace.animation")]
     (AnimationWorkspace, "workspace.animation", Window, false, []),
+    #[serde(rename = "animation.play-pause")]
     (
         PlayPause,
         "workspace.play_pause",
@@ -308,7 +97,9 @@ specs![
         false,
         ["space"]
     ),
+    #[serde(rename = "animation.rewind")]
     (RewindAnimation, "workspace.rewind", Document, false, []),
+    #[serde(rename = "animation.clear-expression")]
     (
         ClearExpression,
         "workspace.clear_expression",
@@ -316,6 +107,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "animation.reset")]
     (
         ResetAnimation,
         "workspace.reset_preview",
@@ -323,7 +115,9 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "panel.animation-timeline")]
     (AnimationTimeline, "timeline.title", Window, false, []),
+    #[serde(rename = "timeline.delete")]
     (
         TimelineDelete,
         "timeline.delete",
@@ -331,6 +125,7 @@ specs![
         false,
         ["backspace", "delete"]
     ),
+    #[serde(rename = "timeline.copy")]
     (
         TimelineCopy,
         "timeline.copy",
@@ -338,6 +133,7 @@ specs![
         false,
         ["secondary-c"]
     ),
+    #[serde(rename = "timeline.paste")]
     (
         TimelinePaste,
         "timeline.paste",
@@ -345,6 +141,7 @@ specs![
         false,
         ["secondary-v"]
     ),
+    #[serde(rename = "timeline.previous-frame")]
     (
         TimelinePreviousFrame,
         "timeline.previous_frame",
@@ -352,6 +149,7 @@ specs![
         true,
         ["left"]
     ),
+    #[serde(rename = "timeline.next-frame")]
     (
         TimelineNextFrame,
         "timeline.next_frame",
@@ -359,6 +157,7 @@ specs![
         true,
         ["right"]
     ),
+    #[serde(rename = "timeline.previous-key")]
     (
         TimelinePreviousKey,
         "timeline.previous_key",
@@ -366,6 +165,7 @@ specs![
         true,
         ["secondary-left"]
     ),
+    #[serde(rename = "timeline.next-key")]
     (
         TimelineNextKey,
         "timeline.next_key",
@@ -373,6 +173,7 @@ specs![
         true,
         ["secondary-right"]
     ),
+    #[serde(rename = "timeline.start")]
     (
         TimelineStart,
         "timeline.jump_start",
@@ -380,6 +181,7 @@ specs![
         false,
         ["shift-left"]
     ),
+    #[serde(rename = "timeline.end")]
     (
         TimelineEnd,
         "timeline.jump_end",
@@ -387,21 +189,37 @@ specs![
         false,
         ["shift-right"]
     ),
+    #[serde(rename = "file.new")]
     (New, "menu.new", Window, false, ["secondary-n"]),
+    #[serde(rename = "file.open")]
     (Open, "menu.open", Window, false, ["secondary-o"]),
+    #[serde(rename = "file.import-model3")]
     (ImportModel3, "menu.import_model3", Window, false, []),
+    #[serde(rename = "workspace.settings")]
     (Settings, "settings.title", Window, false, []),
+    #[serde(rename = "file.import-spine", alias = "ImportSpine")]
     (ImportSpine, "menu.import_spine", Window, false, []),
+    #[serde(rename = "file.import-psd")]
     (ImportPsd, "menu.import_psd", Window, false, []),
+    #[serde(rename = "file.import-cubism")]
     (ImportCubism, "menu.import_cubism", Window, false, []),
+    #[serde(rename = "file.export-runtime")]
     (ExportRuntime, "menu.export_runtime", Document, false, []),
+    #[serde(rename = "file.export-spine", alias = "ExportSpine")]
     (ExportSpine, "menu.export_spine", Document, false, []),
+    #[serde(rename = "file.export-cubism")]
     (ExportCubism, "menu.export_cubism", Document, false, []),
+    #[serde(rename = "file.export-psd")]
     (ExportPsd, "menu.export_psd", Document, false, []),
-    (Save, "menu.save", Window, false, ["secondary-s"]),
-    (SaveAs, "menu.save_as", Window, false, ["secondary-shift-s"]),
-    (Close, "menu.close_document", Window, false, ["secondary-w"]),
+    #[serde(rename = "file.save")]
+    (Save, "menu.save", Window => Document, false, ["secondary-s"]),
+    #[serde(rename = "file.save-as")]
+    (SaveAs, "menu.save_as", Window => Document, false, ["secondary-shift-s"]),
+    #[serde(rename = "document.close")]
+    (Close, "menu.close_document", Window => Document, false, ["secondary-w"]),
+    #[serde(rename = "workspace.quit")]
     (Quit, "app.quit", Window, false, ["secondary-q"]),
+    #[serde(rename = "document.previous")]
     (
         Previous,
         "menu.previous_document",
@@ -409,9 +227,13 @@ specs![
         false,
         ["ctrl-shift-tab"]
     ),
+    #[serde(rename = "document.next")]
     (Next, "menu.next_document", Window, false, ["ctrl-tab"]),
+    #[serde(rename = "edit.undo")]
     (Undo, "menu.undo", Document, false, ["secondary-z"]),
+    #[serde(rename = "edit.redo")]
     (Redo, "menu.redo", Document, false, ["secondary-shift-z"]),
+    #[serde(rename = "edit.delete-object")]
     (
         DeleteObject,
         "authoring.delete_object",
@@ -419,7 +241,9 @@ specs![
         false,
         ["backspace", "delete"]
     ),
+    #[serde(rename = "edit.deselect")]
     (Deselect, "menu.deselect", Document, false, ["secondary-d"]),
+    #[serde(rename = "edit.select-all")]
     (
         SelectAll,
         "menu.select_all",
@@ -427,6 +251,7 @@ specs![
         false,
         ["secondary-a"]
     ),
+    #[serde(rename = "palette.move-up")]
     (
         PaletteMoveUp,
         "authoring.move_up",
@@ -434,6 +259,7 @@ specs![
         true,
         ["alt-up"]
     ),
+    #[serde(rename = "palette.move-down")]
     (
         PaletteMoveDown,
         "authoring.move_down",
@@ -441,9 +267,13 @@ specs![
         true,
         ["alt-down"]
     ),
+    #[serde(rename = "palette.move-to")]
     (PaletteMoveTo, "authoring.move_to", Palette, false, []),
+    #[serde(rename = "scene.create-part")]
     (CreatePart, "authoring.new_part", Document, false, []),
+    #[serde(rename = "physics-group.create")]
     (CreatePhysicsGroup, "physics.add_group", Document, false, []),
+    #[serde(rename = "pose-group.create")]
     (
         CreatePoseGroup,
         "authoring.new_pose_group",
@@ -451,6 +281,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "pose-entry.create")]
     (
         CreatePoseEntry,
         "authoring.new_pose_entry",
@@ -458,6 +289,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "pose-link.create")]
     (
         CreatePoseLink,
         "authoring.new_pose_link",
@@ -465,7 +297,9 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "motion.create")]
     (CreateMotion, "timeline.new_motion", Document, false, []),
+    #[serde(rename = "motion-group.create")]
     (
         CreateMotionGroup,
         "authoring.new_motion_group",
@@ -473,6 +307,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "expression.create")]
     (
         CreateExpression,
         "authoring.new_expression",
@@ -480,6 +315,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "expression-entry.create")]
     (
         CreateExpressionEntry,
         "authoring.new_expression_entry",
@@ -487,8 +323,11 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "scene.create-mesh")]
     (CreateMesh, "authoring.new_mesh", Document, false, []),
+    #[serde(rename = "scene.create-warp")]
     (CreateWarp, "authoring.new_warp", Document, false, []),
+    #[serde(rename = "scene.create-rotation")]
     (
         CreateRotation,
         "authoring.new_rotation",
@@ -496,9 +335,13 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "scene.create-bone")]
     (CreateBone, "authoring.new_bone", Document, false, []),
+    #[serde(rename = "scene.create-slot")]
     (CreateSlot, "authoring.new_slot", Document, false, []),
+    #[serde(rename = "scene.create-skin")]
     (CreateSkin, "authoring.new_skin", Document, false, []),
+    #[serde(rename = "scene.create-placeholder")]
     (
         CreatePlaceholder,
         "authoring.new_placeholder",
@@ -506,6 +349,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "scene.create-offscreen")]
     (
         CreateOffscreen,
         "authoring.new_offscreen",
@@ -513,6 +357,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "skeleton.create-mesh")]
     (
         CreateBoneTreeMesh,
         "authoring.new_bone_tree_mesh",
@@ -520,6 +365,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "deformation.create-mesh")]
     (
         CreateDeformationMesh,
         "authoring.new_deformation_mesh",
@@ -527,6 +373,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "deformation.create-warp")]
     (
         CreateDeformationWarp,
         "authoring.new_deformation_warp",
@@ -534,6 +381,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "deformation.create-rotation")]
     (
         CreateDeformationRotation,
         "authoring.new_deformation_rotation",
@@ -541,9 +389,13 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "parameter.create")]
     (CreateParameter, "parameter.new", Document, false, []),
+    #[serde(rename = "parameter.edit")]
     (EditParameter, "parameter.edit", Document, false, []),
+    #[serde(rename = "parameter.delete")]
     (DeleteParameter, "parameter.delete", Document, false, []),
+    #[serde(rename = "parameter-group.create")]
     (
         CreateParameterGroup,
         "parameter.new_group",
@@ -551,6 +403,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "parameter-group.edit")]
     (
         EditParameterGroup,
         "parameter.edit_group",
@@ -558,6 +411,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "parameter-group.delete")]
     (
         DeleteParameterGroup,
         "parameter.delete_group",
@@ -565,6 +419,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "property.commit")]
     (
         CommitProperty,
         "menu.commit_property",
@@ -572,6 +427,7 @@ specs![
         false,
         ["enter"]
     ),
+    #[serde(rename = "property.cancel")]
     (
         CancelProperty,
         "menu.cancel_property",
@@ -579,6 +435,7 @@ specs![
         false,
         ["escape"]
     ),
+    #[serde(rename = "view.zoom-in")]
     (
         ZoomIn,
         "menu.zoom_in",
@@ -586,6 +443,7 @@ specs![
         true,
         ["secondary-=", "secondary-+"]
     ),
+    #[serde(rename = "draw-order.increase")]
     (
         IncreaseDrawOrder,
         "menu.increase_draw_order",
@@ -593,6 +451,7 @@ specs![
         true,
         ["="]
     ),
+    #[serde(rename = "draw-order.decrease")]
     (
         DecreaseDrawOrder,
         "menu.decrease_draw_order",
@@ -600,6 +459,7 @@ specs![
         true,
         ["-"]
     ),
+    #[serde(rename = "draw-order.increase-large")]
     (
         IncreaseDrawOrderLarge,
         "menu.increase_draw_order_large",
@@ -607,6 +467,7 @@ specs![
         true,
         ["shift-="]
     ),
+    #[serde(rename = "draw-order.decrease-large")]
     (
         DecreaseDrawOrderLarge,
         "menu.decrease_draw_order_large",
@@ -614,7 +475,9 @@ specs![
         true,
         ["shift--"]
     ),
+    #[serde(rename = "view.zoom-out")]
     (ZoomOut, "menu.zoom_out", Viewport, true, ["secondary--"]),
+    #[serde(rename = "view.reset")]
     (
         ResetView,
         "menu.reset_view",
@@ -622,7 +485,9 @@ specs![
         false,
         ["secondary-0"]
     ),
+    #[serde(rename = "view.fit")]
     (FitView, "menu.fit_view", Viewport, false, []),
+    #[serde(rename = "view.isolate-selection")]
     (
         ToggleViewportIsolation,
         "dock.isolate_selection",
@@ -630,8 +495,11 @@ specs![
         false,
         ["/"]
     ),
+    #[serde(rename = "tool.select")]
     (SelectTool, "editor.tool_select", Viewport, false, ["v"]),
+    #[serde(rename = "tool.lasso")]
     (LassoTool, "editor.tool_lasso", Viewport, false, ["l"]),
+    #[serde(rename = "tool.brush-select")]
     (
         BrushSelectTool,
         "editor.tool_brush_select",
@@ -639,7 +507,9 @@ specs![
         false,
         ["b"]
     ),
+    #[serde(rename = "tool.draw-bone-chain")]
     (DrawBoneChain, "editor.draw_bone_chain", Viewport, false, []),
+    #[serde(rename = "tool.generate-mesh")]
     (
         GenerateMesh,
         "editor.tool_generate_mesh",
@@ -647,8 +517,11 @@ specs![
         false,
         ["shift-m"]
     ),
+    #[serde(rename = "tool.manual-mesh")]
     (ManualMesh, "editor.tool_manual_mesh", Viewport, false, []),
+    #[serde(rename = "tool.manual-lasso")]
     (ManualLasso, "editor.tool_manual_lasso", Viewport, false, []),
+    #[serde(rename = "tool.manual-pad-source")]
     (
         ManualPadSource,
         "editor.tool_manual_pad_source",
@@ -656,6 +529,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-select")]
     (
         ManualSelect,
         "editor.tool_manual_select",
@@ -663,6 +537,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-create")]
     (
         ManualCreate,
         "editor.tool_manual_create",
@@ -670,6 +545,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-delete")]
     (
         ManualDelete,
         "editor.tool_manual_delete",
@@ -677,6 +553,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-reconnect")]
     (
         ManualReconnect,
         "editor.tool_manual_reconnect",
@@ -684,6 +561,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-remove-selection")]
     (
         ManualRemoveSelection,
         "editor.tool_manual_remove_selection",
@@ -691,6 +569,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.manual-source-view")]
     (
         ManualSourceView,
         "editor.tool_manual_source_view",
@@ -698,6 +577,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.bone-weights")]
     (
         BoneWeightsTool,
         "editor.tool_bone_weights",
@@ -705,8 +585,11 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.glue")]
     (GlueTool, "editor.tool_glue", Viewport, false, ["g"]),
+    #[serde(rename = "tool.glue-stitch")]
     (GlueStitch, "editor.glue_stitch", Viewport, false, []),
+    #[serde(rename = "tool.glue-edit-stitches")]
     (
         GlueEditStitches,
         "editor.glue_edit_points",
@@ -714,8 +597,11 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.glue-finish")]
     (GlueFinish, "editor.glue_done", Viewport, false, []),
+    #[serde(rename = "tool.glue-weights")]
     (GlueWeights, "editor.glue_weights_tab", Viewport, false, []),
+    #[serde(rename = "tool.glue-insert-point")]
     (
         GlueInsertPoint,
         "editor.glue_insert_point",
@@ -723,9 +609,13 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.glue-bind")]
     (GlueBind, "editor.glue_bind", Viewport, false, []),
+    #[serde(rename = "tool.glue-unbind")]
     (GlueUnbind, "editor.glue_unbind", Viewport, false, []),
+    #[serde(rename = "tool.hand")]
     (HandTool, "editor.tool_hand", Viewport, false, ["h"]),
+    #[serde(rename = "view.deformers")]
     (
         ToggleDeformers,
         "editor.show_deformers",
@@ -733,6 +623,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "view.bones")]
     (
         ToggleBones,
         "editor.show_bone_controls",
@@ -740,6 +631,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "view.ancestor-deformers")]
     (
         ToggleAncestorDeformers,
         "editor.show_ancestor_deformers",
@@ -747,6 +639,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "tool.cancel")]
     (
         CancelGesture,
         "menu.cancel_gesture",
@@ -754,24 +647,43 @@ specs![
         false,
         ["escape"]
     ),
+    #[serde(rename = "panel.parts-tree", alias = "panel.layers")]
     (PartsTree, "editor.part_tree", Window, false, []),
+    #[serde(rename = "panel.bone-tree")]
     (BoneTree, "editor.bone_tree", Window, false, []),
+    #[serde(rename = "panel.deformers")]
     (Deformers, "editor.deformer_tree", Window, false, []),
+    #[serde(rename = "panel.parameters")]
     (Parameters, "editor.parameters", Window, false, []),
+    #[serde(rename = "panel.properties")]
     (Properties, "editor.properties", Window, false, []),
+    #[serde(rename = "panel.draw-order")]
     (DrawOrder, "editor.draw_order", Window, false, []),
+    #[serde(rename = "panel.relations")]
     (Relations, "editor.relations", Window, false, []),
+    #[serde(rename = "panel.keyforms")]
     (Keyforms, "editor.keyforms", Window, false, []),
+    #[serde(rename = "panel.blend-shapes")]
     (BlendShapes, "editor.blend_shapes", Window, false, []),
+    #[serde(rename = "panel.skins")]
     (Skins, "skeletal.skins", Window, false, []),
+    #[serde(rename = "panel.constraints")]
     (Constraints, "skeletal.constraints", Window, false, []),
+    #[serde(rename = "panel.glue")]
     (Glue, "editor.glue", Window, false, []),
+    #[serde(rename = "panel.motions")]
     (Motions, "editor.motions", Window, false, []),
+    #[serde(rename = "panel.expressions")]
     (Expressions, "editor.expressions", Window, false, []),
+    #[serde(rename = "panel.physics")]
     (Physics, "editor.physics", Window, false, []),
+    #[serde(rename = "panel.pose")]
     (Pose, "editor.pose", Window, false, []),
+    #[serde(rename = "panel.resources")]
     (Resources, "editor.resources", Window, false, []),
+    #[serde(rename = "layout.reset")]
     (ResetLayout, "menu.reset_layout", Window, false, []),
+    #[serde(rename = "layout.apply-live2d")]
     (
         ApplyLive2dLayout,
         "menu.apply_live2d_layout",
@@ -779,6 +691,7 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "layout.apply-spine")]
     (
         ApplySpineLayout,
         "menu.apply_spine_layout",
@@ -786,7 +699,9 @@ specs![
         false,
         []
     ),
+    #[serde(rename = "shortcuts.reset")]
     (ResetShortcuts, "menu.reset_shortcuts", Window, false, []),
+    #[serde(rename = "shortcuts.show")]
     (ShowShortcuts, "menu.shortcuts", Window, false, []),
 ];
 impl CommandId {
@@ -838,6 +753,23 @@ impl CommandId {
         )
     }
     pub fn spec(self) -> &'static CommandSpec {
-        COMMANDS.iter().find(|s| s.id == self).unwrap()
+        &COMMANDS[self as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn specs_follow_command_discriminants() {
+        for (ordinal, spec) in COMMANDS.iter().enumerate() {
+            assert_eq!(spec.id as usize, ordinal);
+            assert_eq!(spec.id.spec().id, spec.id);
+        }
+        for id in [CommandId::Save, CommandId::SaveAs, CommandId::Close] {
+            assert_eq!(id.spec().scope, CommandScope::Window);
+            assert_eq!(id.spec().target, CommandTargetKind::Document);
+        }
     }
 }

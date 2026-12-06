@@ -130,7 +130,7 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 
 ### 4. 穷举化 `CommandId` 并把 `benchmark` 与历史 A/B 慢路径移出生产构建
 
-原生菜单和快捷键的 `CreateBoneTreeMesh` 已共用创建命令分类与能力判断。Spine 导入、导出的快捷键配置支持规范的序列化名称和旧名称。命令表和生产基准隔离待实施。
+原生菜单和快捷键的 `CreateBoneTreeMesh` 已共用创建命令分类与能力判断。Spine 导入、导出的快捷键配置支持规范的序列化名称和旧名称。命令枚举从规格表生成，按位置直接查表。分发目标独立于快捷键冲突域，可用性和两端分发均穷举命令。基准隔离的原生报告待验收。
 
 129 个变体的 `CommandId` 目前存在多处结构性盲区：[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L838) 的 `spec()` 每次调用 O(129) 线性扫描 `COMMANDS`；[commands.rs](../../crates/zipzi-editor-core/src/commands.rs#L326) 的 `command_enabled`、`dispatch` 以及 UI 侧 [commands.rs](../../crates/zipzi-editor/src/commands.rs#L302) 均以 `_ =>` 通配符兜底。这已导致真实 Bug：`CommandId::CreateBoneTreeMesh` 已定义在 [catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L120) 并挂入原生菜单 [menus.rs](../../crates/zipzi-editor/src/menus.rs#L461)，但在 `command_enabled`（绕过 `authoring_available()` 与 `exiting()`）和 UI host `dispatch`（静默 no-op）中均被漏写；`ImportSpine` 与 `ExportSpine` 漏写 `#[serde(rename = "file.*")]`（[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L45)）。`Save`/`SaveAs`/`Close` 标为 `CommandScope::Window` 却在 3 处被特判覆盖为文档目标。
 
