@@ -89,7 +89,7 @@ buffer for every painted path. The existing borrowed `Path::scale` remains
 available; coordinates, content masks, color, bounds and snapping are unchanged.
 No raw pointer casts or unsafe allocation conversion are used.
 
-The Editor's `mesh_edges::tests::owned_path_scaling_reuses_vertices_and_preserves_geometry`
+The Editor's `canvas_overlay::strokes::tests::owned_path_scaling_reuses_vertices_and_preserves_geometry`
 checks buffer identity/capacity and exact equality against borrowed scaling at
 fractional and integer DPI factors, including large buffers and empty paths.
 Keep this regression when upgrading Rust or GPUI because allocation reuse is a
