@@ -6,7 +6,6 @@ mod legend;
 mod locate;
 mod management;
 mod selection;
-mod summary;
 mod sync;
 mod view;
 use keyform_glyph::KeyformGlyph;
@@ -37,15 +36,16 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 use gpui_kit::{prelude::*, *};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use zipzi_editor_core::{DocumentId, EditorCommand, ObjectRef, ParameterValue, ParameterVisual};
 
 // Group headers and parameter rows share the uniform list's measured height.
 const PARAMETER_ROW_HEIGHT: f32 = group_header::GROUP_ROW_HEIGHT;
 // All numeric fields cover their complete range over the same drag distance.
 const PARAMETER_SLIDE_DISTANCE_PX: f64 = 400.;
-// Keep the binding summary available while temporarily hiding it from the panel.
-const SHOW_BINDING_SUMMARY: bool = false;
 
 struct ParameterRow {
     parameter: ParameterValue,
@@ -163,7 +163,7 @@ pub struct ParametersPanel {
     collapsed_groups: HashSet<Option<String>>,
     layout: ParameterLayout,
     links: Vec<(String, String)>,
-    visible_rows: Vec<ListRow>,
+    visible_rows: Arc<[ListRow]>,
     navigation: ParameterNavigation,
     navigation_focused: bool,
     _focus_events: Vec<Subscription>,
@@ -230,7 +230,7 @@ impl ParametersPanel {
                 collapsed_groups: HashSet::new(),
                 layout: ParameterLayout::default(),
                 links: Vec::new(),
-                visible_rows: Vec::new(),
+                visible_rows: Arc::from([]),
                 navigation: ParameterNavigation::default(),
                 navigation_focused: false,
                 rows: Vec::new(),
@@ -679,9 +679,9 @@ impl ParametersPanel {
                 .collect()
         });
         self.visible_rows =
-            grouping::visible_rows(&self.layout, &self.collapsed_groups, related.as_ref());
+            grouping::visible_rows(&self.layout, &self.collapsed_groups, related.as_ref()).into();
         self.reconcile_navigation(cx);
-        for row in &self.visible_rows {
+        for row in self.visible_rows.iter() {
             if let ListRow::Parameter { index, depth } = row {
                 let view = &self.rows[*index].view;
                 if view.read(cx).depth != *depth {
@@ -869,30 +869,7 @@ impl Render for ParametersPanel {
                 .map(zipzi_editor_core::Document::skeletal_document)
         });
         let default_color = crate::theme::ObjectColorKind::ParameterGroup.preference(cx);
-        // The list's prepaint callback only needs these immutable descriptions.
-        // Updating ParametersPanel there falsely writes its retained dependencies.
-        let entries: Vec<_> = self
-            .visible_rows
-            .iter()
-            .map(|entry| match entry.clone() {
-                ListRow::Parameter { index, .. } => {
-                    ParameterListEntry::Row(self.rows[index].view.clone())
-                }
-                ListRow::Group {
-                    id, name, depth, ..
-                } => {
-                    let color = id.as_deref().and_then(|id| {
-                        document
-                            .as_ref()
-                            .and_then(|doc| doc.editor_state().get(id).display_color)
-                            .or(default_color)
-                    });
-                    ParameterListEntry::Group(
-                        self.group_header(id, name, depth, color, disabled, cx),
-                    )
-                }
-            })
-            .collect();
+        let rows = self.visible_rows.clone();
         let theme = cx.theme().clone();
 
         sorting::panel_actions(div().id("parameters-panel"), &self.sorting)
@@ -954,9 +931,6 @@ impl Render for ParametersPanel {
                 .absolute()
                 .size_full(),
             )
-            .when(SHOW_BINDING_SUMMARY, |panel| {
-                panel.child(self.binding_summary(cx))
-            })
             .child(if row_count == 0 {
                 div()
                     .p_3()
@@ -972,16 +946,38 @@ impl Render for ParametersPanel {
                 // A drag repaints this panel; keep work proportional to visible rows.
                 sorting::scroll_area(
                     uniform_list("parameters-scroll-area", row_count, move |range, _, cx| {
+                        let state = panel.read(cx);
+                        let weak = panel.downgrade();
+                        let height = crate::ui::compact::scaled(PARAMETER_ROW_HEIGHT, cx);
                         range
-                            .map(|index| match entries[index].clone() {
-                                ParameterListEntry::Row(view) => view
-                                    .cached(
-                                        StyleRefinement::default().w_full().h(
-                                            crate::ui::compact::scaled(PARAMETER_ROW_HEIGHT, cx),
-                                        ),
-                                    )
+                            .map(|index| match &rows[index] {
+                                ListRow::Parameter { index, .. } => state.rows[*index]
+                                    .view
+                                    .clone()
+                                    .cached(StyleRefinement::default().w_full().h(height))
                                     .into_any_element(),
-                                ParameterListEntry::Group(header) => header.into_any_element(),
+                                ListRow::Group {
+                                    id, name, depth, ..
+                                } => {
+                                    let color = id.as_deref().and_then(|id| {
+                                        document
+                                            .as_ref()
+                                            .and_then(|doc| {
+                                                doc.editor_state().get(id).display_color
+                                            })
+                                            .or(default_color)
+                                    });
+                                    state
+                                        .group_header(
+                                            id.clone(),
+                                            name.clone(),
+                                            *depth,
+                                            color,
+                                            disabled,
+                                            weak.clone(),
+                                        )
+                                        .into_any_element()
+                                }
                             })
                             .collect()
                     }),
@@ -1037,10 +1033,4 @@ mod tests {
             );
         }
     }
-}
-
-#[derive(Clone)]
-enum ParameterListEntry {
-    Row(Entity<ParameterRowView>),
-    Group(headers::ParameterGroupHeader),
 }

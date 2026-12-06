@@ -180,6 +180,8 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 ### 6. 让 `ParametersPanel` 真正按可见行虚拟化
 
+参数列表以共享切片持有布局，只为 `uniform_list` 请求的范围组装参数行和组标题。已删除停用的绑定摘要。59 项参数相关 Headless UI 测试通过，包含 128 行滚动回归。控件仍随模型同步创建，可见区按需创建由下一批处理。
+
 `uniform_list` 按屏幕范围绘制行，但首次同步一个文档时，`sync_with_editor` 遍历全部参数，`create_row` 为每个参数创建 `SliderState`、`InputState`、`SlideNumberInput`（内部再建 `FocusHandle` + 4 订阅）和 `ParameterRowView`，并持有 3 份面板事件订阅（120 参数即约 **480 个实体、1,100 个订阅**）。同时每行都订阅 `self.sorting`（[sync.rs](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L273)），排序悬停广播全部 N 行；每次 `render()` 为全量可见行重新组装 `Vec<ParameterListEntry>`（[parameters.rs](../../crates/zipzi-editor/src/panels/parameters.rs#L872)）；Animation 模式下 [sync.rs](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L176) 在 `render()` 中遍历全部 N 行；Core 侧 [projection.rs](../../crates/zipzi-editor-core/src/document/projection.rs#L303) 的 `parameter_visuals_for_targets` 每次无缓存全量扫描全部绑定；[parameters.rs](../../crates/zipzi-editor/src/panels/parameters.rs#L48) 还保留了永久关闭的 `SHOW_BINDING_SUMMARY`（`summary.rs` 145 行）。[整表同步与控件创建](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L130) · [拖拽与联动](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L151) · [128 行滚动用例](../../crates/zipzi-editor/headless_tests/parameters.rs#L1054)
 
 **改造步骤。**
@@ -422,6 +424,8 @@ SDK 的几何查询和空间查询各维护一份 `resolve_mesh_ids_from`。两�
 **验收。** 重叠 Mesh/Part、嵌套 Part、空 Part、缺失 ID 和文档顺序分别对照。Observe 区分省略选区（全部）与显式空选区（零个），选一个 Mesh 时仅构造该 Mesh 的指标，连续检查质量结果、叠加像素和取消。记录单次请求解析次数。现有入口为 `cargo test --locked -p zipzi-sdk --lib spatial::tests::` 和 `cargo test --locked -p zipzi-observe --lib selections_union_meshes_and_nested_parts_and_validate_missing_ids`。[空间查询断言](../../crates/zipzi-sdk/src/spatial.rs#L546) · [Observe 选区断言](../../crates/zipzi-observe/src/topology.rs#L686)
 
 ### Runtime 多帧观察共用已准备的纹理
+
+批量和逐帧观察共用同一纹理准备入口。Runtime 每个任务只准备一次纹理，按帧验证来源和资源描述、生成摘要和 PNG。源 alpha 仅在覆盖报告需要时准备。Observe 41 项与 Runtime 6 项测试通过，覆盖原尺寸、预算缩图、一次准备计数、不同姿势的像素及取消后的预算释放。
 
 `request_observation` 已在任务外按冻结快照规划纹理，任务内也只建一个 GPU Observer。但采样循环每次把一帧装入 `vec![captured]`，用 `max_frames: 1` 进入批量捕获。该调用会核对计划、取资源、按需缩图或提取 alpha，并重新生成纹理报告。Observe 的多输入入口本已用 `Arc` 共享就绪纹理和报告。GPU 上传缓存与这些 CPU 准备步骤有各自的生命周期。[Runtime 逐帧调用](../../crates/zipzi-runtime/src/runtime/tasks.rs#L507) · [Observe 校验与准备](../../crates/zipzi-observe/src/lib.rs#L276) · [跨帧共享测试](../../crates/zipzi-observe/src/preparation/tests.rs#L105)
 

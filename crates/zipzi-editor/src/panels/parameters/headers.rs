@@ -97,7 +97,7 @@ impl ParametersPanel {
         depth: usize,
         color: Option<[u8; 3]>,
         disabled: bool,
-        cx: &Context<Self>,
+        panel: WeakEntity<Self>,
     ) -> ParameterGroupHeader {
         let cursor = id.as_ref().map_or(ParameterCursor::Ungrouped, |id| {
             ParameterCursor::Object(zipzi_editor_core::ObjectRef::new(
@@ -121,7 +121,7 @@ impl ParametersPanel {
             document_id: self.document_id,
             cursor,
             sorting: self.sorting.clone(),
-            panel: cx.weak_entity(),
+            panel,
         }
     }
 }
