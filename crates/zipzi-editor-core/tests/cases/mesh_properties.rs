@@ -326,10 +326,8 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
     let base = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
+        .object_details_json(&object)
         .unwrap()
-        .properties
         .clone();
     assert!(matches!(
         editor.document().unwrap().property_scope(&object),
@@ -404,10 +402,8 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties,
+                .object_details_json(&object)
+                .unwrap(),
             base
         );
         assert_eq!(

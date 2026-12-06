@@ -10,24 +10,6 @@ fn id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn assert_object_details_match_import_index(view: &zipzi_editor_core::DocumentView) {
-    for row in &view.object_index().objects {
-        if matches!(row.reference.kind, K::MotionKey | K::MotionTrack) {
-            continue;
-        }
-        assert_eq!(
-            view.object_details_json(&row.reference).unwrap(),
-            row.properties,
-            "{:?}",
-            row.reference,
-        );
-    }
-    assert!(
-        view.object_details_json(&ObjectRef::new(K::Mesh, id()))
-            .is_none()
-    );
-}
-
 #[test]
 fn parameter_focus_and_binding_navigation_preserve_target_and_preview() -> anyhow::Result<()> {
     let (mut doc, _assets) = support::sample_document_with_binding(true)?;
@@ -224,11 +206,13 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     let mut doc = Document::open(&saved.path)?;
     let view = doc.view();
     let index = view.object_index();
-    assert_object_details_match_import_index(&view);
     let summary = index.parameter(&p);
     let deformer = index.get(&ObjectRef::new(K::Deformer, &parent)).unwrap();
     // Inspector fields retain the actual empty name, while row labels can fall back to IDs.
-    assert_eq!(deformer.properties["name"].as_str(), Some(""));
+    assert_eq!(
+        view.object_details_json(&deformer.reference).unwrap()["name"].as_str(),
+        Some("")
+    );
     assert_eq!(summary.direct_count(&index), 1);
     assert_eq!(summary.indirect_count(), 2);
     assert_eq!(
@@ -596,7 +580,6 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     let mut doc = Document::open(&saved.path)?;
     let view = doc.view();
     let index = view.object_index();
-    assert_object_details_match_import_index(&view);
     let contains_edge = |source: ObjectRef, kind: R, target: ObjectRef| {
         index
             .outgoing(&source)
@@ -665,9 +648,21 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     assert!(unknown.diagnostic.is_some());
     for info in &index.objects {
         if zipzi_editor_core::editable_property(info.reference.kind, "name") {
-            assert!(info.properties["name"].is_string(), "{:?}", info.reference);
+            assert!(
+                view.object_details_json(&info.reference).unwrap()["name"].is_string(),
+                "{:?}",
+                info.reference
+            );
         }
     }
+    assert!(
+        view.object_details_json(&ObjectRef::new(K::Mesh, id()))
+            .is_none()
+    );
+    assert_eq!(
+        view.object_details_json(&unknown.reference).unwrap()["runtime_id"],
+        "UnknownParameter"
+    );
     doc.navigate(unknown.reference.clone())?;
     assert_eq!(doc.context().inspected.as_ref(), Some(&unknown.reference));
     let attachment = index

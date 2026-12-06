@@ -118,14 +118,8 @@ fn multi_selection_wraps_full_siblings_and_mesh_creation_uses_original_placement
         tree.iter()
             .any(|n| n.children.iter().any(|n| n.id == root.id) && n.reference().is_none())
     );
-    assert_eq!(
-        d.object_index().get(&root).unwrap().properties["part_id"],
-        ""
-    );
-    assert_eq!(
-        d.object_index().get(&root).unwrap().properties["deformer_id"],
-        ""
-    );
+    assert_eq!(d.object_details_json(&root).unwrap()["part_id"], "");
+    assert_eq!(d.object_details_json(&root).unwrap()["deformer_id"], "");
 }
 
 #[test]
@@ -141,12 +135,9 @@ fn mixed_organization_owners_do_not_change_the_shared_deformation_parent() {
         children(&d, true, &parent.id),
         [a.id, b.id, child.id.clone()]
     );
+    assert_eq!(d.object_details_json(&child).unwrap()["part_id"], "");
     assert_eq!(
-        d.object_index().get(&child).unwrap().properties["part_id"],
-        ""
-    );
-    assert_eq!(
-        d.object_index().get(&child).unwrap().properties["deformer_id"],
+        d.object_details_json(&child).unwrap()["deformer_id"],
         parent.id
     );
     let dir = tempfile::tempdir().unwrap();
@@ -211,18 +202,9 @@ fn selected_part_groups_its_members_without_changing_ownership_and_roundtrips() 
         let history = d.history_lengths();
         let group = create(&mut d, P::Organization, kind, &[part.clone(), a.clone()]);
         assert_eq!(children(&d, true, &group.id), [a.id.clone(), b.id.clone()]);
-        assert_eq!(
-            d.object_index().get(&a).unwrap().properties["part_id"],
-            part.id
-        );
-        assert_eq!(
-            d.object_index().get(&b).unwrap().properties["part_id"],
-            nested.id
-        );
-        assert_eq!(
-            d.object_index().get(&outside).unwrap().properties["deformer_id"],
-            ""
-        );
+        assert_eq!(d.object_details_json(&a).unwrap()["part_id"], part.id);
+        assert_eq!(d.object_details_json(&b).unwrap()["part_id"], nested.id);
+        assert_eq!(d.object_details_json(&outside).unwrap()["deformer_id"], "");
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         let after = d.deformer_tree();
         d.undo().unwrap();

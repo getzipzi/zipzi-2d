@@ -161,10 +161,8 @@ fn warp_resize_and_offscreen_content_use_one_history_step_each() -> anyhow::Resu
     d.execute_scene_content(&p)?;
     assert_eq!(d.history_lengths().0, before.0 + 1);
     assert_eq!(
-        d.object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &warp))
-            .unwrap()
-            .properties["warp"]["points"]
+        d.object_details_json(&ObjectRef::new(ObjectKind::Deformer, &warp))
+            .unwrap()["warp"]["points"]
             .as_array()
             .unwrap()
             .len(),
@@ -183,10 +181,8 @@ fn warp_resize_and_offscreen_content_use_one_history_step_each() -> anyhow::Resu
     d.undo()?;
     d.undo()?;
     assert_eq!(
-        d.object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &warp))
-            .unwrap()
-            .properties["warp"]["points"]
+        d.object_details_json(&ObjectRef::new(ObjectKind::Deformer, &warp))
+            .unwrap()["warp"]["points"]
             .as_array()
             .unwrap()
             .len(),

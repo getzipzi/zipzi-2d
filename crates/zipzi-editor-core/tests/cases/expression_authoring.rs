@@ -248,16 +248,18 @@ fn scalar_preview_commit_cancel_and_history_share_unrelated_index_rows() -> anyh
     let mut document = entry_document()?;
     let unrelated = ObjectRef::new(ObjectKind::Expression, B);
     let entry = ObjectRef::new(ObjectKind::ExpressionEntry, X);
-    let before = document.object_index();
+    let before_view = document.view();
+    let before = before_view.object_index();
     let token = entry_candidate(&mut document, 0.8)?;
     for expected in [0.8, 0.8, 0.0, 0.8] {
-        let after = document.object_index();
+        let after_view = document.view();
+        let after = after_view.object_index();
         assert!(std::ptr::eq(
             before.get(&unrelated).unwrap(),
             after.get(&unrelated).unwrap()
         ));
         assert_eq!(
-            after.get(&entry).unwrap().properties["value"],
+            after_view.object_details_json(&entry).unwrap()["value"],
             serde_json::json!(expected as f32)
         );
         if document.has_pending_edit() {
@@ -277,7 +279,7 @@ fn scalar_preview_commit_cancel_and_history_share_unrelated_index_rows() -> anyh
         after.get(&unrelated).unwrap()
     ));
     assert_eq!(
-        before.get(&entry).unwrap().properties["value"],
+        before_view.object_details_json(&entry).unwrap()["value"],
         serde_json::json!(0.0)
     );
     Ok(())

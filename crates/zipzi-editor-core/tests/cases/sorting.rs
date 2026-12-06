@@ -457,14 +457,9 @@ fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDi
 }
 
 fn stored_drawing_groups(document: &Document) -> serde_json::Value {
-    document
-        .object_index()
-        .objects
-        .iter()
-        .find(|object| object.reference.kind == ObjectKind::Document)
-        .unwrap()
-        .properties["draw_groups"]
-        .clone()
+    let view = document.view();
+    let object = ObjectRef::new(ObjectKind::Document, view.model().id());
+    view.object_details_json(&object).unwrap()["draw_groups"].clone()
 }
 
 fn parameterized_render_orders(

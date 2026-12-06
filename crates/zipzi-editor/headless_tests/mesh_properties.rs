@@ -225,6 +225,7 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../models/local/mao/runtime/mao_pro.model3.json");
     let (doc, _) = zipzi_editor_core::Document::import_model3(&path).unwrap();
+    let view = doc.view();
     let meshes: Vec<_> = ["ArtMesh135", "ArtMesh278"]
         .iter()
         .map(|runtime_id| {
@@ -232,9 +233,9 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
                 .layers()
                 .into_iter()
                 .find(|layer| {
-                    doc.object_index()
-                        .get(&ObjectRef::new(ObjectKind::Mesh, &layer.id))
-                        .is_some_and(|info| info.properties["runtime_id"] == *runtime_id)
+                    view.model()
+                        .mesh(&layer.id)
+                        .is_some_and(|mesh| mesh.runtime_id == *runtime_id)
                 })
                 .unwrap();
             ObjectRef::new(ObjectKind::Mesh, &layer.id)
@@ -246,9 +247,9 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
             doc.parameters()
                 .into_iter()
                 .find(|parameter| {
-                    doc.object_index()
-                        .get(&ObjectRef::new(ObjectKind::Parameter, &parameter.id))
-                        .is_some_and(|info| info.properties["runtime_id"] == *runtime_id)
+                    view.model()
+                        .parameter(&parameter.id)
+                        .is_some_and(|parameter| parameter.runtime_id == *runtime_id)
                 })
                 .unwrap()
                 .id
@@ -580,7 +581,7 @@ fn mesh_properties_keyform_hex_percent_and_stale_drafts(cx: &mut TestAppContext)
             PropertyValue::Color([128. / 255., 64. / 255., 32. / 255.])
         );
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties["appearance"]["opacity"],
+            doc.object_details_json(&object).unwrap()["appearance"]["opacity"],
             serde_json::json!(1.)
         );
     });

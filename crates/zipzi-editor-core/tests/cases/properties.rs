@@ -66,10 +66,9 @@ fn animation_motion_effect_properties_publish_groups_and_support_undo() -> anyho
             .is_err()
     );
     editor.commit_properties(context, object.clone(), update.clone())?;
-    let index = editor.document().unwrap().object_index();
-    let groups = index.get(&object).unwrap().properties["model_settings"]["groups"]
-        .as_array()
-        .unwrap();
+    let index_view = editor.document().unwrap().view();
+    let details = index_view.object_details_json(&object).unwrap();
+    let groups = details["model_settings"]["groups"].as_array().unwrap();
     assert_eq!(groups[0]["name"], "EyeBlink");
     assert_eq!(groups[0]["parameters"][0]["target"]["object_id"], eye);
     assert_eq!(groups[1]["name"], "LipSync");
@@ -108,7 +107,7 @@ fn mesh_properties_validate_preserve_payload_and_roundtrip() -> anyhow::Result<(
     let (mut doc, assets) = support::sample_document()?;
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let original = doc.property_values(&object)?;
-    let mut payload = doc.object_index().get(&object).unwrap().properties.clone();
+    let mut payload = doc.object_details_json(&object).unwrap().clone();
     assert_eq!(
         original[&schema::mesh::DRAW_ORDER.key],
         PropertyValue::OptionalFloat(None)
@@ -132,7 +131,7 @@ fn mesh_properties_validate_preserve_payload_and_roundtrip() -> anyhow::Result<(
     doc.set_object_properties(&object, &changes)?;
     payload["draw_order"] = serde_json::json!(-12.5);
     payload["appearance"]["opacity"] = serde_json::json!(0.35f32);
-    assert_eq!(doc.object_index().get(&object).unwrap().properties, payload);
+    assert_eq!(doc.object_details_json(&object).unwrap(), payload);
     let updated = doc.property_values(&object)?;
     for invalid in [-0.1, 1.1, f32::INFINITY, f32::NAN] {
         let rejected = patch(

@@ -1,6 +1,5 @@
-//! Object identities, panel payloads, and typed graph relationships.
+//! Object identities, presentation, and typed graph relationships.
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ObjectKind {
@@ -143,7 +142,6 @@ impl From<zipzi_sdk::dependencies::DependencyNode> for ObjectRef {
 pub struct ObjectInfo {
     pub reference: ObjectRef,
     pub name: String,
-    pub properties: Value,
     pub diagnostic: Option<String>,
     pub enabled: Option<bool>,
 }

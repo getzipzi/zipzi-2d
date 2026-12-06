@@ -228,10 +228,12 @@ fn property_groups_collapse_without_editing_the_document(cx: &mut TestAppContext
             .unwrap()
             .properties
             .clone();
-        let collapsed_rows = panel.read(cx).properties_cache_stats().1;
+        let (collapsed_builds, collapsed_rows) = panel.read(cx).properties_cache_stats();
+        assert_eq!(collapsed_builds, 0);
         window.click("property-group-$details", cx);
         window.render_frame(cx);
         let (builds, expanded_rows) = panel.read(cx).properties_cache_stats();
+        assert!(builds > collapsed_builds);
         assert!(expanded_rows > collapsed_rows);
         assert!(
             window

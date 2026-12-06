@@ -681,7 +681,7 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             assert_eq!(doc.context().inspected.as_ref(), Some(&bone));
-            doc.object_index().get(&bone).unwrap().properties["setup"]["rotation"]
+            doc.object_details_json(&bone).unwrap()["setup"]["rotation"]
                 .as_f64()
                 .unwrap()
         })

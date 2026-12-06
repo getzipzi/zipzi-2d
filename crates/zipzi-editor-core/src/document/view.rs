@@ -113,10 +113,11 @@ impl Document {
         // Timeline drafts modify one clip. Keep their index separate from
         // the published cache so cancel does not invalidate that cache.
         if base.model().content_id() != view.model().content_id()
-            && !base
-                .model()
-                .motion(motion)
-                .is_some_and(|old| Arc::make_mut(&mut index).refresh_motion_clip(view.model(), old))
+            && !base.model().motion(motion).is_some_and(|old| {
+                ObjectIndex::update_shared(&mut index, |index| {
+                    index.refresh_motion_clip(view.model(), old)
+                })
+            })
         {
             index = self
                 .projections
@@ -272,12 +273,9 @@ impl DocumentView {
             if Document::writes_only_editor_state(&receipt.writes) {
                 continue;
             }
-            if !super::authoring::refresh_index(
-                Arc::make_mut(&mut cached.index),
-                &receipt.writes,
-                &cached.model,
-                self.model(),
-            ) {
+            if !ObjectIndex::update_shared(&mut cached.index, |index| {
+                super::authoring::refresh_index(index, &receipt.writes, &cached.model, self.model())
+            }) {
                 return false;
             }
         }

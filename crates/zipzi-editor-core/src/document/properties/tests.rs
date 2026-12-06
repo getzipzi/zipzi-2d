@@ -45,7 +45,7 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
     let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     doc.set_object_property(&motion, "fade_in", serde_json::json!(0.5))?;
     let after_fade = doc.object_index();
-    assert_eq!(after_fade.get(&motion).unwrap().properties["fade_in"], 0.5);
+    assert_eq!(doc.object_details_json(&motion).unwrap()["fade_in"], 0.5);
     assert!(std::ptr::eq(
         baseline.get(&registration).unwrap(),
         after_fade.get(&registration).unwrap()
@@ -59,14 +59,18 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
     assert_eq!(doc.object_index().name(&registration), "Original");
     doc.undo()?;
     assert_eq!(
-        doc.object_index().get(&motion).unwrap().properties,
-        baseline.get(&motion).unwrap().properties
+        doc.object_details_json(&motion).unwrap(),
+        baseline_view.object_details_json(&motion).unwrap()
     );
     doc.redo()?;
     doc.redo()?;
-    let redone = doc.object_index();
+    let redone_view = doc.view();
+    let redone = redone_view.object_index();
     assert_eq!(redone.name(&registration), "Renamed");
-    assert_eq!(redone.get(&motion).unwrap().properties["fade_in"], 0.5);
+    assert_eq!(
+        redone_view.object_details_json(&motion).unwrap()["fade_in"],
+        0.5
+    );
     assert!(std::ptr::eq(
         baseline.get(&track).unwrap(),
         redone.get(&track).unwrap()
@@ -86,6 +90,7 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
     })?;
     doc.commit_timeline_draft(&mut draft)?;
     let updated = doc.object_index();
+    assert!(Arc::ptr_eq(&redone, &updated));
     assert!(std::ptr::eq(
         redone.get(&key).unwrap(),
         updated.get(&key).unwrap()
@@ -154,7 +159,8 @@ fn registration_fades_refresh_the_group_and_registration_in_place() -> Result<()
         })
     })?;
     doc.invalidate_projection(false);
-    let baseline = doc.object_index();
+    let baseline_view = doc.view();
+    let baseline = baseline_view.object_index();
     let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     let patch = |doc: &Document, value| -> Result<PropertyPatch> {
         Ok(PropertyPatch {
@@ -165,8 +171,9 @@ fn registration_fades_refresh_the_group_and_registration_in_place() -> Result<()
     let serial = doc.begin_property_edit(&registration, &patch(&doc, 0.25)?)?;
     for value in [0.25, 0.5] {
         doc.update_property_edit(&registration, serial, &patch(&doc, value)?)?;
+        assert!(Arc::ptr_eq(&baseline, &doc.object_index()));
         assert_eq!(
-            doc.object_index().get(&registration).unwrap().properties["fade_in"],
+            doc.object_details_json(&registration).unwrap()["fade_in"],
             value
         );
         assert_eq!(
@@ -174,32 +181,32 @@ fn registration_fades_refresh_the_group_and_registration_in_place() -> Result<()
             Some(value)
         );
         assert_eq!(
-            doc.object_index().get(&group).unwrap().properties["entries"][0]["fade_in"],
+            doc.object_details_json(&group).unwrap()["entries"][0]["fade_in"],
             value
         );
     }
     doc.finish_edit()?;
-    let committed = doc.object_index();
+    let committed_view = doc.view();
     assert_eq!(
-        committed.get(&registration).unwrap().properties["fade_in"],
+        committed_view.object_details_json(&registration).unwrap()["fade_in"],
         0.5
     );
     assert_eq!(
-        committed.get(&group).unwrap().properties["entries"][0]["fade_in"],
+        committed_view.object_details_json(&group).unwrap()["entries"][0]["fade_in"],
         0.5
     );
     doc.undo()?;
-    let restored = doc.object_index();
+    let restored_view = doc.view();
     for object in [&group, &registration] {
         assert_eq!(
-            restored.get(object).unwrap().properties,
-            baseline.get(object).unwrap().properties
+            restored_view.object_details_json(object).unwrap(),
+            baseline_view.object_details_json(object).unwrap()
         );
     }
     doc.redo()?;
-    let redone = doc.object_index();
+    let redone_view = doc.view();
     assert_eq!(
-        redone.get(&group).unwrap().properties["entries"][0]["fade_in"],
+        redone_view.object_details_json(&group).unwrap()["entries"][0]["fade_in"],
         0.5
     );
     assert_eq!(
@@ -245,19 +252,21 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
         changes: [(key, PropertyValue::Float(value))].into(),
     };
     let serial = doc.begin_property_edit(&object, &patch(0.2))?;
-    let snapshot = doc.object_index();
-    let old = snapshot.get(&object).unwrap().properties.clone();
+    let snapshot_view = doc.view();
+    let snapshot = snapshot_view.object_index();
+    let old = snapshot_view.object_details_json(&object).unwrap();
     let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     let topology = doc.canvas_topology();
     for value in [0.2, 0.4, 0.7] {
         doc.update_property_edit(&object, serial, &patch(value))?;
-        let index = doc.object_index();
+        let index_view = doc.view();
+        let index = index_view.object_index();
         assert_eq!(
             doc.projections.object_index_builds.load(Ordering::Relaxed),
             builds
         );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
-        assert_eq!(snapshot.get(&object).unwrap().properties, old);
+        assert_eq!(snapshot_view.object_details_json(&object).unwrap(), old);
         for info in snapshot
             .objects
             .iter()
@@ -267,14 +276,14 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
         }
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         assert_eq!(
-            index.get(&object).unwrap().properties,
-            rebuilt.get(&object).unwrap().properties
+            index_view.object_details_json(&object).unwrap(),
+            rebuilt.details_json(&doc.model(), &object).unwrap()
         );
         assert_eq!(doc.property_values(&object)?[&key], initial[&key]);
     }
     doc.cancel_edit();
     assert_eq!(doc.property_values(&object)?, initial);
-    assert_eq!(doc.object_index().get(&object).unwrap().properties, old);
+    assert_eq!(doc.object_details_json(&object).unwrap(), old);
     assert_eq!(
         doc.projections.object_index_builds.load(Ordering::Relaxed),
         builds
@@ -284,16 +293,13 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
         let serial = doc.begin_property_edit(&object, &patch)?;
         doc.update_property_edit(&object, serial, &patch)?;
         let other = ObjectRef::new(ObjectKind::PhysicsGroup, &other_id);
-        assert_eq!(
-            doc.object_index().get(&other).unwrap().properties["fps"],
-            60.
-        );
+        assert_eq!(doc.object_details_json(&other).unwrap()["fps"], 60.);
         if finish {
             doc.finish_edit()?;
         } else {
             doc.cancel_edit();
         }
-        let index = doc.object_index();
+        let index_view = doc.view();
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         for target in [
             &object,
@@ -301,11 +307,11 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
             &ObjectRef::new(ObjectKind::Physics, &asset_id),
         ] {
             assert_eq!(
-                index.get(target).unwrap().properties,
-                rebuilt.get(target).unwrap().properties
+                index_view.object_details_json(target).unwrap(),
+                rebuilt.details_json(&doc.model(), target).unwrap()
             );
         }
-        assert_eq!(snapshot.get(&object).unwrap().properties, old);
+        assert_eq!(snapshot_view.object_details_json(&object).unwrap(), old);
         assert_eq!(
             doc.projections.object_index_builds.load(Ordering::Relaxed),
             builds
@@ -314,23 +320,23 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
     }
     doc.set_object_properties(&object, &patch(0.3))?;
     let node = ObjectRef::new(ObjectKind::PhysicsNode, node_id);
-    let changed = doc.object_index();
+    let changed_view = doc.view();
     let rebuilt = crate::ObjectIndex::build(&doc.model());
     for target in [&object, &node] {
         assert_eq!(
-            changed.get(target).unwrap().properties,
-            rebuilt.get(target).unwrap().properties
+            changed_view.object_details_json(target).unwrap(),
+            rebuilt.details_json(&doc.model(), target).unwrap()
         );
     }
     doc.undo()?;
     assert_eq!(
-        doc.object_index().get(&node).unwrap().properties,
-        snapshot.get(&node).unwrap().properties
+        doc.object_details_json(&node).unwrap(),
+        snapshot_view.object_details_json(&node).unwrap()
     );
     doc.redo()?;
     assert_eq!(
-        doc.object_index().get(&node).unwrap().properties,
-        changed.get(&node).unwrap().properties
+        doc.object_details_json(&node).unwrap(),
+        changed_view.object_details_json(&node).unwrap()
     );
     assert_eq!(
         doc.projections.object_index_builds.load(Ordering::Relaxed),
@@ -401,8 +407,9 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     ));
     let retained = doc.session.read_snapshot();
     for preview in [false, true] {
-        let old = doc.object_index();
-        let old_payload = old.get(&object).unwrap().properties.clone();
+        let old_view = doc.view();
+        let old = old_view.object_index();
+        let old_payload = old_view.object_details_json(&object).unwrap();
         let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         let history = doc.session.history_lengths().0;
         #[cfg(feature = "bench-instrumentation")]
@@ -469,16 +476,17 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
                 .opacity,
             1.
         );
-        assert_eq!(old.get(&object).unwrap().properties, old_payload);
-        let index = doc.object_index();
+        assert_eq!(old_view.object_details_json(&object).unwrap(), old_payload);
+        let index_view = doc.view();
+        let index = index_view.object_index();
         assert_eq!(
             doc.projections.object_index_builds.load(Ordering::Relaxed),
             builds
         );
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         assert_eq!(
-            index.get(&object).unwrap().properties,
-            rebuilt.get(&object).unwrap().properties
+            index_view.object_details_json(&object).unwrap(),
+            rebuilt.details_json(&doc.model(), &object).unwrap()
         );
         assert_eq!(
             format!("{:?}", index.bindings),
@@ -545,8 +553,9 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
         ("enabled", serde_json::json!(false)),
         ("appearance.opacity", serde_json::json!(0.5)),
     ] {
-        let old = doc.object_index();
-        let old_payload = old.get(&object).unwrap().properties.clone();
+        let old_view = doc.view();
+        let old = old_view.object_index();
+        let old_payload = old_view.object_details_json(&object).unwrap();
         let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         let topology = doc.canvas_topology();
         #[cfg(feature = "bench-instrumentation")]
@@ -564,7 +573,7 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
             doc.projections.object_index_builds.load(Ordering::Relaxed),
             builds
         );
-        assert_eq!(old.get(&object).unwrap().properties, old_payload);
+        assert_eq!(old_view.object_details_json(&object).unwrap(), old_payload);
         // Only the edited record detaches; large descriptor payloads,
         // relation records, bindings and lookup paths stay shared.
         for info in old.objects.iter().filter(|info| info.reference != object) {
@@ -579,7 +588,10 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
         let expected = rebuilt.get(&object).unwrap();
         assert_eq!(actual.name, expected.name);
         assert_eq!(actual.enabled, expected.enabled);
-        assert_eq!(actual.properties, expected.properties);
+        assert_eq!(
+            doc.object_details_json(&object),
+            rebuilt.details_json(&doc.model(), &object)
+        );
         assert_eq!(index.draw_groups, rebuilt.draw_groups);
         assert_eq!(
             format!("{:?}", index.relations().collect::<Vec<_>>()),
@@ -589,23 +601,18 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
             Arc::ptr_eq(&topology, &doc.canvas_topology()),
             field != "name"
         );
-        let committed = actual.properties.clone();
+        let committed = doc.object_details_json(&object).unwrap();
         doc.undo()?;
-        assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            old_payload
-        );
+        assert_eq!(doc.object_details_json(&object).unwrap(), old_payload);
         doc.redo()?;
-        assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            committed
-        );
+        assert_eq!(doc.object_details_json(&object).unwrap(), committed);
     }
     // Mixed presentation and order edits update both projections.
-    let old_index = doc.object_index();
+    let old_index_view = doc.view();
+    let old_index = old_index_view.object_index();
     let old_topology = doc.canvas_topology();
     let old = old_index.get(&object).unwrap();
-    let old_payload = old.properties.clone();
+    let old_payload = old_index_view.object_details_json(&object).unwrap();
     let patch = PropertyPatch {
         scope: PropertyScope::Object,
         expected: doc.property_values(&object)?,
@@ -632,20 +639,23 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
     let expected = rebuilt.get(&object).unwrap();
     assert_eq!(actual.name, expected.name);
     assert_eq!(actual.enabled, expected.enabled);
-    assert_eq!(actual.properties, expected.properties);
+    assert_eq!(
+        doc.object_details_json(&object),
+        rebuilt.details_json(&doc.model(), &object)
+    );
     assert_eq!(index.draw_groups, rebuilt.draw_groups);
     assert_eq!(doc.canvas_topology().index.name(&object), "Mixed update");
-    assert_eq!(old_index.get(&object).unwrap().properties, old_payload);
-    assert_eq!(old_topology.index.name(&object), old.name);
-    doc.undo()?;
     assert_eq!(
-        doc.object_index().get(&object).unwrap().properties,
+        old_index_view.object_details_json(&object).unwrap(),
         old_payload
     );
+    assert_eq!(old_topology.index.name(&object), old.name);
+    doc.undo()?;
+    assert_eq!(doc.object_details_json(&object).unwrap(), old_payload);
     doc.redo()?;
     assert_eq!(
-        doc.object_index().get(&object).unwrap().properties,
-        expected.properties
+        doc.object_details_json(&object).unwrap(),
+        rebuilt.details_json(&doc.model(), &object).unwrap()
     );
     assert_eq!(doc.canvas_topology().index.name(&object), "Mixed update");
     Ok(())
@@ -712,7 +722,8 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         (mesh::DRAW_ORDER, json!(42)),
         (mesh::MASKS, json!([mask.id])),
     ] {
-        let before = doc.object_index();
+        let before_view = doc.view();
+        let before = before_view.object_index();
         let animation_revision = doc.animation_generation();
         doc.structure_tree(HierarchyKind::Part);
         let tree_nodes = || {
@@ -725,24 +736,33 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         let tree_before = tree_nodes();
         doc.set_object_property(&object, field.path, value)?;
         assert_ne!(doc.animation_generation(), animation_revision);
-        let after = doc.object_index();
+        let after_view = doc.view();
+        let after = after_view.object_index();
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         for target in [&object, &dependent] {
             let actual = after.get(target).unwrap();
             let expected = rebuilt.get(target).unwrap();
-            assert_eq!(actual.properties, expected.properties, "{}", field.path);
+            assert_eq!(
+                after_view.object_details_json(target),
+                rebuilt.details_json(&doc.model(), target),
+                "{}",
+                field.path
+            );
             assert_eq!(actual.diagnostic, expected.diagnostic);
         }
         assert_eq!(after.draw_groups, rebuilt.draw_groups);
         assert_ne!(
-            before.get(&object).unwrap().properties,
-            after.get(&object).unwrap().properties
+            before_view.object_details_json(&object).unwrap(),
+            after_view.object_details_json(&object).unwrap()
         );
         assert!(std::ptr::eq(
             baseline.get(&mask).unwrap(),
             after.get(&mask).unwrap()
         ));
         let masked = field.key == mesh::MASKS.key;
+        if !masked && field.key != mesh::DRAW_ORDER.key {
+            assert!(Arc::ptr_eq(&before, &after), "{}", field.path);
+        }
         assert_eq!(
             after
                 .outgoing(&object)
@@ -769,8 +789,8 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         }
         doc.undo()?;
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            before.get(&object).unwrap().properties
+            doc.object_details_json(&object).unwrap(),
+            before_view.object_details_json(&object).unwrap()
         );
         assert!(
             doc.object_index()
@@ -781,8 +801,8 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         );
         doc.redo()?;
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            after.get(&object).unwrap().properties
+            doc.object_details_json(&object).unwrap(),
+            after_view.object_details_json(&object).unwrap()
         );
         assert_eq!(
             doc.object_index()
@@ -842,11 +862,11 @@ fn offscreen_opacity_moves_reuse_the_gesture_draft_and_reject_invalid_values() -
             ObjectKind::Offscreen,
             &doc.model().offscreen_for_part(&part.id).unwrap().id,
         );
-        let index = doc.object_index();
+        let index_view = doc.view();
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         assert_eq!(
-            index.get(&offscreen).unwrap().properties,
-            rebuilt.get(&offscreen).unwrap().properties
+            index_view.object_details_json(&offscreen).unwrap(),
+            rebuilt.details_json(&doc.model(), &offscreen).unwrap()
         );
         assert_eq!(
             doc.projections.object_index_builds.load(Ordering::Relaxed),
@@ -910,24 +930,25 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
         let serial = doc.begin_property_edit(&object, &initial)?;
         let topology = doc.canvas_topology();
         // Keep an old snapshot alive too: copy-on-write must preserve it.
-        let old = doc.object_index();
-        let old_payload = old.get(&object).unwrap().properties.clone();
+        let old_view = doc.view();
+        let old_payload = old_view.object_details_json(&object).unwrap();
         let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         for sample in 1..=12 {
             let value = sample as f32 / 16.;
             let patch = doc.object_property_patch(&object, spec.path, &serde_json::json!(value))?;
             doc.update_property_edit(&object, serial, &patch)?;
-            let index = doc.object_index();
+            let index_view = doc.view();
+            let index = index_view.object_index();
             assert_eq!(
                 doc.projections.object_index_builds.load(Ordering::Relaxed),
                 builds
             );
             assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
-            assert_eq!(old.get(&object).unwrap().properties, old_payload);
+            assert_eq!(old_view.object_details_json(&object).unwrap(), old_payload);
             let rebuilt = crate::ObjectIndex::build(&doc.model());
             assert_eq!(
-                index.get(&object).unwrap().properties,
-                rebuilt.get(&object).unwrap().properties
+                index_view.object_details_json(&object).unwrap(),
+                rebuilt.details_json(&doc.model(), &object).unwrap()
             );
             assert_eq!(index.draw_groups, rebuilt.draw_groups);
             assert_eq!(
@@ -937,16 +958,13 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
             assert_eq!(doc.property_values(&object)?, baseline);
             if field == crate::property::parameter::DEFAULT_VALUE.key {
                 assert_eq!(
-                    index.get(&object).unwrap().properties["default_value"],
+                    index_view.object_details_json(&object).unwrap()["default_value"],
                     serde_json::json!(value)
                 );
             }
         }
         doc.cancel_edit();
-        assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            old_payload
-        );
+        assert_eq!(doc.object_details_json(&object).unwrap(), old_payload);
         assert_eq!(
             doc.projections.object_index_builds.load(Ordering::Relaxed),
             builds
@@ -958,8 +976,8 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
         doc.finish_edit()?;
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            rebuilt.get(&object).unwrap().properties
+            doc.object_details_json(&object).unwrap(),
+            rebuilt.details_json(&doc.model(), &object).unwrap()
         );
         assert_eq!(doc.object_index().draw_groups, rebuilt.draw_groups);
         assert_eq!(
@@ -973,10 +991,7 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
         );
         doc.undo()?;
         assert_eq!(doc.property_values(&object)?, baseline);
-        assert_eq!(
-            doc.object_index().get(&object).unwrap().properties,
-            old_payload
-        );
+        assert_eq!(doc.object_details_json(&object).unwrap(), old_payload);
         if object.kind == ObjectKind::Parameter {
             assert_eq!(
                 doc.projections.object_index_builds.load(Ordering::Relaxed),

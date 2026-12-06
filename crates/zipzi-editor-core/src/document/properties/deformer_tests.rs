@@ -659,7 +659,7 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
         assert!(forms.iter().all(|f| f.points.len() == 4));
         drop(model);
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties["warp"]["columns"],
+            doc.object_details_json(&object).unwrap()["warp"]["columns"],
             1
         );
         if commit {
@@ -669,7 +669,7 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
             doc.cancel_edit();
         }
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties["warp"]["columns"],
+            doc.object_details_json(&object).unwrap()["warp"]["columns"],
             2
         );
         assert_eq!(doc.model().transform(&object.id), Some(&original));

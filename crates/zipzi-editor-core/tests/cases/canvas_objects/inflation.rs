@@ -114,7 +114,10 @@ fn inflation_shift_switches_direction_live_and_motion_reaches_new_points_without
             alt: false,
         },
     )?;
-    assert_eq!(editor.overlay().selection_brush.unwrap().operation, zipzi_editor_core::CanvasSelectionOperation::Remove);
+    assert_eq!(
+        editor.overlay().selection_brush.unwrap().operation,
+        zipzi_editor_core::CanvasSelectionOperation::Remove
+    );
     hold(&mut editor, 10, Duration::from_millis(500))?;
     assert!(
         editor.document().unwrap().selected_vertex_positions()[0]
@@ -300,10 +303,8 @@ fn inflation_warp_edits_only_lattice_and_preserves_controller_and_old_selection(
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]
+            .object_details_json(&object)
+            .unwrap()["warp"]
             .clone()
     };
     let before = properties(&editor);

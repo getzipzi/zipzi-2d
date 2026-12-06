@@ -474,7 +474,7 @@ fn deformation_root_drag_moves_immediately_and_supports_undo(cx: &mut TestAppCon
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         assert_eq!(
-            d.object_index().get(&objects[0]).unwrap().properties["deformer_id"],
+            d.object_details_json(&objects[0]).unwrap()["deformer_id"],
             ""
         );
     });
@@ -488,7 +488,7 @@ fn deformation_root_drag_moves_immediately_and_supports_undo(cx: &mut TestAppCon
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (history.0, 1));
         assert_eq!(
-            d.object_index().get(&objects[0]).unwrap().properties["deformer_id"],
+            d.object_details_json(&objects[0]).unwrap()["deformer_id"],
             object(501).id
         );
     });
@@ -503,10 +503,8 @@ fn deformation_root_drag_moves_immediately_and_supports_undo(cx: &mut TestAppCon
             v.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&objects[0])
-                .unwrap()
-                .properties["deformer_id"],
+                .object_details_json(&objects[0])
+                .unwrap()["deformer_id"],
             ""
         );
     });
@@ -562,7 +560,7 @@ fn mesh_drag_into_warp_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         assert_eq!(d.part_tree(), organization);
         assert_eq!(
-            d.object_index().get(&objects[0]).unwrap().properties["deformer_id"],
+            d.object_details_json(&objects[0]).unwrap()["deformer_id"],
             warp.id
         );
         let after = v.editor.preview().unwrap().scene.runtime_frame;
@@ -581,10 +579,8 @@ fn mesh_drag_into_warp_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
             v.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&objects[0])
-                .unwrap()
-                .properties["deformer_id"],
+                .object_details_json(&objects[0])
+                .unwrap()["deformer_id"],
             object(501).id
         );
         v.editor
@@ -594,10 +590,8 @@ fn mesh_drag_into_warp_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
             v.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&objects[0])
-                .unwrap()
-                .properties["deformer_id"],
+                .object_details_json(&objects[0])
+                .unwrap()["deformer_id"],
             warp.id
         );
     });
@@ -632,7 +626,7 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         assert_eq!(d.part_tree(), organization);
         assert_eq!(
-            d.object_index().get(&objects[0]).unwrap().properties["deformer_id"],
+            d.object_details_json(&objects[0]).unwrap()["deformer_id"],
             object(502).id
         );
         let after = v.editor.preview().unwrap().scene.runtime_frame;
@@ -651,10 +645,8 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
             v.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&objects[0])
-                .unwrap()
-                .properties["deformer_id"],
+                .object_details_json(&objects[0])
+                .unwrap()["deformer_id"],
             object(501).id
         );
         v.editor
@@ -664,10 +656,8 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
             v.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&objects[0])
-                .unwrap()
-                .properties["deformer_id"],
+                .object_details_json(&objects[0])
+                .unwrap()["deformer_id"],
             object(502).id
         );
         v.redraw(cx);
@@ -733,10 +723,8 @@ fn whole_rotation_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppC
                 v.editor
                     .document()
                     .unwrap()
-                    .object_index()
-                    .get(&object(501))
-                    .unwrap()
-                    .properties["parent_id"],
+                    .object_details_json(&object(501))
+                    .unwrap()["parent_id"],
                 target.id
             );
             let after = v.editor.preview().unwrap().scene.runtime_frame;

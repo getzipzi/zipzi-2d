@@ -478,9 +478,9 @@ fn rotation_scale_handle_and_numeric_adjustment_preserve_pivot_and_history() -> 
     drag(&mut editor, start, end, false)?;
     let after = control_points(&mut editor, &object)?;
     assert_eq!(before[0], after[0]);
-    let index = editor.document().unwrap().object_index();
+    let index_view = editor.document().unwrap().view();
     assert_eq!(
-        index.get(&object).unwrap().properties["rotation"]["pose"]["scale"],
+        index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"],
         2.
     );
     editor.execute(EditorCommand::Undo)?;
@@ -1065,10 +1065,8 @@ fn warp_handle_only_selection_keeps_anchors_and_other_tangents_unchanged() -> an
     let initial = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
-        .unwrap()
-        .properties["warp"]
+        .object_details_json(&object)
+        .unwrap()["warp"]
         .clone();
     let warp: zipzi_core::WarpTransform = serde_json::from_value(initial)?;
     let original = warp.bezier.unwrap_or_else(|| {
@@ -1098,10 +1096,8 @@ fn warp_handle_only_selection_keeps_anchors_and_other_tangents_unchanged() -> an
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]
+            .object_details_json(&object)
+            .unwrap()["warp"]
             .clone(),
     )?;
     let controller = changed.bezier.unwrap();

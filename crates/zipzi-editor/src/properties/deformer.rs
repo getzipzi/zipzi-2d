@@ -446,12 +446,7 @@ mod tests {
         let root = choices.iter().find(|c| c.value.is_empty()).unwrap();
         assert_eq!(root.label.as_ref(), t!("properties.model_space").as_ref());
         assert!(choices.iter().any(|c| c.value == rotation.id));
-        let before = doc
-            .object_index()
-            .get(&rotation)
-            .unwrap()
-            .properties
-            .clone();
+        let before = doc.object_details_json(&rotation);
         let history = doc.history_lengths();
         assert!(
             doc.set_object_property(&rotation, PARENT.path, serde_json::json!(warp.id))
@@ -461,10 +456,7 @@ mod tests {
             doc.set_object_property(&warp, PARENT.path, serde_json::json!(warp.id))
                 .is_err()
         );
-        assert_eq!(
-            doc.object_index().get(&rotation).unwrap().properties,
-            before
-        );
+        assert_eq!(doc.object_details_json(&rotation), before);
         assert_eq!(doc.history_lengths(), history);
         doc.set_objects_locked(std::slice::from_ref(&rotation), true)?;
         let choices = parent_choices(&doc, &warp, PARENT.key).unwrap();

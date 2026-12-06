@@ -76,8 +76,8 @@ fn combined_controls_hit_bezier_at_overlaps_and_edit_grid_without_changing_the_c
         false,
     )?;
     let before = control_points(&mut editor, &object)?;
-    let index = editor.document().unwrap().object_index();
-    let controller = index.get(&object).unwrap().properties["warp"]["bezier"].clone();
+    let index_view = editor.document().unwrap().view();
+    let controller = index_view.object_details_json(&object).unwrap()["warp"]["bezier"].clone();
     assert!(controller.is_object());
     let grid = editor
         .overlay()
@@ -107,10 +107,8 @@ fn combined_controls_hit_bezier_at_overlaps_and_edit_grid_without_changing_the_c
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]["bezier"],
+            .object_details_json(&object)
+            .unwrap()["warp"]["bezier"],
         controller
     );
     editor.execute(EditorCommand::Undo)?;

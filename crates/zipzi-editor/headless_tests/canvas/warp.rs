@@ -27,10 +27,8 @@ fn points(h: &Harness, object: &ObjectRef, cx: &TestAppContext) -> serde_json::V
         view.editor
             .document()
             .unwrap()
-            .object_index()
-            .get(object)
-            .unwrap()
-            .properties["warp"]["points"]
+            .object_details_json(object)
+            .unwrap()["warp"]["points"]
             .clone()
     })
 }
@@ -203,10 +201,8 @@ fn warp_native_rotation_handle_cancel_commit_and_history(cx: &mut TestAppContext
                     view.editor
                         .document()
                         .unwrap()
-                        .object_index()
-                        .get(&object)
-                        .unwrap()
-                        .properties["warp"]["points"],
+                        .object_details_json(&object)
+                        .unwrap()["warp"]["points"],
                     before
                 );
             });

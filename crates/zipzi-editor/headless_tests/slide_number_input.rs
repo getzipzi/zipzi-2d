@@ -190,10 +190,10 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
             }
             harness.view.read_with(cx, |view, _| {
                 let doc = view.editor.document().unwrap();
-                let preview = doc.object_index().get(&object).unwrap().properties["rotation"]
-                    ["pose"]["scale"]
-                    .as_f64()
-                    .unwrap();
+                let preview =
+                    doc.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
+                        .as_f64()
+                        .unwrap();
                 let expected = if endpoint == 160 { 1.2 } else { 1. };
                 assert!(
                     (preview - expected).abs() < 1e-6,

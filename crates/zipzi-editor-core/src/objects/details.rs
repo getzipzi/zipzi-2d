@@ -1,10 +1,8 @@
 //! Serialize one inspector object from the same model and graph capture.
+use super::bindings::binding_axes;
 use super::{Model, ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
 use serde_json::{Value, json};
-use zipzi_core::{
-    BindingAxis,
-    document::{BindingIdentityKind, PhysicsAsset, PhysicsSetting},
-};
+use zipzi_core::document::{BindingIdentityKind, PhysicsAsset, PhysicsSetting};
 
 impl ObjectIndex {
     pub(crate) fn details_json(&self, model: &Model, object: &ObjectRef) -> Option<Value> {
@@ -23,11 +21,17 @@ impl ObjectIndex {
                 "missing_attachments": model.missing_attachments(),
                 "draw_groups": model.draw_order_groups(),
             }),
-            K::Mesh => {
-                with_availability(model, id, super::scene::mesh_index_payload(model.mesh(id)?))
-            }
+            K::Mesh => with_availability(model, id, super::scene::mesh_details(model.mesh(id)?)),
             K::Part => json!(model.part(id)?),
-            K::Deformer => super::properties::deformer_properties(model.transform(id)?),
+            K::Deformer => {
+                let x = model.transform(id)?;
+                json!({
+                    "name": x.name, "runtime_id": x.runtime_id, "kind": x.kind(),
+                    "part_id": x.part(), "parent_id": x.parent(), "appearance": x.appearance,
+                    "enabled": x.enabled, "warp": x.warp(), "rotation": x.rotation(),
+                    "warp_authoring": x.warp_authoring,
+                })
+            }
             K::Offscreen => with_availability(model, id, json!(model.offscreen(id)?)),
             K::DrawOrderGroup => json!(self.draw_groups.iter().find(|group| {
                 if group.owner.is_empty() {
@@ -206,20 +210,6 @@ fn physics_group_details(physics: &PhysicsAsset, group: &PhysicsSetting) -> Valu
     details["name"] = json!(name);
     details["fps"] = json!(physics.data.meta.fps.unwrap_or(30.));
     details
-}
-
-pub(super) fn binding_axes<'a>(model: &'a Model, owner: &str) -> Option<&'a [BindingAxis]> {
-    model
-        .binding(owner)
-        .map(|b| b.axes.as_slice())
-        .or_else(|| model.scene_binding(owner).map(|b| b.axes.as_slice()))
-        .or_else(|| {
-            model
-                .glue(owner)?
-                .binding
-                .as_ref()
-                .map(|b| b.axes.as_slice())
-        })
 }
 
 fn binding_child_details(model: &Model, object: &ObjectRef) -> Option<Value> {

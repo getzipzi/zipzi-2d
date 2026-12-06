@@ -40,15 +40,15 @@ fn bezier_tangent_bends_lattice_persists_and_undo_restores_legacy_shape() -> any
         original_mesh
     );
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-    let index = editor.document().unwrap().object_index();
-    let stored = index.get(&object).unwrap().properties["warp"]["bezier"].clone();
+    let index_view = editor.document().unwrap().view();
+    let stored = index_view.object_details_json(&object).unwrap()["warp"]["bezier"].clone();
     assert!(stored.is_object());
     let id = editor.active_id().unwrap();
     let task = editor.prepare_save(id, &dir.path().join("bezier-saved"), false)?;
     let receipt = editor.finish_save(&mut task.run())?;
     let reopened = Document::open(&receipt.path)?;
     assert_eq!(
-        reopened.object_index().get(&object).unwrap().properties["warp"]["bezier"],
+        reopened.object_details_json(&object).unwrap()["warp"]["bezier"],
         stored
     );
     let mut reopened = crate::support::editor_from_document(reopened);
@@ -65,10 +65,8 @@ fn bezier_tangent_bends_lattice_persists_and_undo_restores_legacy_shape() -> any
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]
+            .object_details_json(&object)
+            .unwrap()["warp"]
             .get("bezier")
             .is_none()
     );
@@ -116,10 +114,8 @@ fn bezier_tangent_bends_lattice_persists_and_undo_restores_legacy_shape() -> any
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]["bezier"],
+            .object_details_json(&object)
+            .unwrap()["warp"]["bezier"],
         stored
     );
     Ok(())
@@ -785,8 +781,9 @@ fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -
 {
     for rotation in [false, true] {
         let (mut editor, _dir, object) = deformer_editor(rotation)?;
-        let original = editor.document().unwrap().object_index();
-        let original_properties = original.get(&object).unwrap().properties.clone();
+        let original_view = editor.document().unwrap().view();
+        let original = original_view.object_index();
+        let original_properties = original_view.object_details_json(&object).unwrap().clone();
         let start = editor.overlay().vertices[0].position;
         crate::support::pointer_input(
             &mut editor,
@@ -797,9 +794,9 @@ fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -
                 alt: false,
             },
         )?;
-        let mut previous = original.clone();
+        let mut previous = editor.document().unwrap().view();
         for distance in [10., 20.] {
-            let retained_properties = previous.get(&object).unwrap().properties.clone();
+            let retained_properties = previous.object_details_json(&object).unwrap();
             crate::support::pointer_input(
                 &mut editor,
                 CanvasInput::Move {
@@ -810,33 +807,32 @@ fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -
                     left_down: true,
                 },
             )?;
-            let current = editor.document().unwrap().object_index();
+            let current_view = editor.document().unwrap().view();
+            let current = current_view.object_index();
             assert_ne!(
-                current.get(&object).unwrap().properties,
+                current_view.object_details_json(&object).unwrap(),
                 retained_properties
             );
             assert_eq!(
-                previous.get(&object).unwrap().properties,
+                previous.object_details_json(&object).unwrap(),
                 retained_properties
             );
             assert_eq!(
-                original.get(&object).unwrap().properties,
+                original_view.object_details_json(&object).unwrap(),
                 original_properties
             );
             assert_eq!(current.objects.len(), original.objects.len());
             assert_eq!(current.relations().count(), original.relations().count());
             shown(&mut editor)?;
-            previous = current;
+            previous = current_view;
         }
         editor.cancel_gesture();
         assert_eq!(
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties,
+                .object_details_json(&object)
+                .unwrap(),
             original_properties
         );
         assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));

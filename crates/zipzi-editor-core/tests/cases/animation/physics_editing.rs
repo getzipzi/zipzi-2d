@@ -101,17 +101,20 @@ fn physics_candidates_cancel_commit_and_undo_as_one_edit() -> anyhow::Result<()>
         object.clone(),
         &initial,
     )?;
-    let old_index = editor.document().unwrap().object_index();
-    let old_payload = old_index.get(&object).unwrap().properties.clone();
+    let old_index_view = editor.document().unwrap().view();
+    let old_payload = old_index_view.object_details_json(&object).unwrap().clone();
     for value in [0.2, 0.4, 0.7] {
         let patch = patch(&editor, &object, spec, value);
         editor.update_property_edit(&token, &patch)?;
         let doc = editor.document().unwrap();
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties["vertices"][1]["mobility"],
+            doc.object_details_json(&object).unwrap()["vertices"][1]["mobility"],
             serde_json::json!(value)
         );
-        assert_eq!(old_index.get(&object).unwrap().properties, old_payload);
+        assert_eq!(
+            old_index_view.object_details_json(&object).unwrap(),
+            old_payload
+        );
     }
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     assert_eq!(
@@ -1080,7 +1083,7 @@ fn physics_asset_fps_refreshes_every_cached_group_through_history() -> anyhow::R
         .iter()
         .map(|g| ObjectRef::new(ObjectKind::PhysicsGroup, &g.id))
         .collect();
-    let retained = document.object_index();
+    let retained_view = document.view();
     let plan = document.plan_physics_authoring(PhysicsEdit::Patch {
         patch: PhysicsPatch {
             asset_id: asset.id.clone(),
@@ -1090,25 +1093,19 @@ fn physics_asset_fps_refreshes_every_cached_group_through_history() -> anyhow::R
     })?;
     document.execute_physics_authoring(&plan)?;
     for group in &groups {
+        assert_eq!(document.object_details_json(group).unwrap()["fps"], 75.);
         assert_eq!(
-            document.object_index().get(group).unwrap().properties["fps"],
-            75.
-        );
-        assert_eq!(retained.get(group).unwrap().properties["fps"], old_fps);
-    }
-    document.undo()?;
-    for group in &groups {
-        assert_eq!(
-            document.object_index().get(group).unwrap().properties["fps"],
+            retained_view.object_details_json(group).unwrap()["fps"],
             old_fps
         );
     }
+    document.undo()?;
+    for group in &groups {
+        assert_eq!(document.object_details_json(group).unwrap()["fps"], old_fps);
+    }
     document.redo()?;
     for group in &groups {
-        assert_eq!(
-            document.object_index().get(group).unwrap().properties["fps"],
-            75.
-        );
+        assert_eq!(document.object_details_json(group).unwrap()["fps"], 75.);
     }
     Ok(())
 }

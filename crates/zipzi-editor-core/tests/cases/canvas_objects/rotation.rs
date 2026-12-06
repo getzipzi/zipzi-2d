@@ -996,9 +996,9 @@ fn rotation_controls_keep_plain_hover_and_drag_overlays_with_matching_scale_geom
     shown(&mut editor)?;
     let handle = editor.overlay().handles[0].position;
     assert!((handle.x - end.x).hypot(handle.y - end.y) < 0.001);
-    let index = editor.document().unwrap().object_index();
+    let index_view = editor.document().unwrap().view();
     assert!(
-        (index.get(&object).unwrap().properties["rotation"]["pose"]["scale"]
+        (index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
             .as_f64()
             .unwrap()
             - 2.)
@@ -1029,10 +1029,8 @@ fn alt_rotation_tip_length_is_pose_independent_captured_and_one_undo_step() -> a
     let pose = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
+        .object_details_json(&object)
         .unwrap()
-        .properties
         .clone();
     let meshes = |frame: &CanvasFrame| {
         frame
@@ -1088,10 +1086,8 @@ fn alt_rotation_tip_length_is_pose_independent_captured_and_one_undo_step() -> a
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties,
+                .object_details_json(&object)
+                .unwrap(),
             pose
         );
         let end_input = match finish {
@@ -1165,10 +1161,8 @@ fn rotation_tip_scale_ignores_perpendicular_motion_and_keeps_the_press_operation
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["rotation"]["pose"]["scale"],
+            .object_details_json(&object)
+            .unwrap()["rotation"]["pose"]["scale"],
         1.
     );
     pointer_input(
@@ -1190,10 +1184,8 @@ fn rotation_tip_scale_ignores_perpendicular_motion_and_keeps_the_press_operation
     let properties = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
+        .object_details_json(&object)
         .unwrap()
-        .properties
         .clone();
     assert_eq!(properties["rotation"]["pose"]["scale"], 1.5);
     assert_eq!(properties["rotation"]["pose"]["angle"], 0.);

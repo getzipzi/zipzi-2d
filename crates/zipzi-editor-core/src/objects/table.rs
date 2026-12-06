@@ -22,6 +22,10 @@ impl<T> Default for SnapshotTable<T> {
     }
 }
 impl<T> SnapshotTable<T> {
+    pub(super) fn shares_rows(&self, other: &Self) -> bool {
+        self.len == other.len && std::ptr::eq(&*self.pages, &*other.pages)
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }

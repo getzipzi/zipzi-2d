@@ -173,10 +173,7 @@ fn row_context_creates_after_clicked_mesh_and_keeps_its_separate_part_owner(
     );
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
-        assert_eq!(
-            doc.object_index().get(&new).unwrap().properties["part_id"],
-            part.id
-        );
+        assert_eq!(doc.object_details_json(&new).unwrap()["part_id"], part.id);
         assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
     });
     cx.update_window(h.window, |_, window, cx| {
@@ -350,10 +347,7 @@ fn row_menu_wraps_all_selected_meshes_instead_of_the_clicked_parent(cx: &mut Tes
     );
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
-        assert_eq!(
-            doc.object_index().get(&new).unwrap().properties["part_id"],
-            part.id
-        );
+        assert_eq!(doc.object_details_json(&new).unwrap()["part_id"], part.id);
         assert_eq!(doc.context().selections, [new]);
         assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
         assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
@@ -490,14 +484,8 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
     let root = inspected(&h, cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
-        assert_eq!(
-            doc.object_index().get(&root).unwrap().properties["deformer_id"],
-            ""
-        );
-        assert_eq!(
-            doc.object_index().get(&root).unwrap().properties["part_id"],
-            ""
-        );
+        assert_eq!(doc.object_details_json(&root).unwrap()["deformer_id"], "");
+        assert_eq!(doc.object_details_json(&root).unwrap()["part_id"], "");
     });
 }
 

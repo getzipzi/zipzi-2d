@@ -198,30 +198,18 @@ impl ObjectIndex {
                 if old.id != new.id {
                     return false;
                 }
-                if old != new {
-                    let object = ObjectRef::new(ObjectKind::MotionEvent, &new.id);
-                    let Some(&slot) = self.structure.slots.get(&object) else {
-                        return false;
-                    };
-                    let row = &mut self.objects[slot];
-                    row.name = if new.value.is_empty() {
-                        new.id.clone()
-                    } else {
-                        new.value.clone()
-                    };
-                    row.properties = json!(new);
+                if old.value != new.value
+                    && !self.set_name(
+                        &ObjectRef::new(ObjectKind::MotionEvent, &new.id),
+                        &new.value,
+                    )
+                {
+                    return false;
                 }
             }
         }
-        (before.name == after.name
-            && before.duration == after.duration
-            && before.fps == after.fps
-            && before.looping == after.looping
-            && before.fade_in == after.fade_in
-            && before.fade_out == after.fade_out
-            && std::ptr::eq(&*before.events, &*after.events)
-            && before.extensions == after.extensions)
-            || self.refresh_motion_properties(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
+        before.name == after.name
+            || self.refresh_motion_labels(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
     }
 
     /// Timings and values can reuse every relation. A changed identity, target or
@@ -278,44 +266,25 @@ impl ObjectIndex {
         true
     }
 
-    pub(crate) fn refresh_motion_properties(&mut self, model: &Model, object: &ObjectRef) -> bool {
-        let (name, properties) = match object.kind {
-            ObjectKind::Motion => {
-                let Some(clip) = model.motion(&object.id) else {
-                    return false;
-                };
-                (clip.name.clone(), motion_properties(clip))
-            }
-            ObjectKind::MotionGroup => {
-                let Some(group) = model.motion_group(&object.id) else {
-                    return false;
-                };
-                (group.name.clone(), json!(group))
-            }
+    pub(crate) fn refresh_motion_labels(&mut self, model: &Model, object: &ObjectRef) -> bool {
+        let name = match object.kind {
+            ObjectKind::Motion => model.motion(&object.id).map(|clip| clip.name.as_str()),
+            ObjectKind::MotionGroup => model
+                .motion_group(&object.id)
+                .map(|group| group.name.as_str()),
             ObjectKind::MotionRegistration => {
-                let Some((_, entry)) = model.motion_registration(&object.id) else {
-                    return false;
-                };
-                (
-                    model.motion(&entry.clip_id).unwrap().name.clone(),
-                    json!(entry),
-                )
+                model.motion_registration(&object.id).map(|(_, entry)| {
+                    model
+                        .motion(&entry.clip_id)
+                        .map_or("Missing motion", |clip| clip.name.as_str())
+                })
             }
-            _ => return false,
+            _ => None,
         };
-        let Some(&slot) = self.structure.slots.get(object) else {
+        let Some(name) = name else { return false };
+        let renamed = self.name(object) != if name.is_empty() { &object.id } else { name };
+        if !self.set_name(object, name) {
             return false;
-        };
-        let name = if name.is_empty() {
-            object.id.clone()
-        } else {
-            name
-        };
-        let renamed = self.objects[slot].name != name;
-        if renamed || self.objects[slot].properties != properties {
-            let row = &mut self.objects[slot];
-            row.name = name;
-            row.properties = properties;
         }
         if object.kind == ObjectKind::Motion && renamed {
             // Registration labels follow their shared Clip, independent of ownership.
@@ -323,7 +292,7 @@ impl ObjectIndex {
                 .motion_registrations()
                 .filter(|e| e.clip_id == object.id)
             {
-                if !self.refresh_motion_properties(
+                if !self.refresh_motion_labels(
                     model,
                     &ObjectRef::new(ObjectKind::MotionRegistration, &entry.id),
                 ) {

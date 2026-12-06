@@ -99,12 +99,11 @@ fn visible(editor: &Editor, object: &ObjectRef, spec: PropertySpec) -> Result<Pr
             .context("missing physics node")?;
         return Ok(PropertyValue::Float(node.mobility));
     }
-    let index = editor.document().unwrap().object_index();
+    let view = editor.document().unwrap().view();
     spec.read(
-        &index
-            .get(object)
-            .context("missing candidate object")?
-            .properties,
+        &view
+            .object_details_json(object)
+            .context("missing candidate object")?,
     )
 }
 
@@ -538,13 +537,13 @@ fn main() -> Result<()> {
                 != PropertyScope::InterpolatedMesh
         })
         .collect();
-    let index = editor.document().unwrap().object_index();
+    let view = editor.document().unwrap().view();
     let mesh = candidates
         .iter()
         .find(|l| {
-            index
-                .get(&ObjectRef::new(ObjectKind::Mesh, &l.id))
-                .is_some_and(|info| info.properties["runtime_id"] == "ArtMesh215")
+            view.model()
+                .mesh(&l.id)
+                .is_some_and(|mesh| mesh.runtime_id == "ArtMesh215")
         })
         .copied()
         .or_else(|| candidates.get(candidates.len() / 2).copied())

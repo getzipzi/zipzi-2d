@@ -7,15 +7,13 @@ mod expressions;
 mod influences;
 mod masks;
 mod motions;
-mod organization;
-mod pose;
+mod physics;
 mod properties;
 mod scene;
 mod skeleton;
 mod table;
 mod types;
 
-use properties::deformer_properties;
 use std::{collections::HashMap, sync::Arc};
 use zipzi_core::SharedVec;
 use zipzi_core::state::DocumentState as Model;
@@ -61,22 +59,42 @@ struct ObjectStructure {
     influences: zipzi_sdk::dependencies::ParameterInfluenceIndex,
 }
 impl ObjectIndex {
-    /// A manual topology transfer preserves objects, bindings and relationships.
-    /// Only these inspector counts can change; positions/UVs are not stored here.
-    pub(crate) fn refresh_mesh_geometry_counts(
-        &mut self,
-        object: &ObjectRef,
-        vertices: usize,
-        triangles: usize,
+    /// Keep the same index handle when a new snapshot changes no indexed data.
+    pub(crate) fn update_shared(
+        index: &mut Arc<Self>,
+        update: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
-        if let Some(&slot) = self.structure.slots.get(object) {
-            let properties = &mut self.objects[slot].properties;
-            properties["vertices"] = vertices.into();
-            properties["triangles"] = triangles.into();
-            return true;
+        if let Some(unique) = Arc::get_mut(index) {
+            return update(unique);
         }
-        false
+        let mut next = (**index).clone();
+        if !update(&mut next) {
+            return false;
+        }
+        if !index.shares_storage(&next) {
+            *index = Arc::new(next);
+        }
+        true
     }
+
+    fn shares_storage(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.structure, &other.structure)
+            && Arc::ptr_eq(&self.masks, &other.masks)
+            && self.objects.shares_rows(&other.objects)
+            && self.relations.shares_rows(&other.relations)
+            && std::ptr::eq(&*self.bindings, &*other.bindings)
+            && std::ptr::eq(&*self.draw_groups, &*other.draw_groups)
+            && match (&self.combined_parameters, &other.combined_parameters) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.object_start == b.object_start
+                        && a.relation_start == b.relation_start
+                        && Arc::ptr_eq(&a.structure, &b.structure)
+                }
+                _ => false,
+            }
+    }
+
     pub fn get(&self, r: &ObjectRef) -> Option<&ObjectInfo> {
         self.structure
             .slots
@@ -143,13 +161,33 @@ impl ObjectIndex {
     pub fn name<'a>(&'a self, r: &'a ObjectRef) -> &'a str {
         self.get(r).map_or(&r.id, |i| &i.name)
     }
-    /// Control drags only change pose data, never bindings or relationships.
-    /// Refresh the inspector payload without rebuilding the influence graph.
-    pub(crate) fn refresh_deformer(&mut self, model: &Model, object: &ObjectRef) {
-        if let Some(transform) = model.transform(&object.id) {
-            if let Some(&slot) = self.structure.slots.get(object) {
-                self.objects[slot].properties = deformer_properties(transform);
-            }
+    pub(crate) fn set_presentation(
+        &mut self,
+        object: &ObjectRef,
+        name: &str,
+        enabled: Option<bool>,
+    ) -> bool {
+        let Some(&slot) = self.structure.slots.get(object) else {
+            return false;
+        };
+        let name = if name.is_empty() { &object.id } else { name };
+        if self.objects[slot].name != name || self.objects[slot].enabled != enabled {
+            let info = &mut self.objects[slot];
+            info.name = name.into();
+            info.enabled = enabled;
+        }
+        true
+    }
+
+    pub(crate) fn set_name(&mut self, object: &ObjectRef, name: &str) -> bool {
+        let enabled = self.get(object).and_then(|info| info.enabled);
+        self.set_presentation(object, name, enabled)
+    }
+
+    pub(crate) fn refresh_draw_groups(&mut self, model: &Model) {
+        let groups = zipzi_core::draw_order::resolved_groups(model);
+        if groups.as_slice() != self.draw_groups.as_slice() {
+            self.draw_groups = groups.into();
         }
     }
 
@@ -174,8 +212,3 @@ impl ObjectIndex {
             .collect()
     }
 }
-
-mod references;
-
-#[path = "objects/resources.rs"]
-mod resources;

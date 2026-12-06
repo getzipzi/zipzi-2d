@@ -67,3 +67,17 @@ pub(super) fn grid_points(axes: &[BindingAxis]) -> Vec<Vec<f32>> {
     }
     points
 }
+
+pub(super) fn binding_axes<'a>(model: &'a super::Model, owner: &str) -> Option<&'a [BindingAxis]> {
+    model
+        .binding(owner)
+        .map(|b| b.axes.as_slice())
+        .or_else(|| model.scene_binding(owner).map(|b| b.axes.as_slice()))
+        .or_else(|| {
+            model
+                .glue(owner)?
+                .binding
+                .as_ref()
+                .map(|b| b.axes.as_slice())
+        })
+}

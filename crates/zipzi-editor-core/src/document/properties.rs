@@ -877,7 +877,9 @@ impl Document {
                 } else {
                     "editor.object_index_unique"
                 });
-                Arc::make_mut(index).refresh_property_preview(model, object, draw_groups_changed)
+                crate::ObjectIndex::update_shared(index, |index| {
+                    index.refresh_property_preview(model, object, draw_groups_changed)
+                })
             } {
                 if let Some(previous) = previous
                     && previous.name(object) == index.name(object)

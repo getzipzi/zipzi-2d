@@ -261,7 +261,7 @@ fn whole_rotation_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -
     let tree = d.deformer_tree();
     let organization = d.part_tree();
     let original = d.snapshot()?.runtime_frame;
-    let properties = d.object_index().get(&source).unwrap().properties.clone();
+    let properties = d.object_details_json(&source).unwrap().clone();
     let history = d.history_lengths();
     for (root, target) in [(object(501), object(502)), (object(502), warp)] {
         let move_request = PaletteMove {
@@ -275,14 +275,11 @@ fn whole_rotation_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -
         let plan = d.plan_palette_move(move_request)?;
         d.execute_palette_move(&plan)?;
         assert_eq!(
-            d.object_index().get(&root).unwrap().properties["parent_id"],
+            d.object_details_json(&root).unwrap()["parent_id"],
             target.id
         );
         assert_eq!(d.part_tree(), organization);
-        assert_eq!(
-            d.object_index().get(&source).unwrap().properties,
-            properties
-        );
+        assert_eq!(d.object_details_json(&source).unwrap(), properties);
         let after = d.snapshot()?.runtime_frame;
         for before in &original.drawables {
             let after = after.drawables.iter().find(|a| a.id == before.id).unwrap();
@@ -418,7 +415,7 @@ fn default_mesh_tree_moves_into_and_out_of_warp_keep_visible_geometry_and_undo()
     assert_eq!(d.part_tree(), organization);
     for source in &sources {
         assert_eq!(
-            d.object_index().get(source).unwrap().properties["deformer_id"],
+            d.object_details_json(source).unwrap()["deformer_id"],
             warp.id
         );
     }

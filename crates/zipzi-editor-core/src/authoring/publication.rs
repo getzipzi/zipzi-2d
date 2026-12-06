@@ -16,7 +16,7 @@ impl Document {
         owner: &str,
     ) {
         self.update_object_index(before, after, |index, model| {
-            Arc::make_mut(index).refresh_expression(model, owner)
+            crate::ObjectIndex::update_shared(index, |index| index.refresh_expression(model, owner))
         });
     }
 
@@ -139,72 +139,64 @@ pub(in crate::document) fn refresh_index(
             return false;
         }
     }
-    if writes.setup_changed() && !index.refresh_document_metadata(after) {
-        return false;
-    }
-
-    macro_rules! scene_label {
-        ($getter:ident, $kind:ident, $id:expr) => {{
-            let (Some(old), Some(new)) = (before.$getter($id), after.$getter($id)) else {
-                return false;
-            };
-            let mut original = old.clone();
-            original.name.clone_from(&new.name);
-            original == *new
-                && index.refresh_scene_label(after, &ObjectRef::new(ObjectKind::$kind, $id))
-        }};
-    }
     writes.records().iter().all(|record| {
         if record.change != RecordChange::Replaced {
             return false;
         }
         let id = &record.id;
         match record.domain {
-            RecordDomain::Bone => {
-                before
-                    .bone_record(id)
-                    .zip(after.bone_record(id))
-                    .is_some_and(|(a, b)| {
-                        a.part_id == b.part_id
-                            && a.bone.parent_id == b.bone.parent_id
-                            && a.bone.name == b.bone.name
-                            && a.skin_required == b.skin_required
-                    })
-                    && index.refresh_property_preview(
-                        after,
-                        &ObjectRef::new(ObjectKind::Bone, id),
-                        false,
-                    )
-            }
-            RecordDomain::Slot => before.slot(id).zip(after.slot(id)).is_some_and(|(a, b)| {
-                // A new setup placeholder changes a reference edge and may affect a path constraint.
-                let mut comparable = a.clone();
-                comparable.color = b.color;
-                comparable.draw_order = b.draw_order;
-                comparable == *b
-                    && index.refresh_slot_properties(after, id, a.draw_order != b.draw_order)
-            }),
+            RecordDomain::Bone => before
+                .bone_record(id)
+                .zip(after.bone_record(id))
+                .is_some_and(|(old, new)| {
+                    old.part_id == new.part_id
+                        && old.bone.parent_id == new.bone.parent_id
+                        && old.skin_required == new.skin_required
+                        && (old.bone.name == new.bone.name
+                            || index
+                                .set_name(&ObjectRef::new(ObjectKind::Bone, id), &new.bone.name))
+                }),
+            RecordDomain::Slot => before
+                .slot(id)
+                .zip(after.slot(id))
+                .is_some_and(|(old, new)| {
+                    if old.bone_id != new.bone_id
+                        || old.setup_placeholder_id != new.setup_placeholder_id
+                        || old.legacy_attachment_ties != new.legacy_attachment_ties
+                        || old.placeholders != new.placeholders
+                        || old.members != new.members
+                    {
+                        return false;
+                    }
+                    if old.draw_order != new.draw_order {
+                        index.refresh_draw_groups(after);
+                    }
+                    old.name == new.name
+                        || index.set_name(&ObjectRef::new(ObjectKind::Slot, id), &new.name)
+                }),
             RecordDomain::Asset => {
                 before
                     .asset(id)
                     .zip(after.asset(id))
-                    .is_some_and(|(old, new)| old.content == new.content)
-                    && index.refresh_resource_labels(after, std::slice::from_ref(id))
-            }
-            RecordDomain::Expression => {
-                before
-                    .expression(id)
-                    .zip(after.expression(id))
                     .is_some_and(|(old, new)| {
-                        old.entries.len() == new.entries.len()
-                            && old
-                                .entries
-                                .iter()
-                                .zip(&new.entries)
-                                .all(|(a, b)| a.id == b.id && a.target == b.target)
+                        old.content == new.content
+                            && (old.name == new.name
+                                || index
+                                    .set_name(&ObjectRef::new(ObjectKind::Texture, id), &new.name))
                     })
-                    && index.refresh_expression(after, id)
             }
+            RecordDomain::Expression => before
+                .expression(id)
+                .zip(after.expression(id))
+                .is_some_and(|(old, new)| {
+                    old.entries.len() == new.entries.len()
+                        && old
+                            .entries
+                            .iter()
+                            .zip(&new.entries)
+                            .all(|(a, b)| a.id == b.id && a.target == b.target)
+                        && index.refresh_expression(after, id)
+                }),
             RecordDomain::Motion => before
                 .motion(id)
                 .is_some_and(|old| index.refresh_motion_clip(after, old)),
@@ -213,22 +205,37 @@ pub(in crate::document) fn refresh_index(
                     .parameter(id)
                     .zip(after.parameter(id))
                     .is_some_and(|(old, new)| {
-                        let mut original = old.clone();
-                        original.default_value = new.default_value;
-                        original.decimal_places = new.decimal_places;
-                        original == *new
+                        old.runtime_id == new.runtime_id
+                            && old.kind == new.kind
+                            && (old.name == new.name
+                                || index.set_name(
+                                    &ObjectRef::new(ObjectKind::Parameter, id),
+                                    &new.name,
+                                ))
                     })
-                    && index.refresh_property_preview(
-                        after,
-                        &ObjectRef::new(ObjectKind::Parameter, id),
-                        false,
-                    )
             }
-            RecordDomain::Part => {
-                let group = ObjectRef::new(ObjectKind::DrawOrderGroup, id);
-                scene_label!(part, Part, id)
-                    && (index.get(&group).is_none() || index.refresh_scene_label(after, &group))
-            }
+            RecordDomain::Part => before
+                .part(id)
+                .zip(after.part(id))
+                .is_some_and(|(old, new)| {
+                    if old.parent_id != new.parent_id {
+                        return false;
+                    }
+                    if old.draw_order != new.draw_order {
+                        index.refresh_draw_groups(after);
+                    }
+                    if !index.set_presentation(
+                        &ObjectRef::new(ObjectKind::Part, id),
+                        &new.name,
+                        Some(new.enabled),
+                    ) {
+                        return false;
+                    }
+                    let group = ObjectRef::new(ObjectKind::DrawOrderGroup, id);
+                    old.name == new.name
+                        || index.get(&group).is_none()
+                        || index.set_name(&group, &new.name)
+                }),
             RecordDomain::Mesh => before
                 .mesh(id)
                 .zip(after.mesh(id))
@@ -238,15 +245,14 @@ pub(in crate::document) fn refresh_index(
                     .binding(id)
                     .zip(after.binding(id))
                     .is_some_and(|(old, new)| {
-                        // The index excludes the per-keyform appearance payload.
                         let preserve = old.mesh_id == new.mesh_id
                             && old.axes == new.axes
                             && old.keyforms.len() == new.keyforms.len()
-                            && old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
-                                a.keys == b.keys
-                                    && a.samples == b.samples
-                                    && a.positions == b.positions
-                            });
+                            && old
+                                .keyforms
+                                .iter()
+                                .zip(&new.keyforms)
+                                .all(|(a, b)| a.keys == b.keys && a.samples == b.samples);
                         if preserve
                             && old
                                 .keyforms
@@ -254,15 +260,54 @@ pub(in crate::document) fn refresh_index(
                                 .zip(&new.keyforms)
                                 .any(|(a, b)| a.draw_order != b.draw_order)
                         {
-                            index.draw_groups =
-                                zipzi_core::draw_order::resolved_groups(after).into();
+                            index.refresh_draw_groups(after);
                         }
                         preserve
                     })
             }
-            RecordDomain::Transform => scene_label!(transform, Deformer, id),
-            RecordDomain::Offscreen => scene_label!(offscreen, Offscreen, id),
-            RecordDomain::Glue => scene_label!(glue, Glue, id),
+            RecordDomain::Transform => {
+                before
+                    .transform(id)
+                    .zip(after.transform(id))
+                    .is_some_and(|(old, new)| {
+                        old.part_id == new.part_id
+                            && old.parent_id == new.parent_id
+                            && index.set_presentation(
+                                &ObjectRef::new(ObjectKind::Deformer, id),
+                                &new.name,
+                                Some(new.enabled),
+                            )
+                    })
+            }
+            RecordDomain::Offscreen => {
+                before
+                    .offscreen(id)
+                    .zip(after.offscreen(id))
+                    .is_some_and(|(old, new)| {
+                        old.part_id == new.part_id
+                            && old.masks == new.masks
+                            && index.set_presentation(
+                                &ObjectRef::new(ObjectKind::Offscreen, id),
+                                &new.name,
+                                Some(new.enabled),
+                            )
+                    })
+            }
+            RecordDomain::Glue => before
+                .glue(id)
+                .zip(after.glue(id))
+                .is_some_and(|(old, new)| {
+                    old.mesh_a_id == new.mesh_a_id
+                        && old.mesh_b_id == new.mesh_b_id
+                        && old.binding.as_ref().map(|binding| &binding.axes)
+                            == new.binding.as_ref().map(|binding| &binding.axes)
+                        && old.pairs.len() == new.pairs.len()
+                        && old.pairs.iter().zip(&new.pairs).all(|(a, b)| {
+                            a.id == b.id && a.vertex_a == b.vertex_a && a.vertex_b == b.vertex_b
+                        })
+                        && (old.name == new.name
+                            || index.set_name(&ObjectRef::new(ObjectKind::Glue, id), &new.name))
+                }),
             _ => false,
         }
     })
@@ -276,31 +321,25 @@ fn refresh_root(
 ) -> bool {
     match root {
         RootDomain::DisplayInfo => {
-            let mut old = before.display_info().clone();
+            let old = before.display_info();
             let new = after.display_info();
-            for (a, b) in old
-                .parameter_groups
-                .iter_mut()
-                .flatten()
-                .zip(new.parameter_groups.iter().flatten())
+            let old_groups = old.parameter_groups.as_deref().unwrap_or_default();
+            let new_groups = new.parameter_groups.as_deref().unwrap_or_default();
+            if old.parameters != new.parameters
+                || old_groups.len() != new_groups.len()
+                || !old_groups.iter().zip(new_groups).all(|(a, b)| {
+                    a.id == b.id
+                        && a.parent_id == b.parent_id
+                        && (a.name == b.name
+                            || index.set_name(
+                                &ObjectRef::new(ObjectKind::ParameterGroup, &b.id),
+                                &b.name,
+                            ))
+                })
             {
-                if a.name != b.name {
-                    a.name.clone_from(&b.name);
-                    if !index.refresh_organization_properties(
-                        after,
-                        zipzi_contract::authoring::ObjectKind::CdiParameterGroup,
-                        &b.id,
-                    ) {
-                        return false;
-                    }
-                }
-            }
-            let combined_changed = old.combined_parameters != new.combined_parameters;
-            old.combined_parameters.clone_from(&new.combined_parameters);
-            if old != *new || !index.refresh_organization_document(after) {
                 return false;
             }
-            if combined_changed {
+            if old.combined_parameters != new.combined_parameters {
                 index.refresh_combined_parameter_rows(after, &after.reference_projection());
             }
             true
@@ -311,95 +350,74 @@ fn refresh_root(
             old.len() == new.len()
                 && old.iter().zip(new).all(|(a, b)| {
                     a.id == b.id
-                        && refresh_motion_registrations(index, after, &a.entries, &b.entries)
-                        && (a == b
-                            || index.refresh_motion_properties(
-                                after,
-                                &ObjectRef::new(ObjectKind::MotionGroup, &b.id),
-                            ))
+                        && same_motion_registrations(&a.entries, &b.entries)
+                        && (a.name == b.name
+                            || index
+                                .set_name(&ObjectRef::new(ObjectKind::MotionGroup, &b.id), &b.name))
                 })
         }
         RootDomain::MotionRoots => {
-            refresh_motion_registrations(index, after, before.motion_roots(), after.motion_roots())
+            same_motion_registrations(before.motion_roots(), after.motion_roots())
         }
-        RootDomain::Pose => {
-            let (Some(old), Some(new)) = (before.pose().as_ref(), after.pose().as_ref()) else {
-                return false;
-            };
-            let mut old = old.as_ref().clone();
-            if old.fade_in != new.fade_in {
-                old.fade_in = new.fade_in;
-                if !index.refresh_pose_properties(after, &ObjectRef::new(ObjectKind::Pose, &new.id))
-                {
-                    return false;
-                }
-            }
-            for (a, b) in old.groups.iter_mut().zip(&new.groups) {
-                if a.name != b.name {
-                    a.name.clone_from(&b.name);
-                    if !index.refresh_pose_properties(
-                        after,
-                        &ObjectRef::new(ObjectKind::PoseGroup, &b.id),
-                    ) {
-                        return false;
-                    }
-                }
-            }
-            old == **new
-        }
+        RootDomain::Pose => before
+            .pose()
+            .as_deref()
+            .zip(after.pose().as_deref())
+            .is_some_and(|(old, new)| {
+                old.id == new.id
+                    && old.groups.len() == new.groups.len()
+                    && old.groups.iter().zip(&new.groups).all(|(a, b)| {
+                        a.id == b.id
+                            && a.entries == b.entries
+                            && (a.name == b.name
+                                || index.set_name(
+                                    &ObjectRef::new(ObjectKind::PoseGroup, &b.id),
+                                    &b.name,
+                                ))
+                    })
+            }),
         RootDomain::Physics => before
             .physics()
             .as_deref()
             .is_some_and(|old| index.refresh_physics_asset(after, old)),
         RootDomain::Model3Settings => {
-            let mut old = before.model3_settings().clone();
+            let old = before.model3_settings();
             let new = after.model3_settings();
-            let mut labels = Vec::new();
-            for (a, b) in old
-                .groups
-                .iter_mut()
-                .flatten()
-                .zip(new.groups.iter().flatten())
-            {
-                if a.name != b.name {
-                    a.name.clone_from(&b.name);
-                    labels.push(b.id.clone());
-                }
-            }
-            for (a, b) in old
-                .hit_areas
-                .iter_mut()
-                .flatten()
-                .zip(new.hit_areas.iter().flatten())
-            {
-                if a.name != b.name {
-                    a.name.clone_from(&b.name);
-                    labels.push(b.id.clone());
-                }
-            }
-            old.layout.clone_from(&new.layout);
-            old == *new && index.refresh_reference_labels(after, &labels)
+            let old_groups = old.groups.as_deref().unwrap_or_default();
+            let new_groups = new.groups.as_deref().unwrap_or_default();
+            let old_areas = old.hit_areas.as_deref().unwrap_or_default();
+            let new_areas = new.hit_areas.as_deref().unwrap_or_default();
+            old.runtime_attachment_refs()
+                .eq(new.runtime_attachment_refs())
+                && old_groups.len() == new_groups.len()
+                && old_areas.len() == new_areas.len()
+                && old_groups.iter().zip(new_groups).all(|(a, b)| {
+                    a.id == b.id
+                        && a.parameters == b.parameters
+                        && (a.name == b.name
+                            || index.set_name(
+                                &ObjectRef::new(ObjectKind::ModelParameterGroup, &b.id),
+                                &b.name,
+                            ))
+                })
+                && old_areas.iter().zip(new_areas).all(|(a, b)| {
+                    a.id == b.id
+                        && a.mesh == b.mesh
+                        && (a.name == b.name
+                            || index.set_name(
+                                &ObjectRef::new(ObjectKind::ModelHitArea, &b.id),
+                                &b.name,
+                            ))
+                })
         }
         _ => false,
     }
 }
 
-fn refresh_motion_registrations(
-    index: &mut crate::ObjectIndex,
-    model: &DocumentState,
-    before: &[MotionRegistration],
-    after: &[MotionRegistration],
-) -> bool {
+fn same_motion_registrations(before: &[MotionRegistration], after: &[MotionRegistration]) -> bool {
     before.len() == after.len()
         && before.iter().zip(after).all(|(old, new)| {
-            old.id == new.id
-                && old.clip_id == new.clip_id
-                && old.sound == new.sound
-                && (old == new
-                    || index.refresh_motion_properties(
-                        model,
-                        &ObjectRef::new(ObjectKind::MotionRegistration, &new.id),
-                    ))
+            old.id == new.id && old.clip_id == new.clip_id && old.sound == new.sound
         })
 }
 
@@ -467,8 +485,8 @@ mod tests {
     use zipzi_core::Vec2;
 
     #[test]
-    fn manual_mesh_constraint_only_receipt_invalidates_canvas_topology_through_history(
-    ) -> anyhow::Result<()> {
+    fn manual_mesh_constraint_only_receipt_invalidates_canvas_topology_through_history()
+    -> anyhow::Result<()> {
         let mut document = Document::new_blank()?;
         let id = Uuid::new_v4().to_string();
         let other = Uuid::new_v4().to_string();
@@ -514,17 +532,19 @@ mod tests {
         let before = document.canvas_topology();
         assert_eq!(before.meshes[&id].automatic_edges.len(), 1);
         let before_frame = document.snapshot()?.viewport_frame;
-        assert!(document
-            .validate_mesh_grid(
-                &ObjectRef::new(ObjectKind::Mesh, &id),
-                crate::MeshGridOptions {
-                    columns: 1,
-                    rows: 1
-                },
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("modeling topology"));
+        assert!(
+            document
+                .validate_mesh_grid(
+                    &ObjectRef::new(ObjectKind::Mesh, &id),
+                    crate::MeshGridOptions {
+                        columns: 1,
+                        rows: 1
+                    },
+                )
+                .unwrap_err()
+                .to_string()
+                .contains("modeling topology")
+        );
         let mut mesh = document.session.document().mesh(&id).unwrap().clone();
         mesh.meshing
             .as_mut()
@@ -553,15 +573,17 @@ mod tests {
         );
         document.undo()?;
         assert!(!Arc::ptr_eq(&constrained, &document.canvas_topology()));
-        assert!(document
-            .model()
-            .mesh(&id)
-            .unwrap()
-            .meshing
-            .as_ref()
-            .unwrap()
-            .constraints
-            .is_empty());
+        assert!(
+            document
+                .model()
+                .mesh(&id)
+                .unwrap()
+                .meshing
+                .as_ref()
+                .unwrap()
+                .constraints
+                .is_empty()
+        );
         document.redo()?;
         assert_eq!(
             document
@@ -699,13 +721,15 @@ mod tests {
         );
         assert!(previous.index.get(&object).unwrap().part_id.is_empty());
         document.undo()?;
-        assert!(document
-            .canvas_topology()
-            .index
-            .get(&object)
-            .unwrap()
-            .part_id
-            .is_empty());
+        assert!(
+            document
+                .canvas_topology()
+                .index
+                .get(&object)
+                .unwrap()
+                .part_id
+                .is_empty()
+        );
         document.redo()?;
         assert_eq!(
             document

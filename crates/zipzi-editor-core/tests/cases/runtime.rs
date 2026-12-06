@@ -141,7 +141,7 @@ fn assert_projection_padding(view: &DocumentView, padding: f32) {
     let document = ObjectRef::new(ObjectKind::Document, view.model().id());
     assert_eq!(view.export_settings().padding_pixels, padding);
     assert_eq!(
-        view.object_index().get(&document).unwrap().properties["export_settings"]["padding_pixels"],
+        view.object_details_json(&document).unwrap()["export_settings"]["padding_pixels"],
         serde_json::json!(padding)
     );
 }

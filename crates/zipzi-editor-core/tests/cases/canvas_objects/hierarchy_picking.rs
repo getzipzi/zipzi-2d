@@ -424,11 +424,10 @@ fn rotation_handle_edits_angle_and_escape_restores_pose() -> anyhow::Result<()> 
         },
     )?;
     crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-    let index = editor.document().unwrap().object_index();
-    let properties = &index
-        .get(&ObjectRef::new(ObjectKind::Deformer, rotation))
-        .unwrap()
-        .properties;
+    let index_view = editor.document().unwrap().view();
+    let properties = &index_view
+        .object_details_json(&ObjectRef::new(ObjectKind::Deformer, rotation))
+        .unwrap();
     assert!((properties["rotation"]["pose"]["angle"].as_f64().unwrap() - 90.).abs() < 0.001);
     Ok(())
 }

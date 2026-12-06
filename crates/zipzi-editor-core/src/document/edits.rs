@@ -315,15 +315,7 @@ impl Document {
             }
             *self.changed_canvas_meshes.get_mut().unwrap() = None;
         }
-        self.update_object_index(before.snapshot.content_id(), &after, |index, model| {
-            for target in targets {
-                if target.object.kind == crate::ObjectKind::Deformer {
-                    Arc::make_mut(index).refresh_deformer(model, &target.object);
-                }
-            }
-            // Mesh positions and keyform poses are not index properties.
-            true
-        });
+        self.update_object_index(before.snapshot.content_id(), &after, |_, _| true);
         Ok(())
     }
     pub fn preview_name(&mut self, name: &str) -> Result<()> {
@@ -632,24 +624,29 @@ mod tests {
             })?;
             doc.invalidate_projection(true);
             doc.select(&mesh.id)?;
-            let original = doc.object_index();
-            let original_payload = original.get(&mesh).unwrap().properties.clone();
+            let original_view = doc.view();
+            let original = original_view.object_index();
+            let original_payload = original_view.object_details_json(&mesh).unwrap().clone();
             let topology = doc.canvas_topology();
             let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
             let history = doc.history_lengths();
             for sample in 1..=12 {
                 let opacity = sample as f32 / 16.;
                 doc.preview_opacity(opacity)?;
-                let index = doc.object_index();
+                let index_view = doc.view();
+                let index = index_view.object_index();
                 assert_eq!(
                     doc.projections.object_index_builds.load(Ordering::Relaxed),
                     builds
                 );
                 assert_eq!(
-                    index.get(&mesh).unwrap().properties["appearance"]["opacity"],
+                    index_view.object_details_json(&mesh).unwrap()["appearance"]["opacity"],
                     serde_json::json!(opacity)
                 );
-                assert_eq!(original.get(&mesh).unwrap().properties, original_payload);
+                assert_eq!(
+                    original_view.object_details_json(&mesh).unwrap(),
+                    original_payload
+                );
                 assert!(std::ptr::eq(
                     original.get(&peer).unwrap(),
                     index.get(&peer).unwrap()
@@ -660,15 +657,16 @@ mod tests {
                 }
                 assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
                 assert_eq!(
-                    index.get(&mesh).unwrap().properties,
+                    index_view.object_details_json(&mesh).unwrap(),
                     crate::ObjectIndex::build(&doc.model())
-                        .get(&mesh)
+                        .details_json(&doc.model(), &mesh)
                         .unwrap()
-                        .properties
                 );
             }
-            let candidate = doc.object_index();
-            let candidate_payload = candidate.get(&mesh).unwrap().properties.clone();
+            let candidate_view = doc.view();
+            let candidate = candidate_view.object_index();
+            assert!(Arc::ptr_eq(&original, &candidate));
+            let candidate_payload = candidate_view.object_details_json(&mesh).unwrap();
             let expected = match outcome {
                 "cancel" => {
                     doc.cancel_edit();
@@ -698,24 +696,30 @@ mod tests {
                 }
             };
             assert!(doc.gesture().is_none());
-            let restored = doc.object_index();
+            let restored_view = doc.view();
+            let restored = restored_view.object_index();
             assert_eq!(
                 doc.projections.object_index_builds.load(Ordering::Relaxed),
                 builds
             );
             assert_eq!(
-                restored.get(&mesh).unwrap().properties["appearance"]["opacity"],
+                restored_view.object_details_json(&mesh).unwrap()["appearance"]["opacity"],
                 serde_json::json!(expected)
             );
             assert_eq!(
-                restored.get(&mesh).unwrap().properties,
+                restored_view.object_details_json(&mesh).unwrap(),
                 crate::ObjectIndex::build(&doc.model())
-                    .get(&mesh)
+                    .details_json(&doc.model(), &mesh)
                     .unwrap()
-                    .properties
             );
-            assert_eq!(original.get(&mesh).unwrap().properties, original_payload);
-            assert_eq!(candidate.get(&mesh).unwrap().properties, candidate_payload);
+            assert_eq!(
+                original_view.object_details_json(&mesh).unwrap(),
+                original_payload
+            );
+            assert_eq!(
+                candidate_view.object_details_json(&mesh).unwrap(),
+                candidate_payload
+            );
             assert!(std::ptr::eq(
                 original.get(&peer).unwrap(),
                 restored.get(&peer).unwrap()

@@ -215,10 +215,8 @@ fn frame_axis_and_ring_update_angle_steps_on_key_changes_without_pointer_motion(
                     Ok(editor
                         .document()
                         .unwrap()
-                        .object_index()
-                        .get(&object)
-                        .unwrap()
-                        .properties["rotation"]["pose"]["angle"]
+                        .object_details_json(&object)
+                        .unwrap()["rotation"]["pose"]["angle"]
                         .as_f64()
                         .unwrap())
                 }
@@ -973,8 +971,8 @@ fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow
         false,
         false,
     )?;
-    let index = editor.document().unwrap().object_index();
-    let angle = index.get(&object).unwrap().properties["rotation"]["pose"]["angle"]
+    let index_view = editor.document().unwrap().view();
+    let angle = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
         .as_f64()
         .unwrap();
     assert!((angle - 30.).abs() < 0.01, "{angle}");
@@ -1102,10 +1100,8 @@ fn object_frame_rotation_axis_and_ring_share_angle_steps() -> anyhow::Result<()>
                     editor
                         .document()
                         .unwrap()
-                        .object_index()
-                        .get(&object)
-                        .unwrap()
-                        .properties["rotation"]["pose"]["angle"]
+                        .object_details_json(&object)
+                        .unwrap()["rotation"]["pose"]["angle"]
                         .as_f64()
                         .unwrap()
                 };
@@ -1150,8 +1146,8 @@ fn rotation_native_scale_steps_and_cancellation_preserve_the_origin() -> anyhow:
             alt,
             cancel,
         )?;
-        let index = editor.document().unwrap().object_index();
-        let scale = index.get(&object).unwrap().properties["rotation"]["pose"]["scale"]
+        let index_view = editor.document().unwrap().view();
+        let scale = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
             .as_f64()
             .unwrap();
         assert!((scale - expected).abs() < 0.0001, "{scale}");
@@ -1321,8 +1317,8 @@ fn rotation_axis_and_ring_fine_steps_accumulate_across_full_turns() -> anyhow::R
             )?;
         }
         pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-        let index = editor.document().unwrap().object_index();
-        let angle = index.get(&object).unwrap().properties["rotation"]["pose"]["angle"]
+        let index_view = editor.document().unwrap().view();
+        let angle = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
             .as_f64()
             .unwrap();
         assert!((angle - 420.).abs() < 0.01, "axis={axis}: {angle}");
@@ -1331,10 +1327,8 @@ fn rotation_axis_and_ring_fine_steps_accumulate_across_full_turns() -> anyhow::R
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties["rotation"]["pose"]["angle"],
+                .object_details_json(&object)
+                .unwrap()["rotation"]["pose"]["angle"],
             0.
         );
     }
@@ -1404,9 +1398,9 @@ fn native_rotation_scale_in_a_mixed_selection_never_writes_the_mesh() -> anyhow:
         false,
         false,
     )?;
-    let index = editor.document().unwrap().object_index();
+    let index_view = editor.document().unwrap().view();
     assert!(
-        (index.get(&rotation).unwrap().properties["rotation"]["pose"]["scale"]
+        (index_view.object_details_json(&rotation).unwrap()["rotation"]["pose"]["scale"]
             .as_f64()
             .unwrap()
             - 1.237)
@@ -1483,10 +1477,8 @@ fn rotation_steps_follow_canvas_motion_under_a_reflected_parent() -> anyhow::Res
         let angle = editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["rotation"]["pose"]["angle"]
+            .object_details_json(&object)
+            .unwrap()["rotation"]["pose"]["angle"]
             .as_f64()
             .unwrap();
         assert!((angle - 23.).abs() < 0.01, "axis={axis}: {angle}");

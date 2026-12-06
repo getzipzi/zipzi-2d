@@ -8,10 +8,8 @@ fn stored(editor: &Editor, object: &ObjectRef) -> WarpBezier {
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(object)
-            .unwrap()
-            .properties["warp"]["bezier"]
+            .object_details_json(object)
+            .unwrap()["warp"]["bezier"]
             .clone(),
     )
     .unwrap()
@@ -67,10 +65,8 @@ fn pointer_smoothing_modes_move_neighboring_anchors_with_the_documented_influenc
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties["warp"]["bezier"]
+                .object_details_json(&object)
+                .unwrap()["warp"]["bezier"]
                 .is_null()
         );
         editor.execute(EditorCommand::Redo)?;

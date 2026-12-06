@@ -209,10 +209,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     .editor
                     .document()
                     .unwrap()
-                    .object_index()
-                    .get(&object)
-                    .unwrap()
-                    .properties["rotation"]["pose"]["angle"]
+                    .object_details_json(&object)
+                    .unwrap()["rotation"]["pose"]["angle"]
                     .as_f64()
                     .unwrap();
                 assert!(
@@ -260,10 +258,11 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         assert!((radius(&initial) - authored_length).abs() < 0.01);
         assert!((radius(&scaled) - radius(&initial) * 1.5).abs() < 0.01);
         h.view.read_with(&h.cx, |view, _| {
-            let index = view.editor.document().unwrap().object_index();
-            let scale = index.get(&object).unwrap().properties["rotation"]["pose"]["scale"]
-                .as_f64()
-                .unwrap();
+            let index_view = view.editor.document().unwrap().view();
+            let scale =
+                index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
+                    .as_f64()
+                    .unwrap();
             assert!((scale - 1.5).abs() < 0.001);
             assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
@@ -272,10 +271,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             view.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
+                .object_details_json(&object)
                 .unwrap()
-                .properties
                 .clone()
         });
         let children = h.view.read_with(&h.cx, |view, _| {
@@ -344,8 +341,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     .collect::<Vec<_>>(),
                 children
             );
-            let index = view.editor.document().unwrap().object_index();
-            assert_eq!(index.get(&object).unwrap().properties, pose);
+            let index_view = view.editor.document().unwrap().view();
+            assert_eq!(index_view.object_details_json(&object).unwrap(), pose);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (4, 0));
             assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
         });

@@ -104,10 +104,11 @@ fn pending_axes_keep_stable_rows_and_properties_target_active_samples() -> anyho
         },
     }))?;
     d.execute_binding_authoring(&plan)?;
-    let index = d.object_index();
+    let index_view = d.view();
+    let index = index_view.object_index();
     let row = ObjectRef::new(ObjectKind::BindingAxis, &pending.id);
     assert_eq!(
-        index.get(&row).unwrap().properties["fields"]["parameter_id"],
+        index_view.object_details_json(&row).unwrap()["fields"]["parameter_id"],
         ""
     );
     assert!(

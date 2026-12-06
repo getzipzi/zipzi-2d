@@ -34,10 +34,8 @@ fn empty_rotation_uses_the_current_viewport_center_and_one_history_step() -> any
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(object)
-            .unwrap()
-            .properties["rotation"]["pose"]["origin"]
+            .object_details_json(object)
+            .unwrap()["rotation"]["pose"]["origin"]
             .clone()
     };
     let expected = serde_json::json!({"x": -45., "y": -30.});
@@ -92,9 +90,9 @@ fn empty_rotation_retains_the_last_modeling_viewport_after_leave_and_selection_c
         )?;
         let result = editor.execute_scene_object_creation(primary.document, &plan)?;
         let object = &result.suggested_selection[0];
-        let index = editor.document().unwrap().object_index();
+        let index_view = editor.document().unwrap().view();
         assert_eq!(
-            index.get(object).unwrap().properties["rotation"]["pose"]["origin"],
+            index_view.object_details_json(object).unwrap()["rotation"]["pose"]["origin"],
             serde_json::json!({"x": expected[0], "y": expected[1]})
         );
         editor.execute(EditorCommand::Undo)?;
@@ -293,7 +291,10 @@ fn mesh_attachment_property_switches_between_slots_bones_and_deformers_atomicall
     doc.set_object_property(&mesh, field.path, serde_json::json!(slot.id))?;
     let before = doc.skeletal_document();
     let history = doc.history_lengths();
-    assert!(doc.set_object_property(&mesh, field.path, serde_json::json!(part.id)).is_err());
+    assert!(
+        doc.set_object_property(&mesh, field.path, serde_json::json!(part.id))
+            .is_err()
+    );
     let after = doc.skeletal_document();
     assert_eq!(after.slot(&slot.id), before.slot(&slot.id));
     assert_eq!(after.rig().unwrap().skins, before.rig().unwrap().skins);
@@ -310,14 +311,15 @@ fn all_scene_defaults_roundtrip_with_one_creation_history_entry_each() -> anyhow
         created.push(create(&mut d, kind, std::slice::from_ref(&part))?);
     }
     assert_eq!(d.history_lengths(), (5, 0));
-    let index = d.object_index();
+    let index_view = d.view();
     let runtime_ids: std::collections::HashSet<_> = created
         .iter()
         .map(|object| {
             uuid::Uuid::parse_str(&object.id).unwrap();
-            index.get(object).unwrap().properties["runtime_id"]
+            index_view.object_details_json(object).unwrap()["runtime_id"]
                 .as_str()
                 .unwrap()
+                .to_owned()
         })
         .collect();
     assert_eq!(runtime_ids.len(), created.len());
@@ -361,8 +363,8 @@ fn organization_creation_keeps_deformation_independent_and_names_unique_in_owner
     let part = create(&mut d, T::Part, &[])?;
     let warp = create(&mut d, T::Warp, std::slice::from_ref(&part))?;
     let mesh = create(&mut d, T::Mesh, std::slice::from_ref(&warp))?;
-    let index = d.object_index();
-    let properties = &index.get(&mesh).unwrap().properties;
+    let index_view = d.view();
+    let properties = &index_view.object_details_json(&mesh).unwrap();
     assert_eq!(properties["part_id"], part.id);
     assert_eq!(properties["deformer_id"], "");
     assert!(
@@ -539,10 +541,8 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&child)
-            .unwrap()
-            .properties["setup"]["rotation"],
+            .object_details_json(&child)
+            .unwrap()["setup"]["rotation"],
         45.
     );
 
@@ -1949,8 +1949,14 @@ fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_un
     stroke(&mut editor, [10., 60.], [10., 60.], false, false)?;
     let replacement = selection(&editor);
     assert_eq!(
-        editor.document().unwrap().skeletal_document()
-            .bone(&replacement.id).unwrap().parent_id.as_deref(),
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&replacement.id)
+            .unwrap()
+            .parent_id
+            .as_deref(),
         Some(root.id.as_str())
     );
     stroke(&mut editor, [30., 45.], [30., 45.], false, false)?;

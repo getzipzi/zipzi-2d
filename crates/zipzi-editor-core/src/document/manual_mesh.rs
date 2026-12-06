@@ -315,7 +315,7 @@ impl Document {
         else {
             return;
         };
-        self.update_object_index(before.content_id(), &after, |index, model| {
+        self.update_object_index(before.content_id(), &after, |_, model| {
             objects.iter().all(|object| {
                 let mesh = model.mesh(&object.id).unwrap();
                 let old = before.mesh(&object.id).expect("validated manual mesh");
@@ -326,20 +326,9 @@ impl Document {
                     }
                     _ => false,
                 };
-                if !same_bones {
-                    return false;
-                }
-                let unchanged = index.get(object).is_some_and(|object| {
-                    object.properties["vertices"].as_u64() == Some(mesh.vertex_ids.len() as u64)
-                        && object.properties["triangles"].as_u64()
-                            == Some(mesh.triangles.len() as u64)
-                });
-                unchanged
-                    || std::sync::Arc::make_mut(index).refresh_mesh_geometry_counts(
-                        object,
-                        mesh.vertex_ids.len(),
-                        mesh.triangles.len(),
-                    )
+                same_bones
+                    && old.vertex_ids.is_empty() == mesh.vertex_ids.is_empty()
+                    && old.triangles.is_empty() == mesh.triangles.is_empty()
             })
         });
         let changed = {

@@ -2247,7 +2247,7 @@ fn viewport_generation_candidate_is_disposable_and_applies_once() -> anyhow::Res
     ));
     assert_eq!(candidate.layers()[0].vertices, n);
     assert_eq!(
-        candidate.object_index().get(&mesh()).unwrap().properties["vertices"],
+        candidate.object_details_json(&mesh()).unwrap()["vertices"],
         n
     );
     assert!(source.is_current(&doc));
@@ -3233,7 +3233,8 @@ fn manual_mesh_drag_reuses_panel_records_and_unchanged_connectivity() -> anyhow:
                 left_down: true,
             },
         )?;
-        let current = editor.document().unwrap().object_index();
+        let current_view = editor.document().unwrap().view();
+        let current = current_view.object_index();
         assert!(
             Arc::ptr_eq(&index, &current),
             "a coordinate-only drag rebuilt the panel index"
@@ -3276,7 +3277,7 @@ fn manual_mesh_drag_reuses_panel_records_and_unchanged_connectivity() -> anyhow:
             retained_connectivity += 1;
         }
         assert_eq!(
-            current.get(&object).unwrap().properties["triangles"].as_u64(),
+            current_view.object_details_json(&object).unwrap()["triangles"].as_u64(),
             Some(rendered_triangles.len() as u64)
         );
     }
@@ -3291,7 +3292,8 @@ fn manual_mesh_drag_reuses_panel_records_and_unchanged_connectivity() -> anyhow:
     );
     // Inspect the candidate before commit, when retained panels must stay shared.
     let (mut document, _assets) = mixed_dependency_document()?;
-    let before = document.object_index();
+    let before_view = document.view();
+    let before = before_view.object_index();
     let target = document.manual_mesh_target()?;
     document.preview_manual_mesh(
         &target,
@@ -3300,9 +3302,16 @@ fn manual_mesh_drag_reuses_panel_records_and_unchanged_connectivity() -> anyhow:
             uv: Vec2::new(0.3, 0.25),
         },
     )?;
-    let after = document.object_index();
-    assert_eq!(before.get(&object).unwrap().properties["vertices"], 5);
-    assert_eq!(after.get(&object).unwrap().properties["vertices"], 6);
+    let after_view = document.view();
+    let after = after_view.object_index();
+    assert_eq!(
+        before_view.object_details_json(&object).unwrap()["vertices"],
+        5
+    );
+    assert_eq!(
+        after_view.object_details_json(&object).unwrap()["vertices"],
+        6
+    );
     assert!(std::ptr::eq(
         before.get(&peer).unwrap(),
         after.get(&peer).unwrap()
@@ -3310,7 +3319,7 @@ fn manual_mesh_drag_reuses_panel_records_and_unchanged_connectivity() -> anyhow:
     assert_eq!(before.bindings.as_ptr(), after.bindings.as_ptr());
     document.cancel_manual_mesh_gesture();
     assert_eq!(
-        document.object_index().get(&object).unwrap().properties["vertices"],
+        document.object_details_json(&object).unwrap()["vertices"],
         5
     );
     Ok(())

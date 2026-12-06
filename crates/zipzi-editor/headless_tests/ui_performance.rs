@@ -449,9 +449,10 @@ fn check_mesh_appearance_scrub(
         view.dock.as_ref().unwrap().properties.clone()
     });
     super::properties::show(&h, "property-input-opacity", cx);
-    let baseline = h
+    let baseline_view = h
         .view
-        .read_with(cx, |view, _| view.editor.document().unwrap().object_index());
+        .read_with(cx, |view, _| view.editor.document().unwrap().view());
+    let baseline = baseline_view.object_index();
     let origin = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
@@ -483,7 +484,8 @@ fn check_mesh_appearance_scrub(
                 let candidate = opacity(doc);
                 assert!(candidate < last);
                 assert_eq!(doc.history_lengths(), history);
-                let index = doc.object_index();
+                let index_view = doc.view();
+                let index = index_view.object_index();
                 assert!(
                     std::ptr::eq(
                         baseline.objects.first().unwrap(),
@@ -492,11 +494,11 @@ fn check_mesh_appearance_scrub(
                     "appearance preview rebuilt the object index"
                 );
                 assert_eq!(
-                    index.get(&object).unwrap().properties["appearance"]["opacity"],
+                    index_view.object_details_json(&object).unwrap()["appearance"]["opacity"],
                     serde_json::json!(candidate),
                 );
                 assert_eq!(
-                    baseline.get(&object).unwrap().properties["appearance"]["opacity"],
+                    baseline_view.object_details_json(&object).unwrap()["appearance"]["opacity"],
                     serde_json::json!(initial),
                 );
                 let request = view.requests.as_ref().unwrap().take_pending().unwrap();
@@ -1356,14 +1358,15 @@ fn dense_document_properties_virtualize_and_remain_scrollable_after_resize(
     let saved = crate::test_fixture::save_fixture(&mut session, &assets.path().join("dense.zipzi"))
         .unwrap();
     let document = zipzi_editor_core::Document::open(&saved.path).unwrap();
-    let fields: Vec<_> = crate::panels::document_panel::property_rows(
-        &document.object_index().objects[0].properties,
-    )
-    .into_iter()
-    .filter(|(field, _)| {
-        !field.starts_with("export_settings.") && !field.starts_with("source_canvas.")
-    })
-    .collect();
+    let view = document.view();
+    let object = &view.object_index().objects[0].reference;
+    let fields: Vec<_> =
+        crate::panels::document_panel::property_rows(&view.object_details_json(object).unwrap())
+            .into_iter()
+            .filter(|(field, _)| {
+                !field.starts_with("export_settings.") && !field.starts_with("source_canvas.")
+            })
+            .collect();
     assert!(fields.len() > 500);
     let first_detail: SharedString =
         format!("object-property-{}", fields.first().unwrap().0).into();
@@ -1552,10 +1555,8 @@ fn property_choices_and_rows_survive_redraws_and_refresh_after_history(cx: &mut 
             view.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&ObjectRef::new(ObjectKind::Parameter, &parameter))
-                .unwrap()
-                .properties["default_value"]
+                .object_details_json(&ObjectRef::new(ObjectKind::Parameter, &parameter))
+                .unwrap()["default_value"]
                 .as_f64()
                 .unwrap()
                 > 0.

@@ -220,10 +220,9 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
             PropertyValue::Float(0.)
         );
         assert_eq!(doc.history_lengths(), (0, 0));
-        let candidate =
-            doc.object_index().get(&object).unwrap().properties["rotation"]["pose"]["angle"]
-                .as_f64()
-                .unwrap();
+        let candidate = doc.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
+            .as_f64()
+            .unwrap();
         assert!(candidate > 0.);
     });
     cx.update_window(harness.window, |_, window, cx| {
@@ -255,13 +254,11 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
 
 fn part_draw_order(document: &zipzi_editor_core::Document) -> f32 {
     document
-        .object_index()
-        .get(&document_fixture::object(
+        .object_details_json(&document_fixture::object(
             zipzi_editor_core::ObjectKind::Part,
             101,
         ))
-        .unwrap()
-        .properties["draw_order"]
+        .unwrap()["draw_order"]
         .as_f64()
         .unwrap() as f32
 }

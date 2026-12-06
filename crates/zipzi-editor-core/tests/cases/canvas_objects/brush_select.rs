@@ -861,10 +861,8 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
     let before = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
-        .unwrap()
-        .properties["warp"]
+        .object_details_json(&object)
+        .unwrap()["warp"]
         .clone();
     input(
         &mut editor,
@@ -891,10 +889,8 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
     let after = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
-        .unwrap()
-        .properties["warp"]
+        .object_details_json(&object)
+        .unwrap()["warp"]
         .clone();
     assert_eq!(after["bezier"], before["bezier"]);
     let a = &after["points"][v.id as usize];
@@ -908,10 +904,8 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
         editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"],
+            .object_details_json(&object)
+            .unwrap()["warp"],
         before
     );
     Ok(())
@@ -1332,10 +1326,8 @@ fn weighted_brush_warp_cmd_drag_leaves_controller_and_children_policy_unchanged(
     let before = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
-        .unwrap()
-        .properties["warp"]
+        .object_details_json(&object)
+        .unwrap()["warp"]
         .clone();
     input(
         &mut editor,
@@ -1362,10 +1354,8 @@ fn weighted_brush_warp_cmd_drag_leaves_controller_and_children_policy_unchanged(
     let after = editor
         .document()
         .unwrap()
-        .object_index()
-        .get(&object)
-        .unwrap()
-        .properties["warp"]
+        .object_details_json(&object)
+        .unwrap()["warp"]
         .clone();
     assert_eq!(after["bezier"], before["bezier"]);
     let a = &after["points"][v.id as usize];

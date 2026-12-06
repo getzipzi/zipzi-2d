@@ -183,10 +183,16 @@ fn diagnostics_are_available_before_play_and_do_not_duplicate_sdk_coverage() -> 
     assert!(diagnostics.contains(&AnimationDiagnostic::RuntimeCoverage {
         detail: "Future coverage".into()
     }));
-    let index = editor.document().unwrap().object_index();
+    let view = editor.document().unwrap().view();
+    let index = view.object_index();
     for object in &index.objects {
         if object.reference.kind == ObjectKind::Motion {
-            assert!(object.properties.get("state").is_none());
+            assert!(
+                view.object_details_json(&object.reference)
+                    .unwrap()
+                    .get("state")
+                    .is_none()
+            );
         }
     }
     for relation in index.relations() {

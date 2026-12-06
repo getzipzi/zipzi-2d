@@ -85,13 +85,9 @@ fn pending_business_objects_are_independently_inspectable_and_persistent() -> an
     let saved = d.save(&root.path().join("references.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
     let view = reopened.view();
-    let index = view.object_index();
     for (kind, id) in objects {
         let object = ObjectRef::new(kind, id);
-        assert_eq!(
-            view.object_details_json(&object).unwrap(),
-            index.get(&object).unwrap().properties
-        );
+        assert!(view.object_details_json(&object).unwrap().is_object());
     }
     Ok(())
 }
@@ -131,7 +127,7 @@ fn label_publication_reuses_relations_and_refreshes_document_metadata() -> anyho
         .find(|o| o.reference.kind == ObjectKind::Document)
         .unwrap();
     assert_eq!(
-        doc.properties["model_settings"]["groups"][0]["name"],
+        d.object_details_json(&doc.reference).unwrap()["model_settings"]["groups"][0]["name"],
         "LipSync"
     );
     assert_eq!(
@@ -154,10 +150,8 @@ fn reference_copy_delete_and_selection_patch_refresh_the_shared_projection() -> 
     let p = d.plan_reference_selection_patch(&address, vec![other])?;
     d.execute_reference_authoring(&p)?;
     assert_eq!(
-        d.object_index()
-            .get(&ObjectRef::new(ObjectKind::Mesh, &mesh))
-            .unwrap()
-            .properties["masks"]
+        d.object_details_json(&ObjectRef::new(ObjectKind::Mesh, &mesh))
+            .unwrap()["masks"]
             .as_array()
             .unwrap()
             .len(),

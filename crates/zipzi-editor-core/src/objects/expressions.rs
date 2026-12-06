@@ -1,6 +1,5 @@
 //! Refresh expression payloads and relation labels without rebuilding slot maps.
 use super::*;
-use serde_json::json;
 use zipzi_core::document::{ExpressionBlend, ExpressionTarget};
 
 impl ObjectIndex {
@@ -11,29 +10,8 @@ impl ObjectIndex {
             return false;
         };
         let owner = ObjectRef::new(ObjectKind::Expression, id);
-        let Some(&slot) = self.structure.slots.get(&owner) else {
+        if !self.set_name(&owner, &expression.name) {
             return false;
-        };
-        let name = if expression.name.is_empty() {
-            id
-        } else {
-            &expression.name
-        };
-        let properties = json!(expression);
-        if self.objects[slot].properties != properties || self.objects[slot].name != name {
-            let info = &mut self.objects[slot];
-            info.name = name.into();
-            info.properties = properties;
-        }
-        for entry in &expression.entries {
-            let object = ObjectRef::new(ObjectKind::ExpressionEntry, &entry.id);
-            let Some(&slot) = self.structure.slots.get(&object) else {
-                return false;
-            };
-            let properties = json!(entry);
-            if self.objects[slot].properties != properties {
-                self.objects[slot].properties = properties;
-            }
         }
         let mut entries = expression
             .entries

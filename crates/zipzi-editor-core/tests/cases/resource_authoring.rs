@@ -11,7 +11,7 @@ fn texture_assignment_replacement_delete_and_history_preserve_geometry_and_refer
     let source = d.resource_collection()?[0].id.clone();
     let mesh = ObjectRef::new(ObjectKind::Mesh, &d.layers()[0].id);
     let other = ObjectRef::new(ObjectKind::Mesh, &d.layers()[1].id);
-    let original = d.object_index().get(&mesh).unwrap().properties.clone();
+    let original = d.object_details_json(&mesh).unwrap().clone();
     let replacement = id();
     let p = d.plan_resource_authoring(R::Create {
         id: replacement.clone(),
@@ -69,14 +69,14 @@ fn texture_assignment_replacement_delete_and_history_preserve_geometry_and_refer
     })?;
     d.execute_resource_authoring(&p)?;
     assert!(d.texture_info(&replacement).is_err());
-    let now = d.object_index();
+    let now_view = d.view();
     assert_eq!(
-        now.get(&mesh).unwrap().properties["texture_asset_id"],
+        now_view.object_details_json(&mesh).unwrap()["texture_asset_id"],
         source
     );
     for field in ["vertices", "triangles", "appearance", "runtime_id"] {
         assert_eq!(
-            now.get(&mesh).unwrap().properties[field],
+            now_view.object_details_json(&mesh).unwrap()[field],
             original[field],
             "{field}"
         );
@@ -217,7 +217,8 @@ fn unreadable_image_content_does_not_publish_or_clear_redo() -> anyhow::Result<(
     let p = d.plan_resource_name_patch(&address, "Temporary".into())?;
     d.execute_resource_authoring(&p)?;
     d.undo()?;
-    let index = d.object_index();
+    let index_view = d.view();
+    let index = index_view.object_index();
     let history = d.history_lengths();
     let frame = d.snapshot()?;
     let temp = tempfile::tempdir()?;
@@ -225,14 +226,11 @@ fn unreadable_image_content_does_not_publish_or_clear_redo() -> anyhow::Result<(
     assert!(zipzi_project::prepare_image_content(&missing).is_err());
     assert_eq!(d.history_lengths(), history);
     assert_eq!(
-        d.object_index()
-            .get(&ObjectRef::new(ObjectKind::Texture, &asset))
+        d.object_details_json(&ObjectRef::new(ObjectKind::Texture, &asset))
+            .unwrap(),
+        index_view
+            .object_details_json(&ObjectRef::new(ObjectKind::Texture, &asset))
             .unwrap()
-            .properties,
-        index
-            .get(&ObjectRef::new(ObjectKind::Texture, &asset))
-            .unwrap()
-            .properties
     );
     assert_eq!(
         d.snapshot()?.runtime_frame.source_revision,
@@ -365,7 +363,10 @@ fn document_layout_publication_updates_root_properties_and_preserves_frame_input
         .iter()
         .find(|o| o.reference.kind == ObjectKind::Document)
         .unwrap();
-    assert_eq!(doc.properties["model_settings"]["layout"]["CenterX"], 3.);
+    assert_eq!(
+        d.object_details_json(&doc.reference).unwrap()["model_settings"]["layout"]["CenterX"],
+        3.
+    );
     assert_eq!(
         frame.runtime_frame.source_revision,
         d.snapshot()?.runtime_frame.source_revision

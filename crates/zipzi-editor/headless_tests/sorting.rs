@@ -133,14 +133,13 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
             window.render_frame(cx);
             harness.view.read_with(cx, |view, _| {
                 let document = view.editor.document().unwrap();
-                let index = document.object_index();
-                let properties = &index
-                    .get(&zipzi_editor_core::ObjectRef::new(
+                let index_view = document.view();
+                let properties = &index_view
+                    .object_details_json(&zipzi_editor_core::ObjectRef::new(
                         zipzi_editor_core::ObjectKind::Mesh,
                         &mesh,
                     ))
-                    .unwrap()
-                    .properties;
+                    .unwrap();
                 assert_eq!(
                     properties[if prefix == "parts" {
                         "part_id"

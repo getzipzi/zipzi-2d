@@ -322,8 +322,9 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                 object: object.clone(),
                 id: edit.ids[0],
             }];
-            let original = doc.object_index();
-            let original_properties = original.get(&object).unwrap().properties.clone();
+            let original_view = doc.view();
+            let original = original_view.object_index();
+            let original_properties = original_view.object_details_json(&object).unwrap();
             doc.begin_control_edit(std::slice::from_ref(&edit))?;
             doc.preview_control_edit(
                 std::slice::from_ref(&edit),
@@ -331,13 +332,17 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                 ControlChange::Translate(d(5., 2.)),
             )?;
             let candidate = doc.object_index();
+            assert!(std::sync::Arc::ptr_eq(&original, &candidate));
             let assert_fresh = |doc: &Document| {
                 let cached = doc.object_index();
                 let rebuilt = crate::ObjectIndex::build(&doc.model());
                 assert_eq!(cached.objects.len(), rebuilt.objects.len());
                 for object in &rebuilt.objects {
                     let actual = cached.get(&object.reference).unwrap();
-                    assert_eq!(actual.properties, object.properties);
+                    assert_eq!(
+                        doc.object_details_json(&object.reference),
+                        rebuilt.details_json(&doc.model(), &object.reference)
+                    );
                     assert_eq!(actual.name, object.name);
                     assert_eq!(actual.enabled, object.enabled);
                 }
@@ -348,7 +353,7 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                 doc.cancel_edit();
                 assert_fresh(&doc);
                 assert_eq!(
-                    doc.object_index().get(&object).unwrap().properties,
+                    doc.object_details_json(&object).unwrap(),
                     original_properties
                 );
             } else {
@@ -360,7 +365,7 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                 doc.undo()?;
                 assert_fresh(&doc);
                 assert_eq!(
-                    doc.object_index().get(&object).unwrap().properties,
+                    doc.object_details_json(&object).unwrap(),
                     original_properties
                 );
                 doc.redo()?;
@@ -368,7 +373,7 @@ fn control_commit_retains_current_index_and_history_restores_fresh_properties() 
                 assert_eq!(last_frame.as_ref(), doc.snapshot()?.runtime_frame.as_ref());
             }
             assert_eq!(
-                original.get(&object).unwrap().properties,
+                original_view.object_details_json(&object).unwrap(),
                 original_properties
             );
         }

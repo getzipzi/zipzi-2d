@@ -126,10 +126,8 @@ fn inline_density_commits_and_undoes_while_bezier_density_keeps_grid_points(
             view.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties["warp"]["points"]
+                .object_details_json(&object)
+                .unwrap()["warp"]["points"]
                 .clone()
         });
         fill(&h, &format!("property-input-{field}"), value, cx);
@@ -147,7 +145,7 @@ fn inline_density_commits_and_undoes_while_bezier_density_keeps_grid_points(
             );
             if field == "bezier_columns" {
                 assert_eq!(
-                    doc.object_index().get(&object).unwrap().properties["warp"]["points"],
+                    doc.object_details_json(&object).unwrap()["warp"]["points"],
                     before
                 );
             }
@@ -232,10 +230,8 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
             .editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]["points"]
+            .object_details_json(&object)
+            .unwrap()["warp"]["points"]
             .clone();
         document_fixture::pointer_input(
             &mut view.editor,
@@ -264,10 +260,8 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
         view.editor
             .document()
             .unwrap()
-            .object_index()
-            .get(&object)
-            .unwrap()
-            .properties["warp"]["points"]
+            .object_details_json(&object)
+            .unwrap()["warp"]["points"]
             .clone()
     });
     assert_ne!(detail, before);
@@ -283,10 +277,8 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
             view.editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties["warp"]["points"],
+                .object_details_json(&object)
+                .unwrap()["warp"]["points"],
             before
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
@@ -308,7 +300,7 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
             PropertyValue::Bool(true)
         );
         assert_eq!(
-            doc.object_index().get(&object).unwrap().properties["warp"]["points"],
+            doc.object_details_json(&object).unwrap()["warp"]["points"],
             detail
         );
     });
