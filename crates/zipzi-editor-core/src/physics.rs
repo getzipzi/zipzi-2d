@@ -1,9 +1,11 @@
 //! Physics configuration edits and session-only audition controls.
 mod cursor;
+mod history;
 pub(crate) use cursor::CursorPhysicsPreview;
 pub use cursor::{CursorPreviewAxis, CursorPreviewBinding, CursorPreviewBindings};
+pub use history::PhysicsInputHistory;
 
-use crate::*;
+use crate::{animation::ManualPhysicsPlayback, *};
 use anyhow::{Result, ensure};
 use zipzi_core::document::PhysicsAsset;
 
@@ -11,7 +13,7 @@ use zipzi_core::document::PhysicsAsset;
 pub struct PhysicsPreviewSettings {
     pub manual: bool,
     pub bypass: bool,
-    pub inputs: Vec<PhysicsPreviewInput>,
+    pub inputs: PhysicsInputHistory,
     pub baseline: std::collections::BTreeMap<String, f32>,
     pub stabilized: bool,
 }
@@ -40,11 +42,10 @@ impl Editor {
         if self.animation().unwrap().physics_preview.manual == manual {
             if self.cursor_physics_active() {
                 self.cancel_cursor_preview_drag();
-                self.active_session_mut()
-                    .unwrap()
-                    .animation
-                    .playback
-                    .cursor_physics = None;
+                let playback = &mut self.active_session_mut().unwrap().animation.playback;
+                if let PlaybackMode::ManualPhysics(trial) = &mut playback.mode {
+                    trial.cursor = None;
+                }
                 self.reset_physics_inputs(document)?;
             }
             return Ok(());
@@ -109,7 +110,7 @@ impl Editor {
         animation.physics_preview.inputs.clear();
         animation.physics_preview.baseline.clear();
         animation.physics_preview.stabilized = false;
-        if let Some(cursor) = &mut animation.cursor_physics {
+        if let Some(cursor) = animation.mode.cursor_mut() {
             cursor.reset();
             cursor.rebase_expression();
         }
@@ -126,16 +127,18 @@ impl Editor {
             "Manual physics preview is inactive"
         );
         let baseline = &mut animation.physics_preview.baseline;
-        for input in animation.physics_preview.inputs.drain(..) {
+        let inputs = std::mem::take(&mut animation.physics_preview.inputs);
+        for input in inputs.iter() {
             if let Some(value) = input.value {
-                baseline.insert(input.parameter, value);
+                baseline.insert(input.parameter.clone(), value);
             } else {
                 baseline.remove(&input.parameter);
             }
         }
         animation.physics_preview.stabilized = true;
-        if let Some(cursor) = &mut animation.cursor_physics {
-            cursor.rebase_clock(animation.time);
+        let time = animation.time;
+        if let Some(cursor) = animation.mode.cursor_mut() {
+            cursor.rebase_clock(time);
         }
         animation.time = 0.;
         animation.sample_cursor_preview(&session.document);
@@ -146,13 +149,18 @@ impl Editor {
 
 impl AnimationSession {
     pub(crate) fn set_manual_physics(&mut self, manual: bool) {
-        self.cursor_physics = None;
         if manual {
-            self.physics_return = Some((self.time, self.edit_time));
+            self.mode = PlaybackMode::ManualPhysics(ManualPhysicsPlayback {
+                timeline_time: self.time,
+                timeline_edit_time: self.edit_time,
+                cursor: None,
+            });
             self.time = 0.;
-        } else if let Some((time, edit)) = self.physics_return.take() {
-            self.time = time;
-            self.edit_time = edit;
+        } else if let PlaybackMode::ManualPhysics(trial) =
+            std::mem::replace(&mut self.mode, PlaybackMode::Timeline)
+        {
+            self.time = trial.timeline_time;
+            self.edit_time = trial.timeline_edit_time;
         }
         self.physics_preview.inputs.clear();
         self.physics_preview.baseline.clear();
@@ -166,8 +174,7 @@ impl AnimationSession {
 impl PhysicsPreviewSettings {
     fn last_input(&self, parameter: &str) -> Option<&PhysicsPreviewInput> {
         self.inputs
-            .iter()
-            .rev()
+            .reverse()
             .find(|input| input.parameter == parameter)
     }
 

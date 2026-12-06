@@ -810,7 +810,7 @@ impl Editor {
         let session = self.active_session()?;
         let document = &session.document;
         if let Some(edit) = &session.animation.timeline.edit
-            && let Some(source) = &session.animation.playback.source
+            && let Some(source) = &session.animation.playback.frames.source
             && source.snapshot.source == edit.source.snapshot.source
             && let Some(candidate) = &source.candidate
         {
@@ -882,6 +882,7 @@ impl Editor {
                 .unwrap()
                 .animation
                 .playback
+                .selection
                 .inspected = None;
         }
         let state = self
@@ -1174,7 +1175,7 @@ impl Editor {
                 .animation
                 .playback
                 .set_candidate(Some(edit.identity));
-            session.animation.playback.source = Some(source);
+            session.animation.playback.frames.source = Some(source);
             let state = session.animation.timeline.current_mut().unwrap();
             state.projection = projection;
             // Value changes do not change filtering, hierarchy or selection.
@@ -1183,6 +1184,7 @@ impl Editor {
                     || session
                         .animation
                         .playback
+                        .selection
                         .inspected
                         .as_ref()
                         .is_some_and(|r| !matches!(r.kind, crate::ObjectKind::Motion))

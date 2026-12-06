@@ -267,6 +267,8 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 10. 物理预览共享输入历史、表情冷热缓存对齐与拆解 `AnimationSession`（33 字段）
 
+物理试演按不可变分块共享输入，1,024 次请求均引用同一批输入记录，写端每次最多复制当前块的句柄。测试覆盖跳过中间请求、倒回和再次追赶，对照冷求值；同代次表情增删换及非法配方也已覆盖。动画会话现有独立的选区、手动物理模式和帧管线，只保留轻量编辑器状态，并扫描骨骼尾键。
+
 **问题 A — 物理预览请求 O(N²) 历史复制**：Properties 手动物理控件与光标物理每次变化都追加到 `PhysicsPreviewSettings.inputs`（每条含拥有所有权的 `String`）。每个 `animation_request()` 克隆整份历史，worker 再比较前缀并二次克隆缓存。[控件入口](../../crates/zipzi-editor/src/panels/properties/physics/controls.rs#L174) · [输入追加](../../crates/zipzi-editor-core/src/physics.rs#L174) · [请求构造](../../crates/zipzi-editor-core/src/animation/playback.rs#L717) · [求值器复用](../../crates/zipzi-editor-core/src/animation/evaluation.rs#L328)
 
 *已测量*：打开 [pixel-binding.zipzi](../../fixtures/observe_inspection/projects/pixel-binding.zipzi) 进入手动物理预览，交替写入上下限推进 1,024 次请求，历史长度 1..=1,024 累计复制 **524,800 条记录**；计数分配器在 `animation_request()` 第 32、256、1,024 次分别发生 34、258、1,026 次分配。

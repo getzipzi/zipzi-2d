@@ -48,7 +48,7 @@ fn result_preview(
         preview
             .replace_expression_schedule_with_transitions(expression_activations(expressions))?;
     }
-    for input in &physics.inputs {
+    for input in physics.inputs.iter() {
         input.schedule(&mut preview)?;
     }
     Ok(preview)
@@ -103,6 +103,7 @@ impl Editor {
             return None;
         }
         let document = animation
+            .frames
             .source
             .as_ref()
             .map(|source| source.evaluation_snapshot().document().clone())
@@ -169,6 +170,7 @@ pub struct AnimationEvaluator {
     mesh_geometry: Option<Arc<crate::CanvasScene>>,
     completed: Option<(AnimationRequest, AnimationEvaluated)>,
     physics: crate::PhysicsPreviewSettings,
+    expressions: Vec<ExpressionTrigger>,
     motion_fades: bool,
     eye_blink_seed: Option<u32>,
 }
@@ -315,6 +317,7 @@ impl AnimationEvaluator {
         {
             self.mesh_geometry = None;
         }
+        let mut append = request.physics.inputs.suffix_after(&self.physics.inputs);
         let same_recipe = self.identity.is_some_and(|previous| {
             self.preview.is_some()
                 && previous.document == id.document
@@ -325,14 +328,14 @@ impl AnimationEvaluator {
                 && self.physics.bypass == request.physics.bypass
                 && self.physics.baseline == request.physics.baseline
                 && self.physics.stabilized == request.physics.stabilized
-                && request.physics.inputs.starts_with(&self.physics.inputs)
-                && request.physics.inputs[self.physics.inputs.len()..]
-                    .iter()
-                    .all(|input| {
+                && append.as_mut().is_some_and(|append| {
+                    // Only the newly appended input timestamps can make a hot preview stale.
+                    append.all(|input| {
                         self.preview
                             .as_ref()
                             .is_some_and(|preview| input.time >= preview.snapshot().time)
                     })
+                })
                 && previous.candidate == id.candidate
                 && previous.preview_mode == id.preview_mode
         });
@@ -371,21 +374,24 @@ impl AnimationEvaluator {
                 request.eye_blink_seed,
             )?);
             self.motion.clone_from(&request.motion);
-        } else if apply_expressions
-            && self
-                .identity
-                .is_some_and(|previous| previous.preview_generation != id.preview_generation)
-        {
+            self.expressions.clone_from(&request.expressions);
+        } else if apply_expressions && self.expressions != request.expressions {
             self.preview
                 .as_mut()
                 .unwrap()
                 .replace_expression_schedule_with_transitions(expression_activations(
                     &request.expressions,
                 ))?;
+            self.expressions.clone_from(&request.expressions);
         }
         if reusable && request.physics.manual {
             let preview = self.preview.as_mut().unwrap();
-            for input in &request.physics.inputs[self.physics.inputs.len()..] {
+            for input in request
+                .physics
+                .inputs
+                .suffix_after(&self.physics.inputs)
+                .unwrap()
+            {
                 input.schedule(preview)?;
             }
         }

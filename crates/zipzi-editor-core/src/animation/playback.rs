@@ -24,7 +24,7 @@ impl Editor {
             })?
         };
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
-        if !manual || animation.cursor_physics.is_some() {
+        if !manual || animation.mode.cursor().is_some() {
             animation.expressions_enabled = effects.expressions;
         }
         if !manual {
@@ -81,7 +81,7 @@ impl Editor {
         animation.head_located = true;
         animation.time = time;
         animation.rebuild();
-        animation.source = None;
+        animation.frames.source = None;
         Ok(true)
     }
     pub fn set_animation_preview_loop(
@@ -176,14 +176,14 @@ impl Editor {
                 .any(|r| r.selection == selection),
             "Motion registration no longer exists"
         );
-        session.animation.playback.inspected = Some(crate::ObjectRef::new(
+        session.animation.playback.selection.inspected = Some(crate::ObjectRef::new(
             crate::ObjectKind::Motion,
             &selection.clip_id,
         ));
-        session.animation.playback.inspected_field = None;
+        session.animation.playback.selection.inspected_field = None;
         session.animation.playback.motion = Some(selection);
         // A newly registered entry may not exist in the ongoing run's snapshot.
-        session.animation.playback.source = None;
+        session.animation.playback.frames.source = None;
         session.animation.playback.time = 0.;
         session.animation.playback.new_run();
         session.reconcile_animation();
@@ -210,26 +210,26 @@ impl Editor {
         } else {
             ExpressionTransition::Immediate
         };
-        animation.inspected_field = None;
-        animation.inspected = Some(crate::ObjectRef::new(
+        animation.selection.inspected_field = None;
+        animation.selection.inspected = Some(crate::ObjectRef::new(
             crate::ObjectKind::Expression,
             &expression_id,
         ));
-        if let Some(cursor) = &mut animation.cursor_physics {
+        if let Some(cursor) = animation.mode.cursor_mut() {
             if cursor.expressions.last().is_none_or(|trigger| {
                 trigger.expression_id != expression_id
                     || trigger.time > animation.time
                     || (!playing && trigger.transition != transition)
             }) {
                 // New expressions can be added without invalidating an ongoing preview.
-                if animation.source.as_ref().is_some_and(|source| {
+                if animation.frames.source.as_ref().is_some_and(|source| {
                     source
                         .evaluation_snapshot()
                         .document()
                         .expression(&expression_id)
                         .is_none()
                 }) {
-                    animation.source = None;
+                    animation.frames.source = None;
                 }
                 cursor.expressions.retain(|trigger| {
                     trigger.time < animation.time || (playing && trigger.time == animation.time)
@@ -278,11 +278,11 @@ impl Editor {
         self.ensure_animation_target(id)?;
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
-        animation.inspected = animation
+        animation.selection.inspected = animation
             .motion
             .as_ref()
             .map(|motion| crate::ObjectRef::new(crate::ObjectKind::Motion, &motion.clip_id));
-        if let Some(cursor) = &mut animation.cursor_physics {
+        if let Some(cursor) = animation.mode.cursor_mut() {
             cursor.expressions.clear();
         } else {
             animation.expression = None;
@@ -301,7 +301,7 @@ impl Editor {
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.motion = None;
         animation.expression = None;
-        animation.inspected = None;
+        animation.selection.inspected = None;
         animation.expressions.clear();
         animation.time = 0.;
         animation.new_run();
@@ -676,11 +676,11 @@ impl Editor {
         let session = self.active_session_mut()?;
         session.fit_default_view(viewport_id, metrics).ok()?;
         session.reconcile_animation();
-        let source = if let Some(source) = &session.animation.playback.source {
+        let source = if let Some(source) = &session.animation.playback.frames.source {
             source.clone()
         } else {
             let source = Arc::new(session.document().animation_source());
-            session.animation.playback.source = Some(source.clone());
+            session.animation.playback.frames.source = Some(source.clone());
             source
         };
         let animation = &mut session.animation.playback;
@@ -716,10 +716,7 @@ impl Editor {
             capture_meshes: true,
             physics: animation.physics_preview.clone(),
             motion_fades: animation.motion_fades_enabled,
-            eye_blink_seed: animation
-                .cursor_physics
-                .as_ref()
-                .map(|cursor| cursor.eye_blink_seed),
+            eye_blink_seed: animation.mode.cursor().map(|cursor| cursor.eye_blink_seed),
             identity,
             source,
             object_states,

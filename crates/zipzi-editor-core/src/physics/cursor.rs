@@ -1,4 +1,4 @@
-use crate::animation::ExpressionTrigger;
+use crate::animation::{ExpressionTrigger, PlaybackMode};
 use crate::{
     AnimationSession, Document, DocumentId, Editor, ViewportBinding, ViewportInteractionKind,
     ViewportInteractionToken, ViewportKind, ViewportPoint,
@@ -75,7 +75,7 @@ impl Document {
 impl Editor {
     pub fn cursor_physics_active(&self) -> bool {
         self.animation()
-            .is_some_and(|animation| animation.cursor_physics.is_some())
+            .is_some_and(|animation| animation.mode.cursor().is_some())
     }
 
     pub fn set_physics_cursor(&mut self, document: DocumentId, enabled: bool) -> Result<()> {
@@ -91,7 +91,10 @@ impl Editor {
             }
             let session = self.active_session_mut().unwrap();
             let animation = &mut session.animation.playback;
-            let timeline_time = animation.physics_return.map_or(0., |(time, _)| time);
+            let PlaybackMode::ManualPhysics(trial) = &mut animation.mode else {
+                unreachable!("cursor input requires manual physics");
+            };
+            let timeline_time = trial.timeline_time;
             let expressions = animation
                 .expressions
                 .iter()
@@ -105,7 +108,7 @@ impl Editor {
                 .into_iter()
                 .collect();
             animation.playing = true;
-            animation.cursor_physics = Some(CursorPhysicsPreview {
+            trial.cursor = Some(CursorPhysicsPreview {
                 eye_blink_seed: uuid::Uuid::new_v4().as_u128() as u32,
                 expressions,
                 bindings: session.document.cursor_preview_bindings(),
@@ -153,8 +156,8 @@ impl Editor {
             .unwrap()
             .animation
             .playback
-            .cursor_physics
-            .as_mut()
+            .mode
+            .cursor_mut()
             .unwrap();
         if cursor.right_button != right_button {
             cursor.right_button = right_button;
@@ -200,7 +203,7 @@ impl Editor {
 
     fn move_cursor_preview(&mut self, point: ViewportPoint) {
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
-        let cursor = animation.cursor_physics.as_mut().unwrap();
+        let cursor = animation.mode.cursor_mut().unwrap();
         cursor.dragging = true;
         cursor.point = point;
         cursor.released_at = None;
@@ -211,7 +214,7 @@ impl Editor {
     pub(crate) fn release_cursor_preview(&mut self, document: DocumentId) {
         if self.active_id() == Some(document)
             && let Some(session) = self.active_session_mut()
-            && let Some(cursor) = &mut session.animation.playback.cursor_physics
+            && let Some(cursor) = session.animation.playback.mode.cursor_mut()
         {
             cursor.dragging = false;
             cursor.released_at = Some(session.animation.playback.time);
@@ -230,7 +233,7 @@ impl Editor {
 
 impl AnimationSession {
     pub fn has_cursor_preview_bindings(&self) -> bool {
-        self.cursor_physics.as_ref().is_some_and(|cursor| {
+        self.mode.cursor().is_some_and(|cursor| {
             cursor
                 .bindings
                 .values()
@@ -239,7 +242,7 @@ impl AnimationSession {
     }
 
     pub(crate) fn reconcile_cursor_bindings(&mut self, document: &Document) {
-        let Some(cursor) = &mut self.cursor_physics else {
+        let Some(cursor) = self.mode.cursor_mut() else {
             return;
         };
         // A model edit can also change a mapped parameter's range or default.
@@ -262,7 +265,7 @@ impl AnimationSession {
     }
 
     pub(crate) fn sample_cursor_preview(&mut self, document: &Document) {
-        let Some(cursor) = &mut self.cursor_physics else {
+        let Some(cursor) = self.mode.cursor_mut() else {
             return;
         };
         let mut point = cursor.point;

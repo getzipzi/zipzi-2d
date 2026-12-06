@@ -59,12 +59,44 @@ impl AnimationPreviewEffects {
     }
 }
 
-pub struct AnimationSession {
-    pub physics_preview: crate::PhysicsPreviewSettings,
-    pub(crate) cursor_physics: Option<crate::CursorPhysicsPreview>,
-    pub(crate) physics_return: Option<(f32, f32)>,
+#[derive(Default)]
+pub struct AnimationSelection {
     pub inspected_field: Option<crate::TimelineChannelId>,
     pub(crate) inspected: Option<crate::ObjectRef>,
+    pub(crate) selected_objects: Vec<crate::ObjectRef>,
+}
+
+pub(crate) enum PlaybackMode {
+    Timeline,
+    ManualPhysics(ManualPhysicsPlayback),
+}
+
+pub(crate) struct ManualPhysicsPlayback {
+    pub(crate) timeline_time: f32,
+    pub(crate) timeline_edit_time: f32,
+    pub(crate) cursor: Option<crate::CursorPhysicsPreview>,
+}
+
+impl PlaybackMode {
+    pub(crate) fn cursor(&self) -> Option<&crate::CursorPhysicsPreview> {
+        match self {
+            Self::Timeline => None,
+            Self::ManualPhysics(trial) => trial.cursor.as_ref(),
+        }
+    }
+
+    pub(crate) fn cursor_mut(&mut self) -> Option<&mut crate::CursorPhysicsPreview> {
+        match self {
+            Self::Timeline => None,
+            Self::ManualPhysics(trial) => trial.cursor.as_mut(),
+        }
+    }
+}
+
+pub struct AnimationSession {
+    pub physics_preview: crate::PhysicsPreviewSettings,
+    pub(crate) mode: PlaybackMode,
+    pub selection: AnimationSelection,
     pub motion: Option<MotionSelection>,
     pub expression: Option<String>,
     pub expressions: Vec<ExpressionTrigger>,
@@ -74,7 +106,6 @@ pub struct AnimationSession {
     pub preview_mode: AnimationPreviewMode,
     expressions_enabled: bool,
     motion_fades_enabled: bool,
-    pub(crate) selected_objects: Vec<crate::ObjectRef>,
     pub preview_loop: bool,
     /// Preview clock multiplier; never changes the authored motion timing.
     pub playback_speed: f32,
@@ -87,10 +118,9 @@ pub struct AnimationSession {
     pub error: Option<AnimationFailure>,
     pub model_generation: u64,
     document_revision: u64,
-    document_state: zipzi_core::state::DocumentState,
+    editor_state: Arc<zipzi_core::document::EditorState>,
     pub preview_generation: u64,
-    pub(crate) source: Option<Arc<AnimationSource>>,
-    frames: provenance::FrameSequence,
+    pub(crate) frames: provenance::AnimationFramePipeline,
     scrubbing: bool,
     range_playback: Option<range::RangePlayback>,
     range_resume: Option<f32>,

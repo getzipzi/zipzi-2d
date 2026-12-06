@@ -3,13 +3,14 @@ use super::*;
 
 /// A barrier invalidates outstanding requests without reusing a sequence number.
 #[derive(Default)]
-pub(super) struct FrameSequence {
+pub(crate) struct AnimationFramePipeline {
+    pub(crate) source: Option<Arc<AnimationSource>>,
     requested: Option<AnimationIdentity>,
     floor: u64,
     shown: u64,
     target_dirty: bool,
 }
-impl FrameSequence {
+impl AnimationFramePipeline {
     pub(super) fn latest(&self) -> Option<AnimationIdentity> {
         self.requested
     }
@@ -140,6 +141,22 @@ impl AnimationSession {
 }
 
 impl Editor {
+    fn animation_owner_matches(&self, identity: AnimationIdentity) -> bool {
+        identity.workspace == WorkspaceKind::Animation
+            && self.workspace_revision() == identity.workspace_revision
+            && self.active_id() == Some(identity.document)
+    }
+
+    fn animation_binding_matches(
+        &self,
+        binding: crate::ViewportBinding,
+        content: AnimationIdentity,
+    ) -> bool {
+        binding.kind == crate::ViewportKind::Animation
+            && binding.document == content.document
+            && self.viewport_binding_valid(binding)
+    }
+
     /// The visible frame remains the source of read-only fields while a seek is pending.
     pub fn presented_motion_sample(&self) -> Option<(u64, &MotionSnapshot)> {
         if let Some(viewport) = self
@@ -158,11 +175,9 @@ impl Editor {
     /// Keep the last presented image visible while a new recipe is evaluated.
     /// Incoming CPU/GPU results must still pass `accepts_animation` / `present_animation`.
     pub fn can_display_animation_image(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace == WorkspaceKind::Animation
+        self.animation_owner_matches(identity)
             && self.workspace() == WorkspaceKind::Animation
             && self.editing_context() == Some(crate::EditingContext::Animation)
-            && self.workspace_revision() == identity.workspace_revision
-            && self.active_id() == Some(identity.document)
             && self.animation().is_some_and(|a| {
                 a.model_generation == identity.model_generation
                     && a.frames.shown != 0
@@ -170,9 +185,7 @@ impl Editor {
             })
     }
     pub fn accepts_animation(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace == WorkspaceKind::Animation
-            && self.workspace_revision() == identity.workspace_revision
-            && self.active_id() == Some(identity.document)
+        self.animation_owner_matches(identity)
             && !self.is_busy()
             && !self.exiting()
             && self
@@ -257,9 +270,7 @@ impl Editor {
     /// Content may have been presented by another viewport already. Its recipe
     /// and candidate epoch still have to be valid for a new projection.
     pub fn animation_content_valid(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace == WorkspaceKind::Animation
-            && self.active_id() == Some(identity.document)
-            && self.workspace_revision() == identity.workspace_revision
+        self.animation_owner_matches(identity)
             && !self.is_busy()
             && !self.exiting()
             && self
@@ -271,9 +282,7 @@ impl Editor {
         binding: crate::ViewportBinding,
         content: AnimationIdentity,
     ) -> Option<(crate::AnimationViewportIdentity, crate::ViewportTransform)> {
-        if !self.viewport_binding_valid(binding)
-            || binding.kind != crate::ViewportKind::Animation
-            || binding.document != content.document
+        if !self.animation_binding_matches(binding, content)
             || !self.animation_content_valid(content)
         {
             return None;
@@ -315,9 +324,7 @@ impl Editor {
         )>,
     ) -> bool {
         let binding = identity.binding;
-        if !self.viewport_binding_valid(binding)
-            || binding.kind != crate::ViewportKind::Animation
-            || binding.document != identity.content.document
+        if !self.animation_binding_matches(binding, identity.content)
             || !self.animation_content_valid(identity.content)
             || self.viewport_metrics(binding.viewport) != Some(identity.metrics)
             || self
@@ -366,7 +373,7 @@ impl Editor {
         &self,
         identity: crate::AnimationViewportIdentity,
     ) -> bool {
-        self.viewport_binding_valid(identity.binding)
+        self.animation_binding_matches(identity.binding, identity.content)
             && self.animation_content_valid(identity.content)
             && self
                 .animation()

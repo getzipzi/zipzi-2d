@@ -907,6 +907,49 @@ fn manual_input_changes_at_one_clock_reuse_evaluation_and_ignore_unchanged_value
 }
 
 #[test]
+fn manual_input_history_catches_up_between_frozen_requests_and_replays_on_rewind()
+-> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let document = editor.active_id().unwrap();
+    let asset = editor.document().unwrap().physics_definition().unwrap();
+    let parameter = asset.data.settings[0].inputs[0]
+        .source
+        .parameter_id()
+        .unwrap();
+    editor.set_physics_manual(document, true)?;
+    let mut retained = Vec::new();
+    for index in 0..1024 {
+        editor.advance_animation_clock(index as f32 / 120.);
+        editor.set_physics_input(
+            document,
+            parameter,
+            if index % 2 == 0 { 0.25 } else { 0.75 },
+        )?;
+        let request = editor.animation_request().unwrap();
+        if matches!(index, 31 | 255 | 1023) {
+            retained.push(request);
+        }
+    }
+    let [early, middle, late] = retained.as_slice() else {
+        unreachable!();
+    };
+    assert_eq!(early.physics.inputs.len(), 32);
+    assert_eq!(middle.physics.inputs.len(), 256);
+    assert_eq!(late.physics.inputs.len(), 1024);
+    assert!(std::ptr::eq(
+        middle.physics.inputs.last().unwrap(),
+        late.physics.inputs.iter().nth(255).unwrap(),
+    ));
+    let mut evaluator = AnimationEvaluator::default();
+    for request in [early, late, middle, late] {
+        let warm = evaluator.evaluate(request, |_, _| true)?;
+        let cold = AnimationEvaluator::default().evaluate(request, |_, _| true)?;
+        assert_eq!(warm.snapshot, cold.snapshot);
+    }
+    Ok(())
+}
+
+#[test]
 fn global_transport_leaves_manual_trial_and_plays_the_selected_animation() -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
     let id = editor.active_id().unwrap();

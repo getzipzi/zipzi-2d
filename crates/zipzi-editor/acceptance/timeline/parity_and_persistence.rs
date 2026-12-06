@@ -56,7 +56,7 @@ pub(crate) fn result_parity(h: &mut Harness) -> anyhow::Result<()> {
                 .iter()
                 .map(|e| (e.expression_id.as_str(), e.time, e.transition)),
         )?;
-        for input in &request.physics.inputs {
+        for input in request.physics.inputs.iter() {
             input.schedule(&mut sdk)?;
         }
         sdk.seek(request.identity.time)?;

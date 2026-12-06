@@ -67,6 +67,62 @@ fn invalid_replacement_recipe_preserves_the_running_evaluator() -> anyhow::Resul
 }
 
 #[test]
+fn replacing_the_expression_recipe_at_the_same_generation_matches_cold_replay() -> anyhow::Result<()>
+{
+    let (mut editor, _assets) = setup()?;
+    select(&mut editor, 2)?;
+    editor.toggle_animation()?;
+    editor.advance_animation_clock(1.);
+    let baseline = editor.animation_request().unwrap();
+    let mut evaluator = AnimationEvaluator::default();
+    assert!(
+        evaluator
+            .evaluate(&baseline, |_, _| true)?
+            .snapshot
+            .active_expressions
+            .is_empty()
+    );
+    let expressions = editor
+        .document()
+        .unwrap()
+        .animation_catalog()
+        .expressions
+        .clone();
+    for recipe in [Some(&expressions[0]), Some(&expressions[1]), None] {
+        let mut request = baseline.clone();
+        request
+            .expressions
+            .extend(recipe.map(|expression| ExpressionTrigger {
+                expression_id: expression.id.clone(),
+                time: 0.,
+                transition: zipzi_animation::ExpressionTransition::Immediate,
+            }));
+        let warm = evaluator.evaluate(&request, |_, _| true)?;
+        let cold = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+        assert_eq!(warm.snapshot, cold.snapshot);
+        assert_eq!(
+            warm.snapshot.active_expressions.len(),
+            usize::from(recipe.is_some())
+        );
+
+        let mut invalid = request.clone();
+        invalid.expressions.push(ExpressionTrigger {
+            expression_id: "missing".into(),
+            time: 0.,
+            transition: zipzi_animation::ExpressionTransition::Immediate,
+        });
+        let stats = evaluator.seek_cache_stats();
+        assert!(evaluator.evaluate(&invalid, |_, _| true).is_err());
+        assert_eq!(evaluator.seek_cache_stats(), stats);
+        assert_eq!(
+            evaluator.evaluate(&request, |_, _| true)?.snapshot,
+            warm.snapshot
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn expression_only_preview_switches_without_playing_and_clear_preserves_clock() -> anyhow::Result<()>
 {
     let (mut editor, _assets) = setup()?;

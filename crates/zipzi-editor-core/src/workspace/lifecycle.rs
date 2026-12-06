@@ -144,7 +144,7 @@ impl Editor {
         }
         let session = self.entry_mut(document)?.session_mut();
         if let Some(session) = session {
-            if session.animation.playback.cursor_physics.is_some() {
+            if session.animation.playback.mode.cursor().is_some() {
                 session.animation.playback.barrier();
             } else {
                 session.animation.playback.pause();

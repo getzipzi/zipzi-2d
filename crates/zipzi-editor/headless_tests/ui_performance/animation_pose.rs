@@ -1128,6 +1128,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
                 .editor
                 .animation()
                 .unwrap()
+                .selection
                 .inspected_field
                 .as_ref(),
             Some(&channel)

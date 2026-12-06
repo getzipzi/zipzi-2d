@@ -277,6 +277,7 @@ impl crate::Editor {
             .unwrap()
             .animation
             .playback
+            .selection
             .inspected = None;
         Ok(())
     }

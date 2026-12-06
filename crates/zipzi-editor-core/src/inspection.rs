@@ -77,7 +77,7 @@ impl Editor {
                 let animation = self.animation()?;
                 let timeline = self.timeline_view();
                 InspectionSource::Animation {
-                    object: animation.inspected.clone(),
+                    object: animation.selection.inspected.clone(),
                     motion: animation
                         .motion
                         .as_ref()
@@ -105,7 +105,9 @@ impl Editor {
     /// Timeline highlights never change the objects used by canvas handles or commands.
     pub fn timeline_highlighted_objects(&self) -> std::collections::BTreeSet<ObjectRef> {
         if self.editing_context() != Some(EditingContext::Animation)
-            || self.animation().is_none_or(|a| a.inspected.is_some())
+            || self
+                .animation()
+                .is_none_or(|a| a.selection.inspected.is_some())
         {
             return Default::default();
         }
@@ -122,7 +124,7 @@ impl Editor {
     pub fn workspace_selection(&self) -> &[ObjectRef] {
         if self.editing_context() == Some(EditingContext::Animation) {
             self.animation()
-                .map_or(&[], |a| a.selected_objects.as_slice())
+                .map_or(&[], |a| a.selection.selected_objects.as_slice())
         } else {
             self.document()
                 .map_or(&[], |d| d.context().selections.as_slice())
@@ -150,9 +152,9 @@ impl Editor {
     fn set_animation_workspace_selection(&mut self, objects: Vec<ObjectRef>, reveal: bool) {
         let primary = objects.last().cloned();
         let playback = &mut self.active_session_mut().unwrap().animation.playback;
-        playback.inspected_field = None;
-        playback.inspected = primary.clone();
-        playback.selected_objects = objects;
+        playback.selection.inspected_field = None;
+        playback.selection.inspected = primary.clone();
+        playback.selection.selected_objects = objects;
         self.set_timeline_location(primary, reveal);
     }
 
@@ -194,11 +196,13 @@ impl Editor {
             .unwrap()
             .animation
             .playback
+            .selection
             .inspected_field = None;
         self.active_session_mut()
             .unwrap()
             .animation
             .playback
+            .selection
             .inspected = None;
         Ok(())
     }
@@ -221,11 +225,13 @@ impl Editor {
             .unwrap()
             .animation
             .playback
+            .selection
             .inspected_field = None;
         self.active_session_mut()
             .unwrap()
             .animation
             .playback
+            .selection
             .inspected = Some(object);
         Ok(())
     }
@@ -262,6 +268,7 @@ impl Editor {
                 .unwrap()
                 .animation
                 .playback
+                .selection
                 .inspected_field = channel;
         } else {
             self.inspect_timeline_selection(document)?;
@@ -287,8 +294,8 @@ impl Editor {
             self.set_animation_workspace_selection(vec![object], false);
         }
         let a = &mut self.active_session_mut().unwrap().animation.playback;
-        a.inspected = None;
-        a.inspected_field = Some(channel);
+        a.selection.inspected = None;
+        a.selection.inspected_field = Some(channel);
         Ok(())
     }
     /// Generic inspection never invokes a resource's activation or playback action.

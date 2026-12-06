@@ -59,7 +59,7 @@ impl InspectorTarget {
     }
 
     pub(crate) fn focused_motion_field(&self, editor: &Editor) -> Option<PropertyKey> {
-        let channel = editor.animation()?.inspected_field.as_ref()?;
+        let channel = editor.animation()?.selection.inspected_field.as_ref()?;
         if channel.object().as_ref() != Some(&self.object) {
             return None;
         }

@@ -3,7 +3,8 @@ use super::*;
 
 impl AnimationSession {
     pub fn inspected_parameter(&self) -> Option<&str> {
-        self.inspected
+        self.selection
+            .inspected
             .as_ref()
             .filter(|object| object.kind == crate::ObjectKind::Parameter)
             .map(|object| object.id.as_str())
@@ -15,7 +16,7 @@ impl AnimationSession {
         AnimationPreviewEffects {
             expressions: self.expressions_enabled
                 && (result || manual)
-                && (!manual || self.cursor_physics.is_some()),
+                && (!manual || self.mode.cursor().is_some()),
             motion_fades: result && !manual && self.motion_fades_enabled,
             physics: (result || manual) && !self.physics_preview.bypass,
         }
@@ -23,7 +24,7 @@ impl AnimationSession {
 
     /// Expression selected for the current preview, including an interactive trial.
     pub fn preview_expression(&self) -> Option<&str> {
-        match &self.cursor_physics {
+        match self.mode.cursor() {
             Some(cursor) => cursor
                 .expressions
                 .last()
@@ -33,7 +34,7 @@ impl AnimationSession {
     }
 
     pub(crate) fn expression_schedule(&self) -> &[ExpressionTrigger] {
-        match &self.cursor_physics {
+        match self.mode.cursor() {
             Some(cursor) => &cursor.expressions,
             None => &self.expressions,
         }
@@ -55,10 +56,8 @@ impl AnimationSession {
     pub(crate) fn new(document: &Document) -> Self {
         Self {
             physics_preview: Default::default(),
-            cursor_physics: None,
-            physics_return: None,
-            inspected_field: None,
-            inspected: None,
+            mode: PlaybackMode::Timeline,
+            selection: AnimationSelection::default(),
             motion: None,
             expression: None,
             expressions: Vec::new(),
@@ -68,7 +67,6 @@ impl AnimationSession {
             preview_mode: AnimationPreviewMode::default(),
             expressions_enabled: true,
             motion_fades_enabled: true,
-            selected_objects: vec![],
             preview_loop: true,
             playback_speed: 1.,
             candidate: None,
@@ -79,10 +77,9 @@ impl AnimationSession {
             error: None,
             model_generation: document.animation_generation(),
             document_revision: document.model_generation(),
-            document_state: document.skeletal_document(),
+            editor_state: document.skeletal_document().editor_state_handle(),
             preview_generation: 1,
-            source: None,
-            frames: provenance::FrameSequence::default(),
+            frames: provenance::AnimationFramePipeline::default(),
             scrubbing: false,
             range_playback: None,
             range_resume: None,
@@ -94,7 +91,7 @@ impl AnimationSession {
         self.error = None;
     }
     pub(crate) fn property_preview_changed(&mut self) {
-        self.source = None;
+        self.frames.source = None;
         self.rebuild();
     }
 
@@ -117,7 +114,7 @@ impl AnimationSession {
             self.preview_generation += 1;
         }
         self.candidate = candidate;
-        self.source = None;
+        self.frames.source = None;
         self.error = None;
     }
     pub(crate) fn barrier(&mut self) {
@@ -180,35 +177,39 @@ impl AnimationSession {
         }
         self.document_revision = revision;
         let model = document.skeletal_document();
-        let previous_state = self.document_state.editor_state();
-        let current_state = model.editor_state();
+        let current_state = model.editor_state_handle();
         if generation == self.model_generation
-            && !std::ptr::eq(previous_state, current_state)
-            && !previous_state
+            && !Arc::ptr_eq(&self.editor_state, &current_state)
+            && !self
+                .editor_state
                 .hidden_objects()
                 .eq(current_state.hidden_objects())
         {
             // Refresh the viewport at the current time and reject earlier visibility.
             self.frames.barrier();
         }
-        self.document_state = model;
+        self.editor_state = current_state;
         self.reconcile_cursor_bindings(document);
         let index = document.object_index();
-        self.selected_objects.retain(|o| index.get(o).is_some());
+        self.selection
+            .selected_objects
+            .retain(|o| index.get(o).is_some());
         if self
+            .selection
             .inspected_field
             .as_ref()
             .and_then(|c| c.object())
             .is_some_and(|o| index.get(&o).is_none())
         {
-            self.inspected_field = None;
+            self.selection.inspected_field = None;
         }
         if self
+            .selection
             .inspected
             .as_ref()
             .is_some_and(|object| index.get(object).is_none())
         {
-            self.inspected = None;
+            self.selection.inspected = None;
         }
         // Library additions/removals do not change existing playback inputs.
         // Still retire a deleted active registration without activating a sibling.
@@ -224,7 +225,7 @@ impl AnimationSession {
             return;
         }
         self.model_generation = generation;
-        self.source = None;
+        self.frames.source = None;
         self.rebuild();
         if self.physics_preview.manual {
             let model = document.model();
@@ -234,7 +235,7 @@ impl AnimationSession {
             self.physics_preview
                 .inputs
                 .retain(|input| model.parameter(&input.parameter).is_some());
-            if let Some(cursor) = &mut self.cursor_physics {
+            if let Some(cursor) = self.mode.cursor_mut() {
                 let exists = |trigger: &ExpressionTrigger| {
                     model.expression(&trigger.expression_id).is_some()
                 };
@@ -263,14 +264,8 @@ impl AnimationSession {
                     let end = document
                         .motion_definition(&selection.clip_id)
                         .unwrap()
-                        .tracks
-                        .iter()
-                        .map(|track| {
-                            track
-                                .segments
-                                .last()
-                                .map_or(track.initial.time, |s| s.end().time)
-                        })
+                        .all_tracks()
+                        .filter_map(|track| track.keys().next_back().map(|key| key.time))
                         .fold(resource.duration, f32::max);
                     self.edit_time.min(end)
                 } else if resource.looping && !self.loop_position {
