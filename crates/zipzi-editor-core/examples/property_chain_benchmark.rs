@@ -594,7 +594,6 @@ fn main() -> Result<()> {
         "target_mesh":{"id":object.id,"vertices":mesh.vertices,"scope":format!("{:?}",editor.document().unwrap().property_scope(&object))},
         "retained_previous_index":samples.retain_index, "preview_mode":"Editing", "diagnostics":diagnostics,
     }));
-    drop(index);
     let wanted = |case: &str| filter == "all" || case.contains(&filter);
     macro_rules! run {
         ($name:literal, $operation:expr) => {
