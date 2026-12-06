@@ -1278,6 +1278,7 @@ pub struct Window {
     capslock: Capslock,
     scale_factor: f32,
     pub(crate) bounds_observers: SubscriberSet<(), AnyObserver>,
+    before_draw_observers: SubscriberSet<(), AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) button_layout_observers: SubscriberSet<(), AnyObserver>,
@@ -2185,6 +2186,7 @@ impl Window {
             capslock,
             scale_factor,
             bounds_observers: SubscriberSet::new(),
+            before_draw_observers: SubscriberSet::new(),
             appearance,
             appearance_observers: SubscriberSet::new(),
             button_layout_observers: SubscriberSet::new(),
@@ -2731,6 +2733,28 @@ impl Window {
         // Next-frame callbacks create frame demand without dirtying the
         // window, so the platform's frame source must be woken explicitly.
         self.invalidator.wake_platform();
+    }
+
+    /// Observe frames that are already scheduled, before GPUI invalidates or renders views.
+    /// The callback may update entities and does not schedule a frame by itself.
+    pub fn observe_before_draw(
+        &self,
+        mut callback: impl FnMut(&mut Window, &mut App) + 'static,
+    ) -> Subscription {
+        let (subscription, activate) = self.before_draw_observers.insert(
+            (),
+            Box::new(move |window, cx| {
+                callback(window, cx);
+                true
+            }),
+        );
+        activate();
+        subscription
+    }
+
+    /// Whether the view was explicitly invalidated before the current draw.
+    pub fn is_view_invalidated(&self, entity: EntityId) -> bool {
+        self.invalidator.inner.borrow().dirty_views.contains(&entity)
     }
 
     /// Schedule a frame to be drawn on the next animation frame.
@@ -3450,6 +3474,9 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        self.before_draw_observers
+            .clone()
+            .retain(&(), |callback| callback(self, cx));
         let trace_id = crate::frame_trace::next_id();
         crate::frame_trace::emit(trace_id, "ui_draw_begin", &[]);
         self.next_frame.scene.frame_trace_id = trace_id;

@@ -122,6 +122,7 @@ impl EditorView {
                 if !matches!(event, DockEvent::LayoutChanged) {
                     return;
                 }
+                this.queue_window_sync(cx);
                 if this.sync_viewport_visibility(window, cx) {
                     this.redraw(cx);
                 }

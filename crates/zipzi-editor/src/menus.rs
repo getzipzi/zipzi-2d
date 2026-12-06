@@ -60,6 +60,18 @@ pub(super) struct MenuController {
     pub(crate) state: MenuState,
     pub(crate) scene_creation: SceneCreationMenuCache,
     pending_after_draw: bool,
+    revision: u64,
+    refreshed: Option<u64>,
+}
+
+impl MenuController {
+    pub(super) fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub(super) fn needs_refresh(&self) -> bool {
+        self.refreshed != Some(self.revision)
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -198,6 +210,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let _span = benchmark::parameter_overlay::ui_span("ui.refresh_menus");
+        self.menus.refreshed = Some(self.menus.revision);
         let text = self.has_focused_input(window, cx);
         let property_form_edit = self.dock.as_ref().is_some_and(|dock| {
             dock.properties.read(cx).active_property_edit(

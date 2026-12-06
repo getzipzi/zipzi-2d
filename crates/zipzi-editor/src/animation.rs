@@ -305,9 +305,7 @@ impl EditorView {
             ));
         }
         if !self.presentation.animation_clock_running {
-            // Render installs the first display callback; subsequent callbacks
-            // reschedule themselves without rebuilding the editor UI.
-            cx.notify();
+            self.queue_window_sync(cx);
         }
     }
 

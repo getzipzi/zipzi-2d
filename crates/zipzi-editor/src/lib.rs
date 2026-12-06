@@ -51,6 +51,7 @@ mod tray;
 mod ui;
 mod updates;
 mod viewports;
+mod window_sync;
 mod worker;
 mod worker_queue;
 mod workspace;
@@ -79,6 +80,7 @@ struct EditorView {
     project_io: project::ProjectIoController,
     authoring: authoring::AuthoringSession,
     feedback: status::FeedbackHost,
+    window_sync: window_sync::WindowSync,
 }
 impl EditorView {
     pub(crate) const STATUS_MESSAGE_TIMEOUT: std::time::Duration =
@@ -119,6 +121,7 @@ impl EditorView {
             project_io: project::ProjectIoController::new(project_queue, window, cx),
             authoring: Default::default(),
             feedback: status::FeedbackHost::new(cx),
+            window_sync: Default::default(),
         };
         let message = if cx.global::<settings::Settings>().notices.is_empty() {
             t!("editor.welcome").into_owned()
@@ -147,8 +150,10 @@ impl EditorView {
         }
         editor.connect_runtime_events(cx);
         editor.connect_preview(window, cx);
+        editor.connect_window_sync(window, cx);
         cx.defer_in(window, |this, window, cx| {
             this.reconcile_project_io(window, cx);
+            this.sync_development_session(cx);
         });
         benchmark::start(&mut editor, window, cx);
         editor
@@ -157,6 +162,7 @@ impl EditorView {
     fn connect_runtime_events(&mut self, cx: &mut Context<Self>) {
         let runtime = self.editor.runtime_host();
         let changes = runtime.subscribe_changes();
+        self.window_sync.subscribe_runtime(&runtime);
         let window = self.window;
         let mut external_changes = host::external_status::ExternalChanges::new(&runtime);
         // Catch publications between taking the parked workspace and subscribing.
@@ -182,6 +188,7 @@ impl EditorView {
                             if let Some(message) = external_changes.poll(&this.editor) {
                                 this.set_status_message(message, cx);
                             }
+                            this.sync_development_session(cx);
                         })
                     })
                     .is_ok_and(|result| result.is_ok())
