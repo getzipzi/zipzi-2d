@@ -152,7 +152,7 @@ impl EditorView {
             multiple: false,
             prompt: Some(t!("texture.choose_png").into()),
         });
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         let budget = self
             .editor
@@ -165,7 +165,7 @@ impl EditorView {
             let picked = picker.await;
             let path = this
                 .update_in(cx, |v, _, cx| {
-                    v.modal = false;
+                    modal.finish(v);
                     let path = match picked {
                         Ok(Ok(Some(paths))) => paths.into_iter().next(),
                         Ok(Ok(None)) => None,

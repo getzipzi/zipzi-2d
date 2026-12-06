@@ -58,13 +58,17 @@ use zipzi_editor_core::{CloseDisposition, Editor, EditorCommand, LoadRequest};
 struct EditorView {
     tool_cursors: tool_cursors::ToolCursors,
     host: Option<host::DesktopHost>,
+    window: AnyWindowHandle,
     _runtime_events: Option<Task<()>>,
     project_queue: std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
     dropped_files: std::collections::VecDeque<project::DroppedFile>,
+    project_wake: async_channel::Sender<()>,
     _project_requests: Task<()>,
+    project_queue_dialog: Option<Subscription>,
     input_router: input_routing::InputRouter,
     focus: FocusHandle,
     modal: bool,
+    native_modals: std::collections::HashSet<uuid::Uuid>,
     welcome: Option<Entity<ui::welcome::WelcomePanel>>,
     welcome_pending: bool,
     constraint_draft: Option<authoring::constraints::ConstraintDraft>,
@@ -78,6 +82,7 @@ struct EditorView {
         zipzi_editor_core::DocumentId,
         std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
     >,
+    project_io_activity: std::collections::HashMap<zipzi_runtime::JobId, uuid::Uuid>,
     editor: Editor,
     pub(crate) mesh_generation: Option<Entity<ui::mesh_generation::MeshGenerationPanel>>,
     property_forms: properties::form::PropertyForms,
@@ -127,19 +132,24 @@ impl EditorView {
             .unwrap();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let project_queue = host
+            .as_ref()
+            .map(|host| host.project_queue.clone())
+            .unwrap_or_default();
+        let (project_wake, project_requests) = async_channel::bounded(1);
+        project_queue
+            .lock()
+            .unwrap()
+            .notify_on_enqueue(project_wake.clone());
         let mut editor = Self {
             tool_cursors: tool_cursors::ToolCursors::get_or_init(cx),
             host: host.clone(),
-            project_queue: host
-                .as_ref()
-                .map(|h| h.project_queue.clone())
-                .unwrap_or_default(),
+            window: window.window_handle(),
+            project_queue,
             dropped_files: Default::default(),
+            project_wake,
             _project_requests: cx.spawn_in(window, async move |this, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(100))
-                        .await;
+                while project_requests.recv().await.is_ok() {
                     if this
                         .update_in(cx, |this, window, cx| this.drain_project_queue(window, cx))
                         .is_err()
@@ -148,10 +158,12 @@ impl EditorView {
                     }
                 }
             }),
+            project_queue_dialog: None,
             _runtime_events: None,
             input_router: Default::default(),
             focus,
             modal: false,
+            native_modals: Default::default(),
             welcome: None,
             welcome_pending: true,
             dialog_property_preview: None,
@@ -162,6 +174,7 @@ impl EditorView {
             exit_on_window_close: false,
             focused_viewport: None,
             frozen_frames: Default::default(),
+            project_io_activity: Default::default(),
             editor,
             property_forms: Default::default(),
             mesh_generation: None,
@@ -221,6 +234,9 @@ impl EditorView {
         }
         editor.connect_runtime_events(cx);
         editor.connect_preview(window, cx);
+        cx.defer_in(window, |this, window, cx| {
+            this.reconcile_project_io(window, cx);
+        });
         benchmark::start(&mut editor, window, cx);
         editor
     }
@@ -228,6 +244,7 @@ impl EditorView {
     fn connect_runtime_events(&mut self, cx: &mut Context<Self>) {
         let runtime = self.editor.runtime_host();
         let changes = runtime.subscribe_changes();
+        let window = self.window;
         let mut external_changes = host::external_status::ExternalChanges::new(&runtime);
         // Catch publications between taking the parked workspace and subscribing.
         match self.editor.sync_runtime() {
@@ -237,24 +254,24 @@ impl EditorView {
         }
         self._runtime_events = Some(cx.spawn(async move |this, cx| {
             while changes.recv().await.is_ok() {
-                if this
-                    .update(cx, |this, cx| {
-                        let pending = this.editor.pending_io_count();
-                        let notices = this.editor.sync_runtime_jobs();
-                        let io_changed = pending != this.editor.pending_io_count();
-                        if !notices.is_empty() {
-                            this.set_edit_error(notices.join("; "), cx);
-                        }
-                        match this.editor.sync_runtime() {
-                            Ok(changed) if changed || io_changed => this.redraw(cx),
-                            Ok(_) => {}
-                            Err(error) => this.set_edit_error(error.to_string(), cx),
-                        }
-                        if let Some(message) = external_changes.poll(&this.editor) {
-                            this.set_status_message(message, cx);
-                        }
+                if !window
+                    .update(cx, |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            let io_changed = this.reconcile_project_io(window, cx);
+                            match this.editor.sync_runtime() {
+                                Ok(changed) if changed || io_changed => {
+                                    this.redraw(cx);
+                                    this.wake_project_queue();
+                                }
+                                Ok(_) => {}
+                                Err(error) => this.set_edit_error(error.to_string(), cx),
+                            }
+                            if let Some(message) = external_changes.poll(&this.editor) {
+                                this.set_status_message(message, cx);
+                            }
+                        })
                     })
-                    .is_err()
+                    .is_ok_and(|result| result.is_ok())
                 {
                     break;
                 }

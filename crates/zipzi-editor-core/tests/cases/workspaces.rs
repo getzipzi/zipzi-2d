@@ -471,8 +471,10 @@ fn reopen_preserves_dirty_document_on_failure_and_installs_disk_version_on_succe
     std::fs::write(&target, b"broken archive")?;
     let task = editor.prepare_reopen(id, &target)?;
     assert!(editor.is_busy());
+    assert_eq!(editor.pending_io_count(), 1);
     assert!(editor.finish_load(task.run()).is_err());
     assert!(!editor.is_busy());
+    assert_eq!(editor.pending_io_count(), 0);
     assert_eq!(editor.active_id(), Some(id));
     assert_eq!(editor.document().unwrap().model_generation(), old_version);
     std::fs::write(&target, original)?;

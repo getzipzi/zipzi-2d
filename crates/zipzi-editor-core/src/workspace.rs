@@ -16,8 +16,11 @@ mod lifecycle;
 mod navigation;
 mod presentation;
 mod transfer;
-use entry::{DeferredClose, Entry};
-pub use io::{LoadCompletion, LoadProgress, LoadStage, LoadTask, SaveCompletion, SaveTask};
+use entry::{BusyKind, DeferredClose, Entry};
+pub use io::{
+    LoadCompletion, LoadProgress, LoadStage, LoadTask, ProjectIoError, ProjectIoOutcome,
+    SaveCompletion, SaveTask,
+};
 pub use lifecycle::{EditingContextToken, EditingLifecycle, ParameterPreviewInput};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,7 +66,9 @@ pub struct Editor {
     pub(crate) inspection_generation: u64,
     documents: Vec<Entry>,
     active: Option<DocumentId>,
-    loads: HashMap<OperationId, (DocumentId, zipzi_runtime::JobId)>,
+    io_owner: std::sync::Arc<()>,
+    pending_io: HashMap<zipzi_runtime::JobId, std::sync::Arc<io::LocalIo>>,
+    project_io_outcomes: Vec<std::sync::Arc<ProjectIoOutcome>>,
     exiting: bool,
 }
 impl Editor {
@@ -86,7 +91,7 @@ impl Editor {
     }
     pub fn rehost(&mut self, runtime: crate::RuntimeHost) -> Result<()> {
         ensure!(
-            self.loads.is_empty() && self.documents.iter().all(|e| e.saving().is_none()),
+            self.pending_io.is_empty() && self.documents.iter().all(|e| e.busy().is_none()),
             "Wait for pending IO before transferring a workspace"
         );
         for entry in &mut self.documents {
@@ -140,7 +145,9 @@ impl Editor {
             inspection_generation: 0,
             documents: Vec::new(),
             active: None,
-            loads: HashMap::new(),
+            io_owner: Default::default(),
+            pending_io: Default::default(),
+            project_io_outcomes: Default::default(),
             exiting: false,
         }
     }
@@ -314,7 +321,7 @@ impl Editor {
     pub fn is_busy(&self) -> bool {
         self.active.is_some_and(|id| {
             self.entry(id).is_ok_and(|entry| {
-                entry.saving().is_some()
+                entry.busy().is_some()
                     || self
                         .runtime
                         .read()

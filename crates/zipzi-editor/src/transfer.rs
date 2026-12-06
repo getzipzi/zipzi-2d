@@ -173,7 +173,7 @@ impl EditorView {
             suggested.push_str(".psd");
         }
         let picker = cx.prompt_for_new_path(&directory, Some(&suggested));
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = picker.await;
@@ -181,7 +181,7 @@ impl EditorView {
                 Ok(Ok(Some(path))) => path,
                 other => {
                     let _ = this.update(cx, |view, cx| {
-                        view.modal = false;
+                        modal.finish(view);
                         if !matches!(other, Ok(Ok(None))) {
                             view.set_edit_error(format!("{other:?}"), cx);
                         } else {
@@ -193,7 +193,7 @@ impl EditorView {
             };
             let activity = this
                 .update(cx, |view, cx| {
-                    view.modal = false;
+                    modal.finish(view);
                     view.begin_operation_status(
                         t!("transfer.exporting").into_owned(),
                         destination.clone(),

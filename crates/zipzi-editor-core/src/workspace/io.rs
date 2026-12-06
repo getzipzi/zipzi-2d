@@ -1,10 +1,71 @@
 //! Runtime-owned IO; the view keeps frozen presentation state only.
 use super::*;
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicU8, Ordering},
 };
-use zipzi_runtime::{Completion, JobId, JobValue, Work};
+use zipzi_runtime::{Completion, JobId, JobInfo, JobValue, Work};
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum ProjectIoError {
+    #[error(transparent)]
+    Runtime(#[from] zipzi_sdk::Status),
+    #[error("{0}")]
+    Workspace(String),
+}
+
+impl ProjectIoError {
+    fn into_anyhow(self) -> anyhow::Error {
+        match self {
+            Self::Runtime(status) => status.into(),
+            Self::Workspace(message) => anyhow!(message),
+        }
+    }
+}
+
+impl From<anyhow::Error> for ProjectIoError {
+    fn from(error: anyhow::Error) -> Self {
+        match error.downcast::<zipzi_sdk::Status>() {
+            Ok(status) => Self::Runtime(status),
+            Err(error) => Self::Workspace(error.to_string()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ProjectIoOutcome {
+    Load {
+        job: JobId,
+        document: DocumentId,
+        path: PathBuf,
+        importing: bool,
+        result: std::result::Result<Vec<String>, ProjectIoError>,
+    },
+    Save {
+        job: JobId,
+        document: DocumentId,
+        path: PathBuf,
+        active_before: Option<DocumentId>,
+        result: std::result::Result<SaveReceipt, ProjectIoError>,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum LocalIoKind {
+    Open { importing: bool },
+    Reopen,
+    Save,
+}
+
+pub(super) struct LocalIo {
+    owner: Arc<()>,
+    key: OperationId,
+    job: JobId,
+    document: DocumentId,
+    kind: LocalIoKind,
+    path: PathBuf,
+    outcome: OnceLock<Arc<ProjectIoOutcome>>,
+}
 
 /// Coarse worker phases, without estimating progress inside a format decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,29 +95,27 @@ impl LoadProgress {
 }
 
 pub struct LoadTask {
-    id: DocumentId,
-    operation: OperationId,
-    job: JobId,
+    operation: Arc<LocalIo>,
     work: Work,
     progress: LoadProgress,
 }
 pub struct LoadCompletion {
-    id: DocumentId,
-    operation: OperationId,
-    job: JobId,
+    operation: Arc<LocalIo>,
     returned: Option<Completion>,
     prepared: Option<Result<crate::document::PreparedDocument>>,
 }
 impl LoadTask {
+    pub fn job_id(&self) -> JobId {
+        self.operation.job
+    }
+
     pub fn progress(&self) -> LoadProgress {
         self.progress.clone()
     }
 
     pub fn run(self) -> LoadCompletion {
         let Self {
-            id,
             operation,
-            job,
             work,
             progress,
         } = self;
@@ -71,9 +130,7 @@ impl LoadTask {
             .unwrap_or_else(|_| Err(anyhow!("Document view preparation panicked")))
         });
         LoadCompletion {
-            id,
             operation,
-            job,
             returned: Some(returned),
             prepared,
         }
@@ -81,7 +138,7 @@ impl LoadTask {
 }
 impl LoadCompletion {
     pub fn job_id(&self) -> JobId {
-        self.job
+        self.operation.job
     }
     /// Application host calls this before touching any weak view/window handle.
     pub fn publish(&mut self, host: &crate::RuntimeHost) {
@@ -92,7 +149,7 @@ impl LoadCompletion {
             }
             let published = host
                 .read()
-                .job(host.client_id(), self.job)
+                .job(host.client_id(), self.operation.job)
                 .ok()
                 .and_then(|job| {
                     if job.state != zipzi_runtime::JobState::Succeeded {
@@ -110,34 +167,32 @@ impl LoadCompletion {
     }
 }
 pub struct SaveTask {
-    id: DocumentId,
-    operation: OperationId,
-    job: JobId,
+    operation: Arc<LocalIo>,
     work: Work,
     progress: zipzi_project::archive::ProjectSaveProgress,
 }
 pub struct SaveCompletion {
-    id: DocumentId,
-    operation: OperationId,
-    job: JobId,
+    operation: Arc<LocalIo>,
     returned: Option<Completion>,
 }
 impl SaveTask {
+    pub fn job_id(&self) -> JobId {
+        self.operation.job
+    }
+
     pub fn progress(&self) -> zipzi_project::archive::ProjectSaveProgress {
         self.progress.clone()
     }
     pub fn run(self) -> SaveCompletion {
         SaveCompletion {
-            id: self.id,
             operation: self.operation,
-            job: self.job,
             returned: Some(self.work.run()),
         }
     }
 }
 impl SaveCompletion {
     pub fn job_id(&self) -> JobId {
-        self.job
+        self.operation.job
     }
     /// Install save metadata before touching any weak view handle.
     pub fn publish(&mut self, host: &crate::RuntimeHost) {
@@ -150,6 +205,27 @@ impl SaveCompletion {
 }
 
 impl Editor {
+    fn register_io(
+        &mut self,
+        key: OperationId,
+        kind: LocalIoKind,
+        document: DocumentId,
+        path: PathBuf,
+        job: JobId,
+    ) -> Arc<LocalIo> {
+        let operation = Arc::new(LocalIo {
+            owner: self.io_owner.clone(),
+            key,
+            job,
+            document,
+            kind,
+            path,
+            outcome: OnceLock::new(),
+        });
+        self.pending_io.insert(job, operation.clone());
+        operation
+    }
+
     pub fn prepare_load(&mut self, request: LoadRequest) -> Result<Option<LoadTask>> {
         self.prepare_load_with_settings(request, Default::default())
     }
@@ -188,6 +264,13 @@ impl Editor {
             .read()
             .session_read(host.client_id(), session)?
             .version();
+        let (path, importing) = match &request {
+            LoadRequest::Open(path) => (path.clone(), false),
+            LoadRequest::Model3(path)
+            | LoadRequest::Spine(path)
+            | LoadRequest::Psd(path)
+            | LoadRequest::Cubism(path) => (path.clone(), true),
+        };
         let admitted = match request {
             LoadRequest::Open(path) => {
                 let io = host.read().project_io().clone();
@@ -233,12 +316,15 @@ impl Editor {
             }
         };
         let id = DocumentId(Uuid::new_v4());
-        let operation = OperationId(Uuid::new_v4());
-        self.loads.insert(operation, (id, job));
-        Ok(Some(LoadTask {
+        let operation = self.register_io(
+            OperationId(Uuid::new_v4()),
+            LocalIoKind::Open { importing },
             id,
-            operation,
+            path,
             job,
+        );
+        Ok(Some(LoadTask {
+            operation,
             work,
             progress: LoadProgress(Arc::new(AtomicU8::new(LoadStage::Queued as u8))),
         }))
@@ -249,7 +335,8 @@ impl Editor {
         self.end_editing(id, EditingLifecycle::ContextChange)?;
         let operation = OperationId(Uuid::new_v4());
         let session = self.entry(id)?.hosted_session_id();
-        self.entry_mut(id)?.begin_save(operation, None)?;
+        self.entry_mut(id)?
+            .begin_busy(BusyKind::LocalReopen(operation), None)?;
         let host = self.runtime.clone();
         let prepared = (|| -> Result<_> {
             let version = host
@@ -268,55 +355,48 @@ impl Editor {
                 return Err(error);
             }
         };
-        self.loads.insert(operation, (id, job));
+        let operation = self.register_io(operation, LocalIoKind::Reopen, id, path.to_owned(), job);
         self.advance_editing_context();
         self.refresh_viewport_bindings();
         Ok(LoadTask {
-            id,
             operation,
-            job,
             work,
             progress: LoadProgress(Arc::new(AtomicU8::new(LoadStage::Queued as u8))),
         })
     }
     pub fn finish_load(&mut self, mut completion: LoadCompletion) -> Result<Vec<String>> {
-        ensure!(
-            self.loads
-                .get(&completion.operation)
-                .is_some_and(|(id, job)| *id == completion.id && *job == completion.job),
-            "Unknown load completion"
-        );
+        self.check_io_owner(&completion.operation)?;
         completion.publish(&self.runtime);
-        self.finish_load_job(completion.operation, completion.id, completion.job)
+        match self.finish_io(&completion.operation)?.as_ref() {
+            ProjectIoOutcome::Load { result, .. } => {
+                result.clone().map_err(ProjectIoError::into_anyhow)
+            }
+            ProjectIoOutcome::Save { .. } => unreachable!("load operation has a load outcome"),
+        }
     }
     fn finish_load_job(
         &mut self,
-        operation: OperationId,
-        id: DocumentId,
-        job: JobId,
+        operation: &LocalIo,
+        source: zipzi_sdk::QuerySource,
+        result: std::result::Result<JobValue, zipzi_sdk::Status>,
     ) -> Result<Vec<String>> {
-        let info = self
-            .runtime
-            .read()
-            .job(self.runtime.client_id(), job)?
-            .clone();
-        let result = info
-            .result
-            .ok_or_else(|| anyhow!("Load is still running"))?;
-        self.loads.remove(&operation);
-        self.runtime
-            .write()
-            .release_job(self.runtime.client_id(), job)?;
-        let reopening = self.documents.iter().any(|entry| entry.id == id);
-        if reopening {
-            self.entry_mut(id)?.restore_session();
+        let id = operation.document;
+        let reopening = matches!(operation.kind, LocalIoKind::Reopen);
+        if reopening && let Ok(entry) = self.entry_mut(id) {
+            ensure!(
+                entry
+                    .busy()
+                    .is_some_and(|s| s.kind == BusyKind::LocalReopen(operation.key)),
+                "Reopen completion does not own this document"
+            );
+            entry.restore_session();
             self.refresh_viewport_bindings();
         }
         let loaded = match result {
             Ok(value) => value,
             Err(error) => {
                 if !reopening {
-                    let zipzi_sdk::QuerySource::Published(version) = info.source else {
+                    let zipzi_sdk::QuerySource::Published(version) = source else {
                         unreachable!("load source")
                     };
                     // A failed provisional load has no view. Remove only its
@@ -357,6 +437,9 @@ impl Editor {
                 .into_iter()
                 .map(|d| format!("{}: {}", d.code, d.message)),
         );
+        if reopening && self.entry(id).is_err() {
+            return Ok(notices);
+        }
         let mut document = Document::attach_runtime(self.runtime.clone(), session)?;
         document.set_import_name(name);
         if let Some(previous) = self.active.filter(|_| !self.is_busy()) {
@@ -426,8 +509,10 @@ impl Editor {
             DeferredClose::Document
         };
         let session = self.entry(id)?.hosted_session_id();
-        self.entry_mut(id)?
-            .begin_save(operation, close_after.then_some(close_reason))?;
+        self.entry_mut(id)?.begin_busy(
+            BusyKind::LocalSave(operation),
+            close_after.then_some(close_reason),
+        )?;
         let host = self.runtime.clone();
         let progress = zipzi_project::archive::ProjectSaveProgress::default();
         let prepared = (|| -> Result<(JobId, Work)> {
@@ -453,47 +538,129 @@ impl Editor {
                 return Err(error);
             }
         };
-        self.entry_mut(id)?.saving_mut().unwrap().job = Some(job);
+        let operation = self.register_io(operation, LocalIoKind::Save, id, path.to_owned(), job);
         if self.active == Some(id) {
             self.advance_editing_context();
         }
         self.refresh_viewport_bindings();
         Ok(SaveTask {
-            id,
             operation,
-            job,
             work,
             progress,
         })
     }
     pub fn finish_save(&mut self, completion: &mut SaveCompletion) -> Result<SaveReceipt> {
-        ensure!(
-            self.entry(completion.id)?
-                .saving()
-                .is_some_and(
-                    |s| s.operation == completion.operation && s.job == Some(completion.job)
-                ),
-            "Unknown save completion"
-        );
+        self.check_io_owner(&completion.operation)?;
         completion.publish(&self.runtime);
-        self.finish_save_job(completion.id, completion.job)
+        match self.finish_io(&completion.operation)?.as_ref() {
+            ProjectIoOutcome::Save { result, .. } => {
+                result.clone().map_err(ProjectIoError::into_anyhow)
+            }
+            ProjectIoOutcome::Load { .. } => unreachable!("save operation has a save outcome"),
+        }
     }
-    fn finish_save_job(&mut self, id: DocumentId, job: JobId) -> Result<SaveReceipt> {
-        let info = self
-            .runtime
-            .read()
-            .job(self.runtime.client_id(), job)?
-            .clone();
-        let result = info
+
+    fn check_io_owner(&self, operation: &Arc<LocalIo>) -> Result<()> {
+        ensure!(
+            Arc::ptr_eq(&operation.owner, &self.io_owner)
+                && (operation.outcome.get().is_some()
+                    || self
+                        .pending_io
+                        .get(&operation.job)
+                        .is_some_and(|pending| Arc::ptr_eq(pending, operation))),
+            "This workspace does not own the project completion"
+        );
+        Ok(())
+    }
+
+    fn finish_io(&mut self, operation: &Arc<LocalIo>) -> Result<Arc<ProjectIoOutcome>> {
+        if operation.outcome.get().is_none() {
+            let job = self
+                .runtime
+                .read()
+                .job(self.runtime.client_id(), operation.job)?
+                .clone();
+            self.settle_io(operation, job)?;
+        }
+        let outcome = operation.outcome.get().expect("settled project operation");
+        // Synchronous callers receive the same typed result directly.
+        self.project_io_outcomes
+            .retain(|queued| !Arc::ptr_eq(queued, outcome));
+        Ok(outcome.clone())
+    }
+
+    fn settle_io(&mut self, operation: &Arc<LocalIo>, job: JobInfo) -> Result<()> {
+        self.check_io_owner(operation)?;
+        ensure!(
+            job.id == operation.job,
+            "Project completion job does not match"
+        );
+        if operation.outcome.get().is_some() {
+            return Ok(());
+        }
+        let result = job
             .result
-            .ok_or_else(|| anyhow!("Save is still running"))?;
-        let close = self.entry_mut(id)?.restore_session();
+            .ok_or_else(|| anyhow!("Project operation is still running"))?;
         self.runtime
             .write()
-            .release_job(self.runtime.client_id(), job)?;
-        if let Some(session) = self.entry_mut(id)?.session_mut() {
+            .release_job(self.runtime.client_id(), job.id)?;
+        self.pending_io.remove(&job.id);
+        let document = operation.document;
+        let path = operation.path.clone();
+        let outcome = match operation.kind {
+            LocalIoKind::Save => ProjectIoOutcome::Save {
+                job: job.id,
+                document,
+                path,
+                active_before: self.active_id(),
+                result: self.finish_save_job(operation, result).map_err(Into::into),
+            },
+            LocalIoKind::Open { importing } => ProjectIoOutcome::Load {
+                job: job.id,
+                document,
+                path,
+                importing,
+                result: self
+                    .finish_load_job(operation, job.source, result)
+                    .map_err(Into::into),
+            },
+            LocalIoKind::Reopen => ProjectIoOutcome::Load {
+                job: job.id,
+                document,
+                path,
+                importing: false,
+                result: self
+                    .finish_load_job(operation, job.source, result)
+                    .map_err(Into::into),
+            },
+        };
+        let outcome = Arc::new(outcome);
+        operation
+            .outcome
+            .set(outcome.clone())
+            .expect("one settlement per operation");
+        self.project_io_outcomes.push(outcome);
+        Ok(())
+    }
+
+    fn finish_save_job(
+        &mut self,
+        operation: &LocalIo,
+        result: std::result::Result<JobValue, zipzi_sdk::Status>,
+    ) -> Result<SaveReceipt> {
+        let id = operation.document;
+        let mut close = None;
+        if let Ok(entry) = self.entry_mut(id) {
+            ensure!(
+                entry
+                    .busy()
+                    .is_some_and(|s| s.kind == BusyKind::LocalSave(operation.key)),
+                "Save completion does not own this document"
+            );
+            close = entry.restore_session();
+            let session = entry.session_mut().expect("restored project session");
             session.document.session.refresh_metadata()?;
-            if result.is_ok() {
+            if matches!(result, Ok(JobValue::Saved(_))) {
                 session.document.saved_by_runtime();
             }
         }
@@ -515,68 +682,27 @@ impl Editor {
             _ => Err(anyhow!("Unexpected save result")),
         }
     }
-    /// Reconcile IO completed while no window owned this workspace.
+
     pub fn pending_io_count(&self) -> usize {
-        self.loads.len()
-            + self
-                .documents
-                .iter()
-                .filter(|entry| entry.saving().is_some_and(|s| !s.external))
-                .count()
+        self.pending_io.len()
     }
+
+    /// Deliver native file operation results to the window, including operations settled while parked.
+    pub fn take_project_io_outcomes(&mut self) -> Vec<Arc<ProjectIoOutcome>> {
+        std::mem::take(&mut self.project_io_outcomes)
+    }
+
+    /// Settle completed operations and collect notices from other resident Runtime jobs.
     pub fn sync_runtime_jobs(&mut self) -> Vec<String> {
-        let saves: Vec<_> = self
-            .documents
-            .iter()
-            .filter_map(|entry| {
-                entry
-                    .saving()
-                    .filter(|s| !s.external)
-                    .and_then(|s| s.job)
-                    .map(|job| (entry.id, job))
-            })
-            .collect();
-        let loads: Vec<_> = self
-            .loads
-            .iter()
-            .map(|(operation, (id, job))| (*operation, *id, *job))
-            .collect();
         let mut notices = vec![];
-        for (id, job) in saves {
-            if self
-                .runtime
-                .read()
-                .job(self.runtime.client_id(), job)
-                .is_ok_and(|j| j.state.is_terminal())
-            {
-                if let Err(error) = self.finish_save_job(id, job) {
-                    notices.push(error.to_string());
-                }
-            }
-        }
-        for (operation, id, job) in loads {
-            if self
-                .runtime
-                .read()
-                .job(self.runtime.client_id(), job)
-                .is_ok_and(|j| j.state.is_terminal())
-            {
-                match self.finish_load_job(operation, id, job) {
-                    Ok(warnings) => notices.extend(warnings),
-                    Err(error) => notices.push(error.to_string()),
-                }
-            }
-        }
-        let pending: std::collections::HashSet<_> = self
-            .documents
-            .iter()
-            .filter_map(|entry| entry.saving().filter(|s| !s.external).and_then(|s| s.job))
-            .chain(self.loads.values().map(|(_, job)| *job))
-            .collect();
         let jobs = self.runtime.read().client_jobs(self.runtime.client_id());
         if let Ok(jobs) = jobs {
-            for job in jobs {
-                if job.state.is_terminal() && !pending.contains(&job.id) {
+            for job in jobs.into_iter().filter(|job| job.state.is_terminal()) {
+                if let Some(operation) = self.pending_io.get(&job.id).cloned() {
+                    if let Err(error) = self.settle_io(&operation, job) {
+                        notices.push(error.to_string());
+                    }
+                } else {
                     if let Some(Err(error)) = job.result {
                         notices.push(error.to_string());
                     }
@@ -636,12 +762,13 @@ impl Editor {
         self.sync_runtime()?;
         let sessions = self.runtime.read().session_keys(self.runtime.client_id())?;
         let loading: std::collections::HashSet<_> = self
-            .loads
+            .pending_io
             .values()
-            .filter_map(|(_, job)| {
+            .filter(|op| !matches!(op.kind, LocalIoKind::Save))
+            .filter_map(|op| {
                 self.runtime
                     .read()
-                    .job(self.runtime.client_id(), *job)
+                    .job(self.runtime.client_id(), op.job)
                     .ok()
                     .map(|job| match job.source {
                         zipzi_sdk::QuerySource::Published(version) => version.session,
@@ -671,15 +798,19 @@ impl Editor {
                 .saving_job(self.runtime.client_id(), entry.hosted_session_id())?;
             if let Some(job) = saving {
                 if entry.session().is_some() {
-                    entry.begin_save(OperationId(Uuid::new_v4()), None)?;
-                    let saving = entry.saving_mut().unwrap();
-                    saving.job = Some(job);
-                    saving.external = true;
+                    entry.begin_busy(BusyKind::ExternalSave(job), None)?;
                     changed = true;
+                } else if let Some(state) = entry.busy_mut()
+                    && matches!(state.kind, BusyKind::ExternalSave(_))
+                {
+                    state.kind = BusyKind::ExternalSave(job);
                 }
                 continue;
             }
-            if entry.saving().is_some_and(|s| s.external) {
+            if entry
+                .busy()
+                .is_some_and(|s| matches!(s.kind, BusyKind::ExternalSave(_)))
+            {
                 entry.restore_session();
                 changed = true;
             }
@@ -700,7 +831,7 @@ impl Editor {
     }
     pub fn close_disposition(&self, id: DocumentId) -> Result<CloseDisposition> {
         let entry = self.entry(id)?;
-        Ok(if entry.saving().is_some() {
+        Ok(if entry.busy().is_some() {
             CloseDisposition::Busy
         } else if entry.summary().modified {
             CloseDisposition::NeedsConfirmation
@@ -722,7 +853,7 @@ impl Editor {
             };
             // Exit must not overwrite an independently requested document close.
             self.entry_mut(id)?
-                .saving_mut()
+                .busy_mut()
                 .unwrap()
                 .close_after_save
                 .get_or_insert(reason);
@@ -759,15 +890,23 @@ impl Editor {
     }
     pub fn request_exit(&mut self) -> Result<()> {
         self.attach_resident_sessions()?;
-        ensure!(self.loads.is_empty(), "Wait for project loading to finish");
+        ensure!(
+            self.pending_io
+                .values()
+                .all(|op| matches!(op.kind, LocalIoKind::Save)),
+            "Wait for project loading to finish"
+        );
         // Visible local saves already have a completion path that resumes exit.
         // Detached and foreign jobs (including provisional loads) do not.
         ensure!(
             self.runtime.read().outstanding_job_ids().iter().all(|job| {
-                self.documents.iter().any(|entry| {
-                    entry
-                        .saving()
-                        .is_some_and(|s| !s.external && s.job == Some(*job))
+                self.pending_io.get(job).is_some_and(|op| {
+                    matches!(op.kind, LocalIoKind::Save)
+                        && self.entry(op.document).is_ok_and(|entry| {
+                            entry
+                                .busy()
+                                .is_some_and(|state| state.kind == BusyKind::LocalSave(op.key))
+                        })
                 })
             }),
             "Wait for background Runtime operations to finish"
@@ -799,7 +938,7 @@ impl Editor {
         self.exiting = false;
         self.refresh_viewport_bindings();
         for entry in &mut self.documents {
-            if let Some(saving) = entry.saving_mut() {
+            if let Some(saving) = entry.busy_mut() {
                 if saving.close_after_save == Some(DeferredClose::Exit) {
                     saving.close_after_save = None;
                 }

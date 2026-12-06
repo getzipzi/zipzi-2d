@@ -9,8 +9,29 @@ pub const MAX_OPEN_REQUEST_BYTES: usize = 1024 * 1024;
 pub struct ProjectOpenQueue {
     paths: VecDeque<PathBuf>,
     bytes: usize,
+    subscribers: Vec<async_channel::Sender<()>>,
 }
 impl ProjectOpenQueue {
+    /// Register a bounded wakeup channel. The receiver drains the queue separately.
+    pub fn notify_on_enqueue(&mut self, sender: async_channel::Sender<()>) {
+        if !self.paths.is_empty() {
+            let _ = sender.try_send(());
+        }
+        self.subscribers.push(sender);
+    }
+
+    /// Signal again when the current window closes with requests still queued.
+    pub fn notify_pending(&mut self) {
+        if !self.paths.is_empty() {
+            self.subscribers.retain(|sender| {
+                !matches!(
+                    sender.try_send(()),
+                    Err(async_channel::TrySendError::Closed(_))
+                )
+            });
+        }
+    }
+
     /// Admission is atomic: a rejected batch never drops previously queued paths.
     pub fn enqueue(&mut self, paths: Vec<PathBuf>) -> Result<(), &'static str> {
         if paths.is_empty() || paths.len() > MAX_OPEN_PROJECTS {
@@ -36,6 +57,7 @@ impl ProjectOpenQueue {
         }
         self.bytes += bytes;
         self.paths.extend(paths);
+        self.notify_pending();
         Ok(())
     }
     pub fn pop(&mut self) -> Option<PathBuf> {

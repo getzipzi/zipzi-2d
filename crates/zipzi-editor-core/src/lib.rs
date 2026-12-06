@@ -73,8 +73,8 @@ pub use tree::{HierarchyKind, TreeNode, TreeNodeKind};
 use session::DocumentSession;
 pub use workspace::{
     DocumentId, DocumentSummary, EditingContextToken, EditingLifecycle, Editor, LoadCompletion,
-    LoadProgress, LoadStage, LoadTask, OperationId, ParameterPreviewInput, SaveCompletion,
-    SaveTask,
+    LoadProgress, LoadStage, LoadTask, OperationId, ParameterPreviewInput, ProjectIoError,
+    ProjectIoOutcome, SaveCompletion, SaveTask,
 };
 
 mod panels;

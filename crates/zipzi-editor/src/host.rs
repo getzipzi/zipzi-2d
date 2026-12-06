@@ -209,6 +209,7 @@ impl Drop for EditorView {
             let editor =
                 std::mem::replace(&mut self.editor, Editor::with_runtime(host.runtime.clone()));
             host.park(editor);
+            host.project_queue.lock().unwrap().notify_pending();
         }
     }
 }
@@ -251,12 +252,14 @@ pub(super) fn open_window(
 
 /// Platform events may arrive during launch or while no window exists.
 pub(super) fn start_project_requests(cx: &mut App) {
+    let (wake, requests) = async_channel::bounded(1);
+    cx.global::<DesktopHost>()
+        .project_queue
+        .lock()
+        .unwrap()
+        .notify_on_enqueue(wake);
     cx.spawn(async move |cx| {
-        let mut announced = false;
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(100))
-                .await;
+        while requests.recv().await.is_ok() {
             cx.update(|cx| {
                 let queued = !cx
                     .global::<DesktopHost>()
@@ -264,10 +267,9 @@ pub(super) fn start_project_requests(cx: &mut App) {
                     .lock()
                     .unwrap()
                     .is_empty();
-                if queued && (!announced || cx.windows().is_empty()) {
+                if queued {
                     open_window(cx, true);
                 }
-                announced = queued;
             });
         }
     })

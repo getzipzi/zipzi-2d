@@ -1,6 +1,6 @@
 # Editor 重构计划
 
-第一批第 1 项已完成验收，第 2–14 项待实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
+第一批第 1、2 项已完成验收。其余项目继续分批实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
 
 **规模基线（`20b324fd`）。** `git ls-files 'crates/**/*.rs'` 共 1,573 个文件、542,271 个物理行，含注释和空行。按测试、验收目录和测试文件命名可识别 232,132 行。其余 `src/` 文件共 299,781 行，包含内联测试及基准代码，其中三个 Editor crate 合计 143,763 行（48%）。其余 10,358 行在示例、独立基准及 crate 根目录。后续用需要同步修改的实现数量和正常入口的行为衡量重构收益。
 
@@ -62,6 +62,12 @@ Editor Core 快速套件通过 882 项，2 项保持忽略。SDK authoring 通�
 ---
 
 ### 2. 明确后台文件 I/O 归属并实现单一结算入口
+
+本地打开、重开和保存按 Job 统一登记。窗口和停放工作区共用结算入口，结果在工作区重新附着后仍可交付。窗口消费同一份类型化结果来更新近期文件、显示写入警告和处理保存冲突。原生弹窗由 `ModalGuard` 管理，项目队列使用有界唤醒信号。[Core 结算](../../crates/zipzi-editor-core/src/workspace/io.rs) · [窗口结果交付](../../crates/zipzi-editor/src/project.rs)
+
+Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期测试通过，覆盖两种结算顺序、重开计数、窗口关闭后恢复、警告和冲突交付，以及模态关闭后的队列唤醒。
+
+#### 改造前的问题与原验收要求
 
 `EntryState::Saving` 用于本地保存、重开时冻结旧文档和外部保存占用。`prepare_reopen` 先调用 `begin_save`，再登记到 `Editor::loads`，一次重开因此在 `pending_io_count()` 中计为 2。[冻结会话](../../crates/zipzi-editor-core/src/workspace/entry.rs#L92) · [重开登记](../../crates/zipzi-editor-core/src/workspace/io.rs#L247) · [待办计数](../../crates/zipzi-editor-core/src/workspace/io.rs#L519)
 

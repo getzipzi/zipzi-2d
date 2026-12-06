@@ -537,15 +537,7 @@ fn open_picker_queues_multiple_files_and_keeps_valid_projects_after_failure(
         assert!(options.files && !options.directories && options.multiple);
         Some(vec![first.clone(), bad, second.clone(), first.clone()])
     });
-    for _ in 0..5 {
-        cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.drain_project_queue(window, cx))
-        })
-        .unwrap();
-    }
+    cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
         assert_eq!(view.editor.documents().len(), 3);
         assert_eq!(
@@ -562,6 +554,189 @@ fn open_picker_queues_multiple_files_and_keeps_valid_projects_after_failure(
         assert!(titles.iter().any(|name| name == "角色 two"));
         assert_eq!(cx.global::<Settings>().recent_files.paths.len(), 2);
         assert!(view.project_queue.lock().unwrap().is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn queued_project_resumes_on_dialog_close_without_polling(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    let path = harness._config_dir.path().join("queued.zipzi");
+    let mut session = crate::test_fixture::fixture_session(
+        &uuid::Uuid::new_v4().to_string(),
+        zipzi_core::Canvas::new(42., 42., Default::default(), 1.),
+    )
+    .unwrap();
+    crate::test_fixture::save_fixture(&mut session, &path).unwrap();
+    cx.update_window(harness.window, |_, window, cx| {
+        window.open_dialog(cx, |dialog, _, _| dialog.title("Block project open"));
+        window.render_frame(cx);
+        let queue = &harness.view.read(cx).project_queue;
+        queue.lock().unwrap().enqueue(vec![path.clone()]).unwrap();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    harness.view.read_with(cx, |view, _| {
+        assert!(view.has_queued_files());
+        assert_eq!(view.editor.document_count(), 1);
+    });
+    cx.update_window(harness.window, |_, window, cx| {
+        window.close_dialog(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    harness.view.read_with(cx, |view, _| {
+        assert!(!view.has_queued_files());
+        assert_eq!(view.editor.document_count(), 2);
+        assert_eq!(
+            view.editor.document().unwrap().path(),
+            Some(path.canonicalize().unwrap().as_path())
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn dropping_a_native_modal_guard_unblocks_the_window(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    let guard = cx
+        .update_window(harness.window, |_, window, cx| {
+            harness
+                .view
+                .update(cx, |view, cx| view.begin_native_modal(window, cx))
+        })
+        .unwrap();
+    harness.view.read_with(cx, |view, _| assert!(view.modal));
+    drop(guard);
+    cx.run_until_parked();
+    harness.view.read_with(cx, |view, _| assert!(!view.modal));
+}
+
+#[gpui_kit::test]
+fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mut TestAppContext) {
+    use crate::status::ProblemSeverity;
+    use std::{cell::Cell, fs::File, io, path::Path, rc::Rc, sync::Arc};
+    use zipzi_project::archive::{
+        ArchiveFileSystem, ArchiveLock, ArchiveStaging, NativeArchiveFileSystem,
+    };
+
+    struct WarnOnDirectorySync;
+
+    impl ArchiveFileSystem for WarnOnDirectorySync {
+        fn create_staging(&self, parent: &Path) -> io::Result<ArchiveStaging> {
+            NativeArchiveFileSystem.create_staging(parent)
+        }
+        fn sync_file(&self, file: &File) -> io::Result<()> {
+            NativeArchiveFileSystem.sync_file(file)
+        }
+        fn publish_no_replace(&self, staging: &Path, target: &Path) -> io::Result<()> {
+            NativeArchiveFileSystem.publish_no_replace(staging, target)
+        }
+        fn publish_replace(&self, staging: &Path, target: &Path) -> io::Result<()> {
+            NativeArchiveFileSystem.publish_replace(staging, target)
+        }
+        fn sync_directory(&self, _: &Path) -> io::Result<()> {
+            Err(io::Error::other("Injected directory sync failure"))
+        }
+        fn acquire_lock(&self, target: &Path) -> io::Result<ArchiveLock> {
+            NativeArchiveFileSystem.acquire_lock(target)
+        }
+    }
+
+    let harness = setup(cx);
+    let path = harness._config_dir.path().join("io-result.zipzi");
+    let recent_updates = Rc::new(Cell::new(0));
+    let runtime = harness
+        .view
+        .read_with(cx, |view, _| view.editor.runtime_host());
+    let io = runtime.read().project_io().clone();
+    runtime
+        .write()
+        .configure_project_io(io.with_filesystem(Arc::new(WarnOnDirectorySync)));
+    cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            let count = recent_updates.clone();
+            let target = path.clone();
+            view.ui_subscriptions
+                .push(cx.observe_global::<Settings>(move |_, cx| {
+                    if cx.global::<Settings>().recent_files.paths.contains(&target) {
+                        count.set(count.get() + 1);
+                    }
+                }));
+            view.save_to(
+                view.editor.active_id().unwrap(),
+                path.clone(),
+                false,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(recent_updates.get(), 1);
+    harness.view.read_with(cx, |view, cx| {
+        assert_eq!(cx.global::<Settings>().recent_files.paths, [path.clone()]);
+        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        let mut warnings = problems.iter().filter(|report| {
+            matches!(report.origin, ProblemOrigin::Operation(_))
+                && report.severity == ProblemSeverity::Warning
+        });
+        let warning = warnings.next().expect("save warning");
+        assert!(warnings.next().is_none());
+        assert_eq!(warning.severity, ProblemSeverity::Warning);
+        assert_eq!(warning.path.as_ref(), Some(&path));
+        assert!(
+            warning
+                .messages
+                .iter()
+                .any(|msg| msg.contains("Injected directory sync failure"))
+        );
+    });
+
+    std::fs::write(&path, b"externally modified project").unwrap();
+    cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.editor
+                .execute(zipzi_editor_core::EditorCommand::PreviewName(
+                    "Unsaved".into(),
+                ))
+                .unwrap();
+            view.save_to(
+                view.editor.active_id().unwrap(),
+                path.clone(),
+                false,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(recent_updates.get(), 1);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"externally modified project"
+    );
+    harness.view.read_with(cx, |view, cx| {
+        assert!(view.editor.document().unwrap().modified());
+        assert!(!view.modal);
+        assert_eq!(view.editor.pending_io_count(), 0);
+        assert!(view.status_bar.read(cx).load_states().is_empty());
+        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        assert_eq!(
+            problems
+                .iter()
+                .filter(
+                    |report| matches!(report.origin, ProblemOrigin::Operation(_))
+                        && report.severity == ProblemSeverity::Error
+                )
+                .count(),
+            1
+        );
     });
 }
 

@@ -1,4 +1,4 @@
-//! A document is either editable here or owned by an outstanding save task.
+//! A busy document retains presentation data while Runtime owns the operation.
 use super::*;
 
 pub(super) struct Entry {
@@ -9,12 +9,16 @@ pub(super) struct Entry {
 }
 enum EntryState {
     Ready(DocumentSession),
-    Saving(SavingState),
+    Busy(BusyState),
 }
-pub(super) struct SavingState {
-    pub(super) operation: OperationId,
-    pub(super) job: Option<zipzi_runtime::JobId>,
-    pub(super) external: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BusyKind {
+    LocalSave(OperationId),
+    LocalReopen(OperationId),
+    ExternalSave(zipzi_runtime::JobId),
+}
+pub(super) struct BusyState {
+    pub(super) kind: BusyKind,
     session: Option<DocumentSession>,
     pub(super) close_after_save: Option<DeferredClose>,
     frozen: FrozenDocument,
@@ -42,7 +46,7 @@ impl Entry {
     }
     pub(super) fn restore_session(&mut self) -> Option<DeferredClose> {
         let saving = match &mut self.state {
-            EntryState::Saving(saving) => saving,
+            EntryState::Busy(saving) => saving,
             _ => return None,
         };
         let close = saving.close_after_save;
@@ -62,92 +66,97 @@ impl Entry {
     pub(super) fn hosted_session_id(&self) -> zipzi_sdk::SessionKey {
         match &self.state {
             EntryState::Ready(s) => s.document.session.id,
-            EntryState::Saving(s) => s.session.as_ref().unwrap().document.session.id,
+            EntryState::Busy(s) => s.session.as_ref().unwrap().document.session.id,
         }
     }
     pub(super) fn session(&self) -> Option<&DocumentSession> {
         match &self.state {
             EntryState::Ready(session) => Some(session),
-            EntryState::Saving(_) => None,
+            EntryState::Busy(_) => None,
         }
     }
     pub(super) fn session_mut(&mut self) -> Option<&mut DocumentSession> {
         match &mut self.state {
             EntryState::Ready(session) => Some(session),
-            EntryState::Saving(_) => None,
+            EntryState::Busy(_) => None,
         }
     }
-    pub(super) fn saving(&self) -> Option<&SavingState> {
+    pub(super) fn busy(&self) -> Option<&BusyState> {
         match &self.state {
-            EntryState::Saving(saving) => Some(saving),
+            EntryState::Busy(saving) => Some(saving),
             EntryState::Ready(_) => None,
         }
     }
-    pub(super) fn saving_mut(&mut self) -> Option<&mut SavingState> {
+    pub(super) fn busy_mut(&mut self) -> Option<&mut BusyState> {
         match &mut self.state {
-            EntryState::Saving(saving) => Some(saving),
+            EntryState::Busy(saving) => Some(saving),
             EntryState::Ready(_) => None,
         }
     }
-    pub(super) fn begin_save(
+    pub(super) fn begin_busy(
         &mut self,
-        operation: OperationId,
+        kind: BusyKind,
         close_after_save: Option<DeferredClose>,
     ) -> Result<()> {
         let session = self
             .session()
-            .ok_or_else(|| anyhow!("Document is saving"))?;
+            .ok_or_else(|| anyhow!("Document file operation is in progress"))?;
+        let view = session.document().view();
+        let layers = view.layers();
+        let selected = session
+            .document()
+            .selected_id()
+            .and_then(|id| layers.iter().find(|layer| layer.id == id))
+            .cloned();
         let frozen = FrozenDocument {
             summary: DocumentSummary::read(self.id, session),
-            layers: session.document().layers(),
-            selected: session.document().selected_layer(),
+            layers,
+            selected,
             trees: [
                 crate::HierarchyKind::Part,
                 crate::HierarchyKind::Deformer,
                 crate::HierarchyKind::Bone,
             ]
-            .map(|kind| session.document().structure_tree(kind)),
+            .map(|kind| view.structure_tree(kind)),
             views: session.views.clone(),
         };
         let state = std::mem::replace(
             &mut self.state,
-            EntryState::Saving(SavingState {
-                operation,
-                job: None,
-                external: false,
+            EntryState::Busy(BusyState {
+                kind,
                 session: None,
                 close_after_save,
                 frozen,
             }),
         );
         let EntryState::Ready(session) = state else {
-            unreachable!("session checked before save transition")
+            unreachable!("session checked before busy transition")
         };
-        self.saving_mut().unwrap().session = Some(session);
+        self.busy_mut().unwrap().session = Some(session);
         Ok(())
     }
     pub(super) fn summary(&self) -> DocumentSummary {
         match &self.state {
             EntryState::Ready(session) => DocumentSummary::read(self.id, session),
-            EntryState::Saving(saving) => saving.frozen.summary.clone(),
+            EntryState::Busy(saving) => saving.frozen.summary.clone(),
         }
     }
     pub(super) fn layers(&self) -> Vec<Layer> {
         match &self.state {
             EntryState::Ready(session) => session.document().layers(),
-            EntryState::Saving(saving) => saving.frozen.layers.clone(),
+            EntryState::Busy(saving) => saving.frozen.layers.clone(),
         }
     }
     pub(super) fn structure_tree(&self, kind: crate::HierarchyKind) -> Vec<TreeNode> {
         match &self.state {
             EntryState::Ready(session) => session.document().structure_tree(kind),
-            EntryState::Saving(saving) => saving.frozen.trees[kind as usize].clone(),
+            EntryState::Busy(saving) => saving.frozen.trees[kind as usize].clone(),
         }
     }
     pub(super) fn selected_layer_id(&self) -> Option<&str> {
         match &self.state {
             EntryState::Ready(session) => session.document().selected_id(),
-            EntryState::Saving(saving) => saving
+            EntryState::Busy(saving) => saving
                 .frozen
                 .selected
                 .as_ref()
@@ -157,7 +166,7 @@ impl Entry {
     pub(super) fn selected_layer(&self) -> Option<Layer> {
         match &self.state {
             EntryState::Ready(session) => session.document().selected_layer(),
-            EntryState::Saving(saving) => saving.frozen.selected.clone(),
+            EntryState::Busy(saving) => saving.frozen.selected.clone(),
         }
     }
     pub(super) fn viewport_state(
@@ -169,7 +178,7 @@ impl Entry {
                 .views
                 .contains_key(&viewport)
                 .then(|| session.view_state(viewport)),
-            EntryState::Saving(saving) => saving.frozen.views.get(&viewport).copied(),
+            EntryState::Busy(saving) => saving.frozen.views.get(&viewport).copied(),
         }
     }
     pub(super) fn ensure_viewport_state(&mut self, viewport: crate::ViewportId) {
@@ -177,7 +186,7 @@ impl Entry {
             EntryState::Ready(session) => {
                 session.views.entry(viewport).or_default();
             }
-            EntryState::Saving(saving) => {
+            EntryState::Busy(saving) => {
                 saving.frozen.views.entry(viewport).or_default();
             }
         }

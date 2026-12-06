@@ -399,8 +399,10 @@ fn misdelivered_save_can_be_returned_to_its_owner_without_losing_the_session() -
         .run();
     assert!(wrong_workspace.finish_save(&mut completion).is_err());
     assert!(owner.is_busy());
-    owner.finish_save(&mut completion)?;
-    assert!(owner.finish_save(&mut completion).is_err());
+    let first = owner.finish_save(&mut completion)?;
+    let repeated = owner.finish_save(&mut completion)?;
+    assert_eq!(first.fingerprint, repeated.fingerprint);
+    assert!(wrong_workspace.finish_save(&mut completion).is_err());
     assert_eq!(
         owner.document().unwrap().selected_layer().unwrap().name,
         "Survives"

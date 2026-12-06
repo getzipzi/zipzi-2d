@@ -346,6 +346,49 @@ fn broken_editor(panic: bool) -> anyhow::Result<(Editor, RuntimeHost, SessionKey
 }
 
 #[test]
+fn r2_save_settlement_is_idempotent_in_both_consumer_orders() -> anyhow::Result<()> {
+    use zipzi_editor_core::ProjectIoOutcome;
+    for sync_first in [false, true] {
+        let mut editor = Editor::new()?;
+        let host = editor.runtime_host();
+        let id = editor.active_id().unwrap();
+        let output = tempfile::tempdir()?;
+        let path = output.path().join("project.zipzi");
+        let task = editor.prepare_save(id, &path, true)?;
+        assert_eq!(editor.pending_io_count(), 1);
+        let mut completion = task.run();
+        let job = completion.job_id();
+        let path = path.canonicalize()?;
+        completion.publish(&host);
+        if sync_first {
+            assert!(editor.sync_runtime_jobs().is_empty());
+            assert!(host.read().job(host.client_id(), job).is_err());
+            assert_eq!(editor.document_count(), 0);
+            let outcomes = editor.take_project_io_outcomes();
+            let [outcome] = outcomes.as_slice() else {
+                panic!("expected one saved outcome");
+            };
+            assert!(matches!(
+                outcome.as_ref(),
+                ProjectIoOutcome::Save {
+                    job: saved_job,
+                    document,
+                    result: Ok(receipt),
+                    ..
+                } if *saved_job == job && *document == id && receipt.path == path
+            ));
+        }
+        assert_eq!(editor.finish_save(&mut completion)?.path, path);
+        assert!(editor.sync_runtime_jobs().is_empty());
+        assert!(editor.take_project_io_outcomes().is_empty());
+        assert!(host.read().job(host.client_id(), job).is_err());
+        assert_eq!(editor.pending_io_count(), 0);
+        assert_eq!(editor.document_count(), 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn r2_failed_save_without_window_preserves_dirty_history_and_queryable_failure()
 -> anyhow::Result<()> {
     let (mut editor, host, session) = broken_editor(false)?;

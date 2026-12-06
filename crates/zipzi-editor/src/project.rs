@@ -2,7 +2,20 @@
 use super::*;
 use gpui_kit::component::WindowExt;
 use std::path::{Path, PathBuf};
-use zipzi_editor_core::DocumentId;
+use zipzi_editor_core::{DocumentId, ProjectIoError, ProjectIoOutcome};
+
+pub(super) struct ModalGuard {
+    id: uuid::Uuid,
+    // Dropping the last sender releases the modal even when the operation's
+    // async task is canceled before it reaches the window callback.
+    _open: async_channel::Sender<()>,
+}
+
+impl ModalGuard {
+    pub(super) fn finish(self, view: &mut EditorView) {
+        view.release_native_modal(self.id);
+    }
+}
 
 /// SDK paths stay explicit; only the Editor normalizes a missing extension.
 fn native_save_path(mut path: PathBuf) -> Result<PathBuf, ()> {
@@ -116,6 +129,42 @@ fn identify_dropped_json(path: PathBuf) -> Option<LoadRequest> {
 }
 
 impl EditorView {
+    pub(super) fn begin_native_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ModalGuard {
+        let id = uuid::Uuid::new_v4();
+        let (open, closed) = async_channel::bounded(1);
+        self.native_modals.insert(id);
+        self.modal = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = closed.recv().await;
+            let _ = this.update_in(cx, |view, _, cx| {
+                if view.release_native_modal(id) {
+                    view.redraw(cx);
+                }
+            });
+        })
+        .detach();
+        ModalGuard { id, _open: open }
+    }
+
+    fn release_native_modal(&mut self, id: uuid::Uuid) -> bool {
+        if !self.native_modals.remove(&id) || !self.native_modals.is_empty() {
+            return false;
+        }
+        self.modal = false;
+        self.wake_project_queue();
+        true
+    }
+
+    pub(super) fn wake_project_queue(&self) {
+        if self.has_queued_files() {
+            let _ = self.project_wake.try_send(());
+        }
+    }
+
     fn release_closed_preview_resources(&self, closed: DocumentId) {
         if let Some(requests) = &self.requests {
             requests.retain_documents(
@@ -231,7 +280,7 @@ impl EditorView {
         let picker = cx.prompt_for_new_path_with_extension(&directory, Some(&suggested), "zipzi");
         self.editor.pause_animation();
         self.animation_anchor = None;
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = match picker.await {
@@ -253,7 +302,7 @@ impl EditorView {
                 other => Err(anyhow::anyhow!("{other:?}")),
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                this.modal = false;
+                modal.finish(this);
                 if this.window_exit_interrupted() {
                     cx.notify();
                     return;
@@ -323,11 +372,11 @@ impl EditorView {
             ],
             cx,
         );
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let choice = confirmation.await.ok();
             let _ = this.update_in(cx, |this, window, cx| {
-                this.modal = false;
+                modal.finish(this);
                 if choice == Some(1) {
                     this.save_to_with_baseline(id, path, close_after, Some(&baseline), window, cx);
                 } else {
@@ -376,7 +425,9 @@ impl EditorView {
             self.frozen_frames.insert(id, self.viewport_frames.clone());
         }
         cx.notify();
-        let activity = self.begin_save_status(path.clone(), task.progress(), cx);
+        let job = task.job_id();
+        let activity = self.begin_save_status(path, task.progress(), cx);
+        self.project_io_activity.insert(job, activity);
         let runtime = self.editor.runtime_host();
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -388,80 +439,126 @@ impl EditorView {
             if let Some(host) = &host {
                 host.completed();
             }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.finish_load_status(activity, cx);
-                this.frozen_frames.remove(&id);
-                if !this
-                    .editor
-                    .documents()
-                    .iter()
-                    .any(|document| document.id == id)
-                {
-                    this.release_closed_preview_resources(id);
-                    let notices = this.editor.sync_runtime_jobs();
-                    if !notices.is_empty() {
-                        this.set_edit_error(notices.join("; "), cx);
-                    }
-                    this.continue_exit(window, cx);
-                    cx.notify();
-                    return;
-                }
-                let active_before = this.editor.active_id();
-                match this.editor.finish_save(&mut completion) {
-                    Ok(receipt) => {
-                        let mut notices = receipt.warnings;
-                        if !receipt.durable {
-                            notices.push(t!("project.durability_warning").into_owned());
-                        }
-                        if !notices.is_empty() {
-                            this.record_operation_warnings(
-                                Some(id),
-                                &t!("status.save_warnings"),
-                                Some(path.clone()),
-                                notices.clone(),
-                                cx,
-                            );
-                        }
-                        let msg = if notices.is_empty() {
-                            t!("project.saved", path = receipt.path.display()).into_owned()
-                        } else {
-                            format!(
-                                "{} · {}",
-                                t!("project.saved", path = receipt.path.display()),
-                                t!("status.warning_summary", count = notices.len())
-                            )
-                        };
-                        this.set_status_message(msg, cx);
-                        this.record_recent_file(path.clone(), cx);
-                    }
-                    Err(error) => {
-                        let conflict = error
-                            .downcast_ref::<zipzi_core::Status>()
-                            .is_some_and(|error| error.code == "PROJECT_CONFLICT");
-                        this.set_operation_error(Some(id), error.to_string(), cx);
-                        if conflict {
-                            this.resolve_save_conflict(id, path.clone(), window, cx);
-                        }
-                    }
-                }
-                if !this
-                    .editor
-                    .documents()
-                    .iter()
-                    .any(|document| document.id == id)
-                {
-                    this.release_closed_preview_resources(id);
-                }
-                // A background save must not blur or rewrite another document's input.
-                if active_before == Some(id) || active_before != this.editor.active_id() {
-                    this.refresh_document(window, cx);
-                }
-                this.continue_exit(window, cx);
-                cx.notify();
-            });
+            let _ = this.update_in(cx, |this, window, cx| this.reconcile_project_io(window, cx));
         })
         .detach();
     }
+
+    pub(super) fn reconcile_project_io(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let pending_before = self.editor.pending_io_count();
+        let notices = self.editor.sync_runtime_jobs();
+        if !notices.is_empty() {
+            self.set_edit_error(notices.join("; "), cx);
+        }
+        let outcomes = self.editor.take_project_io_outcomes();
+        let changed = !outcomes.is_empty() || self.editor.pending_io_count() != pending_before;
+        for outcome in outcomes {
+            let job = match outcome.as_ref() {
+                ProjectIoOutcome::Save { job, .. } | ProjectIoOutcome::Load { job, .. } => *job,
+            };
+            if let Some(activity) = self.project_io_activity.remove(&job) {
+                self.finish_load_status(activity, cx);
+            }
+            match outcome.as_ref() {
+                ProjectIoOutcome::Save {
+                    document,
+                    path,
+                    active_before,
+                    result,
+                    ..
+                } => {
+                    self.frozen_frames.remove(document);
+                    let open = self.editor.documents().iter().any(|d| d.id == *document);
+                    match result {
+                        Ok(receipt) => {
+                            let mut warnings = receipt.warnings.clone();
+                            if !receipt.durable {
+                                warnings.push(t!("project.durability_warning").into_owned());
+                            }
+                            let saved = t!("project.saved", path = receipt.path.display());
+                            let message = if warnings.is_empty() {
+                                saved.into_owned()
+                            } else {
+                                let summary = t!("status.warning_summary", count = warnings.len());
+                                self.record_operation_warnings(
+                                    Some(*document),
+                                    &t!("status.save_warnings"),
+                                    Some(path.clone()),
+                                    warnings,
+                                    cx,
+                                );
+                                format!("{saved} · {summary}")
+                            };
+                            self.set_status_message(message, cx);
+                            self.record_recent_file(path.clone(), cx);
+                        }
+                        Err(error) => {
+                            self.set_operation_error(Some(*document), error.to_string(), cx);
+                            if open
+                                && matches!(error, ProjectIoError::Runtime(status) if status.code == "PROJECT_CONFLICT")
+                            {
+                                self.resolve_save_conflict(*document, path.clone(), window, cx);
+                            }
+                        }
+                    }
+                    if !open {
+                        self.release_closed_preview_resources(*document);
+                    }
+                    // A background save must not blur another document's input.
+                    if *active_before == Some(*document)
+                        || *active_before != self.editor.active_id()
+                    {
+                        self.refresh_document(window, cx);
+                    }
+                    self.continue_exit(window, cx);
+                }
+                ProjectIoOutcome::Load {
+                    document,
+                    path,
+                    importing,
+                    result,
+                    ..
+                } => match result {
+                    Ok(warnings) => {
+                        let count =
+                            self.record_load_warnings(path, *importing, warnings.clone(), cx);
+                        let message = if count > 0 {
+                            t!("project.load_warning_count", count = count)
+                        } else if *importing {
+                            t!("project.import_complete")
+                        } else {
+                            t!("project.opened")
+                        };
+                        self.set_status_message(message.into_owned(), cx);
+                        if let Some(path) = self
+                            .editor
+                            .documents()
+                            .into_iter()
+                            .find(|loaded| loaded.id == *document)
+                            .and_then(|loaded| loaded.path)
+                        {
+                            self.record_recent_file(path, cx);
+                        }
+                        if self.editor.active_id() == Some(*document) {
+                            window.focus(&self.focus, cx);
+                            self.refresh_document(window, cx);
+                        }
+                    }
+                    Err(error) => self.set_load_error(path, error.to_string(), cx),
+                },
+            }
+        }
+        if changed {
+            cx.notify();
+            self.drain_project_queue(window, cx);
+        }
+        changed
+    }
+
     fn resolve_save_conflict(
         &mut self,
         id: DocumentId,
@@ -480,11 +577,11 @@ impl EditorView {
             ],
             cx,
         );
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let choice = confirmation.await.ok();
             let _ = this.update_in(cx, |this, window, cx| {
-                this.modal = false;
+                modal.finish(this);
                 match choice {
                     Some(1) => this.save_document(id, true, false, window, cx),
                     Some(2) => this.confirm_reopen(id, path, window, cx),
@@ -512,11 +609,11 @@ impl EditorView {
                 ],
                 cx,
             );
-            self.modal = true;
+            let modal = self.begin_native_modal(window, cx);
             cx.spawn_in(window, async move |this, cx| {
                 let choice = confirmation.await.ok();
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.modal = false;
+                    modal.finish(this);
                     if choice == Some(1) {
                         this.reopen_project(id, path, window, cx);
                     } else {
@@ -612,9 +709,25 @@ impl EditorView {
         self.drain_project_queue(window, cx);
     }
     pub(super) fn drain_project_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.has_queued_files() || self.project_queue_blocked(window, cx) {
+        if !self.has_queued_files() {
+            self.project_queue_dialog.take();
             return;
         }
+        if self.project_queue_blocked(window, cx) {
+            if self.project_queue_dialog.is_none()
+                && window.has_active_dialog(cx)
+                && let Some(root) = window.root::<gpui_kit::component::Root>().flatten()
+            {
+                self.project_queue_dialog =
+                    Some(cx.observe_in(&root, window, |view, _, window, cx| {
+                        if !view.project_queue_blocked(window, cx) {
+                            view.wake_project_queue();
+                        }
+                    }));
+            }
+            return;
+        }
+        self.project_queue_dialog.take();
         // Keep the item at the head while the worker identifies it. Later drops
         // retain their order even when the first skeleton is a large export.
         if self.project_queue.lock().unwrap().is_empty()
@@ -665,9 +778,13 @@ impl EditorView {
                     t!("project.file_not_found", path = path.display()).into_owned(),
                     cx,
                 );
+                self.wake_project_queue();
                 return;
             }
             self.execute_load(request, window, cx);
+            if self.editor.pending_io_count() == 0 {
+                self.wake_project_queue();
+            }
         }
     }
     pub(super) fn record_recent_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -736,12 +853,12 @@ impl EditorView {
         };
         self.editor.pause_animation();
         self.animation_anchor = None;
-        self.modal = true;
+        let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         cx.spawn_in(window, async move |this, cx| match picker.await {
             Ok(Ok(Some(paths))) => {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.modal = false;
+                    modal.finish(this);
                     if let Some(kind) = kind {
                         if let Some(source) = paths.into_iter().next() {
                             this.execute_load(kind.request(source), window, cx);
@@ -755,7 +872,7 @@ impl EditorView {
             }
             other => {
                 let _ = this.update(cx, |this, cx| {
-                    this.modal = false;
+                    modal.finish(this);
                     if !matches!(other, Ok(Ok(None))) {
                         this.set_edit_error(format!("{other:?}"), cx);
                     } else {
@@ -809,7 +926,9 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let activity = self.begin_load_status(source.clone(), importing, task.progress(), cx);
+        let job = task.job_id();
+        let activity = self.begin_load_status(source, importing, task.progress(), cx);
+        self.project_io_activity.insert(job, activity);
         let runtime = self.editor.runtime_host();
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -821,35 +940,7 @@ impl EditorView {
             if let Some(host) = &host {
                 host.completed();
             }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.finish_load_status(activity, cx);
-                match this.editor.finish_load(completion) {
-                    Ok(warnings) => {
-                        // Commit/blur the previous property input before displaying the new tab.
-                        window.focus(&this.focus, cx);
-                        let count = this.record_load_warnings(&source, importing, warnings, cx);
-                        let msg = if count > 0 {
-                            t!("project.load_warning_count", count = count).into_owned()
-                        } else if importing {
-                            t!("project.import_complete").into_owned()
-                        } else {
-                            t!("project.opened").into_owned()
-                        };
-                        this.set_status_message(msg, cx);
-                        if let Some(path) = this
-                            .editor
-                            .document()
-                            .and_then(|d| d.path())
-                            .map(PathBuf::from)
-                        {
-                            this.record_recent_file(path, cx);
-                        }
-                        this.refresh_document(window, cx);
-                    }
-                    Err(error) => this.set_load_error(&source, error.to_string(), cx),
-                }
-                cx.notify();
-            });
+            let _ = this.update_in(cx, |this, window, cx| this.reconcile_project_io(window, cx));
         })
         .detach();
     }
@@ -1007,12 +1098,12 @@ impl EditorView {
                 );
                 self.editor.pause_animation();
                 self.animation_anchor = None;
-                self.modal = true;
+                let modal = self.begin_native_modal(window, cx);
                 cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
                     let choice = confirmation.await.ok();
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.modal = false;
+                        modal.finish(this);
                         if this.window_exit_interrupted() {
                             cx.notify();
                             return;
