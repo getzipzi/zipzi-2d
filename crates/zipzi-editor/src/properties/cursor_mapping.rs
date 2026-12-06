@@ -99,21 +99,22 @@ pub(super) fn definition(doc: &Document) -> FormDefinition {
 }
 
 pub(crate) fn parameter_choices(document: &Document) -> Vec<Choice> {
-    document
-        .object_index()
-        .objects
+    let view = document.view();
+    let model = view.model();
+    model
+        .parameter_order()
         .iter()
-        .filter(|item| item.reference.kind == ObjectKind::Parameter)
-        .map(|item| Choice {
-            label: format!(
-                "{} · {}",
-                item.name,
-                item.properties["runtime_id"]
-                    .as_str()
-                    .unwrap_or(&item.reference.id)
-            )
-            .into(),
-            value: item.reference.id.clone(),
+        .filter_map(|id| model.parameter(id))
+        .map(|parameter| {
+            let name = if parameter.name.is_empty() {
+                &parameter.id
+            } else {
+                &parameter.name
+            };
+            Choice {
+                label: format!("{name} · {}", parameter.runtime_id).into(),
+                value: parameter.id.clone(),
+            }
         })
         .collect()
 }

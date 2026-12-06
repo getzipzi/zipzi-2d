@@ -134,19 +134,18 @@ pub(super) fn glue_details(
     let Some((document, target)) = editor.document().zip(target) else {
         return Vec::new();
     };
-    let index = document.object_index();
-    let Some(glue) = index.get(&target.object) else {
+    let view = document.view();
+    let Some(glue) = view.model().glue(&target.object.id) else {
         return Vec::new();
     };
+    let index = view.object_index();
     let side = |kind| {
         index
             .outgoing(&target.object)
             .find(|edge| edge.kind == kind)
             .map_or("—", |edge| index.name(&edge.target))
     };
-    let count = glue.properties["pairs"]
-        .as_array()
-        .map_or(0, |pairs| pairs.len());
+    let count = glue.pairs.len();
     let scope = match &target.scope {
         zipzi_editor_core::PropertyScope::GlueKeyform { .. } => "properties.glue_strength_keyform",
         zipzi_editor_core::PropertyScope::GlueBlendShape { .. } => "properties.glue_strength_blend",
@@ -230,9 +229,10 @@ pub(super) fn scene_type_name(document: &Document, object: &ObjectRef) -> Shared
         ObjectKind::Bone => t!("skeletal.bone").into(),
         ObjectKind::Deformer => {
             let rotation = document
-                .object_index()
-                .get(object)
-                .is_some_and(|info| info.properties["kind"] == "rotation");
+                .view()
+                .model()
+                .transform(&object.id)
+                .is_some_and(|transform| transform.rotation().is_some());
             t!(if rotation {
                 "editor.tree_type_rotation"
             } else {
@@ -247,19 +247,17 @@ pub(super) fn scene_type_name(document: &Document, object: &ObjectRef) -> Shared
 pub(crate) fn part_name(document: &Document, part: &PosePartRef) -> String {
     match part {
         PosePartRef::Unspecified => "—".into(),
-        PosePartRef::Resolved { part_id } => document
-            .object_index()
-            .get(&ObjectRef::new(ObjectKind::Part, part_id))
-            .map_or_else(
-                || part_id.clone(),
-                |p| {
-                    format!(
-                        "{} · {}",
-                        p.name,
-                        p.properties["runtime_id"].as_str().unwrap_or(part_id)
-                    )
-                },
-            ),
+        PosePartRef::Resolved { part_id } => document.view().model().part(part_id).map_or_else(
+            || part_id.clone(),
+            |part| {
+                let name = if part.name.is_empty() {
+                    &part.id
+                } else {
+                    &part.name
+                };
+                format!("{name} · {}", part.runtime_id)
+            },
+        ),
         PosePartRef::Unresolved { runtime_id } => {
             t!("workspace.unresolved_binding", target = runtime_id).into_owned()
         }

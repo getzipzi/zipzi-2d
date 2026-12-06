@@ -525,11 +525,16 @@ impl DocumentView {
                     display
                         .map(|d| d.icon.as_str())
                         .filter(|s| !s.is_empty())
-                        .unwrap_or(if x.properties["length"].as_f64() == Some(0.) {
-                            "cross"
-                        } else {
-                            "bone"
-                        })
+                        .unwrap_or(
+                            if model
+                                .bone(&x.reference.id)
+                                .is_some_and(|bone| bone.length == 0.)
+                            {
+                                "cross"
+                            } else {
+                                "bone"
+                            },
+                        )
                         .to_owned(),
                 );
             }

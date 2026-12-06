@@ -57,7 +57,7 @@ fn tree_choices(
         nodes: &[zipzi_editor_core::TreeNode],
         path: &str,
         kind: ObjectKind,
-        index: &zipzi_editor_core::ObjectIndex,
+        model: &zipzi_core::state::DocumentState,
         choices: &mut Vec<Choice>,
     ) {
         for node in nodes {
@@ -67,10 +67,9 @@ fn tree_choices(
                 format!("{path} / {}", node.name)
             };
             if let Some(reference) = node.reference().filter(|r| r.kind == kind) {
-                let runtime = index
-                    .get(&reference)
-                    .and_then(|info| info.properties["runtime_id"].as_str())
-                    .unwrap_or_default();
+                let runtime = model
+                    .mesh(&reference.id)
+                    .map_or("", |mesh| mesh.runtime_id.as_str());
                 let title = if kind != ObjectKind::Mesh {
                     node.name.clone()
                 } else if runtime.is_empty() || runtime == node.id || runtime == node.name {
@@ -91,7 +90,7 @@ fn tree_choices(
                     path
                 },
                 kind,
-                index,
+                model,
                 choices,
             );
         }
@@ -103,15 +102,16 @@ fn tree_choices(
         })
         .into_iter()
         .collect();
+    let view = document.view();
     collect(
-        &if deformer {
-            document.deformer_tree()
+        &view.structure_tree(if deformer {
+            zipzi_editor_core::HierarchyKind::Deformer
         } else {
-            document.part_tree()
-        },
+            zipzi_editor_core::HierarchyKind::Part
+        }),
         "",
         kind,
-        &document.object_index(),
+        view.model(),
         &mut choices,
     );
     choices

@@ -88,6 +88,15 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 
 ### 3. 彻底剥离 `ObjectInfo.properties` 急切 JSON 镜像并收拢增量补丁
 
+六处标量读取已迁到类型化模型或同一份 `DocumentView`。Properties 的通用详情仍待改成按需查询。
+
+在 macOS 的 dev 构建中，对已加载快照预热一次，随后独立执行七次 `ObjectIndex::build`。耗时取中位数，分配量统计构建期间的分配和重分配请求字节。
+
+| 工程 | 构建耗时 | 分配与重分配次数 | 请求字节 |
+| --- | ---: | ---: | ---: |
+| `char000202.zipzi` | 35.78 ms | 193,605 | 17,363,089 |
+| `xingdengbao-idle.zipzi` | 19.11 ms | 103,340 | 9,267,732 |
+
 `ObjectIndex::build_from_previous`（651 行，且 `previous` 仅在末尾用于 `build_influences`）在冷打开与结构重建时，为模型里的每一个对象急切构造 `serde_json::Value` 存入 `ObjectInfo.properties`——包括全部 `MotionKey`、全部 `BindingAxis`/`BindingSample`、完整 `Warp` 点阵，以及互相重复的 `Document`/`PhysicsGroup`/子项 JSON。[对象类型](../../crates/zipzi-editor-core/src/objects/types.rs#L143) · [索引全量构建](../../crates/zipzi-editor-core/src/objects/build.rs#L104)
 
 用 `Document::open` 打开以下工程（未启动 GPUI），仅 `MotionKey` 一项的预生成规模如下：
@@ -118,6 +127,8 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 ---
 
 ### 4. 穷举化 `CommandId` 并把 `benchmark` 与历史 A/B 慢路径移出生产构建
+
+原生菜单和快捷键的 `CreateBoneTreeMesh` 已共用创建命令分类与能力判断。Spine 导入、导出的快捷键配置支持规范的序列化名称和旧名称。命令表和生产基准隔离待实施。
 
 129 个变体的 `CommandId` 目前存在多处结构性盲区：[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L838) 的 `spec()` 每次调用 O(129) 线性扫描 `COMMANDS`；[commands.rs](../../crates/zipzi-editor-core/src/commands.rs#L326) 的 `command_enabled`、`dispatch` 以及 UI 侧 [commands.rs](../../crates/zipzi-editor/src/commands.rs#L302) 均以 `_ =>` 通配符兜底。这已导致真实 Bug：`CommandId::CreateBoneTreeMesh` 已定义在 [catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L120) 并挂入原生菜单 [menus.rs](../../crates/zipzi-editor/src/menus.rs#L461)，但在 `command_enabled`（绕过 `authoring_available()` 与 `exiting()`）和 UI host `dispatch`（静默 no-op）中均被漏写；`ImportSpine` 与 `ExportSpine` 漏写 `#[serde(rename = "file.*")]`（[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L45)）。`Save`/`SaveAs`/`Close` 标为 `CommandScope::Window` 却在 3 处被特判覆盖为文档目标。
 

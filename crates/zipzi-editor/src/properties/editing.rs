@@ -166,7 +166,7 @@ impl PropertyTarget {
 
     pub(crate) fn definition(&self, editor: &Editor) -> FormDefinition {
         let mut form = self.object_definition(editor);
-        if self.timeline.is_none() {
+        if self.timeline.is_none() && !form.fields.is_empty() {
             add_display_color(&mut form, self.object.kind);
         }
         if self.object.kind == ObjectKind::Mesh
