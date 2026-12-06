@@ -49,7 +49,6 @@ pub(super) struct ParameterRowView {
     pub(super) _observe: Subscription,
     pub(super) _partner_observe: Option<Subscription>,
     pub(super) sorting: Entity<SortState>,
-    pub(super) _sorting_observe: Subscription,
 }
 
 impl Render for ParameterRowView {

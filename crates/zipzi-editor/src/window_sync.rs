@@ -95,11 +95,22 @@ impl EditorView {
                     || window.is_view_invalidated(dock.timeline.entity_id()))
                     && dock.displayed(PanelKind::AnimationTimeline, cx))
                 .then(|| dock.timeline.clone());
+                let parameters = ((reconcile
+                    || window.is_view_invalidated(dock.parameters.entity_id())
+                    || dock
+                        .parameters
+                        .read(cx)
+                        .visible_controls_changed(window, cx))
+                    && dock.displayed(PanelKind::Parameters, cx))
+                .then(|| dock.parameters.clone());
                 if let Some(properties) = properties {
                     properties.update(cx, |panel, cx| panel.prepare_draw(window, cx));
                 }
                 if let Some(timeline) = timeline {
                     timeline.update(cx, |panel, cx| panel.sync(window, cx));
+                }
+                if let Some(parameters) = parameters {
+                    parameters.update(cx, |panel, cx| panel.prepare_draw(window, cx));
                 }
             }));
     }

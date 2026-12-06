@@ -179,9 +179,11 @@ impl ParametersPanel {
             .find(|r| r.parameter.id == parameter_id)
         {
             row.input_dirty = false;
-            row.input.update(cx, |input, cx| {
-                input.set_value(format_value(row.parameter.value), window, cx)
-            });
+            if let Some(controls) = &row.controls {
+                controls.input.update(cx, |input, cx| {
+                    input.set_value(format_value(row.parameter.value), window, cx)
+                });
+            }
         }
     }
 
@@ -206,12 +208,15 @@ impl ParametersPanel {
         if !row.input_dirty {
             return;
         }
-        let value = row.input.read(cx).value().trim().parse::<f32>().ok();
+        let Some(controls) = &row.controls else {
+            return;
+        };
+        let value = controls.input.read(cx).value().trim().parse::<f32>().ok();
         let valid = value.filter(|value| {
             value.is_finite() && (row.parameter.minimum..=row.parameter.maximum).contains(value)
         });
         let original = row.parameter.value;
-        let input = row.input.clone();
+        let input = controls.input.clone();
         if let Some(value) = valid.filter(|value| *value != original) {
             self.apply_values(document_id, &[(parameter_id.to_owned(), value)], window, cx);
         }

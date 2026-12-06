@@ -1089,6 +1089,24 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
     let harness = setup_with_document(cx, Document::open(&receipt.path).unwrap(), assets);
     let last = ids.last().unwrap();
     cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        let controls = || {
+            harness
+                .view
+                .read(cx)
+                .dock
+                .as_ref()
+                .unwrap()
+                .parameters
+                .read(cx)
+                .active_controls_in_test()
+        };
+        let rows = ids
+            .iter()
+            .filter(|id| window.try_find(format!("parameter-row-{id}")).is_some())
+            .count();
+        assert!(rows > 0);
+        assert!((rows..=rows + 3).contains(&controls()));
         assert!(window.try_find(format!("parameter-value-{last}")).is_none());
         window.scroll(
             "parameters-panel",

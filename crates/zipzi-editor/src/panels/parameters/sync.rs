@@ -28,20 +28,7 @@ impl ParametersPanel {
             let doc = owner.editor.document();
             (
                 owner.editor.active_id(),
-                doc.map_or_else(Vec::new, |doc| {
-                    let mut params = doc.parameters();
-                    if self.animation {
-                        for p in &mut params {
-                            p.value = owner
-                                .editor
-                                .motion_field_value(
-                                    &zipzi_editor_core::TimelineChannelId::Parameter(p.id.clone()),
-                                )
-                                .unwrap_or(p.default_value);
-                        }
-                    }
-                    params
-                }),
+                doc.map_or_else(Vec::new, |doc| doc.parameters()),
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
                 doc.map(|doc| {
@@ -140,9 +127,15 @@ impl ParametersPanel {
                         row.update(parameter, visual, window, cx);
                         row
                     } else {
-                        self.create_row(parameter, visual, window, cx)
+                        ParameterRowModel::new(parameter, visual)
                     }
                 })
+                .collect();
+            self.active_rows = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| row.controls.as_ref().map(|_| index))
                 .collect();
         } else {
             for (row, parameter) in self.rows.iter_mut().zip(parameters) {
@@ -161,9 +154,10 @@ impl ParametersPanel {
             self.refresh_linked_rows(cx);
         }
         if !self.animation {
-            for row in &self.rows {
-                if row.view.read(cx).motion.is_some() {
-                    row.view.update(cx, |v, cx| {
+            for &index in &self.active_rows {
+                let controls = self.rows[index].controls.as_ref().unwrap();
+                if controls.view.read(cx).motion.is_some() {
+                    controls.view.update(cx, |v, cx| {
                         v.motion = None;
                         cx.notify();
                     });
@@ -177,11 +171,15 @@ impl ParametersPanel {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let rows = match self.drag.motion_row() {
-            Some(index) => self.rows.get_mut(index..=index).unwrap_or_default(),
-            None => self.rows.as_mut_slice(),
-        };
-        for row in rows {
+        let dragging = self.drag.motion_row();
+        let indices = dragging
+            .as_ref()
+            .map_or(self.active_rows.as_slice(), std::slice::from_ref);
+        for &index in indices {
+            let row = &mut self.rows[index];
+            let Some(controls) = &row.controls else {
+                continue;
+            };
             let editor = &owner.read(cx).editor;
             let channel = zipzi_editor_core::TimelineChannelId::Parameter(row.parameter.id.clone());
             let value = editor
@@ -200,28 +198,28 @@ impl ParametersPanel {
                 row.parameter.value = value;
                 row.sync_value_display(true, window, cx);
             }
-            if row.view.read(cx).motion.as_ref() != Some(&motion) {
-                row.view.update(cx, |v, cx| {
+            if controls.view.read(cx).motion.as_ref() != Some(&motion) {
+                controls.view.update(cx, |v, cx| {
                     v.motion = Some(motion);
                     cx.notify();
                 });
             }
         }
     }
-    fn create_row(
+    pub(super) fn create_controls(
         &self,
-        parameter: ParameterValue,
-        visual: Option<&ParameterVisual>,
+        row: &ParameterRowModel,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> ParameterRow {
+    ) -> ParameterControls {
         let document_id = self.document_id;
         let panel = cx.weak_entity();
-        let visual = visual.cloned().unwrap_or_else(|| ParameterVisual {
-            kind: Default::default(),
-            repeat: false,
-            keys: Vec::new(),
-        });
+        let parameter = &row.parameter;
+        let visual = &row.visual;
+        let object = ObjectRef::new(zipzi_editor_core::ObjectKind::Parameter, &parameter.id);
+        let selected = self.navigation.inspected.as_ref() == Some(&object);
+        let cursor = self.navigation_focused
+            && self.navigation.cursor.as_ref() == Some(&ParameterCursor::Object(object));
         let slider = cx.new(|_| {
             let span = parameter.maximum - parameter.minimum;
             SliderState::new()
@@ -260,17 +258,16 @@ impl ParametersPanel {
             number_input: number_input.clone(),
             disabled: self.rows_disabled,
             motion: None,
-            summary: String::new(),
-            directly_related: false,
-            indirectly_related: false,
-            selected: false,
-            cursor: false,
-            depth: 0,
+            summary: row.summary.clone(),
+            directly_related: row.directly_related,
+            indirectly_related: row.indirectly_related,
+            selected,
+            cursor,
+            depth: row.depth,
             linked: None,
             _observe: cx.observe(&slider, |_, _, cx| cx.notify()),
             _partner_observe: None,
             sorting: self.sorting.clone(),
-            _sorting_observe: cx.observe(&self.sorting, |_, _, cx| cx.notify()),
         });
         let parameter_id = parameter.id.clone();
         let slide_subscription = cx.subscribe_in(
@@ -280,11 +277,13 @@ impl ParametersPanel {
                 let Some(document_id) = document_id else {
                     return;
                 };
-                if this
-                    .rows
-                    .iter()
-                    .any(|row| row.parameter.id == parameter_id && &row.number_input == source)
-                {
+                if this.rows.iter().any(|row| {
+                    row.parameter.id == parameter_id
+                        && row
+                            .controls
+                            .as_ref()
+                            .is_some_and(|c| &c.number_input == source)
+                }) {
                     this.apply_values(
                         document_id,
                         &[(parameter_id.clone(), event.0 as f32)],
@@ -300,12 +299,21 @@ impl ParametersPanel {
             &number_input,
             window,
             move |this: &mut Self,
-                  _,
+                  source,
                   event: &crate::ui::slide_number_input::SlideNumberGesture,
                   _,
                   cx| {
                 use crate::ui::slide_number_input::SlideNumberGesture;
-                let Some(document) = document_id.filter(|_| this.animation) else {
+                let Some(document) = document_id.filter(|_| {
+                    this.animation
+                        && this.rows.iter().any(|row| {
+                            row.parameter.id == gesture_id
+                                && row
+                                    .controls
+                                    .as_ref()
+                                    .is_some_and(|c| &c.number_input == source)
+                        })
+                }) else {
                     return;
                 };
                 let _ = this.owner.update(cx, |owner, cx| match event {
@@ -362,11 +370,10 @@ impl ParametersPanel {
                 if this.document_id != Some(document_id) {
                     return;
                 }
-                let Some(row) = this
-                    .rows
-                    .iter_mut()
-                    .find(|row| row.parameter.id == parameter_id && &row.input == source)
-                else {
+                let Some(row) = this.rows.iter_mut().find(|row| {
+                    row.parameter.id == parameter_id
+                        && row.controls.as_ref().is_some_and(|c| &c.input == source)
+                }) else {
                     return;
                 };
                 match event {
@@ -378,24 +385,20 @@ impl ParametersPanel {
                 }
             },
         );
-        ParameterRow {
+        ParameterControls {
             view,
-            parameter,
-            visual,
             slider,
             input,
             number_input,
-            input_dirty: false,
-            desired: None,
             _subscriptions: [slide_subscription, input_subscription, gesture_subscription],
         }
     }
 
-    fn refresh_binding_hints(&self, owner: &Entity<EditorView>, cx: &mut Context<Self>) {
+    fn refresh_binding_hints(&mut self, owner: &Entity<EditorView>, cx: &mut Context<Self>) {
         if let Some(doc) = owner.read(cx).editor.document() {
             let index = doc.object_index();
             let selection = doc.context().selections.clone();
-            for row in &self.rows {
+            for row in &mut self.rows {
                 let bindings = index.parameter(&row.parameter.id);
                 let summary = format!(
                     "· {} {} · {} {} · B{}",
@@ -415,25 +418,47 @@ impl ParametersPanel {
                 let indirectly_related = selection
                     .iter()
                     .any(|r| bindings.indirect.iter().any(|path| &path.target == r));
-                let view = row.view.read(cx);
-                if view.directly_related == directly_related
-                    && view.indirectly_related == indirectly_related
-                    && view.summary == summary
+                if row.directly_related == directly_related
+                    && row.indirectly_related == indirectly_related
+                    && row.summary == summary
                 {
                     continue;
                 }
-                row.view.update(cx, |v, cx| {
-                    v.directly_related = directly_related;
-                    v.indirectly_related = indirectly_related;
-                    v.summary = summary;
-                    cx.notify();
-                });
+                row.directly_related = directly_related;
+                row.indirectly_related = indirectly_related;
+                row.summary = summary;
+                if let Some(controls) = &row.controls {
+                    controls.view.update(cx, |v, cx| {
+                        v.directly_related = directly_related;
+                        v.indirectly_related = indirectly_related;
+                        v.summary.clone_from(&row.summary);
+                        cx.notify();
+                    });
+                }
             }
         }
     }
 }
 
-impl ParameterRow {
+impl ParameterRowModel {
+    fn new(parameter: ParameterValue, visual: Option<&ParameterVisual>) -> Self {
+        Self {
+            parameter,
+            visual: visual.cloned().unwrap_or_else(|| ParameterVisual {
+                kind: Default::default(),
+                repeat: false,
+                keys: Vec::new(),
+            }),
+            summary: String::new(),
+            directly_related: false,
+            indirectly_related: false,
+            depth: 0,
+            controls: None,
+            input_dirty: false,
+            desired: None,
+        }
+    }
+
     fn accepts_range(&self, parameter: &ParameterValue) -> bool {
         self.parameter.minimum == parameter.minimum
             && self.parameter.maximum == parameter.maximum
@@ -447,20 +472,19 @@ impl ParameterRow {
         window: &mut Window,
         cx: &mut Context<ParametersPanel>,
     ) {
-        let visual = visual.filter(|visual| self.visual != **visual);
-        if self.view.read(cx).parameter != parameter || visual.is_some() {
-            if let Some(visual) = visual {
-                self.visual = visual.clone();
-            }
-            self.view.update(cx, |view, cx| {
-                view.parameter = parameter.clone();
-                if let Some(visual) = visual {
-                    view.visual = visual.clone();
-                }
+        let changed =
+            parameter != self.parameter || visual.is_some_and(|visual| self.visual != *visual);
+        if let Some(visual) = visual {
+            self.visual.clone_from(visual);
+        }
+        self.parameter = parameter;
+        if changed && let Some(controls) = &self.controls {
+            controls.view.update(cx, |view, cx| {
+                view.parameter.clone_from(&self.parameter);
+                view.visual.clone_from(&self.visual);
                 cx.notify();
             });
         }
-        self.parameter = parameter;
         self.sync_value_display(true, window, cx);
     }
 }

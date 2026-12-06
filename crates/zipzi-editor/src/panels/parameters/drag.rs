@@ -77,26 +77,32 @@ impl ParameterDragState {
     }
 }
 
-impl ParameterRow {
+impl ParameterRowModel {
     pub(super) fn sync_value_display(
         &self,
         preserve_focused_text: bool,
         window: &mut Window,
         cx: &mut App,
     ) {
+        let Some(controls) = &self.controls else {
+            return;
+        };
         let value = self
             .desired
             .map_or(self.parameter.value, |(_, value)| value);
-        if self.slider.read(cx).value() != SliderValue::Single(value) {
-            self.slider
+        if controls.slider.read(cx).value() != SliderValue::Single(value) {
+            controls
+                .slider
                 .update(cx, |slider, cx| slider.set_value(value, window, cx));
         }
         if !self.input_dirty
-            && !(preserve_focused_text && self.input.read(cx).focus_handle(cx).is_focused(window))
+            && !(preserve_focused_text
+                && controls.input.read(cx).focus_handle(cx).is_focused(window))
         {
             let text = format_value(value);
-            if self.input.read(cx).value().as_ref() != text {
-                self.input
+            if controls.input.read(cx).value().as_ref() != text {
+                controls
+                    .input
                     .update(cx, |input, cx| input.set_value(text, window, cx));
             }
         }
@@ -106,11 +112,16 @@ impl ParameterRow {
 impl ParametersPanel {
     #[cfg(test)]
     pub(crate) fn parameter_display_in_test(&self, id: &str, cx: &App) -> (f32, String) {
-        let row = self.rows.iter().find(|row| row.parameter.id == id).unwrap();
-        let SliderValue::Single(value) = row.slider.read(cx).value() else {
+        let controls = self
+            .rows
+            .iter()
+            .find(|row| row.parameter.id == id)
+            .and_then(|row| row.controls.as_ref())
+            .expect("expected visible parameter controls");
+        let SliderValue::Single(value) = controls.slider.read(cx).value() else {
             unreachable!("parameter rows have one slider value");
         };
-        (value, row.input.read(cx).value().to_string())
+        (value, controls.input.read(cx).value().to_string())
     }
 
     pub(crate) fn input_region(
@@ -157,7 +168,11 @@ impl ParametersPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(row) = self.rows.iter().position(|row| &row.slider == slider) else {
+        let Some(row) = self
+            .rows
+            .iter()
+            .position(|row| row.controls.as_ref().is_some_and(|c| &c.slider == slider))
+        else {
             return;
         };
         self.begin_parameter_drag(
@@ -192,7 +207,11 @@ impl ParametersPanel {
             return;
         };
         let focused = if role == LinkedRole::Top { top } else { bottom };
-        if &self.rows[focused].slider == slider {
+        if self.rows[focused]
+            .controls
+            .as_ref()
+            .is_some_and(|c| &c.slider == slider)
+        {
             self.begin_parameter_drag(
                 document,
                 slider,
@@ -226,11 +245,11 @@ impl ParametersPanel {
         self.cancel_parameter_drag(window, cx);
         // Settle a focused numeric draft before capturing the track. Its blur
         // can then reconcile the text without writing into this new operation.
-        if let Some(row) = self
-            .rows
-            .iter()
-            .find(|row| row.input.read(cx).focus_handle(cx).is_focused(window))
-        {
+        if let Some(row) = self.rows.iter().find(|row| {
+            row.controls
+                .as_ref()
+                .is_some_and(|c| c.input.read(cx).focus_handle(cx).is_focused(window))
+        }) {
             self.commit_input(document, &row.parameter.id.clone(), window, cx);
         }
         let Some(owner) = self.owner.upgrade() else {
@@ -239,7 +258,7 @@ impl ParametersPanel {
         let focused = self
             .rows
             .iter()
-            .find(|row| &row.slider == slider)
+            .find(|row| row.controls.as_ref().is_some_and(|c| &c.slider == slider))
             .unwrap()
             .parameter
             .id

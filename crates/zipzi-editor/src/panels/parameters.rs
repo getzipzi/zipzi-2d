@@ -8,6 +8,7 @@ mod management;
 mod selection;
 mod sync;
 mod view;
+mod visible;
 use keyform_glyph::KeyformGlyph;
 pub(crate) use management::ParameterAction;
 use view::ParameterRowView;
@@ -47,14 +48,22 @@ const PARAMETER_ROW_HEIGHT: f32 = group_header::GROUP_ROW_HEIGHT;
 // All numeric fields cover their complete range over the same drag distance.
 const PARAMETER_SLIDE_DISTANCE_PX: f64 = 400.;
 
-struct ParameterRow {
+struct ParameterRowModel {
     parameter: ParameterValue,
     visual: ParameterVisual,
+    summary: String,
+    directly_related: bool,
+    indirectly_related: bool,
+    depth: usize,
+    controls: Option<ParameterControls>,
+    input_dirty: bool,
+    desired: Option<(u64, f32)>,
+}
+
+struct ParameterControls {
     slider: Entity<SliderState>,
     input: Entity<InputState>,
     number_input: Entity<SlideNumberInput>,
-    input_dirty: bool,
-    desired: Option<(u64, f32)>,
     view: Entity<ParameterRowView>,
     _subscriptions: [Subscription; 3],
 }
@@ -164,10 +173,13 @@ pub struct ParametersPanel {
     layout: ParameterLayout,
     links: Vec<(String, String)>,
     visible_rows: Arc<[ListRow]>,
+    active_rows: Vec<usize>,
+    prepared_scroll: Option<visible::ControlViewport>,
+    linked_rows: HashMap<usize, (usize, usize)>,
     navigation: ParameterNavigation,
     navigation_focused: bool,
     _focus_events: Vec<Subscription>,
-    rows: Vec<ParameterRow>,
+    rows: Vec<ParameterRowModel>,
     animation: bool,
     number_edit: Option<(
         DocumentId,
@@ -189,7 +201,14 @@ impl ParametersPanel {
         cx.new(|cx| {
             let focus = cx.focus_handle();
             let sorting = SortState::new(owner.clone(), focus.clone(), window, cx);
-            let sorting_observe = cx.observe(&sorting, |_, _, cx| cx.notify());
+            let sorting_observe = cx.observe(&sorting, |this: &mut Self, _, cx| {
+                for &index in &this.active_rows {
+                    if let Some(controls) = &this.rows[index].controls {
+                        App::notify(cx, controls.view.entity_id());
+                    }
+                }
+                cx.notify();
+            });
             Self {
                 _focus_events: vec![
                     cx.on_focus(&focus, window, |this: &mut Self, _, cx| {
@@ -231,6 +250,9 @@ impl ParametersPanel {
                 layout: ParameterLayout::default(),
                 links: Vec::new(),
                 visible_rows: Arc::from([]),
+                active_rows: Vec::new(),
+                prepared_scroll: None,
+                linked_rows: HashMap::new(),
                 navigation: ParameterNavigation::default(),
                 navigation_focused: false,
                 rows: Vec::new(),
@@ -251,9 +273,11 @@ impl ParametersPanel {
     }
     pub(crate) fn benchmark_input_dragging(&self, cx: &App) -> bool {
         if crate::benchmark::parameter_overlay::parameter_input() == "number" {
-            self.rows
-                .iter()
-                .any(|r| r.number_input.read(cx).is_sliding())
+            self.rows.iter().any(|r| {
+                r.controls
+                    .as_ref()
+                    .is_some_and(|c| c.number_input.read(cx).is_sliding())
+            })
         } else {
             self.benchmark_slider_dragging()
         }
@@ -263,25 +287,28 @@ impl ParametersPanel {
         self.rows
             .iter()
             .find(|r| r.parameter.id == parameter.id)
-            .map(|r| r.number_input.clone())
+            .and_then(|r| Some(r.controls.as_ref()?.number_input.clone()))
     }
     pub(crate) fn benchmark_slider(&self, cx: &App) -> Option<(Bounds<Pixels>, Point<Pixels>)> {
         let input = crate::benchmark::parameter_overlay::parameter_input();
         if input == "number" {
             let parameter = self.benchmark_slider_parameter(cx)?;
             let row = self.rows.iter().find(|r| r.parameter.id == parameter.id)?;
-            let bounds = row.input.read(cx).input_bounds();
+            let bounds = row.controls.as_ref()?.input.read(cx).input_bounds();
             return Some((bounds, bounds.center()));
         }
         if input == "pad" {
             for row in &self.rows {
-                let Some(linked) = row.view.read(cx).linked.as_ref() else {
+                let Some(controls) = &row.controls else {
+                    continue;
+                };
+                let Some(linked) = controls.view.read(cx).linked.as_ref() else {
                     continue;
                 };
                 if linked.role != view::LinkedRole::Top {
                     continue;
                 }
-                let bounds = track::pad_full_bounds(row.slider.read(cx).bounds(), linked.role);
+                let bounds = track::pad_full_bounds(controls.slider.read(cx).bounds(), linked.role);
                 let fraction = |p: &ParameterValue| (p.value - p.minimum) / (p.maximum - p.minimum);
                 let inset = crate::ui::compact::scaled(track::PAD_VERTICAL_INSET, cx);
                 let thumb = point(
@@ -312,7 +339,7 @@ impl ParametersPanel {
         &self,
         id: Option<&str>,
         cx: &App,
-    ) -> Option<(&ParameterRow, Bounds<Pixels>, Point<Pixels>)> {
+    ) -> Option<(&ParameterRowModel, Bounds<Pixels>, Point<Pixels>)> {
         let viewport = self.scroll.0.borrow().base_handle.bounds();
         self.visible_rows.iter().find_map(|entry| {
             let ListRow::Parameter { index, .. } = entry else {
@@ -322,7 +349,7 @@ impl ParametersPanel {
             if id.is_some_and(|id| id != row.parameter.id) {
                 return None;
             }
-            let bounds = row.slider.read(cx).bounds();
+            let bounds = row.controls.as_ref()?.slider.read(cx).bounds();
             // Virtualized rows may retain nonzero bounds from measurement or
             // earlier paints, even when their track is outside the viewport.
             (row.parameter.minimum < row.parameter.maximum
@@ -357,7 +384,8 @@ impl ParametersPanel {
         self.rows
             .iter()
             .find(|row| row.parameter.id == id)
-            .unwrap()
+            .and_then(|row| row.controls.as_ref())
+            .expect("expected a visible parameter input")
             .input
             .clone()
     }
@@ -639,8 +667,7 @@ impl ParametersPanel {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, row)| {
-                    let view = row.view.read(cx);
-                    (view.directly_related || view.indirectly_related).then_some(index)
+                    (row.directly_related || row.indirectly_related).then_some(index)
                 })
                 .collect()
         });
@@ -649,86 +676,89 @@ impl ParametersPanel {
         self.reconcile_navigation(cx);
         for row in self.visible_rows.iter() {
             if let ListRow::Parameter { index, depth } = row {
-                let view = &self.rows[*index].view;
-                if view.read(cx).depth != *depth {
-                    view.update(cx, |view, cx| {
-                        view.depth = *depth;
-                        cx.notify();
-                    });
+                let row = &mut self.rows[*index];
+                if row.depth != *depth {
+                    row.depth = *depth;
+                    if let Some(controls) = &row.controls {
+                        controls.view.update(cx, |view, cx| {
+                            view.depth = *depth;
+                            cx.notify();
+                        });
+                    }
                 }
             }
         }
+        self.rebuild_linked_rows();
         self.refresh_linked_rows(cx);
     }
 
-    fn refresh_linked_rows(&mut self, cx: &mut Context<Self>) {
-        use view::{LinkedPadState, LinkedRole};
-        let active_links: HashSet<(&str, &str)> = self
+    fn rebuild_linked_rows(&mut self) {
+        self.linked_rows.clear();
+        let links: HashSet<_> = self
             .links
             .iter()
             .map(|(a, b)| (a.as_str(), b.as_str()))
             .collect();
-        let mut desired: Vec<Option<LinkedPadState>> = vec![None; self.rows.len()];
-        let mut i = 0;
-        while i + 1 < self.visible_rows.len() {
-            if let (
-                ListRow::Parameter {
-                    index: top_index, ..
-                },
-                ListRow::Parameter {
-                    index: bottom_index,
-                    ..
-                },
-            ) = (&self.visible_rows[i], &self.visible_rows[i + 1])
+        for pair in self.visible_rows.windows(2) {
+            let [
+                ListRow::Parameter { index: top, .. },
+                ListRow::Parameter { index: bottom, .. },
+            ] = pair
+            else {
+                continue;
+            };
+            let a = &self.rows[*top].parameter;
+            let b = &self.rows[*bottom].parameter;
+            if a.group_id == b.group_id
+                && links.contains(&(a.id.as_str(), b.id.as_str()))
+                && !self.linked_rows.contains_key(top)
             {
-                let top_row = &self.rows[*top_index];
-                let bottom_row = &self.rows[*bottom_index];
-                if top_row.parameter.group_id == bottom_row.parameter.group_id
-                    && active_links.contains(&(
-                        top_row.parameter.id.as_str(),
-                        bottom_row.parameter.id.as_str(),
-                    ))
-                {
-                    let make = |role| LinkedPadState {
-                        role,
-                        top_parameter: top_row.parameter.clone(),
-                        bottom_parameter: bottom_row.parameter.clone(),
-                        top_visual: top_row.visual.clone(),
-                        bottom_visual: bottom_row.visual.clone(),
-                        top_slider: top_row.slider.clone(),
-                        bottom_slider: bottom_row.slider.clone(),
-                    };
-                    desired[*top_index] = Some(make(LinkedRole::Top));
-                    desired[*bottom_index] = Some(make(LinkedRole::Bottom));
-                    i += 2;
-                    continue;
-                }
+                self.linked_rows.insert(*top, (*top, *bottom));
+                self.linked_rows.insert(*bottom, (*top, *bottom));
             }
-            i += 1;
         }
-        for (row, next_linked) in self.rows.iter().zip(desired) {
-            if row.view.read(cx).linked != next_linked {
-                row.view.update(cx, |view, cx| {
-                    let partner_changed = view.linked.as_ref().map(|l| match l.role {
-                        LinkedRole::Top => &l.bottom_slider,
-                        LinkedRole::Bottom => &l.top_slider,
-                    }) != next_linked.as_ref().map(|l| match l.role {
-                        LinkedRole::Top => &l.bottom_slider,
-                        LinkedRole::Bottom => &l.top_slider,
-                    });
-                    if partner_changed {
-                        view._partner_observe = next_linked.as_ref().map(|l| {
-                            let partner = match l.role {
-                                LinkedRole::Top => &l.bottom_slider,
-                                LinkedRole::Bottom => &l.top_slider,
-                            };
-                            cx.observe(partner, |_, _, cx| cx.notify())
-                        });
-                    }
-                    view.linked = next_linked;
-                    cx.notify();
-                });
+    }
+
+    fn refresh_linked_rows(&mut self, cx: &mut Context<Self>) {
+        use view::{LinkedPadState, LinkedRole};
+        for &index in &self.active_rows {
+            let row = &self.rows[index];
+            let Some(controls) = &row.controls else {
+                continue;
+            };
+            let next_linked = self.linked_rows.get(&index).and_then(|&(top, bottom)| {
+                let top_row = &self.rows[top];
+                let bottom_row = &self.rows[bottom];
+                Some(LinkedPadState {
+                    role: if index == top {
+                        LinkedRole::Top
+                    } else {
+                        LinkedRole::Bottom
+                    },
+                    top_parameter: top_row.parameter.clone(),
+                    bottom_parameter: bottom_row.parameter.clone(),
+                    top_visual: top_row.visual.clone(),
+                    bottom_visual: bottom_row.visual.clone(),
+                    top_slider: top_row.controls.as_ref()?.slider.clone(),
+                    bottom_slider: bottom_row.controls.as_ref()?.slider.clone(),
+                })
+            });
+            if controls.view.read(cx).linked == next_linked {
+                continue;
             }
+            controls.view.update(cx, |view, cx| {
+                let partner = |link: &LinkedPadState| match link.role {
+                    LinkedRole::Top => link.bottom_slider.clone(),
+                    LinkedRole::Bottom => link.top_slider.clone(),
+                };
+                if view.linked.as_ref().map(partner) != next_linked.as_ref().map(partner) {
+                    view._partner_observe = next_linked
+                        .as_ref()
+                        .map(|link| cx.observe(&partner(link), |_, _, cx| cx.notify()));
+                }
+                view.linked = next_linked;
+                cx.notify();
+            });
         }
     }
 }
@@ -797,34 +827,7 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
 impl Render for ParametersPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameters_render");
-        // Owner notifications reconcile availability; preview value writes do not
-        // change it and must not subscribe this panel to the entire editor.
-        if self.owner.upgrade().is_some_and(|o| {
-            (o.read(cx).editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation)
-                != self.animation
-        }) {
-            self.sync_with_editor(window, cx);
-        }
-        if self.animation {
-            self.sync_motion_values(window, cx);
-        }
-        let disabled = self.owner_disabled || window.has_active_dialog(cx);
-        if disabled {
-            self.cancel_parameter_drag(window, cx);
-        }
-        // Do not subscribe the whole panel to each row's changing thumb value.
-        if self.rows_disabled != disabled {
-            self.rows_disabled = disabled;
-            for row in &self.rows {
-                row.view.update(cx, |view, cx| {
-                    view.disabled = disabled;
-                    cx.notify();
-                });
-            }
-        }
-        self.sorting.update(cx, |state, cx| {
-            state.reconcile(self.document_id, !disabled && !self.animation, window, cx)
-        });
+        let disabled = self.rows_disabled;
         let row_count = self.visible_rows.len();
         let panel = cx.entity();
         let document = self.owner.upgrade().and_then(|owner| {
@@ -917,11 +920,22 @@ impl Render for ParametersPanel {
                         let height = crate::ui::compact::scaled(PARAMETER_ROW_HEIGHT, cx);
                         range
                             .map(|index| match &rows[index] {
-                                ListRow::Parameter { index, .. } => state.rows[*index]
-                                    .view
-                                    .clone()
-                                    .cached(StyleRefinement::default().w_full().h(height))
-                                    .into_any_element(),
+                                ListRow::Parameter { index, .. } => {
+                                    let row = &state.rows[*index];
+                                    if let Some(controls) = &row.controls {
+                                        controls
+                                            .view
+                                            .clone()
+                                            .cached(StyleRefinement::default().w_full().h(height))
+                                            .into_any_element()
+                                    } else {
+                                        div()
+                                            .h(height)
+                                            .w_full()
+                                            .child(row.parameter.name.clone())
+                                            .into_any_element()
+                                    }
+                                }
                                 ListRow::Group {
                                     id, name, depth, ..
                                 } => {

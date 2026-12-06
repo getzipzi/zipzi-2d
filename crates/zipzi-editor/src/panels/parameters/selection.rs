@@ -112,15 +112,19 @@ impl ParametersPanel {
     }
 
     pub(super) fn refresh_navigation_styles(&self, cx: &mut Context<Self>) {
-        for row in &self.rows {
+        for &index in &self.active_rows {
+            let row = &self.rows[index];
             let object = ObjectRef::new(ObjectKind::Parameter, &row.parameter.id);
             let selected = self.navigation.inspected.as_ref() == Some(&object)
                 || self.navigation.highlighted.contains(&object);
             let cursor = self.navigation_focused
                 && self.navigation.cursor.as_ref() == Some(&ParameterCursor::Object(object));
-            let view = row.view.read(cx);
+            let Some(controls) = &row.controls else {
+                continue;
+            };
+            let view = controls.view.read(cx);
             if view.selected != selected || view.cursor != cursor {
-                row.view.update(cx, |view, cx| {
+                controls.view.update(cx, |view, cx| {
                     view.selected = selected;
                     view.cursor = cursor;
                     cx.notify();
