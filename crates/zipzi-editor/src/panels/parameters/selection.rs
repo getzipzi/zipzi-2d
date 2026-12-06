@@ -69,6 +69,7 @@ impl ParametersPanel {
                             .or_else(|| {
                                 editor
                                     .animation()?
+                                    .selection
                                     .inspected_field
                                     .as_ref()?
                                     .object()

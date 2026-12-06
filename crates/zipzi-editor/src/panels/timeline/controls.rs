@@ -379,7 +379,7 @@ impl Timeline {
             match &id {
                 TimelineRowId::Object(object) => editor.workspace_selection().contains(object),
                 TimelineRowId::Channel(channel) => editor.animation().is_some_and(|a| {
-                    a.inspected_field.as_ref() == Some(channel)
+                    a.selection.inspected_field.as_ref() == Some(channel)
                         || matches!(channel, TimelineChannelId::Parameter(id) if a.inspected_parameter() == Some(id.as_str()))
                 }),
                 _ => false,
@@ -550,7 +550,7 @@ impl Timeline {
                                     _ => owner
                                         .editor
                                         .animation()
-                                        .and_then(|a| a.inspected_field.as_ref())
+                                        .and_then(|a| a.selection.inspected_field.as_ref())
                                         .and_then(|c| c.object()),
                                 }
                             {

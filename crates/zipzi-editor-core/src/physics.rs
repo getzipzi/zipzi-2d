@@ -172,7 +172,7 @@ impl AnimationSession {
 }
 
 impl PhysicsPreviewSettings {
-    fn last_input(&self, parameter: &str) -> Option<&PhysicsPreviewInput> {
+    pub fn last_input(&self, parameter: &str) -> Option<&PhysicsPreviewInput> {
         self.inputs
             .reverse()
             .find(|input| input.parameter == parameter)

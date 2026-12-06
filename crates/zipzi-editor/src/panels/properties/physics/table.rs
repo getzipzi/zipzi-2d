@@ -196,21 +196,16 @@ impl PhysicsInspectorView {
                     .and_then(|id| parameters.iter().find(|p| &p.id == id))
                     .map(|parameter| (settings, parameter))
             }) {
-                let temporary = settings
-                    .inputs
-                    .iter()
-                    .rev()
-                    .find(|input| input.parameter == parameter.id)
-                    .map_or_else(
-                        || {
-                            settings
-                                .baseline
-                                .get(&parameter.id)
-                                .copied()
-                                .unwrap_or(parameter.default_value)
-                        },
-                        |input| input.value.unwrap_or(parameter.default_value),
-                    );
+                let temporary = settings.last_input(&parameter.id).map_or_else(
+                    || {
+                        settings
+                            .baseline
+                            .get(&parameter.id)
+                            .copied()
+                            .unwrap_or(parameter.default_value)
+                    },
+                    |input| input.value.unwrap_or(parameter.default_value),
+                );
                 value = value
                     .child(self.physics_manual_input(parameter, temporary, disabled, window, cx));
             } else {

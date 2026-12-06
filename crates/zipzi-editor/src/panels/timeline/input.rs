@@ -613,7 +613,7 @@ impl Timeline {
                                 && let Some(object) = owner
                                     .editor
                                     .animation()
-                                    .and_then(|a| a.inspected_field.as_ref())
+                                    .and_then(|a| a.selection.inspected_field.as_ref())
                                     .and_then(|c| c.object())
                             {
                                 owner.reveal_animation_channel_owner(
