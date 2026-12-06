@@ -76,7 +76,7 @@ pub fn start(window: &Window) -> anyhow::Result<Connection> {
                     });
                     continue;
                 }
-                PreviewWork::Render(request) => request,
+                PreviewWork::Render(queued) => queued.request,
             };
             cache_owners.note(&request);
             frame_trace::emit(request.trace_id, "dequeued", &[]);

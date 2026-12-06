@@ -261,7 +261,7 @@ pub fn start(window: &Window) -> anyhow::Result<Connection> {
                     }
                     inbox.pop_work().unwrap()
                 };
-                let request = match work {
+                let queued = match work {
                     PreviewWork::Retain(live) => {
                         let keys = cache_owners.retain(&live);
                         renderer.retain_cached_textures(&keys);
@@ -269,10 +269,11 @@ pub fn start(window: &Window) -> anyhow::Result<Connection> {
                     }
                     PreviewWork::Render(request) => request,
                 };
+                let request = &queued.request;
                 let trace_id = request.trace_id;
-                cache_owners.note(&request);
+                cache_owners.note(request);
                 // Backpressure before encoding; pending requests continue coalescing.
-                let image = match renderer.render(&request) {
+                let image = match renderer.render(request) {
                     Ok(Some(image)) => Ok(image),
                     Ok(None) => {
                         let (lock, ready) = &*shared;
@@ -280,7 +281,7 @@ pub fn start(window: &Window) -> anyhow::Result<Connection> {
                         if inbox.closed {
                             break;
                         }
-                        inbox.requeue_after_backpressure(request);
+                        inbox.requeue_after_backpressure(queued);
                         drop(
                             ready
                                 .wait_timeout(inbox, std::time::Duration::from_millis(2))
@@ -294,6 +295,7 @@ pub fn start(window: &Window) -> anyhow::Result<Connection> {
                         Err(error.to_string())
                     }
                 };
+                let request = queued.request;
                 frame_trace::emit(
                     trace_id,
                     if image.is_ok() {

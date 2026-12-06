@@ -33,6 +33,9 @@ impl<K: Copy + Eq + Hash, V> Coalesced<K, V> {
         self.order.retain(|id| *id != key);
         self.values.remove(&key)
     }
+    pub fn contains(&self, key: K) -> bool {
+        self.values.contains_key(&key)
+    }
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }

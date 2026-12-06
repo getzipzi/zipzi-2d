@@ -156,12 +156,9 @@ impl EditorView {
         }
     }
 
-    fn release_closed_preview_resources(&self, closed: DocumentId) {
+    fn release_closed_preview_resources(&self) {
         if let Some(requests) = &self.presentation.requests {
-            requests.retain_documents(
-                self.editor.documents().into_iter().map(|d| d.id).collect(),
-                closed,
-            );
+            requests.retain_documents(self.editor.documents().into_iter().map(|d| d.id).collect());
         }
     }
     pub(super) fn activate_document(
@@ -500,7 +497,7 @@ impl EditorView {
                         }
                     }
                     if !open {
-                        self.release_closed_preview_resources(*document);
+                        self.release_closed_preview_resources();
                     }
                     // A background save must not blur another document's input.
                     if *active_before == Some(*document)
@@ -1065,7 +1062,7 @@ impl EditorView {
                         return;
                     }
                 }
-                self.release_closed_preview_resources(id);
+                self.release_closed_preview_resources();
                 if was_active {
                     self.refresh_document(window, cx);
                 } else {
@@ -1113,7 +1110,7 @@ impl EditorView {
                                     .retain(|target, _| target.document != id);
                                 let was_active = this.editor.active_id() == Some(id);
                                 match this.editor.close_document(id, true) {
-                                    Ok(true) => this.release_closed_preview_resources(id),
+                                    Ok(true) => this.release_closed_preview_resources(),
                                     Ok(false) => return,
                                     Err(error) => {
                                         this.set_edit_error(error.to_string(), cx);
