@@ -305,6 +305,11 @@ fn mesh_markers_match_fixed_colors_and_bounds_at_fractional_dpi() -> Result<()> 
         })
         .collect();
     let overlay = OverlaySnapshot {
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices,
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     for scale in [1., 1.5, 2.] {
