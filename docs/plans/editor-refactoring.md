@@ -347,7 +347,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 14. 拆解 `Tools`、`ControlEdit`、`ManualMeshSession` 与 `OverlaySnapshot`（含 Warp/Rotation 共享）
 
-视口按统一控制显示规则绘制和拾取，Animation 重复绘制复用悬停结果。叠加几何由 `Arc` 持有，绘制缓存只额外检查改变骨骼控件颜色或透明度的反馈。手工网格会话拥有操作工具、来源视图、捕获和视口，单网格和多网格共用拖动、框选与删除路径。控件预览和可编辑性读取共用类型化编辑目标。骨长与 Warp 框架缩放拥有各自的手势类型，画笔、骨骼权重与 Warp 工具分别持有自己的状态。
+视口按统一控制显示规则绘制和拾取，Animation 重复绘制复用悬停结果。Modeling 按当前工具调用骨骼、Glue、选中网格、变形器与画笔的构建步骤。只需显示轮廓的 Warp 直接使用公共轮廓构建器。叠加几何由 `Arc` 持有，绘制缓存只额外检查改变骨骼控件颜色或透明度的反馈。手工网格会话拥有操作工具、来源视图、捕获和视口，单网格和多网格共用拖动、框选与删除路径。控件预览和可编辑性读取共用类型化编辑目标。骨长与 Warp 框架缩放拥有各自的手势类型，画笔、骨骼权重与 Warp 工具分别持有自己的状态。[Modeling 叠加层构建](../../crates/zipzi-editor-core/src/tools/overlay/modeling.rs)
 
 - **`OverlaySnapshot` 与 `overlay_for_mode`**：[tools/overlay.rs](../../crates/zipzi-editor-core/src/tools/overlay.rs#L106) 的 `OverlaySnapshot` 含 61 字段混载 GPU 几何、光标状态、DOM 文案和死字段 `rotation_lines`，导致 [CanvasOverlayCache](../../crates/zipzi-editor-render/src/canvas_overlay.rs#L269) 任何文案/提示变更都触发全量深克隆与重编 DrawList；[overlay_for_mode](../../crates/zipzi-editor-core/src/tools/overlay.rs#L436) 长达 826 行，在 `BrushSelect`（[L1165](../../crates/zipzi-editor-core/src/tools/overlay.rs#L1165)）与 `BoneWeights` 中先构造控制柄再事后 `.clear()`；Modeling 与 Animation（[viewport/objects.rs](../../crates/zipzi-editor-core/src/viewport/objects.rs#L159)）在 Warp/Rotation 轮廓装配上分裂且 Animation 渲染期重跑完整拾取。
 - **`ManualMeshSession` `DerefMut` 乒乓**：[manual_mesh/session.rs](../../crates/zipzi-editor-core/src/tools/manual_mesh/session.rs#L37) 通过 `DerefMut` 伪装成单网格模式，并在 [L350](../../crates/zipzi-editor-core/src/tools/manual_mesh/session.rs#L350) 与子模式间来回偷取/塞回 `gesture`，单/多网格逻辑重复。
