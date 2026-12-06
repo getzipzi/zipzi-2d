@@ -175,6 +175,7 @@ fn active_weight_bone_matches_normal_bone_hover() -> anyhow::Result<()> {
         CanvasDrawList::new(
             &OverlaySnapshot {
                 geometry: zipzi_editor_core::OverlayGeometry {
+                    editing_bone_weights,
                     bones: vec![zipzi_editor_core::OverlayBone {
                         display_color: None,
                         origin: pivot,
