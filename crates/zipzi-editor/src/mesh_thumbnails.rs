@@ -37,15 +37,18 @@ impl MeshThumbnails {
         })
     }
 
-    pub fn sync_document(
-        &mut self,
+    pub fn activate_document(
+        cache: &Entity<Self>,
         document: Option<DocumentId>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        if self.document == document {
-            return;
+        if cache.read(cx).document != document {
+            cache.update(cx, |cache, cx| cache.sync_document(document, window, cx));
         }
+    }
+
+    fn sync_document(&mut self, document: Option<DocumentId>, window: &mut Window, cx: &mut App) {
         self.task = None;
         for (_, entry) in self.entries.drain() {
             if let Some(image) = entry.image {

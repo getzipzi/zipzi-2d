@@ -186,6 +186,7 @@ pub(super) struct SortState {
     scroll: Option<(ScrollTarget, i32)>,
     scroll_task: Option<Task<()>>,
     _activation: Subscription,
+    _before_draw: Subscription,
     #[cfg(test)]
     pub(super) plans_built: usize,
 }
@@ -215,6 +216,16 @@ impl SortState {
                     this.cancel(window, cx);
                 }
             }),
+            _before_draw: {
+                let state = cx.weak_entity();
+                window.observe_before_draw(move |window, cx| {
+                    if let Some(state) = state.upgrade()
+                        && state.read(cx).active.is_some()
+                    {
+                        state.update(cx, |state, cx| state.reconcile(window, cx));
+                    }
+                })
+            },
         })
     }
     fn allowed(&self, document: DocumentId, window: &mut Window, cx: &mut App) -> bool {
@@ -375,18 +386,11 @@ impl SortState {
             self.clear(cx);
         }
     }
-    pub fn reconcile(
-        &mut self,
-        document: Option<DocumentId>,
-        enabled: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn reconcile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(drag) = &self.active {
             if !cx.has_active_drag() {
                 self.clear(cx);
-            } else if !enabled || document != Some(drag.document) || !self.current(drag, window, cx)
-            {
+            } else if !self.current(drag, window, cx) {
                 self.cancel(window, cx);
             }
         }

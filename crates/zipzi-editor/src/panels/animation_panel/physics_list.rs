@@ -148,12 +148,7 @@ impl AnimationPanel {
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let document = state.editor.active_id();
-        self.sorting.update(cx, |sorting, cx| {
-            sorting.reconcile(document, !disabled, window, cx);
-        });
-        let state = owner.read(cx);
-        let Some(document) = document else {
+        let Some(document) = state.editor.active_id() else {
             return root
                 .child(div().p_2().child(t!("editor.welcome")))
                 .into_any_element();

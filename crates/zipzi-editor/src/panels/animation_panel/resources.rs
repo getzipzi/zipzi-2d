@@ -270,13 +270,6 @@ impl AnimationPanel {
             resources.document = document;
         }
         let dialog = window.has_active_dialog(cx);
-        let enabled = {
-            let state = owner.read(cx);
-            !state.modal && !state.editor.is_busy() && !dialog
-        };
-        self.sorting.update(cx, |sorting, cx| {
-            sorting.reconcile(document, enabled, window, cx)
-        });
         let state = owner.read(cx);
         let open_documents = state.editor.documents();
         self.content

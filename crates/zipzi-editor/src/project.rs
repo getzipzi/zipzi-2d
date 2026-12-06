@@ -198,8 +198,12 @@ impl EditorView {
         self.presentation.animation_anchor = None;
         let active = self.editor.active_id();
         self.presentation.animation_content = None;
-        self.mesh_thumbnails
-            .update(cx, |cache, cx| cache.sync_document(active, window, cx));
+        crate::mesh_thumbnails::MeshThumbnails::activate_document(
+            &self.mesh_thumbnails,
+            active,
+            window,
+            cx,
+        );
         self.presentation.viewport_frames.retain(|_, state| {
             state
                 .modeling

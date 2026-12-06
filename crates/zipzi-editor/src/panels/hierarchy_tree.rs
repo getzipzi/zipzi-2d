@@ -398,7 +398,7 @@ impl HierarchyTreePanel {
         }))
     }
 
-    fn sync_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn sync_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self
             .owner
             .upgrade()
@@ -600,8 +600,7 @@ impl crate::docking::header::PanelHeader for HierarchyTreePanel {
         self.view.filter.is_active()
     }
 
-    fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.sync_header(window, cx);
+    fn render_header(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.toolbar(cx).into_any_element()
     }
 }
@@ -639,9 +638,7 @@ impl Render for HierarchyTreePanel {
                 state.mesh_thumbnails.clone(),
             )
         };
-        let document_changed = self.document_id != target;
-        self.sync_header(window, cx);
-        if document_changed || self.revision != revision {
+        if self.revision != revision {
             self.revision = revision;
             self.nodes = owner.read(cx).editor.structure_tree(self.kind);
             if let Some(doc) = owner.read(cx).editor.document() {
@@ -650,7 +647,7 @@ impl Render for HierarchyTreePanel {
             self.rows_dirty = true;
         }
         let locate = self.locate_target.take();
-        let selection_changed = self.last_selection != selected || document_changed;
+        let selection_changed = self.last_selection != selected;
         if selection_changed || locate.is_some() {
             if locate.is_none() && self.view.filter.revealed.as_ref() != selected.as_ref() {
                 self.rows_dirty |= self.view.filter.revealed.take().is_some();
@@ -731,13 +728,9 @@ impl Render for HierarchyTreePanel {
                 self.scroll.scroll_to_item(i, ScrollStrategy::Center);
             }
         }
-        self.sorting.update(cx, |state, cx| {
-            state.reconcile(target, !disabled, window, cx)
-        });
         let rows = self.rows.clone();
         let panel = cx.entity();
         let filtered = self.view.filter.is_active();
-        thumbnails.update(cx, |cache, cx| cache.sync_document(target, window, cx));
         let row_list = rows::TreeRows {
             rows: rows.clone(),
             model: owner
@@ -818,10 +811,15 @@ impl Render for HierarchyTreePanel {
                                     let capacity =
                                         rows::link_capacity(list.size.width, window.rem_size());
                                     if capacity != columns {
-                                        _ = panel.update(cx, |panel, cx| {
-                                            panel.link_columns = capacity;
-                                            panel.widest_row = None;
-                                            cx.notify();
+                                        let panel = panel.clone();
+                                        window.defer(cx, move |_, cx| {
+                                            _ = panel.update(cx, |panel, cx| {
+                                                if capacity != panel.link_columns {
+                                                    panel.link_columns = capacity;
+                                                    panel.widest_row = None;
+                                                    cx.notify();
+                                                }
+                                            });
                                         });
                                     }
                                 }

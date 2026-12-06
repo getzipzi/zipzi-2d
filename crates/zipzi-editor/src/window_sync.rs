@@ -103,6 +103,19 @@ impl EditorView {
                         .visible_controls_changed(window, cx))
                     && dock.displayed(PanelKind::Parameters, cx))
                 .then(|| dock.parameters.clone());
+                let trees = [
+                    (PanelKind::PartsTree, &dock.part_tree),
+                    (PanelKind::BoneTree, &dock.bone_tree),
+                    (PanelKind::Deformers, &dock.deformer_tree),
+                ]
+                .map(|(kind, tree)| {
+                    ((reconcile || window.is_view_invalidated(tree.entity_id()))
+                        && dock.displayed(kind, cx))
+                    .then(|| tree.clone())
+                });
+                for tree in trees.into_iter().flatten() {
+                    tree.update(cx, |panel, cx| panel.sync_header(window, cx));
+                }
                 if let Some(properties) = properties {
                     properties.update(cx, |panel, cx| panel.prepare_draw(window, cx));
                 }
@@ -148,6 +161,12 @@ impl EditorView {
                 .retain(|target, _| open.contains(&target.document));
         }
         self.sync_workspace_layout(window, cx);
+        crate::mesh_thumbnails::MeshThumbnails::activate_document(
+            &self.mesh_thumbnails,
+            self.editor.active_id(),
+            window,
+            cx,
+        );
         self.sync_property_visibility(window, cx);
         self.sync_timeline_visibility(window, cx);
         if self.sync_viewport_visibility(window, cx) {

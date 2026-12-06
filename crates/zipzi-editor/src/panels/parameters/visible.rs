@@ -56,10 +56,6 @@ impl ParametersPanel {
                 }
             }
         }
-        self.sorting.update(cx, |state, cx| {
-            state.reconcile(self.document_id, !disabled && !self.animation, window, cx)
-        });
-
         let viewport = self.control_viewport(window, cx);
         self.prepared_scroll = Some(viewport);
         self.sync_visible_controls(viewport, window, cx);
