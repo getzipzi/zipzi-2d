@@ -217,6 +217,8 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 ### 8. 消除 `property/` 全量 JSON 往返并重构 Properties 为 `InspectorSubject` / Adapter 架构
 
+Core 的 Mesh、Bone、Constraint、Part 和 Deformer 属性已切换为类型化读写，按对象注册描述表、作用域、读取与编辑计划。Mesh 属性路径不再序列化几何，普通关键形与求值器共用参数归一化。Core、边界与集成门共 887 项通过。
+
 **Core 侧**：增改一个属性需跨 14+ 处平行 `ObjectKind` 分支（[property.rs](../../crates/zipzi-editor-core/src/property.rs#L488)、[document/properties.rs](../../crates/zipzi-editor-core/src/document/properties.rs#L322)）。[property/mesh.rs](../../crates/zipzi-editor-core/src/property/mesh.rs#L189)（`editor.mesh_full_json`）将含全部顶点/UV/三角形/蒙皮的 `Mesh` 全量序列化为 JSON、改一个字段后再反序列化回 `Mesh`；`bone.rs`、`constraint.rs` 同样依赖 JSON Pointer。同时暴露两处隐蔽缺陷：[read.rs](../../crates/zipzi-editor-core/src/document/properties/read.rs#L202) 对 `Mesh` 的重复参数先 clamp 再 wrap 且缺非有限数保护，与 [read.rs](../../crates/zipzi-editor-core/src/document/properties/read.rs#L15) 语义漂移；[document/properties.rs](../../crates/zipzi-editor-core/src/document/properties.rs#L288) 查找 spec 用 `==` 而非 `spec.accepts(*id)`，对 `.indexed()` 字段有运行时 panic 风险。
 
 **UI 侧**：[properties.rs](../../crates/zipzi-editor/src/properties.rs#L34) 的 `PropertyTarget` 用扁平 `Option` 混载 5 种检视主体（Modeling 对象、Animation Motion 对象、Timeline、PhysicsGroup、CursorMapping）；[editing.rs](../../crates/zipzi-editor/src/properties/editing.rs#L222) 与 [rows.rs](../../crates/zipzi-editor/src/panels/properties/rows.rs#L80)（344 行 `sync_rows`）绕过 `PropertyProvider` 重复 6 套 `ObjectKind` 分支；`controls/sync.rs` 单次同步最多调 3 次 `target.definition(&editor)`；[physics.rs](../../crates/zipzi-editor/src/panels/properties/physics.rs#L214)（438 行）作为完整独立子面板寄生在 `PropertiesPanel` 中。

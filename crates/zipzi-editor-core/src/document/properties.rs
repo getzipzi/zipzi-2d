@@ -10,8 +10,8 @@ mod read;
 #[cfg(test)]
 mod tests;
 use super::*;
-use crate::property::display_color;
 use crate::property::document as document_properties;
+use crate::property::{PropertyAdapter, PropertyDomain, display_color};
 use crate::{ObjectKind, ObjectRef, PropertyPatch, PropertyScope, PropertyValues};
 use anyhow::bail;
 
@@ -34,6 +34,12 @@ enum PropertyPayload {
     Unchanged,
     DisplayColor(Option<[u8; 3]>),
     Object(serde_json::Value),
+    Scalar(zipzi_core::state::PropertyPatch),
+    Mesh(crate::property::mesh::Edit),
+    Bone(crate::property::bone::Edit),
+    Deformer(crate::property::deformer::Edit),
+    Part,
+    Constraint(zipzi_core::skeleton::RigConstraint),
     DeformationParent(crate::PaletteMovePlan),
     Physics(zipzi_core::document::PhysicsPatch),
     Motion(zipzi_core::document::MotionEdit),
@@ -207,18 +213,10 @@ impl Document {
             );
             return Ok(PropertyPayload::DisplayColor(*color));
         }
-        if object.kind == ObjectKind::RigConstraint {
-            let model = self.session.document();
-            let record = model
-                .skeletal_constraint(&object.id)
-                .ok_or_else(|| anyhow!("Constraint no longer exists"))?;
-            return Ok(PropertyPayload::Object(crate::property::constraint::patch(
-                record, patch,
-            )?));
-        }
-        let parent_field = match object.kind {
-            ObjectKind::Deformer => Some(crate::property::deformer::PARENT.key),
-            ObjectKind::Mesh => Some(crate::property::mesh::DEFORMER.key),
+        let adapter = PropertyAdapter::for_kind(object.kind);
+        let parent_field = match adapter.domain {
+            PropertyDomain::Deformer => Some(crate::property::deformer::PARENT.key),
+            PropertyDomain::Mesh => Some(crate::property::mesh::DEFORMER.key),
             _ => None,
         };
         if let Some(field) = parent_field.filter(|field| patch.changes.contains_key(field)) {
@@ -246,48 +244,20 @@ impl Document {
                 })
                 .map(PropertyPayload::DeformationParent);
         }
-        let specs = crate::property_specs(object.kind);
-        if object.kind == ObjectKind::PhysicsGroup {
-            return crate::property::physics::patch(
-                &self.session.document(),
-                object,
-                &patch.changes,
-            )
-            .map(PropertyPayload::Physics);
+        if let Some(plan) = adapter.plan_typed(&self.session.document(), object, patch)? {
+            return Ok(plan);
         }
-        let mut payload = if object.kind == ObjectKind::Part {
-            crate::property::part::payload(&self.session.document(), &object.id, &patch.scope)?
-        } else if object.kind == ObjectKind::Bone {
-            crate::property::bone::scoped_payload(
-                &self.session.document(),
-                &object.id,
-                &patch.scope,
-            )?
-        } else if object.kind == ObjectKind::Deformer {
-            crate::property::deformer::inspector_payload(
-                &self.session.document(),
-                &object.id,
-                &patch.scope,
-            )?
-        } else if object.kind == ObjectKind::Mesh {
-            if patch.mesh_presentation_only(object.kind) || patch.uses_scalar_patch(object.kind) {
-                crate::property::mesh::inspector_payload(
-                    &self.session.document(),
-                    &object.id,
-                    &patch.scope,
-                )?
+        let mut payload =
+            if object.kind == ObjectKind::Motion || patch.uses_scalar_patch(object.kind) {
+                crate::property::inspector_payload(&self.session.document(), object)?
             } else {
-                crate::property::mesh::payload(&self.session.document(), &object.id, &patch.scope)?
-            }
-        } else if object.kind == ObjectKind::Motion || patch.uses_scalar_patch(object.kind) {
-            crate::property::inspector_payload(&self.session.document(), object)?
-        } else {
-            crate::property::object_payload(&self.session.document(), object)?
-        };
+                crate::property::object_payload(&self.session.document(), object)?
+            };
         for (id, value) in &patch.changes {
-            let spec = specs
+            let spec = adapter
+                .specs
                 .iter()
-                .find(|spec| spec.key == *id)
+                .find(|spec| spec.accepts(*id))
                 .expect("validated property key");
             spec.write(&mut payload, value)?;
         }
@@ -331,7 +301,7 @@ impl Document {
         if let PropertyPayload::Physics(patch) = payload {
             return Ok(edit.patch_physics(&patch)?);
         }
-        let mut payload = match payload {
+        let payload = match payload {
             PropertyPayload::Unchanged => return Ok(()),
             PropertyPayload::DisplayColor(color) => {
                 return display_color::apply(edit, object, color);
@@ -343,6 +313,25 @@ impl Document {
             PropertyPayload::Motion(intent) => return Ok(edit.edit_motion(intent)?),
             PropertyPayload::Pose(intent) => return Ok(edit.edit_pose(intent)?),
             PropertyPayload::Expression(intent) => return Ok(edit.edit_expression(intent)?),
+            PropertyPayload::Scalar(patch) => return Ok(edit.patch_property(patch)?),
+            PropertyPayload::Bone(plan) => return crate::property::bone::apply(edit, plan),
+            PropertyPayload::Part => return crate::property::part::apply(edit, &object.id, patch),
+            PropertyPayload::Constraint(constraint) => {
+                return Ok(edit.edit_rig(zipzi_sdk::RigEdit::PutConstraint { constraint })?);
+            }
+            PropertyPayload::Deformer(plan) => {
+                if let Some(plan) = organization {
+                    plan.apply(edit, object)?;
+                }
+                return crate::property::deformer::apply(edit, &object.id, plan);
+            }
+            PropertyPayload::Mesh(plan) => {
+                if let Some(plan) = organization {
+                    plan.apply(edit, object)?;
+                }
+                return crate::property::mesh::apply(edit, &object.id, &patch.scope, plan);
+            }
+
             payload => payload.json()?,
         };
         if object.kind == ObjectKind::Document {
@@ -380,42 +369,6 @@ impl Document {
                 })?,
             );
         }
-        if object.kind == ObjectKind::Part
-            && patch
-                .changes
-                .keys()
-                .any(|key| crate::property::part::is_offscreen(*key))
-        {
-            return crate::property::part::apply_offscreen(edit, &object.id, patch, &payload);
-        }
-        if object.kind == ObjectKind::Mesh
-            && patch
-                .changes
-                .contains_key(&crate::property::mesh::TEXTURE.key)
-        {
-            ensure!(
-                patch.changes.len() == 1,
-                "Texture changes must be independent"
-            );
-            let expected = edit
-                .read_document()?
-                .scene_field(&object.id, zipzi_contract::document::SceneField::Texture)
-                .map_err(|s| anyhow!("{}: {}", s.code, s.message))?;
-            return Ok(edit
-                .edit_scene(
-                    zipzi_contract::document::SceneEdit::Patch {
-                        id: object.id.clone(),
-                        expected,
-                        value: zipzi_contract::document::SceneFieldValue::Texture(
-                            payload["texture_choice"].as_str().unwrap().into(),
-                        ),
-                        clear_glue_pairs: false,
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?);
-        }
         if object.kind == ObjectKind::Glue
             && patch
                 .changes
@@ -423,26 +376,8 @@ impl Document {
         {
             return crate::property::glue::apply_intensity(edit, object, patch, &payload);
         }
-        if let Some(crate::PropertyValue::Float(value)) =
-            patch.changes.get(&crate::property::part::DRAW_ORDER.key)
-            && let Some((binding, form)) = crate::property::part::order_keyform(
-                &edit.read_document()?,
-                &object.id,
-                &patch.scope,
-            )?
-        {
-            let mut form = form.clone();
-            form.draw_order = *value;
-            edit.set_scene_keyform(binding, zipzi_core::SceneKeyform::Part(form))?;
-            if patch.changes.len() == 1 {
-                return Ok(());
-            }
-            // Other Part fields in this patch are applied to the base record.
-            payload["draw_order"] =
-                serde_json::json!(edit.read_document()?.part(&object.id).unwrap().draw_order);
-        }
         if patch.uses_scalar_patch(object.kind) {
-            let scalar = Self::scalar_patch(&edit.read_document()?, object, patch, &payload)?;
+            let scalar = Self::scalar_patch(object, &payload)?;
             return Ok(edit.patch_property(scalar)?);
         }
         if object.kind == ObjectKind::Slot {
@@ -467,10 +402,8 @@ impl Document {
         if object.kind == ObjectKind::Motion {
             return crate::property::motion::apply(edit, &object.id, payload);
         }
-        if matches!(
-            object.kind,
-            ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Glue | ObjectKind::Offscreen
-        ) && patch.changes.len() == 1
+        if matches!(object.kind, ObjectKind::Glue | ObjectKind::Offscreen)
+            && patch.changes.len() == 1
             && patch
                 .changes
                 .keys()
@@ -495,71 +428,11 @@ impl Document {
                 )
                 .map(|_| ())?);
         }
-        if let Some(plan) = organization {
-            plan.apply(edit, object)?;
-        }
-        if object.kind == ObjectKind::Deformer {
-            return crate::property::deformer::apply(edit, &object.id, patch, &payload);
-        }
-        if object.kind == ObjectKind::Bone {
-            return crate::property::bone::apply(edit, patch, payload);
-        }
-        if object.kind == ObjectKind::Part
-            && patch
-                .changes
-                .contains_key(&crate::property::part::ENABLED.key)
-        {
-            return crate::property::part::apply_enabled(edit, &object.id, &payload);
-        }
-        if object.kind != ObjectKind::Mesh {
-            return replace(edit, object.kind, payload);
-        }
-        use crate::property::mesh;
-        let current = edit.read_document()?;
-        let original = current
-            .mesh(&object.id)
-            .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
-        let mut next: zipzi_core::Mesh = if patch.mesh_presentation_only(object.kind) {
-            let mut next = original.clone();
-            next.name = serde_json::from_value(payload["name"].clone())?;
-            next.enabled = serde_json::from_value(payload["enabled"].clone())?;
-            next.appearance = serde_json::from_value(payload["appearance"].clone())?;
-            next.draw_order = serde_json::from_value(payload["draw_order"].clone())?;
-            next
-        } else {
-            serde_json::from_value(payload.clone())?
-        };
-        if patch.changes.contains_key(&mesh::COLOR_BLEND.key)
-            || patch.changes.contains_key(&mesh::ALPHA_BLEND.key)
-        {
-            mesh::normalize_blend(&mut next, &payload)?;
-        }
-        next.double_sided = !payload["culling"].as_bool().unwrap();
-        let pose_changed = patch.changes.keys().any(|key| {
-            crate::property_specs(ObjectKind::Mesh)
-                .iter()
-                .any(|spec| spec.key == *key && spec.keyframed)
-        });
-        if let Some((binding, form)) = mesh::keyform(&current, &object.id, &patch.scope)? {
-            if pose_changed {
-                let mut form = form.clone();
-                form.appearance = next.appearance;
-                form.draw_order = next.draw_order;
-                edit.set_mesh_keyform(binding, form)?;
-            }
-            next.appearance = original.appearance;
-            next.draw_order = original.draw_order;
-        }
-        if &next != original {
-            edit.replace_mesh(next)?;
-        }
-        Ok(())
+        replace(edit, object.kind, payload)
     }
 
     fn scalar_patch(
-        model: &zipzi_core::state::DocumentState,
         object: &ObjectRef,
-        patch: &PropertyPatch,
         payload: &serde_json::Value,
     ) -> Result<zipzi_core::state::PropertyPatch> {
         use zipzi_core::state::PropertyPatch as P;
@@ -568,23 +441,12 @@ impl Document {
             Ok(serde_json::from_value(p[key].clone())?)
         }
         Ok(match object.kind {
-            ObjectKind::Mesh => P::Mesh {
-                id,
-                keyform: crate::property::mesh::keyform(model, &object.id, &patch.scope)?
-                    .map(|(binding, form)| (binding.to_owned(), form.samples.clone())),
-                appearance: read(payload, "appearance")?,
-                draw_order: read(payload, "draw_order")?,
-            },
             ObjectKind::Parameter => P::Parameter {
                 id,
                 minimum: read(payload, "minimum")?,
                 maximum: read(payload, "maximum")?,
                 default_value: read(payload, "default_value")?,
                 decimal_places: read(payload, "decimal_places")?,
-            },
-            ObjectKind::Part => P::Part {
-                id,
-                draw_order: read(payload, "draw_order")?,
             },
             ObjectKind::Motion => P::Motion {
                 id,
@@ -851,13 +713,7 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
                 ),
             })?;
         }
-        ObjectKind::Part => replace!(replace_part),
-        ObjectKind::RigConstraint => edit.edit_rig(zipzi_sdk::RigEdit::PutConstraint {
-            constraint: serde_json::from_value(payload)?,
-        })?,
         ObjectKind::Parameter => replace!(replace_parameter),
-        ObjectKind::Mesh => replace!(replace_mesh),
-        ObjectKind::Deformer => replace!(replace_transform),
         ObjectKind::Glue => replace!(replace_glue),
         ObjectKind::Offscreen => replace!(replace_offscreen),
         ObjectKind::Texture => replace!(replace_asset),
@@ -865,4 +721,54 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
         _ => bail!("This property is read only"),
     }
     Ok(())
+}
+
+impl PropertyAdapter {
+    fn plan_typed(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+        patch: &PropertyPatch,
+    ) -> Result<Option<PropertyPayload>> {
+        use crate::property::{bone, constraint, deformer, mesh, part, physics};
+        let id = &object.id;
+        Ok(Some(match self.domain {
+            PropertyDomain::Constraint => {
+                let record = model
+                    .skeletal_constraint(id)
+                    .ok_or_else(|| anyhow!("Constraint no longer exists"))?;
+                PropertyPayload::Constraint(constraint::patch(record, patch)?)
+            }
+            PropertyDomain::PhysicsGroup => {
+                PropertyPayload::Physics(physics::patch(model, object, &patch.changes)?)
+            }
+            PropertyDomain::Mesh => match mesh::plan(model, id, patch)? {
+                mesh::Edit::Scalar(scalar) => PropertyPayload::Scalar(scalar),
+                plan => PropertyPayload::Mesh(plan),
+            },
+            PropertyDomain::Bone => PropertyPayload::Bone(bone::plan(model, id, patch)?),
+            PropertyDomain::Part => {
+                if patch.uses_scalar_patch(ObjectKind::Part)
+                    && part::order_keyform(model, id, &patch.scope)?.is_none()
+                    && let Some(crate::PropertyValue::Float(draw_order)) =
+                        patch.changes.get(&part::DRAW_ORDER.key)
+                {
+                    PropertyPayload::Scalar(zipzi_core::state::PropertyPatch::Part {
+                        id: id.clone(),
+                        draw_order: *draw_order,
+                    })
+                } else {
+                    PropertyPayload::Part
+                }
+            }
+            PropertyDomain::Deformer => {
+                PropertyPayload::Deformer(deformer::plan(model, id, patch)?)
+            }
+            PropertyDomain::Glue
+            | PropertyDomain::Placeholder
+            | PropertyDomain::ControlShape
+            | PropertyDomain::Resource
+            | PropertyDomain::Object => return Ok(None),
+        }))
+    }
 }

@@ -215,7 +215,7 @@ impl PropertySpec {
         self.indexed = true;
         self
     }
-    fn accepts(&self, key: PropertyKey) -> bool {
+    pub(crate) fn accepts(&self, key: PropertyKey) -> bool {
         self.key == key
             || (self.indexed
                 && (key.index.is_some() || key.entity.is_some())
@@ -484,34 +484,112 @@ pub const SKELETAL_CONSTRAINT_NAME: PropertySpec = PropertySpec::new(
     PropertyType::Text,
 );
 
-/// Only object dispatch lives here; each schema owns all of its field definitions.
-pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
-    match kind {
-        ObjectKind::Document => document::FIELDS,
-        ObjectKind::Part => part::FIELDS,
-        ObjectKind::Mesh => mesh::FIELDS,
-        ObjectKind::Parameter => parameter::FIELDS,
-        ObjectKind::ParameterGroup => parameter_group::FIELDS,
-        ObjectKind::Deformer => deformer::FIELDS,
-        ObjectKind::Offscreen => offscreen::FIELDS,
-        ObjectKind::Bone => bone::FIELDS,
-        ObjectKind::RigConstraint => constraint::FIELDS,
-        ObjectKind::Slot => &[SLOT_DRAW_ORDER, SLOT_PLACEHOLDER],
-        ObjectKind::Texture => texture::FIELDS,
-        ObjectKind::Glue => glue::FIELDS,
-        ObjectKind::Motion => motion::FIELDS,
-        ObjectKind::MotionGroup => animation_entry::GROUP_FIELDS,
-        ObjectKind::MotionRegistration => animation_entry::REGISTRATION_FIELDS,
-        ObjectKind::ExpressionEntry => animation_entry::ENTRY_FIELDS,
-        ObjectKind::Expression => expression::FIELDS,
-        ObjectKind::PhysicsGroup => physics::FIELDS,
-        ObjectKind::Physics => &[business::PHYSICS_FPS],
-        ObjectKind::Pose => &[business::POSE_FADE],
-        ObjectKind::PoseGroup => &[business::POSE_NAME],
-        ObjectKind::PoseEntry => &[business::POSE_PART],
-        ObjectKind::PoseLink => &[business::POSE_LINK],
-        _ => &[],
+#[derive(Clone, Copy)]
+pub(crate) enum PropertyDomain {
+    Mesh,
+    Part,
+    Bone,
+    Deformer,
+    Constraint,
+    Glue,
+    PhysicsGroup,
+    Placeholder,
+    ControlShape,
+    Resource,
+    Object,
+}
+
+pub(crate) struct PropertyAdapter {
+    pub(crate) domain: PropertyDomain,
+    pub(crate) specs: &'static [PropertySpec],
+}
+
+impl PropertyAdapter {
+    pub(crate) fn for_kind(kind: ObjectKind) -> Self {
+        use ObjectKind as K;
+        use PropertyDomain as D;
+        let (domain, specs): (_, &'static [PropertySpec]) = match kind {
+            K::Part => (D::Part, part::FIELDS),
+            K::Mesh => (D::Mesh, mesh::FIELDS),
+            K::Deformer => (D::Deformer, deformer::FIELDS),
+            K::Bone => (D::Bone, bone::FIELDS),
+            K::RigConstraint => (D::Constraint, constraint::FIELDS),
+            K::Glue => (D::Glue, glue::FIELDS),
+            K::PhysicsGroup => (D::PhysicsGroup, physics::FIELDS),
+            K::Placeholder => (D::Placeholder, &[]),
+            K::ControlShape => (D::ControlShape, &[]),
+            K::Document => (D::Object, document::FIELDS),
+            K::Parameter => (D::Object, parameter::FIELDS),
+            K::ParameterGroup => (D::Object, parameter_group::FIELDS),
+            K::Offscreen => (D::Object, offscreen::FIELDS),
+            K::Slot => (D::Object, &[SLOT_DRAW_ORDER, SLOT_PLACEHOLDER]),
+            K::Motion => (D::Object, motion::FIELDS),
+            K::Expression => (D::Object, expression::FIELDS),
+            K::Texture => (D::Resource, texture::FIELDS),
+            K::MotionGroup => (D::Resource, animation_entry::GROUP_FIELDS),
+            K::MotionRegistration => (D::Resource, animation_entry::REGISTRATION_FIELDS),
+            K::ExpressionEntry => (D::Resource, animation_entry::ENTRY_FIELDS),
+            K::Physics => (D::Resource, &[business::PHYSICS_FPS]),
+            K::Pose => (D::Resource, &[business::POSE_FADE]),
+            K::PoseGroup => (D::Resource, &[business::POSE_NAME]),
+            K::PoseEntry => (D::Resource, &[business::POSE_PART]),
+            K::PoseLink => (D::Resource, &[business::POSE_LINK]),
+            _ => (D::Object, &[]),
+        };
+        Self { domain, specs }
     }
+
+    pub(crate) fn read(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+        scope: &PropertyScope,
+    ) -> Result<PropertyValues> {
+        let id = &object.id;
+        match self.domain {
+            PropertyDomain::Mesh => mesh::values(model, id, scope),
+            PropertyDomain::Part => part::values(model, id, scope),
+            PropertyDomain::Bone => bone::values(model, id, scope, None),
+            PropertyDomain::Deformer => deformer::values(model, id, scope),
+            PropertyDomain::Glue => glue::values(model, object, scope),
+            PropertyDomain::Constraint => constraint::values(
+                model
+                    .skeletal_constraint(id)
+                    .ok_or_else(|| anyhow::anyhow!("Constraint no longer exists"))?,
+            ),
+            PropertyDomain::PhysicsGroup => physics::values(model, object),
+            PropertyDomain::Placeholder => {
+                ensure!(
+                    model
+                        .rig()
+                        .is_some_and(|rig| rig.slots.iter().any(|slot| slot
+                            .placeholders
+                            .iter()
+                            .any(|placeholder| &placeholder.id == id))),
+                    "Placeholder no longer exists"
+                );
+                Ok(PropertyValues::new())
+            }
+            PropertyDomain::ControlShape => {
+                ensure!(
+                    model.control_shape(id).is_some(),
+                    "Control shape no longer exists"
+                );
+                Ok(PropertyValues::new())
+            }
+            PropertyDomain::Resource | PropertyDomain::Object => {
+                let payload = inspector_payload(model, object)?;
+                self.specs
+                    .iter()
+                    .map(|spec| Ok((spec.key, spec.read(&payload)?)))
+                    .collect()
+            }
+        }
+    }
+}
+
+pub fn property_specs(kind: ObjectKind) -> &'static [PropertySpec] {
+    PropertyAdapter::for_kind(kind).specs
 }
 
 pub fn property_spec(key: PropertyKey) -> Option<PropertySpec> {
@@ -720,9 +798,6 @@ pub(crate) fn object_payload(
             ensure!(model.id() == object.id, "Object no longer exists");
             document::payload(model)
         }
-        K::Part => get!(part),
-        K::Mesh => mesh::payload(model, &object.id, &PropertyScope::Object)?,
-        K::Deformer => get!(transform),
         K::Parameter => {
             let mut payload = get!(parameter);
             let group = model
@@ -752,8 +827,6 @@ pub(crate) fn object_payload(
         )?,
         K::Glue => get!(glue),
         K::Offscreen => get!(offscreen),
-        K::Bone => bone::payload(model.bone_record(&object.id))?,
-        K::RigConstraint => get!(skeletal_constraint),
         K::Slot => {
             let slot = model
                 .slot(&object.id)
@@ -782,10 +855,6 @@ pub(crate) fn inspector_payload(
     object: &ObjectRef,
 ) -> Result<Value> {
     Ok(match object.kind {
-        ObjectKind::Mesh => mesh::inspector_payload(model, &object.id, &PropertyScope::Object)?,
-        ObjectKind::Deformer => {
-            deformer::inspector_payload(model, &object.id, &PropertyScope::Object)?
-        }
         ObjectKind::Motion => {
             let c = model
                 .motion(&object.id)
@@ -800,33 +869,6 @@ pub(crate) fn inspector_payload(
         }
         _ => object_payload(model, object)?,
     })
-}
-
-pub(crate) fn values_from(
-    model: &zipzi_core::state::DocumentState,
-    object: &ObjectRef,
-) -> Result<PropertyValues> {
-    if object.kind == ObjectKind::RigConstraint {
-        return constraint::values(
-            model
-                .skeletal_constraint(&object.id)
-                .ok_or_else(|| anyhow::anyhow!("Constraint no longer exists"))?,
-        );
-    }
-    if object.kind == ObjectKind::PhysicsGroup {
-        return physics::values(model, object);
-    }
-    if object.kind == ObjectKind::Deformer {
-        return deformer::values(model, &object.id, &PropertyScope::Object);
-    }
-    if object.kind == ObjectKind::Part {
-        return part::values(model, &object.id, &PropertyScope::Object);
-    }
-    let payload = inspector_payload(model, object)?;
-    property_specs(object.kind)
-        .iter()
-        .map(|spec| Ok((spec.key, spec.read(&payload)?)))
-        .collect()
 }
 
 impl crate::Editor {

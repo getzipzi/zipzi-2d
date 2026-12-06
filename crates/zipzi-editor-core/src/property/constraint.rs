@@ -1,5 +1,6 @@
 //! Inspector fields for the active solver. Missing setup values retain the solver's defaults.
 use super::*;
+use PropertyValue as V;
 use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, RigConstraint};
 
 const fn field(name: &'static str, path: &'static str, value_type: PropertyType) -> PropertySpec {
@@ -186,82 +187,186 @@ pub fn visible(c: &RigConstraint) -> Vec<PropertySpec> {
     out
 }
 
-fn pointer(record: &RigConstraint, spec: PropertySpec) -> String {
-    if spec.key == SKELETAL_CONSTRAINT_NAME.key {
-        return "/name".into();
+// Picker values use the same spelling as the public constraint enums.
+fn choice(value: impl serde::Serialize) -> Result<V> {
+    match serde_json::to_value(value)? {
+        Value::String(name) => Ok(V::Text(name)),
+        _ => bail!("Expected a constraint choice"),
     }
-    let variant = match record.kind {
-        ConstraintKind::Ik { .. } => "Ik",
-        ConstraintKind::Transform { .. } => "Transform",
-        ConstraintKind::Physics(_) => "Physics",
-        ConstraintKind::Path { .. } => "Path",
-    };
-    let mut path = format!("/kind/{variant}/{}", spec.path);
-    if let Some(i) = spec.key.index() {
-        path = path.replace('#', &i.to_string());
-    }
-    path
 }
 
 pub fn values(record: &RigConstraint) -> Result<PropertyValues> {
-    let payload = serde_json::to_value(record)?;
-    let channels = record.setup_channels();
     let mut values = PropertyValues::new();
-    for spec in visible(record) {
-        let value = if let Some((_, v)) = channels
-            .iter()
-            .find(|(c, _)| channel_spec(*c).key == spec.key)
-        {
-            if spec.value_type == PropertyType::Bool {
-                PropertyValue::Bool(*v != 0.)
-            } else {
-                PropertyValue::Float(*v)
-            }
+    values.insert(SKELETAL_CONSTRAINT_NAME.key, V::Text(record.name.clone()));
+    for (channel, value) in record.setup_channels() {
+        let value = if channel.is_discrete() {
+            V::Bool(value != 0.)
         } else {
-            let path = pointer(record, spec);
-            let value = payload
-                .pointer(&path)
-                .ok_or_else(|| anyhow::anyhow!("Missing field {path}"))?;
-            let mut reader = spec;
-            reader.min = f64::NEG_INFINITY;
-            reader.max = f64::INFINITY;
-            reader.decode(value)?
+            V::Float(value)
         };
-        values.insert(spec.key, value);
+        values.insert(channel_spec(channel).key, value);
+    }
+    match &record.kind {
+        ConstraintKind::Ik { scale_y } => {
+            values.insert(SCALE_Y_MODE.key, choice(scale_y)?);
+        }
+        ConstraintKind::Path {
+            position_percent,
+            spacing,
+            rotation,
+            offset,
+        } => {
+            values.extend([
+                (PERCENT_POSITION.key, V::Bool(*position_percent)),
+                (SPACING_MODE.key, choice(spacing)?),
+                (ROTATION_MODE.key, choice(rotation)?),
+                (ROTATION_OFFSET.key, V::Float(*offset)),
+            ]);
+        }
+        ConstraintKind::Physics(config) => {
+            values.extend([
+                (RESPONSE_X.key, V::Float(config.translation[0])),
+                (RESPONSE_Y.key, V::Float(config.translation[1])),
+                (ROTATE.key, V::Float(config.rotate)),
+                (SHEAR.key, V::Float(config.shear)),
+                (SCALE.key, V::Float(config.scale)),
+                (SCALE_Y_MODE.key, choice(config.scale_y)?),
+                (FPS.key, V::Float(config.fps)),
+                (LIMIT.key, V::Float(config.limit)),
+                (REFERENCE_SCALE.key, V::Float(config.reference_scale)),
+            ]);
+        }
+        ConstraintKind::Transform {
+            local_source,
+            local_target,
+            additive,
+            clamp,
+            offsets,
+            mappings,
+        } => {
+            values.extend([
+                (LOCAL_SOURCE.key, V::Bool(*local_source)),
+                (LOCAL_TARGET.key, V::Bool(*local_target)),
+                (ADDITIVE.key, V::Bool(*additive)),
+                (CLAMP.key, V::Bool(*clamp)),
+            ]);
+            for (index, value) in offsets.iter().enumerate() {
+                values.insert(OFFSET.key.at(index), V::Float(*value));
+            }
+            for (index, map) in mappings.iter().enumerate() {
+                values.extend([
+                    (FROM.key.at(index), choice(map.from)?),
+                    (TO.key.at(index), choice(map.to)?),
+                    (ORIGIN.key.at(index), V::Float(map.origin)),
+                    (MAPPED_OFFSET.key.at(index), V::Float(map.offset)),
+                    (FACTOR.key.at(index), V::Float(map.scale)),
+                    (MAXIMUM.key.at(index), V::Float(map.max)),
+                ]);
+            }
+        }
     }
     Ok(values)
 }
 
-pub(crate) fn patch(record: &RigConstraint, patch: &PropertyPatch) -> Result<Value> {
-    let mut payload = serde_json::to_value(record)?;
+pub(crate) fn patch(record: &RigConstraint, patch: &PropertyPatch) -> Result<RigConstraint> {
+    let mut next = record.clone();
     let channels = record.setup_channels();
     for (&key, value) in &patch.changes {
         if patch.expected.get(&key) == Some(value) {
             continue;
         }
-        if let Some((channel, _)) = channels.iter().find(|(c, _)| channel_spec(*c).key == key) {
-            let channel = serde_json::to_value(channel)?;
+        if key == SKELETAL_CONSTRAINT_NAME.key
+            && let V::Text(name) = value
+        {
+            next.name.clone_from(name);
+        } else if let Some((channel, _)) =
+            channels.iter().find(|(c, _)| channel_spec(*c).key == key)
+        {
             let number = match value {
-                PropertyValue::Bool(v) => {
-                    if *v {
-                        1.
-                    } else {
-                        0.
-                    }
-                }
-                PropertyValue::Float(v) => *v,
+                V::Bool(value) => f32::from(*value),
+                V::Float(value) => *value,
                 _ => bail!("Expected constraint scalar"),
             };
-            payload["setup"][channel.as_str().unwrap()] = serde_json::json!(number);
+            next.setup.insert(*channel, number);
         } else {
-            let path = pointer(
-                record,
-                property_spec(key).ok_or_else(|| anyhow::anyhow!("Unknown constraint field"))?,
-            );
-            *payload
-                .pointer_mut(&path)
-                .ok_or_else(|| anyhow::anyhow!("Constraint field changed"))? = value.json();
+            patch_solver(&mut next.kind, key, value)?;
         }
     }
-    Ok(payload)
+    Ok(next)
+}
+
+fn parse_choice<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
+    Ok(T::deserialize(serde::de::value::StrDeserializer::<
+        serde::de::value::Error,
+    >::new(value))?)
+}
+
+fn patch_solver(kind: &mut ConstraintKind, key: PropertyKey, value: &V) -> Result<()> {
+    let unavailable = || anyhow::anyhow!("Constraint field changed: {}", key.name());
+    match kind {
+        ConstraintKind::Ik { scale_y } => match value {
+            V::Text(value) if key == SCALE_Y_MODE.key => *scale_y = parse_choice(value)?,
+            _ => return Err(unavailable()),
+        },
+        ConstraintKind::Path {
+            position_percent,
+            spacing,
+            rotation,
+            offset,
+        } => match value {
+            V::Bool(value) if key == PERCENT_POSITION.key => *position_percent = *value,
+            V::Text(value) if key == SPACING_MODE.key => *spacing = parse_choice(value)?,
+            V::Text(value) if key == ROTATION_MODE.key => *rotation = parse_choice(value)?,
+            V::Float(value) if key == ROTATION_OFFSET.key => *offset = *value,
+            _ => return Err(unavailable()),
+        },
+        ConstraintKind::Physics(config) => match value {
+            V::Float(value) if key == RESPONSE_X.key => config.translation[0] = *value,
+            V::Float(value) if key == RESPONSE_Y.key => config.translation[1] = *value,
+            V::Float(value) if key == ROTATE.key => config.rotate = *value,
+            V::Float(value) if key == SHEAR.key => config.shear = *value,
+            V::Float(value) if key == SCALE.key => config.scale = *value,
+            V::Text(value) if key == SCALE_Y_MODE.key => config.scale_y = parse_choice(value)?,
+            V::Float(value) if key == FPS.key => config.fps = *value,
+            V::Float(value) if key == LIMIT.key => config.limit = *value,
+            V::Float(value) if key == REFERENCE_SCALE.key => config.reference_scale = *value,
+            _ => return Err(unavailable()),
+        },
+        ConstraintKind::Transform {
+            local_source,
+            local_target,
+            additive,
+            clamp,
+            offsets,
+            mappings,
+        } => match value {
+            V::Bool(value) if key == LOCAL_SOURCE.key => *local_source = *value,
+            V::Bool(value) if key == LOCAL_TARGET.key => *local_target = *value,
+            V::Bool(value) if key == ADDITIVE.key => *additive = *value,
+            V::Bool(value) if key == CLAMP.key => *clamp = *value,
+            V::Float(value) if OFFSET.accepts(key) => {
+                let slot = key
+                    .index()
+                    .and_then(|index| offsets.get_mut(index))
+                    .ok_or_else(unavailable)?;
+                *slot = *value;
+            }
+            _ => {
+                let mapping = key
+                    .index()
+                    .and_then(|index| mappings.get_mut(index))
+                    .ok_or_else(unavailable)?;
+                match value {
+                    V::Text(value) if FROM.accepts(key) => mapping.from = parse_choice(value)?,
+                    V::Text(value) if TO.accepts(key) => mapping.to = parse_choice(value)?,
+                    V::Float(value) if ORIGIN.accepts(key) => mapping.origin = *value,
+                    V::Float(value) if MAPPED_OFFSET.accepts(key) => mapping.offset = *value,
+                    V::Float(value) if FACTOR.accepts(key) => mapping.scale = *value,
+                    V::Float(value) if MAXIMUM.accepts(key) => mapping.max = *value,
+                    _ => return Err(unavailable()),
+                }
+            }
+        },
+    }
+    Ok(())
 }

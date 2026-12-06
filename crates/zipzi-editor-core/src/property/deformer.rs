@@ -1,12 +1,17 @@
 //! Deformer authoring properties. Identity, storage and editing policy live together.
 use super::PreviewRefresh::Panels;
+use super::PropertyValue as V;
 use super::PropertyWrite::FromBaseline;
 use super::{PropertyEffect, PropertyScope, PropertySpec, PropertyType, PropertyValues};
 use crate::ObjectKind;
 use crate::PanelKind::Keyforms;
-use anyhow::{Result, ensure};
-use serde_json::{Value, json};
-use zipzi_core::{SceneBinding, SceneTrackEvaluation};
+use anyhow::{Result, anyhow, bail, ensure};
+use zipzi_contract::document::{SceneContentEdit, SceneEdit, SceneField, SceneFieldValue};
+use zipzi_core::state::DocumentState;
+use zipzi_core::{
+    Appearance, RotationPose, SceneBinding, SceneKeyform, SceneTrack, SceneTrackEvaluation,
+    Transform, TransformKind, WarpBezierEditMode, WarpBezierGrid,
+};
 
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Deformer, "name", "name", PropertyType::Text);
@@ -273,253 +278,377 @@ pub(crate) fn keyform<'a>(
     Ok(Some((binding, slot)))
 }
 
-/// Project only inspector scalars, never the Warp grid or keyform collection.
-pub(crate) fn inspector_payload(
-    model: &zipzi_core::state::DocumentState,
-    id: &str,
-    scope: &PropertyScope,
-) -> Result<Value> {
-    let transform = model
-        .transform(id)
-        .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
-    let mut payload = json!({
-        "name": transform.name, "runtime_id": transform.runtime_id,
-        "enabled": transform.enabled, "kind": transform.kind(),
-        "appearance": transform.appearance,
-        "part_id": transform.part(), "parent_id": transform.parent(),
-    });
-    payload["original_shape"] =
-        json!({"auto_update":transform.original_shape.as_ref().is_none_or(|r|r.auto_update)});
-    if let Some(warp) = transform.warp() {
-        payload["warp"] = json!({"columns": warp.columns, "rows": warp.rows, "quad": warp.quad});
-        let settings = transform.warp_authoring.clone().unwrap_or_default();
-        let grid = settings
-            .bezier_grid
-            .or_else(|| {
-                warp.bezier.as_ref().map(|b| zipzi_core::WarpBezierGrid {
-                    rows: b.rows,
-                    columns: b.columns,
-                })
+fn controller_grid(transform: &Transform) -> WarpBezierGrid {
+    transform
+        .warp_authoring
+        .as_ref()
+        .and_then(|settings| settings.bezier_grid)
+        .or_else(|| {
+            let grid = transform.warp()?.bezier.as_ref()?;
+            Some(WarpBezierGrid {
+                rows: grid.rows,
+                columns: grid.columns,
             })
-            .unwrap_or(zipzi_core::WarpBezierGrid {
-                rows: 1,
-                columns: 1,
-            });
-        payload["warp"]["bezier_columns"] = json!(grid.columns);
-        payload["warp"]["bezier_rows"] = json!(grid.rows);
-        payload["warp_authoring"] = json!(settings);
+        })
+        .unwrap_or(WarpBezierGrid {
+            rows: 1,
+            columns: 1,
+        })
+}
+
+fn edit_mode_name(mode: WarpBezierEditMode) -> &'static str {
+    match mode {
+        WarpBezierEditMode::Local => "local",
+        WarpBezierEditMode::SmoothLocal => "smooth_local",
+        WarpBezierEditMode::SmoothGlobal => "smooth_global",
+        WarpBezierEditMode::PreserveStructure => "preserve_structure",
     }
-    if let Some(rotation) = transform.rotation() {
-        payload["rotation"] = json!(rotation);
-        payload["rotation"]["bone_length"] = json!(
-            model
-                .editor_state()
-                .rotation_bone_lengths
-                .get(id)
-                .copied()
-                .unwrap_or(crate::deformer::ROTATION_BONE_LENGTH)
-        );
-    }
-    if let Some((binding, slot)) = keyform(model, id, scope)? {
-        let sample = binding.track.sample(slot);
-        payload["appearance"] = json!(sample.appearance);
-        if transform.rotation().is_some() {
-            payload["rotation"]["pose"] = json!(sample.rotation);
-        }
-    }
-    Ok(payload)
 }
 
 pub(crate) fn values(
-    model: &zipzi_core::state::DocumentState,
+    model: &DocumentState,
     id: &str,
     scope: &PropertyScope,
 ) -> Result<PropertyValues> {
-    let payload = inspector_payload(model, id, scope)?;
-    FIELDS
-        .iter()
-        .filter(|spec| {
-            (!spec.path.starts_with("rotation.") || payload.get("rotation").is_some())
-                && (!spec.path.starts_with("warp.") || payload.get("warp").is_some())
-                && (!spec.path.starts_with("warp_authoring.") || payload.get("warp").is_some())
-        })
-        .map(|spec| Ok((spec.key, spec.read(&payload)?)))
-        .collect()
+    let transform = model
+        .transform(id)
+        .ok_or_else(|| anyhow!("Deformer no longer exists"))?;
+    let sample = keyform(model, id, scope)?.map(|(binding, slot)| binding.track.sample(slot));
+    let appearance = sample
+        .as_ref()
+        .map_or(transform.appearance, |sample| sample.appearance);
+    let kind = match transform.kind() {
+        TransformKind::Warp => "warp",
+        TransformKind::Rotation => "rotation",
+    };
+    let mut values: PropertyValues = [
+        (NAME.key, V::Text(transform.name.clone())),
+        (RUNTIME_ID.key, V::Text(transform.runtime_id.clone())),
+        (ENABLED.key, V::Bool(transform.enabled)),
+        (KIND.key, V::Text(kind.into())),
+        (PART.key, V::Text(transform.part().into())),
+        (PARENT.key, V::Text(transform.parent().into())),
+        (
+            ORIGINAL_AUTO.key,
+            V::Bool(
+                transform
+                    .original_shape
+                    .as_ref()
+                    .is_none_or(|shape| shape.auto_update),
+            ),
+        ),
+        (OPACITY.key, V::Float(appearance.opacity)),
+        (MULTIPLY.key, V::Color(appearance.multiply)),
+        (SCREEN.key, V::Color(appearance.screen)),
+    ]
+    .into();
+    if let Some(warp) = transform.warp() {
+        let grid = controller_grid(transform);
+        let settings = transform
+            .warp_authoring
+            .as_ref()
+            .cloned()
+            .unwrap_or_default();
+        values.extend([
+            (COLUMNS.key, V::Integer(warp.columns.into())),
+            (ROWS.key, V::Integer(warp.rows.into())),
+            (QUAD.key, V::Bool(warp.quad)),
+            (BEZIER_COLUMNS.key, V::Integer(grid.columns.into())),
+            (BEZIER_ROWS.key, V::Integer(grid.rows.into())),
+            (AUTO_REFORM.key, V::Bool(settings.auto_reform)),
+            (
+                EDIT_MODE.key,
+                V::Text(edit_mode_name(settings.edit_mode).into()),
+            ),
+        ]);
+    }
+    if let Some(rotation) = transform.rotation() {
+        let pose = sample
+            .as_ref()
+            .map_or(rotation.pose, |sample| sample.rotation);
+        let length = model
+            .editor_state()
+            .rotation_bone_lengths
+            .get(id)
+            .copied()
+            .unwrap_or(crate::deformer::ROTATION_BONE_LENGTH);
+        values.extend([
+            (ORIGIN_X.key, V::Double(pose.origin.x)),
+            (ORIGIN_Y.key, V::Double(pose.origin.y)),
+            (ANGLE.key, V::Float(pose.angle)),
+            (SCALE.key, V::Float(pose.scale)),
+            (BONE_LENGTH.key, V::Float(length)),
+            (REFLECT_X.key, V::Bool(pose.reflect_x)),
+            (REFLECT_Y.key, V::Bool(pose.reflect_y)),
+            (BASE_ANGLE.key, V::Float(rotation.base_angle)),
+        ]);
+    }
+    Ok(values)
 }
 
-/// Merge inspector fields into the captured shape; geometry and other shapes
-/// are retained by the SDK's typed replacement operations.
-pub(crate) fn apply(
-    edit: &mut zipzi_sdk::Commands<'_>,
-    id: &str,
-    patch: &super::PropertyPatch,
-    payload: &Value,
-) -> Result<()> {
-    if patch.changes.contains_key(&BONE_LENGTH.key) {
+pub(crate) enum Edit {
+    DisplayLength(f32),
+    Label(String),
+    Content(SceneContentEdit),
+    Fields(Fields),
+}
+
+#[derive(Default)]
+pub(crate) struct Fields {
+    name: Option<String>,
+    runtime_id: Option<String>,
+    enabled: Option<bool>,
+    base_angle: Option<f32>,
+    appearance: Option<Appearance>,
+    pose: Option<RotationPose>,
+    keyform: Option<(String, SceneKeyform)>,
+}
+
+pub(crate) fn plan(model: &DocumentState, id: &str, patch: &super::PropertyPatch) -> Result<Edit> {
+    let changes = &patch.changes;
+    if let Some(V::Float(length)) = changes.get(&BONE_LENGTH.key) {
         ensure!(
-            patch.changes.len() == 1,
+            changes.len() == 1,
             "Bone display length must be edited independently"
         );
-        ensure!(
-            edit.read_document()?
-                .transform(id)
-                .is_some_and(|t| t.rotation().is_some()),
-            "Select a Rotation"
-        );
-        let length: f32 = serde_json::from_value(payload["rotation"]["bone_length"].clone())?;
-        ensure!(
-            length.is_finite() && length > 0.,
-            "Bone length must be finite and positive"
-        );
-        let mut state = edit.read_document()?.editor_state().clone();
-        state.rotation_bone_lengths.insert(id.to_owned(), length);
-        edit.replace_editor_state(state)?;
-        return Ok(());
+        return Ok(Edit::DisplayLength(*length));
     }
-    if patch.changes.contains_key(&ORIGINAL_AUTO.key) {
+    if let Some(V::Bool(enabled)) = changes.get(&ORIGINAL_AUTO.key) {
         ensure!(
-            patch.changes.len() == 1,
+            changes.len() == 1,
             "Original shape policy must be edited independently"
         );
-        edit.edit_scene_content(
-            zipzi_contract::document::SceneContentEdit::DeformerOriginal {
-                transform_id: id.into(),
-                target: zipzi_contract::document::ShapeTarget::Base,
-                action: zipzi_core::DeformerOriginalAction::AutoUpdate {
-                    enabled: payload["original_shape"]["auto_update"].as_bool().unwrap(),
-                },
-                context: Default::default(),
-            },
-            Default::default(),
-            &Default::default(),
-        )?;
-        return Ok(());
+        return Ok(Edit::Content(SceneContentEdit::DeformerOriginal {
+            transform_id: id.into(),
+            target: zipzi_contract::document::ShapeTarget::Base,
+            action: zipzi_core::DeformerOriginalAction::AutoUpdate { enabled: *enabled },
+            context: Default::default(),
+        }));
     }
+    if changes.len() == 1
+        && let Some(V::Text(name)) = changes.get(&NAME.key)
+    {
+        return Ok(Edit::Label(name.clone()));
+    }
+    let transform = model
+        .transform(id)
+        .ok_or_else(|| anyhow!("Deformer no longer exists"))?;
     let authoring = [
         BEZIER_COLUMNS.key,
         BEZIER_ROWS.key,
         AUTO_REFORM.key,
         EDIT_MODE.key,
     ];
-    if patch.changes.keys().any(|key| authoring.contains(key)) {
+    if changes.keys().any(|key| authoring.contains(key)) {
         ensure!(
-            patch.changes.keys().all(|key| authoring.contains(key)),
+            changes.keys().all(|key| authoring.contains(key)),
             "Warp editing settings must be independent"
         );
-        let mut settings: zipzi_core::WarpAuthoringSettings =
-            serde_json::from_value(payload["warp_authoring"].clone())?;
-        if patch
-            .changes
-            .keys()
-            .any(|key| [BEZIER_COLUMNS.key, BEZIER_ROWS.key].contains(key))
-        {
-            settings.bezier_grid = Some(zipzi_core::WarpBezierGrid {
-                rows: payload["warp"]["bezier_rows"].as_u64().unwrap() as u32,
-                columns: payload["warp"]["bezier_columns"].as_u64().unwrap() as u32,
-            });
+        let mut settings = transform.warp_authoring.clone().unwrap_or_default();
+        let mut grid = controller_grid(transform);
+        if let Some(V::Integer(rows)) = changes.get(&BEZIER_ROWS.key) {
+            grid.rows = u32::try_from(*rows)?;
+            settings.bezier_grid = Some(grid);
         }
-        return Ok(edit
-            .edit_scene_content(
-                zipzi_contract::document::SceneContentEdit::WarpAuthoring {
-                    transform_id: id.into(),
-                    settings,
-                },
-                Default::default(),
-                &Default::default(),
-            )
-            .map(|_| ())?);
+        if let Some(V::Integer(columns)) = changes.get(&BEZIER_COLUMNS.key) {
+            grid.columns = u32::try_from(*columns)?;
+            settings.bezier_grid = Some(grid);
+        }
+        if let Some(V::Bool(auto_reform)) = changes.get(&AUTO_REFORM.key) {
+            settings.auto_reform = *auto_reform;
+        }
+        if let Some(V::Text(mode)) = changes.get(&EDIT_MODE.key) {
+            settings.edit_mode = match mode.as_str() {
+                "local" => WarpBezierEditMode::Local,
+                "smooth_local" => WarpBezierEditMode::SmoothLocal,
+                "smooth_global" => WarpBezierEditMode::SmoothGlobal,
+                "preserve_structure" => WarpBezierEditMode::PreserveStructure,
+                _ => bail!("Unknown Warp editing mode: {mode}"),
+            };
+        }
+        return Ok(Edit::Content(SceneContentEdit::WarpAuthoring {
+            transform_id: id.into(),
+            settings,
+        }));
     }
-    if patch
-        .changes
-        .keys()
-        .any(|key| [COLUMNS.key, ROWS.key, QUAD.key].contains(key))
-    {
+    let grid = [COLUMNS.key, ROWS.key, QUAD.key];
+    if changes.keys().any(|key| grid.contains(key)) {
         ensure!(
-            patch
-                .changes
-                .keys()
-                .all(|key| [COLUMNS.key, ROWS.key, QUAD.key].contains(key)),
+            changes.keys().all(|key| grid.contains(key)),
             "Warp grid changes must be independent"
         );
-        return Ok(edit
-            .edit_scene_content(
-                zipzi_contract::document::SceneContentEdit::ResizeWarp {
-                    transform_id: id.into(),
-                    rows: payload["warp"]["rows"].as_u64().unwrap() as u32,
-                    columns: payload["warp"]["columns"].as_u64().unwrap() as u32,
-                    quad: payload["warp"]["quad"].as_bool().unwrap(),
+        let warp = transform
+            .warp()
+            .ok_or_else(|| anyhow!("Not a Warp deformer"))?;
+        let rows = match changes.get(&ROWS.key) {
+            Some(V::Integer(rows)) => u32::try_from(*rows)?,
+            _ => warp.rows,
+        };
+        let columns = match changes.get(&COLUMNS.key) {
+            Some(V::Integer(columns)) => u32::try_from(*columns)?,
+            _ => warp.columns,
+        };
+        let quad = match changes.get(&QUAD.key) {
+            Some(V::Bool(quad)) => *quad,
+            _ => warp.quad,
+        };
+        return Ok(Edit::Content(SceneContentEdit::ResizeWarp {
+            transform_id: id.into(),
+            rows,
+            columns,
+            quad,
+        }));
+    }
+
+    let shape = if changes
+        .keys()
+        .any(|key| super::property_spec(*key).is_some_and(|spec| spec.keyframed))
+    {
+        keyform_for_edit(model, id, &patch.scope)?
+    } else {
+        None
+    };
+    let sample = shape.map(|(binding, slot)| binding.track.sample(slot));
+    let mut appearance = sample
+        .as_ref()
+        .map_or(transform.appearance, |sample| sample.appearance);
+    let mut pose = sample
+        .as_ref()
+        .map(|sample| sample.rotation)
+        .or_else(|| transform.rotation().map(|rotation| rotation.pose))
+        .unwrap_or_default();
+    let mut fields = Fields::default();
+    let mut appearance_changed = false;
+    let mut pose_changed = false;
+    for (&key, value) in changes {
+        match value {
+            V::Text(name) if key == NAME.key => fields.name = Some(name.clone()),
+            V::Text(id) if key == RUNTIME_ID.key => fields.runtime_id = Some(id.clone()),
+            V::Bool(enabled) if key == ENABLED.key => fields.enabled = Some(*enabled),
+            V::Float(angle) if key == BASE_ANGLE.key => fields.base_angle = Some(*angle),
+            V::Text(_) if key == PART.key => {} // Organization applies its own candidate.
+            V::Float(value) if key == OPACITY.key => {
+                appearance.opacity = *value;
+                appearance_changed = true;
+            }
+            V::Color(value) if key == MULTIPLY.key => {
+                appearance.multiply = *value;
+                appearance_changed = true;
+            }
+            V::Color(value) if key == SCREEN.key => {
+                appearance.screen = *value;
+                appearance_changed = true;
+            }
+            V::Double(value) if key == ORIGIN_X.key => {
+                pose.origin.x = *value;
+                pose_changed = true;
+            }
+            V::Double(value) if key == ORIGIN_Y.key => {
+                pose.origin.y = *value;
+                pose_changed = true;
+            }
+            V::Float(value) if key == ANGLE.key => {
+                pose.angle = *value;
+                pose_changed = true;
+            }
+            V::Float(value) if key == SCALE.key => {
+                ensure!(*value > 0., "Rotation scale must be positive");
+                pose.scale = *value;
+                pose_changed = true;
+            }
+            V::Bool(value) if key == REFLECT_X.key => {
+                pose.reflect_x = *value;
+                pose_changed = true;
+            }
+            V::Bool(value) if key == REFLECT_Y.key => {
+                pose.reflect_y = *value;
+                pose_changed = true;
+            }
+            _ => bail!("Unsupported deformer property: {}", key.name()),
+        }
+    }
+    if let Some((binding, slot)) = shape {
+        let form = match &binding.track {
+            SceneTrack::Warp { keyforms, .. } => {
+                let mut form = keyforms[slot].clone();
+                form.appearance = appearance;
+                SceneKeyform::Warp(form)
+            }
+            SceneTrack::Rotation { keyforms, .. } => {
+                let mut form = keyforms[slot].clone();
+                form.appearance = appearance;
+                form.rotation = pose;
+                SceneKeyform::Rotation(form)
+            }
+            _ => bail!("Not a deformer binding"),
+        };
+        fields.keyform = Some((binding.id.clone(), form));
+    } else {
+        fields.appearance = appearance_changed.then_some(appearance);
+        fields.pose = pose_changed.then_some(pose);
+    }
+    Ok(Edit::Fields(fields))
+}
+
+pub(crate) fn apply(edit: &mut zipzi_sdk::Commands<'_>, id: &str, plan: Edit) -> Result<()> {
+    match plan {
+        Edit::DisplayLength(length) => {
+            let mut state = edit.read_document()?.editor_state().clone();
+            state.rotation_bone_lengths.insert(id.into(), length);
+            edit.replace_editor_state(state)?;
+        }
+        Edit::Label(name) => {
+            let expected = edit
+                .read_document()?
+                .scene_field(id, SceneField::Label)
+                .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
+            edit.edit_scene(
+                SceneEdit::Patch {
+                    id: id.into(),
+                    expected,
+                    value: SceneFieldValue::Label(name),
+                    clear_glue_pairs: false,
                 },
                 Default::default(),
                 &Default::default(),
-            )
-            .map(|_| ())?);
-    }
-    let model = edit.read_document()?;
-    let original = model
-        .transform(id)
-        .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
-    let mut next = original.clone();
-    next.name = serde_json::from_value(payload["name"].clone())?;
-    next.runtime_id = serde_json::from_value(payload["runtime_id"].clone())?;
-    next.enabled = serde_json::from_value(payload["enabled"].clone())?;
-    if let Some(rotation) = next.rotation_mut() {
-        rotation.base_angle = serde_json::from_value(payload["rotation"]["base_angle"].clone())?;
-    }
-    let appearance_changed = [OPACITY, MULTIPLY, SCREEN]
-        .iter()
-        .any(|s| patch.changes.contains_key(&s.key));
-    let pose_changed = [ORIGIN_X, ORIGIN_Y, ANGLE, SCALE, REFLECT_X, REFLECT_Y]
-        .iter()
-        .any(|s| patch.changes.contains_key(&s.key));
-    if patch.changes.contains_key(&SCALE.key) {
-        ensure!(
-            payload["rotation"]["pose"]["scale"].as_f64().unwrap_or(0.) > 0.,
-            "Rotation scale must be positive"
-        );
-    }
-    let mut keyform = None;
-    if appearance_changed || pose_changed {
-        if let Some((binding, slot)) = keyform_for_edit(&model, id, &patch.scope)? {
-            use zipzi_core::{SceneKeyform, SceneTrack};
-            let form = match &binding.track {
-                SceneTrack::Warp { keyforms, .. } => {
-                    let mut form = keyforms[slot].clone();
-                    if appearance_changed {
-                        form.appearance = serde_json::from_value(payload["appearance"].clone())?;
-                    }
-                    SceneKeyform::Warp(form)
-                }
-                SceneTrack::Rotation { keyforms, .. } => {
-                    let mut form = keyforms[slot].clone();
-                    if appearance_changed {
-                        form.appearance = serde_json::from_value(payload["appearance"].clone())?;
-                    }
-                    if pose_changed {
-                        form.rotation =
-                            serde_json::from_value(payload["rotation"]["pose"].clone())?;
-                    }
-                    SceneKeyform::Rotation(form)
-                }
-                _ => anyhow::bail!("Not a deformer binding"),
-            };
-            keyform = Some((binding.id.clone(), form));
-        } else {
-            if appearance_changed {
-                next.appearance = serde_json::from_value(payload["appearance"].clone())?;
+            )?;
+        }
+        Edit::Content(intent) => {
+            edit.edit_scene_content(intent, Default::default(), &Default::default())?;
+        }
+        Edit::Fields(fields) => {
+            let model = edit.read_document()?;
+            let original = model
+                .transform(id)
+                .ok_or_else(|| anyhow!("Deformer no longer exists"))?;
+            let mut next = original.clone();
+            if let Some(name) = fields.name {
+                next.name = name;
             }
-            if pose_changed {
-                next.rotation_mut()
-                    .ok_or_else(|| anyhow::anyhow!("Not a Rotation deformer"))?
-                    .pose = serde_json::from_value(payload["rotation"]["pose"].clone())?;
+            if let Some(id) = fields.runtime_id {
+                next.runtime_id = id;
+            }
+            if let Some(enabled) = fields.enabled {
+                next.enabled = enabled;
+            }
+            if let Some(appearance) = fields.appearance {
+                next.appearance = appearance;
+            }
+            if let Some(rotation) = next.rotation_mut() {
+                if let Some(angle) = fields.base_angle {
+                    rotation.base_angle = angle;
+                }
+                if let Some(pose) = fields.pose {
+                    rotation.pose = pose;
+                }
+            }
+            if let Some((binding, form)) = fields.keyform {
+                edit.set_scene_keyform(&binding, form)?;
+            }
+            if &next != original {
+                edit.replace_transform(next)?;
             }
         }
-    }
-    let changed = next != *original;
-    if let Some((binding, form)) = keyform {
-        edit.set_scene_keyform(&binding, form)?;
-    }
-    if changed {
-        edit.replace_transform(next)?;
     }
     Ok(())
 }

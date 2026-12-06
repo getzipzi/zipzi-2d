@@ -267,12 +267,15 @@ fn deformer_rejects_interpolated_stale_and_wrong_type_fields_without_history() -
         warp.set_object_property(&object, fields::ANGLE.path, json!(30.))
             .is_err()
     );
-    let payload = crate::property::deformer::inspector_payload(
-        &warp.model(),
-        &object.id,
-        &PropertyScope::Object,
-    )?;
-    assert!(payload.get("points").is_none() && payload.get("data").is_none());
+    let values = warp.property_values(&object)?;
+    assert!(matches!(
+        values[&fields::ROWS.key],
+        PropertyValue::Integer(_)
+    ));
+    assert!(matches!(
+        values[&fields::COLUMNS.key],
+        PropertyValue::Integer(_)
+    ));
     Ok(())
 }
 

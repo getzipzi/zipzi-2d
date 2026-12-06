@@ -130,8 +130,14 @@ pub(crate) fn authoring_warp_positions(
     Ok(positions)
 }
 
-/// Shared scalar normalization for authoring converters; the caller validates finiteness.
-pub(crate) fn normalize_authoring_parameter(parameter: &crate::Parameter, value: f32) -> f32 {
+/// Normalize an authoring input for a document parameter using runtime clamp and repeat.
+/// Non-finite preview inputs use the parameter's default.
+pub fn normalize_authoring_parameter(parameter: &crate::Parameter, value: f32) -> f32 {
+    let value = if value.is_finite() {
+        value
+    } else {
+        parameter.default_value
+    };
     parameters::normalize(parameter, value).0
 }
 /// Complete a parameter pose with document defaults, using frame evaluation's

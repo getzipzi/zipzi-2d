@@ -192,8 +192,19 @@ impl Document {
                 pending.topology_changed |= pending.edit.candidate_document().motion_roots().len()
                     != self.session.document().motion_roots().len();
             }
-            (PropertyWrite::ScalarPatch, PropertyPayload::Object(payload)) => {
-                let scalar = Self::scalar_patch(&self.session.document(), object, patch, &payload)?;
+            (PropertyWrite::ScalarPatch, PropertyPayload::Part) => {
+                pending.edit.preview_properties_from_baseline(
+                    |commands| crate::property::part::apply(commands, &object.id, patch),
+                    &mut pending.preview,
+                    self.session.preview_values().clone(),
+                )?;
+            }
+            (PropertyWrite::ScalarPatch, payload) => {
+                let scalar = match payload {
+                    PropertyPayload::Scalar(patch) => patch,
+                    PropertyPayload::Object(payload) => Self::scalar_patch(object, &payload)?,
+                    _ => bail!("Property payload does not match its declared preview strategy"),
+                };
                 pending.edit.preview_property(
                     &scalar,
                     &mut pending.preview,
@@ -202,7 +213,11 @@ impl Document {
             }
             (
                 PropertyWrite::FromBaseline | PropertyWrite::BoneKeyformPose,
-                payload @ PropertyPayload::Object(_),
+                payload @ (PropertyPayload::Object(_)
+                | PropertyPayload::Bone(_)
+                | PropertyPayload::Deformer(_)
+                | PropertyPayload::Part
+                | PropertyPayload::Constraint(_)),
             ) => {
                 pending.edit.preview_properties_from_baseline(
                     |commands| Self::apply_properties(commands, object, patch, payload, None),
