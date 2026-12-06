@@ -21,6 +21,8 @@ pub struct DocumentView {
 pub(super) struct DocumentProjections {
     capture: AtomicU64,
     objects: Mutex<Option<IndexedObjects>>,
+    pub(super) parameter_keyforms: Mutex<projection::KeyformCoverage>,
+    pub(super) parameter_visuals: Mutex<projection::ParameterVisualCache>,
     pub(super) states: Mutex<Option<object_state::CachedObjectStates>>,
     pub(super) trees: Mutex<[Option<crate::tree::TreeProjection>; 3]>,
     #[cfg(test)]
@@ -67,6 +69,8 @@ impl DocumentProjections {
         Self {
             capture: AtomicU64::new(1),
             objects: Mutex::new(Some(IndexedObjects::new(0, &captured, index))),
+            parameter_keyforms: Mutex::default(),
+            parameter_visuals: Mutex::default(),
             states: Mutex::default(),
             trees: Mutex::default(),
             #[cfg(test)]

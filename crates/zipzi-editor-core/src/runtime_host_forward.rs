@@ -46,10 +46,6 @@ impl HostedSession {
     pub fn parameter(&self, id: &str) -> Option<Parameter> {
         self.document().parameter(id).cloned()
     }
-    pub fn parameter_ids(&self) -> Vec<String> {
-        self.document().parameter_order().to_vec()
-    }
-
     #[cfg(test)]
     pub fn read_snapshot(&self) -> Snapshot {
         self.read().snapshot().clone()

@@ -269,6 +269,7 @@ mod edits;
 mod glue;
 mod physics;
 mod projection;
+pub use projection::ParameterKeyformAvailability;
 mod properties;
 mod textures;
 mod transfer;

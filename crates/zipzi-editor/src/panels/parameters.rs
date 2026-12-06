@@ -507,77 +507,43 @@ impl ParametersPanel {
                 t!("parameter.keyform_unavailable").into_owned(),
             );
         };
+        use zipzi_editor_core::ParameterKeyformAvailability::*;
+        let availability =
+            document.parameter_keyform_availability(&parameter_id, row.parameter.value);
         let context = Some((document_id, parameter_id));
-        if row.visual.kind != zipzi_core::ParameterKind::Normal {
-            let mut unavailable =
-                KeyformToolbarState::unavailable(t!("parameter.keyform_normal_only").into_owned());
-            unavailable.context = context;
-            return unavailable;
+        if let Actions {
+            add_current,
+            delete_current,
+            add_endpoints,
+            add_three,
+            delete_all,
+        } = availability
+        {
+            return KeyformToolbarState {
+                context,
+                add_current_reason: (!add_current)
+                    .then(|| t!("parameter.keyform_add_exists").into_owned()),
+                delete_current_reason: (!delete_current)
+                    .then(|| t!("parameter.keyform_delete_missing").into_owned()),
+                add_endpoints_reason: (!add_endpoints)
+                    .then(|| t!("parameter.keyform_preset_exists").into_owned()),
+                add_three_reason: (!add_three)
+                    .then(|| t!("parameter.keyform_preset_exists").into_owned()),
+                delete_all_reason: (!delete_all)
+                    .then(|| t!("parameter.keyform_delete_all_missing").into_owned()),
+            };
         }
-        let targets: Vec<_> = document
-            .context()
-            .selections
-            .iter()
-            .filter(|target| {
-                matches!(
-                    target.kind,
-                    zipzi_editor_core::ObjectKind::Mesh
-                        | zipzi_editor_core::ObjectKind::Deformer
-                        | zipzi_editor_core::ObjectKind::Part
-                        | zipzi_editor_core::ObjectKind::Bone
-                )
-            })
-            .cloned()
-            .collect();
-        if targets.is_empty() {
-            let mut unavailable = KeyformToolbarState::unavailable(
-                t!("parameter.keyform_select_target").into_owned(),
-            );
-            unavailable.context = context;
-            return unavailable;
-        }
-        let value = row.parameter.value;
-        let target_axis = |target: &zipzi_editor_core::ObjectRef| {
-            document.ordinary_binding(target).and_then(|binding| {
-                binding
-                    .axes
-                    .into_iter()
-                    .find(|axis| axis.parameter_id == row.parameter.id)
-            })
-        };
-        let target_has_key = |target: &zipzi_editor_core::ObjectRef, value: f32| {
-            target_axis(target).is_some_and(|axis| axis.keys.contains(&value))
-        };
-        let covered_targets = targets
-            .iter()
-            .filter(|target| target_has_key(target, value))
-            .count();
-        let endpoints = [row.parameter.minimum, row.parameter.maximum];
-        let midpoint = row.parameter.minimum + (row.parameter.maximum - row.parameter.minimum) / 2.;
-        let all_have_endpoints = targets
-            .iter()
-            .all(|target| endpoints.iter().all(|&value| target_has_key(target, value)));
-        let all_have_three = targets.iter().all(|target| {
-            endpoints
-                .iter()
-                .copied()
-                .chain(std::iter::once(midpoint))
-                .all(|value| target_has_key(target, value))
-        });
-        let any_keyforms = targets.iter().any(|target| target_axis(target).is_some());
-        KeyformToolbarState {
-            context,
-            add_current_reason: (covered_targets == targets.len())
-                .then(|| t!("parameter.keyform_add_exists").into_owned()),
-            delete_current_reason: (covered_targets == 0)
-                .then(|| t!("parameter.keyform_delete_missing").into_owned()),
-            add_endpoints_reason: all_have_endpoints
-                .then(|| t!("parameter.keyform_preset_exists").into_owned()),
-            add_three_reason: all_have_three
-                .then(|| t!("parameter.keyform_preset_exists").into_owned()),
-            delete_all_reason: (!any_keyforms)
-                .then(|| t!("parameter.keyform_delete_all_missing").into_owned()),
-        }
+        let mut unavailable = KeyformToolbarState::unavailable(
+            match availability {
+                SelectParameter => t!("parameter.keyform_select_parameter"),
+                NormalOnly => t!("parameter.keyform_normal_only"),
+                SelectTarget => t!("parameter.keyform_select_target"),
+                Actions { .. } => unreachable!(),
+            }
+            .into_owned(),
+        );
+        unavailable.context = context;
+        unavailable
     }
 
     fn link_toolbar_button(

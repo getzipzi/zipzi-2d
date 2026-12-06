@@ -101,7 +101,7 @@ impl ParametersPanel {
             || self.visual_selection != selection;
         let visuals = visuals_changed.then(|| {
             let editor = &owner.read(cx).editor;
-            editor.document().map_or_else(HashMap::new, |doc| {
+            editor.document().map_or_else(Arc::default, |doc| {
                 if self.animation {
                     let targets = editor
                         .workspace_selection()

@@ -463,6 +463,7 @@ pub struct ObservationError {
     pub asset_id: Option<String>,
 }
 
+#[cfg(feature = "gpu")]
 impl ObservationError {
     fn from_sdk_status(status: zipzi_sdk::Status) -> Self {
         Self {

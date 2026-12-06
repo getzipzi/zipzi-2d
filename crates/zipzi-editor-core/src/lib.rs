@@ -57,13 +57,13 @@ pub use document::{
     PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
     PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterCreateError,
     ParameterDraft, ParameterExportDiagnostic, ParameterGroupDraft, ParameterGroupOption,
-    ParameterGroupValue, ParameterKey, ParameterKeyformAction, ParameterManagementError,
-    ParameterValidationError, ParameterValue, ParameterVisual, PhysicsAuthoringCapabilities,
-    PhysicsChannelAction, PoseAuthoringCapabilities, ReferenceAuthoringCapabilities,
-    ResourceAuthoringCapabilities, SceneAuthoringCapabilities, SceneContentAuthoringCapabilities,
-    SceneObjectCreationPlan, SceneObjectType, SkeletalConstraintPlan, TextureInfo,
-    TreeDeletionCancellation, TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask,
-    WarpGridPreviewMetrics,
+    ParameterGroupValue, ParameterKey, ParameterKeyformAction, ParameterKeyformAvailability,
+    ParameterManagementError, ParameterValidationError, ParameterValue, ParameterVisual,
+    PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
+    ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
+    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
+    SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
+    TreeDeletionPlan, TreeDeletionTask, WarpGridPreviewMetrics,
 };
 pub use document::{OrganizationDestination, ParameterDestination, ReorderPosition};
 pub use editor::{CloseDisposition, EditorCommand, EditorPreview, LoadRequest};

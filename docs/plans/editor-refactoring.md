@@ -182,6 +182,8 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 参数列表以共享切片持有布局，只为 `uniform_list` 请求的范围组装参数行和组标题。已删除停用的绑定摘要。59 项参数相关 Headless UI 测试通过，包含 128 行滚动回归。控件仍随模型同步创建，可见区按需创建由下一批处理。
 
+参数键标记与 Keyform 工具栏可用性已由 Core 的快照缓存提供。参数预览值变化时复用键布局和目标覆盖信息，工具栏仍按当前值更新。
+
 `uniform_list` 按屏幕范围绘制行，但首次同步一个文档时，`sync_with_editor` 遍历全部参数，`create_row` 为每个参数创建 `SliderState`、`InputState`、`SlideNumberInput`（内部再建 `FocusHandle` + 4 订阅）和 `ParameterRowView`，并持有 3 份面板事件订阅（120 参数即约 **480 个实体、1,100 个订阅**）。同时每行都订阅 `self.sorting`（[sync.rs](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L273)），排序悬停广播全部 N 行；每次 `render()` 为全量可见行重新组装 `Vec<ParameterListEntry>`（[parameters.rs](../../crates/zipzi-editor/src/panels/parameters.rs#L872)）；Animation 模式下 [sync.rs](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L176) 在 `render()` 中遍历全部 N 行；Core 侧 [projection.rs](../../crates/zipzi-editor-core/src/document/projection.rs#L303) 的 `parameter_visuals_for_targets` 每次无缓存全量扫描全部绑定；[parameters.rs](../../crates/zipzi-editor/src/panels/parameters.rs#L48) 还保留了永久关闭的 `SHOW_BINDING_SUMMARY`（`summary.rs` 145 行）。[整表同步与控件创建](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L130) · [拖拽与联动](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L151) · [128 行滚动用例](../../crates/zipzi-editor/headless_tests/parameters.rs#L1054)
 
 **改造步骤。**
