@@ -810,17 +810,16 @@ impl TimelineEdit {
 impl DocumentSession {
     pub(crate) fn cancel_timeline_edit(&mut self) {
         if let Some(edit) = self.animation.timeline.edit.take() {
-            let same_base = edit.base_version == self.document.session.version();
+            let published = self.document.committed_view();
+            let same_base =
+                published.source() == zipzi_sdk::QuerySource::Published(edit.base_version);
             if let Some(state) = self.animation.timeline.current_mut() {
                 if same_base && state.projection.clip_id == edit.original_projection.clip_id {
                     state.projection = edit.original_projection;
-                    state.record_published_input(
-                        self.document.model_generation(),
-                        &self.document.committed_model(),
-                    );
+                    state.record_published_input(published.model());
                     state.refresh_visible();
                 } else {
-                    state.generation = None;
+                    state.timeline_input_id = None;
                 }
             }
             self.animation.playback.set_candidate(None);
@@ -847,7 +846,7 @@ impl DocumentSession {
                             && published.motion(clip_id) == Some(&edit.original_candidate) =>
                     {
                         state.projection = edit.original_projection.clone();
-                        state.record_published_input(self.document.model_generation(), &published);
+                        state.record_published_input(&published);
                         state.refresh_visible();
                     }
                     Ok(receipt)
@@ -868,9 +867,9 @@ impl DocumentSession {
                                     && write.id == *clip_id
                             }) =>
                     {
-                        state.record_published_input(self.document.model_generation(), &published);
+                        state.record_published_input(&published);
                     }
-                    _ => state.generation = None,
+                    _ => state.timeline_input_id = None,
                 }
             }
             self.reconcile_animation();
@@ -1272,11 +1271,6 @@ impl Editor {
             edit.first_command = Some(command.clone());
         }
         if candidate != edit.candidate {
-            let source = Arc::new(AnimationSource {
-                snapshot: edit.source.snapshot.clone(),
-                textures: edit.source.textures.clone(),
-                candidate: Some(Arc::new(snapshot)),
-            });
             let fixed_key_layout = match command {
                 TimelineCommand::WriteValue { .. }
                 | TimelineCommand::WriteSelection(_)
@@ -1293,7 +1287,14 @@ impl Editor {
                 .flatten();
             let projection = Arc::new(match incremental {
                 Some(projection) => projection,
-                None => TimelineProjection::from_clip(&session.document, &candidate)?,
+                None => {
+                    let view = session.document.view_of_motion_edit(
+                        &edit.source.snapshot,
+                        &snapshot,
+                        &clip_id,
+                    );
+                    TimelineProjection::from_clip(&view, &candidate)
+                }
             });
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
             let may_insert = matches!(
@@ -1321,7 +1322,11 @@ impl Editor {
                 .animation
                 .playback
                 .set_candidate(Some(edit.identity));
-            session.animation.playback.frames.source = Some(source);
+            session.animation.playback.frames.source = Some(Arc::new(AnimationSource {
+                snapshot: edit.source.snapshot.clone(),
+                textures: edit.source.textures.clone(),
+                candidate: Some(Arc::new(snapshot)),
+            }));
             let state = session.animation.timeline.current_mut().unwrap();
             state.projection = projection;
             // Value changes do not change filtering, hierarchy or selection.

@@ -112,7 +112,6 @@ impl Timeline {
 
     pub fn new(owner: WeakEntity<EditorView>, window: &mut Window, cx: &mut App) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
-            let upgraded = owner.upgrade().unwrap();
             cx.on_release(|this: &mut Self, cx| {
                 let panel = this.id;
                 let owner = this.owner.clone();

@@ -260,6 +260,12 @@ fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppCont
         .unwrap();
         verify(cx, name, value);
     }
+    crate::test_fixture::publish_host(&runtime, client, session, "Rename only", |edit| {
+        edit.rename(zipzi_sdk::NameTarget::Mesh(&mesh), "Final mesh name".into())
+    })
+    .unwrap();
+    cx.run_until_parked();
+    verify(cx, "Final mesh name", revised_value);
 }
 
 #[gpui_kit::test]

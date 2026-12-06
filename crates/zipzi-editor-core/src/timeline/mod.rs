@@ -248,19 +248,13 @@ pub(crate) struct TimelineClipState {
     pub view: TimelineViewState,
     pub projection: Arc<TimelineProjection>,
     pub visible: Arc<[TimelineRow]>,
-    generation: Option<u64>,
-    timeline_input_id: zipzi_core::state::ContentId,
+    timeline_input_id: Option<zipzi_core::state::ContentId>,
     clip: Arc<zipzi_core::document::MotionClip>,
     unkeyed_object: Option<(crate::ObjectRef, String)>,
 }
 impl TimelineClipState {
-    fn record_published_input(
-        &mut self,
-        generation: u64,
-        model: &zipzi_core::state::DocumentState,
-    ) {
-        self.generation = Some(generation);
-        self.timeline_input_id = model.timeline_input_id();
+    fn record_published_input(&mut self, model: &zipzi_core::state::DocumentState) {
+        self.timeline_input_id = Some(model.timeline_input_id());
         self.clip = model
             .motion_handle(&self.projection.clip_id)
             .expect("published active clip");
@@ -481,7 +475,8 @@ pub(crate) struct TimelineSession {
 impl TimelineSession {
     pub fn reconcile(&mut self, document: &crate::Document, active: Option<&str>) {
         // Shortening a duration candidate must not discard the current loop range.
-        let committed = document.committed_model();
+        let committed_view = document.committed_view();
+        let committed = committed_view.model();
         self.clips.retain(|id, state| {
             let Some(clip) = committed.motion(id) else {
                 return false;
@@ -505,14 +500,12 @@ impl TimelineSession {
         let Some(id) = &self.active else {
             return;
         };
-        let generation = document.model_generation();
         let clip = committed
             .motion_handle(id)
             .expect("active clip was checked");
-        let timeline_input_id = committed.timeline_input_id();
+        let timeline_input_id = Some(committed.timeline_input_id());
         let state = self.clips.entry(id.clone()).or_insert_with(|| {
-            let projection =
-                Arc::new(TimelineProjection::new(document, id).expect("valid active clip"));
+            let projection = Arc::new(TimelineProjection::from_clip(&committed_view, &clip));
             let view = TimelineViewState {
                 time_range: (0., projection.display_end),
                 ..Default::default()
@@ -522,23 +515,16 @@ impl TimelineSession {
                 view,
                 projection,
                 visible,
-                generation: Some(generation),
                 timeline_input_id,
                 clip: clip.clone(),
                 unkeyed_object: None,
             }
         });
-        if state.generation.is_some()
-            && state.timeline_input_id == timeline_input_id
-            && Arc::ptr_eq(&state.clip, &clip)
-        {
-            state.generation = Some(generation);
-        } else {
-            state.projection =
-                Arc::new(TimelineProjection::new(document, id).expect("valid active clip"));
-            state.record_published_input(generation, &committed);
+        if state.timeline_input_id != timeline_input_id || !Arc::ptr_eq(&state.clip, &clip) {
+            state.projection = Arc::new(TimelineProjection::from_clip(&committed_view, &clip));
+            state.record_published_input(committed);
             if let Some((object, name)) = &mut state.unkeyed_object {
-                let index = document.object_index();
+                let index = committed_view.object_index();
                 if index.get(object).is_some() {
                     *name = index.name(object).to_owned();
                 } else {

@@ -123,9 +123,23 @@ impl DocumentEffect {
                     effect.insert(Change::Pose, id);
                 }
                 Record::Motion | Record::Expression => effect.insert(Change::MotionChannels, id),
-                Record::Asset | Record::DrawingGroup | Record::Offscreen => {
-                    effect.insert(Change::Appearance, id)
+                Record::Asset | Record::Offscreen => {
+                    let renamed = match write.domain {
+                        Record::Asset => before
+                            .asset(&write.id)
+                            .zip(after.asset(&write.id))
+                            .is_some_and(|(old, new)| old.name != new.name),
+                        _ => before
+                            .offscreen(&write.id)
+                            .zip(after.offscreen(&write.id))
+                            .is_some_and(|(old, new)| old.name != new.name),
+                    };
+                    if renamed {
+                        effect.insert(Change::Names, id);
+                    }
+                    effect.insert(Change::Appearance, id);
                 }
+                Record::DrawingGroup => effect.insert(Change::Appearance, id),
                 Record::Part
                 | Record::Transform
                 | Record::Bone

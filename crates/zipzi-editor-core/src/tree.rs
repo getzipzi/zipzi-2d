@@ -80,6 +80,22 @@ impl TreeNode {
 }
 
 impl TreeNode {
+    pub fn bone_icon_in<'a>(&self, model: &'a zipzi_core::state::DocumentState) -> Option<&'a str> {
+        let record = model.bone_record(&self.id)?;
+        Some(
+            record
+                .display
+                .as_ref()
+                .map(|d| d.icon.as_str())
+                .filter(|icon| !icon.is_empty())
+                .unwrap_or(if record.bone.length == 0. {
+                    "cross"
+                } else {
+                    "bone"
+                }),
+        )
+    }
+
     /// Read presentation from the current document while retaining the tree layout.
     pub fn display_color_and_opacity(
         &self,

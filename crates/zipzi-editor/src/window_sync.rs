@@ -62,7 +62,7 @@ impl EditorView {
                         // Runtime can lend a session to a worker before its UI task
                         // wakes. Synchronize only after a published change signal.
                         let changed = if runtime {
-                            match view.editor.sync_runtime() {
+                            match view.sync_runtime_documents(window, cx) {
                                 Ok(true) => {
                                     view.redraw(cx);
                                     true

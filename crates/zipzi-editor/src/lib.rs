@@ -179,7 +179,7 @@ impl EditorView {
                     .update(cx, |_, window, cx| {
                         this.update(cx, |this, cx| {
                             let io_changed = this.reconcile_project_io(window, cx);
-                            match this.editor.sync_runtime() {
+                            match this.sync_runtime_documents(window, cx) {
                                 Ok(changed) if changed || io_changed => {
                                     this.redraw(cx);
                                     this.wake_project_queue();
@@ -348,7 +348,7 @@ impl EditorView {
         self.invalidate_panels(invalidation::ScopedChange::MotionCandidate, cx);
     }
 
-    fn notify_animation(&self, cx: &mut Context<Self>) {
+    fn notify_animation(&mut self, cx: &mut Context<Self>) {
         use zipzi_editor_core::{AnimationPreviewMode, ObjectKind as K};
         self.notify_canvas(cx);
         // Existing controls already show the unpresented timeline candidate.
@@ -377,11 +377,13 @@ impl EditorView {
                         K::Parameter | K::Bone | K::Part | K::RigConstraint
                     ))
             });
+        let expressions = self.sync_expression_preview();
         self.invalidate_panels(
             invalidation::ScopedChange::AnimationFrame {
                 parameters: !editing_candidate,
                 timeline: !timeline_candidate,
                 inspector,
+                expressions,
             },
             cx,
         );

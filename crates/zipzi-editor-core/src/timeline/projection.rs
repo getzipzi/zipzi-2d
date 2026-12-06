@@ -376,15 +376,17 @@ impl TimelineBonePreview {
 
 impl TimelineProjection {
     pub fn new(document: &crate::Document, clip_id: &str) -> Result<Self> {
-        let clip = document
-            .motion_definition(clip_id)
+        let view = document.view();
+        let clip = view
+            .model()
+            .motion(clip_id)
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
-        Self::from_clip(document, &clip)
+        Ok(Self::from_clip(&view, clip))
     }
-    pub(crate) fn from_clip(document: &crate::Document, clip: &MotionClip) -> Result<Self> {
+    pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClip) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_full_projection");
-        let model = document.model();
+        let model = view.model();
         let mut result = Self {
             clip_id: clip.id.clone(),
             duration: f64::from(clip.duration),
@@ -397,7 +399,7 @@ impl TimelineProjection {
             tracks: TimelineTrackMap::default(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
-            bone_preview: TimelineBonePreview::new(&model, clip).map(Arc::new),
+            bone_preview: TimelineBonePreview::new(model, clip).map(Arc::new),
             object_summaries: Arc::default(),
         };
         // Preserve execution order within a channel while grouping targets once.
@@ -424,14 +426,17 @@ impl TimelineProjection {
                 _ => skeletal_rows.push(track),
             }
         }
-        let parameters = document.parameters();
-        for parameter in &parameters {
-            let runtime_id = model.parameter(&parameter.id).unwrap().runtime_id.clone();
+        for id in model.ordered_parameter_ids() {
+            let parameter = model.parameter(&id).expect("ordered parameter");
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::Parameter(parameter.id.clone()),
-                parameter.name.clone(),
-                runtime_id,
+                TimelineChannelId::Parameter(id),
+                if parameter.name.is_empty() {
+                    parameter.runtime_id.clone()
+                } else {
+                    parameter.name.clone()
+                },
+                parameter.runtime_id.clone(),
                 Some((parameter.minimum, parameter.maximum)),
                 parameter.default_value,
                 vec![],
@@ -504,16 +509,16 @@ impl TimelineProjection {
             }
         }
         for track in clip.display_tracks() {
-            result.append_curve_track(&model, track);
+            result.append_curve_track(model, track);
         }
         if model.rig().is_some() {
-            result.append_skeletal_tracks(&model, &bone_tracks, skeletal_rows);
+            result.append_skeletal_tracks(model, &bone_tracks, skeletal_rows);
         } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows
             .into_iter()
             .find(|t| matches!(t, MotionTrackView::DrawOrder(_)) && t.keys().len() != 0)
         {
             result.append_skeletal_track(
-                &model,
+                model,
                 None,
                 track.id(),
                 "Draw order".into(),
@@ -521,8 +526,8 @@ impl TimelineProjection {
                 track.keys().map(|k| (k.id, k.time, 0.)),
             );
         }
-        result.append_mesh_deforms(&model, clip, &mesh_deforms);
-        result.build_authored_rows(document);
+        result.append_mesh_deforms(model, clip, &mesh_deforms);
+        result.build_authored_rows(&view.object_index());
         if !result.events.is_empty() {
             Arc::make_mut(&mut result.rows).push(TimelineRow::group(
                 TimelineRowId::Events,
@@ -552,11 +557,10 @@ impl TimelineProjection {
                 })
                 .collect(),
         );
-        Ok(result)
+        result
     }
 
-    fn build_authored_rows(&mut self, document: &crate::Document) {
-        let index = document.object_index();
+    fn build_authored_rows(&mut self, index: &crate::ObjectIndex) {
         let mut groups: Vec<(TimelineRowId, String, Vec<TimelineChannelId>)> = Vec::new();
         let mut positions = HashMap::new();
         for channel in self

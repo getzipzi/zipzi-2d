@@ -120,7 +120,9 @@ pub(in crate::document) fn keeps_hierarchy_trees(
             RecordDomain::Slot => before
                 .slot(&record.id)
                 .zip(after.slot(&record.id))
-                .is_some_and(|(old, new)| old.setup_placeholder_id == new.setup_placeholder_id),
+                .is_some_and(|(old, new)| {
+                    old.name == new.name && old.setup_placeholder_id == new.setup_placeholder_id
+                }),
             RecordDomain::Binding => true,
             _ => false,
         })
@@ -276,6 +278,7 @@ pub(in crate::document) fn refresh_index(
                     .is_some_and(|(old, new)| {
                         old.part_id == new.part_id
                             && old.parent_id == new.parent_id
+                            && old.kind() == new.kind()
                             && index.set_presentation(
                                 &ObjectRef::new(ObjectKind::Deformer, id),
                                 &new.name,

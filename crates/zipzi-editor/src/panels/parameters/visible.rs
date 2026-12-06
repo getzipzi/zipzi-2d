@@ -77,6 +77,7 @@ impl ParametersPanel {
         let end = (start + count).min(viewport.row_count);
         let pending = viewport
             .pending
+            .map(|index| index.min(viewport.row_count.saturating_sub(1)))
             .filter(|index| !(start..end).contains(index));
         let forthcoming = pending.map_or(0..0, |index| {
             index.saturating_sub(count)..(index + count).min(viewport.row_count)

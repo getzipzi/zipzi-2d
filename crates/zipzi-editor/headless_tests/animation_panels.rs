@@ -447,6 +447,9 @@ fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mu
         assert!(window.try_find("animation-expression-feedback").is_none());
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PlayPause, window, cx);
+        });
+        window.render_frame(cx);
+        harness.view.update(cx, |view, cx| {
             view.editor.advance_animation_clock(0.5);
             let request = view.editor.animation_request().unwrap();
             let frame = AnimationEvaluator::default()

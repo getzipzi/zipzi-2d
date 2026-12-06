@@ -102,6 +102,10 @@ impl Document {
         self.view_of(self.sourced_model())
     }
 
+    pub(crate) fn committed_view(&self) -> DocumentView {
+        self.view_of(self.session.sourced_snapshot())
+    }
+
     pub fn object_details_json(&self, object: &ObjectRef) -> Option<serde_json::Value> {
         self.view().object_details_json(object)
     }

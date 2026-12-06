@@ -294,6 +294,26 @@ fn deleting_a_browsed_folder_reconciles_cursor_and_undo_does_not_revive_the_old_
 }
 
 #[gpui_kit::test]
+fn pending_scroll_past_the_new_parameter_count_prepares_the_last_row(cx: &mut TestAppContext) {
+    let (document, assets) = document_fixture::sample_document_with_parameters(80).unwrap();
+    let last = document.parameters().last().unwrap().id.clone();
+    let h = setup_with_document(cx, document, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        let panel = h.view.read(cx).dock.as_ref().unwrap().parameters.clone();
+        // A pending reveal keeps its old index when a filter or edit removes rows.
+        panel
+            .read(cx)
+            .sorting_scroll_handle()
+            .scroll_to_item(200, gpui_kit::ScrollStrategy::Center);
+        panel.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        assert!(window.find(format!("parameter-value-{last}")).visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn home_end_scroll_virtualized_rows_without_activating_them(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(80).unwrap();
     let parameters = document.parameters();

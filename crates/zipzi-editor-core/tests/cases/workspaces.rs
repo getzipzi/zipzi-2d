@@ -472,6 +472,7 @@ fn reopen_preserves_dirty_document_on_failure_and_installs_disk_version_on_succe
     let task = editor.prepare_reopen(id, &target)?;
     assert!(editor.is_busy());
     assert_eq!(editor.pending_io_count(), 1);
+    assert!(!editor.close_document(id, false)?);
     assert!(editor.finish_load(task.run()).is_err());
     assert!(!editor.is_busy());
     assert_eq!(editor.pending_io_count(), 0);
@@ -485,5 +486,9 @@ fn reopen_preserves_dirty_document_on_failure_and_installs_disk_version_on_succe
     assert_eq!(editor.documents().len(), 1);
     assert_eq!(editor.documents()[0].title.as_deref(), Some("角色"));
     assert!(!editor.document().unwrap().modified());
+    let task = editor.prepare_reopen(id, &target)?;
+    assert!(!editor.close_document(id, false)?);
+    editor.finish_load(task.run())?;
+    assert_eq!(editor.document_count(), 0);
     Ok(())
 }

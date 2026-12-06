@@ -825,7 +825,7 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
 }
 
 impl Render for ParametersPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameters_render");
         let disabled = self.rows_disabled;
         let row_count = self.visible_rows.len();

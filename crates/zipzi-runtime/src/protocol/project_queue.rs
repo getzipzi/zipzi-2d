@@ -14,6 +14,7 @@ pub struct ProjectOpenQueue {
 impl ProjectOpenQueue {
     /// Register a bounded wakeup channel. The receiver drains the queue separately.
     pub fn notify_on_enqueue(&mut self, sender: async_channel::Sender<()>) {
+        self.subscribers.retain(|previous| !previous.is_closed());
         if !self.paths.is_empty() {
             let _ = sender.try_send(());
         }
@@ -67,5 +68,28 @@ impl ProjectOpenQueue {
     }
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopening_windows_releases_idle_queue_subscriptions() {
+        let mut queue = ProjectOpenQueue::default();
+        let (host, host_wake) = async_channel::bounded(1);
+        queue.notify_on_enqueue(host);
+        for _ in 0..3 {
+            let (window, wake) = async_channel::bounded(1);
+            queue.notify_on_enqueue(window);
+            assert_eq!(queue.subscribers.len(), 2);
+            drop(wake);
+        }
+        queue
+            .enqueue(vec![std::env::temp_dir().join("project.zipzi")])
+            .unwrap();
+        assert!(host_wake.try_recv().is_ok());
+        assert_eq!(queue.subscribers.len(), 1);
     }
 }

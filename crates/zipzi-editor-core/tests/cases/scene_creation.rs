@@ -121,6 +121,67 @@ fn child_ids(tree: &[TreeNode], id: &str) -> Vec<String> {
 }
 
 #[test]
+fn tree_triangle_count_tracks_manual_mesh_previews() -> anyhow::Result<()> {
+    use zipzi_editor_core::HierarchyKind;
+    let (mut doc, _assets) = support::mixed_document()?;
+    let target = doc.manual_mesh_target()?;
+    let count = |view: &zipzi_editor_core::DocumentView| {
+        node(&view.structure_tree(HierarchyKind::Part), &target.object.id)
+            .unwrap()
+            .triangles
+            .unwrap()
+    };
+    let before = doc.view();
+    let original = count(&before);
+    doc.preview_manual_mesh(
+        &target,
+        zipzi_sdk::ManualMeshOperation::InsertVertex {
+            id: 200,
+            uv: zipzi_core::Vec2::new(0.3, 0.25),
+        },
+    )?;
+    let preview = doc.view();
+    let actual = preview
+        .model()
+        .mesh(&target.object.id)
+        .unwrap()
+        .triangles
+        .len();
+    assert_ne!(actual, original);
+    assert_eq!(count(&preview), actual);
+    assert_eq!(count(&before), original);
+    doc.cancel_manual_mesh_gesture();
+    assert_eq!(count(&doc.view()), original);
+    Ok(())
+}
+
+#[test]
+fn bone_tree_icon_follows_the_captured_document_through_history() -> anyhow::Result<()> {
+    use zipzi_editor_core::HierarchyKind;
+    let mut doc = Document::new_blank()?;
+    let bone = create(&mut doc, T::Bone, &[])?;
+    let icon = |view: &zipzi_editor_core::DocumentView| {
+        node(&view.structure_tree(HierarchyKind::Bone), &bone.id)
+            .unwrap()
+            .bone_icon
+            .clone()
+            .unwrap()
+    };
+    let before = doc.view();
+    let original = icon(&before);
+    doc.set_object_property(&bone, "display.icon", serde_json::json!("star"))?;
+    let changed = doc.view();
+    assert_eq!(icon(&changed), "star");
+    assert_eq!(icon(&before), original);
+    doc.undo()?;
+    assert_eq!(icon(&doc.view()), original);
+    assert_eq!(icon(&changed), "star");
+    doc.redo()?;
+    assert_eq!(icon(&doc.view()), "star");
+    Ok(())
+}
+
+#[test]
 fn newly_created_meshes_can_be_deleted_from_the_structure_trees() -> anyhow::Result<()> {
     use zipzi_editor_core::PaletteProjection as P;
     let mut doc = Document::new_blank()?;

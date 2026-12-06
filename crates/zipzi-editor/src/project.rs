@@ -161,6 +161,23 @@ impl EditorView {
             requests.retain_documents(self.editor.documents().into_iter().map(|d| d.id).collect());
         }
     }
+
+    pub(super) fn sync_runtime_documents(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<bool> {
+        let count = self.editor.document_count();
+        let active = self.editor.active_id();
+        let changed = self.editor.sync_runtime();
+        if self.editor.document_count() < count {
+            self.release_closed_preview_resources();
+            if self.editor.active_id() != active {
+                self.refresh_document(window, cx);
+            }
+        }
+        changed
+    }
     pub(super) fn activate_document(
         &mut self,
         id: DocumentId,
@@ -515,6 +532,7 @@ impl EditorView {
                     document,
                     path,
                     importing,
+                    active_before,
                     result,
                     ..
                 } => match result {
@@ -529,17 +547,22 @@ impl EditorView {
                             t!("project.opened")
                         };
                         self.set_status_message(message.into_owned(), cx);
-                        if let Some(path) = self
+                        if let Some(loaded) = self
                             .editor
                             .documents()
                             .into_iter()
                             .find(|loaded| loaded.id == *document)
-                            .and_then(|loaded| loaded.path)
                         {
-                            self.record_recent_file(path, cx);
+                            if let Some(path) = loaded.path {
+                                self.record_recent_file(path, cx);
+                            }
+                        } else {
+                            self.release_closed_preview_resources();
                         }
                         if self.editor.active_id() == Some(*document) {
                             window.focus(&self.focus, cx);
+                            self.refresh_document(window, cx);
+                        } else if *active_before == Some(*document) {
                             self.refresh_document(window, cx);
                         }
                     }

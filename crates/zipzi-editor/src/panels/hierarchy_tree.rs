@@ -130,6 +130,15 @@ impl TreeViewState {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum TreeRevision {
+    Frozen,
+    Live {
+        layout: zipzi_core::state::ContentId,
+        topology: zipzi_core::state::ContentId,
+    },
+}
+
 pub struct HierarchyTreePanel {
     kind: HierarchyKind,
     owner: WeakEntity<EditorView>,
@@ -144,7 +153,7 @@ pub struct HierarchyTreePanel {
     search_placeholder: String,
     _search_subscription: Subscription,
     document_id: Option<DocumentId>,
-    revision: Option<zipzi_core::state::ContentId>,
+    revision: Option<TreeRevision>,
     last_selection: Option<zipzi_editor_core::ObjectRef>,
     locate_target: Option<zipzi_editor_core::ObjectRef>,
     selection: selection::TreeSelection,
@@ -612,14 +621,11 @@ impl Render for HierarchyTreePanel {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
-        let (target, revision, selected, selections, disabled, thumbnails) = {
+        let (target, view, selected, selections, disabled, thumbnails) = {
             let state = owner.read(cx);
             (
                 state.editor.active_id(),
-                state
-                    .editor
-                    .document()
-                    .map(|document| document.evaluation_layout_id()),
+                state.editor.document().map(|document| document.view()),
                 state.editor.workspace_selection().last().cloned(),
                 if self.kind == HierarchyKind::Bone
                     && let Some(draft) = state.constraint_draft()
@@ -638,12 +644,21 @@ impl Render for HierarchyTreePanel {
                 state.mesh_thumbnails.clone(),
             )
         };
+        let revision = target.map(|_| match &view {
+            Some(view) => TreeRevision::Live {
+                layout: view.model().evaluation_layout_id(),
+                topology: view.model().canvas_topology_id(),
+            },
+            None => TreeRevision::Frozen,
+        });
         if self.revision != revision {
             self.revision = revision;
-            self.nodes = owner.read(cx).editor.structure_tree(self.kind);
-            if let Some(doc) = owner.read(cx).editor.document() {
-                self.selection.reconcile(&doc.object_index());
-            }
+            self.nodes = if let Some(view) = &view {
+                self.selection.reconcile(&view.object_index());
+                view.structure_tree(self.kind)
+            } else {
+                owner.read(cx).editor.structure_tree(self.kind)
+            };
             self.rows_dirty = true;
         }
         let locate = self.locate_target.take();
@@ -733,11 +748,7 @@ impl Render for HierarchyTreePanel {
         let filtered = self.view.filter.is_active();
         let row_list = rows::TreeRows {
             rows: rows.clone(),
-            model: owner
-                .read(cx)
-                .editor
-                .document()
-                .map(|doc| Rc::new(doc.skeletal_document())),
+            model: view.map(|view| Rc::new(view.model().clone())),
             document: target,
             selections,
             disabled,

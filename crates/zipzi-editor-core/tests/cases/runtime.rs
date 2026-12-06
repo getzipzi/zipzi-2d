@@ -749,6 +749,32 @@ fn r2_fast_external_save_still_requests_a_redraw_after_metadata_changes() -> any
     Ok(())
 }
 
+#[test]
+fn external_save_honors_a_pending_close_after_its_client_detaches() -> anyhow::Result<()> {
+    let mut editor = Editor::new()?;
+    let id = editor.active_id().unwrap();
+    let session = editor.document().unwrap().runtime_session_id();
+    let host = editor.runtime_host();
+    let client = host.write().register_client()?;
+    resize(&host, client, session, 150.);
+    let directory = tempfile::tempdir()?;
+    let job = request_save(
+        &host,
+        client,
+        session,
+        &directory.path().join("project.zipzi"),
+    )?;
+    assert!(editor.sync_runtime()?);
+    assert!(!editor.close_document(id, false)?);
+    let work = host.write().take_work(job)?;
+    host.write().complete(work.run()).unwrap();
+    host.write().release_job(client, job)?;
+    host.write().detach(client, session)?;
+    assert!(editor.sync_runtime()?);
+    assert_eq!(editor.document_count(), 0);
+    Ok(())
+}
+
 use zipzi_editor_core::{EditingContext, TimelineCommand};
 #[test]
 fn external_publication_invalidates_a_local_timeline_gesture() -> anyhow::Result<()> {
@@ -945,6 +971,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     host.write().attach(agent, session)?;
     let mesh = editor.document().unwrap().layers()[0].id.clone();
     let original_name = editor.document().unwrap().layers()[0].name.clone();
+    let asset = editor.document().unwrap().view().model().asset_order()[0].clone();
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
@@ -961,6 +988,10 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     let edit = host.write().begin_draft(agent, expected)?;
     let (edit, ()) = host.write().batch(agent, edit, |e| {
         e.rename(zipzi_sdk::NameTarget::Mesh(&mesh), "Agent draft".into())?;
+        e.rename(
+            zipzi_sdk::NameTarget::Asset(&asset),
+            "Renamed texture".into(),
+        )?;
         let mut clip = e.read_document()?.motion(&motion.clip_id).unwrap().clone();
         Arc::make_mut(&mut clip.tracks[0].segments)[0]
             .end_mut()
@@ -982,8 +1013,8 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     assert_eq!(
         effect
             .objects_changed(DocumentChange::Names)
-            .collect::<Vec<_>>(),
-        [mesh.as_str()]
+            .collect::<std::collections::BTreeSet<_>>(),
+        [mesh.as_str(), asset.as_str()].into_iter().collect()
     );
     assert_eq!(
         effect

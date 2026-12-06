@@ -133,7 +133,7 @@ impl TreeRows {
         let icon_color =
             display_color.unwrap_or_else(|| crate::theme::object_icon(node.kind, theme));
         let thumbnail_color = thumbnail.is_some().then_some(display_color).flatten();
-        let icon = row_icon(node, thumbnail, icon_color, window);
+        let icon = row_icon(node, self.model.as_deref(), thumbnail, icon_color, window);
         let (label, highlights) = row_label(node, query);
 
         div()
@@ -513,6 +513,7 @@ pub(super) fn widest_row(
 
 fn row_icon(
     node: &TreeNode,
+    model: Option<&zipzi_core::state::DocumentState>,
     thumbnail: Option<Arc<RenderImage>>,
     icon_color: Hsla,
     window: &Window,
@@ -520,7 +521,10 @@ fn row_icon(
     if let Some(image) = thumbnail {
         img(image).size_full().into_any_element()
     } else if node.kind == TreeNodeKind::Skeletal(zipzi_editor_core::ObjectKind::Bone) {
-        bone_icon(node.bone_icon.as_deref(), icon_color, window)
+        let icon = model
+            .and_then(|model| node.bone_icon_in(model))
+            .or(node.bone_icon.as_deref());
+        bone_icon(icon, icon_color, window)
     } else {
         match node.kind {
             TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),

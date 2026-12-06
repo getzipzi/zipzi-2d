@@ -39,6 +39,7 @@ pub enum ProjectIoOutcome {
         document: DocumentId,
         path: PathBuf,
         importing: bool,
+        active_before: Option<DocumentId>,
         result: std::result::Result<Vec<String>, ProjectIoError>,
     },
     Save {
@@ -382,6 +383,7 @@ impl Editor {
     ) -> Result<Vec<String>> {
         let id = operation.document;
         let reopening = matches!(operation.kind, LocalIoKind::Reopen);
+        let mut close = None;
         if reopening && let Ok(entry) = self.entry_mut(id) {
             ensure!(
                 entry
@@ -389,7 +391,7 @@ impl Editor {
                     .is_some_and(|s| s.kind == BusyKind::LocalReopen(operation.key)),
                 "Reopen completion does not own this document"
             );
-            entry.restore_session();
+            close = entry.restore_session();
             self.refresh_viewport_bindings();
         }
         let loaded = match result {
@@ -455,6 +457,9 @@ impl Editor {
             self.advance_editing_context();
             self.inspection_generation += 1;
             self.refresh_viewport_bindings();
+            if close.is_some() {
+                self.close_document(id, false)?;
+            }
         } else {
             self.insert_with_id(id, document)?;
         }
@@ -620,6 +625,7 @@ impl Editor {
                 document,
                 path,
                 importing,
+                active_before: self.active_id(),
                 result: self
                     .finish_load_job(operation, job.source, result)
                     .map_err(Into::into),
@@ -629,6 +635,7 @@ impl Editor {
                 document,
                 path,
                 importing: false,
+                active_before: self.active_id(),
                 result: self
                     .finish_load_job(operation, job.source, result)
                     .map_err(Into::into),
@@ -791,6 +798,7 @@ impl Editor {
     }
     pub fn sync_runtime(&mut self) -> Result<bool> {
         let mut changed = false;
+        let mut deferred_closes = Vec::new();
         for entry in &mut self.documents {
             let saving = self
                 .runtime
@@ -811,7 +819,9 @@ impl Editor {
                 .busy()
                 .is_some_and(|s| matches!(s.kind, BusyKind::ExternalSave(_)))
             {
-                entry.restore_session();
+                if entry.restore_session().is_some() {
+                    deferred_closes.push(entry.id);
+                }
                 changed = true;
             }
             if let Some(session) = entry.session_mut() {
@@ -827,7 +837,13 @@ impl Editor {
             // The inspector revalidates its pinned object against the refreshed index.
             self.refresh_viewport_bindings();
         }
-        Ok(changed)
+        let mut result = Ok(changed);
+        for id in deferred_closes {
+            if let Err(error) = self.close_document(id, false) {
+                result = result.and(Err(error));
+            }
+        }
+        result
     }
     pub fn close_disposition(&self, id: DocumentId) -> Result<CloseDisposition> {
         let entry = self.entry(id)?;

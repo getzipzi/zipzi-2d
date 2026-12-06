@@ -12,6 +12,7 @@ enum Change {
     TreeState,
     Appearance,
     MotionChannels,
+    ExpressionPreview,
     PropertyValues,
     PosePreview,
     Workspace,
@@ -26,6 +27,7 @@ pub(super) struct InvalidationState {
     inspected: Option<ObjectRef>,
     focus: Option<ObjectRef>,
     binding: Option<ObjectRef>,
+    expression_preview: (bool, Option<String>, Vec<String>),
     displayed: PanelSet,
 }
 
@@ -89,6 +91,7 @@ pub(crate) enum ScopedChange {
         parameters: bool,
         timeline: bool,
         inspector: bool,
+        expressions: bool,
     },
 }
 
@@ -128,10 +131,12 @@ impl EditorInvalidation {
                 parameters,
                 timeline,
                 inspector,
+                expressions,
             }) => {
                 return match panel {
                     DrawOrder | AnimationPose => true,
                     Parameters => parameters,
+                    AnimationExpressions => expressions,
                     AnimationTimeline => timeline,
                     Properties => inspector,
                     _ => false,
@@ -147,6 +152,9 @@ impl EditorInvalidation {
             return true;
         }
         if self.includes(ObjectNames) && !panel.is_viewport() {
+            return true;
+        }
+        if self.includes(ExpressionPreview) && panel == AnimationExpressions {
             return true;
         }
         if self.includes(TreeState)
@@ -165,6 +173,8 @@ impl EditorInvalidation {
                     | AnimationExpressions
                     | AnimationPhysics
                     | AnimationPose
+                    | Pose
+                    | Relations
                     | Properties
                     | Parameters
                     | DrawOrder
@@ -229,12 +239,30 @@ impl EditorInvalidation {
 }
 
 impl EditorView {
+    pub(super) fn sync_expression_preview(&mut self) -> bool {
+        let animation = self.editor.animation();
+        let enabled = animation.is_some_and(|a| a.preview_effects().expressions);
+        let selected = animation.and_then(|a| a.preview_expression());
+        let active = self
+            .displayed_animation()
+            .map_or(&[][..], |frame| frame.active_expressions.as_slice());
+        let previous = &self.invalidations.expression_preview;
+        if (previous.0, previous.1.as_deref(), previous.2.as_slice()) == (enabled, selected, active)
+        {
+            return false;
+        }
+        self.invalidations.expression_preview =
+            (enabled, selected.map(str::to_owned), active.to_vec());
+        true
+    }
+
     pub(super) fn publish_invalidation(
         &mut self,
         visible: bool,
         modal: bool,
         cx: &mut Context<Self>,
     ) {
+        let expressions_changed = self.sync_expression_preview();
         let document = self.editor.document();
         let effect = document
             .map(|doc| doc.take_document_effect())
@@ -272,6 +300,9 @@ impl EditorView {
             scoped: None,
         };
         state.displayed = displayed;
+        if expressions_changed {
+            event.insert(Change::ExpressionPreview);
+        }
         use zipzi_editor_core::DocumentChange as ModelChange;
         for (model, panel) in [
             (ModelChange::Structure, Change::Structure),

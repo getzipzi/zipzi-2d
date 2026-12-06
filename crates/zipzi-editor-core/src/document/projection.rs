@@ -636,6 +636,15 @@ impl DocumentView {
                     node.visible = Some(!model.editor_state().get(&node.id).hidden_in_editor);
                 }
                 (node.display_color, node.display_opacity) = node.display_color_and_opacity(model);
+                match node.kind {
+                    TreeNodeKind::Skeletal(crate::ObjectKind::Bone) => {
+                        node.bone_icon = node.bone_icon_in(model).map(str::to_owned);
+                    }
+                    TreeNodeKind::Mesh => {
+                        node.triangles = model.mesh(&node.id).map(|mesh| mesh.triangles.len());
+                    }
+                    _ => {}
+                }
                 refresh(&mut node.children, model);
             }
         }
@@ -708,25 +717,6 @@ impl DocumentView {
                     zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
                 )
             });
-            if x.reference.kind == K::Bone {
-                let display = rig.and_then(|r| r.bone_display.get(&x.reference.id));
-                node.bone_icon = Some(
-                    display
-                        .map(|d| d.icon.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(
-                            if model
-                                .bone(&x.reference.id)
-                                .is_some_and(|bone| bone.length == 0.)
-                            {
-                                "cross"
-                            } else {
-                                "bone"
-                            },
-                        )
-                        .to_owned(),
-                );
-            }
             node.offscreen =
                 kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
@@ -735,9 +725,6 @@ impl DocumentView {
                 .kind
                 .supports_tree_state()
                 .then(|| !model.editor_state().get(&node.id).hidden_in_editor);
-            if kind == TreeNodeKind::Mesh {
-                node.triangles = model.mesh(&node.id).map(|m| m.triangles.len());
-            }
             references.push(x.reference.clone());
             nodes.push(node);
         }
