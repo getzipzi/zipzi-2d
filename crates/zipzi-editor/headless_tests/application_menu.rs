@@ -1,4 +1,5 @@
 //! Inline application-menu actions retain the original input action context.
+use crate::workspace::application_menu::ApplicationMenu;
 use gpui_kit::component::input::{self, Input, InputState};
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, Entity, Focusable, IntoElement, Menu, MenuItem,
@@ -8,6 +9,7 @@ use gpui_kit::{
 struct MenuHarness {
     input: Entity<InputState>,
     editor: Option<Entity<crate::EditorView>>,
+    menu: Entity<ApplicationMenu>,
 }
 
 impl Render for MenuHarness {
@@ -20,9 +22,7 @@ impl Render for MenuHarness {
             .flex()
             .flex_col()
             .child(Input::new(&self.input))
-            .child(crate::workspace::title_bar::application_menu_button(
-                false, window, cx,
-            ))
+            .child(self.menu.clone())
     }
 }
 
@@ -45,6 +45,7 @@ fn application_menu_dispatches_text_actions_to_the_original_input(cx: &mut TestA
             cx.new(|cx| MenuHarness {
                 input: cx.new(|cx| InputState::new(window, cx).default_value("original")),
                 editor: None,
+                menu: cx.new(ApplicationMenu::new),
             })
         })
         .unwrap()
@@ -108,6 +109,7 @@ fn application_menu_preserves_text_undo_when_editor_rebuilds_menus(cx: &mut Test
             cx.new(|cx| MenuHarness {
                 input: cx.new(|cx| InputState::new(window, cx).default_value("original")),
                 editor: Some(harness.view.clone()),
+                menu: cx.new(ApplicationMenu::new),
             })
         })
         .unwrap()

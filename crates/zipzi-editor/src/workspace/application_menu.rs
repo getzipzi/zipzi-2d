@@ -7,31 +7,41 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-/// Window-local state also lets the title bar replace the project selector.
-pub(super) fn state(window: &mut Window, cx: &mut App) -> Entity<ApplicationMenu> {
-    window.use_keyed_state("application-menu-state", cx, |_, cx| ApplicationMenu {
-        focus: cx.focus_handle(),
-        snapshot: None,
-        active: None,
-        subscription: None,
-        modal: false,
-    })
-}
-
 struct Snapshot {
     focus: Option<FocusHandle>,
     menus: Vec<OwnedMenu>,
 }
 
-pub(super) struct ApplicationMenu {
+pub(crate) struct ApplicationMenu {
     focus: FocusHandle,
     snapshot: Option<Snapshot>,
     active: Option<(usize, Entity<PopupMenu>)>,
     subscription: Option<Subscription>,
-    pub(super) modal: bool,
+    modal: bool,
 }
 
+pub(crate) struct ExpansionChanged;
+
+impl EventEmitter<ExpansionChanged> for ApplicationMenu {}
+
 impl ApplicationMenu {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            snapshot: None,
+            active: None,
+            subscription: None,
+            modal: false,
+        }
+    }
+
+    pub(crate) fn set_modal(&mut self, modal: bool, cx: &mut Context<Self>) {
+        if self.modal != modal {
+            self.modal = modal;
+            cx.notify();
+        }
+    }
+
     pub(super) fn expanded(&self) -> bool {
         self.snapshot.is_some()
     }
@@ -44,6 +54,7 @@ impl ApplicationMenu {
             menus: cx.get_menus().unwrap_or_default(),
         });
         self.focus.focus(window, cx);
+        cx.emit(ExpansionChanged);
         cx.notify();
     }
 
@@ -51,11 +62,11 @@ impl ApplicationMenu {
         let menu_focused = self.focus.contains_focused(window, cx);
         self.active = None;
         self.subscription = None;
-        if let Some(snapshot) = self.snapshot.take()
-            && menu_focused
-            && let Some(focus) = snapshot.focus
-        {
-            focus.focus(window, cx);
+        if let Some(snapshot) = self.snapshot.take() {
+            if menu_focused && let Some(focus) = snapshot.focus {
+                focus.focus(window, cx);
+            }
+            cx.emit(ExpansionChanged);
         }
         cx.notify();
     }

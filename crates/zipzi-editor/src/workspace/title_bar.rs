@@ -27,7 +27,7 @@ pub fn render_title_bar(
     cx: &mut Context<EditorView>,
 ) -> impl IntoElement {
     let owner = cx.entity();
-    let application_menu = super::application_menu::state(window, cx);
+    let application_menu = view.application_menu.clone();
     let menu_expanded = !cfg!(target_os = "macos") && application_menu.read(cx).expanded();
     // Kit reserves 80px for macOS traffic lights, otherwise a 12px inset.
     // Compensate for that inset so the segment stays at the window's center.
@@ -116,29 +116,6 @@ pub fn render_title_bar(
                 .when(window.is_fullscreen(), |bar| bar.pl_0())
                 .child(div().relative().flex_1().min_w_0().h_full().child(chrome)),
         )
-}
-
-pub(crate) fn sync_title_bar_modal(modal: bool, window: &mut Window, cx: &mut App) {
-    if !cfg!(target_os = "macos") {
-        let menu = super::application_menu::state(window, cx);
-        if menu.read(cx).modal != modal {
-            menu.update(cx, |menu, cx| {
-                menu.modal = modal;
-                cx.notify();
-            });
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn application_menu_button(
-    modal: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let menu = super::application_menu::state(window, cx);
-    menu.update(cx, |menu, _| menu.modal = modal);
-    menu
 }
 
 /// Controls must not arm native window dragging or double-click zooming.

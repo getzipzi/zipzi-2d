@@ -75,6 +75,7 @@ struct EditorView {
     dock: Option<docking::DockWorkspace>,
     ui_subscriptions: Vec<Subscription>,
     menus: menus::MenuController,
+    application_menu: Entity<workspace::application_menu::ApplicationMenu>,
     dev_session: Option<dev_session::DevSession>,
     presentation: presentation::PresentationHost,
     project_io: project::ProjectIoController,
@@ -102,6 +103,11 @@ impl EditorView {
             .as_ref()
             .map(|host| host.project_queue.clone())
             .unwrap_or_default();
+        let application_menu = cx.new(workspace::application_menu::ApplicationMenu::new);
+        let application_menu_subscription = cx.subscribe(
+            &application_menu,
+            |_, _, _: &workspace::application_menu::ExpansionChanged, cx| cx.notify(),
+        );
         let mut editor = Self {
             tool_cursors: tool_cursors::ToolCursors::get_or_init(cx),
             host: host.clone(),
@@ -115,8 +121,9 @@ impl EditorView {
             editor,
             mesh_thumbnails: mesh_thumbnails::MeshThumbnails::new(cx),
             dock: None,
-            ui_subscriptions: Vec::new(),
+            ui_subscriptions: vec![application_menu_subscription],
             menus: menus::MenuController::default(),
+            application_menu,
             dev_session: dev_session::DevSession::from_env(),
             presentation: Default::default(),
             project_io: project::ProjectIoController::new(project_queue, window, cx),

@@ -187,7 +187,8 @@ impl EditorView {
         let environment = WindowEnvironment::read(modal, window, cx);
         if self.window_sync.environment.as_ref() != Some(&environment) {
             self.menus.invalidate();
-            workspace::title_bar::sync_title_bar_modal(modal, window, cx);
+            self.application_menu
+                .update(cx, |menu, cx| menu.set_modal(modal, cx));
             self.window_sync.environment = Some(environment);
         }
         if self.menus.needs_refresh() {
