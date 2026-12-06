@@ -49,6 +49,7 @@ struct CombinedParameterRows {
 #[derive(Clone, Debug, Default)]
 struct ObjectStructure {
     slots: HashMap<ObjectRef, usize>,
+    motion_tracks: HashMap<usize, motions::TrackLocation>,
     bone_slots: std::ops::Range<usize>,
     tree_slots: Vec<usize>,
     outgoing: HashMap<ObjectRef, Vec<usize>>,

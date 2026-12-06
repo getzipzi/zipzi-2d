@@ -3,6 +3,7 @@ use super::bindings::grid_points;
 use super::properties::deformer_properties;
 use super::{BindingInfo, ObjectIndex, ObjectInfo, ObjectKind, ObjectRef, Relation, RelationKind};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use zipzi_core::SceneTrackEvaluation;
 use zipzi_core::document::{CdiParameterEntry, ExpressionTarget, ModelTargetRef, PosePartRef};
 use zipzi_core::state::PhysicsTargetProjection;
@@ -424,18 +425,22 @@ impl ObjectIndex {
                     super::motions::motion_properties(x),
                     None,
                 );
+                let clip_id: Arc<str> = Arc::from(id.as_str());
+                let mut ordinals = super::motions::TrackOrdinals::default();
                 for track in x.all_tracks() {
                     let tr = ObjectRef::new(K::MotionTrack, track.id());
-                    let props = super::motions::indexed_track_properties(track);
-                    s.add(tr.clone(), format!("Track {}", track.id()), props, None);
+                    Arc::make_mut(&mut s.structure)
+                        .motion_tracks
+                        .insert(s.objects.len(), ordinals.location(clip_id.clone(), track));
+                    s.add(
+                        tr.clone(),
+                        format!("Track {}", track.id()),
+                        Value::Null,
+                        None,
+                    );
                     for key in track.keys() {
                         let kr = ObjectRef::new(K::MotionKey, key.id);
-                        s.add(
-                            kr.clone(),
-                            format!("Key {}", key.time),
-                            super::motions::key_properties(key),
-                            None,
-                        );
+                        s.add(kr.clone(), format!("Key {}", key.time), Value::Null, None);
                         s.edge(&tr, R::Contains, kr, "");
                     }
                 }

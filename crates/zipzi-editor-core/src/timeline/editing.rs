@@ -804,6 +804,24 @@ impl Editor {
     pub fn timeline_edit(&self) -> Option<&TimelineEdit> {
         self.active_session()?.animation.timeline.edit.as_ref()
     }
+
+    /// Inspect the exact model used by the current Timeline projection.
+    pub fn timeline_document_view(&self) -> Option<crate::DocumentView> {
+        let session = self.active_session()?;
+        let document = &session.document;
+        if let Some(edit) = &session.animation.timeline.edit
+            && let Some(source) = &session.animation.playback.source
+            && source.snapshot.source == edit.source.snapshot.source
+            && let Some(candidate) = &source.candidate
+        {
+            return Some(document.view_of_motion_edit(
+                &edit.source.snapshot,
+                candidate,
+                &edit.candidate.id,
+            ));
+        }
+        Some(document.view())
+    }
     /// Delayed panel callbacks may only cancel the candidate they started.
     pub fn cancel_timeline_edit_for(
         &mut self,

@@ -40,7 +40,8 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         edit.replace_motion(clip)
     })?;
     doc.invalidate_projection(false);
-    let baseline = doc.object_index();
+    let baseline_view = doc.view();
+    let baseline = baseline_view.object_index();
     let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     doc.set_object_property(&motion, "fade_in", serde_json::json!(0.5))?;
     let after_fade = doc.object_index();
@@ -85,22 +86,31 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
     })?;
     doc.commit_timeline_draft(&mut draft)?;
     let updated = doc.object_index();
+    assert!(std::ptr::eq(
+        redone.get(&key).unwrap(),
+        updated.get(&key).unwrap()
+    ));
+    assert!(std::ptr::eq(
+        redone.get(&track).unwrap(),
+        updated.get(&track).unwrap()
+    ));
     assert_eq!(
-        updated.get(&track).unwrap().properties["initial"]["value"],
+        doc.object_details_json(&track).unwrap()["initial"]["value"],
         0.5
     );
-    assert_eq!(updated.get(&key).unwrap().properties["value"], 0.5);
-    assert_eq!(baseline.get(&key).unwrap().properties["value"], 1.);
-    doc.undo()?;
+    assert_eq!(doc.object_details_json(&key).unwrap()["value"], 0.5);
     assert_eq!(
-        doc.object_index().get(&key).unwrap().properties["value"],
+        baseline_view.object_details_json(&key).unwrap()["value"],
         1.
     );
-    doc.redo()?;
     assert_eq!(
-        doc.object_index().get(&key).unwrap().properties["value"],
-        0.5
+        baseline_view.object_details_json(&track).unwrap()["initial"]["value"],
+        1.
     );
+    doc.undo()?;
+    assert_eq!(doc.object_details_json(&key).unwrap()["value"], 1.);
+    doc.redo()?;
+    assert_eq!(doc.object_details_json(&key).unwrap()["value"], 0.5);
     assert_eq!(
         doc.projections.object_index_builds.load(Ordering::Relaxed),
         builds

@@ -990,7 +990,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
     use super::super::slide_number_input::{press, release, slide};
     use zipzi_core::skeleton::BoneChannel;
     use zipzi_editor_core::{
-        EditorCommand, ObjectKind, PanelKind, TimelineChannelId, TimelineRowId,
+        EditorCommand, ObjectKind, ObjectRef, PanelKind, TimelineChannelId, TimelineRowId,
     };
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
@@ -1180,38 +1180,83 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             h.view.read(cx).editor.timeline_view().unwrap().keys.len(),
             2
         );
-        let dest = summary + point(px(24.), px(0.));
-        press(w, summary, cx);
-        slide(w, dest, false, cx);
-        release(w, dest, cx);
+        let object = ObjectRef::new(ObjectKind::MotionKey, &key.key_id);
+        let track = ObjectRef::new(ObjectKind::MotionTrack, &key.track_id);
         let editor = &h.view.read(cx).editor;
-        assert_eq!(editor.animation().unwrap().edit_time, 0.);
-        assert!(
-            editor
-                .timeline_projection()
-                .unwrap()
-                .key(&key)
-                .unwrap()
-                .time
-                > 0.4 + 1e-4
-        );
-        h.view.update(cx, |v, cx| {
-            v.editor.execute(EditorCommand::Undo).unwrap();
-            v.redraw(cx);
-        });
-        assert!(
-            (h.view
-                .read(cx)
-                .editor
-                .timeline_projection()
-                .unwrap()
-                .key(&key)
-                .unwrap()
-                .time
-                - 0.4)
-                .abs()
-                < 1e-5
-        );
+        let history = editor.document().unwrap().history_lengths();
+        let baseline = editor.timeline_document_view().unwrap();
+        let initial = baseline.object_details_json(&object).unwrap();
+        let baseline_time = initial["time"].as_f64().unwrap();
+        let check_details = |editor: &zipzi_editor_core::Editor| {
+            let projection = editor.timeline_projection().unwrap();
+            let time = projection.key(&key).unwrap().time;
+            let view = editor.timeline_document_view().unwrap();
+            let details = view.object_details_json(&object).unwrap();
+            assert_eq!(details["time"], serde_json::json!(time as f32));
+            assert_eq!(details["value"], initial["value"]);
+            assert_eq!(
+                view.object_index().name(&object),
+                format!("Key {}", time as f32)
+            );
+            assert!(view.object_details_json(&track).is_some());
+            assert_eq!(baseline.object_details_json(&object).unwrap(), initial);
+            (time, view)
+        };
+        let dest = summary + point(px(36.), px(0.));
+        let mut committed_time = baseline_time;
+        for commit in [false, true] {
+            let mut previous = baseline_time;
+            let mut retained: Option<(f64, zipzi_editor_core::DocumentView)> = None;
+            press(w, summary, cx);
+            assert_eq!(check_details(&h.view.read(cx).editor).0, baseline_time);
+            for dx in [18., 36.] {
+                slide(w, summary + point(px(dx), px(0.)), false, cx);
+                w.render_frame(cx);
+                let editor = &h.view.read(cx).editor;
+                assert!(editor.timeline_edit().is_some());
+                assert_eq!(editor.document().unwrap().history_lengths(), history);
+                let (time, view) = check_details(editor);
+                assert!(time > previous);
+                assert!(timeline.read(cx).key_position(&key).unwrap().x > summary.x);
+                if let Some((prior_time, prior_view)) = retained.take() {
+                    assert_eq!(
+                        prior_view.object_details_json(&object).unwrap()["time"],
+                        serde_json::json!(prior_time as f32)
+                    );
+                }
+                retained = Some((time, view));
+                previous = time;
+            }
+            if !commit {
+                w.press("escape", cx);
+            }
+            release(w, dest, cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(editor.timeline_edit().is_none());
+            assert_eq!(editor.animation().unwrap().edit_time, 0.);
+            if commit {
+                committed_time = previous;
+                assert_eq!(
+                    editor.document().unwrap().history_lengths().0,
+                    history.0 + 1
+                );
+                assert_eq!(check_details(editor).0, committed_time);
+            } else {
+                assert_eq!(editor.document().unwrap().history_lengths(), history);
+                assert_eq!(check_details(editor).0, baseline_time);
+            }
+        }
+        for (command, time) in [
+            (EditorCommand::Undo, baseline_time),
+            (EditorCommand::Redo, committed_time),
+        ] {
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(command).unwrap();
+                v.redraw(cx);
+            });
+            assert_eq!(check_details(&h.view.read(cx).editor).0, time);
+        }
     })
     .unwrap();
 }

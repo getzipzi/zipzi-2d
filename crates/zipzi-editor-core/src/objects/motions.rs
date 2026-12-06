@@ -9,12 +9,12 @@ pub(super) fn motion_properties(clip: &MotionClip) -> Value {
         "fade_in":clip.fade_in,"fade_out":clip.fade_out,"events":clip.events,"extensions":clip.extensions})
 }
 
-pub(super) fn motion_track_properties(track: &MotionTrack) -> Value {
+fn motion_track_properties(track: &MotionTrack) -> Value {
     json!({"target":track.target,"initial":track.initial,"segments":track.segments.len(),
         "fade_in":track.fade_in,"fade_out":track.fade_out,"extensions":track.extensions})
 }
 
-pub(super) fn indexed_track_properties(track: MotionTrackView<'_>) -> Value {
+fn indexed_track_properties(track: MotionTrackView<'_>) -> Value {
     use MotionTrackView::*;
     let (kind, target) = match track {
         Curve(curve) => return motion_track_properties(curve),
@@ -31,11 +31,117 @@ pub(super) fn indexed_track_properties(track: MotionTrackView<'_>) -> Value {
     json!({"kind":kind,"target":target,"keys":track.keys().len()})
 }
 
-pub(super) fn key_properties(key: MotionKeyView<'_>) -> Value {
+fn key_properties(key: MotionKeyView<'_>) -> Value {
     json!({"id":key.id,"time":key.time,"value":key.value})
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct TrackLocation {
+    clip: Arc<str>,
+    position: TrackPosition,
+}
+
+#[derive(Clone, Debug)]
+enum TrackPosition {
+    Curve(usize),
+    Scalar(usize),
+    Attachment(usize),
+    DrawOrder,
+    PhysicsReset(String),
+    Sequence(String),
+    MeshDeform(String),
+    SourceDeform(String),
+}
+
+#[derive(Default)]
+pub(super) struct TrackOrdinals {
+    curve: usize,
+    scalar: usize,
+    attachment: usize,
+}
+
+impl TrackOrdinals {
+    pub(super) fn location(&mut self, clip: Arc<str>, track: MotionTrackView<'_>) -> TrackLocation {
+        fn advance(ordinal: &mut usize) -> usize {
+            let index = *ordinal;
+            *ordinal += 1;
+            index
+        }
+
+        use MotionTrackView::*;
+        let position = match track {
+            Curve(_) => TrackPosition::Curve(advance(&mut self.curve)),
+            Scalar(_) => TrackPosition::Scalar(advance(&mut self.scalar)),
+            Attachment(_) => TrackPosition::Attachment(advance(&mut self.attachment)),
+            DrawOrder(_) => TrackPosition::DrawOrder,
+            PhysicsReset(target, _) => TrackPosition::PhysicsReset(target.into()),
+            Sequence(target, _) => TrackPosition::Sequence(target.into()),
+            MeshDeform(target, _) => TrackPosition::MeshDeform(target.into()),
+            SourceDeform(target, _) => TrackPosition::SourceDeform(target.into()),
+        };
+        TrackLocation { clip, position }
+    }
+}
+
+impl TrackLocation {
+    fn read<'a>(&self, model: &'a Model) -> Option<MotionTrackView<'a>> {
+        use MotionTrackView as View;
+        use TrackPosition::*;
+        let clip = model.motion(&self.clip)?;
+        let channels = || clip.skeletal.as_ref().map(|motion| &motion.channels);
+        Some(match &self.position {
+            Curve(index) => View::Curve(clip.tracks.get(*index)?),
+            Scalar(index) => View::Scalar(channels()?.scalars.get(*index)?),
+            Attachment(index) => View::Attachment(channels()?.attachments.get(*index)?),
+            DrawOrder => View::DrawOrder(&channels()?.draw_order),
+            PhysicsReset(target) => {
+                let (id, track) = channels()?.physics_resets.get_key_value(target)?;
+                View::PhysicsReset(id, track)
+            }
+            Sequence(target) => {
+                let (id, track) = channels()?.sequences.get_key_value(target)?;
+                View::Sequence(id, track)
+            }
+            MeshDeform(target) => {
+                let (id, track) = channels()?.deforms.get_key_value(target)?;
+                View::MeshDeform(id, track)
+            }
+            SourceDeform(target) => {
+                let (id, track) = channels()?.source_deforms.get_key_value(target)?;
+                View::SourceDeform(id, track)
+            }
+        })
+    }
+}
+
 impl ObjectIndex {
+    pub(crate) fn motion_child_details(&self, model: &Model, object: &ObjectRef) -> Option<Value> {
+        let key_slot = *self.structure.slots.get(object)?;
+        let track = if object.kind == ObjectKind::MotionKey {
+            &self
+                .incoming(object)
+                .find(|edge| {
+                    edge.kind == RelationKind::Contains
+                        && edge.source.kind == ObjectKind::MotionTrack
+                })?
+                .source
+        } else {
+            object
+        };
+        let track_slot = *self.structure.slots.get(track)?;
+        let view = self.structure.motion_tracks.get(&track_slot)?.read(model)?;
+        if view.id() != track.id {
+            return None;
+        }
+        if object.kind == ObjectKind::MotionTrack {
+            return Some(indexed_track_properties(view));
+        }
+        // Each track's key rows immediately follow it in authored key order.
+        let ordinal = key_slot.checked_sub(track_slot + 1)?;
+        let key = view.keys().nth(ordinal)?;
+        (key.id == object.id).then(|| key_properties(key))
+    }
+
     /// Preserve the index only while all indexed children and endpoints keep their slots.
     pub(crate) fn refresh_motion_clip(&mut self, model: &Model, before: &MotionClip) -> bool {
         let Some(after) = model.motion(&before.id) else {
@@ -68,26 +174,17 @@ impl ObjectIndex {
                 {
                     return false;
                 }
-                if old.initial != new.initial
-                    || old.fade_in != new.fade_in
-                    || old.fade_out != new.fade_out
-                    || old.extensions != new.extensions
-                {
-                    let track = ObjectRef::new(ObjectKind::MotionTrack, &new.id);
-                    let Some(&slot) = self.structure.slots.get(&track) else {
-                        return false;
-                    };
-                    self.objects[slot].properties = motion_track_properties(new);
-                }
-                if !self.refresh_motion_key(&old.initial, &new.initial) {
+                if !self.refresh_motion_key_label(
+                    &new.initial.id,
+                    old.initial.time,
+                    new.initial.time,
+                ) {
                     return false;
                 }
                 if !same_segments
-                    && !old
-                        .segments
-                        .iter()
-                        .zip(new.segments.iter())
-                        .all(|(a, b)| self.refresh_motion_key(&a.end, &b.end))
+                    && !old.segments.iter().zip(new.segments.iter()).all(|(a, b)| {
+                        self.refresh_motion_key_label(&b.end.id, a.end.time, b.end.time)
+                    })
                 {
                     return false;
                 }
@@ -116,7 +213,15 @@ impl ObjectIndex {
                 }
             }
         }
-        self.refresh_motion_properties(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
+        (before.name == after.name
+            && before.duration == after.duration
+            && before.fps == after.fps
+            && before.looping == after.looping
+            && before.fade_in == after.fade_in
+            && before.fade_out == after.fade_out
+            && std::ptr::eq(&*before.events, &*after.events)
+            && before.extensions == after.extensions)
+            || self.refresh_motion_properties(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
     }
 
     /// Timings and values can reuse every relation. A changed identity, target or
@@ -154,33 +259,21 @@ impl ObjectIndex {
                 if a.id != b.id {
                     return false;
                 }
-                if a.time != b.time || a.value != b.value {
-                    let key = ObjectRef::new(ObjectKind::MotionKey, b.id);
-                    let Some(&slot) = self.structure.slots.get(&key) else {
-                        return false;
-                    };
-                    let row = &mut self.objects[slot];
-                    row.name = format!("Key {}", b.time);
-                    row.properties = key_properties(b);
+                if !self.refresh_motion_key_label(b.id, a.time, b.time) {
+                    return false;
                 }
             }
         }
         true
     }
 
-    fn refresh_motion_key(
-        &mut self,
-        before: &zipzi_core::document::MotionKey,
-        after: &zipzi_core::document::MotionKey,
-    ) -> bool {
-        if before != after {
-            let object = ObjectRef::new(ObjectKind::MotionKey, &after.id);
+    fn refresh_motion_key_label(&mut self, id: &str, previous: f32, time: f32) -> bool {
+        if previous != time {
+            let object = ObjectRef::new(ObjectKind::MotionKey, id);
             let Some(&slot) = self.structure.slots.get(&object) else {
                 return false;
             };
-            let row = &mut self.objects[slot];
-            row.name = format!("Key {}", after.time);
-            row.properties = json!(after);
+            self.objects[slot].name = format!("Key {time}");
         }
         true
     }

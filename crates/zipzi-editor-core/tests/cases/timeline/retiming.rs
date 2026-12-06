@@ -465,7 +465,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     let projection = editor.timeline_projection().unwrap();
-    let original_index = editor.document().unwrap().object_index();
+    let original_view = editor.document().unwrap().view();
     let row_keys = |id: &str| &projection.tracks[id].keys;
     let moving = [
         row_keys(&recorded.draw_order.id)[0].reference.clone(),
@@ -589,15 +589,16 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     for key in &moving {
         assert_eq!(projection.key(key).unwrap().time, 0.625);
         let object = ObjectRef::new(ObjectKind::MotionKey, &key.key_id);
-        assert_eq!(original_index.get(&object).unwrap().properties["time"], 0.5);
+        assert_eq!(
+            original_view.object_details_json(&object).unwrap()["time"],
+            0.5
+        );
         assert_eq!(
             editor
                 .document()
                 .unwrap()
-                .object_index()
-                .get(&object)
-                .unwrap()
-                .properties["time"],
+                .object_details_json(&object)
+                .unwrap()["time"],
             0.625
         );
     }
@@ -767,8 +768,10 @@ fn skeletal_track_objects_agree_with_their_targets_and_keys() -> anyhow::Result<
                     .any(|r| r.source == object && r.kind == RelationKind::Contains)
             );
             assert_eq!(
-                index.get(&key_ref).unwrap().properties["time"],
-                serde_json::json!(key.time)
+                doc.object_details_json(&key_ref).unwrap(),
+                serde_json::json!({
+                    "id": key.id, "time": key.time, "value": key.value
+                })
             );
         }
         count += 1;

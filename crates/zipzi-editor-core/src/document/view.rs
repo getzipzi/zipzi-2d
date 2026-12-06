@@ -1,7 +1,7 @@
 use super::*;
-use crate::ObjectIndex;
+use crate::{ObjectIndex, ObjectKind, ObjectRef};
 use std::sync::{
-    Mutex, RwLock, Weak,
+    Mutex, OnceLock, RwLock, Weak,
     atomic::{AtomicU64, Ordering},
 };
 use zipzi_core::state::{ContentId, DocumentState};
@@ -13,6 +13,7 @@ pub struct DocumentView {
     captured: SourcedSnapshot,
     capture: u64,
     pub(super) projections: Arc<DocumentProjections>,
+    objects: OnceLock<Arc<ObjectIndex>>,
     runtime: Weak<RwLock<zipzi_runtime::Runtime>>,
     client: zipzi_runtime::ClientId,
 }
@@ -85,14 +86,44 @@ impl Document {
         self.view_of(self.sourced_model())
     }
 
+    pub fn object_details_json(&self, object: &ObjectRef) -> Option<serde_json::Value> {
+        self.view().object_details_json(object)
+    }
+
     pub(super) fn view_of(&self, captured: SourcedSnapshot) -> DocumentView {
         DocumentView {
             captured,
             capture: self.projections.capture.fetch_add(1, Ordering::Relaxed),
             projections: self.projections.clone(),
+            objects: OnceLock::new(),
             runtime: Arc::downgrade(&self.session.host.runtime),
             client: self.session.host.client_id(),
         }
+    }
+
+    pub(crate) fn view_of_motion_edit(
+        &self,
+        baseline: &SourcedSnapshot,
+        candidate: &SourcedSnapshot,
+        motion: &str,
+    ) -> DocumentView {
+        let base = self.view_of(baseline.clone());
+        let mut view = self.view_of(candidate.clone());
+        let mut index = base.object_index();
+        // Timeline drafts modify one clip. Keep their index separate from
+        // the published cache so cancel does not invalidate that cache.
+        if base.model().content_id() != view.model().content_id()
+            && !base
+                .model()
+                .motion(motion)
+                .is_some_and(|old| Arc::make_mut(&mut index).refresh_motion_clip(view.model(), old))
+        {
+            index = self
+                .projections
+                .build(view.model(), Some(&base.object_index()));
+        }
+        view.objects = OnceLock::from(index);
+        view
     }
 
     /// Apply a narrow candidate patch only to an index of its exact input.
@@ -129,6 +160,16 @@ impl Document {
 }
 
 impl DocumentView {
+    pub fn object_details_json(&self, object: &ObjectRef) -> Option<serde_json::Value> {
+        let index = self.object_index();
+        match object.kind {
+            ObjectKind::MotionTrack | ObjectKind::MotionKey => {
+                index.motion_child_details(self.model(), object)
+            }
+            _ => index.get(object).map(|row| row.properties.clone()),
+        }
+    }
+
     pub fn source(&self) -> QuerySource {
         self.captured.source
     }
@@ -163,6 +204,12 @@ impl DocumentView {
     }
 
     pub fn object_index(&self) -> Arc<ObjectIndex> {
+        self.objects
+            .get_or_init(|| self.resolve_object_index())
+            .clone()
+    }
+
+    fn resolve_object_index(&self) -> Arc<ObjectIndex> {
         let model = self.model();
         let mut cache = self.projections.objects.lock().unwrap();
         if let Some(cached) = cache.as_mut() {

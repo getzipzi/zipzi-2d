@@ -67,6 +67,7 @@ pub(super) struct RowProjectionKey {
     target: PropertyTarget,
     revision: u64,
     details: Option<properties::DetailKey>,
+    motion_details: Option<zipzi_editor_core::TimelineCandidateIdentity>,
     locale: String,
     fields: Vec<PropertyKey>,
     navigation: bool,
@@ -74,6 +75,15 @@ pub(super) struct RowProjectionKey {
     folds: u64,
     row_height: Pixels,
     editable: bool,
+}
+
+#[derive(PartialEq)]
+pub(super) struct ReadonlyKey {
+    document: DocumentId,
+    object: ObjectRef,
+    revision: u64,
+    motion: Option<zipzi_editor_core::TimelineCandidateIdentity>,
+    locale: String,
 }
 
 impl PropertiesPanel {
@@ -100,6 +110,16 @@ impl PropertiesPanel {
             self.collapsed.remove(section);
         }
         let details_expanded = !self.collapsed.contains("$details");
+        let motion_details = if details_expanded
+            && matches!(
+                target.object.kind,
+                zipzi_editor_core::ObjectKind::MotionTrack
+                    | zipzi_editor_core::ObjectKind::MotionKey
+            ) {
+            editor.timeline_edit().map(|edit| edit.identity)
+        } else {
+            None
+        };
         let key = RowProjectionKey {
             focused_field,
             texture_revision: (target.object.kind == zipzi_editor_core::ObjectKind::Texture)
@@ -134,6 +154,7 @@ impl PropertiesPanel {
             details: details_expanded
                 .then(|| properties::Details::key(editor, Some(target)))
                 .flatten(),
+            motion_details,
             locale: rust_i18n::locale().to_string(),
             fields: self
                 .definition
@@ -154,7 +175,10 @@ impl PropertiesPanel {
         {
             self.projection_builds += 1;
         }
-        let index = doc.object_index();
+        let view = motion_details
+            .and_then(|_| editor.timeline_document_view())
+            .unwrap_or_else(|| doc.view());
+        let index = view.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
         if target.motion_object() && inspected.kind == zipzi_editor_core::ObjectKind::Deformer {
@@ -321,18 +345,16 @@ impl PropertiesPanel {
                     .cloned()
                     .map(Row::Detail),
             );
-            let key = (
+            let key = ReadonlyKey {
                 document,
-                inspected.clone(),
-                doc.properties_revision(),
-                rust_i18n::locale().to_string(),
-            );
+                object: inspected.clone(),
+                revision: doc.properties_revision(),
+                motion: motion_details,
+                locale: rust_i18n::locale().to_string(),
+            };
             if self.readonly_key.as_ref() != Some(&key) {
-                let fields: Vec<_> = index
-                    .get(&inspected)
-                    .map_or_else(Vec::new, |info| {
-                        crate::panels::document_panel::property_rows(&info.properties)
-                    })
+                let details = view.object_details_json(&inspected).unwrap_or_default();
+                let fields: Vec<_> = crate::panels::document_panel::property_rows(&details)
                     .into_iter()
                     .filter(|(field, _)| {
                         (properties::provider(inspected.kind).show_readonly)(field)

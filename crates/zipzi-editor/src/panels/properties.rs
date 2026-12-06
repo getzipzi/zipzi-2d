@@ -41,7 +41,7 @@ pub struct PropertiesPanel {
     form: PropertyForm,
     definition: properties::FormDefinition,
     details: properties::Details,
-    readonly_key: Option<(DocumentId, ObjectRef, u64, String)>,
+    readonly_key: Option<rows::ReadonlyKey>,
     readonly_rows: Arc<[Row]>,
     readonly_builds: u64,
     controls: std::collections::HashMap<PropertyKey, FieldControl>,
