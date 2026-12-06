@@ -35,13 +35,9 @@ struct SceneKey {
     time: (f64, f64),
     scroll: f64,
     mode: TimelineDisplayMode,
-    channels: Vec<TimelineRowId>,
-    curve_focus: Option<zipzi_editor_core::TimelineChannelId>,
-    keys: Vec<TimelineKeyRef>,
-    events: Vec<String>,
+    selection: u64,
     range: (f64, f64),
     normalized: bool,
-    axis_labels: (String, String),
     row_height: f32,
 }
 pub(super) struct Scene {
@@ -57,6 +53,7 @@ pub(super) struct SceneCache {
     pub scene: Option<Scene>,
     pub builds: u64,
     pub paints: u64,
+    ruler: Option<RulerScene>,
 }
 impl Scene {
     pub fn hit(&self, position: Point<Pixels>) -> Result<Option<Hit>, ()> {
@@ -88,7 +85,7 @@ impl Scene {
                             self.key.time,
                             self.key.size.width.as_f32(),
                         ) as f32;
-                        let index = if let Some(curve) = &track.curve {
+                        let index = if let Some(curve) = track.curve() {
                             curve.segment_index(time)
                         } else {
                             track
@@ -304,14 +301,14 @@ impl Timeline {
         if self.range_key.as_ref() == Some(&key) {
             return;
         }
-        if self.gesture.is_some() || self.number_edit.is_some() {
+        if self.gesture().is_some() || self.number_edit().is_some() {
             return;
         }
         self.range_key = Some(key);
         let mut min = f64::INFINITY;
         let mut max = f64::NEG_INFINITY;
         for track in selected_tracks(projection, state) {
-            if track.curve.is_none() && track.bone_curve().is_none() {
+            if track.curve().is_none() && track.bone_curve().is_none() {
                 continue;
             }
             let range = track_range(projection, &track.id);
@@ -320,8 +317,8 @@ impl Timeline {
                 .chain(track.keys.iter().map(|key| key.value as f64))
                 .chain(
                     track
-                        .curve
-                        .iter()
+                        .curve()
+                        .into_iter()
                         .flat_map(|curve| curve.segments.iter())
                         .flat_map(|segment| match segment {
                             CompiledSegment::Bezier {
@@ -396,7 +393,7 @@ fn build_scene(
                     });
                 }
             }
-            for summary in &row.summary {
+            for summary in row.summary.iter() {
                 if (state.time_range.0..=state.time_range.1).contains(&summary.time) {
                     scene.markers.push(Marker {
                         position: point(x(summary.time), y),
@@ -426,7 +423,7 @@ fn build_scene(
         }
     } else {
         for track in selected_tracks(projection, state) {
-            if track.curve.is_none() && track.bone_curve().is_none() {
+            if track.curve().is_none() && track.bone_curve().is_none() {
                 continue;
             }
             let color = channel_color(projection, &track.channel);
@@ -461,7 +458,7 @@ fn build_scene(
                     }));
                 continue;
             }
-            let Some(curve) = &track.curve else { continue };
+            let Some(curve) = track.curve() else { continue };
             // Read through the runtime sampler, including its non-monotonic branch.
             // Step segments get explicit vertical edges rather than diagonal approximations.
             let mut points = vec![];
@@ -722,21 +719,34 @@ fn diamond(window: &mut Window, p: Point<Pixels>, r: f32, color: Hsla) {
         window.paint_path(path, color);
     }
 }
-fn label(window: &mut Window, cx: &mut App, origin: Point<Pixels>, text: String, color: Hsla) {
-    let style = window.text_style();
+fn shape_label(
+    window: &mut Window,
+    font: Font,
+    size: Pixels,
+    text: String,
+    color: Hsla,
+) -> ShapedLine {
     let run = TextRun {
         len: text.len(),
-        font: style.font(),
+        font,
         color,
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let shaped = window.text_system().shape_line(
-        text.into(),
+    window
+        .text_system()
+        .shape_line(text.into(), size, &[run], None)
+}
+
+fn label(window: &mut Window, cx: &mut App, origin: Point<Pixels>, text: String, color: Hsla) {
+    let font = window.text_style().font();
+    let shaped = shape_label(
+        window,
+        font,
         compact::scaled(compact::CAPTION, cx),
-        &[run],
-        None,
+        text,
+        color,
     );
     let _ = shaped.paint(
         origin,
@@ -747,6 +757,7 @@ fn label(window: &mut Window, cx: &mut App, origin: Point<Pixels>, text: String,
         cx,
     );
 }
+
 fn ticks(range: (f64, f64), width: f32, fps: f32, seconds: bool) -> Vec<f64> {
     let raw = (range.1 - range.0) / (width / 70.).max(1.) as f64;
     let units = if seconds { 1. } else { fps as f64 };
@@ -772,7 +783,24 @@ fn tick_label(time: f64, step: f64, fps: f32, seconds: bool) -> String {
         format!("{:.precision$}", time * units)
     }
 }
+#[derive(PartialEq)]
+struct RulerKey {
+    range: (f64, f64),
+    width: Pixels,
+    fps: f32,
+    seconds: bool,
+    color: Hsla,
+    font: Font,
+    size: Pixels,
+}
+
+struct RulerScene {
+    key: RulerKey,
+    marks: Vec<(f32, ShapedLine)>,
+}
+
 pub(super) fn paint_ruler(
+    cache: &mut SceneCache,
     bounds: Bounds<Pixels>,
     projection: &TimelineProjection,
     state: &TimelineViewState,
@@ -783,25 +811,46 @@ pub(super) fn paint_ruler(
 ) {
     let foreground = cx.theme().muted_foreground;
     let primary = cx.theme().primary;
-    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-        let marks = ticks(
-            state.time_range,
-            bounds.size.width.as_f32(),
-            projection.fps,
-            seconds,
-        );
-        let step = marks
+    let key = RulerKey {
+        range: state.time_range,
+        width: bounds.size.width,
+        fps: projection.fps,
+        seconds,
+        color: foreground,
+        font: window.text_style().font(),
+        size: compact::scaled(compact::CAPTION, cx),
+    };
+    if cache.ruler.as_ref().is_none_or(|ruler| ruler.key != key) {
+        let width = key.width.as_f32();
+        let times = ticks(key.range, width, key.fps, key.seconds);
+        let step = times
             .get(1)
-            .zip(marks.first())
-            .map_or(state.time_range.1 - state.time_range.0, |(b, a)| b - a);
-        for time in marks {
-            let x = time_x(time, state.time_range, bounds.size.width.as_f32());
-            label(
+            .zip(times.first())
+            .map_or(key.range.1 - key.range.0, |(b, a)| b - a);
+        let marks = times
+            .into_iter()
+            .map(|time| {
+                let x = time_x(time, key.range, width);
+                let text = tick_label(time, step, key.fps, key.seconds);
+                (
+                    x,
+                    shape_label(window, key.font.clone(), key.size, text, key.color),
+                )
+            })
+            .collect();
+        cache.ruler = Some(RulerScene { key, marks });
+    }
+    let ruler = cache.ruler.as_ref().unwrap();
+    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        for (x, text) in &ruler.marks {
+            let x = *x;
+            let _ = text.paint(
+                bounds.origin + point(px(x + 3.), compact::scaled(9., cx)),
+                compact::scaled(14., cx),
+                TextAlign::Left,
+                None,
                 window,
                 cx,
-                bounds.origin + point(px(x + 3.), compact::scaled(9., cx)),
-                tick_label(time, step, projection.fps, seconds),
-                foreground,
             );
             line(
                 window,
@@ -1003,16 +1052,9 @@ fn paint_scene(
         time: state.time_range,
         scroll: state.scroll,
         mode: state.mode,
-        channels: state.channels.iter().cloned().collect(),
-        curve_focus: state.curve_focus.clone(),
-        keys: state.keys.iter().cloned().collect(),
-        events: state.events.iter().cloned().collect(),
+        selection: state.selection_revision(),
         range,
         normalized: state.normalized,
-        axis_labels: (
-            t!("properties.minimum").into_owned(),
-            t!("properties.maximum").into_owned(),
-        ),
         row_height: ROW * compact::scale(cx),
     };
     if cache.scene.as_ref().is_none_or(|scene| scene.key != key) {

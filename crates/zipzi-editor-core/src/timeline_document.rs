@@ -5,17 +5,17 @@ impl Document {
     pub(crate) fn commit_timeline_draft(
         &mut self,
         draft: &mut crate::runtime_host::HostedDraft,
-    ) -> Result<()> {
+    ) -> Result<zipzi_sdk::Publication> {
         self.finish_edit()?;
         let before = self.session.document();
         let receipt = draft.commit_to(&mut self.session)?;
         if receipt.kind == zipzi_sdk::PublicationKind::Unchanged {
             self.session.acknowledge_receipts();
-            return Ok(());
+            return Ok(receipt);
         }
         self.pristine_blank = None;
         self.consume_authoring_receipt(&receipt, Some(&before));
-        Ok(())
+        Ok(receipt)
     }
     pub(crate) fn create_timeline_clip(&mut self) -> Result<crate::OperationResult> {
         self.finish_edit()?;

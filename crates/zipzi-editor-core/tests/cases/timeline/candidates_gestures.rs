@@ -650,15 +650,31 @@ fn handle_command_uses_segment_end_identity_and_allows_value_overshoot() -> anyh
     assert!(projection.display_handles(&key(10)).is_none());
     let handles = projection.display_handles(&key(11)).unwrap();
     assert!(handles.horizontal_editable && handles.value_editable);
-    e.execute_timeline(
-        d,
-        TimelineCommand::Handle {
-            end: key(11),
-            handle: zipzi_sdk::MotionBezierHandle::Control1,
-            time: 0.2,
-            value: 3.,
-        },
-    )?;
+    let gesture = e.begin_timeline_edit(d, "Move handle")?;
+    for (time, value) in [(0.15, 2.), (0.2, 3.)] {
+        e.update_timeline_edit(
+            d,
+            gesture,
+            TimelineCommand::Handle {
+                end: key(11),
+                handle: zipzi_sdk::MotionBezierHandle::Control1,
+                time,
+                value,
+            },
+        )?;
+        let candidate = e.timeline_projection().unwrap();
+        assert_eq!(
+            candidate.display_handles(&key(11)).unwrap().control1.value,
+            value
+        );
+        assert!(std::sync::Arc::ptr_eq(&candidate.rows, &projection.rows));
+    }
+    let candidate = e.timeline_projection().unwrap();
+    e.finish_timeline_edit(d, gesture)?;
+    assert!(std::sync::Arc::ptr_eq(
+        &candidate,
+        &e.timeline_projection().unwrap()
+    ));
     let clip = e.document().unwrap().motion_definition(&id(4)).unwrap();
     let MotionSegment {
         end,

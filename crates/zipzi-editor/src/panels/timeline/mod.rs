@@ -43,6 +43,13 @@ const ROW: f32 = 24.;
 const RULER: f32 = 32.;
 const COMPACT_WIDTH: f32 = 780.;
 
+enum TimelineInteraction {
+    Pointer(input::Gesture),
+    Number(values::NumberEdit),
+    Expression(expressions::ValueEdit),
+    Divider(item_column::ColumnDrag),
+}
+
 pub struct Timeline {
     pub(crate) id: zipzi_editor_core::TimelineId,
     pub(crate) input_region: crate::input_routing::InputRegion,
@@ -54,12 +61,10 @@ pub struct Timeline {
     owner: WeakEntity<EditorView>,
     focus: FocusHandle,
     curve_focus: FocusHandle,
-    curve_popover: Option<curve_settings::CurvePopover>,
+    curve_popover: Option<curve_settings::CurveSettingsPopover>,
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
-    expression_rows: Option<expressions::Rows>,
-    expression_inputs: HashMap<String, expressions::ValueInput>,
-    expression_edit: Option<expressions::ValueEdit>,
+    expression_overlay: expressions::ExpressionTrackOverlay,
     effects: effects::Plot,
     search: Entity<InputState>,
     search_placeholder: String,
@@ -70,12 +75,10 @@ pub struct Timeline {
     ruler: Rc<Cell<Bounds<Pixels>>>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
-    gesture: Option<input::Gesture>,
-    seek: seek::SeekInput,
+    interaction: Option<TimelineInteraction>,
     edge_scroll: Option<Task<()>>,
     pointer: Point<Pixels>,
     pan_tool: bool,
-    number_edit: Option<values::NumberEdit>,
     fields: HashMap<values::Field, values::FieldControl>,
     scene: Rc<std::cell::RefCell<drawing::SceneCache>>,
     value_range: (f64, f64),
@@ -98,7 +101,9 @@ impl Timeline {
     }
 
     fn has_pointer_capture(&self) -> bool {
-        self.gesture.is_some() || self.item_column.is_resizing()
+        self.interaction
+            .as_ref()
+            .is_some_and(TimelineInteraction::captures_pointer)
     }
 
     fn row_height(&self) -> f32 {
@@ -171,9 +176,7 @@ impl Timeline {
                 ui_scale: compact::scale(cx),
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
                 visible_rows: Arc::from([]),
-                expression_rows: None,
-                expression_inputs: HashMap::new(),
-                expression_edit: None,
+                expression_overlay: Default::default(),
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,
@@ -196,20 +199,20 @@ impl Timeline {
                     cx,
                 ),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
-                    this.cancel_item_divider(cx);
-                    if this.seek_token().is_some()
-                        || matches!(this.gesture, Some(input::Gesture::Duration(_)))
+                    if this
+                        .interaction
+                        .as_ref()
+                        .is_some_and(TimelineInteraction::cancel_on_focus_loss)
                     {
                         this.deactivate(window, cx);
                     }
                 }),
                 _seek_activation: cx.observe_window_activation(window, |this, window, cx| {
-                    if !window.is_window_active() {
-                        this.cancel_item_divider(cx);
-                    }
                     if !window.is_window_active()
-                        && (this.seek_token().is_some()
-                            || matches!(this.gesture, Some(input::Gesture::Duration(_))))
+                        && this
+                            .interaction
+                            .as_ref()
+                            .is_some_and(TimelineInteraction::cancel_on_focus_loss)
                     {
                         this.deactivate(window, cx);
                     }
@@ -227,12 +230,10 @@ impl Timeline {
                 ruler: Rc::new(Cell::new(Bounds::default())),
                 loop_range: Default::default(),
                 body_height: 180.,
-                gesture: None,
-                seek: Default::default(),
+                interaction: None,
                 edge_scroll: None,
                 pointer: Point::default(),
                 pan_tool: false,
-                number_edit: None,
                 fields: HashMap::new(),
                 scene,
                 value_range: (-1., 1.),
@@ -449,7 +450,7 @@ impl Timeline {
     }
     #[cfg(test)]
     pub(crate) fn pointer_active(&self) -> bool {
-        self.gesture.is_some()
+        self.gesture().is_some()
     }
     pub(crate) fn key_position(&self, key: &TimelineKeyRef) -> Option<Point<Pixels>> {
         self.scene

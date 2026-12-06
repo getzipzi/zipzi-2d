@@ -100,7 +100,7 @@ impl TimelineProjection {
             Some(TimelineCurveDisabled::MissingKey)
         } else if selected.iter().any(|key| {
             let track = &self.tracks[&key.track_id];
-            track.curve.is_none() && track.bone_curve().is_none()
+            track.curve().is_none() && track.bone_curve().is_none()
         }) {
             Some(TimelineCurveDisabled::ReadOnly)
         } else if intervals.is_empty() {

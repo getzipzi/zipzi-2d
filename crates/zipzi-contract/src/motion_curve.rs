@@ -73,6 +73,52 @@ pub enum MotionEasingPreset {
     CircInOut,
 }
 
+/// Preset families are presentation metadata for the normalized easing table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotionEasingFamily {
+    Basic,
+    Cubic,
+    Sine,
+    Quad,
+    Quart,
+    Quint,
+    Expo,
+    Circ,
+}
+
+impl MotionEasingFamily {
+    pub const ALL: [Self; 8] = [
+        Self::Basic,
+        Self::Cubic,
+        Self::Sine,
+        Self::Quad,
+        Self::Quart,
+        Self::Quint,
+        Self::Expo,
+        Self::Circ,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Cubic => "Cubic",
+            Self::Sine => "Sine",
+            Self::Quad => "Quad",
+            Self::Quart => "Quart",
+            Self::Quint => "Quint",
+            Self::Expo => "Expo",
+            Self::Circ => "Circ",
+        }
+    }
+
+    pub fn presets(self) -> impl Iterator<Item = MotionEasingPreset> {
+        MotionEasingPreset::ALL
+            .iter()
+            .copied()
+            .filter(move |preset| preset.family() == self)
+    }
+}
+
 /// Static presentation and shape information shared by all authoring clients.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotionEasingPresetDefinition {
@@ -85,6 +131,21 @@ pub struct MotionEasingPresetDefinition {
 }
 
 impl MotionEasingPreset {
+    pub fn family(self) -> MotionEasingFamily {
+        match self {
+            Self::Ease | Self::EaseIn | Self::EaseOut | Self::EaseInOut => {
+                MotionEasingFamily::Basic
+            }
+            Self::CubicIn | Self::CubicOut | Self::CubicInOut => MotionEasingFamily::Cubic,
+            Self::SineIn | Self::SineOut | Self::SineInOut => MotionEasingFamily::Sine,
+            Self::QuadIn | Self::QuadOut | Self::QuadInOut => MotionEasingFamily::Quad,
+            Self::QuartIn | Self::QuartOut | Self::QuartInOut => MotionEasingFamily::Quart,
+            Self::QuintIn | Self::QuintOut | Self::QuintInOut => MotionEasingFamily::Quint,
+            Self::ExpoIn | Self::ExpoOut | Self::ExpoInOut => MotionEasingFamily::Expo,
+            Self::CircIn | Self::CircOut | Self::CircInOut => MotionEasingFamily::Circ,
+        }
+    }
+
     /// Map normalized controls to finite increasing-time endpoints using f64
     /// intermediate arithmetic. Shared with document validation and authoring.
     pub fn mapped_controls(

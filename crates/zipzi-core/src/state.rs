@@ -119,6 +119,7 @@ pub struct DocumentState {
     evaluation_layout_id: ContentId,
     canvas_topology_id: ContentId,
     scene_lock_layout_id: ContentId,
+    timeline_input_id: ContentId,
     content: Arc<Content>,
 }
 
@@ -145,6 +146,7 @@ impl DocumentState {
             evaluation_layout_id: content_id,
             canvas_topology_id: content_id,
             scene_lock_layout_id: content_id,
+            timeline_input_id: content_id,
             content: Arc::new(Content {
                 id,
                 setup,
@@ -544,6 +546,11 @@ impl DocumentBuilder {
                     Arc::default()
                 },
                 content_id,
+                timeline_input_id: if writes.timeline_inputs_changed() {
+                    content_id
+                } else {
+                    self.base.timeline_input_id
+                },
                 frame_input_id: if frame_changed {
                     content_id
                 } else {

@@ -155,7 +155,7 @@ impl Timeline {
         let ruler_state = state.clone();
         let seconds = self.seconds;
         let view = state.time_range;
-        let selection = match &self.gesture {
+        let selection = match self.gesture() {
             Some(input::Gesture::LoopRange(drag)) => drag.candidate.or(drag.baseline),
             _ => state.loop_range(),
         };
@@ -196,7 +196,7 @@ impl Timeline {
             .unwrap_or_else(|| creation.clone().into_owned());
         let target = self.target(cx);
         let clear = selection.and_then(|range| {
-            if self.gesture.is_some() || hover == Hit::Empty || !self.allowed(window, cx) {
+            if self.gesture().is_some() || hover == Hit::Empty || !self.allowed(window, cx) {
                 return None;
             }
             let geometry = self.loop_geometry(state, range)?;
@@ -244,6 +244,7 @@ impl Timeline {
         let panel = cx.weak_entity();
         let menu_range = Rc::new(Cell::new(None));
         let clicked_range = menu_range.clone();
+        let ruler_cache = self.scene.clone();
         div()
             .id("timeline-ruler")
             .test_support()
@@ -303,6 +304,7 @@ impl Timeline {
                             paint_range(bounds, selection, geometry, color, window);
                         }
                         drawing::paint_ruler(
+                            &mut ruler_cache.borrow_mut(),
                             bounds,
                             &projection,
                             &ruler_state,
@@ -353,7 +355,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<(f64, f64)> {
-        if !self.allowed(window, cx) || self.gesture.is_some() {
+        if !self.allowed(window, cx) || self.gesture().is_some() {
             return None;
         }
         let target = self.target(cx)?;
@@ -470,7 +472,7 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         if !self.allowed(window, cx)
-            || self.gesture.is_some()
+            || self.gesture().is_some()
             || crate::benchmark::ignore_native_pointer_event()
         {
             return;
@@ -506,7 +508,7 @@ impl Timeline {
             candidate: None,
         };
         window.focus(&self.focus, cx);
-        self.gesture = Some(input::Gesture::LoopRange(drag));
+        self.set_gesture(input::Gesture::LoopRange(drag));
         self.loop_range.error = None;
         cx.notify();
         cx.stop_propagation();
@@ -532,7 +534,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(input::Gesture::LoopRange(drag)) = &self.gesture else {
+        let Some(input::Gesture::LoopRange(drag)) = self.gesture() else {
             return;
         };
         if !drag.started {
@@ -541,7 +543,7 @@ impl Timeline {
             }
             if drag.hit == Hit::Body {
                 let origin = drag.origin;
-                self.gesture = None;
+                self.take_gesture();
                 self.begin_seek_at(origin, window, cx);
                 self.pointer = position;
                 self.seek_to_pointer(window, cx);
@@ -559,7 +561,9 @@ impl Timeline {
         let (start, end) = drag.endpoints(self.loop_pointer_time(position, state));
         let result = editor.timeline_loop_candidate(target.binding, start, end);
         self.loop_range.error = result.as_ref().err().map(range_error);
-        if let Some(input::Gesture::LoopRange(drag)) = &mut self.gesture {
+        if let Some(input::Gesture::LoopRange(drag)) =
+            TimelineInteraction::pointer_mut(&mut self.interaction)
+        {
             drag.started = true;
             if let Ok(mut candidate) = result {
                 if drag.resizing() {

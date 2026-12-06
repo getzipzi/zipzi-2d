@@ -51,6 +51,31 @@ pub struct WriteSet {
 }
 
 impl WriteSet {
+    pub(super) fn timeline_inputs_changed(&self) -> bool {
+        let used_record = |domain| {
+            !matches!(
+                domain,
+                RecordDomain::Asset | RecordDomain::Motion | RecordDomain::Expression
+            )
+        };
+        self.setup_changed()
+            || self
+                .records()
+                .iter()
+                .any(|record| used_record(record.domain))
+            || self.changed_orders().any(used_record)
+            || self.root_changed(RootDomain::EditorState)
+            || self.changed_content_roots().any(|root| {
+                !matches!(
+                    root,
+                    RootDomain::MotionGroups
+                        | RootDomain::MotionRoots
+                        | RootDomain::PackageAttachments
+                        | RootDomain::MissingAttachments
+                )
+            })
+    }
+
     /// The same touched domains in the opposite publication direction.
     /// The history estimate belongs to the retained step, so it is unchanged.
     pub fn reversed(&self) -> Self {

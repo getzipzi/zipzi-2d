@@ -34,7 +34,7 @@ impl TimelineTrack {
             all_monotonic &= monotonic;
             previous_monotonic = monotonic;
         }
-        self.curve = Some(CompiledCurve::from_track(track, fps));
+        self.data = TimelineTrackData::Curve(CompiledCurve::from_track(track, fps));
         all_monotonic
     }
 }
@@ -79,8 +79,7 @@ impl TimelineProjection {
             editable: self.channels[channel_index].editable
                 && !model.editor_state().get(&self.clip_id).locked
                 && !model.editor_state().get(&track.id).locked,
-            curve: None,
-            bone_curve: None,
+            data: TimelineTrackData::Timed,
         };
         if !projected.update_curve(track, self.fps, self.restricted_beziers) {
             Arc::make_mut(&mut self.channels).update(channel_index, |channel| {
@@ -122,20 +121,42 @@ impl TimelineProjection {
             if before.initial == track.initial && Arc::ptr_eq(&before.segments, &track.segments) {
                 continue;
             }
-            if let Some(preview) = &self.bone_preview {
-                result.bone_preview = TimelineBonePreview::new(&preview.model, next).map(Arc::new);
-            }
             let existing = self.tracks.get(&track.id)?;
             if !existing.has_key_layout(track.keys().map(|point| (point.id.as_str(), point.time))) {
                 return None;
             }
             let mut changed = (**existing).clone();
-            changed.update_curve(track, next.fps, next.restricted_beziers);
+            let monotonic = changed.update_curve(track, next.fps, next.restricted_beziers);
+            if !next.restricted_beziers && monotonic != monotonic_track(before) {
+                // Rebuild the aggregate channel diagnostic when an interval's
+                // continuity changes and other tracks may still contribute it.
+                return None;
+            }
             result.tracks.insert(track.id.clone(), Arc::new(changed));
         }
         result.update_skeletal_values(previous, next)?;
+        if let Some(preview) = &self.bone_preview {
+            result.bone_preview = TimelineBonePreview::new(&preview.model, next).map(Arc::new);
+        }
         Some(result)
     }
+}
+
+fn monotonic_track(track: &MotionTrack) -> bool {
+    track
+        .keys()
+        .zip(track.segments.iter())
+        .all(|(point, segment)| match segment.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            } => motion_bezier_time_is_monotonic(
+                point.time,
+                control1.time,
+                control2.time,
+                segment.end.time,
+            ),
+            _ => true,
+        })
 }
 
 fn curve_interpolation(curve: &MotionCurve) -> MotionInterpolation {

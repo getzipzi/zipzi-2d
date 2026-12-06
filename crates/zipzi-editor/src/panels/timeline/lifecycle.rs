@@ -100,6 +100,102 @@ pub(super) struct Target {
     pub(super) mode: AnimationPreviewMode,
 }
 
+impl TimelineInteraction {
+    pub(super) fn pointer_mut(interaction: &mut Option<Self>) -> Option<&mut input::Gesture> {
+        match interaction {
+            Some(TimelineInteraction::Pointer(gesture)) => Some(gesture),
+            _ => None,
+        }
+    }
+
+    pub(super) fn expression_mut(
+        interaction: &mut Option<Self>,
+    ) -> Option<&mut expressions::ValueEdit> {
+        match interaction {
+            Some(TimelineInteraction::Expression(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(super) fn captures_pointer(&self) -> bool {
+        match self {
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) => true,
+            Self::Number(edit) => edit.sliding,
+        }
+    }
+
+    pub(super) fn cancel_on_focus_loss(&self) -> bool {
+        matches!(
+            self,
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_)
+        ) || matches!(self, Self::Number(edit) if edit.sliding)
+    }
+}
+
+impl Timeline {
+    pub(super) fn gesture(&self) -> Option<&input::Gesture> {
+        match &self.interaction {
+            Some(TimelineInteraction::Pointer(gesture)) => Some(gesture),
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_gesture(&mut self, gesture: input::Gesture) {
+        self.interaction = Some(TimelineInteraction::Pointer(gesture));
+    }
+
+    pub(super) fn take_gesture(&mut self) -> Option<input::Gesture> {
+        match self
+            .interaction
+            .take_if(|state| matches!(state, TimelineInteraction::Pointer(_)))
+        {
+            Some(TimelineInteraction::Pointer(gesture)) => Some(gesture),
+            _ => None,
+        }
+    }
+
+    pub(super) fn number_edit(&self) -> Option<&values::NumberEdit> {
+        match &self.interaction {
+            Some(TimelineInteraction::Number(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(super) fn number_edit_mut(&mut self) -> Option<&mut values::NumberEdit> {
+        match &mut self.interaction {
+            Some(TimelineInteraction::Number(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(super) fn take_number_edit(&mut self) -> Option<values::NumberEdit> {
+        match self
+            .interaction
+            .take_if(|state| matches!(state, TimelineInteraction::Number(_)))
+        {
+            Some(TimelineInteraction::Number(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(super) fn expression_edit(&self) -> Option<&expressions::ValueEdit> {
+        match &self.interaction {
+            Some(TimelineInteraction::Expression(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(super) fn take_expression_edit(&mut self) -> Option<expressions::ValueEdit> {
+        match self
+            .interaction
+            .take_if(|state| matches!(state, TimelineInteraction::Expression(_)))
+        {
+            Some(TimelineInteraction::Expression(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+}
+
 impl Timeline {
     pub(super) fn target(&self, cx: &App) -> Option<Target> {
         let owner = self.owner.upgrade()?;
@@ -158,11 +254,7 @@ impl Timeline {
         if window.has_active_dialog(cx) {
             self.cancel_item_divider(cx);
         }
-        if window.has_active_dialog(cx)
-            && (self.gesture.is_some()
-                || self.number_edit.is_some()
-                || self.expression_edit.is_some())
-        {
+        if window.has_active_dialog(cx) && self.interaction.is_some() {
             self.cancel(window, cx);
         }
         self.sync_search(window, cx);
@@ -233,7 +325,7 @@ impl Timeline {
                 .is_some_and(|owner| operation.valid(&owner.read(cx).editor))
         });
         if !valid {
-            let editing_number = self.number_edit.is_some() || self.expression_edit.is_some();
+            let editing_number = self.number_edit().is_some() || self.expression_edit().is_some();
             let cancellation = self.cancel_local(window, cx);
             if matches!(
                 cancellation.0,
@@ -247,14 +339,14 @@ impl Timeline {
         }
     }
     pub(super) fn operation(&self) -> Option<TimelineOperation> {
-        if let Some(input::Gesture::Seek(token)) = self.gesture.as_ref() {
-            return Some(TimelineOperation::Scrub(*token));
+        if let Some(token) = self.seek_token() {
+            return Some(TimelineOperation::Scrub(token));
         }
         let binding = self.context.as_ref()?.binding;
-        if let Some(input::Gesture::Duration(drag)) = &self.gesture {
+        if let Some(input::Gesture::Duration(drag)) = self.gesture() {
             return Some(TimelineOperation::Duration(binding, drag.token.clone()));
         }
-        if let Some(edit) = &self.expression_edit {
+        if let Some(edit) = self.expression_edit() {
             return Some(TimelineOperation::Expression(
                 binding,
                 edit.token.clone(),
@@ -262,15 +354,13 @@ impl Timeline {
             ));
         }
         if let Some(token) = self
-            .gesture
-            .as_ref()
+            .gesture()
             .and_then(input::Gesture::token)
-            .or_else(|| self.number_edit.as_ref().map(|edit| edit.token))
+            .or_else(|| self.number_edit().map(|edit| edit.token))
         {
             return Some(TimelineOperation::Edit(binding, token));
         }
-        self.gesture
-            .as_ref()
+        self.gesture()
             .map(|_| TimelineOperation::Navigation(binding))
     }
 
@@ -297,25 +387,26 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> InteractionCancellation {
         let cancellation = InteractionCancellation(self.operation());
-        self.item_column.cancel();
-        if let Some(edit) = self.expression_edit.take()
-            && let Some(control) = self.expression_inputs.get(&edit.token.object.id)
-        {
-            control
-                .number
-                .update(cx, |number, cx| number.reset_drag(cx));
-        }
-        if let Some(edit) = self.number_edit.take() {
-            if let Some(drag) = edit.drag {
-                cx.stop_drag(&drag, window);
+        match self.interaction.take() {
+            Some(TimelineInteraction::Expression(edit)) => {
+                if let Some(control) = self.expression_overlay.inputs.get(&edit.token.object.id) {
+                    control
+                        .number
+                        .update(cx, |number, cx| number.reset_drag(cx));
+                }
             }
-            if let Some(control) = self.fields.get(&edit.field) {
-                control
-                    .number
-                    .update(cx, |number, cx| number.reset_drag(cx));
+            Some(TimelineInteraction::Number(edit)) => {
+                if let Some(drag) = edit.drag {
+                    cx.stop_drag(&drag, window);
+                }
+                if let Some(control) = self.fields.get(&edit.field) {
+                    control
+                        .number
+                        .update(cx, |number, cx| number.reset_drag(cx));
+                }
             }
+            _ => {}
         }
-        self.gesture = None;
         self.loop_range.reset();
         self.edge_scroll = None;
         self.error = None;

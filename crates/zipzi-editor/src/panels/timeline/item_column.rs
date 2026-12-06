@@ -12,50 +12,44 @@ pub(super) struct ItemColumn {
     pub(super) bounds: Rc<Cell<Bounds<Pixels>>>,
     preset: LayoutPreset,
     preferred_width: Option<f32>,
-    drag: Option<ColumnDrag>,
 }
 
 pub(crate) struct ItemColumnResized;
 
 impl EventEmitter<ItemColumnResized> for Timeline {}
 
-struct ColumnDrag {
+pub(super) struct ColumnDrag {
     origin: Pixels,
     initial_width: Pixels,
     width: Pixels,
 }
 
-impl ItemColumn {
-    pub(super) fn width(&self, compact: bool, scale: f32) -> Pixels {
-        self.drag.as_ref().map_or_else(
-            || {
+impl Timeline {
+    pub(super) fn item_column_width(&self) -> Pixels {
+        match &self.interaction {
+            Some(TimelineInteraction::Divider(drag)) => drag.width,
+            _ => {
                 let width = self
+                    .item_column
                     .preferred_width
-                    .unwrap_or_else(|| self.preset.timeline_item_width(compact));
-                px(width * scale)
-            },
-            |drag| drag.width,
-        )
+                    .unwrap_or_else(|| self.item_column.preset.timeline_item_width(self.compact));
+                px(width * self.ui_scale)
+            }
+        }
     }
 
-    pub(super) fn max_share(&self) -> f32 {
-        if self.drag.is_some() || self.preferred_width.is_some() {
+    pub(super) fn item_column_max_share(&self) -> f32 {
+        if self.item_column_resizing() || self.item_column.preferred_width.is_some() {
             RESIZED_MAX_SHARE
         } else {
             DEFAULT_MAX_SHARE
         }
     }
 
-    pub(super) fn is_resizing(&self) -> bool {
-        self.drag.is_some()
+    pub(super) fn item_column_resizing(&self) -> bool {
+        matches!(self.interaction, Some(TimelineInteraction::Divider(_)))
     }
 
-    pub(super) fn cancel(&mut self) -> bool {
-        self.drag.take().is_some()
-    }
-}
-
-impl Timeline {
     pub(crate) fn saved_item_column_width(&self) -> Option<f32> {
         self.item_column.preferred_width
     }
@@ -66,7 +60,7 @@ impl Timeline {
         width: Option<f32>,
         cx: &mut Context<Self>,
     ) {
-        self.item_column.cancel();
+        self.cancel_item_divider(cx);
         self.item_column.preset = preset;
         self.item_column.preferred_width = width.filter(|width| width.is_finite() && *width > 0.);
         cx.notify();
@@ -79,10 +73,7 @@ impl Timeline {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    if !this.allowed(window, cx)
-                        || this.gesture.is_some()
-                        || this.number_edit.is_some()
-                    {
+                    if !this.allowed(window, cx) || this.interaction.is_some() {
                         return;
                     }
                     let width = this.item_column.bounds.get().size.width;
@@ -90,11 +81,11 @@ impl Timeline {
                         return;
                     }
                     window.focus(&this.focus, cx);
-                    this.item_column.drag = Some(ColumnDrag {
+                    this.interaction = Some(TimelineInteraction::Divider(ColumnDrag {
                         origin: event.position.x,
                         initial_width: width,
                         width,
-                    });
+                    }));
                     cx.notify();
                     cx.stop_propagation();
                 }),
@@ -107,7 +98,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.item_column.drag.is_none() {
+        if !self.item_column_resizing() {
             return false;
         }
         if event.pressed_button == Some(MouseButton::Left) && self.allowed(window, cx) {
@@ -125,12 +116,14 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.item_column.drag.is_none() || event.button != MouseButton::Left {
+        if !self.item_column_resizing() || event.button != MouseButton::Left {
             return false;
         }
         if self.allowed(window, cx) {
             self.sample_item_divider(event.position.x, cx);
-            let drag = self.item_column.drag.take().unwrap();
+            let Some(TimelineInteraction::Divider(drag)) = self.interaction.take() else {
+                unreachable!("checked divider capture");
+            };
             if drag.width != drag.initial_width {
                 self.item_column.preferred_width = Some(f32::from(drag.width) / self.ui_scale);
                 cx.emit(ItemColumnResized);
@@ -143,7 +136,10 @@ impl Timeline {
     }
 
     pub(super) fn cancel_item_divider(&mut self, cx: &mut Context<Self>) -> bool {
-        let canceled = self.item_column.cancel();
+        let canceled = self
+            .interaction
+            .take_if(|active| matches!(active, TimelineInteraction::Divider(_)))
+            .is_some();
         if canceled {
             cx.notify();
         }
@@ -151,7 +147,9 @@ impl Timeline {
     }
 
     fn sample_item_divider(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let drag = self.item_column.drag.as_mut().unwrap();
+        let Some(TimelineInteraction::Divider(drag)) = &mut self.interaction else {
+            return;
+        };
         let total = self.item_column.bounds.get().size.width + self.graph.get().size.width;
         let max = total * RESIZED_MAX_SHARE;
         let min = px(MIN_WIDTH * self.ui_scale).min(max);

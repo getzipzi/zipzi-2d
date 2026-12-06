@@ -28,7 +28,7 @@ impl Timeline {
             return None;
         }
         let theme = cx.theme();
-        let color = if matches!(self.gesture, Some(Gesture::Duration(_))) {
+        let color = if matches!(self.gesture(), Some(Gesture::Duration(_))) {
             theme.primary
         } else {
             theme.muted_foreground
@@ -62,7 +62,7 @@ impl Timeline {
                     };
                     let timeline = panel.read(cx);
                     if event.modifiers.shift
-                        || timeline.gesture.is_some()
+                        || timeline.interaction.is_some()
                         || timeline.target(cx).as_ref() != Some(&target)
                         || window.has_active_dialog(cx)
                     {
@@ -159,7 +159,7 @@ impl Timeline {
             Ok(Ok(Some(drag))) => {
                 window.focus(&self.focus, cx);
                 self.pointer = event.position;
-                self.gesture = Some(Gesture::Duration(drag));
+                self.set_gesture(Gesture::Duration(drag));
                 self.error = None;
             }
             Ok(Err(error)) => self.error = Some(error.to_string()),
@@ -178,7 +178,8 @@ impl Timeline {
         let Some(operation @ TimelineOperation::Duration(..)) = self.operation() else {
             return;
         };
-        let Some(Gesture::Duration(drag)) = &mut self.gesture else {
+        let Some(Gesture::Duration(drag)) = TimelineInteraction::pointer_mut(&mut self.interaction)
+        else {
             return;
         };
         let bounds = self.ruler.get();

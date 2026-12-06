@@ -10,6 +10,12 @@ use zipzi_editor_core::{
     Editor, ObjectKind, ObjectRef, PropertyEditToken, PropertyPatch, PropertyValue,
 };
 
+#[derive(Default)]
+pub(super) struct ExpressionTrackOverlay {
+    rows: Option<Rows>,
+    pub(super) inputs: HashMap<String, ValueInput>,
+}
+
 pub(super) struct Rows {
     base: Arc<[TimelineRow]>,
     document: DocumentId,
@@ -43,12 +49,12 @@ pub(super) fn at_expression_key(editor: &Editor) -> bool {
 impl Timeline {
     #[cfg(test)]
     pub(crate) fn expression_input(&self, id: &str) -> Entity<InputState> {
-        self.expression_inputs[id].input.clone()
+        self.expression_overlay.inputs[id].input.clone()
     }
 
     #[cfg(test)]
     pub(crate) fn expression_number(&self, id: &str) -> Entity<SlideNumberInput> {
-        self.expression_inputs[id].number.clone()
+        self.expression_overlay.inputs[id].number.clone()
     }
 
     #[cfg(test)]
@@ -78,15 +84,15 @@ impl Timeline {
             ))
         };
         let Some((document, doc, id)) = source() else {
-            self.expression_rows = None;
-            self.expression_inputs.clear();
+            self.expression_overlay.rows = None;
+            self.expression_overlay.inputs.clear();
             return base;
         };
         let expression = ObjectRef::new(ObjectKind::Expression, id);
         let group = TimelineRowId::Object(expression);
         let collapsed = state.collapsed.contains(&group);
         let revision = doc.model_generation();
-        if let Some(cached) = &self.expression_rows
+        if let Some(cached) = &self.expression_overlay.rows
             && Arc::ptr_eq(&cached.base, &base)
             && cached.document == document
             && cached.revision == revision
@@ -97,17 +103,19 @@ impl Timeline {
             return cached.rows.clone();
         }
         let Some(asset) = doc.expression_definition(id) else {
-            self.expression_rows = None;
+            self.expression_overlay.rows = None;
             return base;
         };
         if self
-            .expression_rows
+            .expression_overlay
+            .rows
             .as_ref()
             .is_none_or(|previous| previous.document != document || previous.expression != id)
         {
-            self.expression_inputs.clear();
+            self.expression_overlay.inputs.clear();
         } else {
-            self.expression_inputs
+            self.expression_overlay
+                .inputs
                 .retain(|id, _| asset.entries.iter().any(|entry| &entry.id == id));
         }
         let model = doc.skeletal_document();
@@ -150,7 +158,7 @@ impl Timeline {
         } else {
             base.clone()
         };
-        self.expression_rows = Some(Rows {
+        self.expression_overlay.rows = Some(Rows {
             base,
             document,
             revision,
@@ -323,7 +331,8 @@ impl Timeline {
             disabled,
         };
         let control = self
-            .expression_inputs
+            .expression_overlay
+            .inputs
             .entry(object.id.clone())
             .or_insert_with(|| {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
@@ -336,7 +345,8 @@ impl Timeline {
                     cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
                         if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur)
                             && this
-                                .expression_inputs
+                                .expression_overlay
+                                .inputs
                                 .get(&entry.id)
                                 .is_some_and(|control| &control.input == input)
                         {
@@ -349,7 +359,8 @@ impl Timeline {
                     window,
                     move |this, number, event: &SlideNumberGesture, window, cx| {
                         if !this
-                            .expression_inputs
+                            .expression_overlay
+                            .inputs
                             .get(&entry.id)
                             .is_some_and(|control| &control.number == number)
                         {
@@ -374,7 +385,8 @@ impl Timeline {
                     window,
                     move |this, number, event: &SlideNumberChange, window, cx| {
                         if this
-                            .expression_inputs
+                            .expression_overlay
+                            .inputs
                             .get(&entry.id)
                             .is_some_and(|control| &control.number == number)
                             && number.read(cx).is_sliding()
@@ -418,11 +430,11 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) || self.expression_edit.is_some() {
+        if !self.allowed(window, cx) || self.interaction.is_some() {
             return;
         }
         self.finish_number(cx);
-        let revision = self.expression_inputs[&entry.id].revision;
+        let revision = self.expression_overlay.inputs[&entry.id].revision;
         let result =
             self.owner
                 .update(cx, |owner, _| -> anyhow::Result<Option<ValueEdit>> {
@@ -459,7 +471,7 @@ impl Timeline {
                 });
         match result {
             Ok(Ok(edit)) => {
-                self.expression_edit = edit;
+                self.interaction = edit.map(TimelineInteraction::Expression);
             }
             Ok(Err(error)) => {
                 self.error = Some(error.to_string());
@@ -482,9 +494,7 @@ impl Timeline {
         let Some(operation @ TimelineOperation::Expression(..)) = self.operation() else {
             return;
         };
-        let Some(edit) = self
-            .expression_edit
-            .as_mut()
+        let Some(edit) = TimelineInteraction::expression_mut(&mut self.interaction)
             .filter(|edit| edit.token.object.id == id)
         else {
             return;
@@ -519,12 +529,15 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         let operation = self.operation();
-        let Some(edit) = self
-            .expression_edit
-            .take_if(|edit| edit.token.object.id == id)
-        else {
+        if self
+            .expression_edit()
+            .is_none_or(|edit| edit.token.object.id != id)
+        {
             return;
-        };
+        }
+        let edit = self
+            .take_expression_edit()
+            .expect("validated expression drag");
         let commit = commit && self.allowed(window, cx);
         let _ = self.owner.update(cx, |owner, cx| {
             let result = if commit && operation.as_ref().is_some_and(|op| op.valid(&owner.editor)) {
@@ -549,7 +562,8 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((id, control)) = self
-            .expression_inputs
+            .expression_overlay
+            .inputs
             .iter()
             .find(|(_, control)| control.input.read(cx).focus_handle(cx).is_focused(window))
         else {
@@ -576,7 +590,7 @@ impl Timeline {
         if !self.allowed(window, cx) {
             return;
         }
-        let control = &self.expression_inputs[id];
+        let control = &self.expression_overlay.inputs[id];
         let revision = control.revision;
         let value = control
             .input
@@ -634,7 +648,7 @@ impl Timeline {
             });
             if let Ok(Some(revision)) = updated {
                 let _ = timeline.update(cx, |timeline, _| {
-                    if let Some(control) = timeline.expression_inputs.get_mut(&id) {
+                    if let Some(control) = timeline.expression_overlay.inputs.get_mut(&id) {
                         control.revision = revision;
                     }
                 });
@@ -685,6 +699,6 @@ fn expression_row(id: TimelineRowId, name: String, depth: usize) -> TimelineRow 
         channel: None,
         track_id: None,
         keys: vec![],
-        summary: vec![],
+        summary: Arc::from([]),
     }
 }

@@ -90,7 +90,7 @@ impl TimelineProjection {
                 let key = &mut changed.keys[index];
                 key.set_bone_segment(segment);
             }
-            changed.bone_curve = Some(track.curve.clone());
+            changed.data = TimelineTrackData::Skeletal(track.curve.clone());
             let index = self.channel_index(&existing.channel)?;
             let neutral = match track.channel {
                 Channel::Bone(c) => c.neutral(),
@@ -432,7 +432,8 @@ impl TimelineProjection {
                     time,
                     value,
                 );
-                key.time_editable = track_unlocked && !model.editor_state().get(id_in_track).locked;
+                key.locked = model.editor_state().get(id_in_track).locked;
+                key.time_editable = track_unlocked && !key.locked;
                 key
             })
             .collect();
@@ -467,8 +468,7 @@ impl TimelineProjection {
                 key_indices: TimelineTrack::index_keys(&keys),
                 keys,
                 editable,
-                curve: None,
-                bone_curve,
+                data: bone_curve.map_or(TimelineTrackData::Timed, TimelineTrackData::Skeletal),
             }),
         );
     }

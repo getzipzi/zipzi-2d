@@ -14,7 +14,7 @@ impl TimelineProjection {
         right: f32,
         max_boundaries: usize,
     ) -> Option<Vec<MotionPoint>> {
-        let curve = track.curve.as_ref()?;
+        let curve = track.curve()?;
         let MotionFrameStep::EveryFrames { frames: 2.. } = curve.frame_step(index) else {
             return None;
         };

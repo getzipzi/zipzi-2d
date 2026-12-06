@@ -7,7 +7,7 @@ pub(super) enum Gesture {
         last: Point<f32>,
         button: MouseButton,
     },
-    Seek(zipzi_editor_core::TimelineScrubToken),
+    Seek(super::seek::SeekDrag),
     LoopRange(super::loop_range::Drag),
     Duration(super::duration::Drag),
     Marquee {
@@ -46,6 +46,16 @@ pub(super) enum Gesture {
     },
 }
 impl Gesture {
+    pub(super) fn edge_scroll(&self) -> Option<bool> {
+        match self {
+            Self::Pan { .. } => None,
+            Self::Seek(_) | Self::Duration(_) | Self::Event { .. } => Some(false),
+            Self::LoopRange(_) | Self::Marquee { .. } | Self::Keys { .. } | Self::Handle { .. } => {
+                Some(true)
+            }
+        }
+    }
+
     pub fn button(&self) -> MouseButton {
         match self {
             Self::Pan { button, .. } => *button,
@@ -122,7 +132,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) || matches!(self.gesture, Some(Gesture::Duration(_))) {
+        if !self.allowed(window, cx) || matches!(self.gesture(), Some(Gesture::Duration(_))) {
             return;
         }
         if self.pan_tool {
@@ -227,7 +237,7 @@ impl Timeline {
                     } else {
                         None
                     };
-                    self.gesture = Some(Gesture::Keys {
+                    self.set_gesture(Gesture::Keys {
                         token,
                         click: single && !additive,
                         dragged: false,
@@ -259,7 +269,7 @@ impl Timeline {
                 };
                 let scale = track_range(&projection, &end.track_id);
                 if let Some(token) = self.begin(cx) {
-                    self.gesture = Some(Gesture::Handle {
+                    self.set_gesture(Gesture::Handle {
                         token,
                         origin: local,
                         end,
@@ -295,7 +305,7 @@ impl Timeline {
                     .find(|event| event.id == id)
                     .unwrap();
                 if let Some(token) = self.begin(cx) {
-                    self.gesture = Some(Gesture::Event {
+                    self.set_gesture(Gesture::Event {
                         token,
                         origin: local.x,
                         id,
@@ -305,7 +315,7 @@ impl Timeline {
                 }
             }
             _ => {
-                self.gesture = Some(Gesture::Marquee {
+                self.set_gesture(Gesture::Marquee {
                     origin: local,
                     current: local,
                     keys: if additive {
@@ -345,27 +355,26 @@ impl Timeline {
             return;
         }
         self.discard_stale_interactions(window, cx);
-        if self.gesture.is_none() {
+        if self.gesture().is_none() {
             return;
         }
-        if !self.allowed(window, cx)
-            || event.pressed_button != self.gesture.as_ref().map(Gesture::button)
+        if !self.allowed(window, cx) || event.pressed_button != self.gesture().map(Gesture::button)
         {
             self.cancel(window, cx);
             return;
         }
         self.pointer = event.position;
-        if self.seek_token().is_some() {
-            self.seek.pointer_trace = frame_trace::current_input();
+        if let Some(Gesture::Seek(drag)) = TimelineInteraction::pointer_mut(&mut self.interaction) {
+            drag.pointer_trace = frame_trace::current_input();
             self.seek_to_pointer(window, cx);
             return;
         }
-        if matches!(self.gesture, Some(Gesture::LoopRange(_))) {
+        if matches!(self.gesture(), Some(Gesture::LoopRange(_))) {
             self.move_loop_range(event.position, window, cx);
             cx.stop_propagation();
             return;
         }
-        if matches!(self.gesture, Some(Gesture::Duration(_))) {
+        if matches!(self.gesture(), Some(Gesture::Duration(_))) {
             self.update_duration_drag(event.position, window, cx);
             cx.stop_propagation();
             return;
@@ -380,7 +389,9 @@ impl Timeline {
             .timeline_view()
             .cloned()
             .unwrap_or_default();
-        if let Some(Gesture::Pan { last, .. }) = self.gesture.as_mut() {
+        if let Some(Gesture::Pan { last, .. }) =
+            TimelineInteraction::pointer_mut(&mut self.interaction)
+        {
             let delta = local - *last;
             *last = local;
             self.pan_by(
@@ -409,7 +420,7 @@ impl Timeline {
                     1.
                 }
         };
-        let command = match self.gesture.as_mut().unwrap() {
+        let command = match TimelineInteraction::pointer_mut(&mut self.interaction).unwrap() {
             Gesture::Pan { .. }
             | Gesture::Seek(_)
             | Gesture::LoopRange(_)
@@ -564,23 +575,22 @@ impl Timeline {
         self.discard_stale_interactions(window, cx);
         self.edge_scroll = None;
         if !self.allowed(window, cx) {
-            if self.gesture.is_some() || self.number_edit.is_some() {
+            if self.interaction.is_some() {
                 self.cancel(window, cx);
             }
             return;
         }
         if self
-            .gesture
-            .as_ref()
+            .gesture()
             .is_some_and(|gesture| gesture.button() != event.button)
         {
             return;
         }
-        if matches!(self.gesture, Some(Gesture::Duration(_))) {
+        if matches!(self.gesture(), Some(Gesture::Duration(_))) {
             self.update_duration_drag(event.position, window, cx);
             self.edge_scroll = None;
         }
-        if let Some(gesture) = self.gesture.take() {
+        if let Some(gesture) = self.take_gesture() {
             if let Gesture::Duration(drag) = gesture {
                 self.finish_duration_drag(drag, cx);
                 cx.notify();
@@ -630,7 +640,7 @@ impl Timeline {
             }
             cx.notify();
         }
-        if self.number_edit.as_ref().is_some_and(|edit| edit.sliding) {
+        if self.number_edit().is_some_and(|edit| edit.sliding) {
             self.finish_number(cx);
         }
     }
@@ -657,8 +667,8 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         if !self.allowed(window, cx)
-            || self.number_edit.is_some()
-            || matches!(self.gesture, Some(Gesture::Duration(_)))
+            || self.number_edit().is_some()
+            || matches!(self.gesture(), Some(Gesture::Duration(_)))
         {
             return;
         }
@@ -682,7 +692,7 @@ impl Timeline {
         let zoom_factor = || (-f64::from(delta.y) * 0.01).exp().clamp(0.5, 2.);
         let mut moved = false;
         if event.modifiers.secondary() {
-            if self.gesture.is_some() {
+            if self.gesture().is_some() {
                 return;
             }
             let anchor = x_time(
@@ -703,7 +713,7 @@ impl Timeline {
             };
             moved = self.pan_by(-horizontal, 0., false, cx);
         } else if state.mode == TimelineDisplayMode::Curves && bounds.contains(&event.position) {
-            if self.gesture.is_some() {
+            if self.gesture().is_some() {
                 return;
             }
             let (min, max) = self.value_range;
@@ -744,7 +754,7 @@ impl Timeline {
     ) {
         if event.keystroke.key == "escape"
             && self.allowed(window, cx)
-            && (self.gesture.is_some() || self.number_edit.is_some())
+            && (self.interaction.is_some())
         {
             self.cancel(window, cx);
             window.focus(&self.focus, cx);

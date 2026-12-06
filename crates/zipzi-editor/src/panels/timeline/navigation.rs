@@ -10,7 +10,7 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.allowed(window, cx) || matches!(self.gesture, Some(Gesture::Duration(_))) {
+        if !self.allowed(window, cx) || matches!(self.gesture(), Some(Gesture::Duration(_))) {
             return;
         }
         if self.seek_token().is_some() {
@@ -19,7 +19,7 @@ impl Timeline {
         self.finish_number(cx);
         self.edge_scroll = None;
         window.focus(&self.focus, cx);
-        self.gesture = Some(Gesture::Pan {
+        self.set_gesture(Gesture::Pan {
             last: self.local(event.position),
             button: event.button,
         });
@@ -84,7 +84,7 @@ impl Timeline {
                 origin.y -= vertical;
             }
         };
-        match self.gesture.as_mut() {
+        match TimelineInteraction::pointer_mut(&mut self.interaction) {
             Some(
                 Gesture::Marquee { origin, .. }
                 | Gesture::Keys { origin, .. }
@@ -94,7 +94,7 @@ impl Timeline {
             _ => {}
         }
         let live_navigation =
-            self.seek_token().is_some() || matches!(self.gesture, Some(Gesture::Duration(_)));
+            self.seek_token().is_some() || matches!(self.gesture(), Some(Gesture::Duration(_)));
         let _ = self.owner.update(cx, |owner, cx| {
             let result =
                 owner
@@ -111,10 +111,7 @@ impl Timeline {
     }
 
     pub(super) fn start_edge_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.edge_scroll.is_some()
-            || self.gesture.is_none()
-            || matches!(self.gesture, Some(Gesture::Pan { .. }))
-        {
+        if self.edge_scroll.is_some() || self.gesture().and_then(Gesture::edge_scroll).is_none() {
             return;
         }
         self.edge_scroll = Some(cx.spawn_in(window, async move |this, cx| {
@@ -134,9 +131,9 @@ impl Timeline {
 
     fn edge_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.discard_stale_interactions(window, cx);
-        if self.gesture.is_none() {
+        let Some(vertical_scroll) = self.gesture().and_then(Gesture::edge_scroll) else {
             return false;
-        }
+        };
         if !self.allowed(window, cx) {
             self.cancel(window, cx);
             return false;
@@ -159,7 +156,7 @@ impl Timeline {
             }
         };
         let mut dx = velocity(point.x, bounds.size.width.as_f32());
-        let resizing_duration = matches!(self.gesture, Some(Gesture::Duration(_)));
+        let resizing_duration = matches!(self.gesture(), Some(Gesture::Duration(_)));
         if dx > 0. {
             if let Some(owner) = self.owner.upgrade() {
                 let editor = &owner.read(cx).editor;
@@ -178,12 +175,10 @@ impl Timeline {
                 }
             }
         }
-        let dy = if resizing_duration
-            || matches!(self.gesture, Some(Gesture::Seek(_) | Gesture::Event { .. }))
-        {
-            0.
-        } else {
+        let dy = if vertical_scroll {
             velocity(point.y, bounds.size.height.as_f32())
+        } else {
+            0.
         };
         let curves = self
             .owner
@@ -193,7 +188,7 @@ impl Timeline {
         if self.pan_by(dx, dy, curves, cx) {
             self.resample_after_pan(Modifiers::default(), window, cx);
         }
-        self.gesture.is_some()
+        self.gesture().is_some()
     }
 
     pub(super) fn resample_after_pan(
@@ -204,7 +199,7 @@ impl Timeline {
     ) {
         if self.seek_token().is_some() {
             self.seek_to_pointer(window, cx);
-        } else if let Some(gesture) = &self.gesture {
+        } else if let Some(gesture) = self.gesture() {
             self.move_pointer(
                 &MouseMoveEvent {
                     position: self.pointer,

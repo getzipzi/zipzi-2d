@@ -71,14 +71,14 @@ impl Timeline {
                     }
                     match action.id {
                         zipzi_editor_core::CommandId::CancelProperty
-                            if this.number_edit.is_some() || this.gesture.is_some() =>
+                            if this.interaction.is_some() =>
                         {
                             this.cancel(window, cx);
                             window.focus(&this.focus, cx);
                             cx.stop_propagation();
                         }
                         zipzi_editor_core::CommandId::CommitProperty
-                            if this.number_edit.is_some() =>
+                            if this.number_edit().is_some() =>
                         {
                             this.finish_number(cx);
                             window.focus(&this.focus, cx);
@@ -90,9 +90,7 @@ impl Timeline {
             )
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    if this.allowed(window, cx)
-                        && (this.gesture.is_some() || this.number_edit.is_some())
-                    {
+                    if this.allowed(window, cx) && (this.interaction.is_some()) {
                         this.cancel(window, cx);
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
@@ -210,7 +208,7 @@ impl Render for Timeline {
             }
         });
         let panel_entity = cx.weak_entity();
-        let left_width = self.item_column.width(self.compact, self.ui_scale);
+        let left_width = self.item_column_width();
         let panel = div()
             .id("animation-timeline")
             .test_support()
@@ -245,7 +243,7 @@ impl Render for Timeline {
         let mut panel = self.interactive_frame(panel, cx);
         panel = panel.child(self.input_region.marker());
         let weak = cx.weak_entity();
-        let resizing_items = self.item_column.is_resizing();
+        let resizing_items = self.item_column_resizing();
         panel = panel.child(
             canvas(
                 |_, _, _| (),
@@ -290,7 +288,7 @@ impl Render for Timeline {
                             && let Some(timeline) = releasing.upgrade()
                             && {
                                 let timeline = timeline.read(cx);
-                                timeline.has_pointer_capture() || timeline.number_edit.is_some()
+                                timeline.has_pointer_capture() || timeline.interaction.is_some()
                             }
                         {
                             timeline.update(cx, |this, cx| {
@@ -418,7 +416,7 @@ impl Render for Timeline {
         let head = time;
         let seconds = self.seconds;
         let head_range = state.time_range;
-        let marquee = self.gesture.as_ref().and_then(|gesture| match gesture {
+        let marquee = self.gesture().and_then(|gesture| match gesture {
             input::Gesture::Marquee {
                 origin, current, ..
             } => Some((*origin, *current)),
@@ -553,7 +551,7 @@ impl Render for Timeline {
                 div()
                     .relative()
                     .w(left_width)
-                    .max_w(relative(self.item_column.max_share()))
+                    .max_w(relative(self.item_column_max_share()))
                     .on_prepaint(move |bounds, _, _| item_column_bounds.set(bounds))
                     .min_w_0()
                     .flex_shrink_0()

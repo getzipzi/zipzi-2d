@@ -257,7 +257,7 @@ impl TimelineTarget {
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
                     let track = &projection.tracks[&key.reference.track_id];
                     let skeletal = track.bone_curve().is_some();
-                    if track.curve.is_some() || skeletal {
+                    if track.curve().is_some() || skeletal {
                         let mut value = VALUE;
                         value.readonly = !track.editable || (skeletal && !key.time_editable);
                         if let Some((min, max)) = projection

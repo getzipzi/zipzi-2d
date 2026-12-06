@@ -4,6 +4,7 @@ use gpui_kit::{
     base::{Popup, RadioGroup, StyledExt as _, Tab, Tabs},
     component::{ThemeStyled, checkbox::Checkbox, radio::Radio},
 };
+use zipzi_contract::motion_curve::MotionEasingFamily;
 use zipzi_contract::{
     kernel_commands::MotionInterpolation,
     motion_curve::{MotionEasingPreset, MotionFrameStep},
@@ -27,11 +28,11 @@ pub(super) enum CurveOptionGroup {
     FrameStep,
 }
 
-pub(super) struct CurvePopover {
+pub(super) struct CurveSettingsPopover {
     target: CurvePopoverTarget,
     selection: Selection,
     custom_step: bool,
-    preset_family: Option<usize>,
+    preset_family: Option<MotionEasingFamily>,
 }
 
 #[derive(Clone, Copy)]
@@ -41,7 +42,7 @@ enum Choice {
     FrameStep(u32),
     CustomFrameStep,
     TogglePresets,
-    PresetFamily(usize),
+    PresetFamily(MotionEasingFamily),
     Tidy,
     Aligned,
 }
@@ -118,26 +119,6 @@ fn setting_row(label: String, mixed: bool, controls: impl IntoElement, cx: &App)
         )
 }
 
-// MotionEasingPreset::ALL groups the presets in this stable order.
-const PRESET_FAMILIES: [(&str, usize); 8] = [
-    ("basic", 0),
-    ("Cubic", 4),
-    ("Sine", 7),
-    ("Quad", 10),
-    ("Quart", 13),
-    ("Quint", 16),
-    ("Expo", 19),
-    ("Circ", 22),
-];
-
-fn family_presets(family: usize) -> &'static [MotionEasingPreset] {
-    let start = PRESET_FAMILIES[family].1;
-    let end = PRESET_FAMILIES
-        .get(family + 1)
-        .map_or(MotionEasingPreset::ALL.len(), |&(_, start)| start);
-    &MotionEasingPreset::ALL[start..end]
-}
-
 fn preset_preview(
     preset: MotionEasingPreset,
     width: f32,
@@ -171,30 +152,31 @@ fn preset_preview(
 }
 
 fn easing_presets(
-    family: usize,
+    family: MotionEasingFamily,
     settings: &TimelineCurveSettings,
     selection: &Selection,
     width: Pixels,
     cx: &Context<Timeline>,
 ) -> impl IntoElement {
-    let families = PRESET_FAMILIES
-        .iter()
+    let families = MotionEasingFamily::ALL
+        .into_iter()
         .enumerate()
-        .map(|(index, &(name, _))| {
-            let label = if index == 0 {
+        .map(|(index, candidate)| {
+            let name = candidate.name();
+            let label = if candidate == MotionEasingFamily::Basic {
                 t!("timeline.basic_easing").into_owned()
             } else {
                 name.into()
             };
-            let selected = family == index;
-            let apply = apply_choice(selection, Choice::PresetFamily(index), cx);
+            let selected = family == candidate;
+            let apply = apply_choice(selection, Choice::PresetFamily(candidate), cx);
             Tab::new(SharedString::from(format!(
                 "timeline-easing-family-{}",
                 name.to_ascii_lowercase()
             )))
             .selected(selected)
             .accessibility_label(label.clone())
-            .set_position(index + 1, PRESET_FAMILIES.len())
+            .set_position(index + 1, MotionEasingFamily::ALL.len())
             .h(compact::rem(20.))
             .px(compact::rem(4.))
             .border_b_1()
@@ -214,7 +196,7 @@ fn easing_presets(
         });
     let columns = if width < compact::scaled(250., cx) {
         1
-    } else if family == 0 || width < compact::scaled(320., cx) {
+    } else if family == MotionEasingFamily::Basic || width < compact::scaled(320., cx) {
         2
     } else {
         3
@@ -242,10 +224,10 @@ fn easing_presets(
                 .grid_cols(columns)
                 .gap_x(compact::rem(12.))
                 .gap_y(compact::rem(1.))
-                .children(family_presets(family).iter().copied().map(|preset| {
+                .children(family.presets().map(|preset| {
                     let label = labels::preset_label(preset);
                     let short_label = label
-                        .strip_prefix(PRESET_FAMILIES[family].0)
+                        .strip_prefix(family.name())
                         .and_then(|suffix| suffix.strip_prefix(' '))
                         .unwrap_or(&label)
                         .to_owned();
@@ -552,7 +534,7 @@ impl Timeline {
             return;
         };
         self.finish_number(cx);
-        self.curve_popover = Some(CurvePopover {
+        self.curve_popover = Some(CurveSettingsPopover {
             target,
             selection,
             custom_step: matches!(
@@ -885,12 +867,8 @@ impl Timeline {
                     Choice::TogglePresets => {
                         open.preset_family = match (open.preset_family, settings.preset) {
                             (Some(_), _) => None,
-                            (None, TimelineMixed::Uniform(Some(preset))) => Some(
-                                (0..PRESET_FAMILIES.len())
-                                    .find(|&family| family_presets(family).contains(&preset))
-                                    .unwrap_or(0),
-                            ),
-                            (None, _) => Some(0),
+                            (None, TimelineMixed::Uniform(Some(preset))) => Some(preset.family()),
+                            (None, _) => Some(MotionEasingFamily::Basic),
                         };
                         cx.notify();
                         return;

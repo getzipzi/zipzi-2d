@@ -177,6 +177,15 @@ impl DocumentState {
     pub fn motion(&self, id: &str) -> Option<&MotionClip> {
         self.content.motions.get(id)
     }
+    pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClip>> {
+        self.content.motions.shared_map().get(id).cloned()
+    }
+
+    /// Identity of the shared document inputs used to project one motion's timeline.
+    /// The caller compares the selected clip separately.
+    pub fn timeline_input_id(&self) -> super::ContentId {
+        self.timeline_input_id
+    }
     pub fn motion_order(&self) -> &[String] {
         self.content.motions.order()
     }

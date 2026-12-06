@@ -121,8 +121,7 @@ impl Timeline {
                         {
                             let value = source.read(cx).value().to_string();
                             let active = this
-                                .number_edit
-                                .as_ref()
+                                .number_edit()
                                 .is_some_and(|edit| edit.field == text_field);
                             let displayed = &this.fields[&text_field].displayed;
                             let unchanged = value
@@ -148,8 +147,7 @@ impl Timeline {
                         }
                         InputEvent::PressEnter { .. } | InputEvent::Blur => {
                             if this
-                                .number_edit
-                                .as_ref()
+                                .number_edit()
                                 .is_some_and(|edit| edit.field == text_field)
                             {
                                 this.finish_number(cx);
@@ -163,8 +161,7 @@ impl Timeline {
             let blur_field = field.clone();
             let blur = cx.on_blur(&focus, window, move |this, _, cx| {
                 if this
-                    .number_edit
-                    .as_ref()
+                    .number_edit()
                     .is_some_and(|edit| edit.field == blur_field)
                 {
                     this.finish_number(cx);
@@ -180,10 +177,7 @@ impl Timeline {
                 },
             );
         }
-        let editing = self
-            .number_edit
-            .as_ref()
-            .is_some_and(|edit| &edit.field == field);
+        let editing = self.number_edit().is_some_and(|edit| &edit.field == field);
         let control = self.fields.get_mut(field).unwrap();
         if !editing && !control.input.read(cx).focus_handle(cx).is_focused(window) {
             control.displayed = value.clone();
@@ -250,14 +244,13 @@ impl Timeline {
                 return;
             }
         };
-        if self
-            .number_edit
-            .as_ref()
-            .is_some_and(|edit| edit.field != field)
-        {
+        if self.number_edit().is_some_and(|edit| edit.field != field) {
             self.finish_number(cx);
         }
-        if self.number_edit.is_none() {
+        if self.number_edit().is_none() {
+            if self.interaction.is_some() {
+                return;
+            }
             let Some(command) = self.template(&field, cx) else {
                 return;
             };
@@ -275,15 +268,15 @@ impl Timeline {
                 .ok()
                 .and_then(Result::ok);
             let Some(token) = token else { return };
-            self.number_edit = Some(NumberEdit {
+            self.interaction = Some(TimelineInteraction::Number(NumberEdit {
                 token,
                 field: field.clone(),
                 command,
                 sliding,
                 drag: None,
-            });
+            }));
         }
-        let edit = self.number_edit.as_mut().unwrap();
+        let edit = self.number_edit_mut().unwrap();
         edit.sliding |= sliding;
         let mut command = edit.command.clone();
         if let TimelineCommand::WriteValue { value, .. } = &mut command {
@@ -302,12 +295,8 @@ impl Timeline {
     // Invalid text discards the candidate so a later commit
     // cannot publish the last valid intermediate value.
     fn cancel_number_candidate(&mut self, field: &Field, cx: &mut Context<Self>) {
-        if self
-            .number_edit
-            .as_ref()
-            .is_some_and(|edit| &edit.field == field)
-        {
-            let edit = self.number_edit.take().unwrap();
+        if self.number_edit().is_some_and(|edit| &edit.field == field) {
+            let edit = self.take_number_edit().unwrap();
             let document = self.context.as_ref().map(|target| target.document);
             let _ = self.owner.update(cx, |owner, cx| {
                 if let Some(document) = document {
@@ -322,7 +311,7 @@ impl Timeline {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let finish = self.number_edit.as_ref().is_some_and(|edit| {
+        let finish = self.number_edit().is_some_and(|edit| {
             !edit.sliding
                 && self
                     .fields
@@ -334,7 +323,7 @@ impl Timeline {
         }
     }
     pub(in crate::panels::timeline) fn finish_number(&mut self, cx: &mut Context<Self>) {
-        if let Some(edit) = self.number_edit.take() {
+        if let Some(edit) = self.take_number_edit() {
             self.finish_token(edit.token, cx);
         }
     }

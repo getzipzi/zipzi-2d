@@ -196,7 +196,8 @@ impl Timeline {
                 gpui_kit::component::tooltip::Tooltip::new(time_hint.clone()).build(window, cx)
             })
             .child(
-                if self.header_compact && !matches!(self.gesture, Some(input::Gesture::Duration(_)))
+                if self.header_compact
+                    && !matches!(self.gesture(), Some(input::Gesture::Duration(_)))
                 {
                     format!("{time:.2}")
                 } else {

@@ -192,6 +192,7 @@ pub struct TimelineViewState {
     pub channels: BTreeSet<TimelineRowId>,
     /// The channel whose units the curve ruler displays, without hiding peers.
     pub curve_focus: Option<TimelineChannelId>,
+    selection_revision: u64,
     pub keys: BTreeSet<TimelineKeyRef>,
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
@@ -212,6 +213,7 @@ impl Default for TimelineViewState {
             aligned_handles: false,
             channels: BTreeSet::new(),
             curve_focus: None,
+            selection_revision: 0,
             keys: BTreeSet::new(),
             events: BTreeSet::new(),
             reveal_row: None,
@@ -222,6 +224,10 @@ impl Default for TimelineViewState {
 }
 
 impl TimelineViewState {
+    pub fn selection_revision(&self) -> u64 {
+        self.selection_revision
+    }
+
     pub fn loop_range(&self) -> Option<TimelineLoopRange> {
         self.loop_range
     }
@@ -242,10 +248,24 @@ pub(crate) struct TimelineClipState {
     pub view: TimelineViewState,
     pub projection: Arc<TimelineProjection>,
     pub visible: Arc<[TimelineRow]>,
-    pub generation: u64,
+    generation: Option<u64>,
+    timeline_input_id: zipzi_core::state::ContentId,
+    clip: Arc<zipzi_core::document::MotionClip>,
     unkeyed_object: Option<(crate::ObjectRef, String)>,
 }
 impl TimelineClipState {
+    fn record_published_input(
+        &mut self,
+        generation: u64,
+        model: &zipzi_core::state::DocumentState,
+    ) {
+        self.generation = Some(generation);
+        self.timeline_input_id = model.timeline_input_id();
+        self.clip = model
+            .motion_handle(&self.projection.clip_id)
+            .expect("published active clip");
+    }
+
     pub(crate) fn set_located_object(
         &mut self,
         object: Option<(crate::ObjectRef, String)>,
@@ -334,6 +354,7 @@ impl TimelineClipState {
             }
             ancestors.push(row);
         }
+        self.view.selection_revision += 1;
         self.view.keys = keys.iter().cloned().collect();
         self.view.events.clear();
         self.view.channels = channels;
@@ -395,6 +416,12 @@ impl TimelineClipState {
         }
     }
     fn retain_selection(&mut self) {
+        let previous = (
+            self.view.keys.len(),
+            self.view.events.len(),
+            self.view.channels.len(),
+        );
+        let focus = self.view.curve_focus.is_some();
         let visible_tracks: HashSet<_> = self
             .visible
             .iter()
@@ -428,6 +455,16 @@ impl TimelineClipState {
             })
         }) {
             self.view.curve_focus = None;
+        }
+        if previous
+            != (
+                self.view.keys.len(),
+                self.view.events.len(),
+                self.view.channels.len(),
+            )
+            || focus != self.view.curve_focus.is_some()
+        {
+            self.view.selection_revision += 1;
         }
     }
 }
@@ -469,6 +506,10 @@ impl TimelineSession {
             return;
         };
         let generation = document.model_generation();
+        let clip = committed
+            .motion_handle(id)
+            .expect("active clip was checked");
+        let timeline_input_id = committed.timeline_input_id();
         let state = self.clips.entry(id.clone()).or_insert_with(|| {
             let projection =
                 Arc::new(TimelineProjection::new(document, id).expect("valid active clip"));
@@ -481,14 +522,21 @@ impl TimelineSession {
                 view,
                 projection,
                 visible,
-                generation,
+                generation: Some(generation),
+                timeline_input_id,
+                clip: clip.clone(),
                 unkeyed_object: None,
             }
         });
-        if state.generation != generation {
+        if state.generation.is_some()
+            && state.timeline_input_id == timeline_input_id
+            && Arc::ptr_eq(&state.clip, &clip)
+        {
+            state.generation = Some(generation);
+        } else {
             state.projection =
                 Arc::new(TimelineProjection::new(document, id).expect("valid active clip"));
-            state.generation = generation;
+            state.record_published_input(generation, &committed);
             if let Some((object, name)) = &mut state.unkeyed_object {
                 let index = document.object_index();
                 if index.get(object).is_some() {

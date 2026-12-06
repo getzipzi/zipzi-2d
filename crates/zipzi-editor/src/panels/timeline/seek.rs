@@ -30,16 +30,16 @@ impl SeekMapping {
     }
 }
 
-#[derive(Default)]
-pub(super) struct SeekInput {
+pub(super) struct SeekDrag {
+    pub(super) token: TimelineScrubToken,
     model_revision: u64,
     pub(super) pointer_trace: u64,
 }
 
 impl Timeline {
     pub(super) fn seek_token(&self) -> Option<TimelineScrubToken> {
-        match self.gesture {
-            Some(Gesture::Seek(token)) => Some(token),
+        match self.gesture() {
+            Some(Gesture::Seek(drag)) => Some(drag.token),
             _ => None,
         }
     }
@@ -74,10 +74,12 @@ impl Timeline {
             .flatten();
         if let Some((token, revision)) = start {
             window.focus(&self.focus, cx);
-            self.gesture = Some(Gesture::Seek(token));
+            self.set_gesture(Gesture::Seek(SeekDrag {
+                token,
+                model_revision: revision,
+                pointer_trace: frame_trace::current_input(),
+            }));
             self.pointer = position;
-            self.seek.pointer_trace = frame_trace::current_input();
-            self.seek.model_revision = revision;
             self.start_edge_scroll(window, cx);
             cx.notify();
         }
@@ -103,7 +105,10 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<TimelineScrubToken> {
-        let token = self.seek_token()?;
+        let Some(Gesture::Seek(drag)) = self.gesture() else {
+            return None;
+        };
+        let (token, revision) = (drag.token, drag.model_revision);
         if self.allowed(window, cx)
             && !window.has_active_sheet(cx)
             && window.is_visible()
@@ -113,7 +118,7 @@ impl Timeline {
                 editor.timeline_scrub_valid(token)
                     && editor
                         .document()
-                        .is_some_and(|doc| doc.model_generation() == self.seek.model_revision)
+                        .is_some_and(|doc| doc.model_generation() == revision)
             })
         {
             Some(token)
@@ -131,7 +136,12 @@ impl Timeline {
         let trace = if input != 0 {
             input
         } else {
-            self.seek.pointer_trace
+            self.gesture()
+                .and_then(|gesture| match gesture {
+                    Gesture::Seek(drag) => Some(drag.pointer_trace),
+                    _ => None,
+                })
+                .unwrap_or_default()
         };
         let _ = self.owner.update(cx, |owner, cx| {
             if let Some(time) = self
@@ -157,7 +167,7 @@ impl Timeline {
             return;
         };
         self.edge_scroll = None;
-        self.gesture = None;
+        self.take_gesture();
         let _ = self.owner.update(cx, |owner, cx| {
             let result = self
                 .seek_mapping(&owner.editor)

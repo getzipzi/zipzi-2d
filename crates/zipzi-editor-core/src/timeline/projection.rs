@@ -88,13 +88,19 @@ pub struct TimelineBezierHandles {
     pub value_editable: bool,
 }
 #[derive(Debug, Clone)]
+enum TimelineTrackData {
+    Timed,
+    Curve(CompiledCurve),
+    Skeletal(ScalarCurve),
+}
+
+#[derive(Debug, Clone)]
 pub struct TimelineTrack {
     pub id: String,
     pub channel: TimelineChannelId,
     pub keys: Vec<TimelineKey>,
     pub editable: bool,
-    pub curve: Option<CompiledCurve>,
-    bone_curve: Option<ScalarCurve>,
+    data: TimelineTrackData,
     key_indices: Arc<HashMap<String, usize>>,
 }
 impl TimelineTrack {
@@ -114,9 +120,20 @@ impl TimelineTrack {
             .map(|key| (key.reference.key_id.as_str(), key.time)))
     }
 
-    pub fn bone_curve(&self) -> Option<&ScalarCurve> {
-        self.bone_curve.as_ref()
+    pub fn curve(&self) -> Option<&CompiledCurve> {
+        match &self.data {
+            TimelineTrackData::Curve(curve) => Some(curve),
+            _ => None,
+        }
     }
+
+    pub fn bone_curve(&self) -> Option<&ScalarCurve> {
+        match &self.data {
+            TimelineTrackData::Skeletal(curve) => Some(curve),
+            _ => None,
+        }
+    }
+
     pub fn visible_keys(&self, start: f64, end: f64) -> &[TimelineKey] {
         let left = self.keys.partition_point(|key| key.time < start);
         let right = self.keys.partition_point(|key| key.time <= end);
@@ -137,7 +154,7 @@ pub struct TimelineRow {
     pub channel: Option<TimelineChannelId>,
     pub track_id: Option<String>,
     pub keys: Vec<TimelineKeyRef>,
-    pub summary: Vec<TimelineSummary>,
+    pub summary: Arc<[TimelineSummary]>,
 }
 impl TimelineRow {
     pub(super) fn group(id: TimelineRowId, name: String, depth: usize) -> Self {
@@ -148,7 +165,7 @@ impl TimelineRow {
             channel: None,
             track_id: None,
             keys: vec![],
-            summary: vec![],
+            summary: Arc::from([]),
         }
     }
 }
@@ -290,6 +307,7 @@ pub struct TimelineProjection {
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
     bone_preview: Option<Arc<TimelineBonePreview>>,
+    object_summaries: Arc<HashMap<usize, [Arc<[TimelineSummary]>; 2]>>,
 }
 
 struct TimelineBonePreview {
@@ -380,6 +398,7 @@ impl TimelineProjection {
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
             bone_preview: TimelineBonePreview::new(&model, clip).map(Arc::new),
+            object_summaries: Arc::default(),
         };
         // Preserve execution order within a channel while grouping targets once.
         let mut tracks_by_channel = HashMap::<_, Vec<_>>::new();
@@ -512,6 +531,27 @@ impl TimelineProjection {
             ));
         }
         result.events.sort_by(|a, b| a.time.total_cmp(&b.time));
+        result.object_summaries = Arc::new(
+            result
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| {
+                    matches!(row.id, TimelineRowId::Object(_)).then(|| {
+                        (
+                            i,
+                            [TimelineDisplayMode::Overview, TimelineDisplayMode::Curves].map(
+                                |mode| {
+                                    result.summarize_row(i, |_, child| {
+                                        child.channel.as_ref().is_some_and(|id| id.visible_in(mode))
+                                    })
+                                },
+                            ),
+                        )
+                    })
+                })
+                .collect(),
+        );
         Ok(result)
     }
 
@@ -626,7 +666,7 @@ impl TimelineProjection {
             channel: Some(id.clone()),
             track_id,
             keys,
-            summary: vec![],
+            summary: Arc::from([]),
         });
         if tracks.len() > 1 {
             for (index, track) in tracks.into_iter().enumerate() {
@@ -641,7 +681,7 @@ impl TimelineProjection {
                         .iter()
                         .map(|key| key.reference.clone())
                         .collect(),
-                    summary: vec![],
+                    summary: Arc::from([]),
                 });
             }
         }
@@ -657,7 +697,7 @@ impl TimelineProjection {
         let track = self.tracks.get(&end.track_id)?;
         self.key(end)?;
         let index = track.key_indices[&end.key_id].checked_sub(1)?;
-        let CompiledCurve { segments, .. } = track.curve.as_ref()?;
+        let CompiledCurve { segments, .. } = track.curve()?;
         let zipzi_animation::CompiledSegment::Bezier {
             control1,
             control2,
@@ -763,10 +803,7 @@ impl TimelineProjection {
                     channel: component, ..
                 } = channel.id
                 {
-                    let curve = self.tracks[id]
-                        .bone_curve
-                        .as_ref()
-                        .expect("bone channel curve");
+                    let curve = self.tracks[id].bone_curve().expect("bone channel curve");
                     let sampled = zipzi_animation::skeletal::sample_scalar_curve(
                         curve,
                         time as f32,
@@ -776,8 +813,7 @@ impl TimelineProjection {
                 }
                 if matches!(channel.id, TimelineChannelId::Constraint { .. }) {
                     let curve = self.tracks[id]
-                        .bone_curve
-                        .as_ref()
+                        .bone_curve()
                         .ok_or_else(|| anyhow::anyhow!("Missing constraint curve"))?;
                     return Ok(zipzi_animation::skeletal::sample_scalar_curve(
                         curve,
@@ -786,8 +822,7 @@ impl TimelineProjection {
                     ));
                 }
                 let curve = self.tracks[id]
-                    .curve
-                    .as_ref()
+                    .curve()
                     .ok_or_else(|| anyhow::anyhow!("This track has no scalar graph"))?;
                 Ok(sample_motion_curve(
                     curve,
@@ -797,6 +832,35 @@ impl TimelineProjection {
             }
         }
     }
+    fn summarize_row(
+        &self,
+        index: usize,
+        include: impl Fn(usize, &TimelineRow) -> bool,
+    ) -> Arc<[TimelineSummary]> {
+        let row = &self.rows[index];
+        let mut points: Vec<_> = self.rows[index + 1..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, child)| child.depth > row.depth)
+            .filter(|(offset, child)| include(index + 1 + offset, child))
+            .flat_map(|(_, child)| &child.keys)
+            .filter_map(|key| self.key(key))
+            .collect();
+        points.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let mut summaries: Vec<TimelineSummary> = Vec::new();
+        for point in points {
+            if let Some(last) = summaries.last_mut().filter(|last| last.time == point.time) {
+                last.keys.push(point.reference.clone());
+            } else {
+                summaries.push(TimelineSummary {
+                    time: point.time,
+                    keys: vec![point.reference.clone()],
+                });
+            }
+        }
+        summaries.into()
+    }
+
     pub fn visible_rows(&self, view: &TimelineViewState) -> Vec<TimelineRow> {
         let search = view.search.trim().to_lowercase();
         let matches: HashSet<_> = self
@@ -847,32 +911,13 @@ impl TimelineProjection {
             if search.is_empty() && view.collapsed.contains(&row.id) {
                 hidden_depth = Some(row.depth);
             }
-            if matches!(&row.id, TimelineRowId::Object(_))
+            if let Some(summary) = self.object_summaries.get(&i).filter(|_| search.is_empty()) {
+                let mode = usize::from(view.mode == TimelineDisplayMode::Curves);
+                row.summary = summary[mode].clone();
+            } else if matches!(row.id, TimelineRowId::Object(_))
                 || (hidden_depth.is_some() && row.id != TimelineRowId::Parameters)
             {
-                let mut points: Vec<_> = self.rows[i + 1..]
-                    .iter()
-                    .enumerate()
-                    .take_while(|(_, child)| child.depth > row.depth)
-                    .filter(|(offset, _)| included[i + 1 + offset])
-                    .flat_map(|(_, child)| &child.keys)
-                    .filter_map(|key| self.key(key))
-                    .collect();
-                points.sort_by(|a, b| a.time.total_cmp(&b.time));
-                for point in points {
-                    if let Some(last) = row
-                        .summary
-                        .last_mut()
-                        .filter(|last| last.time == point.time)
-                    {
-                        last.keys.push(point.reference.clone());
-                    } else {
-                        row.summary.push(TimelineSummary {
-                            time: point.time,
-                            keys: vec![point.reference.clone()],
-                        });
-                    }
-                }
+                row.summary = self.summarize_row(i, |index, _| included[index]);
             }
             result.push(row);
         }
