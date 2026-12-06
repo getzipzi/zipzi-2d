@@ -430,8 +430,8 @@ impl Runtime {
         #[cfg(feature = "gpu-observation")]
         {
             use zipzi_observe::{
-                ModelRoi, ObservationInput, Observer, ObserverConfig, RenderRequest,
-                ResolvedObservation,
+                ModelRoi, ObservationInput, Observer, ObserverConfig, PreparedObservationTextures,
+                RenderRequest,
             };
             let count = validate(&input)?;
             if view.width == 0 || view.height == 0 || view.width > 4096 || view.height > 4096 {
@@ -481,10 +481,13 @@ impl Runtime {
                     let largest = textures.iter().max_by_key(|t| {
                         u64::from(t.source_size.width) * u64::from(t.source_size.height)
                     });
-                    return Err(error("RESOURCE_LIMIT", &format!(
-                        "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. Query ObservationTextures for per-asset sizes.",
-                        largest.map_or("(none)", |t|t.asset_id.as_str())
-                    )));
+                    return Err(error(
+                        "RESOURCE_LIMIT",
+                        &format!(
+                            "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. Query ObservationTextures for per-asset sizes.",
+                            largest.map_or("(none)", |t| t.asset_id.as_str())
+                        ),
+                    ));
                 }
             };
             let texture_addressing: std::collections::BTreeMap<_, _> = document
@@ -508,6 +511,18 @@ impl Runtime {
                 let mut animation = preview(&snapshot, &input)?;
                 let mut clip_preview = None;
                 check_animation_expansion(animation.as_ref(), workspace_bytes)?;
+                let control = cancel.conversion_control();
+                let limits = zipzi_observe::ObservationCaptureLimits {
+                    max_frames: count,
+                    max_rgba_bytes: texture_budget,
+                    png: zipzi_core::image::PngDecodeLimits {
+                        max_encoded_bytes: 64 << 20,
+                        max_workspace_bytes: 256 << 20,
+                    },
+                };
+                let textures = PreparedObservationTextures::from_snapshot(
+                    &snapshot, &plan, limits, request.quality, &control,
+                ).map_err(observation_error)?;
                 let mut observer = Observer::new(ObserverConfig { width: view.width, height: view.height }).map_err(observation_error)?;
                 let mut out = Bytes::new(limit);
                 for index in 0..count {
@@ -524,9 +539,8 @@ impl Runtime {
                         let SampleInput::Parameters { values } = &input else { unreachable!() };
                         ObservationInput::capture_parameters(&snapshot, &values[index], request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     };
-                    let limits = zipzi_observe::ObservationCaptureLimits { max_frames: 1, max_rgba_bytes: texture_budget, png: zipzi_core::image::PngDecodeLimits { max_encoded_bytes: 64 << 20, max_workspace_bytes: 256 << 20 } };
-                    let resolved = ResolvedObservation::capture_many_with_plan(vec![captured], &plan, limits, request.needs_quality(), &cancel.conversion_control()).map_err(observation_error)?;
-                    let frame = observer.render_controlled(&resolved[0], request.clone(), &cancel.conversion_control()).map_err(observation_error)?;
+                    let resolved = textures.resolve(captured, &control).map_err(observation_error)?;
+                    let frame = observer.render_controlled(&resolved, request.clone(), &control).map_err(observation_error)?;
                     cancel.check()?;
                     let png = frame.png_bytes().map_err(observation_error)?;
                     let mut header = Bytes::new(1 << 20);
@@ -539,13 +553,13 @@ impl Runtime {
                         "height": frame.height,
                         "png_bytes": png.len(),
                         "input_sha256": frame.input_sha256,
-                        "scene_digest": resolved[0].scene_digest(),
+                        "scene_digest": resolved.scene_digest(),
                         "parameters": frame.parameters,
                         "quality": frame.quality,
                         "adapter_name": frame.adapter_name,
                         "adapter_backend": frame.adapter_backend,
                         "texture_addressing": (index == 0).then_some(&texture_addressing),
-                        "texture_report": (index == 0).then(|| resolved[0].texture_report()),
+                        "texture_report": (index == 0).then(|| resolved.texture_report()),
                         "view": {
                             "roi": [roi.x0, roi.y0, roi.x1, roi.y1],
                             "scale": frame.view.scale,

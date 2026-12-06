@@ -3,7 +3,6 @@
 //! Evaluation uses detached authoring snapshots. Texture decoding and GPU work
 //! never borrow the live editing session.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use zipzi_animation::{MotionPreview, MotionSnapshot};
@@ -180,6 +179,62 @@ pub struct ResolvedObservation {
     texture_report: Arc<ObservationTextureReport>,
 }
 
+/// Prepared textures for one frozen snapshot and texture plan. A streaming
+/// caller can resolve and release each evaluated frame independently.
+#[derive(Debug)]
+pub struct PreparedObservationTextures {
+    source: ObservationIdentity,
+    textures: Arc<[ResolvedTexture]>,
+    capture_id: String,
+    report: Arc<ObservationTextureReport>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ObservationIdentity {
+    provenance: QuerySource,
+    content_id: ContentId,
+    document_id: String,
+}
+
+impl ObservationIdentity {
+    fn matches(&self, input: &ObservationInput) -> Result<(), ObservationError> {
+        if input.provenance != self.provenance
+            || input.document_id != self.document_id
+            || input.content_id != self.content_id
+        {
+            return Err(ObservationError {
+                code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
+                message: "Samples must use one authoring snapshot".into(),
+                asset_id: None,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn check_descriptors<'a>(
+    input: &ObservationInput,
+    expected: impl ExactSizeIterator<Item = &'a AssetRecord>,
+) -> Result<(), ObservationError> {
+    if expected.len() != input.assets.len() {
+        return Err(ObservationError {
+            code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
+            message: "Referenced assets changed between samples".into(),
+            asset_id: None,
+        });
+    }
+    for (expected, asset) in expected.zip(&input.assets) {
+        if expected != asset {
+            return Err(ObservationError {
+                code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
+                message: "Asset descriptor changed between samples".into(),
+                asset_id: Some(asset.id.clone()),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn check_capture(control: &zipzi_sdk::ConversionControl) -> Result<(), ObservationError> {
     if control.is_cancelled() {
         Err(ObservationError {
@@ -246,34 +301,80 @@ impl ResolvedObservation {
             });
         }
         let first = &inputs[0];
-        let mut assets = BTreeMap::<String, AssetRecord>::new();
+        let source = ObservationIdentity {
+            provenance: first.provenance,
+            content_id: first.content_id,
+            document_id: first.document_id.clone(),
+        };
         for input in &inputs {
             check_capture(control)?;
-            if input.provenance != first.provenance
-                || input.document_id != first.document_id
-                || input.content_id != first.content_id
-            {
-                return Err(ObservationError {
-                    code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
-                    message: "Samples must use one authoring snapshot".into(),
-                    asset_id: None,
-                });
-            }
-            for asset in &input.assets {
-                check_capture(control)?;
-                image_descriptor(asset)?;
-                if let Some(existing) = assets.insert(asset.id.clone(), asset.clone()) {
-                    if existing != *asset {
-                        return Err(ObservationError {
-                            code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
-                            message: "Asset descriptor changed between samples".into(),
-                            asset_id: Some(asset.id.clone()),
-                        });
-                    }
-                }
-            }
+            source.matches(input)?;
+            check_descriptors(input, first.assets.iter())?;
         }
-        let assets: Vec<_> = assets.into_values().collect();
+        let prepared = PreparedObservationTextures::prepare(
+            source,
+            &first.resources,
+            first.assets.clone(),
+            supplied_plan,
+            limits,
+            source_alpha,
+            control,
+        )?;
+        inputs
+            .into_iter()
+            .map(|input| prepared.resolve(input, control))
+            .collect()
+    }
+
+    pub fn capture_id(&self) -> &str {
+        &self.capture_id
+    }
+
+    pub fn scene_digest(&self) -> &str {
+        &self.scene_digest
+    }
+
+    pub fn texture_report(&self) -> &ObservationTextureReport {
+        &self.texture_report
+    }
+}
+
+impl PreparedObservationTextures {
+    /// Prepare the admitted texture plan once. The streaming caller owns the
+    /// number of frames it resolves.
+    pub fn from_snapshot(
+        snapshot: &SourcedSnapshot,
+        plan: &planning::ObservationTexturePlan,
+        limits: ObservationCaptureLimits,
+        source_alpha: bool,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<Self, ObservationError> {
+        check_capture(control)?;
+        let document = snapshot.snapshot.document();
+        Self::prepare(
+            ObservationIdentity {
+                provenance: snapshot.source,
+                content_id: document.content_id(),
+                document_id: document.id().to_owned(),
+            },
+            snapshot.snapshot.resources(),
+            planning::referenced_assets(document)?,
+            Some(plan),
+            limits,
+            source_alpha,
+            control,
+        )
+    }
+
+    fn prepare(
+        source: ObservationIdentity,
+        resources: &ResourceView,
+        assets: Vec<AssetRecord>,
+        supplied_plan: Option<&planning::ObservationTexturePlan>,
+        limits: ObservationCaptureLimits,
+        source_alpha: bool,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<Self, ObservationError> {
         let planned = planning::plan_textures(
             planning::sources_from_assets(&assets)?,
             supplied_plan.map_or_else(Default::default, |p| p.policy.clone()),
@@ -302,9 +403,14 @@ impl ResolvedObservation {
             .zip(&plan.textures)
             .map(|(asset, target)| {
                 check_capture(control)?;
-                Self::check_preparation_workspace(target, limits, source_alpha, true)?;
+                ResolvedObservation::check_preparation_workspace(
+                    target,
+                    limits,
+                    source_alpha,
+                    true,
+                )?;
                 let (key, _, _) = image_descriptor(&asset)?;
-                let image = first.resources.image(key).ok_or_else(|| ObservationError {
+                let image = resources.image(key).ok_or_else(|| ObservationError {
                     code: "MISSING_RESOURCE".into(),
                     message: "Captured resource view is incomplete".into(),
                     asset_id: Some(asset.id.clone()),
@@ -317,40 +423,36 @@ impl ResolvedObservation {
                         asset_id: Some(asset.id.clone()),
                     })?;
                 check_capture(control)?;
-                Self::prepare_texture(asset, target, verified, source_alpha, control)
+                ResolvedObservation::prepare_texture(asset, target, verified, source_alpha, control)
             })
             .collect::<Result<_, _>>()?;
-        let texture_report = Arc::new(Self::report(plan, &textures));
-        let shared: Arc<[ResolvedTexture]> = textures.into();
-        let capture_id = uuid::Uuid::new_v4().to_string();
-        inputs
-            .into_iter()
-            .map(|input| {
-                check_capture(control)?;
-                let mut capture = Self {
-                    input,
-                    textures: Arc::clone(&shared),
-                    capture_id: capture_id.clone(),
-                    scene_digest: String::new(),
-                    texture_report: texture_report.clone(),
-                };
-                capture.scene_digest = capture.compute_scene_digest()?;
-                check_capture(control)?;
-                Ok(capture)
-            })
-            .collect()
+        let report = Arc::new(ResolvedObservation::report(plan, &textures));
+        Ok(Self {
+            source,
+            textures: textures.into(),
+            capture_id: uuid::Uuid::new_v4().to_string(),
+            report,
+        })
     }
 
-    pub fn capture_id(&self) -> &str {
-        &self.capture_id
-    }
-
-    pub fn scene_digest(&self) -> &str {
-        &self.scene_digest
-    }
-
-    pub fn texture_report(&self) -> &ObservationTextureReport {
-        &self.texture_report
+    pub fn resolve(
+        &self,
+        input: ObservationInput,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<ResolvedObservation, ObservationError> {
+        check_capture(control)?;
+        self.source.matches(&input)?;
+        check_descriptors(&input, self.textures.iter().map(|texture| &texture.asset))?;
+        let mut captured = ResolvedObservation {
+            input,
+            textures: self.textures.clone(),
+            capture_id: self.capture_id.clone(),
+            scene_digest: String::new(),
+            texture_report: self.report.clone(),
+        };
+        captured.scene_digest = captured.compute_scene_digest()?;
+        check_capture(control)?;
+        Ok(captured)
     }
 }
 

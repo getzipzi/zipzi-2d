@@ -166,60 +166,142 @@ fn a_small_result_budget_bounds_sampling_even_after_admission() {
 #[cfg(feature = "gpu-observation")]
 #[test]
 fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
-    use zipzi_contract::{kernel_tasks::SampleInput, observation::ObservationView};
+    use zipzi_contract::{
+        authoring::{MeshBindingAxisSpec, MeshBindingCreateSpec, MeshKeyformSpec},
+        kernel_tasks::SampleInput,
+        observation::ObservationView,
+    };
     let (mut rt, client, version) = fixture(Default::default(), true);
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, ()) = rt
+        .batch(client, draft, |commands| {
+            commands.create_parameter(zipzi_core::Parameter {
+                id: id(4),
+                name: "Move mesh".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
+            let keyforms = [0., 1.].map(|value| MeshKeyformSpec {
+                keys: vec![value],
+                positions: vec![
+                    Vec2::new(value, 0.),
+                    Vec2::new(1. + value, 0.),
+                    Vec2::new(1. + value, 1.),
+                    Vec2::new(value, 1.),
+                ],
+                opacity: None,
+                multiply: None,
+                screen: None,
+                draw_order: None,
+            });
+            commands.create_mesh_binding_spec(MeshBindingCreateSpec {
+                mesh_id: id(3),
+                axes: vec![MeshBindingAxisSpec {
+                    parameter_id: id(4),
+                    keys: vec![0., 1.],
+                }],
+                keyforms: keyforms.into(),
+                id: Some(id(5)),
+            })?;
+            Ok(())
+        })
+        .unwrap();
+    let version = rt.publish(client, draft, "Add poses").unwrap().version;
     let source = rt.read_snapshot(client, version.session).unwrap();
-    let policy = fit(16);
-    let textures = texture_sources(source.snapshot.document()).unwrap();
-    let ObservationTexturePlanning::Ready { plan } =
-        plan_textures(textures, policy.clone(), 64 << 20).unwrap()
-    else {
-        panic!("expected fit plan")
+    let inputs = || SampleInput::Parameters {
+        values: [0., 1.]
+            .into_iter()
+            .map(|value| [(id(4), value)].into())
+            .collect(),
+    };
+    let view = |texture_policy| ObservationView {
+        width: 32,
+        height: 32,
+        roi: [0., 0., 2., 1.],
+        padding_model: 0.,
+        quality: true,
+        skin_weights: None,
+        bones: None,
+        diagnostics: None,
+        topology: None,
+        texture_policy,
     };
     let before = rt.task_bytes();
+    for policy in [ObservationTexturePolicy::default(), fit(16)] {
+        let textures = texture_sources(source.snapshot.document()).unwrap();
+        let ObservationTexturePlanning::Ready { plan } =
+            plan_textures(textures, policy.clone(), 64 << 20).unwrap()
+        else {
+            panic!("expected usable plan")
+        };
+        let job = rt
+            .request_observation(client, source.source, inputs(), view(policy))
+            .unwrap();
+        let admitted = rt.task_bytes();
+        let work = rt.take_work(job).unwrap();
+        rt.complete(work.run()).unwrap();
+        let Some(Ok(JobValue::Read(result))) = rt.job(client, job).unwrap().result.clone() else {
+            panic!("observation job: {:?}", rt.job(client, job).unwrap());
+        };
+        let mut bytes = result.bytes();
+        let mut frames = Vec::new();
+        for index in 0..2 {
+            let length = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+            let header: serde_json::Value = serde_json::from_slice(&bytes[4..4 + length]).unwrap();
+            assert_eq!(
+                header["source"],
+                serde_json::to_value(source.source).unwrap()
+            );
+            assert_eq!(
+                header["content"],
+                serde_json::to_value(source.snapshot.content_id()).unwrap()
+            );
+            assert_eq!(header["index"], index);
+            assert_eq!(header["parameters"][id(4)].as_f64(), Some(index as f64));
+            assert_eq!(header["quality"].as_array().unwrap().len(), 1);
+            if index == 0 {
+                assert_eq!(
+                    header["texture_report"]["render_rgba_bytes"],
+                    plan.render_rgba_bytes
+                );
+                assert_eq!(
+                    header["texture_report"]["textures"][0]["render_size"],
+                    serde_json::to_value(plan.textures[0].render_size).unwrap()
+                );
+            } else {
+                assert!(header["texture_report"].is_null());
+            }
+            let png_len = header["png_bytes"].as_u64().unwrap() as usize;
+            let pixels =
+                zipzi_core::image::decode_png(&bytes[4 + length..4 + length + png_len]).unwrap();
+            assert_eq!((pixels.width, pixels.height), (32, 32));
+            frames.push((header, pixels.rgba));
+            bytes = &bytes[4 + length + png_len..];
+        }
+        assert!(bytes.is_empty());
+        assert_ne!(
+            frames[0].0["drawable_bounds"],
+            frames[1].0["drawable_bounds"]
+        );
+        assert_ne!(frames[0].0["scene_digest"], frames[1].0["scene_digest"]);
+        assert_ne!(frames[0].1, frames[1].1);
+        assert_eq!(result.source, source.source);
+        assert!(rt.task_bytes() < admitted);
+        rt.release_job(client, job).unwrap();
+        assert!(rt.task_bytes() > before);
+        drop(result);
+        assert_eq!(rt.task_bytes(), before);
+    }
     let job = rt
-        .request_observation(
-            client,
-            source.source,
-            SampleInput::Parameters {
-                values: vec![Default::default(); 2],
-            },
-            ObservationView {
-                width: 32,
-                height: 32,
-                roi: [0., 0., 1., 1.],
-                padding_model: 0.,
-                quality: true,
-                skin_weights: None,
-                bones: None,
-                diagnostics: None,
-                topology: None,
-                texture_policy: policy,
-            },
-        )
+        .request_observation(client, source.source, inputs(), view(fit(16)))
         .unwrap();
-    let admitted = rt.task_bytes();
     let work = rt.take_work(job).unwrap();
+    rt.cancel_job(client, job).unwrap();
     rt.complete(work.run()).unwrap();
-    let Some(Ok(JobValue::Read(result))) = rt.job(client, job).unwrap().result.clone() else {
-        panic!("observation job: {:?}", rt.job(client, job).unwrap());
-    };
-    let bytes = result.bytes();
-    let length = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
-    let header: serde_json::Value = serde_json::from_slice(&bytes[4..4 + length]).unwrap();
-    assert_eq!(
-        header["texture_report"]["render_rgba_bytes"],
-        plan.render_rgba_bytes
-    );
-    assert_eq!(
-        header["texture_report"]["textures"][0]["render_size"],
-        serde_json::to_value(plan.textures[0].render_size).unwrap()
-    );
-    assert_eq!(result.source, source.source);
-    assert!(rt.task_bytes() < admitted);
+    assert_eq!(rt.job(client, job).unwrap().state, JobState::Cancelled);
     rt.release_job(client, job).unwrap();
-    assert!(rt.task_bytes() > before);
-    drop(result);
     assert_eq!(rt.task_bytes(), before);
     assert_eq!(
         rt.subscribe(client, version.session).unwrap().cursor,

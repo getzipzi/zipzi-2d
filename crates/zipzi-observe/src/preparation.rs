@@ -6,6 +6,11 @@ use planning::{
 
 pub(crate) const AREA_FILTER_VERSION: u32 = 1;
 
+#[cfg(test)]
+thread_local! {
+    static TEXTURE_PREPARATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl ResolvedObservation {
     pub(super) fn check_preparation_workspace(
         target: &ObservationTextureTarget,
@@ -60,6 +65,8 @@ impl ResolvedObservation {
         save_alpha: bool,
         control: &zipzi_sdk::ConversionControl,
     ) -> Result<ResolvedTexture, ObservationError> {
+        #[cfg(test)]
+        TEXTURE_PREPARATIONS.with(|count| count.set(count.get() + 1));
         let mut data = verified.texture;
         let size = ObservationTextureSize {
             width: data.width,

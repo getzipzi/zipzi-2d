@@ -223,6 +223,39 @@ fn geometry_quality_does_not_require_or_retain_source_alpha_samples() {
         .is_empty());
 }
 
+#[test]
+fn streaming_frames_reuse_one_preparation_and_reject_a_different_source() {
+    let (session, _) = fixture();
+    let snapshot = session.read_snapshot();
+    let control = ConversionControl::default();
+    for budget in [None, Some(4)] {
+        TEXTURE_PREPARATIONS.with(|count| count.set(0));
+        let prepared = PreparedObservationTextures::from_snapshot(
+            &snapshot,
+            &plan(&snapshot, budget),
+            Default::default(),
+            false,
+            &control,
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let input =
+                ObservationInput::capture_from_snapshot(&snapshot, &Default::default()).unwrap();
+            let capture = prepared.resolve(input, &control).unwrap();
+            assert!(Arc::ptr_eq(&capture.textures, &prepared.textures));
+            assert!(Arc::ptr_eq(&capture.texture_report, &prepared.report));
+            assert!(capture.textures[0].source_alpha.is_none());
+        }
+        assert_eq!(TEXTURE_PREPARATIONS.with(|count| count.get()), 1);
+        let draft = session.begin_draft().read_snapshot().unwrap();
+        let input = ObservationInput::capture_from_snapshot(&draft, &Default::default()).unwrap();
+        assert_eq!(
+            prepared.resolve(input, &control).unwrap_err().code,
+            "MIXED_DOCUMENT_SNAPSHOTS"
+        );
+    }
+}
+
 #[cfg(feature = "gpu")]
 #[test]
 fn render_resolves_topology_targets_once_for_pixels_and_quality() {
