@@ -101,6 +101,7 @@ pub struct CanvasScene {
     parameter_values: Arc<zipzi_core::PreviewValues>,
     beziers: HashMap<String, Arc<crate::warp_bezier::LazyBezierGeometry>>,
     mesh_slots: Arc<HashMap<String, usize>>,
+    mesh_picking: Arc<alpha::MeshPickingLookup>,
     control_slots: Arc<HashMap<String, usize>>,
     texture_slots: HashMap<String, usize>,
     visible_meshes: HashSet<String>,

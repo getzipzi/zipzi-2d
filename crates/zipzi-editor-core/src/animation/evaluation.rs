@@ -189,7 +189,7 @@ impl AnimationEvaluator {
         let _span = zipzi_core::benchmark::span("editor.animation_geometry");
         let model = request.source.document();
         let constraint_values = std::mem::take(&mut pose.constraint_values);
-        let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, pose));
+        let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
         let meshes = request.capture_meshes.then(|| {
             let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
                 model,
@@ -288,6 +288,7 @@ impl AnimationEvaluator {
             let snapshot = Arc::new(preview.snapshot().clone());
             let scene = SceneSnapshot {
                 viewport_frame: request.object_states.viewport_frame(&frame),
+                modeling_rig_pose: None,
                 runtime_frame: frame,
                 textures: request.source.textures.clone(),
                 model_opacity: snapshot.model_opacity,
@@ -413,6 +414,7 @@ impl AnimationEvaluator {
         });
         let scene = SceneSnapshot {
             viewport_frame: request.object_states.viewport_frame(&frame),
+            modeling_rig_pose: None,
             runtime_frame: frame,
             textures: request.source.textures.clone(),
             model_opacity: snapshot.model_opacity,

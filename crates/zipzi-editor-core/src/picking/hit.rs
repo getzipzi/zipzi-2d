@@ -256,6 +256,22 @@ impl CanvasScene {
         locks: &crate::ObjectStateIndex,
         detail: PickDetail,
     ) -> Option<HitTarget> {
+        self.hit_with_meshes(point, t, selection, tool, visibility, locks, detail, || {
+            self.selectable_mesh_at(t.to_model(point), selection, locks)
+        })
+    }
+
+    fn hit_with_meshes(
+        &self,
+        point: ViewportPoint,
+        t: ViewportTransform,
+        selection: &[ObjectRef],
+        tool: ToolId,
+        visibility: DeformerVisibility,
+        locks: &crate::ObjectStateIndex,
+        detail: PickDetail,
+        mesh: impl FnOnce() -> Option<ObjectRef>,
+    ) -> Option<HitTarget> {
         if tool == ToolId::Hand {
             return None;
         }
@@ -276,16 +292,25 @@ impl CanvasScene {
             }
             hits.push((selection.contains(&bone.object), class, distance, target));
         }
-        let mut add = |class: u8, target: HitTarget, distance: f32| {
-            let limit = match class {
-                0 => POINT_HIT_RADIUS.powi(2),
-                1 => LINE_HIT_RADIUS.powi(2),
-                _ => 0.,
-            };
-            if distance <= limit {
-                hits.push((selection.contains(target.object()), class, distance, target));
-            }
-        };
+        macro_rules! add {
+            ($class:literal, $target:expr, $distance:expr $(,)?) => {{
+                let distance = $distance;
+                let limit = match $class {
+                    0 => POINT_HIT_RADIUS.powi(2),
+                    1 => LINE_HIT_RADIUS.powi(2),
+                    _ => 0.,
+                };
+                if distance <= limit {
+                    let target = $target;
+                    hits.push((
+                        selection.contains(target.object()),
+                        $class,
+                        distance,
+                        target,
+                    ));
+                }
+            }};
+        }
         for object in selection
             .iter()
             .filter(|o| components && o.kind == K::Mesh && !locks.is_locked(o))
@@ -295,7 +320,7 @@ impl CanvasScene {
                 .filter(|_| self.mesh_visible(&object.id))
             {
                 for (id, p) in &mesh.vertices {
-                    add(
+                    add!(
                         0,
                         HitTarget::Component(ComponentRef {
                             object: object.clone(),
@@ -311,7 +336,7 @@ impl CanvasScene {
         {
             for (object, gizmo) in &frames.items {
                 for (handle, p) in &gizmo.handles {
-                    add(
+                    add!(
                         0,
                         HitTarget::DeformerHandle(object.clone(), *handle),
                         distance2(point, *p),
@@ -330,7 +355,7 @@ impl CanvasScene {
                 if let Some(gizmo) = self.deformer_gizmo(c, t) {
                     if selected {
                         if let Some(p) = self.control_points(c, t).first() {
-                            add(
+                            add!(
                                 0,
                                 HitTarget::Component(ComponentRef {
                                     object: c.object.clone(),
@@ -340,7 +365,7 @@ impl CanvasScene {
                             );
                         }
                         for (handle, p) in &gizmo.handles {
-                            add(
+                            add!(
                                 0,
                                 HitTarget::DeformerHandle(c.object.clone(), *handle),
                                 distance2(point, *p),
@@ -348,7 +373,7 @@ impl CanvasScene {
                         }
                     }
                     if gizmo.bone_hit(point) {
-                        add(
+                        add!(
                             2,
                             if selected {
                                 HitTarget::RotationHandle(c.object.clone())
@@ -374,7 +399,7 @@ impl CanvasScene {
                 let points = self.control_points(c, t);
                 if !adjusting && (selected || c.kind == ControlKind::Glue) {
                     for (id, p) in points.iter().enumerate() {
-                        add(
+                        add!(
                             0,
                             if c.kind == ControlKind::Glue {
                                 HitTarget::Object(c.object.clone())
@@ -390,7 +415,7 @@ impl CanvasScene {
                 }
                 for &(a, b) in c.edges.iter() {
                     if let Some((a, b)) = points.get(a).zip(points.get(b)) {
-                        add(
+                        add!(
                             1,
                             HitTarget::Object(c.object.clone()),
                             segment_distance2(point, *a, *b),
@@ -399,7 +424,7 @@ impl CanvasScene {
                 }
             } else {
                 for (a, b) in self.warp_outline(c, t) {
-                    add(
+                    add!(
                         1,
                         HitTarget::Object(c.object.clone()),
                         segment_distance2(point, a, b),
@@ -410,7 +435,7 @@ impl CanvasScene {
                 if let Some(bezier) = self.bezier(&c.object.id) {
                     if !adjusting {
                         for (id, p) in bezier.points() {
-                            add(
+                            add!(
                                 0,
                                 HitTarget::Component(ComponentRef {
                                     object: c.object.clone(),
@@ -421,14 +446,14 @@ impl CanvasScene {
                         }
                     }
                     for &(a, b) in &bezier.curves {
-                        add(
+                        add!(
                             1,
                             HitTarget::Object(c.object.clone()),
                             segment_distance2(point, t.to_viewport(a), t.to_viewport(b)),
                         );
                     }
                     for &(_, a, b) in &bezier.handles {
-                        add(
+                        add!(
                             1,
                             HitTarget::Object(c.object.clone()),
                             segment_distance2(point, t.to_viewport(a), t.to_viewport(b)),
@@ -438,7 +463,7 @@ impl CanvasScene {
                 if !warp_selection.is_some_and(|s| !s.objects.is_empty()) {
                     if let Some(gizmo) = self.gizmo_for_selection(c, t, warp_selection) {
                         for (handle, p) in gizmo.handles {
-                            add(
+                            add!(
                                 0,
                                 HitTarget::DeformerHandle(c.object.clone(), handle),
                                 distance2(point, p),
@@ -473,8 +498,7 @@ impl CanvasScene {
             }
             hit => hit.map(|(_, _, _, target)| target),
         };
-        let mesh_hit = self.selectable_mesh_at(t.to_model(point), selection, locks);
-        match mesh_hit {
+        match mesh() {
             Some(object) if selection.contains(&object) => Some(HitTarget::Object(object)),
             mesh_hit => control_hit.or_else(|| mesh_hit.map(HitTarget::Object)),
         }
@@ -486,11 +510,22 @@ impl CanvasScene {
         selection: &[ObjectRef],
         locks: &crate::ObjectStateIndex,
     ) -> Option<ObjectRef> {
-        self.mesh_hits(point)
-            .into_iter()
-            .map(|id| ObjectRef::new(K::Mesh, id))
-            .filter(|object| !locks.is_locked(object))
-            .min_by_key(|object| !selection.contains(object))
+        Self::selectable_mesh(&self.mesh_hit_ids(point), selection, locks)
+    }
+
+    fn selectable_mesh(
+        hits: &[&str],
+        selection: &[ObjectRef],
+        locks: &crate::ObjectStateIndex,
+    ) -> Option<ObjectRef> {
+        hits.iter()
+            .filter(|id| !locks.is_kind_locked(K::Mesh, id))
+            .min_by_key(|id| {
+                !selection
+                    .iter()
+                    .any(|object| object.kind == K::Mesh && object.id == **id)
+            })
+            .map(|&id| ObjectRef::new(K::Mesh, id))
     }
 
     pub fn candidates(
@@ -540,7 +575,11 @@ impl CanvasScene {
         detail: PickDetail,
     ) -> Vec<PickCandidate> {
         let mut objects = Vec::new();
-        if let Some(hit) = self.hit_with_state(point, t, selection, tool, visibility, locks, detail)
+        let mesh_hits = std::cell::LazyCell::new(|| self.mesh_hit_ids(t.to_model(point)));
+        if let Some(hit) =
+            self.hit_with_meshes(point, t, selection, tool, visibility, locks, detail, || {
+                Self::selectable_mesh(&mesh_hits, selection, locks)
+            })
         {
             objects.push(hit.object().clone());
         }
@@ -565,7 +604,7 @@ impl CanvasScene {
             }
         }
         objects.extend(self.warp_outline_hits(point, t, selection, tool, visibility, locks));
-        for id in self.mesh_hits(t.to_model(point)) {
+        for &id in mesh_hits.iter() {
             let mesh = ObjectRef::new(K::Mesh, id);
             objects.push(mesh.clone());
             let ancestors = self.ancestors(&mesh);

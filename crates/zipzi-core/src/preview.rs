@@ -1,7 +1,10 @@
 //! Session-owned preview evaluation. Published frames are immutable snapshots.
 use std::sync::Arc;
 
-use crate::{state::DocumentState, DrawableFrame, FrameEvaluator, PreviewValues, Status};
+use crate::{
+    evaluation::EvaluatedRigPose, state::DocumentState, DrawableFrame, FrameEvaluator,
+    PreviewValues, Status,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FrameKey {
@@ -20,9 +23,23 @@ pub struct PreviewState {
     evaluator: FrameEvaluator,
     output: DrawableFrame,
     evaluations: u64,
+    capture_rig: bool,
+    rig_pose: Option<Arc<EvaluatedRigPose>>,
 }
 
 impl PreviewState {
+    pub fn with_rig_pose() -> Self {
+        Self {
+            capture_rig: true,
+            ..Self::default()
+        }
+    }
+
+    /// Rig geometry captured during the last successful frame evaluation.
+    pub fn rig_pose(&self) -> Option<Arc<EvaluatedRigPose>> {
+        self.rig_pose.clone()
+    }
+
     pub fn values(&self) -> &PreviewValues {
         &self.values
     }
@@ -34,6 +51,7 @@ impl PreviewState {
     }
 
     pub fn invalidate(&mut self) {
+        self.rig_pose = None;
         if let Some((_, Ok(frame))) = self.cached.take() {
             if let Ok(frame) = Arc::try_unwrap(frame) {
                 self.output = frame;
@@ -57,16 +75,25 @@ impl PreviewState {
     }
 
     fn evaluate(
-        &mut self,
+        evaluator: &mut FrameEvaluator,
+        output: &mut DrawableFrame,
         doc: &DocumentState,
         values: &PreviewValues,
-    ) -> Result<Arc<DrawableFrame>, Status> {
-        self.evaluations += 1;
-        let status = self.evaluator.evaluate(doc, values, &mut self.output);
+        capture_rig: bool,
+    ) -> Result<(Arc<DrawableFrame>, Option<Arc<EvaluatedRigPose>>), Status> {
+        let mut pose = (capture_rig && doc.rig().is_some()).then(|| EvaluatedRigPose {
+            paths: Some(Vec::new()),
+            ..Default::default()
+        });
+        let status = if let Some(pose) = &mut pose {
+            evaluator.evaluate_rig_with_pose(doc, values, Default::default(), output, pose)
+        } else {
+            evaluator.evaluate(doc, values, output)
+        };
         if !status.is_ok() {
             return Err(status);
         }
-        Ok(Arc::new(std::mem::take(&mut self.output)))
+        Ok((Arc::new(std::mem::take(output)), pose.map(Arc::new)))
     }
 
     pub fn frame(
@@ -85,13 +112,18 @@ impl PreviewState {
             }
         }
         self.evaluations += 1;
-        let status = self.evaluator.evaluate(doc, &self.values, &mut self.output);
-        let result = if status.is_ok() {
-            Ok(Arc::new(std::mem::take(&mut self.output)))
-        } else {
-            Err(status)
-        };
+        let evaluated = Self::evaluate(
+            &mut self.evaluator,
+            &mut self.output,
+            doc,
+            &self.values,
+            self.capture_rig,
+        );
         self.invalidate();
+        let result = evaluated.map(|(frame, pose)| {
+            self.rig_pose = pose;
+            frame
+        });
         self.cached = Some((key, result.clone()));
         result
     }
@@ -116,8 +148,16 @@ impl PreviewState {
                 }
             }
         }
-        let frame = self.evaluate(doc, &values)?;
+        self.evaluations += 1;
+        let (frame, pose) = Self::evaluate(
+            &mut self.evaluator,
+            &mut self.output,
+            doc,
+            &values,
+            self.capture_rig,
+        )?;
         self.invalidate();
+        self.rig_pose = pose;
         self.values = values;
         self.revision += u64::from(changed);
         self.cached = Some((

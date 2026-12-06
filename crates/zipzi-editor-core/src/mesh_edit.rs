@@ -1,7 +1,7 @@
 //! Invert the displayed pose without changing unselected authored vertices.
 use crate::{ModelPoint, ModelVector};
 use anyhow::{Result, ensure};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 mod glue;
 pub(crate) use glue::GlueMap;
 
@@ -59,12 +59,16 @@ pub(crate) fn positions(
     selected: &[crate::ComponentRef],
     change: crate::control_edit::ControlChange,
 ) -> Result<HashMap<usize, Vec<zipzi_core::Vec2>>> {
+    let selected: HashSet<_> = if change.moves_all() {
+        HashSet::new()
+    } else {
+        selected
+            .iter()
+            .map(|component| (&component.object, component.id))
+            .collect()
+    };
     positions_with(targets, |target, id, before| {
-        if !change.moves_all()
-            && !selected
-                .iter()
-                .any(|c| c.object == target.object && c.id == id)
-        {
+        if !change.moves_all() && !selected.contains(&(&target.object, id)) {
             return None;
         }
         let after = change.apply_to(before);

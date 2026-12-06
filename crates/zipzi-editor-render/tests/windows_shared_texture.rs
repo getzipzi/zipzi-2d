@@ -302,6 +302,7 @@ fn model_adapter_hands_premultiplied_output_to_gpui_without_readback() -> Result
         model_opacity: 1.,
         runtime_frame: frame.clone(),
         viewport_frame: frame,
+        modeling_rig_pose: None,
         textures: Arc::from([SceneTexture {
             asset_id: "color".into(),
             cache_key: "red".into(),

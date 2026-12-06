@@ -92,7 +92,7 @@ impl SolverAudition {
         );
         anyhow::ensure!(status.is_ok(), "{}", status.message);
         self.artwork = std::sync::Arc::new(frame);
-        self.skeleton = CanvasSkeleton::from_evaluated(&self.model, pose);
+        self.skeleton = CanvasSkeleton::from_evaluated(&self.model, &pose);
         Ok(())
     }
 }

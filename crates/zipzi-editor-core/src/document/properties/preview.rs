@@ -79,7 +79,7 @@ impl Document {
                 .session
                 .begin_draft("Edit object property", None)?
                 .interactive()?,
-            preview: PreviewState::default(),
+            preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: !patch.preserves_structure(),
             draw_groups_changed: patch.affects_draw_groups(),

@@ -73,7 +73,7 @@ impl Document {
                     .session
                     .begin_draft("Paint Glue weights", Some(version))?
                     .interactive()?,
-                preview: PreviewState::default(),
+                preview: PreviewState::with_rig_pose(),
                 changed: OnceLock::new(),
                 topology_changed: false,
                 draw_groups_changed: false,

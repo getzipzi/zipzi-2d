@@ -71,7 +71,7 @@ impl Document {
                 .session
                 .begin_draft("Edit expression entry", Some(address.source))?
                 .interactive()?,
-            preview: PreviewState::default(),
+            preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,
             draw_groups_changed: false,

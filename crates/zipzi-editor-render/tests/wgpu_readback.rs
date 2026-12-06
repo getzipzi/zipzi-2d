@@ -23,6 +23,7 @@ fn immutable_frames_keep_pixels_across_viewports_and_texture_changes() -> anyhow
         model_opacity: 1.,
         runtime_frame: frame.clone(),
         viewport_frame: frame,
+        modeling_rig_pose: None,
         textures: Arc::from([SceneTexture {
             asset_id: "color".into(),
             cache_key: "red".into(),

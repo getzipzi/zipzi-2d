@@ -1,7 +1,7 @@
 //! Bezier authoring controls are independent of the evaluated conversion lattice.
 use crate::control_edit::ControlSpace;
 use crate::{CanvasScene, ModelPoint, ObjectRef};
-use std::{collections::HashMap, sync::OnceLock};
+use std::sync::OnceLock;
 use zipzi_core::WarpBezierEvaluation;
 use zipzi_core::{SceneTrack, Vec2, WarpBezier};
 
@@ -78,7 +78,7 @@ impl LazyBezierGeometry {
 pub(crate) fn authored(
     model: &zipzi_core::state::DocumentState,
     object: &ObjectRef,
-    parameters: &HashMap<&str, f32>,
+    parameters: &zipzi_core::PreviewValues,
 ) -> Option<LazyBezierGeometry> {
     let transform = model.transform(&object.id)?;
     let warp = transform.warp()?;

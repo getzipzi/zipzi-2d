@@ -222,7 +222,7 @@ impl Document {
                         }),
                     )?
                     .interactive()?,
-                preview: PreviewState::default(),
+                preview: PreviewState::with_rig_pose(),
                 changed: false,
             }));
         }
@@ -268,7 +268,7 @@ impl Document {
                     .session
                     .begin_draft("Mesh Edit", Some(version))?
                     .interactive()?,
-                preview: PreviewState::default(),
+                preview: PreviewState::with_rig_pose(),
                 changed: false,
             }));
         }

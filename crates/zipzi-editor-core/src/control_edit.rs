@@ -884,8 +884,9 @@ impl ControlEdit {
         } else {
             change
         };
+        let selected: std::collections::HashSet<u32> = selected.iter().copied().collect();
         if let Some(warp) = &self.warp {
-            return self.preview_warp(edit, selected, change, warp);
+            return self.preview_warp(edit, &selected, change, warp);
         }
         let mut positions = self.positions.clone();
         for (id, p) in self.ids.iter().zip(&mut positions) {
@@ -1124,7 +1125,7 @@ impl ControlEdit {
     fn preview_warp(
         &self,
         edit: &mut zipzi_sdk::Commands<'_>,
-        selected: &[u32],
+        selected: &std::collections::HashSet<u32>,
         change: ControlChange,
         original: &WarpEdit,
     ) -> Result<()> {

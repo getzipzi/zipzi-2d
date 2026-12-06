@@ -393,7 +393,7 @@ impl PoseDrag {
             let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
             preview.sample(Some(motion), *time)?;
             let (_, pose) = preview.evaluate_drawables_with_pose()?;
-            let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, pose);
+            let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, &pose);
             let bone = skeleton
                 .bones
                 .iter()

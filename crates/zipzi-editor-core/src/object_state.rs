@@ -119,10 +119,14 @@ impl ObjectStateLayout {
     }
 
     fn slot(&self, object: &ObjectRef) -> Option<usize> {
+        self.kind_slot(object.kind, &object.id)
+    }
+
+    fn kind_slot(&self, kind: K, id: &str) -> Option<usize> {
         self.by_id
-            .get(&object.id)
+            .get(id)
             .copied()
-            .filter(|&slot| self.objects[slot] == *object)
+            .filter(|&slot| self.objects[slot].kind == kind)
     }
 
     fn visit_descendants(
@@ -207,6 +211,12 @@ impl ObjectStateIndex {
 
     pub fn is_locked(&self, object: &ObjectRef) -> bool {
         self.state(object).locked()
+    }
+
+    pub(crate) fn is_kind_locked(&self, kind: K, id: &str) -> bool {
+        self.layout
+            .kind_slot(kind, id)
+            .is_some_and(|slot| self.states[slot].locked())
     }
 
     pub fn contains(&self, object: &ObjectRef) -> bool {

@@ -56,7 +56,7 @@ impl Document {
                 .session
                 .begin_draft("Adjust rotation bone length", None)?
                 .interactive()?,
-            preview: PreviewState::default(),
+            preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,
             draw_groups_changed: false,
@@ -130,7 +130,7 @@ impl Document {
             kind,
             original: PendingOriginal::Controls(crate::control_edit::EditOriginal::Mesh(original)),
             edit: self.session.begin_draft(label, None)?.interactive()?,
-            preview: PreviewState::default(),
+            preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,
             draw_groups_changed: false,
@@ -193,7 +193,7 @@ impl Document {
                 .session
                 .begin_draft("Edit canvas controls", None)?
                 .interactive()?,
-            preview: PreviewState::default(),
+            preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,
             draw_groups_changed: false,

@@ -14,7 +14,11 @@ fn selected_mesh_surface_wins_over_the_front_mesh() -> anyhow::Result<()> {
     let back = ObjectRef::new(ObjectKind::Mesh, &meshes[1]);
 
     editor.execute(EditorCommand::SelectObject(back.clone()))?;
+    #[cfg(feature = "bench-instrumentation")]
+    let capture = zipzi_core::benchmark::Capture::start();
     let picks = editor.pick_candidates(point, Some(frame.version));
+    #[cfg(feature = "bench-instrumentation")]
+    assert_eq!(capture.finish()["editor.mesh_coverage_query"].calls, 1);
     assert_eq!(picks[0].object, back);
     assert_eq!(picks[1].object, front);
     click(&mut editor, point, false)?;

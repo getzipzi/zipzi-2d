@@ -42,6 +42,7 @@ impl MeshGenerationPreview {
             model_opacity: 1.,
             runtime_frame: frame.clone(),
             viewport_frame: frame,
+            modeling_rig_pose: None,
             textures: Arc::from([texture]),
         }
     }

@@ -24,6 +24,8 @@ pub struct SceneSnapshot {
     /// Viewport color output. Mask inputs and evaluated deformation stay intact.
     pub viewport_frame: Arc<DrawableFrame>,
     pub textures: Arc<[SceneTexture]>,
+    /// Modeling controls use the rig evaluated with the runtime frame.
+    pub modeling_rig_pose: Option<Arc<zipzi_core::evaluation::EvaluatedRigPose>>,
 }
 
 impl SceneSnapshot {

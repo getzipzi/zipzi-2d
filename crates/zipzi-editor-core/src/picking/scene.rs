@@ -1,4 +1,5 @@
 //! Immutable scene construction and reuse of position, topology, and appearance data.
+use super::alpha::MeshPickingLookup;
 use super::{CanvasScene, ControlGeometry, ControlKind, MeshGeometry, PICK_ALPHA, bounds};
 use crate::{Document, ModelPoint, ObjectKind as K, ObjectRef, SceneSnapshot};
 use std::{
@@ -102,7 +103,7 @@ impl CanvasSkeleton {
 
     pub(crate) fn from_evaluated(
         model: &zipzi_core::state::DocumentState,
-        pose: EvaluatedRigPose,
+        pose: &EvaluatedRigPose,
     ) -> Self {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
@@ -114,7 +115,7 @@ impl CanvasSkeleton {
             &pose.locals,
             &pose.constraint_effects,
             &pose.slot_members,
-            pose.paths.unwrap_or_default(),
+            pose.paths.clone().unwrap_or_default(),
         )
     }
 
@@ -417,6 +418,7 @@ impl CanvasScene {
         scene.control_slots = Arc::new(HashMap::new());
         scene.beziers.clear();
         scene.visible_meshes = HashSet::from([target.object.id.clone()]);
+        scene.mesh_picking = Arc::new(MeshPickingLookup::new(&source.viewport_frame));
         scene.source = source;
         scene
     }
@@ -478,7 +480,8 @@ impl CanvasScene {
         let _benchmark_span = zipzi_core::benchmark::span("editor.canvas_geometry_build");
         let index = topology.index.clone();
         let previous = previous.filter(|previous| previous.topology.same_geometry(&topology));
-        let visible_meshes = visible_meshes(&source.viewport_frame);
+        let mesh_picking = mesh_picking(&source, previous);
+        let visible_meshes = visible_meshes(&source.viewport_frame, &mesh_picking);
         let to_model = |p: zipzi_core::Vec2| ModelPoint { x: p.x, y: p.y };
         let meshes: Arc<[Arc<MeshGeometry>]> = source
             .viewport_frame
@@ -635,8 +638,13 @@ impl CanvasScene {
             Some(&source.viewport_frame.slot_members),
         )
         .unwrap_or_default();
-        let skeleton = skeleton
-            .unwrap_or_else(|| Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame)));
+        let skeleton = skeleton.unwrap_or_else(|| {
+            if let Some(pose) = &source.modeling_rig_pose {
+                Arc::new(CanvasSkeleton::from_evaluated(model, pose))
+            } else {
+                Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame))
+            }
+        });
         // The inverse depends on ordered Glue weights and pairs, not posed positions.
         let (glue_operations, glue_map) = if let Some(previous) = previous.filter(|old| {
             old.glue_operations.len() == glue_operations.len()
@@ -675,6 +683,7 @@ impl CanvasScene {
             index,
             source,
             mesh_slots,
+            mesh_picking,
             control_slots,
             texture_slots,
             visible_meshes,
@@ -683,16 +692,10 @@ impl CanvasScene {
             glue_operations,
             glue_map,
         };
-        let parameters = scene
-            .source
-            .viewport_frame
-            .parameters
-            .iter()
-            .map(|p| (p.id.as_str(), p.value))
-            .collect();
         for c in &scene.controls {
             if c.kind == ControlKind::Warp {
-                if let Some(authoring) = crate::warp_bezier::authored(model, &c.object, &parameters)
+                if let Some(authoring) =
+                    crate::warp_bezier::authored(model, &c.object, &scene.parameter_values)
                 {
                     scene
                         .beziers
@@ -717,7 +720,8 @@ impl CanvasScene {
         if !self.topology.same_geometry(&topology) {
             return Self::build_from(view.model(), topology, &object_state, source, None, None);
         }
-        let visible_meshes = visible_meshes(&source.viewport_frame);
+        let mesh_picking = mesh_picking(&source, Some(self));
+        let visible_meshes = visible_meshes(&source.viewport_frame, &mesh_picking);
         let mut controls = self.controls.clone();
         for control in &mut controls {
             if control.object.kind == K::Deformer {
@@ -749,6 +753,7 @@ impl CanvasScene {
             index: topology.index.clone(),
             source,
             mesh_slots: self.mesh_slots.clone(),
+            mesh_picking,
             control_slots: self.control_slots.clone(),
             texture_slots,
             visible_meshes,
@@ -757,9 +762,22 @@ impl CanvasScene {
         }
     }
 }
+
+fn mesh_picking(source: &SceneSnapshot, previous: Option<&CanvasScene>) -> Arc<MeshPickingLookup> {
+    previous
+        .filter(|p| Arc::ptr_eq(&p.source.viewport_frame, &source.viewport_frame))
+        .map_or_else(
+            || Arc::new(MeshPickingLookup::new(&source.viewport_frame)),
+            |p| p.mesh_picking.clone(),
+        )
+}
+
 /// Structural visibility for component overlays and rectangle selection. Texture
 /// holes and masks still allow editing the selected mesh's complete topology.
-fn visible_meshes(frame: &zipzi_core::DrawableFrame) -> HashSet<String> {
+fn visible_meshes(
+    frame: &zipzi_core::DrawableFrame,
+    lookup: &MeshPickingLookup,
+) -> HashSet<String> {
     let eligible = |d: &zipzi_core::Drawable, opacity: f32| {
         d.enabled && d.visible && d.opacity.clamp(0., 1.) * opacity > PICK_ALPHA
     };
@@ -771,27 +789,24 @@ fn visible_meshes(frame: &zipzi_core::DrawableFrame) -> HashSet<String> {
             .map(|d| d.id.clone())
             .collect();
     }
-    let meshes: HashMap<_, _> = frame.drawables.iter().map(|d| (d.id.as_str(), d)).collect();
-    let offscreens: HashMap<_, _> = frame
-        .offscreens
-        .iter()
-        .map(|o| (o.id.as_str(), o))
-        .collect();
     let mut opacity = vec![1.];
     let mut result = HashSet::new();
     for command in &frame.render_plan {
         match command {
             RenderCommand::BeginOffscreen { offscreen_id } => {
-                let group = offscreens
-                    .get(offscreen_id.as_str())
+                let group = lookup
+                    .offscreens
+                    .get(offscreen_id)
+                    .map(|&i| &frame.offscreens[i])
                     .filter(|o| o.enabled)
                     .map_or(0., |o| o.opacity.clamp(0., 1.));
                 opacity.push(opacity.last().unwrap() * group);
             }
             RenderCommand::DrawMesh { mesh_id } => {
-                if meshes
-                    .get(mesh_id.as_str())
-                    .is_some_and(|d| eligible(d, *opacity.last().unwrap()))
+                if lookup
+                    .drawables
+                    .get(mesh_id)
+                    .is_some_and(|&i| eligible(&frame.drawables[i], *opacity.last().unwrap()))
                 {
                     result.insert(mesh_id.clone());
                 }

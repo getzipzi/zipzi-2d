@@ -3,7 +3,39 @@ use super::geometry::barycentric;
 use super::{CanvasScene, PICK_ALPHA};
 use crate::ModelPoint;
 use std::collections::HashMap;
-use zipzi_core::{Vec2, evaluation::RenderCommand};
+use zipzi_core::{DrawableFrame, Vec2, evaluation::RenderCommand};
+
+#[derive(Debug)]
+pub(super) struct MeshPickingLookup {
+    pub(super) drawables: HashMap<String, usize>,
+    pub(super) offscreens: HashMap<String, usize>,
+    fallback_order: Vec<usize>,
+}
+
+impl MeshPickingLookup {
+    pub(super) fn new(frame: &DrawableFrame) -> Self {
+        let mut fallback_order = Vec::new();
+        if frame.render_plan.is_empty() {
+            fallback_order.extend(0..frame.drawables.len());
+            fallback_order.sort_by_key(|&i| (frame.drawables[i].render_order, i));
+        }
+        Self {
+            drawables: frame
+                .drawables
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (d.id.clone(), i))
+                .collect(),
+            offscreens: frame
+                .offscreens
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (d.id.clone(), i))
+                .collect(),
+            fallback_order,
+        }
+    }
+}
 
 impl CanvasScene {
     fn raw_alpha(&self, slot: usize, p: ModelPoint) -> f32 {
@@ -65,17 +97,24 @@ impl CanvasScene {
         }
         alpha
     }
-    /// Follow the actual compositing plan. Flattening render_order loses group ordering.
     pub fn mesh_hits(&self, p: ModelPoint) -> Vec<String> {
+        self.mesh_hit_ids(p)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Follow the compositing plan and keep ID ownership in the displayed frame.
+    pub(super) fn mesh_hit_ids(&self, p: ModelPoint) -> Vec<&str> {
+        #[cfg(feature = "bench-instrumentation")]
+        let _span = zipzi_core::benchmark::span("editor.mesh_coverage_query");
         if !p.x.is_finite() || !p.y.is_finite() {
             return Vec::new();
         }
         let frame = &self.source.viewport_frame;
-        let raw: HashMap<_, _> = frame
-            .drawables
-            .iter()
-            .enumerate()
-            .map(|(i, d)| (d.id.as_str(), self.raw_alpha(i, p)))
+        let lookup = &self.mesh_picking;
+        let raw: Vec<_> = (0..frame.drawables.len())
+            .map(|i| self.raw_alpha(i, p))
             .collect();
         let mask = |ids: &[String], inverted: bool| {
             if ids.is_empty() {
@@ -83,44 +122,39 @@ impl CanvasScene {
             }
             let coverage = 1.
                 - ids.iter().fold(1., |a, id| {
-                    a * (1. - raw.get(id.as_str()).copied().unwrap_or(0.))
+                    a * (1. - lookup.drawables.get(id).map_or(0., |&i| raw[i]))
                 });
             if inverted { 1. - coverage } else { coverage }
         };
-        let by_id: HashMap<_, _> = frame.drawables.iter().map(|d| (d.id.as_str(), d)).collect();
-        let offscreens: HashMap<_, _> = frame
-            .offscreens
-            .iter()
-            .map(|d| (d.id.as_str(), d))
-            .collect();
-        let mut stack = vec![Vec::<(String, f32)>::new()];
-        let fallback;
-        let plan = if frame.render_plan.is_empty() {
-            let mut draws: Vec<_> = frame.drawables.iter().enumerate().collect();
-            draws.sort_by_key(|(i, d)| (d.render_order, *i));
-            fallback = draws
-                .into_iter()
-                .map(|(_, d)| RenderCommand::DrawMesh {
-                    mesh_id: d.id.clone(),
-                })
-                .collect::<Vec<_>>();
-            &fallback
-        } else {
-            &frame.render_plan
+        let alpha = |i: usize| {
+            let d = &frame.drawables[i];
+            if d.enabled && d.visible {
+                raw[i] * d.opacity.clamp(0., 1.) * mask(&d.masks, d.inverted_mask)
+            } else {
+                0.
+            }
         };
-        for command in plan {
+        let hit_id = |i: usize| {
+            let id = frame.drawables[i].id.as_str();
+            self.mesh_visible(id).then_some(id)
+        };
+        if frame.render_plan.is_empty() {
+            return lookup
+                .fallback_order
+                .iter()
+                .rev()
+                .filter_map(|&i| (alpha(i) > PICK_ALPHA).then(|| hit_id(i)).flatten())
+                .collect();
+        }
+        let mut stack = vec![Vec::new()];
+        for command in &frame.render_plan {
             match command {
                 RenderCommand::BeginOffscreen { .. } => stack.push(Vec::new()),
                 RenderCommand::DrawMesh { mesh_id } => {
-                    if let Some(d) = by_id
-                        .get(mesh_id.as_str())
-                        .filter(|d| d.enabled && d.visible)
-                    {
-                        let a = raw.get(mesh_id.as_str()).copied().unwrap_or(0.)
-                            * d.opacity.clamp(0., 1.)
-                            * mask(&d.masks, d.inverted_mask);
+                    if let Some(&i) = lookup.drawables.get(mesh_id) {
+                        let a = alpha(i);
                         if a > PICK_ALPHA {
-                            stack.last_mut().unwrap().push((mesh_id.clone(), a));
+                            stack.last_mut().unwrap().push((i, a));
                         }
                     }
                 }
@@ -129,16 +163,18 @@ impl CanvasScene {
                         continue;
                     }
                     let group = stack.pop().unwrap();
-                    if let Some(os) = offscreens
-                        .get(offscreen_id.as_str())
+                    if let Some(os) = lookup
+                        .offscreens
+                        .get(offscreen_id)
+                        .map(|&i| &frame.offscreens[i])
                         .filter(|os| os.enabled)
                     {
                         let factor = os.opacity.clamp(0., 1.) * mask(&os.masks, os.flags & 8 != 0);
                         stack
                             .last_mut()
                             .unwrap()
-                            .extend(group.into_iter().filter_map(|(id, a)| {
-                                (a * factor > PICK_ALPHA).then_some((id, a * factor))
+                            .extend(group.into_iter().filter_map(|(i, a)| {
+                                (a * factor > PICK_ALPHA).then_some((i, a * factor))
                             }));
                     }
                 }
@@ -150,8 +186,7 @@ impl CanvasScene {
             .unwrap_or_default()
             .into_iter()
             .rev()
-            .map(|(id, _)| id)
-            .filter(|id| self.mesh_visible(id))
+            .filter_map(|(i, _)| hit_id(i))
             .collect()
     }
 }

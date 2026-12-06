@@ -307,6 +307,8 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 12. 画布拾取一次覆盖采样与消除悬停/拖拽热路径分配
 
+候选首选与全量列表共享一次覆盖采样，呈现帧共用网格及离屏查找索引。Modeling 控件复用同一帧求得的骨架，Warp 复用参数表。相同条件下，遮罩样例仍命中 4 个网格并返回 6 个候选，单独采样由 11 次分配降到 10 次，候选查询由 58 次降到 46 次。10,000 顶点网格的一次悬停命中由 10,003 次降到 6 次。
+
 画布右键菜单调用 `CanvasScene::candidates_for`，后者先调 `hit_with_state`（落到网格表面时通过 `selectable_mesh_at` 跑一遍 `mesh_hits`），随后列出重叠候选时再对同一点跑第二遍 `mesh_hits`，每次重算原始 alpha、查找表与遮罩/离屏合成命令。[菜单入口](../../crates/zipzi-editor/src/viewports/context_menu.rs#L102) · [候选枚举](../../crates/zipzi-editor-core/src/picking/hit.rs#L532) · [覆盖与合成](../../crates/zipzi-editor-core/src/picking/alpha.rs#L69)
 
 同时发现两处更高频的热路径浪费：[picking/hit.rs](../../crates/zipzi-editor-core/src/picking/hit.rs#L279) 在 `distance <= limit` 判距**之前**就构造 `HitTarget::Component` 并 clone `ObjectRef` 的 `String`（密集网格悬停移动每帧上万次堆分配）；[mesh_edit.rs](../../crates/zipzi-editor-core/src/mesh_edit.rs#L64) 与 [control_edit.rs](../../crates/zipzi-editor-core/src/control_edit.rs#L892) 拖拽时对每个顶点/控制点做 O(N·M) 线性选区扫描；`CanvasScene::build_from` 重复构造 `parameters` 映射并重复求解 Modeling 骨架姿势。

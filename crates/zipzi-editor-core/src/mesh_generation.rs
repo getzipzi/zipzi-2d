@@ -598,7 +598,7 @@ impl Document {
         self.active_candidate = Some(super::ActiveCandidate::MeshGeneration(
             super::GenerationPending {
                 edit,
-                preview: Default::default(),
+                preview: zipzi_core::preview::PreviewState::with_rig_pose(),
                 texture: preview.padded_texture.clone(),
             },
         ));

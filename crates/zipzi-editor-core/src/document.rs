@@ -1000,7 +1000,7 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.snapshot");
         let model = view.model();
-        let frame = match (&mut self.active_candidate, view.source()) {
+        let (frame, modeling_rig_pose) = match (&mut self.active_candidate, view.source()) {
             (Some(edit), zipzi_sdk::QuerySource::Draft(_)) => {
                 let preview = match edit {
                     ActiveCandidate::Edit(pending) => &mut pending.preview,
@@ -1010,9 +1010,10 @@ impl Document {
                 preview
                     .replace(model, 0, self.session.preview_values().clone())
                     .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
-                preview
+                let frame = preview
                     .frame(model, 0)
-                    .map_err(|status| anyhow!("{}: {}", status.code, status.message))?
+                    .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
+                (frame, preview.rig_pose())
             }
             (_, zipzi_sdk::QuerySource::Published(version)) => {
                 self.session.preview_frame(model, version)?
@@ -1037,6 +1038,7 @@ impl Document {
             runtime_frame: frame,
             viewport_frame,
             textures,
+            modeling_rig_pose,
         })
     }
 }

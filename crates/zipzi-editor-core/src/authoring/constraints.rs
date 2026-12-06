@@ -393,7 +393,7 @@ fn evaluate_constraint_pose(
     }
     Ok((
         frame,
-        crate::picking::CanvasSkeleton::from_evaluated(candidate, pose),
+        crate::picking::CanvasSkeleton::from_evaluated(candidate, &pose),
     ))
 }
 

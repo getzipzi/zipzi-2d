@@ -253,7 +253,7 @@ impl HostedSession {
             saved,
             needs_resync: false,
             management_changed: false,
-            preview: Default::default(),
+            preview: PreviewState::with_rig_pose(),
         })
     }
     pub(crate) fn rehost(&mut self, target: RuntimeHost) -> anyhow::Result<()> {
@@ -455,10 +455,15 @@ impl HostedSession {
         &mut self,
         model: &Model,
         version: Version,
-    ) -> anyhow::Result<Arc<zipzi_core::DrawableFrame>> {
-        self.preview
+    ) -> anyhow::Result<(
+        Arc<zipzi_core::DrawableFrame>,
+        Option<Arc<zipzi_core::evaluation::EvaluatedRigPose>>,
+    )> {
+        let frame = self
+            .preview
             .frame(model, version.generation)
-            .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))
+            .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))?;
+        Ok((frame, self.preview.rig_pose()))
     }
 }
 
