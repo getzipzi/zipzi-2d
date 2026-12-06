@@ -195,9 +195,9 @@ impl ToolController {
                     document,
                     press,
                     if self.active == super::ToolId::Glue {
-                        self.brushes.glue
+                        self.brush_tools.presets.glue
                     } else {
-                        self.brushes.bone
+                        self.brush_tools.presets.bone
                     },
                     true,
                 )
@@ -211,36 +211,36 @@ impl ToolController {
                     document,
                     frame,
                     press,
-                    self.brushes.glue,
-                    self.glue_brush_mode,
+                    self.brush_tools.presets.glue,
+                    self.brush_tools.glue_mode,
                 )
                 .map(super::gesture::Gesture::Glue)
             }
         } else if self.active == super::ToolId::BrushSelect
             && !brush_drag
             && !resize_brush
-            && self.brush_mode == super::BrushMode::Deform
+            && self.brush_tools.selection_mode == super::BrushMode::Deform
         {
             self.begin_brush_deform(document, press)
                 .map(super::gesture::Gesture::Controls)
         } else if self.active == super::ToolId::BrushSelect
             && !brush_drag
             && !resize_brush
-            && self.brush_mode == super::BrushMode::Inflate
+            && self.brush_tools.selection_mode == super::BrushMode::Inflate
         {
-            super::inflate::InflateGesture::new(document, press, self.brushes.selection)
+            super::inflate::InflateGesture::new(document, press, self.brush_tools.presets.selection)
                 .map(super::gesture::Gesture::Inflate)
         } else if self.active == super::ToolId::BrushSelect && !brush_drag {
             super::brush_select::BrushSelectionGesture::new(
                 document,
                 press,
-                self.brushes.selection,
+                self.brush_tools.presets.selection,
                 resize_brush,
             )
             .map(|mut brush| {
                 brush.update(
                     &mut self.components,
-                    &mut self.brushes.selection,
+                    &mut self.brush_tools.presets.selection,
                     &mut self.component_weights,
                 );
                 super::gesture::Gesture::BrushSelect(brush)

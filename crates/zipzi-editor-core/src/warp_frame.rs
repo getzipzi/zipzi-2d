@@ -126,23 +126,24 @@ impl crate::tools::ToolController {
         viewport: ViewportId,
         object: &ObjectRef,
     ) -> Option<&WarpFrameState> {
-        if self.warp_frames.is_empty() {
+        if self.warp.frames.is_empty() {
             return None;
         }
         let target = self.warp_frame_target(document, object)?;
-        let state = self.warp_frames.get(&(viewport, target.object.clone()))?;
+        let state = self.warp.frames.get(&(viewport, target.object.clone()))?;
         (target == state.target && state.selection == document.context().selections)
             .then_some(state)
     }
     pub(crate) fn prune_warp_frames(&mut self, document: &Document) {
         let obsolete: Vec<_> = self
-            .warp_frames
+            .warp
+            .frames
             .keys()
             .filter(|(v, o)| self.warp_frame_state(document, *v, o).is_none())
             .cloned()
             .collect();
         for key in obsolete {
-            self.warp_frames.remove(&key);
+            self.warp.frames.remove(&key);
         }
     }
     pub(crate) fn warp_frame_points(
@@ -190,7 +191,7 @@ impl crate::tools::ToolController {
         info: WarpFrameInfo,
     ) {
         if let Some(target) = self.warp_frame_target(document, &object) {
-            self.warp_frames.insert(
+            self.warp.frames.insert(
                 (viewport, target.object.clone()),
                 WarpFrameState {
                     target,

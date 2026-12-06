@@ -44,7 +44,7 @@ impl ToolController {
                 }
                 if let Some(gesture) = self.gesture.as_mut() {
                     let point = gesture.press().current;
-                    let settings = self.brushes.for_tool_mut(self.active);
+                    let settings = self.brush_tools.presets.for_tool_mut(self.active);
                     gesture.update(
                         document,
                         &mut self.components,
@@ -78,7 +78,7 @@ impl ToolController {
                 self.alt = alt;
                 self.shift = shift;
                 self.pointer = Some((frame.version.binding, point));
-                if let Some(pick) = &self.binding_bones {
+                if let Some(pick) = &self.bone_weights.binding {
                     let hit = frame
                         .geometry
                         .skeleton
@@ -142,7 +142,7 @@ impl ToolController {
                     if !left_down {
                         return Ok(self.cancel(document));
                     }
-                    let settings = self.brushes.for_tool_mut(self.active);
+                    let settings = self.brush_tools.presets.for_tool_mut(self.active);
                     self.gesture.as_mut().unwrap().update(
                         document,
                         &mut self.components,
@@ -165,7 +165,7 @@ impl ToolController {
                 }
                 let gesture = self.gesture.as_mut().unwrap();
                 self.pointer = Some((frame.version.binding, point));
-                let settings = self.brushes.for_tool_mut(self.active);
+                let settings = self.brush_tools.presets.for_tool_mut(self.active);
                 let mut model_changed = gesture.update(
                     document,
                     &mut self.components,
@@ -194,7 +194,7 @@ impl ToolController {
                 {
                     self.pick_weight_bone(document, &bone, false);
                 } else if matches!(gesture, Gesture::BoneWeights(_)) && model_changed {
-                    self.pending_weight_mesh = None;
+                    self.bone_weights.pending_mesh = None;
                 }
                 if replace_selection {
                     self.component_weights.clear();

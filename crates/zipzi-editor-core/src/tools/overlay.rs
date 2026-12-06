@@ -483,7 +483,7 @@ impl ToolController {
         };
         let t = frame.transform;
         let weight_controls = (self.active == super::ToolId::BoneWeights
-            && self.binding_bones.is_none())
+            && self.bone_weights.binding.is_none())
         .then(|| self.bone_weight_controls(document))
         .flatten();
         let visibility = self.deformer_visibility_for(frame);
@@ -518,7 +518,7 @@ impl ToolController {
         };
         if (self.active == super::ToolId::Select
             || weight_controls.is_some()
-            || self.binding_bones.is_some())
+            || self.bone_weights.binding.is_some())
             && !scene.skeleton.bones.is_empty()
         {
             let states = document.object_state_index();
@@ -556,7 +556,7 @@ impl ToolController {
             };
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
-                let selected = if let Some(pick) = &self.binding_bones {
+                let selected = if let Some(pick) = &self.bone_weights.binding {
                     if !pick.available.contains(&object.id) {
                         continue;
                     }
@@ -569,7 +569,7 @@ impl ToolController {
                 } else {
                     selected_bones.contains(object)
                 };
-                if (self.binding_bones.is_some()
+                if (self.bone_weights.binding.is_some()
                     || !visibility.hide_unselected_bone_controls
                     || selected)
                     && scene.in_isolation_scope(object)
@@ -633,7 +633,7 @@ impl ToolController {
                         .collect();
                 }
             }
-            let settings = self.brushes.glue;
+            let settings = self.brush_tools.presets.glue;
             out.glue_weight_opacity = settings.color[3];
             let operation = if self.shift {
                 CanvasSelectionOperation::Remove
@@ -659,7 +659,7 @@ impl ToolController {
         {
             gesture.selection_operation()
         } else if self.active == super::ToolId::BrushSelect {
-            (self.brush_mode == super::BrushMode::Select).then(|| {
+            (self.brush_tools.selection_mode == super::BrushMode::Select).then(|| {
                 super::region::SelectionOperation::from_modifiers(self.shift, self.alt).into()
             })
         } else if let Some(HitTarget::Component(component)) = &hovered_target {
@@ -1111,7 +1111,7 @@ impl ToolController {
             out.deformers.push(deformer);
             if selected {
                 describe_edit(&mut out, &access, &control.object);
-                if self.deformer_grid && control.kind == ControlKind::Warp {
+                if self.warp.show_grid && control.kind == ControlKind::Warp {
                     // Completed drag frames can retain a different lattice size.
                     // Sample their points using their own captured topology.
                     if let Some(shape) = scene
@@ -1215,7 +1215,7 @@ impl ToolController {
             out.feedback.unavailable_on_edit_only = false;
         }
         if self.active == super::ToolId::BrushSelect {
-            out.feedback.brush_mode = self.brush_mode;
+            out.feedback.brush_mode = self.brush_tools.selection_mode;
             if !matches!(self.gesture, Some(super::gesture::Gesture::Controls(_))) {
                 let operation = match &self.gesture {
                     Some(super::gesture::Gesture::Inflate(g)) if g.shrinking => {
@@ -1223,17 +1223,19 @@ impl ToolController {
                     }
                     Some(super::gesture::Gesture::Inflate(_)) => CanvasSelectionOperation::Replace,
                     Some(g) => g.press().operation.into(),
-                    None if self.brush_mode == super::BrushMode::Select => {
+                    None if self.brush_tools.selection_mode == super::BrushMode::Select => {
                         super::region::SelectionOperation::from_modifiers(self.shift, self.alt)
                             .into()
                     }
-                    None if self.brush_mode == super::BrushMode::Inflate && self.shift => {
+                    None if self.brush_tools.selection_mode == super::BrushMode::Inflate
+                        && self.shift =>
+                    {
                         CanvasSelectionOperation::Remove
                     }
                     None => CanvasSelectionOperation::Replace,
                 };
                 out.selection_brush =
-                    self.brush_footprint(frame, self.brushes.selection, operation);
+                    self.brush_footprint(frame, self.brush_tools.presets.selection, operation);
             }
         }
         if self.active == super::ToolId::BoneWeights {
@@ -1242,7 +1244,7 @@ impl ToolController {
             }
         } else if !self.component_weights.is_empty() {
             let mut weights = OverlaySelectionWeights {
-                color: self.brushes.selection.color,
+                color: self.brush_tools.presets.selection.color,
                 points: Vec::new(),
                 triangles: Vec::new(),
             };

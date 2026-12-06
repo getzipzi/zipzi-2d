@@ -447,10 +447,11 @@ impl super::ToolController {
         let points: Vec<_> = brush_points(document, &press)
             .into_iter()
             .filter_map(|(component, position)| {
-                let weight = self
-                    .brushes
-                    .selection
-                    .influence(position, press.point, press.point);
+                let weight = self.brush_tools.presets.selection.influence(
+                    position,
+                    press.point,
+                    press.point,
+                );
                 (weight > 0.).then_some((component, position, weight))
             })
             .collect();

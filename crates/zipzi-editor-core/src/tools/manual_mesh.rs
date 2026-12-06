@@ -266,27 +266,15 @@ impl ManualMeshMode {
         }
     }
 
-    pub fn delete_selection(&mut self, document: &mut Document) -> Result<bool> {
-        if self.blocked.is_some() {
-            return Ok(false);
-        }
-        let operation = if !self.selected.is_empty() {
+    fn delete_operation(&self) -> Option<ManualMeshOperation> {
+        if self.selected.is_empty() {
+            self.selected_edge
+                .map(|[a, b]| ManualMeshOperation::DeleteEdge { a, b })
+        } else {
             Some(ManualMeshOperation::DeleteVertices {
                 ids: self.selected.clone(),
             })
-        } else {
-            self.selected_edge
-                .map(|[a, b]| ManualMeshOperation::DeleteEdge { a, b })
-        };
-        let Some(operation) = operation else {
-            return Ok(false);
-        };
-        let changed = self.apply_once(document, operation)?;
-        if changed {
-            self.selected.clear();
-            self.selected_edge = None;
         }
-        Ok(changed)
     }
 
     fn selected_starts(&self, document: &Document) -> Vec<ManualVertexTarget> {
@@ -372,7 +360,7 @@ impl ManualMeshMode {
         })
     }
 
-    pub fn input(
+    fn input(
         &mut self,
         interaction: &mut ManualInteraction,
         document: &mut Document,

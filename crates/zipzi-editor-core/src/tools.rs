@@ -90,30 +90,45 @@ impl BrushPresets {
 }
 
 #[derive(Default)]
+pub(crate) struct BrushTools {
+    pub(crate) presets: BrushPresets,
+    pub(crate) selection_mode: BrushMode,
+    pub(crate) glue_mode: GlueBrushMode,
+}
+
+#[derive(Default)]
+pub(crate) struct BoneWeightTool {
+    pub(crate) mode: BoneWeightMode,
+    active_bone: Option<String>,
+    // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
+    pending_mesh: Option<String>,
+    pub(crate) binding: Option<bone_weights::BindSelection>,
+}
+
+#[derive(Default)]
+pub(crate) struct WarpTool {
+    pub(crate) show_grid: bool,
+    pub(crate) whole: bool,
+    pub(crate) frames: std::collections::HashMap<
+        (crate::ViewportId, ObjectRef),
+        crate::warp_frame::WarpFrameState,
+    >,
+}
+
+#[derive(Default)]
 pub struct ToolController {
     mesh_edit_colors: std::collections::HashMap<ObjectRef, usize>,
     pub(crate) hidden_deformer_viewports:
         std::collections::HashSet<(crate::ViewportId, crate::ControlKind)>,
     pub active: ToolId,
     pub deformer_visibility: DeformerVisibility,
-    pub deformer_grid: bool,
-    pub warp_whole: bool,
     pub original_points: bool,
-    pub(crate) brushes: BrushPresets,
-    pub(crate) brush_mode: BrushMode,
-    pub(crate) bone_weight_mode: BoneWeightMode,
-    weight_bone: Option<String>,
-    // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
-    pending_weight_mesh: Option<String>,
-    pub(crate) binding_bones: Option<bone_weights::BindSelection>,
-    pub(crate) glue_brush_mode: GlueBrushMode,
+    pub(crate) brush_tools: BrushTools,
+    pub(crate) bone_weights: BoneWeightTool,
+    pub(crate) warp: WarpTool,
     pub(crate) component_weights: std::collections::HashMap<ComponentRef, f32>,
     pub(crate) pointer: Option<(crate::ViewportBinding, ViewportPoint)>,
     pub(crate) components: Vec<ComponentRef>,
-    pub(crate) warp_frames: std::collections::HashMap<
-        (crate::ViewportId, ObjectRef),
-        crate::warp_frame::WarpFrameState,
-    >,
     hovered: Option<HitTarget>,
     hovered_binding: Option<crate::ViewportBinding>,
     alt: bool,
@@ -225,7 +240,7 @@ impl ToolController {
             })
             .cloned()
             .collect();
-        let selection = (!self.warp_whole)
+        let selection = (!self.warp.whole)
             .then(|| {
                 frame
                     .geometry
@@ -317,13 +332,13 @@ impl ToolController {
     }
     pub(crate) fn idle_hints(&self) -> &'static [InteractionHint] {
         if self.active == ToolId::BrushSelect
-            && self.brush_mode == BrushMode::Deform
+            && self.brush_tools.selection_mode == BrushMode::Deform
             && !self.manual_active()
         {
             return brush_select::DEFORM_HINTS;
         }
         if self.active == ToolId::BrushSelect
-            && self.brush_mode == BrushMode::Inflate
+            && self.brush_tools.selection_mode == BrushMode::Inflate
             && !self.manual_active()
         {
             return inflate::HINTS;
@@ -362,7 +377,7 @@ impl ToolController {
     pub fn clear_selection(&mut self) {
         self.components.clear();
         self.component_weights.clear();
-        self.warp_frames.clear();
+        self.warp.frames.clear();
         self.hovered = None;
         self.hovered_binding = None;
         self.pointer = None;
@@ -377,7 +392,7 @@ impl ToolController {
             return;
         }
         self.clear_hover();
-        self.warp_frames.clear();
+        self.warp.frames.clear();
         let objects = document.object_state_index();
         let mut compatible = std::collections::HashMap::new();
         // Geometry history keeps the current editor selection. A topology edit
@@ -394,17 +409,18 @@ impl ToolController {
     }
     pub fn reconcile(&mut self, document: &mut Document) {
         if self
-            .binding_bones
+            .bone_weights
+            .binding
             .as_ref()
             .is_some_and(|pick| !pick.current(document))
         {
-            self.binding_bones = None;
+            self.bone_weights.binding = None;
         }
-        if self.pending_weight_mesh.as_ref().is_some_and(|mesh| {
+        if self.bone_weights.pending_mesh.as_ref().is_some_and(|mesh| {
             !matches!(document.context().selections.as_slice(),
                 [object] if object.kind == ObjectKind::Mesh && &object.id == mesh)
         }) {
-            self.pending_weight_mesh = None;
+            self.bone_weights.pending_mesh = None;
         }
         if matches!(&self.gesture, Some(Gesture::Glue(g)) if !g.current(document))
             || matches!(&self.gesture, Some(Gesture::BoneWeights(g)) if !g.current(document))
@@ -443,7 +459,7 @@ impl ToolController {
                 None
             }
         });
-        let brush = self.brushes.for_tool_mut(self.active);
+        let brush = self.brush_tools.presets.for_tool_mut(self.active);
         let changed = gesture.is_some_and(|g| {
             g.cancel(
                 document,
@@ -466,8 +482,8 @@ impl ToolController {
     pub fn set_tool(&mut self, tool: ToolId, document: &mut Document) -> bool {
         let changed = self.cancel(document);
         if tool != ToolId::BoneWeights {
-            self.binding_bones = None;
-            self.pending_weight_mesh = None;
+            self.bone_weights.binding = None;
+            self.bone_weights.pending_mesh = None;
         }
         let preserve_components = self.active.preserves_components(tool);
         self.active = tool;

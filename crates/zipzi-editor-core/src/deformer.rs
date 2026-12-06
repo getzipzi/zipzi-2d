@@ -382,7 +382,7 @@ impl crate::tools::ToolController {
     ) -> Option<WarpTransformTarget> {
         let model = document.model();
         model.transform(&object.id)?.warp()?;
-        let components = if self.warp_whole {
+        let components = if self.warp.whole {
             vec![]
         } else {
             self.components

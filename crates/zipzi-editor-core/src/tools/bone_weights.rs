@@ -93,7 +93,7 @@ impl ToolController {
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
-        self.binding_bones = Some(BindSelection {
+        self.bone_weights.binding = Some(BindSelection {
             mesh: mesh.id.clone(),
             available,
             bound,
@@ -117,9 +117,10 @@ impl ToolController {
         let skin = mesh.skinning.as_ref()?;
         let bound = skin.referenced_bones();
         let pending = self
-            .weight_bone
+            .bone_weights
+            .active_bone
             .as_deref()
-            .filter(|_| self.pending_weight_mesh.as_deref() == Some(mesh.id.as_str()));
+            .filter(|_| self.bone_weights.pending_mesh.as_deref() == Some(mesh.id.as_str()));
         let mut bones = Vec::new();
         let mut colors = HashMap::new();
         for (index, record) in model
@@ -137,7 +138,8 @@ impl ToolController {
             }
         }
         let active = self
-            .weight_bone
+            .bone_weights
+            .active_bone
             .as_ref()
             .filter(|id| colors.contains_key(*id))
             .or_else(|| {
@@ -166,7 +168,7 @@ impl ToolController {
             bones,
             colors,
             active,
-            mode: self.bone_weight_mode.with_alt(self.alt),
+            mode: self.bone_weights.mode.with_alt(self.alt),
             selected: ids.len(),
             uniform,
         })
@@ -182,7 +184,7 @@ impl ToolController {
         let Some(mesh) = selected_mesh(document).and_then(|r| model.mesh(&r.id)) else {
             return false;
         };
-        if let Some(pick) = &mut self.binding_bones {
+        if let Some(pick) = &mut self.bone_weights.binding {
             if pick.available.contains(id) && !pick.bound.contains(id) {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
@@ -204,13 +206,13 @@ impl ToolController {
         let bound = skin.references_bone(id);
         if !bound
             && !allow_unbound
-            && !(self.weight_bone.as_deref() == Some(id)
-                && self.pending_weight_mesh.as_deref() == Some(mesh.id.as_str()))
+            && !(self.bone_weights.active_bone.as_deref() == Some(id)
+                && self.bone_weights.pending_mesh.as_deref() == Some(mesh.id.as_str()))
         {
             return false;
         }
-        self.pending_weight_mesh = (!bound).then(|| mesh.id.clone());
-        self.weight_bone = Some(id.to_owned());
+        self.bone_weights.pending_mesh = (!bound).then(|| mesh.id.clone());
+        self.bone_weights.active_bone = Some(id.to_owned());
         true
     }
 
@@ -329,11 +331,11 @@ impl ToolController {
             previous: press.point,
             version: document.session.version(),
             press,
-            base_mode: self.bone_weight_mode,
+            base_mode: self.bone_weights.mode,
             segment_mode: controls.mode,
             pick_on_click: bone_at_press.filter(|_| controls.mode != BoneWeightMode::Direct),
             active: controls.active,
-            settings: self.brushes.bone,
+            settings: self.brush_tools.presets.bone,
             peak: vec![0.; points.len()],
             points,
             eligible,
@@ -597,7 +599,7 @@ impl ToolController {
                 BoneWeightMode::Remove => CanvasSelectionOperation::Remove,
                 BoneWeightMode::Replace => CanvasSelectionOperation::Replace,
             };
-            out.selection_brush = self.brush_footprint(f, self.brushes.bone, operation);
+            out.selection_brush = self.brush_footprint(f, self.brush_tools.presets.bone, operation);
         }
     }
 }

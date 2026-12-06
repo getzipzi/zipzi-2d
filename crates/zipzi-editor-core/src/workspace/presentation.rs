@@ -113,7 +113,7 @@ impl Editor {
                     || tools.manual_active()
                     || tools.dragging()
                     || tools.hovered_binding().is_some()
-                    || tools.binding_bones.is_some()
+                    || tools.bone_weights.binding.is_some()
                     || !tools.components.is_empty()
                     || !document.context().selections.is_empty()
                     || !document.model().glue_order().is_empty()

@@ -408,11 +408,11 @@ impl DocumentSession {
                     self.modeling.tools.active == crate::ToolId::BoneWeights,
                     "Select the weight tool"
                 );
-                let Some(pick) = &self.modeling.tools.binding_bones else {
+                let Some(pick) = &self.modeling.tools.bone_weights.binding else {
                     return self.modeling.tools.start_binding(&self.document);
                 };
                 if pick.chosen.is_empty() {
-                    self.modeling.tools.binding_bones = None;
+                    self.modeling.tools.bone_weights.binding = None;
                     return Ok(());
                 }
                 let bones = pick.chosen.clone();
@@ -422,13 +422,13 @@ impl DocumentSession {
                     crate::document::WeightBindingEdit::Bind(bones),
                     &[],
                 )?;
-                self.modeling.tools.binding_bones = None;
+                self.modeling.tools.bone_weights.binding = None;
                 Ok(())
             }
             EditorCommand::UpdateWeightBindings | EditorCommand::AutoBoneWeights => {
                 ensure!(
                     self.modeling.tools.active == crate::ToolId::BoneWeights
-                        && self.modeling.tools.binding_bones.is_none(),
+                        && self.modeling.tools.bone_weights.binding.is_none(),
                     "Finish choosing bones first"
                 );
                 let edit = if matches!(command, EditorCommand::UpdateWeightBindings) {
@@ -528,7 +528,7 @@ impl DocumentSession {
                 self.document.apply_deformer_original(&target, action)?;
                 if matches!(action, zipzi_core::DeformerOriginalAction::Restore { .. }) {
                     self.modeling.tools.clear_selection();
-                    self.modeling.tools.warp_frames.clear();
+                    self.modeling.tools.warp.frames.clear();
                 }
                 Ok(())
             }
@@ -706,11 +706,11 @@ impl DocumentSession {
                 Ok(())
             }
             EditorCommand::SetBrushSelectionSettings(settings) => {
-                self.modeling.tools.brushes.selection = settings.validate()?;
+                self.modeling.tools.brush_tools.presets.selection = settings.validate()?;
                 Ok(())
             }
             EditorCommand::SetBoneBrushSettings(settings) => {
-                self.modeling.tools.brushes.bone = settings.validate()?;
+                self.modeling.tools.brush_tools.presets.bone = settings.validate()?;
                 Ok(())
             }
             EditorCommand::SetWeightBone(id) => {
@@ -723,30 +723,31 @@ impl DocumentSession {
                 Ok(())
             }
             EditorCommand::SetBoneWeightMode(mode) => {
-                self.modeling.tools.bone_weight_mode = mode;
+                self.modeling.tools.bone_weights.mode = mode;
                 Ok(())
             }
             EditorCommand::SetGlueBrushSettings(settings) => {
-                self.modeling.tools.brushes.glue = settings.validate()?;
+                self.modeling.tools.brush_tools.presets.glue = settings.validate()?;
                 Ok(())
             }
             EditorCommand::SetGlueBrushMode(mode) => {
-                self.modeling.tools.glue_brush_mode = mode;
+                self.modeling.tools.brush_tools.glue_mode = mode;
                 Ok(())
             }
             EditorCommand::SetBrushMode(mode) => {
-                if self.modeling.tools.brush_mode != mode {
+                if self.modeling.tools.brush_tools.selection_mode != mode {
                     if self.modeling.tools.cancel(&mut self.document) {
                         self.invalidate_scene();
                     }
-                    self.modeling.tools.brush_mode = mode;
+                    self.modeling.tools.brush_tools.selection_mode = mode;
                 }
                 Ok(())
             }
             EditorCommand::SetBrushSelectionSize(diameter) => {
                 self.modeling
                     .tools
-                    .brushes
+                    .brush_tools
+                    .presets
                     .selection
                     .set_diameter(diameter)?;
                 Ok(())
@@ -770,12 +771,12 @@ impl DocumentSession {
             }
             EditorCommand::ToggleWarpWhole => {
                 self.modeling.tools.cancel(&mut self.document);
-                self.modeling.tools.warp_frames.clear();
-                self.modeling.tools.warp_whole = !self.modeling.tools.warp_whole;
+                self.modeling.tools.warp.frames.clear();
+                self.modeling.tools.warp.whole = !self.modeling.tools.warp.whole;
                 Ok(())
             }
             EditorCommand::ToggleDeformerGrid => {
-                self.modeling.tools.deformer_grid = !self.modeling.tools.deformer_grid;
+                self.modeling.tools.warp.show_grid = !self.modeling.tools.warp.show_grid;
                 Ok(())
             }
             _ => unreachable!("only tool commands reach modeling tool dispatch"),

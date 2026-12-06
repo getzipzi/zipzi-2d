@@ -530,7 +530,7 @@ pub(super) fn select_components(
             .editor
             .overlay()
             .vertices
-            .into_iter()
+            .iter()
             .filter(|v| v.selected)
             .map(|v| v.id)
             .collect();

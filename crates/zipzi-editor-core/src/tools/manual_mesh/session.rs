@@ -193,29 +193,26 @@ impl ManualMeshSession {
         if !self.editable() {
             return Ok(false);
         }
-        if self.modes.len() == 1 {
-            return self.modes[0].delete_selection(document);
-        }
         let operations = self
             .modes
             .iter()
-            .filter_map(|mode| {
-                let op = if !mode.selected.is_empty() {
-                    Some(ManualMeshOperation::DeleteVertices {
-                        ids: mode.selected.clone(),
-                    })
-                } else {
-                    mode.selected_edge
-                        .map(|[a, b]| ManualMeshOperation::DeleteEdge { a, b })
-                }?;
-                Some((mode.target.clone(), op))
-            })
+            .filter_map(|mode| Some((mode.target.clone(), mode.delete_operation()?)))
             .collect::<Vec<_>>();
         if operations.is_empty() {
             return Ok(false);
         }
-        document.preview_manual_mesh_batch(operations)?;
-        document.finish_manual_mesh_gesture()?;
+        if self.modes.len() == 1 {
+            let (_, operation) = operations
+                .into_iter()
+                .next()
+                .expect("selected mesh operation");
+            if !self.modes[0].apply_once(document, operation)? {
+                return Ok(false);
+            }
+        } else {
+            document.preview_manual_mesh_batch(operations)?;
+            document.finish_manual_mesh_gesture()?;
+        }
         self.refresh_source(document)?;
         for mode in &mut self.modes {
             mode.selected.clear();

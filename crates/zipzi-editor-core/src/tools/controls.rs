@@ -14,13 +14,38 @@ pub(super) struct ControlGesture {
     pub press: Press,
     pub target: HitTarget,
     modifiers: TransformConstraints,
-    edit: Option<ActiveEdit>,
-    bone_length: Option<BoneLengthDrag>,
+    operation: ControlOperation,
     restore_selection: Option<(
         Vec<ComponentRef>,
         std::collections::HashMap<ComponentRef, f32>,
     )>,
 }
+enum ControlOperation {
+    Edit(Option<ActiveEdit>),
+    WarpFrame(WarpFrameDrag),
+    BoneLength(BoneLengthDrag),
+}
+
+struct WarpFrameDrag {
+    edit: Option<ActiveEdit>,
+}
+
+impl ControlOperation {
+    fn edit(&self) -> Option<&ActiveEdit> {
+        match self {
+            Self::Edit(edit) | Self::WarpFrame(WarpFrameDrag { edit }) => edit.as_ref(),
+            Self::BoneLength(_) => None,
+        }
+    }
+
+    fn edit_mut(&mut self) -> Option<&mut ActiveEdit> {
+        match self {
+            Self::Edit(edit) | Self::WarpFrame(WarpFrameDrag { edit }) => edit.as_mut(),
+            Self::BoneLength(_) => None,
+        }
+    }
+}
+
 struct BoneLengthDrag {
     base: f32,
     last: Option<f32>,
@@ -58,25 +83,27 @@ impl ControlGesture {
     pub fn new(press: Press, target: HitTarget) -> Self {
         let modifiers = TransformConstraints::new(press.shift, press.alt);
         // The press fixes the operation. Releasing Alt cannot turn a length drag into scaling.
-        let bone_length = (press.alt
+        let operation = if press.alt
             && matches!(
                 &target,
                 HitTarget::DeformerHandle(_, crate::DeformerHandle::RotationScale)
-            ))
-        .then(|| BoneLengthDrag {
-            base: press
-                .scene
-                .control(&target.object().id)
-                .unwrap()
-                .rotation_bone_length,
-            last: None,
-        });
+            )
+            && let Some(control) = press.scene.control(&target.object().id)
+        {
+            ControlOperation::BoneLength(BoneLengthDrag {
+                base: control.rotation_bone_length,
+                last: None,
+            })
+        } else if press.adjust_frame {
+            ControlOperation::WarpFrame(WarpFrameDrag { edit: None })
+        } else {
+            ControlOperation::Edit(None)
+        };
         Self {
             press,
             target,
             modifiers,
-            edit: None,
-            bone_length,
+            operation,
             restore_selection: None,
         }
     }
@@ -104,7 +131,7 @@ impl ControlGesture {
             return false;
         }
         if modifiers.shift != self.modifiers.shift
-            && let Some(edit) = &mut self.edit
+            && let Some(edit) = self.operation.edit_mut()
         {
             edit.axis = None;
         }
@@ -112,18 +139,17 @@ impl ControlGesture {
         true
     }
     pub fn editing(&self) -> bool {
-        (self.edit.is_some()
-            || self
-                .bone_length
-                .as_ref()
-                .is_some_and(|length| length.last.is_some()))
-            && !self.press.adjust_frame
+        match &self.operation {
+            ControlOperation::Edit(edit) => edit.is_some(),
+            ControlOperation::WarpFrame(_) => false,
+            ControlOperation::BoneLength(drag) => drag.last.is_some(),
+        }
     }
     pub(super) fn adjusting_bone_length(&self) -> bool {
-        self.bone_length.is_some()
+        matches!(self.operation, ControlOperation::BoneLength(_))
     }
     pub(super) fn hints(&self) -> &'static [InteractionHint] {
-        if self.bone_length.is_some() {
+        if self.adjusting_bone_length() {
             LENGTH_HINTS
         } else if matches!(
             self.target,
@@ -156,7 +182,7 @@ impl ControlGesture {
     }
     pub(super) fn frame_preview(&self) -> Option<(&crate::ObjectRef, crate::WarpFrameInfo)> {
         let (object, mut info) = self.original_frame()?;
-        let change = self.edit.as_ref()?.last?;
+        let change = self.operation.edit()?.last?;
         info.frame = info.frame.transformed(change);
         Some((object, info))
     }
@@ -178,42 +204,21 @@ impl ControlGesture {
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
         );
-        if let Some(length) = &mut self.bone_length {
-            if length.last.is_none() && crate::picking::distance2(self.press.point, point) < 9. {
-                return Ok(false);
-            }
-            let control = self.press.scene.control(&self.target.object().id).unwrap();
-            let points = self
-                .press
-                .scene
-                .control_points(control, self.press.transform);
-            let (dx, dy) = (points[1].x - points[0].x, points[1].y - points[0].y);
-            let span = dx.hypot(dy);
-            let along =
-                ((point.x - self.press.point.x) * dx + (point.y - self.press.point.y) * dy) / span;
-            let value = (length.base * (1. + along / span)).max(0.001);
-            ensure!(value.is_finite(), "Invalid bone length");
-            if length.last == Some(value) {
-                return Ok(false);
-            }
-            if length.last.is_none() {
-                document.begin_rotation_length_edit(self.target.object())?;
-            }
-            document.preview_rotation_length(self.target.object(), value)?;
-            length.last = Some(value);
-            return Ok(true);
+        if let ControlOperation::BoneLength(length) = &mut self.operation {
+            return length.update(&self.press, &self.target, document);
         }
+        let frame_only = matches!(self.operation, ControlOperation::WarpFrame(_));
         let press = &self.press;
         let constraints = self.modifiers;
         let components = &press.components;
         let target = &self.target;
         let local_frame = matches!(target, HitTarget::DeformerHandle(object, _)
             if press.warp_selection.as_ref().is_some_and(|s| s.local && s.items.iter().any(|(o,_)|o==object)));
-        if self.edit.is_none() && crate::picking::distance2(press.point, point) < 9. {
+        if self.operation.edit().is_none() && crate::picking::distance2(press.point, point) < 9. {
             return Ok(false);
         }
-        if self.edit.is_none() {
-            let edits = if press.adjust_frame {
+        if self.operation.edit().is_none() {
+            let edits = if frame_only {
                 Vec::new()
             } else {
                 document.ensure_editable(&document.context().selections)?;
@@ -264,7 +269,7 @@ impl ControlGesture {
                 document.begin_control_edit(&edits)?;
                 edits
             };
-            self.edit = Some(ActiveEdit {
+            let edit = Some(ActiveEdit {
                 edits,
                 last: None,
                 constrained: None,
@@ -287,8 +292,16 @@ impl ControlGesture {
                 },
                 axis: None,
             });
+            self.operation = if frame_only {
+                ControlOperation::WarpFrame(WarpFrameDrag { edit })
+            } else {
+                ControlOperation::Edit(edit)
+            };
         }
-        let edit = self.edit.as_mut().unwrap();
+        let edit = self
+            .operation
+            .edit_mut()
+            .expect("control operation initialized");
         if edit.axis.is_none()
             && (matches!(target, HitTarget::Component(_))
                 || matches!(
@@ -443,7 +456,7 @@ impl ControlGesture {
             edit.constrained = None;
             return Ok(false);
         }
-        if press.adjust_frame {
+        if frame_only {
             let gizmo = press
                 .warp_selection
                 .as_ref()
@@ -478,13 +491,13 @@ impl ControlGesture {
     ) -> Result<()> {
         if self.editing() {
             document.finish_edit()?;
-        } else if self.edit.is_none()
+        } else if self.operation.edit().is_none()
             && let Some(component) = &self.press.deferred_toggle
         {
             components.retain(|c| c != component);
         }
         self.restore_selection(components, weights);
-        self.edit = None;
+        self.operation = ControlOperation::Edit(None);
         Ok(())
     }
     pub fn cancel(
@@ -501,19 +514,19 @@ impl ControlGesture {
         true
     }
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
-        if let Some(length) = &self.bone_length {
+        if let ControlOperation::BoneLength(length) = &self.operation {
             if let Some(value) = length.last {
                 out.feedback.interaction_label = Some(format!("L {:.1}", value));
             }
             return;
         }
-        if let Some(reason) = self.edit.as_ref().and_then(|e| e.constrained.as_ref()) {
+        if let Some(reason) = self.operation.edit().and_then(|e| e.constrained.as_ref()) {
             out.feedback.interaction_label = Some(reason.clone());
             return;
         }
         out.feedback.interaction_label =
-            self.edit
-                .as_ref()
+            self.operation
+                .edit()
                 .and_then(|edit| edit.last)
                 .map(|change| match change {
                     ControlChange::Translate(d) | ControlChange::MoveAll(d) => {
@@ -555,6 +568,36 @@ impl ControlGesture {
         }
     }
 }
+impl BoneLengthDrag {
+    fn update(
+        &mut self,
+        press: &Press,
+        target: &HitTarget,
+        document: &mut Document,
+    ) -> Result<bool> {
+        let point = press.current;
+        if self.last.is_none() && crate::picking::distance2(press.point, point) < 9. {
+            return Ok(false);
+        }
+        let control = press.scene.control(&target.object().id).unwrap();
+        let points = press.scene.control_points(control, press.transform);
+        let (dx, dy) = (points[1].x - points[0].x, points[1].y - points[0].y);
+        let span = dx.hypot(dy);
+        let along = ((point.x - press.point.x) * dx + (point.y - press.point.y) * dy) / span;
+        let value = (self.base * (1. + along / span)).max(0.001);
+        ensure!(value.is_finite(), "Invalid bone length");
+        if self.last == Some(value) {
+            return Ok(false);
+        }
+        if self.last.is_none() {
+            document.begin_rotation_length_edit(target.object())?;
+        }
+        document.preview_rotation_length(target.object(), value)?;
+        self.last = Some(value);
+        return Ok(true);
+    }
+}
+
 pub(super) const HINTS: &[InteractionHint] = &[
     InteractionHint::Drag(HintAction::Transform),
     InteractionHint::Command(crate::CommandId::CancelGesture),

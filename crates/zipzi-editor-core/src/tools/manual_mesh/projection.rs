@@ -266,7 +266,7 @@ impl ManualMeshMode {
         projected.truncated
     }
 
-    pub fn overlay(
+    pub(super) fn overlay(
         &self,
         interaction: &ManualInteraction,
         frame: &CanvasFrame,

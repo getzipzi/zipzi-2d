@@ -437,16 +437,19 @@ impl Editor {
             .is_some_and(|s| s.modeling.tools.manual_active())
     }
     pub fn brush_selection_settings(&self) -> crate::BrushSelectionSettings {
-        self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.brushes.selection)
+        self.active_session().map_or_else(Default::default, |s| {
+            s.modeling.tools.brush_tools.presets.selection
+        })
     }
     pub fn brush_mode(&self) -> crate::BrushMode {
-        self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.brush_mode)
+        self.active_session().map_or_else(Default::default, |s| {
+            s.modeling.tools.brush_tools.selection_mode
+        })
     }
     pub fn bone_brush_settings(&self) -> crate::BrushSelectionSettings {
-        self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.brushes.bone)
+        self.active_session().map_or_else(Default::default, |s| {
+            s.modeling.tools.brush_tools.presets.bone
+        })
     }
     pub fn picking_weight_bones(&self) -> bool {
         self.weight_binding_count().is_some()
@@ -455,7 +458,8 @@ impl Editor {
         self.active_session()?
             .modeling
             .tools
-            .binding_bones
+            .bone_weights
+            .binding
             .as_ref()
             .map(|pick| pick.chosen.len())
     }
@@ -483,12 +487,13 @@ impl Editor {
         s.modeling.tools.bone_weight_controls(&s.document)
     }
     pub fn glue_brush_settings(&self) -> crate::BrushSelectionSettings {
-        self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.brushes.glue)
+        self.active_session().map_or_else(Default::default, |s| {
+            s.modeling.tools.brush_tools.presets.glue
+        })
     }
     pub fn glue_brush_mode(&self) -> crate::GlueBrushMode {
         self.active_session()
-            .map_or_else(Default::default, |s| s.modeling.tools.glue_brush_mode)
+            .map_or_else(Default::default, |s| s.modeling.tools.brush_tools.glue_mode)
     }
     pub fn glue_paint_controls(
         &self,
@@ -743,7 +748,7 @@ impl Editor {
         self.active
             .and_then(|id| self.entry(id).ok())
             .and_then(|e| e.session())
-            .is_some_and(|s| s.modeling.tools.deformer_grid)
+            .is_some_and(|s| s.modeling.tools.warp.show_grid)
     }
     pub fn original_points(&self) -> bool {
         self.active_session()
@@ -751,7 +756,7 @@ impl Editor {
     }
     pub fn warp_whole(&self) -> bool {
         self.active_session()
-            .is_some_and(|session| session.modeling.tools.warp_whole)
+            .is_some_and(|session| session.modeling.tools.warp.whole)
     }
     pub fn cancel_gesture(&mut self) {
         if self
