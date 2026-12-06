@@ -10,6 +10,24 @@ fn id() -> String {
     Uuid::new_v4().to_string()
 }
 
+fn assert_object_details_match_import_index(view: &zipzi_editor_core::DocumentView) {
+    for row in &view.object_index().objects {
+        if matches!(row.reference.kind, K::MotionKey | K::MotionTrack) {
+            continue;
+        }
+        assert_eq!(
+            view.object_details_json(&row.reference).unwrap(),
+            row.properties,
+            "{:?}",
+            row.reference,
+        );
+    }
+    assert!(
+        view.object_details_json(&ObjectRef::new(K::Mesh, id()))
+            .is_none()
+    );
+}
+
 #[test]
 fn parameter_focus_and_binding_navigation_preserve_target_and_preview() -> anyhow::Result<()> {
     let (mut doc, _assets) = support::sample_document_with_binding(true)?;
@@ -204,7 +222,9 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
     let mut doc = Document::open(&saved.path)?;
-    let index = doc.object_index();
+    let view = doc.view();
+    let index = view.object_index();
+    assert_object_details_match_import_index(&view);
     let summary = index.parameter(&p);
     let deformer = index.get(&ObjectRef::new(K::Deformer, &parent)).unwrap();
     // Inspector fields retain the actual empty name, while row labels can fall back to IDs.
@@ -574,7 +594,9 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
     let mut doc = Document::open(&saved.path)?;
-    let index = doc.object_index();
+    let view = doc.view();
+    let index = view.object_index();
+    assert_object_details_match_import_index(&view);
     let contains_edge = |source: ObjectRef, kind: R, target: ObjectRef| {
         index
             .outgoing(&source)

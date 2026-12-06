@@ -10,9 +10,6 @@ use zipzi_core::state::PhysicsTargetProjection;
 use zipzi_core::{BindingAxis, state::DocumentState as Model};
 use zipzi_sdk::dependencies::{self, DependencyDetail, ParameterInfluenceIndex};
 
-#[path = "skeleton.rs"]
-mod skeleton;
-
 impl ObjectIndex {
     pub fn add(
         &mut self,
@@ -66,7 +63,7 @@ impl ObjectIndex {
             detail: detail.into(),
         });
     }
-    fn ref_edge(
+    pub(super) fn ref_edge(
         &mut self,
         source: &ObjectRef,
         kind: RelationKind,

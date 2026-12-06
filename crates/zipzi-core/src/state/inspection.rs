@@ -220,6 +220,9 @@ impl DocumentState {
     pub fn binding_identities(&self) -> Vec<crate::document::BindingIdentity> {
         self.content.model().binding_identities().to_vec()
     }
+    pub fn binding_identity(&self, id: &str) -> Option<crate::document::BindingIdentity> {
+        self.content.model().binding_identity(id).cloned()
+    }
     pub fn reference_identity(&self, id: &str) -> Option<crate::document::ReferenceIdentity> {
         self.content.model().reference_identity(id).cloned()
     }

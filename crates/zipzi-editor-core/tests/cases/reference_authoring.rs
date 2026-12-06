@@ -84,12 +84,13 @@ fn pending_business_objects_are_independently_inspectable_and_persistent() -> an
     let root = tempfile::tempdir()?;
     let saved = d.save(&root.path().join("references.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
+    let view = reopened.view();
+    let index = view.object_index();
     for (kind, id) in objects {
-        assert!(
-            reopened
-                .object_index()
-                .get(&ObjectRef::new(kind, id))
-                .is_some()
+        let object = ObjectRef::new(kind, id);
+        assert_eq!(
+            view.object_details_json(&object).unwrap(),
+            index.get(&object).unwrap().properties
         );
     }
     Ok(())

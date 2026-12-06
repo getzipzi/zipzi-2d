@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ObjectIndex, ObjectKind, ObjectRef};
+use crate::{ObjectIndex, ObjectRef};
 use std::sync::{
     Mutex, OnceLock, RwLock, Weak,
     atomic::{AtomicU64, Ordering},
@@ -161,13 +161,7 @@ impl Document {
 
 impl DocumentView {
     pub fn object_details_json(&self, object: &ObjectRef) -> Option<serde_json::Value> {
-        let index = self.object_index();
-        match object.kind {
-            ObjectKind::MotionTrack | ObjectKind::MotionKey => {
-                index.motion_child_details(self.model(), object)
-            }
-            _ => index.get(object).map(|row| row.properties.clone()),
-        }
+        self.object_index().details_json(self.model(), object)
     }
 
     pub fn source(&self) -> QuerySource {

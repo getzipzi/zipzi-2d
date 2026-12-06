@@ -2,6 +2,7 @@
 mod bindings;
 mod build;
 mod context;
+mod details;
 mod expressions;
 mod influences;
 mod masks;
@@ -10,6 +11,7 @@ mod organization;
 mod pose;
 mod properties;
 mod scene;
+mod skeleton;
 mod table;
 mod types;
 

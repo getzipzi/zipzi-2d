@@ -1,10 +1,10 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use zipzi_core::skeleton::{Bone, BoneWorld, PreparedRig, Skeleton};
 use zipzi_core::state::DocumentState;
 
-fn bone_properties(bone: &Bone, part: &str, world: Option<&BoneWorld>) -> Value {
+pub(super) fn bone_properties(bone: &Bone, part: &str, world: Option<&BoneWorld>) -> Value {
     let mut properties = json!(bone);
     if let Some(world) = world {
         properties["setup_world"] = world_properties(world);
