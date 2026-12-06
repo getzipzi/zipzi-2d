@@ -2,9 +2,7 @@ use super::*;
 use anyhow::{Result, anyhow, ensure};
 use zipzi_contract::authoring::RigEdit;
 use zipzi_contract::kernel_commands::BoneSegmentSpec;
-use zipzi_core::skeleton::{
-    BoneDisplay, ConstraintChannel, ConstraintKind, RigConstraint, ik_bend_positive,
-};
+use zipzi_core::skeleton::{BoneDisplay, ConstraintChannel, ConstraintKind, RigConstraint};
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
 pub enum ConstraintSelectionError {
@@ -269,18 +267,18 @@ impl Document {
         };
         if creating
             && matches!(constraint.kind, ConstraintKind::Ik { .. })
-            && constraint.bones.len() == 2
+            && let [root, end] = constraint.bones.as_slice()
             && !constraint
                 .setup
                 .contains_key(&ConstraintChannel::BendPositive)
         {
-            let shoulder = world(&constraint.bones[0])?.origin;
-            let elbow = world(&constraint.bones[1])?.origin;
-            let wrist = tip()?;
-            let parent = root.bone.parent_id.as_deref().map(world).transpose()?;
             constraint.setup.insert(
                 ConstraintChannel::BendPositive,
-                f32::from(ik_bend_positive(shoulder, elbow, wrist, parent)),
+                f32::from(zipzi_core::evaluation::two_bone_ik_bend_at(
+                    &model,
+                    [root, end],
+                    &context.parameter_values,
+                )?),
             );
         }
         let part = root.part_id.clone();

@@ -1,5 +1,7 @@
+use std::borrow::Cow;
+
 use crate::{
-    skeleton::{BoneChannel, BoneLocal},
+    skeleton::{ik_bend_positive, BoneChannel, BoneLocal, BoneWorld},
     SceneTrack, Status,
 };
 
@@ -17,17 +19,54 @@ pub fn bone_world_at(
     else {
         return Ok(None);
     };
+    Ok(Some(bone_worlds_at(doc, values)?[slot]))
+}
+
+/// Default bend of a two-bone IK chain in the authored pose at the given parameters.
+pub fn two_bone_ik_bend_at(
+    doc: &impl EvaluationModel,
+    [root, end]: [&str; 2],
+    values: &super::PreviewValues,
+) -> Result<bool, Status> {
+    let missing = |id: &str| Status::error("MISSING_BONE", format!("Missing bone {id}"));
+    let rig = doc.rig().ok_or_else(|| missing(root))?;
+    let index = |id: &str| {
+        rig.bones
+            .iter()
+            .position(|bone| bone.id == id)
+            .ok_or_else(|| missing(id))
+    };
+    let root = index(root)?;
+    let end = index(end)?;
+    let parent = rig.bones[root]
+        .parent_id
+        .as_deref()
+        .map(index)
+        .transpose()?;
+    let worlds = bone_worlds_at(doc, values)?;
+    Ok(ik_bend_positive(
+        worlds[root].origin,
+        worlds[end].origin,
+        worlds[end].point([rig.bones[end].length.into(), 0.]),
+        parent.map(|index| worlds[index]),
+    ))
+}
+
+fn bone_worlds_at<'a>(
+    doc: &'a impl EvaluationModel,
+    values: &super::PreviewValues,
+) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
     if prepared.layout.bone_selections.is_empty() {
-        return Ok(Some(rig.setup_worlds()[slot]));
+        return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
     let worlds = rig.pose_worlds(crate::skeleton::RigPoseInput {
         locals: Some(&locals),
         ..Default::default()
     })?;
-    Ok(Some(worlds[slot]))
+    Ok(Cow::Owned(worlds))
 }
 
 /// Parameters that a bone parent reads through its ancestry and setup constraints.

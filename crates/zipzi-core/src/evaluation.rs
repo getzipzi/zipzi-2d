@@ -1,6 +1,6 @@
 use zipzi_core::SceneTrackEvaluation;
 pub(crate) mod bones;
-pub use bones::bone_world_at;
+pub use bones::{bone_world_at, two_bone_ik_bend_at};
 mod blend_edit;
 mod drawing;
 pub mod pose_edit;
